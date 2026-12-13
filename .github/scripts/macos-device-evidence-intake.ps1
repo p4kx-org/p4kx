@@ -70,7 +70,7 @@ function Save-P4kxMacosDeviceIntake([string]$Assets, [string]$Bundles, [string]$
     [string]$Directory, [string]$Version, [string]$CandidateRunId, [string]$CurrentVersion) {
     $platform = Get-P4kxIntakeMacosPlatform
     $dmg = Get-P4kxIntakeDmg $Assets $Version $platform
-    $prefix = "P4KX-$Version-$($platform.target)"
+    $prefix = Get-P4kxAssetPrefix $platform $Version
     $runtimePath = Get-P4kxIntakeFile $Assets "$prefix-runtime.json"
     $bundle = Get-P4kxIntakeFile $Bundles "$prefix-provenance.sigstore.json"
     $trust = Join-Path $env:RUNNER_TEMP 'p4kx-device-intake-trusted-root.json'

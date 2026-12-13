@@ -57,6 +57,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'release-asset-inventory.ps1')
 $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 $assetsPath = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath $AssetDirectory).FullName)
 $bodyPath = $null
@@ -83,7 +84,7 @@ if (-not $Revision) {
 }
 & (Join-Path $PSScriptRoot 'check-release-matrix.ps1') -AssetDirectory $AssetDirectory -Version $Version -Revision $Revision -WindowsDesktopEvidencePath $WindowsDesktopEvidencePath -ReleaseRunId $ReleaseRunId -RequireStableMacosRelease:$TagAttestations
 
-$macosRuntimePath = Join-Path $AssetDirectory "P4KX-$Version-aarch64-apple-darwin-runtime.json"
+$macosRuntimePath = Join-Path $AssetDirectory "$(Get-P4kxAssetPrefix (Get-P4kxPlatform 'aarch64-apple-darwin') $Version)-runtime.json"
 . (Join-Path $PSScriptRoot 'macos-blender-addon-evidence.ps1')
 $macosRuntime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $macosRuntimePath -Raw) -PreserveDates
 $signing = @($macosRuntime.package_smokes)[0].signing
@@ -109,7 +110,6 @@ Gatekeeper requires approval. Follow [Apple’s instructions](https://support.ap
 "@
 }
 
-. (Join-Path $PSScriptRoot 'release-asset-inventory.ps1')
 $sha256Name, $sha3Name = Get-P4kxReleaseChecksumNames
 
 if (-not [System.Security.Cryptography.SHA3_512]::IsSupported) {

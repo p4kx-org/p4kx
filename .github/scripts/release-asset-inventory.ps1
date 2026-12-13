@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 function Get-P4kxTaggedReleaseBundlePlan([string]$Version) {
     $contract = Get-P4kxPlatformContract
     foreach ($row in $contract.targets) {
-        $prefix = "P4KX-$Version-$($row.target)"
+        $prefix = Get-P4kxAssetPrefix $row $Version
         $packages = @(foreach ($format in $row.packages) {
             Get-P4kxAssetName -Target $row.target -Version $Version -Package $format
         })

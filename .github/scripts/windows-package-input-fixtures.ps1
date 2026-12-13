@@ -15,8 +15,9 @@ function New-P4kxSyntheticWindowsInputs {
     foreach ($kind in 'msi', 'portable-zip') {
         $paths += 'package/' + (Get-P4kxAssetName -Target $Target -Version $Version -Package $kind)
     }
+    $prefix = Get-P4kxAssetPrefix (Get-P4kxPlatform $Target) $Version
     foreach ($app in 'p4kx', 'p4kx-gui', 'p4kx-mcp') {
-        $paths += "package/P4KX-$Version-$Target-$app.cdx.json"
+        $paths += "package/$prefix-$app.cdx.json"
     }
     foreach ($relative in $paths) {
         $root = if ($relative.StartsWith('msi-helper/', [StringComparison]::Ordinal)) { $HelperRoot } else { $Directory }

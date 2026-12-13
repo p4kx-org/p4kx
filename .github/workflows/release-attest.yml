@@ -43,6 +43,7 @@ jobs:
           . .github/scripts/windows-desktop-device-evidence.ps1
           $row = Get-P4kxPlatform -Target $env:P4KX_TARGET
           Assert-P4kxReleaseSboms 'assets' $row.target $env:VERSION
+          "prefix=$(Get-P4kxAssetPrefix $row $env:VERSION)" >> $env:GITHUB_OUTPUT
           $windowsDesktop = (Test-P4kxWindowsDesktopTarget $row).ToString().ToLowerInvariant()
           "windows-desktop=$windowsDesktop" >> $env:GITHUB_OUTPUT
           $paths = @(foreach ($package in $row.packages) {
@@ -63,30 +64,31 @@ jobs:
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
           predicate-type: https://cyclonedx.org/bom
-          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-gui.cdx.json
+          predicate-path: assets/${{ steps.subjects.outputs.prefix }}-p4kx-gui.cdx.json
       - name: CLI target SBOM attestation
         id: sbom-cli
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
           predicate-type: https://cyclonedx.org/bom
-          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx.cdx.json
+          predicate-path: assets/${{ steps.subjects.outputs.prefix }}-p4kx.cdx.json
       - name: MCP target SBOM attestation
         id: sbom-mcp
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
           predicate-type: https://cyclonedx.org/bom
-          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-mcp.cdx.json
+          predicate-path: assets/${{ steps.subjects.outputs.prefix }}-p4kx-mcp.cdx.json
       - name: Name target-specific attestation bundles
         env:
+          PREFIX: ${{ steps.subjects.outputs.prefix }}
           PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
           SBOM_GUI: ${{ steps.sbom-gui.outputs.bundle-path }}
           SBOM_CLI: ${{ steps.sbom-cli.outputs.bundle-path }}
           SBOM_MCP: ${{ steps.sbom-mcp.outputs.bundle-path }}
         run: |
           New-Item -ItemType Directory bundles | Out-Null
-          $prefix = "bundles/P4KX-$env:VERSION-$env:P4KX_TARGET"
+          $prefix = "bundles/$env:PREFIX"
           Copy-Item -LiteralPath $env:PROVENANCE -Destination "$prefix-provenance.sigstore.json"
           Copy-Item -LiteralPath $env:SBOM_GUI -Destination "$prefix-p4kx-gui.cdx.json.sigstore.json"
           Copy-Item -LiteralPath $env:SBOM_CLI -Destination "$prefix-p4kx.cdx.json.sigstore.json"
@@ -99,10 +101,11 @@ jobs:
 
       - name: Stage the signed runtime receipt for Windows AMD64 desktop device intake
         if: steps.subjects.outputs.windows-desktop == 'true'
+        env:
+          PREFIX: ${{ steps.subjects.outputs.prefix }}
         run: |
           New-Item -ItemType Directory windows-desktop-device-runtime | Out-Null
-          $prefix = "P4KX-$env:VERSION-$env:P4KX_TARGET"
-          Copy-Item -LiteralPath @("assets/$prefix-runtime.json", "bundles/$prefix-provenance.sigstore.json") -Destination windows-desktop-device-runtime
+          Copy-Item -LiteralPath @("assets/$env:PREFIX-runtime.json", "bundles/$env:PREFIX-provenance.sigstore.json") -Destination windows-desktop-device-runtime
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.subjects.outputs.windows-desktop == 'true'
         with:

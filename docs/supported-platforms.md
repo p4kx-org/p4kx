@@ -153,10 +153,14 @@ The update service bounds this optional metadata to 4 KiB and validates its targ
 running binary's compile-time OS and CPU. Host emulation does not change the selected binary
 architecture. Missing, malformed, incompatible or oversized identity selects the Release page.
 
-The compatible filename is `P4KX-{version}-{full-Rust-target}{package-suffix}`. The shared
+Public downloads use `P4KX-{version}-{os}-{cpu}{package-suffix}` from v0.5.2 onward.
+The OS is `windows`, `linux` or `macos`. The CPU is `x86_64` or `aarch64` as supported
+in the platform matrix. Evidence and distribution identities retain the full Rust target.
+The update checker prefers the short name. If absent, it checks the full Rust target
+filename, then the earlier Windows AMD64 name on that platform. An older client can
+still open the Release page if it cannot recognise the filename. The shared
 `asset_filename` API and `Get-P4kxAssetName` helper consume the same contract. Only a unique
-matching GitHub asset with its expected download URL is selected. Historical AMD64 Windows
-MSI/portable names remain eligible for that target. Ambiguous, missing or malformed asset
+matching GitHub asset with its expected download URL is selected. Ambiguous, missing or malformed asset
 metadata selects the Release page. The check remains opt-in, anonymous and link-only.
 
 `Release.page` retains its Release-page meaning. `Release.asset` carries the optional compatible
@@ -224,8 +228,8 @@ Before checksums and release notes are assembled, `check-release-matrix.ps1` req
 - Five native runtime artifacts identifying the same source commit and pinned tools, all three
   native application machine identities, and successful required smoke steps.
 
-The filenames are `P4KX-{version}-{target}-{binary}.cdx.json` and
-`P4KX-{version}-{target}-runtime.json`. Runtime artifacts state their `native-synthetic` scope
+The filenames are `P4KX-{version}-{os}-{cpu}-{binary}.cdx.json` and
+`P4KX-{version}-{os}-{cpu}-runtime.json`. Runtime artifacts state their `native-synthetic` scope
 and preserve device-verification states. A missing target/package/binary fails preflight.
 The top-level archive digest must match the actual portable ZIP on Windows, tar.gz on Linux or DMG on macOS.
 Each package's execution proof carries its own digest. On macOS it includes the signed executable

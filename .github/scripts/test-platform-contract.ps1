@@ -23,11 +23,21 @@ foreach ($mutation in @(
     if (-not $rejected) { throw 'Invalid platform contract was accepted.' }
 }
 
+$expected = @{
+    'x86_64-pc-windows-msvc' = 'windows-x86_64'
+    'aarch64-pc-windows-msvc' = 'windows-aarch64'
+    'x86_64-unknown-linux-gnu' = 'linux-x86_64'
+    'aarch64-unknown-linux-gnu' = 'linux-aarch64'
+    'aarch64-apple-darwin' = 'macos-aarch64'
+}
 $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 foreach ($row in $contract.targets) {
+    $prefix = "P4KX-0.5.2-$($expected[$row.target])"
     foreach ($package in $row.packages) {
-        $name = Get-P4kxAssetName -Target $row.target -Version '0.5.0' -Package $package
-        if (-not $name.Contains($row.target) -or -not $names.Add($name)) { throw 'Asset target collision.' }
+        $name = Get-P4kxAssetName -Target $row.target -Version '0.5.2' -Package $package
+        if ($name -cne "$prefix$($contract.packages.$package)" -or !$names.Add($name)) {
+            throw "Unexpected or duplicate package '$name'."
+        }
     }
 }
 if ($names.Count -ne 13) { throw 'Required native package matrix is incomplete.' }

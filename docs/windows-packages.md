@@ -1,8 +1,9 @@
 # Windows packages
 
-The release target is `x86_64-pc-windows-msvc` for AMD64 and `aarch64-pc-windows-msvc` for
-ARM64. For version `<version>` each target produces `P4KX-<version>-<target>.msi` and
-`P4KX-<version>-<target>-portable.zip`. The full Rust target disambiguates both names.
+Starting with v0.5.2, choose `P4KX-<version>-windows-<cpu>.msi` or
+`P4KX-<version>-windows-<cpu>-portable.zip`. Use `x86_64` for AMD64 or `aarch64` for ARM64.
+The update checker also recognises previous releases with `x86_64-pc-windows-msvc` or
+`aarch64-pc-windows-msvc` in the filename. These full Rust targets remain in the metadata.
 
 On Windows AMD64, the update selector also accepts the historical
 `P4KX-<version>-x86_64.msi` and `P4KX-<version>-x86_64-portable.zip` filenames.
@@ -549,8 +550,8 @@ builds three release applications and a next-version MSI, generates target-filte
 SBOMs including any Microsoft runtime files, and uploads the sealed inputs for
 [normal verification](#normal-windows-verification).
 
-Each release artifact contains two packages, three `P4KX-<version>-<target>-<binary>.cdx.json`
-SBOMs, `P4KX-<version>-<target>-runtime.json` and a host-tool-role inventory. Host CycloneDX is
+Each release artifact contains two packages, three `P4KX-<version>-windows-<cpu>-<binary>.cdx.json`
+SBOMs, `P4KX-<version>-windows-<cpu>-runtime.json` and a host-tool-role inventory. Host CycloneDX is
 pinned 0.5.9 AMD64 and explicitly analyzes `--target <target>`, including on an ARM64 runner;
 its compatibility execution is dependency analysis, never native app evidence. WiX is pinned
 7.0.0. Native compiler and nextest pins come from the common setup.

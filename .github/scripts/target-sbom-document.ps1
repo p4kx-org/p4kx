@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
+. (Join-Path $PSScriptRoot 'platform-contract.ps1')
 
 function Assert-P4kxSbomComponent {
     param($Sbom, [string]$Binary, [string]$Version)
@@ -42,9 +43,10 @@ Checks each application SBOM before signing and during release assembly.
 function Assert-P4kxReleaseSboms {
     param([string]$AssetDirectory, [string]$Target, [string]$Version)
 
+    $prefix = Get-P4kxAssetPrefix (Get-P4kxPlatform $Target) $Version
     $maxPredicateBytes = 16MB
     foreach ($binary in 'p4kx', 'p4kx-gui', 'p4kx-mcp') {
-        $name = "P4KX-$Version-$Target-$binary.cdx.json"
+        $name = "$prefix-$binary.cdx.json"
         $file = Get-Item -LiteralPath (Join-Path $AssetDirectory $name)
         if ($file.Length -gt $maxPredicateBytes) { throw "SBOM '$name' exceeds the attestation size limit." }
         $sbom = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $file.FullName -Raw) -PreserveDates

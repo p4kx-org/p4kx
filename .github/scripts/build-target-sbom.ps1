@@ -14,9 +14,10 @@ Assert-P4kxNativeHost -Platform $platform
 if ($LASTEXITCODE -ne 0) { throw "Target dependency SBOM generation failed: $Target" }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $runtime = if ($RuntimeInventory) { Get-Content -LiteralPath $RuntimeInventory -Raw | ConvertFrom-Json }
+$prefix = Get-P4kxAssetPrefix $platform $Version
 foreach ($binary in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
     $sbom = Get-P4kxTargetSbomDocument -ManifestDirectory "crates/$binary" -Binary $binary -Target $Target -Version $Version
     Add-P4kxRuntimeSbomComponents $sbom $runtime $platform
-    $path = Join-Path $OutputDirectory "P4KX-$Version-$Target-$binary.cdx.json"
+    $path = Join-Path $OutputDirectory "$prefix-$binary.cdx.json"
     $sbom | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
 }

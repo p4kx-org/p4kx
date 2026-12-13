@@ -448,9 +448,9 @@ Replace `<file>` with the name of the downloaded asset.
 - For offline attestation, first save the trusted roots on an online machine with
   `gh attestation trusted-root > trusted-root.jsonl`. Verify with
   `gh attestation verify <file> --repo p4kx-org/p4kx --bundle <bundle> --custom-trusted-root trusted-root.jsonl`.
-  Select `P4KX-<version>-<target>-provenance.sigstore.json` for a native package, or
+  Select `P4KX-<version>-<os>-<cpu>-provenance.sigstore.json` for a native package, or
   `P4KX-<version>-addon-provenance.sigstore.json` for the Blender add-on.
-- For an SBOM, use `P4KX-<version>-<target>-<binary>.cdx.json.sigstore.json` with
+- For an SBOM, use `P4KX-<version>-<os>-<cpu>-<binary>.cdx.json.sigstore.json` with
   `--predicate-type https://cyclonedx.org/bom`. The matching `.cdx.json` describes the
   shipped binary for that target. The target provenance bundle also covers the SBOM file.
 

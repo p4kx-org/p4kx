@@ -28,6 +28,15 @@ pub enum Architecture {
     Arm64,
 }
 
+impl Architecture {
+    const fn rust_name(self) -> &'static str {
+        match self {
+            Self::Amd64 => "x86_64",
+            Self::Arm64 => "aarch64",
+        }
+    }
+}
+
 /// A native application package kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -164,19 +173,35 @@ pub(crate) struct Manifest {
     pub(crate) targets: Vec<TargetDefinition>,
 }
 
+pub(crate) struct NativePackage<'manifest> {
+    pub(crate) row: &'manifest TargetDefinition,
+    pub(crate) suffix: &'manifest str,
+}
+
+impl NativePackage<'_> {
+    pub(crate) fn filename(&self, version: &str) -> String {
+        let os = match self.row.os {
+            OperatingSystem::Windows => "windows",
+            OperatingSystem::Linux => "linux",
+            OperatingSystem::Macos => "macos",
+        };
+        let arch = self.row.arch.rust_name();
+        format!("P4KX-{version}-{os}-{arch}{}", self.suffix)
+    }
+}
+
 impl Manifest {
-    pub(crate) fn asset_name(
+    pub(crate) fn package(
         &self,
-        version: &str,
         platform: Platform,
         package: PackageKind,
-    ) -> Option<String> {
+    ) -> Option<NativePackage<'_>> {
         let row = self.targets.iter().find(|row| row.platform() == platform)?;
         if !row.packages.contains(&package) {
             return None;
         }
         let suffix = self.packages.get(&package)?;
-        Some(format!("P4KX-{version}-{}{suffix}", row.target))
+        Some(NativePackage { row, suffix })
     }
 }
 
@@ -200,7 +225,9 @@ pub fn asset_filename(
     package: PackageKind,
 ) -> Result<Option<String>, PlatformError> {
     semver::Version::parse(version)?;
-    Ok(manifest()?.asset_name(version, platform, package))
+    Ok(manifest()?
+        .package(platform, package)
+        .map(|native| native.filename(version)))
 }
 
 pub(crate) fn manifest() -> Result<Manifest, PlatformError> {
@@ -249,10 +276,7 @@ pub(crate) fn parse_manifest(text: &str) -> Result<Manifest, PlatformError> {
 }
 
 fn validate_target(row: &TargetDefinition) -> Result<(), PlatformError> {
-    let rust_arch = match row.arch {
-        Architecture::Amd64 => "x86_64",
-        Architecture::Arm64 => "aarch64",
-    };
+    let rust_arch = row.arch.rust_name();
     let abi = match row.os {
         OperatingSystem::Windows => "pc-windows-msvc",
         OperatingSystem::Linux => "unknown-linux-gnu",
@@ -294,9 +318,9 @@ fn validate_target(row: &TargetDefinition) -> Result<(), PlatformError> {
 }
 
 fn validate_architecture_names(row: &TargetDefinition) -> Result<(), PlatformError> {
-    let (runner_arch, msi, deb, unix, pe, elf) = match row.arch {
-        Architecture::Amd64 => ("X64", "x64", "amd64", "x86_64", 0x8664, 62),
-        Architecture::Arm64 => ("ARM64", "arm64", "arm64", "aarch64", 0xaa64, 183),
+    let (runner_arch, msi, deb, pe, elf) = match row.arch {
+        Architecture::Amd64 => ("X64", "x64", "amd64", 0x8664, 62),
+        Architecture::Arm64 => ("ARM64", "arm64", "arm64", 0xaa64, 183),
     };
     let valid = row.runner_arch == runner_arch
         && match row.os {
@@ -314,7 +338,7 @@ fn validate_architecture_names(row: &TargetDefinition) -> Result<(), PlatformErr
                 row.runner_os == "Linux"
                     && row.msi_arch.is_none()
                     && row.deb_arch.as_deref() == Some(deb)
-                    && row.unix_arch.as_deref() == Some(unix)
+                    && row.unix_arch.as_deref() == Some(row.arch.rust_name())
                     && row.pe_machine.is_none()
                     && row.elf_machine == Some(elf)
                     && row.mach_cpu_type.is_none()

@@ -186,13 +186,13 @@ fn a_package_check_keeps_the_page_and_selects_only_a_compatible_asset() -> TestR
         .ok_or("missing native target")?;
     let package = *row.packages.first().ok_or("missing native package")?;
     let name =
-        p4kx_update::asset_filename("0.5.0", platform, package)?.ok_or("missing asset name")?;
-    let page = "https://github.com/p4kx-org/p4kx/releases/tag/v0.5.0";
-    let url = format!("https://github.com/p4kx-org/p4kx/releases/download/v0.5.0/{name}");
+        p4kx_update::asset_filename("0.5.2", platform, package)?.ok_or("missing asset name")?;
+    let page = "https://github.com/p4kx-org/p4kx/releases/tag/v0.5.2";
+    let url = format!("https://github.com/p4kx-org/p4kx/releases/download/v0.5.2/{name}");
     let server = Server::answering(
         "200 OK",
         serde_json::json!({
-            "tag_name": "v0.5.0",
+            "tag_name": "v0.5.2",
             "html_url": page,
             "assets": [{"name": name, "browser_download_url": url}]
         })
@@ -200,7 +200,7 @@ fn a_package_check_keeps_the_page_and_selects_only_a_compatible_asset() -> TestR
     )?;
     let release = ReleaseCheck::new(&server.endpoint)
         .with_package(package)
-        .newer_than("0.4.2")?
+        .newer_than("0.5.1")?
         .ok_or("missing newer release")?;
     assert_eq!(release.page, page);
     assert_eq!(release.link(), url);

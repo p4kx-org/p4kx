@@ -138,10 +138,14 @@ The files attached to each release list the platforms available for that version
 Use `SHA256SUMS.txt` or `SHA3-512SUMS.txt` to [verify a download](CONTRIBUTING.md#verifying-a-download).
 For Blender, install `p4kx_importer-<version>.zip` from disk under **Edit > Preferences > Get Extensions**.
 
-### v0.5.0 package names and requirements
+### Package names and requirements
 
-Windows targets AMD64 (`x86_64-pc-windows-msvc`) and ARM64 (`aarch64-pc-windows-msvc`). Choose the
-matching `P4KX-<version>-<target>.msi` or `P4KX-<version>-<target>-portable.zip`.
+Starting with v0.5.2, downloads use the operating system and CPU. Earlier releases
+keep their original filenames. If an older update checker opens the Release page,
+select the package for your operating system and CPU there.
+
+On Windows choose `windows-x86_64` for AMD64 or `windows-aarch64` for ARM64.
+For example, use `P4KX-0.5.2-windows-x86_64.msi` or `P4KX-0.5.2-windows-x86_64-portable.zip`.
 The MSI installs the GUI, CLI and MCP server for the current user, adds a Start menu entry
 and updates the user `PATH`. The default folder is `%LOCALAPPDATA%\Programs\P4KX`.
 The portable ZIP contains the same three applications. Windows settings live in
@@ -152,9 +156,9 @@ key survive uninstall. The CLI and MCP also offer explicit update checks.
 [Windows packages](docs/windows-packages.md) defines supported-system evidence,
 runtime DLLs and installer verification.
 
-For Linux, choose `x86_64-unknown-linux-gnu` on AMD64 or `aarch64-unknown-linux-gnu` on ARM64.
+For Linux, choose `linux-x86_64` on AMD64 or `linux-aarch64` on ARM64.
 For either target, append `.tar.gz`, `.AppImage`, `.deb` or `.flatpak` to
-`P4KX-<version>-<target>`. Each format provides `p4kx-gui`, `p4kx` and `p4kx-mcp`.
+`P4KX-<version>-linux-<cpu>`. Each format provides `p4kx-gui`, `p4kx` and `p4kx-mcp`.
 Native tar.gz, AppImage and deb require Ubuntu 24.04 / glibc 2.39. Flatpak uses Freedesktop
 Platform 25.08 and requires host Documents-portal API 5 or later with authenticated
 host-path lookup.
@@ -162,7 +166,7 @@ host-path lookup.
 [Linux-Hilfe auf Deutsch](docs/linux-packages.md#linux-hilfe-auf-deutsch)
 explains setup, archive discovery and profile folders in German.
 
-For macOS 26 or later on Apple Silicon, open `P4KX-<version>-aarch64-apple-darwin.dmg` and drag
+For macOS 26 or later on Apple Silicon, open `P4KX-<version>-macos-aarch64.dmg` and drag
 `P4KX.app` to Applications. Launch the window from Finder. With the app in Applications, run
 `/Applications/P4KX.app/Contents/MacOS/p4kx --help` in Terminal and point an MCP client to
 `/Applications/P4KX.app/Contents/MacOS/p4kx-mcp`. Use the corresponding path if you move the app.

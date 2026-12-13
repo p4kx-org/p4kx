@@ -24,7 +24,7 @@ function Resolve-P4kxWindowsDesktopIntakeCandidate([string]$RunId) {
 }
 
 function Get-P4kxWindowsDesktopIntakeRuntimeFile([string]$Assets, [string]$Version, $Platform) {
-    Get-P4kxIntakeFile $Assets "P4KX-$Version-$($Platform.target)-runtime.json"
+    Get-P4kxIntakeFile $Assets "$(Get-P4kxAssetPrefix $Platform $Version)-runtime.json"
 }
 
 function New-P4kxWindowsDesktopIntakeBinding([string]$CandidateRunId, [string]$IntakeRunId, [string]$ReceiptHash, [string]$RuntimeHash) {
@@ -53,7 +53,7 @@ function Save-P4kxWindowsDesktopDeviceIntake([string]$Assets, [string]$Directory
     Save-P4kxIntakeTrustedRoot $trust
     $platform = Get-P4kxWindowsDesktopIntakeTarget
     $runtimePath = Get-P4kxWindowsDesktopIntakeRuntimeFile $Assets $Version $platform
-    $bundle = Get-P4kxIntakeFile $Assets "P4KX-$Version-$($platform.target)-provenance.sigstore.json"
+    $bundle = Get-P4kxIntakeFile $Assets "$(Get-P4kxAssetPrefix $platform $Version)-provenance.sigstore.json"
     Assert-P4kxIntakeAttestation $runtimePath $bundle '.github/workflows/release-attest.yml' $trust $CandidateRunId 'push'
     $runtime = Read-P4kxIntakeRuntime $runtimePath $Version $CandidateRunId $platform
     Assert-P4kxWindowsDesktopEvidence -Runtime $runtime -Platform $platform -Version $Version -Revision $env:GITHUB_SHA -ReleaseRunId $CandidateRunId -Records $intake.Records

@@ -41,7 +41,7 @@ foreach ($row in $contract.targets) {
         throw "Missing or empty required package '$name'."
     }
     Assert-P4kxReleaseSboms $AssetDirectory $row.target $Version
-    $name = "P4KX-$Version-$($row.target)-runtime.json"
+    $name = "$(Get-P4kxAssetPrefix $row $Version)-runtime.json"
     # The portable receipt digest covers the exact spelling of timestamp-shaped strings.
     $runtime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw) -PreserveDates
     if (!(Test-P4kxEvidenceObject $runtime)) { throw "Expected a native runtime object in '$name'." }

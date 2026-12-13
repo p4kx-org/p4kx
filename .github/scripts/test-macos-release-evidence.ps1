@@ -10,7 +10,7 @@ $current = '27.2.1'
 $target = 'aarch64-apple-darwin'
 $platform = Get-P4kxPlatform -Target $target
 & (Join-Path $PSScriptRoot 'test-macos-hosted-merge.ps1') -Directory $AssetDirectory -Version $Version -Target $target
-$proofPath = Join-Path $AssetDirectory "P4KX-$Version-$target-runtime.json"
+$proofPath = Join-Path $AssetDirectory "$(Get-P4kxAssetPrefix $platform $Version)-runtime.json"
 $validator = Join-Path $PSScriptRoot 'check-release-matrix.ps1'
 $devicePath = Join-Path $AssetDirectory 'native-device-fixture.json'
 $extensionPath = Join-Path $AssetDirectory "p4kx_importer-$Version.zip"

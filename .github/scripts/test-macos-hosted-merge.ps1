@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'macos-blender-addon-evidence.ps1')
 $work = Join-Path $Directory 'macos-merge'
 $null = New-Item -ItemType Directory -Path $work
-$name = "P4KX-$Version-$Target-runtime.json"
+$name = "$(Get-P4kxAssetPrefix (Get-P4kxPlatform $Target) $Version)-runtime.json"
 $dmg = Get-P4kxAssetName -Target $Target -Version $Version -Package dmg
 Copy-Item -LiteralPath (Join-Path $Directory $dmg) -Destination $work
 $minimum = Get-Content -LiteralPath (Join-Path $Directory $name) -Raw | ConvertFrom-Json -NoEnumerate

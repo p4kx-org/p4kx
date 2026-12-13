@@ -17,5 +17,5 @@ if ($minimum.workflow_run -cne "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/ac
 if (@($minimum.package_smokes).Count -ne 1) { throw 'Expected one minimum macOS package smoke.' }
 $minimum.package_smokes[0].current_hosted_smoke = $current
 Assert-P4kxPackageRuntime $minimum $platform $AssetDirectory $Version
-$path = Join-Path $AssetDirectory "P4KX-$Version-$Target-runtime.json"
+$path = Join-Path $AssetDirectory "$(Get-P4kxAssetPrefix $platform $Version)-runtime.json"
 $minimum | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $path -Encoding utf8NoBOM

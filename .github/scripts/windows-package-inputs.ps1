@@ -37,8 +37,9 @@ function Assert-P4kxWindowsInputFiles {
         'fixture/hello.txt', 'fixture/native-smoke.p4k', 'comparison/p4kx-msi-registry-fixture.exe',
         'msi-helper/payload/p4kx-msi-path.exe', 'msi-helper/payload/p4kx-msi-helper.json',
         'msi-helper/payload/p4kx-msi-helper.cdx.json', 'msi-helper/payload/p4kx-msi-helper-NOTICE.txt')
+    $prefix = Get-P4kxAssetPrefix $platform $Version
     foreach ($app in 'p4kx', 'p4kx-gui', 'p4kx-mcp') {
-        $required += "package/P4KX-$Version-$Target-$app.cdx.json"
+        $required += "package/$prefix-$app.cdx.json"
     }
     foreach ($kind in 'msi', 'portable-zip') {
         $required += 'package/' + (Get-P4kxAssetName -Target $Target -Version $Version -Package $kind)
