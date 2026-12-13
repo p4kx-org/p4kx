@@ -60,12 +60,10 @@ does not isolate Windows known folders. [Profile folders](profile-folders.md) de
 
 The workspace checks exercise native dependency paths including AES/CBC, CRC, SHA-2, flate2,
 ruzstd, ring, zstd-sys/cc, tiny-skia, wgpu, rodio/cpal, rfd and Windows resource compilation.
-Missing setup tools, graphics capabilities or native libraries fail their required checks rather
-than remove an architecture from the matrix. Physical audio, clipboard, dialogs and hardware GPU
-checks retain explicit `not_checked`, `success` or `unavailable` states. The owner's Windows
-AMD64 desktop is the only required physical-device verification. The other four targets use the
-required hosted native checks for acceptance. Record their unobserved device capabilities in
-the release audit.
+Missing setup tools, graphics capabilities or native libraries fail their required checks.
+All five targets require hosted native verification. Physical audio, clipboard, file dialogs
+and hardware GPU checks are optional. Keep unobserved capabilities marked `not_checked`.
+A successful hosted check establishes only the behavior it exercised.
 
 ### Five-target verification for v0.5.0
 
@@ -258,7 +256,7 @@ removal and profile preservation. [Linux packages](linux-packages.md) defines th
 host baseline, separate Freedesktop 25.08 runtime, source/relink artifacts and permission policy.
 Flatpak additionally requires host Documents API 5 or later with `GetHostPaths`.
 An older Documents service fails the startup prerequisite and must be recorded as a runtime failure.
-Packaging checks, signatures, scans, provenance, the complete export audit and Windows AMD64 desktop checks remain required
+Packaging checks, signatures, scans, provenance and the complete export audit remain required
 parts of the final release gate. Tag publication requires a completed VirusTotal report for the
 exact SHA-256 of each of the thirteen native packages. The assembly job compares the scan receipt
 against the package bytes, source revision, version and workflow run. The receipt stays with the
@@ -300,15 +298,16 @@ private, and no game assets, keys or confidential values enter CI artifacts or r
 
 ## Windows AMD64 desktop verification
 
-Run the physical checks on the owner's Windows AMD64 desktop with the candidate's packaged GUI.
+This optional test records what the packaged GUI does on the owner's Windows AMD64 desktop.
+The first successful tag run can publish without a desktop receipt. If you skip the test,
+leave physical observations unchecked. Never reuse observations from another package.
 Use an absolute `P4KX_FOLDERS_ROOT` for the application profile and separate fixture and export
 directories. Use a disposable desktop session if the current clipboard must be preserved.
 Launch the GUI normally so it remains open for interaction. [Profile folders](profile-folders.md)
 
-Use the original tag-triggered Release run to obtain the candidate before publication. Download
+Use the original tag-triggered Release run to obtain the package. Download
 `release-x86_64-pc-windows-msvc` and `windows-desktop-device-runtime-x86_64-pc-windows-msvc` from
-that run's Actions artifacts. The first run can stop at release assembly for missing desktop evidence
-and still retain both artifacts. Use the MSI or extract the portable ZIP from the package artifact.
+that run's Actions artifacts. Use the MSI or extract the portable ZIP from the package artifact.
 In the runtime receipt, select the matching entry in `package_smokes` and verify the SHA-256 of the package and
 the `p4kx-gui.exe` you will launch. [Native package workflow](../.github/workflows/release-windows-native.yml)
 [Signed runtime artifact](../.github/workflows/release-attest.yml)
@@ -355,9 +354,9 @@ hosted runtime receipt as its own evidence.
 | Observations | Test date, fixture source revision, and per-check outcome for dialogs, clipboard, viewer, hardware GPU, audio start/pause/seek/stop, and no-device behavior. Retain the observed result, a log or comparison where available, or the reason a check could not run. |
 
 Record `success` only for an observed check. Use `failed` for a broken outcome, `unavailable`
-for a missing capability and `not_checked` for a deferred check. The release audit keeps
-any required check without successful evidence open. Publish structural results and synthetic
-comparisons. Keep personal paths and clipboard contents out of public evidence.
+for a missing capability and `not_checked` for a deferred check. A submitted receipt must
+cover every required check successfully. Record hardware GPU activity separately, including
+the reason if unavailable. Keep personal paths and clipboard contents out of public evidence.
 
 ### Submit the Windows desktop receipt
 
@@ -387,18 +386,18 @@ check. Every outcome starts as `not_checked`. Record a reason for any unavailabl
 GPU observation. Review the file for private data before submission. Duplicate
 JSON properties, including escaped spellings of the same name, invalidate a receipt.
 
-Run **Validate Windows AMD64 desktop device evidence** on the same release tag after the original
-tag-triggered Release run has finished. The intake workflow must be present on the default branch.
-Supply the original Release run ID and the receipt JSON array. Use the attempt from the selected
-runtime receipt in your observations. A successful retry can publish the release automatically.
-Once publication is authorized and intake succeeds, re-run the failed jobs of the original
-Release run. The assembly job validates the signed receipt against the candidate runtime record
-and package. [Desktop evidence intake](../.github/workflows/windows-desktop-device-evidence.yml)
+To submit evidence after the original tag-triggered Release run finishes, run
+[Validate Windows AMD64 desktop device evidence](../.github/workflows/windows-desktop-device-evidence.yml)
+on the same release tag. The workflow must be present on the default branch. Supply the original
+Release run ID and the receipt JSON array. Use the attempt from the selected runtime receipt.
+The workflow validates the observations against that package and retains a signed binding.
+It does not republish a release. If release assembly runs again and finds a signed receipt,
+it verifies the binding and observations before accepting them. Invalid evidence fails validation.
 
 ## Desktop audio verification
 
-Use the default WASAPI output on the owner's Windows AMD64 desktop for the required physical
-playback check. The ignored test opens the production audio output and checks sample consumption
+For the optional Windows playback check, use the default WASAPI output on the owner's
+AMD64 desktop. The ignored test opens the production audio output and checks sample consumption
 after start and seek, the position while paused, and consumption stopping when the player closes.
 The same fixture can supply optional playback observations with ALSA or CoreAudio.
 

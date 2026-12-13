@@ -158,13 +158,14 @@ try {
             throw 'Rehearsal checksums must cover exactly the 48 planned subjects.'
         }
     }
-    Assert-Rejected { & $assembler @Assembly @Desktop } 'Missing release assets:'
+    $tag = @{ TagAttestations=$true; ReleaseRunId=$Desktop.ReleaseRunId }
+    Assert-Rejected { & $assembler @Assembly @tag } 'Missing release assets:'
     $plan = @(Get-P4kxTaggedReleaseBundlePlan $Assembly.Version)
     if ($plan.Count -ne 21) { throw 'The five-target release requires 21 bundles.' }
     foreach ($entry in $plan) {
         Save-TestBundle (Join-Path $assets $entry.name) (New-TestBundle $entry $assets)
     }
-    & $assembler @Assembly @Desktop
+    & $assembler @Assembly @tag
 
     . (Join-Path $PSScriptRoot 'release-device-evidence-github.ps1')
     $certificate = (New-TestBundle $plan[0] $assets).verificationResult.signature.certificate
@@ -221,7 +222,7 @@ try {
     & $assembler @Assembly @Desktop | Out-Null
     foreach ($checksum in $checksums) {
         if ((Get-Content -LiteralPath (Join-Path $assets $checksum) -Raw) -cne $initial[$checksum]) {
-            throw 'A retry included the previous checksum outputs.'
+            throw 'Supplying a desktop receipt on retry changed the release checksums.'
         }
     }
 

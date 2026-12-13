@@ -24,8 +24,11 @@ paths and sibling executables when the corresponding runtime environment is abse
 
 Runtime evidence records actual successful GitHub step outcomes. Missing or skipped required
 smoke cases cannot produce a successful artifact. The artifact records native synthetic results
-and the observed status of device capabilities. Only the owner's Windows AMD64 desktop requires
-separate physical verification for the final integration gate.
+and the observed status of device capabilities. Physical checks require an interactive session
+and are optional on all targets. A release can publish on its first tag run. A missing desktop
+receipt leaves physical capabilities unchecked. Any submitted Windows AMD64 desktop receipt
+must match the original run, revision, package and executable and pass the
+[desktop evidence checks](../supported-platforms.md#submit-the-windows-desktop-receipt).
 
 Packages provide a bounded identity sidecar beside real executables. Update selection uses the
 compiled binary target and package kind, with a Release-page fallback when identity or assets
@@ -47,7 +50,7 @@ and the existing ReFS build optimization. Native setup/build/tests remain requir
 row; a helper incompatibility is a failed check, not permission to drop ARM64.
 
 The architecture-neutral add-on test lane may use available bpy wheels. Native P4KX runtime
-support requires the hosted checks on all five targets. The Windows AMD64 desktop check and
+support requires the hosted checks on all five targets. The optional Windows AMD64 desktop check and
 locally traced real-Archive export verification have separate evidence.
 
 ## Sources

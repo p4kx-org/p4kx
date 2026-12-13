@@ -94,6 +94,11 @@ function Find-P4kxDeviceIntakeArtifact([string]$CandidateRunId, [ValidateSet('ma
     }
     $name = "$Family-device-evidence-candidate-$CandidateRunId"
     $pages = @(Invoke-P4kxIntakeApi "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=$name" -Paginate)
+    if ($Family -ceq 'windows-desktop' -and $pages.Count -eq 1 -and
+        (Test-P4kxEvidenceInteger $pages[0].total_count) -and $pages[0].total_count -eq 0 -and
+        $pages[0].artifacts -is [array] -and $pages[0].artifacts.Count -eq 0) {
+        return @{}
+    }
     $candidates = @(foreach ($page in $pages) {
         foreach ($artifact in $page.artifacts) {
             $runId = [string]$artifact.workflow_run.id

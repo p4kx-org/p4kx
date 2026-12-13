@@ -109,8 +109,9 @@ The target runtime artifact includes both package hashes and executed binary has
 assembly rejects missing, skipped or mismatched package evidence and requires the complete
 [five-target release matrix](supported-platforms.md). Both hosted records above mark hardware GPU,
 dialogs, clipboard and physical audio as `not_checked`. ARM64 device behavior remains unverified.
-The release candidate separately requires [Windows AMD64 desktop verification](supported-platforms.md#windows-amd64-desktop-verification)
-of those four functions, including WASAPI playback.
+Maintainers can [test the packaged GUI on a Windows AMD64 desktop](supported-platforms.md#windows-amd64-desktop-verification)
+to observe these four functions, including WASAPI playback. Publication can proceed without
+a desktop receipt.
 
 ## Release integration
 
@@ -1007,8 +1008,8 @@ MCP check keeps the JSON-RPC response deadlines and bounds process exit and
 stderr capture within ten seconds after closing stdin.
 
 For release acceptance, repeat the native lifecycle checks with the actual release candidate
-and bind both its MSI and portable ZIP to the candidate revision and run attempt. Record the
-Windows AMD64 desktop and WASAPI checks separately from the hosted package evidence.
+and bind both its MSI and portable ZIP to the candidate revision and run attempt. Record any
+optional Windows AMD64 desktop and WASAPI observations separately from hosted package evidence.
 
 ### Dynamic parent-chain feedback experiment
 

@@ -51,8 +51,11 @@ function New-Artifact([long]$Id, [long]$RunId, [long]$RepositoryId, [string]$Nam
     }
 }
 
+$candidateConclusion = 'failure'
+$lookupPage = $null
 function Invoke-P4kxIntakeApi([string]$Resource, [switch]$Paginate) {
     $base = "repos/$env:GITHUB_REPOSITORY"
+    if ($Paginate -and $null -ne $lookupPage) { return $lookupPage }
     switch -CaseSensitive ($Resource) {
         "$base/git/ref/tags/$env:GITHUB_REF_NAME" {
             return @{ ref = $env:GITHUB_REF; object = @{ type = 'tag'; sha = 'f' * 40 } }
@@ -81,7 +84,7 @@ function Invoke-P4kxIntakeApi([string]$Resource, [switch]$Paginate) {
             return @{ total_count = 1; artifacts = @((New-Artifact 105 456 314 'windows-desktop-device-runtime-x86_64-pc-windows-msvc')) }
         }
 
-        "$base/actions/runs/456" { return New-Run 456 'release.yml' 'failure' 'push' }
+        "$base/actions/runs/456" { return New-Run 456 'release.yml' $candidateConclusion 'push' }
         "$base/actions/runs/456/artifacts?name=release-aarch64-apple-darwin" {
             return @{ total_count = 1; artifacts = @((New-Artifact 101 456 314 'release-aarch64-apple-darwin')) }
         }
@@ -111,6 +114,20 @@ if ($windowsDesktop['run-id'] -cne '50' -or $windowsDesktop['artifact-id'] -cne 
     throw 'Windows desktop lookup must ignore unrelated owners, workflows and unsuccessful runs.'
 }
 
+$lookupPage = @{ total_count = 0; artifacts = @() }
+$absent = Find-P4kxDeviceIntakeArtifact '456' 'windows-desktop'
+if ($absent -isnot [hashtable] -or $absent.Count -ne 0) { throw 'An absent optional receipt must produce no download IDs.' }
+Assert-Rejected { Find-P4kxDeviceIntakeArtifact '456' } 'No successful macos'
+foreach ($lookupPage in @(
+    @{ total_count = 0 }
+    @{ total_count = '0'; artifacts = @() }
+    @{ total_count = 1; artifacts = @() }
+    @{ total_count = 1; artifacts = @((New-Artifact 1002 51 314 'windows-desktop-device-evidence-candidate-456')) }
+)) {
+    Assert-Rejected { Find-P4kxDeviceIntakeArtifact '456' 'windows-desktop' } 'No successful windows-desktop'
+}
+$lookupPage = $null
+
 $platform = Get-P4kxIntakeMacosPlatform
 $minimum = [version]$platform.deployment_target
 $older = "$($minimum.Major - 1).0"
@@ -124,7 +141,9 @@ if ($candidate['packages-id'] -cne '101' -or $candidate['bundles-id'] -cne '102'
     $candidate['extension-id'] -cne '103' -or $candidate['extension-bundle-id'] -cne '104') {
     throw 'Intake must use the same tagged candidate for the DMG and Blender extension.'
 }
+$candidateConclusion = 'success'
 $windowsDesktop = Resolve-P4kxWindowsDesktopIntakeCandidate '456'
+$candidateConclusion = 'failure'
 if ($windowsDesktop['run-id'] -cne '456' -or $windowsDesktop['runtime-id'] -cne '105' -or
     $windowsDesktop['artifact-name'] -cne 'windows-desktop-device-evidence-candidate-456' -or $windowsDesktop.version -cne '0.5.0') {
     throw 'Windows desktop intake must bind the Windows AMD64 runtime receipt to the original tag run.'

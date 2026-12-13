@@ -233,8 +233,8 @@ if ($failure -cne 'Complete notes and GitHub body require separate paths.') {
 }
 & $assembler @assembly
 $failure = try { & $assembler @assembly -TagAttestations | Out-Null } catch { $_.Exception.Message }
-if ($failure -cnotmatch 'requires signed Windows AMD64 desktop evidence') {
-    throw 'Tagged assembly accepted an absent Windows AMD64 desktop receipt.'
+if ($failure -cnotmatch 'requires the candidate run ID') {
+    throw "Expected a missing candidate run ID error, observed '$failure'."
 }
 $receipt = Join-Path $notesFixture 'windows-desktop-evidence.json'
 $desktop = @{

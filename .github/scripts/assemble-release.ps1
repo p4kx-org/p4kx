@@ -38,6 +38,12 @@ The full source commit digest, defaulting to GITHUB_SHA or the current commit.
 .PARAMETER TagAttestations
 Requires the exact tagged publication assets and verified attestations before emitting checksums.
 
+.PARAMETER WindowsDesktopEvidencePath
+Optional Windows AMD64 device observations for the exact release run and package.
+
+.PARAMETER ReleaseRunId
+Original workflow run ID, required for tagged releases and supplied desktop evidence.
+
 .EXAMPLE
 ./assemble-release.ps1 -AssetDirectory assets -NotesPath release-notes.md -OutputNotesPath notes.md -Repository p4kx-org/p4kx
 #>
@@ -70,8 +76,8 @@ foreach ($output in $completePath, $bodyPath) {
         throw 'Release notes must be written outside the asset directory.'
     }
 }
-if ($TagAttestations -and (-not $WindowsDesktopEvidencePath -or -not $ReleaseRunId)) {
-    throw 'Tagged release assembly requires signed Windows AMD64 desktop evidence for its candidate run.'
+if ($TagAttestations -and -not $ReleaseRunId) {
+    throw 'Tagged release assembly requires the candidate run ID.'
 }
 if (-not $Version) {
     $workspace = & cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json

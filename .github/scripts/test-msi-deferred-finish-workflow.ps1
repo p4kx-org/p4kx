@@ -20,7 +20,7 @@ foreach ($workflow in @($release, $producer, $consumer)) {
 Assert-DeferredWorkflow ($release.Contains('windows-msi-deferred-finish: ${{ github.event_name == ''workflow_dispatch'' && github.ref_type == ''branch'' && inputs.windows-only && inputs.windows-msi-deferred-finish }}') -and
     $producer.Contains('windows-msi-deferred-finish: ${{ inputs.windows-msi-deferred-finish }}')) 'Only an explicit Windows-only branch dispatch can forward the diagnostic request.'
 $publish = [regex]::Match($release, '(?ms)^  publish:\r?\n.*\z').Value
-Assert-DeferredWorkflow ($publish.Contains('if: github.ref_type == ''tag'' && !inputs.windows-msi-deferred-finish')) 'The diagnostic flag must explicitly exclude release publication.'
+Assert-DeferredWorkflow ($publish -cmatch '(?m)^    if: github\.event_name == ''push'' && github\.ref_type == ''tag'' && !inputs\.windows-msi-deferred-finish\r?$') 'Only tag pushes with deferred MSI Finish disabled may publish.'
 $admission = & $ReadStep $release 'Validate manual package scope'
 $preflight = & $ReadStep $consumer 'Prepare installer inputs and the independent step allowance'
 $delay = & $ReadStep $consumer 'Defer the outer MSI Finish wait for manual diagnosis'
