@@ -12,6 +12,7 @@ use p4kx_export::{CatalogOptions, CatalogPublicationMode, Kind, build_catalog_fr
 use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, Record, TreeBuilder};
 use serde_json::Value;
 
+use self::fields::Counts;
 use crate::real_archive_auto_spawns::provenance::Origins;
 use crate::real_archive_catalog_table_parity::{
     self, Origins as CatalogOrigins, Table, TestResult, first_difference, project_full_value,
@@ -50,15 +51,9 @@ pub(crate) fn read_complete_table(
 #[ignore = "standalone cold query: configure the installed Archive and expected Build"]
 fn installed_medical_tier_cold_query() -> TestResult {
     equipment_input::with_archive(|archive| {
-        with_complete(archive, |sdk| {
-            print_line(&format!(
-                "Medical Tier SDK cold query: rows={} sourceUses={} physicalSources={}",
-                sdk.rows.len(),
-                sdk.source_inventory.iter_uses().len(),
-                sdk.source_inventory.iter_sources().len(),
-            ));
-            Ok(())
-        })
+        with_complete(archive, |_| Ok(()))?;
+        print_line("Medical Tier SDK cold query verified");
+        Ok(())
     })
 }
 
@@ -109,12 +104,12 @@ fn installed_medical_tier_sdk_matches_original_physical_definitions() -> TestRes
         return Err("expected a physical index outside the original Record table".into());
     }
     verify_missing(&archive, &parsed)?;
-    let counts = parsed.with_medical_item_tier_configs(
+    parsed.with_medical_item_tier_configs(
         CatalogRecordSelection::All,
         None,
-        |snapshot| {
+        |snapshot| -> TestResult {
             verify_coverage(&archive, &snapshot)?;
-            let counts = verify_original(&archive, &entry, &forge, &watch, &original, &snapshot)?;
+            let status = verify_original(&archive, &entry, &forge, &watch, &original, &snapshot)?;
             if let Some(row) = snapshot.rows.first() {
                 let index = *row
                     .source()
@@ -123,15 +118,11 @@ fn installed_medical_tier_sdk_matches_original_physical_definitions() -> TestRes
                     .ok_or("selected physical tier index")?;
                 verify_point(&archive, &parsed, index, &wire_row(row)?)?;
             }
-            Ok::<_, Box<dyn std::error::Error>>(counts)
+            watch.check()?;
+            print_line(status);
+            Ok(())
         },
-    )??;
-    watch.check()?;
-    print_line(&format!(
-        "medical tier SDK original parity: rows={} checkedCells={} tierSlots={}",
-        counts.rows, counts.checked_cells, counts.tier_slots,
-    ));
-    Ok(())
+    )?
 }
 
 fn original_records<'forge>(
@@ -156,13 +147,6 @@ fn original_records<'forge>(
     Ok(owners)
 }
 
-#[derive(Default)]
-struct Counts {
-    rows: usize,
-    checked_cells: usize,
-    tier_slots: usize,
-}
-
 fn verify_original<'source>(
     archive: &Archive,
     entry: &DataForgeEntry,
@@ -170,7 +154,7 @@ fn verify_original<'source>(
     watch: &ArchiveWatch,
     original: &[Record<'source>],
     sdk: &MedicalItemTierSnapshot<'_>,
-) -> TestResult<Counts> {
+) -> TestResult<&'static str> {
     if original.len() != sdk.rows.len() {
         return Err("SDK and original medical tier family cardinality differ".into());
     }
@@ -219,16 +203,44 @@ fn verify_original<'source>(
                 format!("medical tier marker and retained Full payloads differ at {path}").into(),
             );
         }
-        counts.rows += 1;
         counts.checked_cells += result.checked_cells;
         counts.tier_slots += result.tier_slots;
     }
-    if counts.tier_slots == 0 || counts.checked_cells == 0 {
-        return Err(
-            "the native fixture must exercise authored tier slots and original contributors".into(),
+    tier_coverage_status(&counts)
+}
+
+fn tier_coverage_status(counts: &Counts) -> TestResult<&'static str> {
+    match (counts.checked_cells, counts.tier_slots) {
+        (0, 0) => Err("medical tier parity requires checked cells and tier slots".into()),
+        (0, _) => Err("medical tier parity requires checked cells".into()),
+        (_, 0) => Err("medical tier parity requires tier slots".into()),
+        _ => Ok("Medical Tier SDK original parity verified"),
+    }
+}
+
+#[test]
+fn tier_coverage_requires_both_metrics_without_logging_their_values() -> TestResult {
+    for (checked_cells, tier_slots, missing) in [
+        (0, 0, "checked cells and tier slots"),
+        (0, 1, "checked cells"),
+        (1, 0, "tier slots"),
+    ] {
+        let error = tier_coverage_status(&Counts {
+            checked_cells,
+            tier_slots,
+        })
+        .expect_err("missing medical tier coverage must fail");
+        assert_eq!(
+            error.to_string(),
+            format!("medical tier parity requires {missing}")
         );
     }
-    Ok(counts)
+    let status = tier_coverage_status(&Counts {
+        checked_cells: 1,
+        tier_slots: 1,
+    })?;
+    assert_eq!(status, "Medical Tier SDK original parity verified");
+    Ok(())
 }
 
 fn verify_point(

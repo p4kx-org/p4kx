@@ -7,5 +7,13 @@
   "license": "MIT OR Apache-2.0",
   "dependencies": {
     "@actions/artifact": "6.3.1"
+  },
+  "overrides": {
+    "archiver-utils": {
+      "glob": "15.0.3"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.13"
+    }
   }
 }
