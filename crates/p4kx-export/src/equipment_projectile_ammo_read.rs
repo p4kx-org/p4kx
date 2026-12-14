@@ -12,6 +12,7 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::ammo_definition::{
     self, AmmoDefinition, AmmoSelection, PreparedAmmoDefinition,
 };
+use crate::catalog_v3::catalog_ammo_bindings::AmmoBinding;
 use crate::catalog_v3::catalog_item_components;
 use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
 use crate::catalog_v3::catalog_weapon_projectile_ammo::{self, WeaponProjectileAmmoSelection};
@@ -36,6 +37,7 @@ pub struct ProjectileAmmoOwner<'source> {
 }
 
 pub(super) struct ProjectileInputs<'source> {
+    pub(super) bindings: Vec<AmmoBinding<'source>>,
     pub(super) actions: Vec<WeaponActions<'source>>,
     pub(super) declarations: Vec<catalog_weapon_projectile_ammo::OwnerDeclaration>,
     pub(super) selections: Vec<WeaponProjectileAmmoSelection>,
@@ -124,6 +126,7 @@ pub(super) fn read_inputs<'source>(
     coverage.incomplete_fields.sort_unstable();
     coverage.incomplete_fields.dedup();
     Ok(routes.map(|routes| ProjectileInputs {
+        bindings: routes.bindings,
         actions: routes.actions,
         declarations: routes.declarations,
         selections: routes.selections,

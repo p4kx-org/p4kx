@@ -143,7 +143,7 @@ impl SelectedTables {
         self.insert_table(
             jump_inventory::ENDPOINTS,
             inventory.endpoints,
-            inventory.diagnostic,
+            inventory.diagnostic.clone(),
         )?;
         self.insert_table(
             jump_inventory::CONNECTIONS,

@@ -528,15 +528,15 @@ The command line behaves the same way: `p4kx extract` stops and exits with code 
 
 ### Windows
 
-Windows releases provide AMD64 (`x86_64-pc-windows-msvc`) and ARM64
-(`aarch64-pc-windows-msvc`) packages. Choose the target matching your device:
+In Windows package names, replace `<cpu>` with `x86_64` for AMD64 or `aarch64` for ARM64.
 
-- **`P4KX-<version>-<target>.msi`** installs for the current user only, without
+- **`P4KX-<version>-windows-<cpu>.msi`** installs for the current user only, without
   administrator rights, into `%LOCALAPPDATA%\Programs\P4KX`. It installs `p4kx-gui.exe`,
   `p4kx.exe` and `p4kx-mcp.exe`, adds P4KX to the Start menu and that folder to your `PATH`, so
-  `p4kx` works in a new terminal. A newer MSI replaces the installed version in place; uninstall
+  `p4kx` works in a new terminal. If necessary, restart the terminal application or sign out
+  and back in to refresh `PATH`. A newer MSI replaces the installation in place. Uninstall
   through **Settings › Apps**.
-- **`P4KX-<version>-<target>-portable.zip`** holds `p4kx-gui.exe`, `p4kx.exe` and `p4kx-mcp.exe`
+- **`P4KX-<version>-windows-<cpu>-portable.zip`** holds `p4kx-gui.exe`, `p4kx.exe` and `p4kx-mcp.exe`
   to run from any folder, without installing anything.
 
 Both keep their settings in `%APPDATA%\P4KX\settings.toml`, so switching between them or

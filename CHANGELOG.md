@@ -10,6 +10,33 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-13
+
+### Added
+
+- The reduced Basetool Catalog identifies default tool attachments and conflicting alternatives.
+  Burst, charge and conditional modes retain their inputs and links to individual action nodes.
+- Both jump tables list verified missing container paths in order, including repeated occurrences,
+  when every path is safe to report.
+
+### Changed
+
+- Package names now use the operating system and CPU, for example
+  `P4KX-0.5.2-windows-x86_64.msi`. The update checker also recognises previous filenames.
+
+### Fixed
+
+- Standard ZIP members inside Containers can prove unencrypted origin through matching
+  local and central header evidence. This includes Starmap and shop data. Encrypted
+  ancestors still take precedence.
+- Cargo origin markers follow observed selections, including nested mounts and empty inventories.
+  Starmap placements include the Record used for the GUID match. Shop classifications retain
+  the Registry attribute used for the selection. Incomplete evidence stays unknown unless a
+  contributor is proven encrypted.
+- The Windows installer runs its PATH helper without opening console windows. A desktop
+  notification failure is logged separately and cannot undo a successful installation.
+  PATH changes, ownership and transaction checks remain mandatory.
+
 ## [0.5.1] - 2026-12-13
 
 ### Added

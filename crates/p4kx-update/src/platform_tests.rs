@@ -117,6 +117,40 @@ fn the_running_target_uses_compile_time_architecture() {
 }
 
 #[test]
+fn package_names_identify_the_os_and_binary_architecture() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut names = Vec::new();
+    for row in supported_targets()? {
+        for package in &row.packages {
+            let name = asset_filename("0.5.2", row.platform(), *package)?
+                .ok_or("missing native package filename")?;
+            names.push(name);
+        }
+    }
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "P4KX-0.5.2-linux-aarch64.AppImage",
+            "P4KX-0.5.2-linux-aarch64.deb",
+            "P4KX-0.5.2-linux-aarch64.flatpak",
+            "P4KX-0.5.2-linux-aarch64.tar.gz",
+            "P4KX-0.5.2-linux-x86_64.AppImage",
+            "P4KX-0.5.2-linux-x86_64.deb",
+            "P4KX-0.5.2-linux-x86_64.flatpak",
+            "P4KX-0.5.2-linux-x86_64.tar.gz",
+            "P4KX-0.5.2-macos-aarch64.dmg",
+            "P4KX-0.5.2-windows-aarch64-portable.zip",
+            "P4KX-0.5.2-windows-aarch64.msi",
+            "P4KX-0.5.2-windows-x86_64-portable.zip",
+            "P4KX-0.5.2-windows-x86_64.msi",
+        ],
+        "each supported package has its own public filename"
+    );
+    Ok(())
+}
+
+#[test]
 fn macos_assets_and_binary_identity_follow_the_single_apple_silicon_row()
 -> Result<(), Box<dyn std::error::Error>> {
     let macos = Platform {
@@ -124,8 +158,8 @@ fn macos_assets_and_binary_identity_follow_the_single_apple_silicon_row()
         arch: Architecture::Arm64,
     };
     assert_eq!(
-        asset_filename("0.5.0", macos, PackageKind::Dmg)?.as_deref(),
-        Some("P4KX-0.5.0-aarch64-apple-darwin.dmg"),
+        asset_filename("0.5.2", macos, PackageKind::Dmg)?.as_deref(),
+        Some("P4KX-0.5.2-macos-aarch64.dmg"),
         "canonical Apple Silicon DMG asset"
     );
     assert_eq!(

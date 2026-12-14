@@ -46,6 +46,7 @@ fn the_unselected_encrypted_ancestor_contributes_its_real_transform_and_route() 
     let system = proof::present(leaf, "system", &json!("canary"), Some(true))?;
     let name = proof::present(leaf, "entityName", &json!("site"), Some(true))?;
     let parent = proof::present(leaf, "placedUnderGuid", &json!(guid(PARENT)), Some(true))?;
+    assert_owner_selector(&catalog, leaf, false)?;
     assert!(has(&catalog, position, ROOT_XML, "@pos")?);
     assert!(has(&catalog, position, ROOT_XML, "@rot")?);
     assert!(has(&catalog, position, ROOT_XML, "@name")?);
@@ -99,13 +100,60 @@ fn ambiguity_uses_the_two_decisive_placements_and_a_repeat_keeps_its_selected_ro
     let double = placement(&catalog, DOUBLE)?;
     let position = proof::cell(double, "position", "absent")?;
     assert_eq!(at(position, "/sourceSetComplete")?, true);
+    assert_eq!(at(position, "/containsEncryptedSource")?, true);
+    assert_owner_selector(&catalog, double, true)?;
     assert!(has(&catalog, position, "stantonsystem.xml", "@pos")?);
     assert!(has(&catalog, position, "terrasystem.xml", "@pos")?);
     let jump = placement(&catalog, JUMP)?;
-    let position = proof::present(jump, "position", &json!([0.0, 0.0, 50.0]), None)?;
+    let position = proof::present(jump, "position", &json!([0.0, 0.0, 50.0]), Some(true))?;
+    assert_owner_selector(&catalog, jump, true)?;
     assert!(has(&catalog, position, "stantonsystem.xml", "@pos")?);
     assert!(!has(&catalog, position, "terrasystem.xml", "@pos")?);
     proof::closure(&catalog)
+}
+
+pub(super) fn assert_owner_selector(catalog: &Value, row: &Value, encrypted: bool) -> TestResult {
+    let guid = at(row, "/objectGuid")?;
+    assert_eq!(
+        at(guid, "/containsEncryptedSource")?,
+        encrypted,
+        "Record owner encryption"
+    );
+    let header = proof::uses(catalog, guid)?;
+    let [owner] = header.as_slice() else {
+        return Err("one original Starmap Record GUID".into());
+    };
+    let source = at(owner, "/source")?;
+    let location = at(owner, "/location")?;
+    let encryption = at(owner, "/effectiveEncryption")?;
+    assert_eq!(
+        at(location, "/namespace")?,
+        "dataforgeRecordHeader",
+        "the original header owns the GUID"
+    );
+    assert_eq!(
+        at(location, "/field")?,
+        "guid",
+        "the header GUID is the join key"
+    );
+    assert_eq!(
+        at(owner, "/role")?,
+        "payload",
+        "the GUID carries the original value"
+    );
+    for field in ["position", "system", "entityName", "placedUnderGuid"] {
+        let inputs = proof::uses(catalog, row.get(field).ok_or("placement field")?)?;
+        assert!(
+            inputs.iter().any(|used| {
+                used.get("role").and_then(Value::as_str) == Some("selector")
+                    && used.get("source") == Some(source)
+                    && used.get("location") == Some(location)
+                    && used.get("effectiveEncryption") == Some(encryption)
+            }),
+            "missing {field} selector for {source} {location} among {inputs:?}"
+        );
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

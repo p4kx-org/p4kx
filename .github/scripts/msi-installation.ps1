@@ -180,6 +180,7 @@ function Assert-P4kxPostExecuteRollback([string]$Log) {
         ($end + 'InstallExecute\. Return value 1\.$'),
         ($end + 'P4kxRollbackProbe\. Return value 3\.$'),
         ($engine + 'CustomActionRollback\(Action=P4kxPathRollback,[^\r\n]*\)$'),
+        ($engine + 'CustomActionRollback\(Action=P4kxPathNotifyRollback,[^\r\n]*\)$'),
         ($end + 'INSTALL\. Return value 3\.$')
     )
     $next = 0

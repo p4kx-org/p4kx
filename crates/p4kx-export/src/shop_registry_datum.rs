@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRole, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue};
 
 use crate::CatalogError;
 use crate::catalog_read::original::{EntryXml, XmlAttributeSource};
@@ -82,16 +82,21 @@ impl RegistryAttributeOrigin {
         value: Option<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         let value = value.map_or(SourceValue::Absent, SourceValue::Present);
+        let (usage, complete) = self.observe(SourceUseRole::Conversion)?;
+        Ok(sources.value(value, usage.as_slice(), complete))
+    }
+
+    pub(crate) fn observe(
+        &self,
+        role: SourceUseRole,
+    ) -> Result<(Option<SourceUse>, bool), CatalogError> {
         match self {
             Self::Original {
                 attribute,
                 complete,
-            } => {
-                let usage = attribute.observe(SourceUseRole::Conversion)?;
-                Ok(sources.value(value, &[usage], *complete))
-            }
+            } => Ok((Some(attribute.observe(role)?), *complete)),
             #[cfg(test)]
-            Self::Fixture => Ok(sources.value(value, &[], false)),
+            Self::Fixture => Ok((None, false)),
         }
     }
 }

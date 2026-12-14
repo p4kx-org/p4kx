@@ -3,6 +3,8 @@
 
 //! Maintains transactional per-user MSI PATH ownership.
 
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(windows)]
 use p4kx_msi_path::{Error, notification};
 

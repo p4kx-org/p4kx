@@ -43,6 +43,7 @@ fn missing_vehicle_source_preserves_an_unresolved_class_attachment() -> TestResu
 fn observed_item_mounts_keep_the_physical_vehicle_join_despite_a_missing_implementation()
 -> TestResult {
     const INSTALLED: u128 = 3;
+    const UNDECLARED_PORT_TARGET: u128 = 5;
     let host = TestEntity::new(1, "FixtureShip", format!("{SHIP_PATH}.xml"))
         .vehicle(MISSING_IMPLEMENTATION, "")
         .port(TestPort::new("left_mount").flags("$editable $swaponly"))
@@ -50,10 +51,12 @@ fn observed_item_mounts_keep_the_physical_vehicle_join_despite_a_missing_impleme
         .loadout(TestLoadout::Manual(vec![
             TestLoadoutEntry::reference("left_mount", INSTALLED),
             TestLoadoutEntry::reference("right_mount", INSTALLED),
+            TestLoadoutEntry::reference("undeclared", UNDECLARED_PORT_TARGET),
         ]));
     let parts = [
         (INSTALLED, "FixtureInstalledTurret"),
         (4, "FixtureSpareTurret"),
+        (UNDECLARED_PORT_TARGET, "FixtureWithoutFlags"),
     ]
     .map(|(guid, class)| {
         TestEntity::new(
@@ -70,12 +73,12 @@ fn observed_item_mounts_keep_the_physical_vehicle_join_despite_a_missing_impleme
 }
 
 fn verify_item_mounts(document: &Value) -> TestResult {
-    let [mounted, spare] = document["catalog"]["items"]
+    let [mounted, spare, without_flags] = document["catalog"]["items"]
         .as_array()
         .ok_or("physical Items")?
         .as_slice()
     else {
-        return Err("expected the installed and spare Items".into());
+        return Err("expected three physical Items".into());
     };
     let [host, _] = loadouts_in_catalog(document)? else {
         return Err("expected both physical vehicles".into());
@@ -83,6 +86,8 @@ fn verify_item_mounts(document: &Value) -> TestResult {
     assert!(host.get("portInventoryMissingSource").is_some());
     let mounted_counts = &mounted["defaultMountEditability"];
     assert_eq!(mounted_counts["state"], "present");
+    assert_eq!(mounted_counts["containsEncryptedSource"], false);
+    verify_missing_flags(host, without_flags)?;
     let counts = &mounted_counts["value"];
     assert_eq!(counts["editable"], 1);
     assert_eq!(counts["uneditable"], 1);
@@ -113,6 +118,26 @@ fn verify_item_mounts(document: &Value) -> TestResult {
     assert_eq!(spare_counts["value"]["uneditable"], 0);
     assert_eq!(spare_counts["value"]["vehicleRecordCount"], 0);
     assert_eq!(spare_counts["value"]["byVehicle"], json!([]));
+    Ok(())
+}
+
+fn verify_missing_flags(host: &Value, without_flags: &Value) -> TestResult {
+    let unknown = &without_flags["defaultMountEditability"];
+    assert_eq!(unknown["state"], "present");
+    assert_eq!(unknown["value"]["absentFlags"], 1);
+    assert_eq!(unknown.get("containsEncryptedSource"), Some(&Value::Null));
+    let port = host["ports"]
+        .as_array()
+        .ok_or("host ports")?
+        .iter()
+        .find(|port| port["itemGuid"]["value"] == without_flags["guid"]["value"])
+        .ok_or("mount without a port declaration")?;
+    assert_eq!(port["itemGuid"]["containsEncryptedSource"], false);
+    assert_eq!(port["flags"]["state"], "absent");
+    assert_eq!(
+        port["flags"].get("containsEncryptedSource"),
+        Some(&Value::Null)
+    );
     Ok(())
 }
 

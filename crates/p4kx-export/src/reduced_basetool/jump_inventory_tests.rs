@@ -4,15 +4,20 @@
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, ArchiveWatch};
 use serde_json::{Value, json};
 
 use super::ReducedError;
 use super::jump_inventory::{self, JumpInventory};
 use super::jump_point_configuration;
-use crate::StarmapTraversalBudget;
+use super::plan;
+use super::selected_tables::{SelectedTables, is_staged_dataset};
 use crate::catalog_queries::starmap::{self, JumpInventorySnapshot};
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use crate::catalog_read::loose_archive_path;
+use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
+use crate::catalog_table::DatasetAvailability;
+use crate::{HealthText, StarmapTraversalBudget};
 
 #[path = "../../tests/catalog_schema/sdk_jump_inventory_fixture.rs"]
 mod fixture;
@@ -214,10 +219,35 @@ fn stage(snapshot: &JumpInventorySnapshot, scratch: &Path) -> Result<JumpInvento
     jump_inventory::stage(snapshot, None, scratch, None)
 }
 
+pub(super) fn render_pair(scratch: &Path, jumps: JumpInventory) -> TestResult<Value> {
+    let mut staged = SelectedTables::default();
+    staged.jumps(jumps)?;
+    for path in plan::SELECTION {
+        if !is_staged_dataset(path)
+            || [jump_inventory::ENDPOINTS, jump_inventory::CONNECTIONS].contains(&path)
+        {
+            continue;
+        }
+        if path.contains('.') {
+            staged.table(path, StagedCatalogTable::empty(DatasetAvailability::Absent))?;
+        } else {
+            staged.sequence(
+                path,
+                StagedCatalogRows::new(scratch, None).finish_sequence()?,
+            )?;
+        }
+    }
+    let tables = staged.finish()?;
+    let wire = serde_json::to_value(&tables)?;
+    assert!(tables.take_spool_failure().is_none());
+    Ok(wire)
+}
+
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn installed_jump_operator_links_resolve_to_reduced_configuration_rows() -> TestResult {
     let archive = Archive::open(p4kx_testkit::real_archive_path()?)?;
+    let watch = ArchiveWatch::new(&archive);
     let scratch = tempfile::tempdir()?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
@@ -233,11 +263,17 @@ fn installed_jump_operator_links_resolve_to_reduced_configuration_rows() -> Test
         .ok_or("configurations")?;
     let inventory =
         parsed.read_starmap_placement_inventory(&[], StarmapTraversalBudget::new(), None)?;
-    let missing = inventory.verified_missing_jump_targets;
-    let staged = jump_inventory::stage(&inventory.jumps, missing, scratch.path(), None)?;
-    let table = serde_json::to_value(staged.endpoints)?;
-    let endpoints = table
-        .get("rows")
+    let expected = inventory.verified_missing_jump_targets.clone();
+    let staged = jump_inventory::stage(
+        &inventory.jumps,
+        inventory.verified_missing_jump_targets,
+        scratch.path(),
+        None,
+    )?;
+    let wire = render_pair(scratch.path(), staged)?;
+    check_missing_targets(&wire, expected)?;
+    let endpoints = wire
+        .pointer("/placements/jumpEndpoints/rows")
         .and_then(Value::as_array)
         .ok_or("endpoints")?;
     let mut verified = 0;
@@ -252,15 +288,42 @@ fn installed_jump_operator_links_resolve_to_reduced_configuration_rows() -> Test
             verified += check_operator(entity, configurations)?;
         }
     }
+    watch.check()?;
     assert!(verified > 0, "expected a size-bearing jump operator");
     writeln!(
         io::stdout().lock(),
-        "systems={} endpoints={} missing={missing:?} sizedLinks={verified} connections={} incompletePartners={}",
+        "build={} systems={} endpoints={} sizedLinks={verified} connections={} incompletePartners={}",
+        archive.build().ok_or("Archive build")?.change_number(),
         inventory.jumps.coverage.systems,
         endpoints.len(),
         inventory.jumps.connections.rows().len(),
         inventory.jumps.coverage.incomplete_partner_occurrences
     )?;
+    Ok(())
+}
+
+fn check_missing_targets(wire: &Value, expected: Option<Vec<HealthText>>) -> TestResult {
+    let endpoints = wire.pointer("/placements/jumpEndpoints/diagnostic");
+    let connections = wire.pointer("/projections/jumpConnections/diagnostic");
+    assert_eq!(endpoints, connections, "both tables report the same survey");
+    let Some(mut declared) = expected else {
+        assert!(endpoints.is_none(), "no missing targets were verified");
+        return Ok(());
+    };
+    let diagnostic = endpoints.ok_or("missing jump diagnostic")?;
+    assert_eq!(diagnostic.get("occurrences"), Some(&json!(declared.len())));
+    let paths = diagnostic.get("missingContainerPaths");
+    if declared.iter().all(|path| loose_archive_path::valid(path)) {
+        declared.sort_unstable();
+        assert_eq!(
+            paths,
+            Some(&serde_json::to_value(declared)?),
+            "all original paths"
+        );
+    } else {
+        assert!(paths.is_none(), "unsafe paths require a count alone");
+    }
+    writeln!(io::stdout().lock(), "jump diagnostic {diagnostic}")?;
     Ok(())
 }
 

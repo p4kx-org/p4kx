@@ -125,10 +125,16 @@ impl Freight {
         installed: &BTreeMap<&[u32], Option<InstalledGrid<'_>>>,
     ) -> Result<Self, ReducedError> {
         let mut complete = original.scu_complete;
-        let mut encrypted = original.scu.contains_encrypted_source;
+        let mut encrypted = cell::merge_encryption(
+            original.scu.contains_encrypted_source,
+            original.grids_with_issue.contains_encrypted_source,
+        );
         let mut total = 0.0;
         let mut positions = BTreeSet::new();
         for mount in &original.mounts {
+            encrypted = cell::merge_encryption(encrypted, mount.position.contains_encrypted_source);
+            encrypted =
+                cell::merge_encryption(encrypted, mount.capacity_scu.contains_encrypted_source);
             let Some(position) = mount.position.value.as_ref() else {
                 complete = false;
                 continue;

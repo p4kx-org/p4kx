@@ -74,6 +74,11 @@ pub(crate) struct CargoReader<'f> {
     containers: HashMap<Guid, Result<Container<'f>, ContainerReadError>>,
 }
 
+struct ObservedLoadout<'tree, 'read, 'source> {
+    root: &'tree EntityNode,
+    observation: &'tree mut Observation<'read, 'source>,
+}
+
 impl<'f> CargoReader<'f> {
     pub(crate) fn new(forge: &'f DataForge<'f>) -> Self {
         Self {
@@ -94,18 +99,19 @@ impl<'f> CargoReader<'f> {
 
     pub(crate) fn read_observed(
         &mut self,
+        root: &EntityNode,
         entries: &[LoadoutEntry<'_>],
         trees: &mut TreeBuilder<'f>,
         observation: &mut Observation<'_, 'f>,
     ) -> Cargo {
-        self.read_inner(entries, trees, Some(observation))
+        self.read_inner(entries, trees, Some(ObservedLoadout { root, observation }))
     }
 
     fn read_inner(
         &mut self,
         entries: &[LoadoutEntry<'_>],
         trees: &mut TreeBuilder<'f>,
-        mut observation: Option<&mut Observation<'_, 'f>>,
+        mut observed: Option<ObservedLoadout<'_, '_, 'f>>,
     ) -> Cargo {
         let mut grids = Vec::new();
         for entry in entries {
@@ -113,11 +119,11 @@ impl<'f> CargoReader<'f> {
                 continue;
             };
             let admission = CargoAdmission::of(node);
-            if let Some(observation) = observation.as_deref_mut() {
-                observation.admission(node, admission);
+            if let Some(loadout) = &mut observed {
+                loadout.observation.admission(node, admission);
             }
             if matches!(admission, CargoAdmission::Grid) {
-                grids.push(self.grid(entry, node, trees, observation.as_deref_mut()));
+                grids.push(self.grid(entry, node, trees, observed.as_mut()));
             }
         }
         let with_issue = grids.iter().filter(|grid| grid.scu.is_none()).count();
@@ -125,8 +131,8 @@ impl<'f> CargoReader<'f> {
         let scu = grids.iter().filter_map(|grid| grid.scu).sum::<f64>();
         let mut visited = 0;
         let cells = known.then(|| total_cells(&grids, &mut visited)).flatten();
-        if let Some(observation) = observation {
-            observation.note_cell_fold(visited);
+        if let Some(loadout) = observed {
+            loadout.observation.note_cell_fold(visited);
         }
         Cargo {
             scu: known.then(|| round_capacity(scu)),
@@ -141,7 +147,7 @@ impl<'f> CargoReader<'f> {
         entry: &LoadoutEntry<'_>,
         node: &EntityNode,
         trees: &mut TreeBuilder<'f>,
-        mut observation: Option<&mut Observation<'_, 'f>>,
+        observed: Option<&mut ObservedLoadout<'_, '_, 'f>>,
     ) -> CargoGrid {
         let mut grid = CargoGrid {
             port: entry.path().to_owned(),
@@ -156,9 +162,9 @@ impl<'f> CargoReader<'f> {
             issue: None,
         };
         let origin = if let Some(container) = grid.container {
-            let capture = observation
+            let capture = observed
                 .as_ref()
-                .map(|observation| observation.capture());
+                .map(|loadout| loadout.observation.capture());
             match self.container(container, trees, capture) {
                 Err(error) => {
                     grid.issue = Some(error.for_guid(container));
@@ -173,8 +179,10 @@ impl<'f> CargoReader<'f> {
             grid.issue = Some("the Entity names no inventory container".to_owned());
             None
         };
-        if let Some(observation) = &mut observation {
-            observation.mount(entry, node, &grid, origin);
+        if let Some(loadout) = observed {
+            loadout
+                .observation
+                .mount(loadout.root, entry, node, &grid, origin);
         }
         grid
     }

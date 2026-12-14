@@ -73,11 +73,63 @@ checks LIVE eligibility and selected completeness before applying the upload.
   resolution issues. Any selected link into an omitted arena needs a typed,
   resolvable reduced reference.
 
+## Interpreting encryption markers
+
+Use each cell's `containsEncryptedSource` independently. Under
+[ADR 0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md),
+`true` means at least one contributor or enclosing Entry is proven encrypted.
+`false` requires complete evidence of unencrypted storage for every contributor
+and ancestor. `null` means the remaining evidence cannot establish either result.
+A present value, a supplied Archive key and complete export health can all
+coexist with `null`. When a route requires proof of unencrypted origin, admit
+only `false`. Apply game-text and media restrictions independently.
+
+| Field | Inputs that can leave a present value with an unknown marker |
+| --- | --- |
+| `placements.starmapPlacements` → `position`, `system`, `placedUnderGuid`, `entityName` | Physical Record selection and the container path to the placed object, including embedded XML. A plain outer Entry does not settle a child ZIP member with no supported encryption declaration. Lossy XML can also leave the selection incomplete. |
+| `shops` → `kind`, `brand`, `starmapObjectGuid` | The classification uses the Registry ID and matching container observations. The location join uses the selected name and Record evidence. Embedded entries and incomplete selectors can leave the marker unknown even for an unencrypted Registry. |
+| `projections.shipBaseFacts` → `cargo.mounts[].position`, `cargo.scu`, `cargo.gridsWithIssue`, `cargo.freight` | A position depends on the selected Loadout path. Totals also depend on membership and the inputs used for the aggregate. Incomplete selection evidence can leave a marker unknown even when each reported capacity is unencrypted. `scuComplete` concerns the amount. |
+| `items` → `defaultMountEditability` | Each counted mount contributes its selection and effective flags. An entry without an observed port definition can contribute to `absentFlags` without establishing the origin of the flag state. |
+| `ships` → `vehicleKind` | A path-based classification can survive an unavailable vehicle implementation. Inspect the field's `missingSource` for the failed lookup. |
+
+These are conditional outcomes. Preserve the marker supplied with each new
+Build. For an ordinary embedded ZIP, a matched pair of local and central
+headers can establish an unencrypted member under
+[ADR 0418](adr/0418-paired-zip-flags-in-containers.md). Neither the outer
+Entry's marker nor the central flags in isolation establish that result.
+
+On LIVE Build 13220821 all three main system descriptors have matching clear
+flags, plain outer Entries and no CIG fields. All three passed keyless
+length and CRC-32 verification. Across 1,189 placement rows, all 1,189
+positions, systems and entity names and the 1,186 present parent GUIDs have
+`containsEncryptedSource: false`. Every placement still depends on its own
+route and Record. Keep the markers on `definitions.starmapObjects` separate.
+
+The cargo position includes the ordinal within its parent. Inherited XML
+siblings can shift this ordinal even for a mount from a Record. A proven
+encrypted XML port name in the effective prefix marks the position as
+having an encrypted contributor. Later siblings have no effect. When that
+order cannot be attributed, the position retains an unknown marker unless
+an input proves encryption. The totals depend on grid membership, storage
+selection and capacity inputs. An explicit empty Record target can prove
+why a preceding grid was excluded. An unresolved replacement cannot.
+Read the marker on each total independently of the position marker and
+the `scuComplete` flag.
+
+On LIVE Build 13220821 all 590 present shop kinds, 301 brands and 1,000
+location GUIDs have a clear marker. Of 2,120 cargo positions, 2,056 have a
+clear marker, 21 have an encrypted contributor and 43 retain an unknown
+marker. The two aggregates each gain 429 clear markers. The remaining
+unknowns cover 537 present SCU totals and 545 grid issue counts. In the
+same Build, 15 editability summaries lack complete port evidence and one
+vehicle classification lacks its implementation source. Preserve these
+unknowns independently of whether a value is available.
+
 ## Top-level data
 
 | Dataset | Retained scope |
 | --- | --- |
-| `items` | GUID, class name, Record path, item class, playability and variant link. |
+| `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
 | `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
 | `loadouts` | Ship and vehicle roots with recursively resolved installed-part slots. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. Exclude standalone Item roots and `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
@@ -251,10 +303,31 @@ For each `configurations.weaponActions` component, join the `ownerRecordIndex`,
 at least one outcome. An absent `actionSourceValueOrdinal` marks a declaration
 without an action binding. In `selection.value.type`, `declaredPrimary` carries
 the declared target and `noAmmunition` records confirmed absence. An unresolved
-outcome stays distinct from both. For `otherMagazineRoute`, read the available
-`directAmmoRecordIndex`, `linkedAmmoRecordIndex` and `magazineRecordIndex`.
-Only agreeing alternatives supply a common `ammoRecordIndex`. Join the latter
-to the physical definition index. Do not select an arbitrary alternative.
+outcome stays distinct from both.
+
+For `otherMagazineRoute`, inspect `selection.value.reason` when available.
+Older documents can omit this field. Resolve `magazineRecordIndex` against
+`definitions.items` and ammunition indexes against `definitions.ammoDefinitions`.
+
+- With an action occurrence, `agreeingAlternatives` supplies the common
+  `ammoRecordIndex`. For `conflictingAlternatives`, retain both
+  `directAmmoRecordIndex` and `linkedAmmoRecordIndex`. Slot role alone cannot
+  establish precedence, so neither a common index nor a bound alternative is asserted.
+- Without an action occurrence, `attachmentMagazine` marks an ignored primary
+  (`shouldIgnorePrimaryAmmoContainer.value` is true). Otherwise
+  `conditionalMagazine` identifies secondary slots and `competingDeclarations`
+  identifies competing declarations. Read the primary `magazineRecordIndex`,
+  `directAmmoRecordIndex` and `linkedAmmoRecordIndex` only when available.
+  `secondaryMagazines.value[]` preserves order and repeats. Each populated slot
+  keeps its resolved magazine index when available and the source `conditionState`.
+  The exporter does not evaluate conditions.
+- `defaultAttachments[]` lists resolved direct mounts with a unique container
+  and a verified target. Each carries its physical `port`, `portName`,
+  `attachmentGuid`, `magazineRecordIndex` and `ammoRecordIndex`. These indexes
+  describe the default module. They do not prove which action runs. A false
+  `defaultAttachmentsComplete` indicates incomplete coverage, including
+  unresolved or ambiguous attachments. Keep any observed entries. An empty
+  list alone says nothing about runtime selection.
 
 `projections.weaponCombatBases` keeps each root mode and the projectable
 children under its `modeIndex`. Join the component and the
@@ -263,13 +336,19 @@ children under its `modeIndex`. Join the component and the
 `nominalBullet`, `model.value.values.damage.value.perProjectile` contains
 the individual channels alongside `alpha` and `nominalDps`. Do not add a
 parent and its children together or assume every alternative can be combined.
+See [reduced mode values](catalog-combat-quality.md#reduced-catalog-mode-values)
+for burst inputs, charge modifiers, conditional branch joins and beam units.
 
 The typed action nodes use `kind.type` and `kind.value`. Mining preserves
 `scanningAlwaysActive`. Gathering retains `collectionRate` and `energyDraw`.
 Healing retains `healingMode`, `hitType`, `mSCUPerSec` and `batteryDrainPerSec`.
 Salvage and repair retain `salvageRepairMode`, `hitType`, `maxHealthRepairRate`,
 `maxDamageMapRepairRate` and `materialEfficiency`. These fields describe
-the configured action. Do not infer an unstated cadence or healing rate.
+the configured action. On LIVE Build 13220821, the declarations of
+`SWeaponActionMiningParams` and `SWeaponActionGatheringBeamParams`, including
+their parents, supply no `hitType`. `SWeaponActionFireHealingBeamParams`
+declares consumption and dosage settings without a direct health gain per second.
+Leave these quantities unknown. A zero value would be a different observation.
 
 ## Canonical readers and reduced references
 
@@ -458,9 +537,12 @@ absent from the Archive. When these proven gaps alone leave the jump
 inventory unavailable, both reduced tables retain their canonical
 `unavailable` availability and carry `diagnostic.kind = "verifiedMissingContainerTargets"`
 with the positive number of affected occurrences in `diagnostic.occurrences`.
-The schema requires both diagnoses together. The writer uses one count for
-both tables. Importers should compare the counts when validating links,
-since Draft 2020-12 cannot express equality between two arbitrary counts.
+Both tables carry the same diagnostic. When all missing child names are safe
+relative Archive paths, `diagnostic.missingContainerPaths` lists them in byte order.
+Repeated occurrences retain repeated entries. If any name is unsafe, the writer
+omits the entire list. An absent list also covers count-only v0.5.1 exports.
+The schema checks presence on both tables. Importers must compare the counts
+and lists and check that each supplied list has exactly `occurrences` entries.
 The endpoint table retains every observed row, sourced state and three-state
 encryption marker. The connection table keeps its empty row array and
 unavailable status. Proof requires complete directory and Record
@@ -608,21 +690,14 @@ for other board variants.
 
 ## Acceptance
 
-#1177 tracks the wire contract and generation for `p4kx-basetool-catalog`
-format v1. Before the P4KX 0.5.0 release, produce from scoped reads and
-verify at most 40,000,000,000 bytes of peak memory, including helper
-processes. Estimate headroom on a 64 GiB system. Record the exact producer
-and Build, elapsed time, peak private commit and working set, temporary
-storage and minimum available host memory. Verify the LIVE `.json.zst`
-against the 64,000,000 compressed and 1,000,000,000 decoded byte limits.
-Compare ordered selected values, reference closure, source states and
-encryption markers against the complete same-Build Catalog and SDK.
-
-The Basetool project will implement and validate its import after the P4KX
-0.5.0 release. Record the exact consumer revision and test the published
-wire format with the sealed LIVE artifact. The import tests cover
-successful LIVE ingestion and refusal for an ineligible Channel or
-incomplete selected data.
+The reduced producer must stay within 40,000,000,000 bytes of peak memory,
+including helper processes. Record the producer, Build, elapsed time, memory
+and temporary storage. Verify the LIVE `.json.zst` against the 64,000,000
+compressed and 1,000,000,000 decoded byte limits. Compare ordered values,
+reference closure, source states and encryption markers against same-Build
+evidence. The consumer verifies LIVE eligibility and completeness before
+import. The current import profile requires `placements.locationInventories`
+in both the payload and scope.
 
 ### Paired LIVE readback at 1f7afe765
 

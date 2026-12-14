@@ -111,14 +111,15 @@ impl LoadoutResolver<'_> {
                     if let (Some(observation), Some(owner_record_index)) =
                         (observation, spec.record_index)
                     {
+                        let include_xml = observation.observes_xml_port_replacements();
                         merge_by_port_observed(
                             &mut entries,
                             given,
                             |(entry, _)| &entry.port,
                             |ordinal, (displaced, _), (winner, _)| {
                                 if let (Some(displaced), Some(winner)) = (
-                                    RecordPortSelection::entry(displaced),
-                                    RecordPortSelection::entry(winner),
+                                    RecordPortSelection::entry(displaced, include_xml),
+                                    RecordPortSelection::entry(winner, include_xml),
                                 ) {
                                     observation.record_loadout_effect(
                                         &RecordLoadoutEffect::Override {

@@ -67,6 +67,7 @@ pub(crate) struct SystemRead {
     #[cfg(test)]
     pub(crate) unresolved: Vec<UnresolvedContainerLink>,
     pub(crate) jump_endpoints: Vec<JumpEndpoint>,
+    pub(crate) verified_missing_jump_targets: Vec<HealthText>,
     pub(crate) location_physics: crate::location_physics::GridObservations,
 }
 

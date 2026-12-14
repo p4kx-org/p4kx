@@ -173,6 +173,7 @@ pub(crate) fn read_magazine_resolution<'source>(
 }
 
 pub(crate) struct WeaponProjectileSources<'source> {
+    pub(crate) bindings: Vec<AmmoBinding<'source>>,
     pub(crate) actions: Vec<WeaponActions<'source>>,
     pub(crate) selections: Vec<WeaponProjectileAmmoSelection>,
     pub(crate) declarations: Vec<catalog_weapon_projectile_ammo::OwnerDeclaration>,
@@ -212,6 +213,7 @@ pub(crate) fn read_projectile_ammo<'source>(
             )?;
             Ok(ScopedSourceRead::new(
                 WeaponProjectileSources {
+                    bindings: result.rows.ammo_bindings,
                     actions: result.rows.weapon_actions,
                     selections: rows.selections,
                     declarations: rows.declarations,

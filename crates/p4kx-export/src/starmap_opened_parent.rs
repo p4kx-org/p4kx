@@ -55,9 +55,6 @@ impl ReachedParent {
             uses.push(step.rotation(SourceUseRole::Selector)?);
         }
         self.route.record_ancestor_uses(&mut uses)?;
-        Ok((
-            uses,
-            complete && self.route.steps().all(PlacementStep::original_complete),
-        ))
+        Ok((uses, complete))
     }
 }

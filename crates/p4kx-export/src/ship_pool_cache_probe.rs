@@ -123,6 +123,10 @@ impl<'input> Probe<'input> {
 }
 
 impl LoadoutReadObserver for Probe<'_> {
+    fn observes_record_item_types(&self) -> bool {
+        self.capture.observes_record_item_types()
+    }
+
     fn observes_vehicle_totals(&self) -> bool {
         self.capture.observes_vehicle_totals()
     }

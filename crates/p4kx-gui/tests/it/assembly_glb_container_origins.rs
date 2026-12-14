@@ -258,8 +258,20 @@ impl DeclarationEvidence<'_> {
             "the first selected descriptor supplies this actual XML word",
         );
         assert_eq!(
-            source["storedEncryption"], "unknown",
-            "ordinary ZIP supplies no recognised CIG encryption declaration",
+            source["storedEncryption"], "unencrypted",
+            "the descriptor is a plain ZIP member in either parent",
+        );
+        assert_eq!(
+            source.pointer("/declarations/value"),
+            Some(&serde_json::json!([])),
+            "the plain ZIP member carries no CIG declaration"
+        );
+        assert_eq!(
+            source
+                .pointer("/zipLocalFlagsOffset/value")
+                .and_then(Value::as_str),
+            Some("6"),
+            "the first local header's flag word"
         );
         let ancestors = source["ancestors"]
             .as_array()

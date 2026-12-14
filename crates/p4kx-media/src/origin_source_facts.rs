@@ -9,7 +9,7 @@ use crate::MediaError;
 use crate::origin_fact_read::{Declaration, Fact};
 use crate::origin_inventory_wire::{DirectoryOrdinal, Encryption, Scope, SourceKind, SourceRow};
 use crate::origin_read_policy::{InventoryBudget, OriginReadPolicy};
-use crate::origin_source_shape::RecordFormat;
+use crate::origin_source_shape::{CoordinateText, RecordFormat};
 
 /// Retained inventory descriptions without an original source binding.
 pub(crate) struct SourceFacts {
@@ -17,9 +17,35 @@ pub(crate) struct SourceFacts {
     pub(crate) stored_encryption: Encryption,
     pub(crate) kind: SourceKind,
     pub(crate) admitted_entry_count: Option<DirectoryOrdinal>,
+    zip_header_facts: Option<std::ops::Range<usize>>,
 }
 
 impl SourceFacts {
+    /// Checks the original metadata uses of the three paired ZIP observations.
+    pub(crate) fn zip_uses_match(
+        &self,
+        facts: &[FieldOrigin],
+        matches: impl Fn(&str, CoordinateText) -> bool,
+    ) -> bool {
+        let Some(range) = &self.zip_header_facts else {
+            return true;
+        };
+        let Some(header) = facts.get(range.clone()) else {
+            return false;
+        };
+        let fields = [
+            CoordinateText::GeneralPurposeFlags,
+            CoordinateText::EncryptionDeclarations,
+            CoordinateText::ZipLocalFlagsOffset,
+        ];
+        header.len() == fields.len()
+            && header.iter().zip(fields).all(|(fact, field)| {
+                fact.source_uses_refs()
+                    .first()
+                    .is_some_and(|id| matches(id.as_str(), field))
+            })
+    }
+
     /// Checks captured domain metadata against the retained physical description.
     pub(crate) fn accepts_encryption(
         &self,
@@ -54,17 +80,24 @@ impl SourceFacts {
         capture(source.path.take(), policy, budget, origins)?;
         capture(source.name.take(), policy, budget, origins)?;
         capture(source.byte_length.take(), policy, budget, origins)?;
+        let header_start = origins.len();
         let zip_flags = match source.zip_flags.take() {
             Some(fact) => fact.capture_value(policy.fields, budget, origins)?,
             None => SourceValue::Unreadable,
         };
         let declarations = declarations(source.declarations.take(), policy, budget, origins)?;
-        require_declaration_state(
-            source.stored_encryption,
-            source.record_format.as_ref().map(RecordFormat::shared),
-            zip_flags,
-            declarations,
-        )?;
+        let zip_header_facts = if let Some(local) = source.zip_local_flags_offset {
+            local.capture_origin(policy.fields, budget, origins)?;
+            Some(header_start..origins.len())
+        } else {
+            require_declaration_state(
+                source.stored_encryption,
+                source.record_format.as_ref().map(RecordFormat::shared),
+                zip_flags,
+                declarations,
+            )?;
+            None
+        };
         Ok((
             source.id,
             Self {
@@ -72,6 +105,7 @@ impl SourceFacts {
                 stored_encryption: source.stored_encryption,
                 kind: source.kind,
                 admitted_entry_count: source.admitted_entry_count,
+                zip_header_facts,
             },
         ))
     }

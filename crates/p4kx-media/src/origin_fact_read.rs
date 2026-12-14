@@ -74,6 +74,17 @@ pub(crate) struct Declaration {
 }
 
 impl<T> Fact<T> {
+    pub(crate) fn single_observation(&self) -> Option<&T> {
+        if self.state == FactState::Present
+            && self.source_set_complete
+            && self.source_uses_refs.len() == 1
+            && let Nullable::Present(value) = &self.value
+        {
+            return value.as_ref();
+        }
+        None
+    }
+
     pub(crate) fn capture_origin(
         self,
         limits: OriginReaderLimits,

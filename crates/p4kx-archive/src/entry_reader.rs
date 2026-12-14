@@ -4,22 +4,18 @@
 use std::fmt;
 use std::io::{self, Read};
 
-use p4kx_foundation::{ARCHIVE_IV, ArchiveKey, ByteReader};
+use p4kx_foundation::{ARCHIVE_IV, ArchiveKey};
 
 use crate::decode::{ExactSize, Overlong};
 use crate::decrypt::{AES_BLOCK_LEN, Decrypting};
-use crate::entry::DataStart;
 use crate::entry_decoder::{DataReader, EntryDecoder};
+pub(crate) use crate::entry_extent::data_offset;
 use crate::format_error::FormatError;
 use crate::source::Source;
 use crate::stored_hash::StoredCheck;
 use crate::verify::Verifier;
 use crate::{Compression, EffectiveEncoding, Entry};
 
-const LOCAL_HEADER_SIGNATURE: u32 = 0x0403_4B50;
-const LOCAL_HEADER_CIG_SIGNATURE: u32 = 0x1403_4B50;
-const LOCAL_HEADER_LEN: usize = 30;
-const LOCAL_HEADER_FIXED_FIELDS_LEN: usize = 22;
 const DECODER_BUFFER_LEN: usize = 256 * 1024;
 
 /// Streams the decrypted and decompressed data of one Entry from its Archive.
@@ -102,22 +98,6 @@ impl Read for RawReader<'_> {
         self.remaining -= count as u64;
         Ok(count)
     }
-}
-
-/// Returns where the stored data of `entry` begins after checking its local header, if its layout
-/// has one, and that the data lies inside `source`.
-pub(crate) fn data_offset(source: &Source, entry: &Entry) -> Result<u64, FormatError> {
-    let (offset, data_offset) = match entry.data() {
-        DataStart::LocalHeader(offset) => (offset, read_local_header(source, offset)?),
-        DataStart::Direct(offset) => (offset, offset),
-    };
-    if !fits(source, data_offset, entry.compressed_size) {
-        return Err(FormatError::corrupt(
-            offset,
-            "Entry data lies outside the file",
-        ));
-    }
-    Ok(data_offset)
 }
 
 /// Opens the data of `entry` after checking its local header, if its layout has one, decrypting
@@ -234,36 +214,8 @@ fn stored_check(source: &Source, entry: &Entry, data_offset: u64) -> Option<Box<
     )))
 }
 
-fn read_local_header(source: &Source, offset: u64) -> Result<u64, FormatError> {
-    if !fits(source, offset, LOCAL_HEADER_LEN as u64) {
-        return Err(FormatError::corrupt(
-            offset,
-            "local header lies outside the file",
-        ));
-    }
-    let header = source.read_at(offset, LOCAL_HEADER_LEN)?;
-    let mut reader = ByteReader::with_base(&header, offset);
-    let signature = reader.read_u32()?;
-    if signature != LOCAL_HEADER_SIGNATURE && signature != LOCAL_HEADER_CIG_SIGNATURE {
-        return Err(FormatError::corrupt(
-            offset,
-            "local header signature missing",
-        ));
-    }
-    reader.skip(LOCAL_HEADER_FIXED_FIELDS_LEN)?;
-    let name_len = u64::from(reader.read_u16()?);
-    let extra_len = u64::from(reader.read_u16()?);
-    Ok(offset + LOCAL_HEADER_LEN as u64 + name_len + extra_len)
-}
-
 fn buffer_len(compressed_size: u64) -> usize {
     usize::try_from(compressed_size)
         .unwrap_or(usize::MAX)
         .clamp(1, DECODER_BUFFER_LEN)
-}
-
-fn fits(source: &Source, offset: u64, len: u64) -> bool {
-    offset
-        .checked_add(len)
-        .is_some_and(|end| end <= source.len())
 }

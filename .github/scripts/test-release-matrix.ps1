@@ -27,6 +27,7 @@ foreach ($phase in 'unknown','Installed','',"in`u{00ad}stalled") {
 }
 
 foreach ($row in $contract.targets) {
+    $prefix = Get-P4kxAssetPrefix $row $version
     foreach ($package in $row.packages) {
         $name = Get-P4kxAssetName -Target $row.target -Version $version -Package $package
         Set-Content -LiteralPath (Join-Path $Directory $name) -Value "synthetic package fixture for $($row.target) $package" -Encoding utf8NoBOM
@@ -43,7 +44,7 @@ foreach ($row in $contract.targets) {
             }
         }
         if ($row.os -cne 'linux') { $sbom.serialNumber = "urn:uuid:$([guid]::NewGuid())" }
-        $name = "P4KX-$version-$($row.target)-$binary.cdx.json"
+        $name = "$prefix-$binary.cdx.json"
         $sbom | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Directory $name) -Encoding utf8NoBOM
     }
     $proof = New-P4kxTestEvidence -Platform $row -Version $version -Revision $revision -Compiler $compiler -Nextest $nextest
@@ -82,7 +83,7 @@ foreach ($row in $contract.targets) {
                 }
                 if ($package -eq 'app-image') {
                     $smoke.appimage_fuse_launch = 'success'
-                    $sourceName = "P4KX-$version-$($row.target)-appimage-corresponding-source.tar.gz"
+                    $sourceName = "$prefix-appimage-corresponding-source.tar.gz"
                     Set-Content -LiteralPath (Join-Path $Directory $sourceName) -Value 'synthetic corresponding source' -Encoding utf8NoBOM
                     $smoke.producer.corresponding_source = @{
                         name=$sourceName; sha256=(Get-FileHash -LiteralPath (Join-Path $Directory $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -183,7 +184,7 @@ foreach ($row in $contract.targets) {
             installed_states=@(New-TestMsiStates $row)
         }
     }
-    $name = "P4KX-$version-$($row.target)-runtime.json"
+    $name = "$prefix-runtime.json"
     $proof | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath (Join-Path $Directory $name) -Encoding utf8NoBOM
 }
 
@@ -195,7 +196,7 @@ foreach ($fixture in Get-ChildItem -LiteralPath $Directory -File) {
     Copy-Item -LiteralPath $fixture.FullName -Destination $notesAssets
 }
 foreach ($row in $contract.targets) {
-    $prefix = "P4KX-$($version)-$($row.target)"
+    $prefix = Get-P4kxAssetPrefix $row $version
     if ($row.os -cin @('linux', 'windows')) {
         Set-Content -LiteralPath (Join-Path $notesAssets "$prefix-package-tools.json") -Value '{"scope":"synthetic"}'
     }
@@ -210,7 +211,7 @@ $addon = Join-Path $notesAssets "p4kx_importer-$($version).zip"
 Set-Content -LiteralPath $addon -Value 'synthetic Blender extension'
 . (Join-Path $PSScriptRoot 'macos-blender-test-fixture.ps1')
 $addonHash = (Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
-$macosProofPath = Join-Path $notesAssets "P4KX-$version-aarch64-apple-darwin-runtime.json"
+$macosProofPath = Join-Path $notesAssets "P4KX-$version-macos-aarch64-runtime.json"
 $macosRuntime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $macosProofPath -Raw) -AsHashtable -PreserveDates
 $current = $macosRuntime.package_smokes[0].current_hosted_smoke
 $macosRuntime.blender = New-P4kxTestBlenderReceipt $macosRuntime minimum '52' $addonHash
@@ -231,7 +232,12 @@ $failure = try { & $assembler @assembly -OutputReleaseBodyPath $duplicatePath | 
 if ($failure -cne 'Complete notes and GitHub body require separate paths.') {
     throw 'Release assembly accepted identical paths for its two outputs.'
 }
-& $assembler @assembly
+$assemblyArguments = foreach ($argument in $assembly.GetEnumerator()) {
+    "-$($argument.Key)"
+    $argument.Value
+}
+& pwsh -NoLogo -NoProfile -NonInteractive -File $assembler @assemblyArguments
+if ($LASTEXITCODE -ne 0) { throw 'Release assembly failed in a clean PowerShell session.' }
 $failure = try { & $assembler @assembly -TagAttestations | Out-Null } catch { $_.Exception.Message }
 if ($failure -cnotmatch 'requires the candidate run ID') {
     throw "Expected a missing candidate run ID error, observed '$failure'."
@@ -294,7 +300,7 @@ if (-not $releaseWorkflow.Contains('$arguments += @(Get-P4kxReleaseFiles -Direct
     throw 'Publication must use only the complete checked set of tagged assets.'
 }
 $desktopRow = $contract.targets | Where-Object { Test-P4kxWindowsDesktopTarget $_ }
-$desktopRuntime = Get-Content -LiteralPath (Join-Path $notesAssets "P4KX-$version-$($desktopRow.target)-runtime.json") -Raw | ConvertFrom-Json -DateKind String
+$desktopRuntime = Get-Content -LiteralPath (Join-Path $notesAssets "$(Get-P4kxAssetPrefix $desktopRow $version)-runtime.json") -Raw | ConvertFrom-Json -DateKind String
 $portable = $desktopRuntime.package_smokes | Where-Object package -CEQ 'portable-zip'
 $checks = @{}
 foreach ($name in (Get-P4kxWindowsDesktopRequiredChecks)) {
@@ -335,7 +341,7 @@ if ($failure -cnotmatch 'A dry-run DMG cannot be published') {
     throw 'Tagged assembly accepted a dry-run DMG with a valid Windows desktop receipt.'
 }
 foreach ($row in $contract.targets) {
-    $proofPath = Join-Path $Directory "P4KX-$version-$($row.target)-runtime.json"
+    $proofPath = Join-Path $Directory "$(Get-P4kxAssetPrefix $row $version)-runtime.json"
     $original = Get-Content -LiteralPath $proofPath -Raw
     $changed = $original | ConvertFrom-Json -DateKind String
     $otherPackage = if ($row.os -ceq 'windows') { 'msi' } else { 'app-image' }
@@ -365,7 +371,7 @@ foreach ($row in $contract.targets) {
     }
 }
 $windows = Get-P4kxPlatform -Target 'aarch64-pc-windows-msvc'
-$windowsProofPath = Join-Path $Directory "P4KX-$version-$($windows.target)-runtime.json"
+$windowsProofPath = Join-Path $Directory "$(Get-P4kxAssetPrefix $windows $version)-runtime.json"
 $originalProof = Get-Content -LiteralPath $windowsProofPath -Raw
 foreach ($mutation in @(
     { param($proof) $proof.installer.installed_states = $proof.installer.installed_states[0..8] },
@@ -468,7 +474,7 @@ foreach ($mutation in @(
 }
 $originalProof | Set-Content -LiteralPath $windowsProofPath -Encoding utf8NoBOM
 $linux = @($contract.targets | Where-Object os -EQ linux)[0]
-$linuxProofPath = Join-Path $Directory "P4KX-$version-$($linux.target)-runtime.json"
+$linuxProofPath = Join-Path $Directory "$(Get-P4kxAssetPrefix $linux $version)-runtime.json"
 $linuxOriginal = Get-Content -LiteralPath $linuxProofPath -Raw
 $transformed = $linuxOriginal | ConvertFrom-Json -DateKind String
 $appImage = @($transformed.package_smokes | Where-Object package -CEQ 'app-image')[0]
@@ -555,7 +561,7 @@ try { & $validator -AssetDirectory $Directory -Version $version -Revision $revis
 if (-not $rejected) { throw 'An empty ARM64 package was accepted.' }
 [IO.File]::WriteAllBytes($packagePath, $originalBytes)
 
-$proofPath = Join-Path $Directory "P4KX-$version-$($row.target)-runtime.json"
+$proofPath = Join-Path $Directory "$(Get-P4kxAssetPrefix $row $version)-runtime.json"
 $proof = Get-Content -LiteralPath $proofPath -Raw | ConvertFrom-Json -DateKind String
 $proof.runtime.gui_frames = 'skipped'
 $windowsFinal = Get-Content -LiteralPath $proofPath -Raw

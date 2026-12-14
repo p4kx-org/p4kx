@@ -90,19 +90,16 @@ pub(in crate::catalog_v3) struct ProjectileSelector<'action, 'source> {
 
 impl<'source> WeaponAction<'source> {
     pub(super) fn selection(&self) -> ProjectileAction<'_, 'source> {
-        let shot = match &self.kind {
-            WeaponActionKind::Single(shot) => Some(shot.as_ref()),
-            WeaponActionKind::Rapid(rapid) => Some(&rapid.shot),
-            WeaponActionKind::Burst(burst) => Some(&burst.shot),
-            _ => None,
-        };
-        let selector = shot.and_then(|shot| match shot.launch_params.value()? {
-            WeaponLauncher::Projectile { settings } => Some(ProjectileSelector {
-                label: settings.projectile_type(),
-                launcher_origin: shot.launch_params.origin(),
-            }),
-            _ => None,
-        });
+        let selector = self
+            .kind
+            .shot()
+            .and_then(|shot| match shot.launch_params.value()? {
+                WeaponLauncher::Projectile { settings } => Some(ProjectileSelector {
+                    label: settings.projectile_type(),
+                    launcher_origin: shot.launch_params.origin(),
+                }),
+                _ => None,
+            });
         ProjectileAction {
             source_ordinal: &self.source_value_ordinal,
             selector,
@@ -327,8 +324,8 @@ impl<'source> RapidAction<'source> {
 pub(crate) struct BurstAction<'source> {
     #[serde(flatten)]
     shot: ShotInputs<'source>,
-    shot_count: SourcedValue<u8>,
-    cooldown_time: SourcedValue<ResourceFloat32>,
+    pub(crate) shot_count: SourcedValue<u8>,
+    pub(crate) cooldown_time: SourcedValue<ResourceFloat32>,
 }
 
 impl<'source> BurstAction<'source> {

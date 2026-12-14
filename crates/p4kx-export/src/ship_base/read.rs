@@ -179,7 +179,7 @@ impl<'f> ShipReader<'f> {
         if let Some(observation) = observation {
             observation.loadout(record, node, entries);
             self.cargo
-                .read_observed(entries, &mut self.trees, observation)
+                .read_observed(node, entries, &mut self.trees, observation)
         } else {
             self.cargo.read(entries, &mut self.trees)
         }

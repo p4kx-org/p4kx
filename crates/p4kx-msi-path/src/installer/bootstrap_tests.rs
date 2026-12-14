@@ -105,8 +105,8 @@ fn verify_phase_results(
         "the phase callbacks cannot generate unrelated random receipts"
     );
     assert_eq!(
-        notifications, 2,
-        "only actual apply and rollback PATH changes notify"
+        notifications, 0,
+        "desktop delivery belongs to a separate action"
     );
     let record = memory.state.journal.as_ref().ok_or("missing WAL")?;
     assert_eq!(

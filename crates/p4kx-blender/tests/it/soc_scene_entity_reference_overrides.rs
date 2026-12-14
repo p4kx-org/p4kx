@@ -73,6 +73,20 @@ fn independent_override_documents_keep_source_order_and_share_the_scene_package_
 }
 
 #[test]
+fn mismatched_local_flags_leave_the_inner_payload_encryption_unknown() -> TestResult {
+    const ZIP_UTF8_FLAG: u16 = 1 << 11;
+    let payload = container([OWNER])
+        .entry(TestEntry::stored(FIRST, authored(OWNER)))
+        .with_local_flags(ZIP_UTF8_FLAG)
+        .build();
+    let value = scene(payload, false)?;
+    let [member] = array(&value, MEMBERS)? else {
+        return Err("one override member".into());
+    };
+    verify_raw(&value, member, &authored(OWNER), None)
+}
+
+#[test]
 fn duplicate_paths_keep_members_and_incomplete_owner_evidence() -> TestResult {
     let payload = TestContainer::new()
         .entry(TestEntry::stored(FIRST, authored(OWNER)))
@@ -104,11 +118,11 @@ fn duplicate_paths_keep_members_and_incomplete_owner_evidence() -> TestResult {
         "unreadable",
         "an incomplete census stays incomplete"
     );
-    verify_raw(&value, left, &authored(OWNER), None)?;
-    verify_raw(&value, right, &repeated(OWNER), None)?;
+    verify_raw(&value, left, &authored(OWNER), Some(false))?;
+    verify_raw(&value, right, &repeated(OWNER), Some(false))?;
     assert_eq!(at(invalid, "/state")?, "invalid", "invalid XML is explicit");
-    verify_raw(&value, invalid, b"<broken", None)?;
-    verify_raw(&value, unsupported, b"<Other/>", None)?;
+    verify_raw(&value, invalid, b"<broken", Some(false))?;
+    verify_raw(&value, unsupported, b"<Other/>", Some(false))?;
     let unreadable_source = at(unreadable, "/source")?;
     assert!(
         array(&value, RAW_SOURCES)?

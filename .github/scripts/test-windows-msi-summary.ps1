@@ -167,6 +167,23 @@ $engine.events = @(@{event = 'custom_action_reported_error'; action = 'P4kxPathR
 $outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
 if ($outcome -cnotmatch 'MSI rollback, P4kxPathRollback error 42\z') { throw 'The numeric MSI action error is missing.' }
 
+foreach ($name in 'P4kxPathNotifyCommit', 'P4kxPathNotifyRollback') {
+    $events = $engine.events + @(
+        @{event = 'custom_action_reported_error'; action = $name; reported_error_code = 1460},
+        @{event = 'custom_action_reported_error'; action = $name; reported_error_code = 'private'}
+    )
+    $note = @{event = 'custom_action_error_note'; action = $name; installer_message_code = 1722}
+    foreach ($ordered in $false, $true) {
+        $summary = (Format-P4kxMsiSummaryEvents $events -InOrder:$ordered) -join ', '
+        if ($summary -cne "P4kxPathRollback error 42, $name error 1460 (non-blocking)") {
+            throw 'Notification warnings must preserve the checked failure and exclude invalid codes.'
+        }
+    }
+    if (((Format-P4kxMsiSummaryEvents ($events + @($note))) -join ', ') -cne $summary) {
+        throw 'An installer message must not replace the notification exit code.'
+    }
+}
+
 $engine.status = 'unreadable'
 $outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
 if ($outcome -cnotmatch 'MSI rollback, engine evidence unreadable\z' -or $outcome -cmatch 'P4kxPathRollback') {

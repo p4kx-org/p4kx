@@ -28,6 +28,8 @@
   <CustomAction Id="P4kxPathCancelNoop" BinaryRef="P4kxPathHelper" Execute="immediate"
       Impersonate="yes" Return="check" HideTarget="yes"
       ExeCommand="cancel-reserved &quot;[ProductCode]&quot; &quot;[P4kxPathPackageCode]&quot; &quot;[P4kxPathCapturedBinding]&quot;" />
+  <CustomAction Id="P4kxPathNotifyRollback" BinaryRef="P4kxPathHelper" Execute="rollback"
+      Impersonate="yes" Return="ignore" HideTarget="yes" ExeCommand="notify" />
   <CustomAction Id="P4kxPathRollback" BinaryRef="P4kxPathHelper" Execute="rollback"
       Impersonate="yes" Return="check" HideTarget="yes"
       ExeCommand="rollback &quot;[ProductCode]&quot; &quot;[P4kxPathPackageCode]&quot; &quot;[P4kxPathCapturedBinding]&quot;" />
@@ -40,6 +42,8 @@
   <CustomAction Id="P4kxPathCommit" BinaryRef="P4kxPathHelper" Execute="commit"
       Impersonate="yes" Return="check" HideTarget="yes"
       ExeCommand="commit &quot;[ProductCode]&quot; &quot;[P4kxPathPackageCode]&quot; &quot;[P4kxPathCapturedBinding]&quot;" />
+  <CustomAction Id="P4kxPathNotifyCommit" BinaryRef="P4kxPathHelper" Execute="commit"
+      Impersonate="yes" Return="ignore" HideTarget="yes" ExeCommand="notify" />
   <CustomAction Id="P4kxPathErrorCleanup" BinaryRef="P4kxPathHelper" Execute="immediate"
       Impersonate="yes" Return="check" HideTarget="yes"
       ExeCommand="rollback &quot;[ProductCode]&quot; &quot;[P4kxPathPackageCode]&quot; &quot;[P4kxPathCapturedBinding]&quot;" />
@@ -78,6 +82,9 @@
         Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND $Application = 2" />
     <Custom Action="P4kxPathCancelNoop" Sequence="1430"
         Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND NOT ($Application = 2 OR $Application = 3)" />
+    <!-- Rollback runs in reverse order, so notify after restoring PATH. -->
+    <Custom Action="P4kxPathNotifyRollback" Sequence="1529"
+        Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND ($Application = 2 OR $Application = 3)" />
     <Custom Action="P4kxPathRollback" Sequence="1530"
         Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND ($Application = 2 OR $Application = 3)" />
     <Custom Action="P4kxPathPrepare" Sequence="6410"
@@ -85,6 +92,8 @@
     <Custom Action="P4kxPathApply" Sequence="6420"
         Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND ($Application = 2 OR $Application = 3)" />
     <Custom Action="P4kxPathCommit" Sequence="6430"
+        Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND ($Application = 2 OR $Application = 3)" />
+    <Custom Action="P4kxPathNotifyCommit" Sequence="6440"
         Condition="NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot; AND ($Application = 2 OR $Application = 3)" />
     <Custom Action="P4kxPathErrorCleanup" OnExit="error"
         Condition="NOT UPGRADINGPRODUCTCODE AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding &lt;&gt; &quot;unbound&quot;" />

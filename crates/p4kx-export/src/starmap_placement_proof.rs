@@ -86,9 +86,9 @@ impl ChildOrigins {
             return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
         };
         Ok(JumpChild {
-            guid: fields.guid.guid(sources)?,
-            class_guid: fields.class_guid.guid(sources)?,
-            entity_name: self.entity.project(sources)?,
+            guid: fields.guid.guid(sources, self.complete)?,
+            class_guid: fields.class_guid.guid(sources, self.complete)?,
+            entity_name: self.entity.project(sources, self.complete)?,
         })
     }
 
@@ -123,7 +123,11 @@ impl ChildText {
         })
     }
 
-    fn guid(&self, sources: &SourceUses) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
+    fn guid(
+        &self,
+        sources: &SourceUses,
+        complete: bool,
+    ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
         let value = self.value.as_deref().map_or(SourceValue::Absent, |raw| {
             raw.trim()
                 .parse::<Guid>()
@@ -136,17 +140,21 @@ impl ChildText {
         Ok(sources.value(
             value,
             &[self.source.observe(SourceUseRole::Conversion)?],
-            true,
+            complete,
         ))
     }
 
-    fn project(&self, sources: &SourceUses) -> Result<SourcedValue<String>, CatalogError> {
+    fn project(
+        &self,
+        sources: &SourceUses,
+        complete: bool,
+    ) -> Result<SourcedValue<String>, CatalogError> {
         let value = self
             .value
             .clone()
             .map_or(SourceValue::Absent, SourceValue::Present);
         let source = self.source.observe(SourceUseRole::Payload)?;
-        Ok(sources.value(value, &[source], true))
+        Ok(sources.value(value, &[source], complete))
     }
 }
 
@@ -169,9 +177,10 @@ impl ChildNames {
                 entity_name: absent,
             });
         };
+        let complete = step.original_complete();
         Ok(Self {
-            label: step.child.label.project(sources)?,
-            entity_name: step.child.entity.project(sources)?,
+            label: step.child.label.project(sources, complete)?,
+            entity_name: step.child.entity.project(sources, complete)?,
         })
     }
 }
@@ -208,9 +217,9 @@ impl PlacementStep {
         if let Some(via) = &self.via {
             let (selectors, known) = via.selector_inputs()?;
             uses.extend(selectors);
-            return Ok(known);
+            return Ok(known && self.original_complete());
         }
-        Ok(true)
+        Ok(self.original_complete())
     }
 
     pub(crate) fn original_complete(&self) -> bool {
@@ -275,8 +284,13 @@ pub(crate) enum PlacementEvidence {
 }
 
 impl PlacementEvidence {
-    pub(crate) fn shared(&self, sources: &SourceUses) -> Result<SharedFieldOrigin, CatalogError> {
+    pub(crate) fn shared(
+        &self,
+        sources: &SourceUses,
+        owner: Option<SourceUse>,
+    ) -> Result<SharedFieldOrigin, CatalogError> {
         let mut uses = Vec::new();
+        uses.extend(owner);
         let complete = match self {
             Self::Selected(proof) => proof.route_uses(&mut uses)?,
             Self::Ambiguous(pair) => {

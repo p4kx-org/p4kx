@@ -93,9 +93,9 @@ fn defined_ports<'s>(
             if port.default_item != TargetSpec::None
                 && let (Some(observation), Some(selected), Some(owner_record_index)) =
                     (observation, selected.as_ref(), spec.record_index)
-                && let Some(winner) = selected
-                    .get(&key)
-                    .and_then(|entry| RecordPortSelection::entry(entry))
+                && let Some(winner) = selected.get(&key).and_then(|entry| {
+                    RecordPortSelection::entry(entry, observation.observes_xml_port_replacements())
+                })
             {
                 observation.record_loadout_effect(&RecordLoadoutEffect::SuppressDefault {
                     owner_record_index,

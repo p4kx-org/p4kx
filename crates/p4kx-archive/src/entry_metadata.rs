@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroU32;
+
 use crate::dos_timestamp::DosTimestamp;
 use crate::encryption_declarations::EncryptionDeclarations;
 use crate::entry_record_format::EntryRecordFormat;
@@ -16,6 +18,7 @@ pub struct EntryMetadata {
     header: RecordHeader,
     record: MetadataRange,
     encryption: EncryptionDeclarations,
+    zip_local_flags: Option<NonZeroU32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,7 @@ impl EntryMetadata {
             header: RecordHeader::ZipCentralDirectory(header),
             record,
             encryption,
+            zip_local_flags: None,
         }
     }
 
@@ -58,6 +62,7 @@ impl EntryMetadata {
             header: RecordHeader::P4kV2,
             record,
             encryption: EncryptionDeclarations::v2(encryption_offset, encryption),
+            zip_local_flags: None,
         }
     }
 
@@ -104,7 +109,19 @@ impl EntryMetadata {
         }
     }
 
-    /// Returns every stored encryption declaration independently of decoder selection.
+    /// Returns the local zero flag word's offset for a matched standard ZIP member.
+    ///
+    /// The offset is relative to the owning container. The central flags are in the ZIP header.
+    #[must_use]
+    pub fn zip_local_flags_offset(&self) -> Option<u64> {
+        self.zip_local_flags.map(|offset| u64::from(offset.get()))
+    }
+
+    pub(crate) const fn retain_zip_flags_offset(&mut self, offset: NonZeroU32) {
+        self.zip_local_flags = Some(offset);
+    }
+
+    /// Returns every stored CIG or v2 declaration independently of decoder selection.
     #[must_use]
     pub const fn encryption_declarations(&self) -> &EncryptionDeclarations {
         &self.encryption

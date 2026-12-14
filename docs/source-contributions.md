@@ -138,6 +138,13 @@ DataForge positions remain physical Record indices rather than nominal GUID alia
 Subresource ordinals serialize as canonical decimal strings through `DecimalU64`,
 preserving their full range independently of a JSON consumer's numeric precision.
 
+A full Archive Entry source can include `zipLocalFlagsOffset` alongside
+`zipFlags`. The offset locates the matched local zero word in the Container
+under [ADR 0418](adr/0418-paired-zip-flags-in-containers.md). This separate
+evidence can support `unencrypted` with an empty CIG declaration list.
+A missing offset supplies no such evidence. Marker-only consumers read
+the combined cell marker directly.
+
 Pure classification helpers reconcile descriptive facts without creating an input binding.
 `SourceDeclarationKind::interpret` applies the original field-shape and raw-word rules;
 `SourceEncryptionState::from_declarations` combines all declaration occurrences with the

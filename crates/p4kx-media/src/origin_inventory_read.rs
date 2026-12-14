@@ -15,6 +15,7 @@ use crate::origin_line_reader::OriginLines;
 use crate::origin_read_policy::{InventoryBudget, OriginReadPolicy};
 use crate::origin_rows_read::ReadOrigin;
 use crate::origin_source_facts::SourceFacts;
+use crate::origin_source_shape::CoordinateText;
 use crate::{MediaError, origin_inventory_wire};
 
 #[path = "origin_use_sets_read.rs"]
@@ -41,6 +42,7 @@ struct UseLocation {
     selector: Option<String>,
     directory_paths: Option<[DirectoryOrdinal; 2]>,
     installation_flags: Option<bool>,
+    metadata_field: Option<CoordinateText>,
 }
 
 impl ReadInventory {
@@ -118,6 +120,7 @@ impl ReadInventory {
                     kind: used.location.kind,
                     directory_paths: used.location.directory_paths(),
                     installation_flags: used.location.installation_flags(),
+                    metadata_field: used.location.metadata_field(),
                     selector: used.location.selector,
                 },
                 effective_encryption: used.effective_encryption,
@@ -140,6 +143,18 @@ impl ReadInventory {
     }
     fn validate_sources(&self) -> Result<(), MediaError> {
         for (reference, source) in &self.sources {
+            if !source.zip_uses_match(&self.facts, |id, field| {
+                self.uses.get(id).is_some_and(|used| {
+                    used.source == *reference
+                        && used.scope == Scope::ArchiveDirectoryMetadata
+                        && used.role == Role::Payload
+                        && used.location.metadata_field == Some(field)
+                })
+            }) {
+                return Err(invalid(
+                    "ZIP header facts lack their original metadata uses",
+                ));
+            }
             if (matches!(source.kind, SourceKind::ArchiveFile | SourceKind::File)
                 && (!source.ancestors.is_empty()
                     || source.stored_encryption != Encryption::Unknown))

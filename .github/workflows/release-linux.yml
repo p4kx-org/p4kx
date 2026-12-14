@@ -195,7 +195,9 @@ jobs:
           $base = "artifacts/linux-build-$env:P4KX_TARGET"
           & xvfb-run --auto-servernum pwsh -NoProfile -File .github/scripts/check-linux-packages.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -AssetDirectory "$base/package" -FixtureDirectory "$base/fixture" -LifecycleFixtureDirectory "$base/lifecycle-fixture" -BuildMetadata "$base/validation/build.json" -AdapterEvidence "$base/validation/adapter.json" -ServiceBuildMetadata (Join-Path $env:P4KX_PACKAGE_TASK 'services/services.json') -OutputDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'package-check')
           if ($LASTEXITCODE -ne 0) { throw 'Native installed Linux package execution failed.' }
-          Copy-Item "$base/validation/package-tools.json" "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-package-tools.json"
+          . .github/scripts/platform-contract.ps1
+          $prefix = Get-P4kxAssetPrefix (Get-P4kxPlatform $env:P4KX_TARGET) $env:VERSION
+          Copy-Item "$base/validation/package-tools.json" "$base/package/$prefix-package-tools.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

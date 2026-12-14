@@ -108,7 +108,7 @@ try {
         Assert-Rejected { & $assembler @Assembly } 'minimum macOS smoke lacks matching native Blender'
     } finally { [IO.File]::WriteAllBytes($addon, $originalAddon) }
 
-    $macPath = Join-Path $assets "P4KX-$($Assembly.Version)-aarch64-apple-darwin-runtime.json"
+    $macPath = Join-Path $assets "P4KX-$($Assembly.Version)-macos-aarch64-runtime.json"
     $originalMac = [IO.File]::ReadAllBytes($macPath)
     try {
         foreach ($case in 'missing minimum', 'missing current', 'different artifact') {

@@ -137,15 +137,14 @@ fn charge_details(path: &str, metadata: &EntryMetadata, remaining: &mut u64) -> 
     let Ok(path_bytes) = u64::try_from(path.len()) else {
         return false;
     };
-    let bytes =
-        metadata
-            .encryption_declarations()
-            .iter()
-            .try_fold(path_bytes, |bytes, declaration| {
-                u64::try_from(size_of_val(declaration))
-                    .ok()
-                    .and_then(|declaration_bytes| bytes.checked_add(declaration_bytes))
-            });
+    let bytes = metadata
+        .encryption_declarations()
+        .iter()
+        .map(size_of_val)
+        .chain(metadata.zip_local_flags_offset().iter().map(size_of_val))
+        .try_fold(path_bytes, |bytes, length| {
+            bytes.checked_add(u64::try_from(length).ok()?)
+        });
     let Some(bytes) = bytes else { return false };
     let Some(next) = remaining.checked_sub(bytes) else {
         return false;

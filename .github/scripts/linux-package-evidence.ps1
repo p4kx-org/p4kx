@@ -55,7 +55,7 @@ function Assert-P4kxLinuxPackageProducer {
     }
     if ($Producer.package -ceq 'flatpak') { Assert-P4kxFlatpakProducer $Producer.flatpak $Platform $settings }
     if ($Producer.package -ceq 'app-image') {
-        $name = "P4KX-$Version-$($Platform.target)-appimage-corresponding-source.tar.gz"
+        $name = "$(Get-P4kxAssetPrefix $Platform $Version)-appimage-corresponding-source.tar.gz"
         $hash = (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         if (!(Test-P4kxEvidenceObject $Producer.corresponding_source) -or
             ![object]::Equals($Producer.corresponding_source.name, $name) -or

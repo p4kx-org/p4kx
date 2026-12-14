@@ -24,6 +24,8 @@ pub(super) struct PendingVehicle {
     pub(super) kind_path_origin: FieldOrigin,
     pub(super) files: Vec<VehicleFileSelection>,
     pub(super) cargo_port_selectors: Vec<AuthoredEntryPath>,
+    pub(super) cargo_empty_targets: Vec<FieldOrigin>,
+    pub(super) cargo_choices_incomplete: bool,
     pub(super) selected: Option<SelectedVehicle>,
     pub(super) mass: MetricContributions,
     pub(super) hull: MetricContributions,

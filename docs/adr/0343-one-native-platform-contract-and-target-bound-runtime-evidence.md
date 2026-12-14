@@ -8,7 +8,15 @@ signing, add-on verification and native runtime requirements.
 `.config/platforms.json` declares five native targets, Windows and Linux on AMD64 and ARM64
 and macOS on Apple Silicon, with their required package formats. CI routing, package names
 and update asset selection consume this contract. OS, binary architecture and package kind have distinct typed representations in the
-update library; installer and distribution-specific architecture spellings remain source data.
+update library. Installer and distribution-specific architecture spellings remain source data.
+
+The public filename prefix is `P4KX-{version}-{os}-{cpu}`. Derive the OS from the platform
+row and spell the CPU `x86_64` or `aarch64`. Packages, corresponding source, SBOMs, runtime
+evidence and signature bundles use that prefix. Build routing, internal artifact IDs,
+sidecars and verification still bind the exact Rust target. The update selector first
+looks for the public spelling, then the full target and finally the earlier Windows AMD64
+spelling where applicable. A duplicate or malformed match stops selection and retains the
+Release page. This preserves existing downloads without publishing duplicate packages.
 
 The compiler is selected with its full native host suffix while retaining the exact compiler
 release pin. Build/test artifacts and cache identities include the Rust target. Consumers compare

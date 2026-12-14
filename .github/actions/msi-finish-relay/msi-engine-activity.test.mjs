@@ -67,6 +67,35 @@ test('keeps folder actions and property setters separate from similarly named en
   ]);
 });
 
+test('keeps PATH notification results separate from checked helper actions', async (t) => {
+  const { task, log } = await fixture(t);
+  const engine = 'MSI (s) (50:38) [10:11:31:247]: ';
+  const native = { clock: '10:11:31', engine: 'service' };
+  const suffix = ' but will be translated to success due to continue marking';
+  const lines = [
+    engine + 'Executing op: CustomActionSchedule(Action=P4kxPathNotifyCommit,ActionType=9794,Target=private)',
+    engine + 'Executing op: CustomActionSchedule(Action=P4kxPathNotifyRollback,ActionType=9538,Target=private)',
+    engine + 'Executing op: CustomActionRollback(Action=P4kxPathNotifyRollback,ActionType=9538,Target=private)',
+    engine + 'CustomAction P4kxPathNotifyCommit returned actual error code 5' + suffix,
+    'CustomAction P4kxPathNotifyRollback returned actual error code 1460',
+    engine + 'Executing op: CustomActionSchedule(Action=P4kxPathNotifyCommit,ActionType=9730,Target=private)',
+    engine + 'Executing op: CustomActionRollback(Action=P4kxPathNotifyCommit,ActionType=9794,Target=private)',
+    engine + 'Executing op: CustomActionRollback(Action=P4kxPathRollback,ActionType=9538,Target=private)',
+    'CustomAction P4kxPathApply returned actual error code 5' + suffix,
+    'CustomAction P4kxPathNotifyCommit returned actual error code 5' + suffix + ' private',
+    '',
+  ];
+  await writeFile(log, lines.join('\r\n'));
+  const sample = await readMsiEngineActivity(task, 'lifecycle/install');
+  assert.deepEqual(sample.events, [
+    { event: 'script_action_registered', action: 'P4kxPathNotifyCommit', action_type: 9794, ...native },
+    { event: 'script_action_registered', action: 'P4kxPathNotifyRollback', action_type: 9538, ...native },
+    { event: 'rollback_action_reached', action: 'P4kxPathNotifyRollback', action_type: 9538, ...native },
+    { event: 'custom_action_reported_error', action: 'P4kxPathNotifyCommit', reported_error_code: 5, ...native },
+    { event: 'custom_action_reported_error', action: 'P4kxPathNotifyRollback', reported_error_code: 1460 },
+  ]);
+});
+
 test('allows only original operation paths', async (t) => {
   const { task } = await fixture(t);
   assert.equal(await readMsiEngineActivity(task, 'lifecycle/../install'), null);

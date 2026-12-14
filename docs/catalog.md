@@ -428,6 +428,8 @@ prove an unencrypted original source. Payload, selector and conversion uses cont
 reads and untouched reference targets do not. Sources keep distinct physical identity even when
 paths, GUIDs or decoded bytes are equal. Nested container ancestry affects the result. Directory
 metadata and Entry payload are separate scopes.
+See [reduced Catalog marker examples](catalog-basetool-scope.md#interpreting-encryption-markers)
+for present Starmap, Shop, cargo, Item and Ship values whose origin can remain unknown.
 
 In the Full document, `effectiveEncryption` records `encrypted`, `unencrypted` or `unknown`
 for the original byte domain of every `provenance.uses` row. It includes the applicable containing

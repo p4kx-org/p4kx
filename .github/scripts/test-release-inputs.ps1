@@ -29,7 +29,7 @@ foreach ($stage in 'scan', 'rehearsal', 'tag') {
         Add-TestArtifact "release-$target" $provenance.subjects
         if ($stage -ceq 'tag') { Add-TestArtifact "attestations-$target" $entries.name }
     }
-    $sibling = "P4KX-$Version-x86_64-pc-windows-msvc-runtime.json"
+    $sibling = "P4KX-$Version-windows-x86_64-runtime.json"
     $original = Join-Path $source "release-x86_64-pc-windows-msvc/$sibling"
     $duplicate = Join-Path $source "release-aarch64-pc-windows-msvc/$sibling"
     Copy-Item -LiteralPath $original -Destination $duplicate
@@ -57,7 +57,7 @@ $checks = @{ 'sbom-gui'='p4kx-gui'; 'sbom-cli'='p4kx'; 'sbom-mcp'='p4kx-mcp' }
 foreach ($id in $checks.Keys) {
     $step = @($steps | Where-Object { $_ -cmatch "(?m)^ +id: $id\s*$" })
     $lines = @($step -split '\r?\n' | ForEach-Object { $_.Trim() })
-    $path = 'predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-' + $checks[$id] + '.cdx.json'
+    $path = 'predicate-path: assets/${{ steps.subjects.outputs.prefix }}-' + $checks[$id] + '.cdx.json'
     if ($step.Count -ne 1 -or $step[0] -cnotmatch '(?m)^ +uses: actions/attest@[a-f0-9]{40}\b' -or
         $lines -cnotcontains 'subject-path: ${{ steps.subjects.outputs.paths }}' -or
         $lines -cnotcontains 'predicate-type: https://cyclonedx.org/bom' -or

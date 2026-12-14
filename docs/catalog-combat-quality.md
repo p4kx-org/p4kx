@@ -151,6 +151,42 @@ conditional ammunition or without a unique selection yields no assumed alpha or 
 Its result carries the source evidence for the diagnostic outcome. A present array retains
 slots with unavailable actions. An unavailable whole action array has no addressable modes.
 
+## Reduced catalog mode values
+
+The reduced Basetool catalog keeps `formatVersion` 1, Catalog `schemaVersion` 3 and
+`formulaVersion` 1. Its `projections.weaponCombatBases.rows[]` includes the original
+slots and projectable descendants. Join the owner and component to
+`configurations.weaponActions.rows[]`. The zero-based `modeIndex.value` identifies the root
+slot throughout its subtree. Match the decimal string in `actionSourceValueOrdinal.value`
+to `actionNodes[].sourceValueOrdinal.value` within that component. A child can have
+different ammunition from its parent. Read each occurrence's own `ammunitionRecordIndex`.
+The SDK and full Catalog retain their top-level outcomes.
+
+The extra fields under `model.value.values` depend on `model.value.type`. They are additive.
+Older documents may have only the model tag. Read each cell's state and retain authored
+zero and false values. Missing operands supply no numeric default.
+
+- `burst` preserves `shotCount`, `cooldownTime` and `fireRateRpm`. When the projectile
+  qualifies for the nominal model, the remaining fields use the same units and calculation
+  as `nominalBullet`. Alpha covers one discharge and nominal DPS uses the authored rate
+  without cooldown. A burst total and sustained cycle rate are outside formula version 1.
+  Otherwise `projectileOutcome.type` identifies the reason, and `projectilesPerDischarge`
+  and `launcherDamageMultiplier` retain the available inputs.
+- `charge` preserves `chargeTime`, `cooldownTime`, `interpolateChargeBonus`,
+  `fireOnlyOnFullCharge` and the authored `maxChargeModifier.value.damageMultiplier`.
+  Follow `weaponAction.value` to the component's local action node. Match
+  `actionSourceValueOrdinal.value` to its projected child under the same root mode when
+  present. The child retains its own rate, multiplier and nominal values. The maximum
+  modifier alone does not establish a charge curve, release time or sustained cycle.
+- `conditional` preserves the ordered `conditionalWeaponActions.value[]` slots, including
+  nulls. Each populated slot's `value` uses the child links above. The separate fallback uses
+  `defaultWeaponAction` and `defaultActionSourceValueOrdinal`. Apply the same joins to nested
+  conditions. A child without a projected model still points to its action node. Conditions
+  are unevaluated, and alternatives must not be summed.
+- For `beam`, read `kind.value.damagePerSecond` and `kind.value.damagePerSecondUnit`
+  on the matched action node. A `channels` payload contains individual channel cells.
+  A `parameters` payload retains `damageTotal`. Other payloads supply no typed amount.
+
 ## Ship scenario
 
 Each equipment comparison has a factory and a crafted loadout. Use the resolved

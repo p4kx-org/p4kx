@@ -20,6 +20,9 @@ pub enum SourceEncryption {
 
 impl SourceEncryption {
     pub(crate) fn of(metadata: &EntryMetadata) -> Self {
+        if metadata.zip_local_flags_offset().is_some() {
+            return Self::Unencrypted;
+        }
         Self::from_declarations(
             metadata.encryption_declarations().state(),
             Some(metadata.record_format()),

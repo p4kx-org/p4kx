@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use p4kx_assembly::{EntityNode, LoadoutEntry};
+use p4kx_assembly::{Attachment, EntityNode, LoadoutEntry, PortNode};
 use p4kx_extraction::{
-    FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -188,6 +188,7 @@ impl ShipCargoMountSource {
 pub(super) fn capture(
     capture: &Capture<'_>,
     root: &SourcedValue<u32>,
+    owner: &EntityNode,
     entry: &LoadoutEntry<'_>,
     node: &EntityNode,
     grid: &CargoGrid,
@@ -201,7 +202,13 @@ pub(super) fn capture(
     let storage = capture.cargo_storage(node, record_index, root.origin())?;
     let (input, _) = capture.cargo_context()?;
     let uses = &input.origins().uses;
-    let position = mount_position(uses, root, entry, attachment.target_record_index().origin())?;
+    let position = mount_position(
+        capture,
+        root,
+        owner,
+        entry,
+        attachment.target_record_index().origin(),
+    )?;
     let state = grid
         .scu
         .map_or(SourceValue::Unreadable, SourceValue::Present);
@@ -247,9 +254,43 @@ pub(super) fn capture(
     })
 }
 
+fn position_port<'a>(
+    capture: &Capture<'_>,
+    siblings: &'a [PortNode],
+    ordinal: usize,
+) -> Result<(&'a PortNode, FieldOrigin), CatalogError> {
+    let prefix = siblings
+        .get(..=ordinal)
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let port = prefix
+        .last()
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let mut selectors = Vec::new();
+    let mut complete = true;
+    for (index, slot) in prefix.iter().enumerate() {
+        let from_file = slot
+            .origin()
+            .is_some_and(p4kx_assembly::LoadoutOrigin::is_file);
+        if index != ordinal && !from_file {
+            continue;
+        }
+        // XML names prove contributions even when the full inherited order is unknown.
+        let Some(proof) = capture.port_name_proof(slot.name(), slot.name_proof())? else {
+            complete = false;
+            continue;
+        };
+        let (inputs, known) = proof.selector_inputs()?;
+        complete &= known && !from_file;
+        selectors.extend(inputs);
+    }
+    let (input, _) = capture.cargo_context()?;
+    Ok((port, input.origins().uses.origin(&selectors, complete)))
+}
+
 fn mount_position(
-    uses: &SourceUses,
+    capture: &Capture<'_>,
     root: &SourcedValue<u32>,
+    owner: &EntityNode,
     entry: &LoadoutEntry<'_>,
     target: &FieldOrigin,
 ) -> Result<SourcedValue<LoadoutPosition>, CatalogError> {
@@ -261,9 +302,43 @@ fn mount_position(
         .port_ordinals()
         .ok_or(ExportAccountingError::UnobservedFailure)?;
     let position = LoadoutPosition::from_port_ordinals(root_index, ordinals)?;
-    let incomplete_ancestors = uses.origin(&[], false);
-    Ok(uses.value_with_origins(
-        SourceValue::Present(position),
-        &[root.origin(), target, &incomplete_ancestors],
-    )?)
+    let (input, cancel) = capture.cargo_context()?;
+    let uses = &input.origins().uses;
+    let mut siblings = owner.ports();
+    let inventory = capture.cargo_port_inventory(root_index)?;
+    let mut route = uses.origin_with_origins(
+        [root.origin(), target, &inventory],
+        !super::unresolved(owner),
+    )?;
+    for (depth, &ordinal) in ordinals.iter().enumerate() {
+        crate::catalog_query_session::checkpoint(cancel)?;
+        let (port, name) = position_port(capture, siblings, ordinal)?;
+        route = uses.origin_with_origins([&route, &name], true)?;
+        if depth + 1 == ordinals.len() {
+            if !std::ptr::eq(port, entry.port()) {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            }
+            return Ok(uses.value_with_origins(SourceValue::Present(position), &[&route])?);
+        }
+        siblings = match port.attachment() {
+            Attachment::Entity(child) => {
+                let index = child
+                    .record_index()
+                    .ok_or(ExportAccountingError::UnobservedFailure)?;
+                let (ancestor, _) =
+                    capture.attachment_identity(child.guid(), index, child.attachment_target())?;
+                let inventory = capture.cargo_port_inventory(index)?;
+                route = uses.origin_with_origins(
+                    [&route, ancestor.target_record_index().origin(), &inventory],
+                    !super::unresolved(child),
+                )?;
+                child.ports()
+            }
+            Attachment::Empty => port.nested(),
+            Attachment::Unresolved(_) => {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            }
+        };
+    }
+    Err(ExportAccountingError::ConflictingSourceDatum.into())
 }

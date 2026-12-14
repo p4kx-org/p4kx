@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::spec::{EntrySpec, PortSpec, TargetSpec};
-use crate::{LoadoutClassName, LoadoutPath, LoadoutReference};
+use crate::{LoadoutClassName, LoadoutPath, LoadoutReference, LoadoutXmlClassUse};
 
 /// A direct Record Loadout choice stemming from a matched authored port name.
 #[derive(Debug)]
@@ -35,14 +35,16 @@ pub enum RecordLoadoutEffect<'site> {
 pub struct RecordPortSelection<'site> {
     name: &'site str,
     name_proof: Option<&'site LoadoutPath>,
+    xml_use: Option<&'site LoadoutXmlClassUse>,
     target: RecordPortTarget<'site>,
 }
 
 impl<'site> RecordPortSelection<'site> {
-    pub(crate) fn entry(entry: &'site EntrySpec) -> Option<Self> {
-        (!entry.origin.is_file()).then(|| Self {
+    pub(crate) fn entry(entry: &'site EntrySpec, include_xml: bool) -> Option<Self> {
+        (!entry.origin.is_file() || include_xml).then(|| Self {
             name: &entry.port,
             name_proof: entry.port_proof.as_ref(),
+            xml_use: entry.xml_use.as_ref(),
             target: RecordPortTarget::of(&entry.target),
         })
     }
@@ -50,6 +52,7 @@ impl<'site> RecordPortSelection<'site> {
     pub(crate) fn declared(port: &'site PortSpec) -> Self {
         Self {
             name: &port.name,
+            xml_use: None,
             name_proof: Some(&port.name_proof).filter(|proof| proof.selection().is_some()),
             target: RecordPortTarget::of(&port.default_item),
         }
@@ -65,6 +68,12 @@ impl<'site> RecordPortSelection<'site> {
     #[must_use]
     pub const fn name_proof(&self) -> Option<&LoadoutPath> {
         self.name_proof
+    }
+
+    /// Borrows the caller and Include route of a selected XML port, including empty entries.
+    #[must_use]
+    pub const fn xml_use(&self) -> Option<&'site LoadoutXmlClassUse> {
+        self.xml_use
     }
 
     /// Returns the kind of target selected from this occurrence before the merge.

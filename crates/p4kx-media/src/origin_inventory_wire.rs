@@ -54,9 +54,17 @@ pub(crate) struct SourceRow {
     pub(crate) record_range: Option<RecordRange>,
     pub(crate) path: Option<Fact<String>>,
     pub(crate) zip_flags: Option<Fact<u16>>,
+    #[serde(default, deserialize_with = "local_flags_offset")]
+    pub(crate) zip_local_flags_offset: Option<Fact<DecimalCoordinate>>,
     pub(crate) name: Option<Fact<String>>,
     pub(crate) byte_length: Option<Fact<DecimalCoordinate>>,
     pub(crate) declarations: Option<Fact<Vec<Fact<Declaration>>>>,
+}
+
+fn local_flags_offset<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Fact<DecimalCoordinate>>, D::Error> {
+    Fact::deserialize(deserializer).map(Some)
 }
 
 impl SourceRow {
@@ -83,7 +91,31 @@ impl SourceRow {
                 "physical source lacks its current typed description".into(),
             ));
         }
+        if let Some(local) = &self.zip_local_flags_offset
+            && !self.matches_nested_zip(local)
+        {
+            return Err(MediaError::Destination(
+                "local ZIP flags contradict the nested entry description".into(),
+            ));
+        }
         Ok(())
+    }
+
+    fn matches_nested_zip(&self, local: &Fact<DecimalCoordinate>) -> bool {
+        self.kind == SourceKind::ArchiveEntry
+            && !self.ancestors.is_empty()
+            && self.stored_encryption == Encryption::Unencrypted
+            && matches!(self.record_format, Some(RecordFormat::ZipCentralDirectory))
+            && self.zip_flags.as_ref().and_then(Fact::single_observation) == Some(&0)
+            && self
+                .declarations
+                .as_ref()
+                .and_then(Fact::single_observation)
+                .is_some_and(Vec::is_empty)
+            && local
+                .single_observation()
+                .zip(self.record_range.as_ref())
+                .is_some_and(|(offset, range)| range.follows_local_flags(offset))
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -150,6 +182,13 @@ impl DirectoryOrdinal {
 }
 
 impl Location {
+    pub(crate) const fn metadata_field(&self) -> Option<CoordinateText> {
+        match self.kind {
+            LocationKind::Metadata => self.field,
+            _ => None,
+        }
+    }
+
     pub(crate) fn directory_paths(&self) -> Option<[DirectoryOrdinal; 2]> {
         if matches!(
             self.kind,

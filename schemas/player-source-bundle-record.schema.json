@@ -105,6 +105,9 @@
         },
         "zipFlags": {
           "$ref": "#/$defs/SourcedValueOfuint16"
+        },
+        "zipLocalFlagsOffset": {
+          "$ref": "#/$defs/SourcedValueOfDecimalU64"
         }
       },
       "required": [

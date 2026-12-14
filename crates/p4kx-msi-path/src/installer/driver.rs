@@ -9,7 +9,7 @@ use crate::installer::invocation_nonce::{InvocationNonce, NonceError};
 use crate::installer::notification::{Failure, Report, Stop};
 use crate::installer::reservation;
 use crate::installer::reservation_identity::Identity;
-use crate::installer::state::{PathChange, Store};
+use crate::installer::state::Store;
 
 #[derive(Debug)]
 pub(crate) enum DriverError<StoreError> {
@@ -55,10 +55,15 @@ pub(crate) fn execute<S: Store>(
     mut nonce: impl FnMut() -> Result<InvocationNonce, NonceError>,
     mut notify: impl FnMut() -> Result<Report, Failure>,
 ) -> Result<(), DriverError<S::Error>> {
-    let change = match command {
-        Command::Notify => PathChange::Changed,
+    match command {
+        Command::Notify => {
+            let report = notify().map_err(DriverError::Notification)?;
+            if report.stop != Stop::Complete || report.timed_out != 0 {
+                return Err(DriverError::IncompleteNotification(report));
+            }
+        }
         Command::Transaction(invocation) => {
-            bound_phase::execute(store, invocation).map_err(DriverError::Store)?
+            bound_phase::execute(store, invocation).map_err(DriverError::Store)?;
         }
         Command::Reserve { product, package } => {
             let identity = Identity {
@@ -67,27 +72,15 @@ pub(crate) fn execute<S: Store>(
                 nonce: nonce().map_err(DriverError::Random)?,
             };
             reservation::create(store, identity).map_err(DriverError::Store)?;
-            PathChange::Unchanged
         }
         Command::Seal {
             binding,
             declaration,
-        } => {
-            reservation::seal(store, binding, declaration).map_err(DriverError::Store)?;
-            PathChange::Unchanged
-        }
+        } => reservation::seal(store, binding, declaration).map_err(DriverError::Store)?,
         Command::Recover(binding) => {
             reservation::recover(store, binding, nonce().map_err(DriverError::Random)?)
                 .map_err(DriverError::Store)?;
-            PathChange::Unchanged
         }
-    };
-    if change == PathChange::Unchanged {
-        return Ok(());
-    }
-    let report = notify().map_err(DriverError::Notification)?;
-    if report.stop != Stop::Complete || report.timed_out != 0 {
-        return Err(DriverError::IncompleteNotification(report));
     }
     Ok(())
 }

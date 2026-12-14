@@ -77,10 +77,19 @@ impl RecordFormat {
 
 #[derive(Deserialize)]
 pub(crate) struct RecordRange {
-    #[serde(rename = "offset")]
-    _offset: DecimalCoordinate,
+    offset: DecimalCoordinate,
     #[serde(rename = "length")]
     _length: DecimalCoordinate,
+}
+
+impl RecordRange {
+    pub(crate) fn follows_local_flags(&self, flags: &DecimalCoordinate) -> bool {
+        const LOCAL_FLAGS_AT: u64 = 6;
+        const FLAGS_LENGTH: u64 = 2;
+        flags.0 >= LOCAL_FLAGS_AT
+            && u32::try_from(flags.0).is_ok()
+            && flags.0 + FLAGS_LENGTH <= self.offset.0
+    }
 }
 
 #[derive(Deserialize)]
@@ -105,6 +114,9 @@ impl DeclarationKind {
 pub(crate) enum CoordinateText {
     ArchiveV2Trailer,
     Flags,
+    GeneralPurposeFlags,
+    EncryptionDeclarations,
+    ZipLocalFlagsOffset,
     Other,
 }
 
@@ -127,6 +139,9 @@ impl Visitor<'_> for TextVisitor {
         Ok(match value {
             "archiveV2Trailer" => CoordinateText::ArchiveV2Trailer,
             "flags" => CoordinateText::Flags,
+            "generalPurposeFlags" => CoordinateText::GeneralPurposeFlags,
+            "encryptionDeclarations" => CoordinateText::EncryptionDeclarations,
+            "zipLocalFlagsOffset" => CoordinateText::ZipLocalFlagsOffset,
             _ => CoordinateText::Other,
         })
     }

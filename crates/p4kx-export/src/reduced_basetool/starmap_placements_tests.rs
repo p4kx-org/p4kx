@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 
 use super::ReducedError;
 use super::jump_inventory;
-use super::plan;
+use super::jump_inventory_tests;
 use super::record_targets::RecordTargets;
-use super::selected_tables::{SelectedTables, is_staged_dataset};
 use super::starmap_placements::{self, PATH};
 use crate::StarmapTraversalBudget;
 use crate::build::original_input::test_support::TestResult;
@@ -24,8 +23,9 @@ use crate::catalog_queries::starmap::{
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
-use crate::catalog_table::DatasetAvailability;
+
+#[path = "starmap_placement_marker_tests.rs"]
+mod markers;
 
 const ROOT: &str = "Data/ObjectContainers/PU/system/fixture/fixturesystem.socpak";
 const OBJECT: &str = "StarMapObject";
@@ -42,7 +42,7 @@ const UNKNOWN: u128 = 0x1177_9206;
 fn reduced_starmap_placements_share_jump_inventory_and_keep_bound_original_coordinates()
 -> TestResult {
     let scratch = tempfile::tempdir()?;
-    let archive = open(scratch.path(), descriptor(false))?;
+    let archive = open(scratch.path(), descriptor(&[])?)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
@@ -91,24 +91,22 @@ fn reduced_starmap_placements_share_jump_inventory_and_keep_bound_original_coord
 
 #[test]
 fn reduced_jump_tables_retain_proven_rows_with_verified_missing_targets() -> TestResult {
+    const FIRST: &str =
+        "Data/ObjectContainers/Fixtures/alpha/longer_than_a_report_excerpt/first.socpak";
+    const LAST: &str = r"Data\ObjectContainers\Fixtures\zeta.socpak";
+    const IMPLICIT: &str = "ObjectContainers/Fixtures/NoExtension";
     let scratch = tempfile::tempdir()?;
-    let archive = open(scratch.path(), descriptor(true))?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    let parsed = session.parsed(None)?;
-    let reduced = starmap_placements::collect(
-        &parsed,
-        &targets(&parsed, None)?,
-        StarmapTraversalBudget::new(),
-        scratch.path(),
-        None,
-    )?;
+    let archive = open(scratch.path(), descriptor(&[LAST, IMPLICIT, FIRST, LAST])?)?;
     let canonical = starmap::read_jump_inventory(&archive, StarmapTraversalBudget::new(), None)?;
     assert_eq!(canonical.endpoints.len(), 1);
     assert_eq!(canonical.coverage.incomplete_partner_occurrences, 0);
 
-    let wire = stage_jump_fixture(scratch.path(), reduced.jumps)?;
-    let diagnostic = json!({"kind": "verifiedMissingContainerTargets", "occurrences": 1});
+    let wire = jump_tables(scratch.path(), &archive)?;
+    let diagnostic = json!({
+        "kind": "verifiedMissingContainerTargets",
+        "occurrences": 4,
+        "missingContainerPaths": [FIRST, LAST, LAST, IMPLICIT]
+    });
     let endpoints = wire
         .pointer("/placements/jumpEndpoints")
         .ok_or("jump endpoints")?;
@@ -147,28 +145,39 @@ fn reduced_jump_tables_retain_proven_rows_with_verified_missing_targets() -> Tes
     Ok(())
 }
 
-fn stage_jump_fixture(scratch: &Path, jumps: jump_inventory::JumpInventory) -> TestResult<Value> {
-    let mut staged = SelectedTables::default();
-    staged.jumps(jumps)?;
-    for path in plan::SELECTION {
-        if !is_staged_dataset(path)
-            || [jump_inventory::ENDPOINTS, jump_inventory::CONNECTIONS].contains(&path)
-        {
-            continue;
-        }
-        if path.contains('.') {
-            staged.table(path, StagedCatalogTable::empty(DatasetAvailability::Absent))?;
-        } else {
-            staged.sequence(
-                path,
-                StagedCatalogRows::new(scratch, None).finish_sequence()?,
-            )?;
-        }
+#[test]
+fn reduced_jump_tables_keep_counts_without_disclosing_non_relative_paths() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let paths = [
+        "Data/Fixtures/alpha.socpak",
+        r"\\server\share\private.socpak",
+    ];
+    let archive = open(scratch.path(), descriptor(&paths)?)?;
+    let wire = jump_tables(scratch.path(), &archive)?;
+    for table in ["/placements/jumpEndpoints", "/projections/jumpConnections"] {
+        let value = wire.pointer(table).ok_or("jump table")?;
+        assert_eq!(value.get("availability"), Some(&json!("unavailable")));
+        assert_eq!(
+            value.get("diagnostic"),
+            Some(&json!({"kind": "verifiedMissingContainerTargets", "occurrences": 2})),
+            "{table} must not present a partial list as complete"
+        );
     }
-    let tables = staged.finish()?;
-    let wire = serde_json::to_value(&tables)?;
-    assert!(tables.take_spool_failure().is_none());
-    Ok(wire)
+    Ok(())
+}
+
+fn jump_tables(scratch: &Path, archive: &Archive) -> TestResult<Value> {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let reduced = starmap_placements::collect(
+        &parsed,
+        &targets(&parsed, None)?,
+        StarmapTraversalBudget::new(),
+        scratch,
+        None,
+    )?;
+    jump_inventory_tests::render_pair(scratch, reduced.jumps)
 }
 
 #[test]
@@ -340,12 +349,16 @@ fn database() -> DataForgeBuilder {
     })
 }
 
-fn descriptor(verified_missing: bool) -> Vec<u8> {
-    let missing_child = if verified_missing {
-        r#"<Child pos="2,4,6" external="1" name="Data/ObjectContainers/Fixtures/missing.socpak"/>"#
-    } else {
-        ""
-    };
+fn descriptor(missing: &[&str]) -> TestResult<Vec<u8>> {
+    use std::fmt::Write as _;
+
+    let mut missing_children = String::new();
+    for path in missing {
+        write!(
+            missing_children,
+            r#"<Child pos="2,4,6" external="1" name="{path}"/>"#
+        )?;
+    }
     let children = format!(
         r#"<ObjectContainer><ChildObjectContainers>
         <Child pos="100,200,300" entityName="fixture_parent" starMapRecord="00000000-0000-0000-0000-{PARENT:012x}">
@@ -360,13 +373,13 @@ fn descriptor(verified_missing: bool) -> Vec<u8> {
                 <Child pos="1,2,3" entityName="fixture_jump" starMapRecord="00000000-0000-0000-0000-{JUMP:012x}"/>
             </ChildObjectContainers>
         </Child>
-        {missing_child}
+        {missing_children}
     </ChildObjectContainers></ObjectContainer>"#
     );
-    TestContainer::new()
+    Ok(TestContainer::new()
         .entry(TestEntry::stored(
             "fixturesystem.xml",
             children.into_bytes(),
         ))
-        .build()
+        .build())
 }

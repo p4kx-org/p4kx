@@ -13,7 +13,8 @@ Assert-P4kxNativeHost $platform
 $libraries = Get-Content -LiteralPath (Join-Path $AppDir 'usr/share/licenses/p4kx-system/inventory.json') -Raw | ConvertFrom-Json
 $runtime = Get-Content -LiteralPath (Join-Path $RuntimeDirectory 'runtime-inventory.json') -Raw | ConvertFrom-Json
 if ($libraries.target -cne $Target -or -not $libraries.libraries -or -not $libraries.sources -or -not $runtime.dependencies) { throw 'Linux runtime/source SBOM inventory is incomplete.' }
-$sourceName = "P4KX-$Version-$Target-appimage-corresponding-source.tar.gz"
+$prefix = Get-P4kxAssetPrefix $platform $Version
+$sourceName = "$prefix-appimage-corresponding-source.tar.gz"
 $sourceDigest = (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
 $components = @(foreach ($library in $libraries.libraries) {
     $path = Join-Path $AppDir $library.path
@@ -50,7 +51,7 @@ $components += [pscustomobject]@{
     hashes=@(@{alg='SHA-256'; content=$sourceDigest})
 }
 foreach ($binary in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
-    $path = Join-Path $AssetDirectory "P4KX-$Version-$Target-$binary.cdx.json"
+    $path = Join-Path $AssetDirectory "$prefix-$binary.cdx.json"
     $sbom = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     $sbom.components = @($sbom.components) + $components
     $sbom | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $path -Encoding utf8NoBOM

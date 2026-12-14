@@ -113,7 +113,6 @@ const fn owner(path: &'static str, entry: usize, encrypted: bool) -> Owner {
 const fn nested_owner() -> Owner {
     Owner {
         parent: Some(6),
-        stored: "unknown",
         metadata: true,
         payload: true,
         ..owner(NESTED_WEM, 0, false)

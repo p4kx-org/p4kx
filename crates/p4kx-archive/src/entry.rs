@@ -66,8 +66,7 @@ impl Entry {
         self.path.ends_with(['\\', '/']) && self.uncompressed_size == 0
     }
 
-    /// Returns the path of the Entry inside the Archive, with backslash separators as stored; the
-    /// Entries of a container always use backslashes.
+    /// Returns the Entry path within the Archive. Container paths use backslashes.
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path

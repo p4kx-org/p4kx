@@ -55,5 +55,5 @@ foreach ($variable in @('CLI_LIST_OUTCOME', 'CLI_EXTRACT_OUTCOME', 'CLI_CONVERT_
     [Environment]::SetEnvironmentVariable($variable, 'success')
 }
 $env:SOFTWARE_ADAPTER_OUTCOME = $adapterOutcome
-$runtimePath = Join-Path $assets "P4KX-$Version-$Target-runtime.json"
+$runtimePath = Join-Path $assets "$(Get-P4kxAssetPrefix $platform $Version)-runtime.json"
 & (Join-Path $PSScriptRoot 'record-native-runtime.ps1') -Target $Target -MetadataPath $metadata -OutputPath $runtimePath

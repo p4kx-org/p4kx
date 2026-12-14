@@ -20,16 +20,16 @@ use super::super::read_child;
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub(crate) struct ChargedAction<'source> {
-    charge_time: SourcedValue<ResourceFloat32>,
+    pub(crate) charge_time: SourcedValue<ResourceFloat32>,
     overcharge_time: SourcedValue<ResourceFloat32>,
     overcharged_time: SourcedValue<ResourceFloat32>,
-    cooldown_time: SourcedValue<ResourceFloat32>,
+    pub(crate) cooldown_time: SourcedValue<ResourceFloat32>,
     max_glow: SourcedValue<ResourceFloat32>,
-    interpolate_charge_bonus: SourcedValue<bool>,
+    pub(crate) interpolate_charge_bonus: SourcedValue<bool>,
     fire_automatically_on_full_charge: SourcedValue<bool>,
-    fire_only_on_full_charge: SourcedValue<bool>,
+    pub(crate) fire_only_on_full_charge: SourcedValue<bool>,
     charge_automatically: SourcedValue<bool>,
-    max_charge_modifier: SourcedValue<SourceArenaOutput<'source>>,
+    pub(crate) max_charge_modifier: SourcedValue<SourceArenaOutput<'source>>,
     weapon_action: SourcedValue<u32>,
     authored: SourceArenaOutput<'source>,
 }

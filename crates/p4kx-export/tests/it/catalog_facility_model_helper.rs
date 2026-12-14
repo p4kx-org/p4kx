@@ -52,9 +52,10 @@ fn catalog_uses_the_selected_model_helper_and_its_original_parent_route() -> Tes
         );
         assert_original_model(&catalog, cell)?;
         let local = proof::cell(source, "localTransform", "present")?;
-        assert!(
-            local["containsEncryptedSource"].is_null(),
-            "the original plain ZIP stream has no CIG encryption declaration"
+        assert_eq!(
+            local.pointer("/containsEncryptedSource"),
+            Some(&Value::Bool(false)),
+            "the local transform has matching clear ZIP headers"
         );
         proof::cell(
             proof::at(invalid, "/source")?,

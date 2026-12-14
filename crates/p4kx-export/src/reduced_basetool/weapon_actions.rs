@@ -253,37 +253,54 @@ impl<'read> Rate<'read> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Child {
+pub(super) struct Child {
     weapon_action: Cell<u32>,
+    action_source_value_ordinal: Option<Cell<DecimalU64>>,
 }
 
 impl Child {
-    fn read(weapon: &WeaponActions<'_>, slot: &SourcedValue<u32>) -> Result<Self, ReducedError> {
+    pub(super) fn read(
+        weapon: &WeaponActions<'_>,
+        slot: &SourcedValue<u32>,
+    ) -> Result<Self, ReducedError> {
+        let weapon_action = completeness::cell(PATH, slot)?.map(|index| *index);
+        let action_source_value_ordinal = weapon_action
+            .value
+            .map(|index| {
+                let action = weapon.mode(index).ok_or_else(incomplete)?;
+                completeness::cell(PATH, action.source_ordinal())
+                    .map(|cell| cell.map(|value| *value))
+            })
+            .transpose()?;
         Ok(Self {
-            weapon_action: link(weapon, slot)?,
+            weapon_action,
+            action_source_value_ordinal,
         })
     }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Condition {
+pub(super) struct Condition {
     conditional_weapon_actions: Cell<Vec<Cell<Child>>>,
     default_weapon_action: Cell<u32>,
+    default_action_source_value_ordinal: Option<Cell<DecimalU64>>,
 }
 
 impl Condition {
-    fn read(
+    pub(super) fn read(
         weapon: &WeaponActions<'_>,
         condition: &ConditionalAction<'_>,
     ) -> Result<Self, ReducedError> {
+        let default = Child::read(weapon, condition.default_weapon_action())?;
         Ok(Self {
             conditional_weapon_actions: completeness::list(
                 PATH,
                 condition.conditional_weapon_actions(),
                 |entry| Child::read(weapon, entry.weapon_action()),
             )?,
-            default_weapon_action: link(weapon, condition.default_weapon_action())?,
+            default_weapon_action: default.weapon_action,
+            default_action_source_value_ordinal: default.action_source_value_ordinal,
         })
     }
 }

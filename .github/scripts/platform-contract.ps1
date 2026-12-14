@@ -1,5 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
+function Get-P4kxAssetArchitecture {
+    param([Parameter(Mandatory)][string]$Architecture)
+    switch -CaseSensitive ($Architecture) {
+        'amd64' { return 'x86_64' }
+        'arm64' { return 'aarch64' }
+        default { throw 'Unsupported CPU in platform contract.' }
+    }
+}
+
 function ConvertFrom-P4kxPlatformContract {
     param([Parameter(Mandatory)][string]$Json)
     $contract = $Json | ConvertFrom-Json
@@ -13,7 +22,7 @@ function ConvertFrom-P4kxPlatformContract {
             throw 'Unsupported OS or CPU in platform contract.'
         }
         if (-not $pairs.Add("$($row.os)/$($row.arch)")) { throw 'Duplicate native platform.' }
-        $rustArch = if ($row.arch -eq 'amd64') { 'x86_64' } else { 'aarch64' }
+        $rustArch = Get-P4kxAssetArchitecture $row.arch
         $abi = switch -CaseSensitive ($row.os) {
             'windows' { 'pc-windows-msvc' }
             'linux' { 'unknown-linux-gnu' }
@@ -72,7 +81,7 @@ function Assert-P4kxPlatformIdentity {
         return
     }
     $deb = if ($arm) { 'arm64' } else { 'amd64' }
-    $unix = if ($arm) { 'aarch64' } else { 'x86_64' }
+    $unix = Get-P4kxAssetArchitecture $Platform.arch
     $machine = if ($arm) { 183 } else { 62 }
     if ($Platform.runner_os -cne 'Linux' -or $Platform.deb_arch -cne $deb -or $Platform.unix_arch -cne $unix -or
         $Platform.elf_machine -ne $machine -or $null -ne $Platform.pe_machine -or $null -ne $Platform.msi_arch) {
@@ -94,6 +103,15 @@ function Get-P4kxPlatform {
     return $rows[0]
 }
 
+function Get-P4kxAssetPrefix {
+    param([Parameter(Mandatory)]$Platform, [Parameter(Mandatory)][string]$Version)
+    if ($Version -cnotmatch '\A\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\z') {
+        throw 'Invalid release version.'
+    }
+    $architecture = Get-P4kxAssetArchitecture $Platform.arch
+    return "P4KX-$Version-$($Platform.os)-$architecture"
+}
+
 function Get-P4kxAssetName {
     param(
         [Parameter(Mandatory)][string]$Target,
@@ -102,11 +120,8 @@ function Get-P4kxAssetName {
     )
     $contract = Get-P4kxPlatformContract
     $row = Get-P4kxPlatform -Target $Target
-    if ($Package -cnotin $row.packages -or $Version -cnotmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?$') {
-        throw 'Unsupported package or invalid release version.'
-    }
-    $suffix = $contract.packages.$Package
-    return "P4KX-$Version-$Target$suffix"
+    if ($Package -cnotin $row.packages) { throw 'Unsupported package.' }
+    return (Get-P4kxAssetPrefix $row $Version) + $contract.packages.$Package
 }
 
 function Get-P4kxCurrentPlatform {

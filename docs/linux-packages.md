@@ -16,9 +16,9 @@ corresponding GitHub run, rather than by a successful local Windows build.
 
 ### Paket wählen
 
-Prüfe die CPU mit `uname -m`. Wähle für `x86_64` (AMD64, Debian `amd64`) das Ziel
-`x86_64-unknown-linux-gnu` und für `aarch64` (ARM64, Debian `arm64`) das Ziel
-`aarch64-unknown-linux-gnu`. Der Release-Vertrag sieht auf beiden CPUs GUI, CLI und MCP
+Prüfe die CPU mit `uname -m`. Wähle für `x86_64` (AMD64, Debian `amd64`) das Paket mit
+`linux-x86_64` und für `aarch64` (ARM64, Debian `arm64`) das Paket mit
+`linux-aarch64`. Der Release-Vertrag sieht auf beiden CPUs GUI, CLI und MCP
 als tar.gz, AppImage, deb und Flatpak vor. Die Installation und die Aufrufe für alle drei
 Programme stehen in der gemeinsamen Tabelle. [Installieren und starten](#install-and-start)
 
@@ -101,23 +101,23 @@ allen Plattformen optional.
 
 ## Install and start
 
-Use `uname -m` to check the Linux host CPU. Select `x86_64-unknown-linux-gnu` for
-`x86_64` (AMD64 or Debian `amd64`) and `aarch64-unknown-linux-gnu` for `aarch64`
-(ARM64 or Debian `arm64`). Every package name starts with `P4KX-<version>-<target>`.
+Use `uname -m` to check the Linux host CPU. Replace `<cpu>` with `x86_64` for
+AMD64 (Debian `amd64`) or `aarch64` for ARM64 (Debian `arm64`). Starting with
+v0.5.2, package names begin with `P4KX-<version>-linux-<cpu>`.
 P4KX can open an existing `Data.p4k` natively on either CPU. Star Citizen and Wine have
 their own platform requirements.
 
 | Suffix | Contents and start command |
 | --- | --- |
-| `.tar.gz` | Extract with `tar -xzf ./P4KX-<version>-<target>.tar.gz`. Open the extracted `P4KX-<version>-<target>` directory and run `./bin/p4kx-gui`, `./bin/p4kx` or `./bin/p4kx-mcp`. |
-| `.AppImage` | Run `chmod +x ./P4KX-<version>-<target>.AppImage`, then `./P4KX-<version>-<target>.AppImage` for the GUI. Put `--cli` or `--mcp` before the application's arguments to start the CLI or MCP server. |
-| `.deb` | Install with `sudo apt install ./P4KX-<version>-<target>.deb`; run `p4kx-gui`, `p4kx` or `p4kx-mcp`. |
-| `.flatpak` | Install with `flatpak install --user --bundle ./P4KX-<version>-<target>.flatpak`; run `flatpak run --user --arch="$(uname -m)" io.github.p4kx_org.p4kx`. |
+| `.tar.gz` | Extract with `tar -xzf ./P4KX-<version>-linux-<cpu>.tar.gz`. Open the extracted `P4KX-<version>-linux-<cpu>` directory and run `./bin/p4kx-gui`, `./bin/p4kx` or `./bin/p4kx-mcp`. |
+| `.AppImage` | Run `chmod +x ./P4KX-<version>-linux-<cpu>.AppImage`, then `./P4KX-<version>-linux-<cpu>.AppImage` for the GUI. Put `--cli` or `--mcp` before the application's arguments to start the CLI or MCP server. |
+| `.deb` | Install with `sudo apt install ./P4KX-<version>-linux-<cpu>.deb`; run `p4kx-gui`, `p4kx` or `p4kx-mcp`. |
+| `.flatpak` | Install with `flatpak install --user --bundle ./P4KX-<version>-linux-<cpu>.flatpak`; run `flatpak run --user --arch="$(uname -m)" io.github.p4kx_org.p4kx`. |
 
 Direct AppImage launch needs a FUSE device accessible to the current user and a compatible
 mount helper on `PATH`. On Ubuntu 24.04, the `fuse3` package supplies `fusermount3`.
 The runtime already includes libfuse3. If FUSE is unavailable, use
-`./P4KX-<version>-<target>.AppImage --appimage-extract-and-run`. Add `--cli` or `--mcp`
+`./P4KX-<version>-linux-<cpu>.AppImage --appimage-extract-and-run`. Add `--cli` or `--mcp`
 after that runtime option.
 
 The AppImage retains linuxdeploy's relative root desktop and icon links and adds the matching
@@ -143,7 +143,7 @@ flatpak install --user --arch="$(uname -m)" flathub org.freedesktop.Platform//25
 ```
 
 After that runtime and its extensions install successfully, the manual fallback is
-`flatpak install --user --no-deps --bundle ./P4KX-<version>-<target>.flatpak`.
+`flatpak install --user --no-deps --bundle ./P4KX-<version>-linux-<cpu>.flatpak`.
 This skips the descriptor download even on Flatpak versions that fetch it for an
 already installed runtime. Keep GPG verification enabled.
 
@@ -216,10 +216,10 @@ bundle, select a specific architecture with `--user --arch=x86_64` or
 
 ## Upgrade and remove installed packages
 
-For a new deb, run `sudo apt install ./P4KX-<version>-<target>.deb` over the existing
+For a new deb, run `sudo apt install ./P4KX-<version>-linux-<cpu>.deb` over the existing
 `p4kx` package for the same CPU. Remove it with `sudo apt remove p4kx`.
 
-For a newer Flatpak bundle, run `flatpak install --user --bundle ./P4KX-<version>-<target>.flatpak`.
+For a newer Flatpak bundle, run `flatpak install --user --bundle ./P4KX-<version>-linux-<cpu>.flatpak`.
 The bundle replaces the deployed commit of the existing stable app ref for that CPU. Remove
 the native app with `flatpak uninstall --user --arch="$(uname -m)" io.github.p4kx_org.p4kx`.
 These removal commands preserve profile data.
@@ -331,7 +331,7 @@ retries per file and uses 30-second HTTP and HTTPS acquisition timeouts for thes
 A terminal acquisition error stops the package build before the source inventory is published.
 
 Each target additionally releases
-`P4KX-<version>-<target>-appimage-corresponding-source.tar.gz`. It contains original library
+`P4KX-<version>-linux-<cpu>-appimage-corresponding-source.tar.gz`. It contains original library
 sources and notices, distribution recipes and patches, exact APK inputs, runtime build files
 and [relink instructions](../packaging/linux/runtime/RELINK.md). AppImage transformation does
 not change the applications' `.text` hashes. Package-specific ELF hashes still change when

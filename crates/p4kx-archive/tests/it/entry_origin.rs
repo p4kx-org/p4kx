@@ -10,6 +10,9 @@ use std::io::Read as _;
 use p4kx_archive::{Archive, Entry, OpenOptions, SourceEncryption};
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 
+#[path = "entry_origin_nested.rs"]
+mod nested;
+
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const CONTENT: &[u8] = b"synthetic source bytes";

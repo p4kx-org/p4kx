@@ -7,6 +7,7 @@ use super::projectile_ammo_read::{self, ProjectileAmmoOwner, ProjectileInputs};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
+use crate::catalog_v3::catalog_ammo_bindings::AmmoBinding;
 use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
 use crate::catalog_v3::catalog_weapon_projectile_ammo::OwnerDeclaration;
 use crate::catalog_v3::weapon_combat_base::{self, WeaponCombatBase};
@@ -84,6 +85,7 @@ fn prepare<'source>(
 }
 
 pub(crate) struct CombinedWeaponOwner<'source> {
+    pub(crate) bindings: Vec<AmmoBinding<'source>>,
     pub(crate) actions: Vec<WeaponActions<'source>>,
     pub(crate) declarations: Vec<OwnerDeclaration>,
     pub(crate) combat: WeaponCombatOwner<'source>,
@@ -107,6 +109,7 @@ pub(super) fn read_combined<'source>(
     .map(|mut read| {
         (!(read.inputs.actions.is_empty() && read.inputs.selections.is_empty()))
             .then(|| CombinedWeaponOwner {
+                bindings: std::mem::take(&mut read.inputs.bindings),
                 actions: std::mem::take(&mut read.inputs.actions),
                 declarations: std::mem::take(&mut read.inputs.declarations),
                 combat: read.into_owner(forge),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use p4kx_assembly::Entities;
 use p4kx_extraction::{SourceInventory, SourceLocation, SourceUseRole, Value};
 use p4kx_testkit::{
-    DataForgeBuilder, TestCapacity, TestEntity, TestLoadout, TestLoadoutEntry, TestPort,
+    DataForgeBuilder, TestCapacity, TestEntity, TestEntry, TestLoadout, TestLoadoutEntry, TestPort,
     closed_container_record, entity_schema,
 };
 
@@ -27,6 +27,109 @@ const CARRIER: u128 = 3;
 const INERT: u128 = 4;
 const MASKED: u32 = 4;
 const CONTROL: u32 = 5;
+const XML_HOST: u32 = 6;
+const ANCESTOR: &str = "synthetic/cargo-ancestor.xml";
+const DEFAULT_CARRIER: u128 = 8;
+const SHIFTED_HOST: u32 = 8;
+const EMPTY_HOST: u32 = 9;
+const EXTRA: &str = "synthetic/cargo-sibling.xml";
+const SUPPRESS: &str = "synthetic/cargo-suppress.xml";
+
+#[test]
+fn inherited_xml_sibling_shifts_only_later_grid_positions() -> TestResult {
+    let extra = r#"<Loadout><Items><Item portName="shift" itemName="Inert"/></Items></Loadout>"#;
+    let host = || TestEntry::stored(format!("Data/{EXTRA}"), extra.as_bytes());
+    for (files, ordinal, known, later) in [
+        (vec![host().encrypted()], 2, Some(false), Some(true)),
+        (vec![host()], 2, Some(false), None),
+        (Vec::new(), 1, None, None),
+    ] {
+        ship_pool_test_input::with_input(&database(), files, |_, files, forge, input| {
+            let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
+            let cargo = read(&pool, input, SHIFTED_HOST)?.cargo;
+            let [first, shifted] = cargo.mounts() else {
+                return Err("one direct grid and one shifted default".into());
+            };
+            for (mount, ordinal, marker) in [(first, 0, known), (shifted, ordinal, later)] {
+                let position = mount.position().value().ok_or("nested position")?;
+                assert_eq!(position.port_ordinals(), &[0, ordinal]);
+                let encryption = mount.position().origin().contains_encrypted_source();
+                assert_eq!(encryption, marker);
+                assert_eq!(
+                    mount.capacity_scu().origin().contains_encrypted_source(),
+                    Some(false)
+                );
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_xml_winner_retains_the_include_chain_but_no_unrelated_entry() -> TestResult {
+    let xml = |path, text: &str, encrypted| {
+        let entry = TestEntry::stored(format!("Data/{path}"), text.as_bytes());
+        if encrypted { entry.encrypted() } else { entry }
+    };
+    let root = r#"<Loadout><Loadouts><File loadout="empty.xml"/><File loadout="unused.xml"/></Loadouts></Loadout>"#;
+    let winner = r#"<Loadout><Items><Item portName="bay"/></Items></Loadout>"#;
+    let unused = r#"<Loadout><Items><Item portName="other"/></Items></Loadout>"#;
+    for (caller, selected) in [(true, false), (false, true), (false, false)] {
+        let entries = vec![
+            xml(SUPPRESS, root, caller),
+            xml("empty.xml", winner, selected),
+            xml("unused.xml", unused, true),
+        ];
+        ship_pool_test_input::with_input(&database(), entries, |_, files, forge, input| {
+            let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
+            let cargo = read(&pool, input, EMPTY_HOST)?.cargo;
+            assert_eq!(cargo.scu().value(), Some(&0.0));
+            assert_eq!(cargo.grids_with_issue().value(), Some(&0));
+            assert!(
+                cargo.mounts().is_empty(),
+                "the empty XML entry suppressed the grid"
+            );
+            for origin in [cargo.scu().origin(), cargo.grids_with_issue().origin()] {
+                assert_eq!(
+                    origin.contains_encrypted_source(),
+                    (caller || selected).then_some(true)
+                );
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn encrypted_ancestor_contributes_to_the_nested_position_but_not_its_inventory() -> TestResult {
+    let xml = r#"<Loadout><Items><Item portName="bay" itemName="Carrier"/></Items></Loadout>"#;
+    let host = TestEntry::stored(format!("Data/{ANCESTOR}"), xml.as_bytes()).encrypted();
+    ship_pool_test_input::with_input(&database(), vec![host], |_, files, forge, input| {
+        let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
+        let cargo = read(&pool, input, XML_HOST)?.cargo;
+        let [mount] = cargo.mounts() else {
+            return Err("one nested grid".into());
+        };
+        let position = mount.position().value().ok_or("nested position")?;
+        assert_eq!(position.port_ordinals(), &[0, 0]);
+        for origin in [
+            mount.position().origin(),
+            cargo.scu().origin(),
+            cargo.grids_with_issue().origin(),
+        ] {
+            assert_eq!(origin.contains_encrypted_source(), Some(true));
+        }
+        for origin in [
+            mount.attachment().target_record_index().origin(),
+            mount.capacity_scu().origin(),
+        ] {
+            assert_eq!(origin.contains_encrypted_source(), Some(false));
+        }
+        Ok(())
+    })
+}
 
 #[test]
 fn only_actual_record_port_comparisons_contribute_to_the_current_cargo_aggregate() -> TestResult {
@@ -53,20 +156,31 @@ fn only_actual_record_port_comparisons_contribute_to_the_current_cargo_aggregate
             2,
             "cached specs do not retain prior resolution effects"
         );
+        for origin in [
+            control.cargo.scu().origin(),
+            control.cargo.grids_with_issue().origin(),
+        ] {
+            assert_eq!(origin.contains_encrypted_source(), Some(false));
+            assert!(
+                origin.source_set_complete(),
+                "record choices have complete evidence"
+            );
+        }
         let inventory = input
             .origins()
             .uses
             .freeze_with(|| Ok::<_, CatalogError>(()))?;
         verify_comparisons(input, &inventory, &masked.cargo, &control.cargo)?;
-        assert!(
-            !masked.cargo.scu().origin().source_set_complete(),
-            "the exact comparisons cannot certify every membership decision"
-        );
-        assert_eq!(
-            masked.cargo.scu().origin().contains_encrypted_source(),
-            None,
-            "known plain selectors leave the incomplete encryption conclusion unknown"
-        );
+        for origin in [
+            masked.cargo.scu().origin(),
+            masked.cargo.grids_with_issue().origin(),
+        ] {
+            assert!(
+                origin.source_set_complete(),
+                "the empty Record override has both target fields"
+            );
+            assert_eq!(origin.contains_encrypted_source(), Some(false));
+        }
         Ok(())
     })
 }
@@ -206,18 +320,19 @@ fn original_name(
     Ok(value.location(OriginalValuePart::Value))
 }
 
+fn entity(guid: u128, class: &str) -> TestEntity {
+    TestEntity::new(
+        guid,
+        class,
+        format!("libs/foundry/records/entities/spaceships/{class}.xml"),
+    )
+}
+
 fn database() -> Vec<u8> {
-    let entity = |guid, class| {
-        TestEntity::new(
-            guid,
-            class,
-            format!("libs/foundry/records/entities/spaceships/{class}.xml"),
-        )
-    };
     let carrier = || TestLoadoutEntry::reference("bay", CARRIER);
     let host =
         |guid, class| entity(guid, class).port(TestPort::new("Suppressed").default_item(GRID));
-    entity_schema(DataForgeBuilder::new().version(8))
+    let records = entity_schema(DataForgeBuilder::new().version(8))
         .record(closed_container_record(
             INVENTORY,
             "cargo",
@@ -252,5 +367,36 @@ fn database() -> Vec<u8> {
                 .loadout(TestLoadout::Manual(vec![carrier()]))
                 .record(),
         )
-        .build()
+        .record(
+            entity(7, "NestedHost")
+                .loadout(TestLoadout::Xml(ANCESTOR.to_owned()))
+                .record(),
+        );
+    xml_hosts(records).build()
+}
+
+fn xml_hosts(records: DataForgeBuilder) -> DataForgeBuilder {
+    records
+        .record(
+            entity(DEFAULT_CARRIER, "DefaultCarrier")
+                .port(TestPort::new("freight").default_item(GRID))
+                .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
+                    "prior", GRID,
+                )]))
+                .record(),
+        )
+        .record(
+            entity(9, "ShiftedHost")
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("bay", DEFAULT_CARRIER)
+                        .loadout(TestLoadout::Xml(EXTRA.to_owned())),
+                ]))
+                .record(),
+        )
+        .record(
+            entity(10, "EmptyHost")
+                .port(TestPort::new("bay").default_item(GRID))
+                .loadout(TestLoadout::Xml(SUPPRESS.to_owned()))
+                .record(),
+        )
 }

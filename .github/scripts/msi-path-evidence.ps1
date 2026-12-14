@@ -113,8 +113,22 @@ function Assert-P4kxMsiProductEvidence($Report,$Platform,$Context) {
     if($Platform.arch -ceq 'amd64' -and ($Report.legacy.calibration -cne 'success' -or $Report.legacy.upgrade -cne 'success')){throw 'Historical observed-cleanup calibration or migration failed.'}
 }
 
+<#
+.SYNOPSIS
+Accepts only success or a delivery diagnostic from the private notification command.
+#>
+function Assert-P4kxMsiNotificationStatus($Status) {
+    if ($Status -isnot [int] -and $Status -isnot [long]) { throw 'Expected a numeric MSI notification status.' }
+    if ($Status -eq 0 -or
+        ($Status -ge 0x20000000 -and $Status -le 0x3fffffff) -or
+        ($Status -ge 0x60000001 -and $Status -le 0x60000004) -or
+        ($Status -ge 0x60000101 -and $Status -le 0x60000107)) { return }
+    throw "Unexpected MSI notification status $Status."
+}
+
 function Assert-P4kxMsiAdapterEvidence {
     param($Adapter,$Report,$Context)
+    Assert-P4kxMsiNotificationStatus $Adapter.notification_exit_code
     foreach($snapshot in @($Adapter.before,$Adapter.applied,$Adapter.foreign,$Adapter.after,$Adapter.fixture_reset.before,$Adapter.fixture_reset.after)){Assert-P4kxRawMsiEnvelope $Context $snapshot}
     Assert-P4kxRawMsiInstalled $Adapter.before $Adapter.applied $Report.msi_identity $Report.folder applied
     $prefix=[Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes('C:\P4kxSynthetic\external;')).ToLowerInvariant()

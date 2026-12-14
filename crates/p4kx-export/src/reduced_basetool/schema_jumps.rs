@@ -6,12 +6,26 @@ use serde_json::{Map, Value, json};
 use super::{CONNECTIONS, ENDPOINTS, TABLE};
 
 pub(super) const DIAGNOSTIC: &str = "BasetoolJumpSourceDiagnostic";
+const PATHS: &str = "missingContainerPaths";
+const INVALID_PATH: &str = r"[\u0000-\u001f\u007f-\u009f:*?<>|]|(?:^|[/\\])\.{0,2}(?:$|[/\\])";
 
 pub(super) fn diagnostic() -> Value {
-    super::closed_object([
-        ("kind", json!({"const": "verifiedMissingContainerTargets"})),
-        ("occurrences", json!({"type": "integer", "minimum": 1})),
-    ])
+    super::closed_object_except(
+        [
+            ("kind", json!({"const": "verifiedMissingContainerTargets"})),
+            ("occurrences", json!({"type": "integer", "minimum": 1})),
+            (
+                PATHS,
+                json!({
+                    "type": "array",
+                    "minItems": 1,
+                    "description": "Original relative Archive paths in byte order, one per missing occurrence including repeats.",
+                    "items": {"type": "string", "minLength": 1, "not": {"pattern": INVALID_PATH}}
+                }),
+            ),
+        ],
+        Some(PATHS),
+    )
 }
 
 pub(super) fn endpoints() -> Value {
@@ -39,16 +53,23 @@ fn table(surveyed: Value, observed_rows: Value) -> Value {
 }
 
 pub(super) fn require_paired_diagnostics(catalog: &mut Value) {
-    let connections = has_diagnostic(CONNECTIONS);
-    catalog["if"] = has_diagnostic(ENDPOINTS);
-    catalog["else"] = json!({"not": connections});
-    catalog["then"] = connections;
+    require_pair(catalog, &json!({"required": ["diagnostic"]}));
+    require_pair(
+        &mut catalog["then"],
+        &json!({"properties": {"diagnostic": {"required": [PATHS]}}}),
+    );
 }
 
-fn has_diagnostic(path: &str) -> Value {
+fn require_pair(schema: &mut Value, condition: &Value) {
     // The enclosing catalog requires every section and table along this path.
-    path.split('.').rev().fold(
-        json!({"required": ["diagnostic"]}),
-        |nested, key| json!({"properties": {(key): nested}}),
-    )
+    let at = |path: &str| {
+        path.split('.').rev().fold(
+            condition.clone(),
+            |nested, key| json!({"properties": {(key): nested}}),
+        )
+    };
+    let connections = at(CONNECTIONS);
+    schema["if"] = at(ENDPOINTS);
+    schema["else"] = json!({"not": connections});
+    schema["then"] = connections;
 }

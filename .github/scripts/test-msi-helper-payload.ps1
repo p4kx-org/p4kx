@@ -8,6 +8,8 @@ $system = Join-Path $Directory 'system/System32'
 New-Item -ItemType Directory -Path $system | Out-Null
 Set-Content -LiteralPath (Join-Path $system 'kernel32.dll') -Value 'Synthetic system PE identity; not executable.' -Encoding utf8NoBOM
 $script:machine = 0
+$script:subsystem = [System.Reflection.PortableExecutable.Subsystem]::WindowsGui
+function Get-P4kxMsiHelperSubsystem { param([string]$Path) if ([IO.Path]::GetFileName($Path) -cne 'p4kx-msi-path.exe') { throw 'Unexpected helper.' }; return $script:subsystem }
 $script:imports = @('kernel32.dll')
 function Get-ImageMachine { param([string]$Path,[string]$Os) if ($Os -cne 'windows' -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Unexpected synthetic PE request.' }; return $script:machine }
 function Get-P4kxVisualStudio { return 'synthetic-studio' }
@@ -38,6 +40,16 @@ try {
         $path = Join-Path $folder 'p4kx-msi-helper.json'
         $baseline | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         Assert-P4kxMsiHelperPayload $folder $platform '0.5.0' $revision $notices $lockHash
+        $script:subsystem = [System.Reflection.PortableExecutable.Subsystem]::WindowsCui
+        try {
+            Assert-P4kxMsiHelperPayload $folder $platform '0.5.0' $revision $notices $lockHash
+            throw 'The helper may open a console during installation.'
+        }
+        catch {
+            if ($_.Exception.Message -cnotmatch 'Windows GUI subsystem') { throw }
+            $count++
+        }
+        finally { $script:subsystem = [System.Reflection.PortableExecutable.Subsystem]::WindowsGui }
         $billPath = Join-Path $folder 'p4kx-msi-helper.cdx.json'
         $originalBill = [IO.File]::ReadAllBytes($billPath)
         try {

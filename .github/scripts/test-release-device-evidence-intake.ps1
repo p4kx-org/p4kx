@@ -195,7 +195,7 @@ function Assert-P4kxIntakeAttestation([string]$Subject, [string]$Bundle, [string
 }
 $target = Get-P4kxWindowsDesktopIntakeTarget
 if ($target.target -cne 'x86_64-pc-windows-msvc') { throw 'The intake requires the Windows AMD64 desktop target.' }
-$runtime = Join-Path $assets "P4KX-0.5.0-$($target.target)-runtime.json"
+$runtime = Join-Path $assets "$(Get-P4kxAssetPrefix $target '0.5.0')-runtime.json"
 Set-Content -LiteralPath $runtime -Value $target.target
 $runtimeHash = Get-P4kxIntakeHash $runtime
 $receipt = Join-Path $intake 'device-evidence.json'

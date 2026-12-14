@@ -23,6 +23,7 @@ function Get-P4kxMsiTransportFixture {
             if ($action.HideTarget -ceq 'yes') { $base = $base -bor 8192 }
             if ($action.Impersonate -ceq 'no') { $base = $base -bor 2048 }
             if ($action.Return -ceq 'ignore') { $base = $base -bor 64 }
+            elseif ($action.Return -cne 'check') { throw "Unsupported return mode for $($action.Id)." }
             $base
         } elseif ($action.HasAttribute('Error')) {19} else {51}
         $source = if ($type -eq 51) { [string]$action.Property } else { [string]$action.BinaryRef }

@@ -36,6 +36,7 @@ mod end_records;
 mod entry;
 mod entry_count_limit;
 mod entry_decoder;
+mod entry_extent;
 mod entry_identity;
 mod entry_metadata;
 mod entry_origin;

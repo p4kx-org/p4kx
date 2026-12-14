@@ -6,10 +6,11 @@
 use std::fs;
 
 use p4kx_extraction::{
-    Archive, PhysicalSourceKind, SourceDeclarationKind, SourceDetails, SourceEncryptionState,
-    SourceRecordFormat, SourceUses,
+    Archive, ArchiveEntrySource, PhysicalSourceKind, SourceDeclarationKind, SourceDetails,
+    SourceEncryptionState, SourceRecordFormat, SourceUses,
 };
-use p4kx_testkit::{ArchiveBuilder, TestEntry};
+use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
+use serde_json::Value;
 
 use crate::source_minimal_proof as support;
 use crate::source_minimal_proof::TestResult;
@@ -21,6 +22,79 @@ const ZIP_FLAGS_OFFSET: usize = 8;
 enum Layout {
     Zip(u16),
     Fixed,
+}
+
+#[test]
+fn nested_zip_offset_belongs_to_the_inner_header_and_inherits_outer_encryption() -> TestResult {
+    let bytes = TestContainer::new()
+        .entry(TestEntry::stored("inner.xml", b"fixture"))
+        .build();
+    let builder = ArchiveBuilder::v2().entry(TestEntry::stored("outer.socpak", bytes).encrypted());
+    let (_directory, archive) = support::open(&builder)?;
+    let nested = archive.open_container(support::first(&archive)?)?;
+    let sources = SourceUses::new();
+    let scope = support::source(&sources, &nested, SourceDetails::Full)?;
+    assert_eq!(
+        support::used(&scope)?.encryption(),
+        SourceEncryptionState::Encrypted
+    );
+    let inventory = sources.freeze()?;
+    let leaf = inventory
+        .iter_sources()
+        .find(|source| source.ancestors().len() == 1)
+        .ok_or("nested ZIP member")?;
+    let PhysicalSourceKind::ArchiveEntry(entry) = leaf.kind() else {
+        return Err("original nested Entry details".into());
+    };
+    assert_eq!(leaf.stored_encryption(), SourceEncryptionState::Unencrypted);
+    assert_eq!(entry.zip_flags().value(), Some(&0));
+    assert!(entry.declarations().value().is_some_and(Vec::is_empty));
+    let offset = entry
+        .zip_local_flags_offset()
+        .ok_or("local ZIP flags coordinate")?;
+    assert_eq!(offset.value().ok_or("local offset")?.get(), 6);
+    assert_eq!(offset.origin().contains_encrypted_source(), Some(true));
+    assert!(offset.origin().source_set_complete());
+    let serialized = serde_json::to_value(leaf)?;
+    assert_eq!(
+        serialized
+            .pointer("/zipLocalFlagsOffset/value")
+            .and_then(Value::as_str),
+        Some("6")
+    );
+    let outer = inventory
+        .iter_sources()
+        .find(|source| source.ancestors().is_empty())
+        .ok_or("outer physical Entry")?;
+    assert!(
+        serde_json::to_value(outer)?
+            .get("zipLocalFlagsOffset")
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn local_zip_flags_are_optional_without_weakening_existing_entry_fields() -> TestResult {
+    let schema = schemars::schema_for!(ArchiveEntrySource);
+    let properties = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .ok_or("entry properties")?;
+    let required = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .ok_or("required entry fields")?;
+    assert!(properties.contains_key("zipLocalFlagsOffset"));
+    for name in properties.keys() {
+        assert_eq!(
+            required
+                .iter()
+                .any(|key| key.as_str() == Some(name.as_str())),
+            name != "zipLocalFlagsOffset"
+        );
+    }
+    Ok(())
 }
 
 #[test]

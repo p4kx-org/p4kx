@@ -75,6 +75,41 @@ fn missing_flag_and_same_guid_at_wrong_physical_owner_do_not_certify_freight() -
     Ok(())
 }
 
+#[test]
+fn missing_placement_preserves_encrypted_contributors_and_forbids_plain_freight() -> TestResult {
+    for (position, capacity, expected) in [
+        (Some(true), None, Some(true)),
+        (None, Some(true), Some(true)),
+        (None, Some(false), None),
+        (Some(false), Some(false), None),
+    ] {
+        let cargo = CanonicalCargo {
+            scu: cell(Some(4.0)),
+            scu_complete: true,
+            grids_with_issue: cell(Some(0)),
+            unresolved_loadout: false,
+            mounts: vec![Mount {
+                position: Cell {
+                    contains_encrypted_source: position,
+                    ..cell(Some(LoadoutPosition::from_port_ordinals(12, &[0])?))
+                },
+                capacity_scu: Cell {
+                    contains_encrypted_source: capacity,
+                    ..cell(Some(4.0))
+                },
+                attachment_index: None,
+                attachment_guid: None,
+                inventory_index: None,
+            }],
+        };
+        let freight = Freight::calculate(12, &cargo, &BTreeMap::new())?;
+        assert_eq!(freight.contains_encrypted_source, expected);
+        assert!(!freight.complete, "the route cannot be joined to a grid");
+        assert_eq!(freight.scu, None);
+    }
+    Ok(())
+}
+
 fn cell<T>(value: Option<T>) -> Cell<T> {
     Cell {
         state: if value.is_some() {

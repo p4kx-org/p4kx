@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue};
 
 use super::{Class, Found};
 use crate::CatalogError;
 use crate::catalog_read::original::AuthoredEntryPath;
+use crate::shop_registry::RegistryAttributeOrigin;
 
 pub(crate) struct ShopClassCells {
     pub(crate) kind: SourcedValue<String>,
@@ -54,14 +55,13 @@ impl ClassEvidence {
 
     pub(super) fn cells(
         &self,
-        selector: Option<&AuthoredEntryPath>,
+        selector: &RegistryAttributeOrigin,
         survey: &ClassSurvey<'_>,
         sources: &SourceUses,
     ) -> Result<ShopClassCells, CatalogError> {
-        let (mut inputs, selector_complete) = match selector {
-            Some(selector) => selector.selector_inputs()?,
-            None => (Vec::new(), false),
-        };
+        let (usage, selector_complete) = selector.observe(SourceUseRole::Selector)?;
+        let mut inputs = Vec::new();
+        append(&mut inputs, usage.as_slice())?;
         append(&mut inputs, &self.inputs)?;
         if let Some(directory) = survey.directory {
             append(&mut inputs, std::slice::from_ref(directory))?;

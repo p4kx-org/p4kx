@@ -46,7 +46,7 @@ pub(super) fn stage(
                     snapshot.availability(),
                     &source.combat.projectile_ammo.dependency_coverage,
                 )?;
-                rows.append(record, source, &targets, cancel)?;
+                rows.append(record, source, &targets, parsed, cancel)?;
             }
             Ok(())
         },
@@ -74,6 +74,7 @@ impl Weapons<'_> {
         record: u32,
         source: &CombinedWeaponOwner<'_>,
         targets: &Targets<'_>,
+        parsed: &ParsedCatalogQueries<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), ReducedError> {
         for action in &source.actions {
@@ -86,7 +87,7 @@ impl Weapons<'_> {
         weapon_combat_bases::append(
             &mut self.combat,
             record,
-            &source.combat.combat_bases,
+            source,
             targets.items,
             targets.ammunition,
             cancel,
@@ -98,8 +99,10 @@ impl Weapons<'_> {
         )?;
         weapon_projectile_ammo_selections::append_declarations(
             &mut self.routes,
-            &source.declarations,
+            source,
             targets,
+            parsed,
+            cancel,
         )
     }
 }

@@ -99,10 +99,15 @@ const PORTS: [(&str, u128); 3] = [
 ];
 
 fn stage(scratch: &Path, database: Vec<u8>) -> TestResult<ship_equipment::ShipEquipment> {
+    stage_entry(
+        scratch,
+        TestEntry::stored("Data/Game2.dcb", database).encrypted(),
+    )
+}
+
+fn stage_entry(scratch: &Path, entry: TestEntry) -> TestResult<ship_equipment::ShipEquipment> {
     let path = scratch.join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database).encrypted())
-        .write_to(&path)?;
+    ArchiveBuilder::new().entry(entry).write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
@@ -201,7 +206,8 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
             TestLoadoutEntry::class("two", "MissingEntity"),
         ]));
         let database = cargo_grid_facility_database().record(ship.record());
-        let staged = stage(scratch.path(), database.build())?;
+        let entry = TestEntry::stored("Data/Game2.dcb", database.build());
+        let staged = stage_entry(scratch.path(), entry)?;
         let facts = serde_json::to_value(&staged.ship_base_facts)?;
         let row = mixed_ship(&facts)?;
         let cargo = &row["cargo"];
@@ -209,6 +215,48 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
         assert_eq!(cargo["scu"]["value"], 2.0);
         assert_eq!(cargo["scuComplete"], complete, "{kind}");
         assert_eq!(cargo["freight"]["complete"], complete, "{kind}");
+        for field in ["scu", "gridsWithIssue", "freight"] {
+            assert_eq!(
+                cargo[field].get("containsEncryptedSource"),
+                Some(&Value::Null),
+                "{kind} {field}"
+            );
+        }
+        assert_eq!(
+            cargo["mounts"][0]["position"]["containsEncryptedSource"],
+            false
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn complete_cargo_carries_the_source_marker_through_every_mount_and_total() -> TestResult {
+    for encrypted in [false, true] {
+        let scratch = tempfile::tempdir()?;
+        let entry = TestEntry::stored("Data/Game2.dcb", database());
+        let staged = stage_entry(
+            scratch.path(),
+            if encrypted { entry.encrypted() } else { entry },
+        )?;
+        let facts = serde_json::to_value(&staged.ship_base_facts)?;
+        let cargo = &mixed_ship(&facts)?["cargo"];
+        for field in ["scu", "gridsWithIssue", "freight"] {
+            assert_eq!(
+                cargo[field]["containsEncryptedSource"], encrypted,
+                "{field}"
+            );
+        }
+        let mounts = cargo["mounts"].as_array().ok_or("physical mounts")?;
+        assert_eq!(mounts.len(), PORTS.len());
+        for mount in mounts {
+            for field in ["position", "capacityScu"] {
+                assert_eq!(
+                    mount[field]["containsEncryptedSource"], encrypted,
+                    "{field}"
+                );
+            }
+        }
     }
     Ok(())
 }

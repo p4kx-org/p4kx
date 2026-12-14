@@ -108,6 +108,12 @@ impl<'expected, 'actual> Comparison<'expected, 'actual> {
     fn entry(&self, expected: &ArchiveEntrySource, actual: &ArchiveEntrySource) -> TestResult {
         self.origin(expected.path().origin(), actual.path().origin())?;
         self.origin(expected.zip_flags().origin(), actual.zip_flags().origin())?;
+        if let Some((left, right)) = expected
+            .zip_local_flags_offset()
+            .zip(actual.zip_local_flags_offset())
+        {
+            self.origin(left.origin(), right.origin())?;
+        }
         cells::declarations(self, expected.declarations(), actual.declarations())
     }
 

@@ -51,8 +51,10 @@ why an origin failed to match. Tokens are not serialized, host-path hashes or pe
 `EntryOrigin::encryption()` returns `SourceEncryption::Encrypted`, `Unencrypted` or `Unknown`.
 Valid supported CIG/v2 word 1 establishes encrypted origin. Valid v2 word 0 establishes unencrypted
 origin. Valid CIG word 0 establishes unencrypted origin only when the retained ZIP encryption bits
-0 and 6 are both clear. Unsupported ZIP flags, missing/malformed/conflicting CIG metadata and unknown
-v2 words remain unknown. The existing `Entry::is_encrypted()` decoder policy is unchanged.
+0 and 6 are both clear. For a nested ordinary ZIP, matching local and central header evidence can
+establish an unencrypted member under [ADR 0418](adr/0418-paired-zip-flags-in-containers.md).
+Missing or contradictory P4K evidence and unsupported ZIP schemes remain unknown.
+The `Entry::is_encrypted()` decoder policy is unchanged.
 
 Any proven encrypted contributing ancestor or leaf makes the combined origin encrypted, including
 when another step is unknown. All steps must be known unencrypted to establish unencrypted origin.

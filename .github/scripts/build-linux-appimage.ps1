@@ -52,7 +52,7 @@ Invoke-P4kxLinuxTool (Join-Path $ToolsDirectory "appimagetool-$($platform.unix_a
     '--appimage-extract-and-run', '--runtime-file', (Join-Path $RuntimeDirectory 'runtime'), $appDir, $asset
 ) | Out-Null
 Write-P4kxLinuxPackageProducer -Target $Target -Version $Version -Package app-image -Asset $asset -BinaryDirectory (Join-Path $appDir 'usr/bin') -OriginalImages $original -Transformations @('linuxdeploy-rpath-and-strip', 'bundle-shared-libraries', 'native-static-appimage-runtime') -Output (Join-Path $OutputDirectory "$name.producer.json")
-$sourceAsset = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "P4KX-$Version-$Target-appimage-corresponding-source.tar.gz"))
+$sourceAsset = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "$(Get-P4kxAssetPrefix $platform $Version)-appimage-corresponding-source.tar.gz"))
 Invoke-P4kxLinuxTool tar @('--sort=name', "--mtime=@$env:SOURCE_DATE_EPOCH", '--owner=0', '--group=0', '--numeric-owner', '--gzip', '--create', '--file', $sourceAsset, '--directory', $sourceRoot, '.') | Out-Null
 $producerPath = Join-Path $OutputDirectory "$name.producer.json"
 $producer = Get-Content -LiteralPath $producerPath -Raw | ConvertFrom-Json
