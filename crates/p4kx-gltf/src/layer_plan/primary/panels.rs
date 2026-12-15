@@ -10,7 +10,7 @@ use crate::layer_plan::LayerPlan;
 use crate::shading::preview;
 use crate::texture_pixels;
 
-const PANEL: &[(&str, TextureRole)] = &[
+pub(super) const PANEL: &[(&str, TextureRole)] = &[
     COLOUR,
     NORMAL,
     ("TexSlot7", TextureRole::Detail),

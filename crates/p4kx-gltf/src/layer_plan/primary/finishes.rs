@@ -74,13 +74,57 @@ fn sticker(material: &Material, paint: &MaterialLayer, wear: &MaterialLayer) -> 
             })
 }
 
-fn local_wear(material: &Material, paint: &MaterialLayer, wear: &MaterialLayer) -> bool {
-    preview::has_paint(paint)
-        && wear.attribute("PaletteTint") == Some("0")
-        && wear.palette_entry.is_none()
+fn local(layer: &MaterialLayer) -> bool {
+    layer.attribute("PaletteTint") == Some("0") && layer.palette_entry.is_none()
+}
+
+fn local_wear(material: &Material, wear: &MaterialLayer) -> bool {
+    local(wear)
         && !flag(material, "STENCIL_MAP")
         && !flag(material, "STENCIL_AS_STICKER")
         && wear_weight(material, wear).is_some_and(|weight| weight > 0.0 && weight < 1.0)
+}
+
+/// Identifies translucent panels coloured entirely by two resolved palette entries.
+pub(crate) fn blended_reflection(material: &Material) -> bool {
+    const FLAGS: &[&str] = &[
+        "MACRO_NORMAL_MAP",
+        "MACRO_AO_MAP",
+        "VERTCOLORS",
+        "USE_DAMAGE_MAP",
+        "WEAR_LAYER",
+        "USE_DETAIL_MAPS",
+        "IRIDESCENCE",
+    ];
+    let [base, wear] = material.layers.as_slice() else {
+        return false;
+    };
+    material.shader.eq_ignore_ascii_case("HardSurface")
+        && material.alpha_test == 0.0
+        && material.opacity > 0.0
+        && material.opacity < 1.0
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && material.stencil().is_none()
+        && super::exactly_flags(material, FLAGS)
+        && material.textures.len() == 2
+        && shaded(material)
+        && super::declared_weight(material, wear).is_some_and(|weight| weight > 0.0 && weight < 1.0)
+        && [(base, "Primary"), (wear, "Wear")]
+            .into_iter()
+            .all(|(layer, name)| {
+                layer
+                    .attribute("Name")
+                    .is_some_and(|key| key.eq_ignore_ascii_case(name))
+                    && preview::has_paint(layer)
+                    && layer.surface.as_ref().is_some_and(|surface| {
+                        surface.is_layer_shader()
+                            && preview::white(surface.diffuse)
+                            && super::has_slots(surface, super::panels::PANEL)
+                            && diffuse_path(surface).is_some()
+                    })
+            })
+        && !preview::preview_needs_sample(material)
 }
 
 fn active_coats(material: &Material, count: usize) -> bool {
@@ -90,7 +134,8 @@ fn active_coats(material: &Material, count: usize) -> bool {
             material.textures.len() == 2
                 && shaded(material)
                 && !flag(material, "SECONDARY_LAYER")
-                && local_wear(material, paint, wear)
+                && (preview::has_paint(paint) || local(paint))
+                && local_wear(material, wear)
         }
         ([paint, second, wear], 3) => {
             material.textures.is_empty()
@@ -101,7 +146,8 @@ fn active_coats(material: &Material, count: usize) -> bool {
                 && paint.palette_slot().is_some()
                 && paint.palette_slot() == second.palette_slot()
                 && preview::has_paint(second)
-                && local_wear(material, paint, wear)
+                && preview::has_paint(paint)
+                && local_wear(material, wear)
         }
         _ => false,
     }

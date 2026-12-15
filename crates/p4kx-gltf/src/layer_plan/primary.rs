@@ -12,7 +12,7 @@ use crate::texture_roles::{self, Source};
 
 mod finishes;
 mod panels;
-pub(crate) use finishes::composite;
+pub(crate) use finishes::{blended_reflection, composite};
 pub(crate) use panels::{blended_panel, shared_reflection, tinted_panel, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {
@@ -30,17 +30,23 @@ fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
 }
 
 fn blend_weight(material: &Material, overlay: &MaterialLayer) -> Option<f32> {
+    if material.opacity.to_bits() != 1.0_f32.to_bits() {
+        return None;
+    }
+    declared_weight(material, overlay)
+}
+
+fn declared_weight(material: &Material, overlay: &MaterialLayer) -> Option<f32> {
     let mut weights = material
         .public_params
         .iter()
         .filter(|(name, _)| name.eq_ignore_ascii_case("WearBlendBase"));
     // The default weight also covers unreadable values, which cannot prove sole coverage.
     let weight = weights.next()?.1.trim().parse::<f32>().ok()?;
-    (material.opacity.to_bits() == 1.0_f32.to_bits()
-        && overlay
-            .surface
-            .as_ref()
-            .is_some_and(LayerSurface::is_layer_shader)
+    (overlay
+        .surface
+        .as_ref()
+        .is_some_and(LayerSurface::is_layer_shader)
         && weights.next().is_none()
         && (0.0..=1.0).contains(&weight))
     .then_some(weight)

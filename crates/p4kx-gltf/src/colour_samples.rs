@@ -217,6 +217,18 @@ fn plain_colour(loader: &dyn TextureLoader, path: &str, cutoff: f32) -> Option<[
     }
 }
 
+fn missing_colours(loader: &dyn TextureLoader) -> impl FnMut(&str) -> bool + '_ {
+    let mut failures = HashMap::new();
+    move |path: &str| {
+        if let Some(&known) = failures.get(path) {
+            return known;
+        }
+        let missing = try_load_colour(loader, path, COLOUR_SAMPLE_MIP).is_err();
+        failures.insert(path.to_owned(), missing);
+        missing
+    }
+}
+
 /// Reduces colour sources to linear samples without retaining the images.
 pub(crate) fn sample(
     parts: &[PartSlots<'_>],
@@ -227,24 +239,22 @@ pub(crate) fn sample(
     let mut atlases = BTreeMap::new();
     let mut result = TextureSet::default();
     let mut diffuse = HashMap::new();
-    let mut failures = HashMap::new();
-    let mut failed = |path: &str| {
-        if let Some(&known) = failures.get(path) {
-            return known;
-        }
-        let missing = try_load_colour(loader, path, COLOUR_SAMPLE_MIP).is_err();
-        failures.insert(path.to_owned(), missing);
-        missing
-    };
+    let mut failed = missing_colours(loader);
     let mut opaque = LayerSamples::default();
     let mut masked = LayerSamples::default();
     for request in parts {
         for &slot in &request.slots {
             let material = request.plan.material(slot);
+            let id = (request.part, slot);
             let Some(cutoff) = sample_cutoff(material) else {
+                if matches!(alpha_of(material).0, AlphaMode::Blend)
+                    && primary::blended_reflection(material)
+                {
+                    result.slots.entry(id).or_default().sampled_colour =
+                        Some(preview::painted_shading(material).colour);
+                }
                 continue;
             };
-            let id = (request.part, slot);
             if let Some((path, [red, green, blue])) = plain::sample(material) {
                 if is_colour_atlas(&path) {
                     if cutoff == 0.0 {

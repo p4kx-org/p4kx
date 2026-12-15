@@ -7,6 +7,7 @@ use super::{PAINT, check_diffuse_read, colour, dielectric_layer, panel_status, s
 use crate::layer_specular::{DIFFUSE, NAME};
 use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
+use crate::textures::support;
 use crate::textures::support::Stub;
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
@@ -90,12 +91,88 @@ fn an_unbound_overlay_keeps_its_share_over_tiled_and_solid_paint() -> TestResult
     Ok(())
 }
 
+const MACRO_FLAGS: &str =
+    "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
+
+fn macro_panel(base: &str, wear: &str, weight: &str) -> TestMtlMaterial {
+    TestMtlMaterial::new(NAME)
+        .shader("HardSurface")
+        .string_gen_mask(MACRO_FLAGS)
+        .texture("TexSlot1", "objects/test/shading_diff.tif")
+        .texture("TexSlot3", "objects/test/parent_ddna.tif")
+        .public_param("WearBlendBase", weight)
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/primary.mtl"),
+            ("PaletteTint", base),
+            ("TintColor", "0.5,0.5,0.5"),
+        ])
+        .layer_with(&[
+            ("Name", "Wear"),
+            ("Path", "layers/weathering.mtl"),
+            ("PaletteTint", wear),
+            ("TintColor", "0.25,0.25,0.25"),
+        ])
+}
+
+#[test]
+fn two_palette_coats_keep_the_reflection_and_the_surface_opacity() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let bright = TintEntry {
+        tint: [0.02; 3],
+        specular: [0.09, 0.06, 0.03],
+        ..PAINT
+    };
+    let dark = TintEntry {
+        tint: [0.01; 3],
+        specular: [0.04; 3],
+        ..PAINT
+    };
+    let palette = TintPalette::new("paint", [bright, dark, PAINT], [1.0; 3]);
+    for (slot, weight, resolved) in [
+        ("2", "0.5", true),
+        ("0", "0.5", false),
+        ("2", "invalid", false),
+    ] {
+        let panel = macro_panel("1", slot, weight)
+            .string_gen_mask(&format!("{MACRO_FLAGS}%IRIDESCENCE"))
+            .opacity(0.8);
+        let status = panel_status(panel, &tile(DIFFUSE), &tile(OTHER));
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("paint", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default();
+        let options = GlbOptions::default();
+        let (original, _) = scene_support::write(&scene, &options, &loader)?;
+        let (sampled, _) = scene_support::write(&scene, &options.with_colour_samples(), &loader)?;
+        let before = colour(&original, NAME)?;
+        let expected = if resolved {
+            [0.05, 0.035, 0.02]
+        } else {
+            before
+        };
+        let actual = colour(&sampled, NAME)?;
+        assert!(
+            scene_support::close(actual, expected),
+            "{actual:?} expected {expected:?}"
+        );
+        let after = support::material(&sampled, NAME)?;
+        assert_eq!(
+            after.alpha_mode(),
+            support::material(&original, NAME)?.alpha_mode()
+        );
+        assert_eq!(
+            after.pbr_metallic_roughness().base_color_factor()[3].to_bits(),
+            0.8_f32.to_bits()
+        );
+        assert!(loader.calls().is_empty(), "palette colour needs no images");
+    }
+    Ok(())
+}
+
 #[test]
 fn active_colour_tiles_keep_their_shares_under_a_local_finish() -> TestResult {
-    let macro_pair = top_coat("Wear", "0.5", "0")
-        .string_gen_mask("%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER")
-        .texture("TexSlot1", "objects/test/shading_diff.tif")
-        .texture("TexSlot3", "objects/test/parent_ddna.tif");
+    let macro_pair = macro_panel("1", "0", "0.5");
     let three = |slot| {
         top_coat("Secondary", "0.5", slot)
             .string_gen_mask(
@@ -108,7 +185,9 @@ fn active_colour_tiles_keep_their_shares_under_a_local_finish() -> TestResult {
             ])
     };
     for (panel, expected) in [
-        (macro_pair.clone(), Some([0.125, 0.0, 0.5])),
+        (macro_pair.clone(), Some([0.125, 0.0, 0.125])),
+        (macro_panel("0", "0", "0.5"), Some([0.25, 0.0, 0.125])),
+        (macro_panel("invalid", "0", "0.5"), None),
         (macro_pair.alpha_test(0.5), None),
         (three("1"), Some([0.125, 0.0, 0.4375])),
         (three("2"), None),
