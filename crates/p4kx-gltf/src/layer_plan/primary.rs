@@ -21,6 +21,13 @@ pub(super) fn flag(material: &Material, name: &str) -> bool {
 }
 
 fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
+    if !flag(material, "WEAR_LAYER") || !wear.attribute("Name")?.eq_ignore_ascii_case("Wear") {
+        return None;
+    }
+    blend_weight(material, wear)
+}
+
+fn blend_weight(material: &Material, overlay: &MaterialLayer) -> Option<f32> {
     let mut weights = material
         .public_params
         .iter()
@@ -28,11 +35,7 @@ fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
     // The default weight also covers unreadable values, which cannot prove sole coverage.
     let weight = weights.next()?.1.trim().parse::<f32>().ok()?;
     (material.opacity.to_bits() == 1.0_f32.to_bits()
-        && flag(material, "WEAR_LAYER")
-        && wear
-            .attribute("Name")
-            .is_some_and(|name| name.eq_ignore_ascii_case("Wear"))
-        && wear
+        && overlay
             .surface
             .as_ref()
             .is_some_and(LayerSurface::is_layer_shader)

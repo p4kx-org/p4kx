@@ -40,6 +40,78 @@ fn inactive(slot: &str, weight: &str) -> MaterialStatus {
     panel_status(parent, &tile(DIFFUSE), &wear)
 }
 
+fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus {
+    let flag = name.to_ascii_uppercase();
+    let panel = crate::layer_specular::preview::painted_hull()
+        .string_gen_mask(&format!(
+            "%VERTCOLORS%USE_DAMAGE_MAP%{flag}_LAYER%USE_DETAIL_MAPS"
+        ))
+        .public_param("WearBlendBase", weight)
+        .layer_with(&[
+            ("Name", name),
+            ("Path", "layers/weathering.mtl"),
+            ("PaletteTint", slot),
+        ]);
+    let coat = |name| {
+        dielectric_layer(name)
+            .texture("TexSlot2", "objects/test/coat_ddna.dds")
+            .texture("TexSlot8", "objects/test/wear_blend.dds")
+    };
+    let mut primary = coat("paint");
+    if mapped {
+        primary = primary.texture("TexSlot1", DIFFUSE);
+    }
+    let top = coat("secondary").texture("TexSlot1", OTHER);
+    panel_status(panel, &primary, &top)
+}
+
+#[test]
+fn an_unbound_overlay_keeps_its_share_over_tiled_and_solid_paint() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = palette();
+    let red = layer_textures::uniform([255, 0, 0, 255])?;
+    let blue = layer_textures::uniform([0, 0, 255, 255])?;
+    for (name, weight, slot, mapped, expected) in [
+        ("Secondary", "0.25", "0", true, Some([0.1875, 0.0, 0.25])),
+        (
+            "Secondary",
+            "0.25",
+            "0",
+            false,
+            Some([0.1875, 0.375, 0.8125]),
+        ),
+        ("Wear", "0.25", "0", false, Some([0.1875, 0.375, 0.8125])),
+        ("Secondary", "bad", "0", true, None),
+        ("Secondary", "0.25", "2", true, None),
+    ] {
+        let status = overlay(name, weight, slot, mapped);
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default()
+            .sized()
+            .with(DIFFUSE, &red)
+            .with(OTHER, &blue);
+        let options = GlbOptions::default().with_colour_samples();
+        let (glb, summary) = scene_support::write(&scene, &options, &loader)?;
+        assert_eq!(summary.textures, 0);
+        if let Some(expected) = expected {
+            let actual = colour(&glb, NAME)?;
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 0.005),
+                "{name} {mapped}: {actual:?}"
+            );
+            assert_eq!(loader.calls().len(), 1 + usize::from(mapped));
+        } else {
+            assert!(loader.calls().is_empty(), "{weight} {slot}");
+        }
+    }
+    Ok(())
+}
+
 fn palette() -> TintPalette {
     let dark = TintEntry {
         tint: [0.02; 3],

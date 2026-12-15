@@ -24,8 +24,9 @@ pub(super) const MATTE: &[(&str, TextureRole)] = &[
     ("TexSlot8", TextureRole::Other),
 ];
 
+const COMPACT: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
+
 fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
-    const COMPACT: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
     const DETAILED: &[(&str, TextureRole)] = &[
         COLOUR,
         NORMAL,
@@ -105,13 +106,12 @@ pub(super) fn inactive_weathering(
         "USE_DAMAGE_MAP",
         "PARALLAX_OCCLUSION_MAPPING",
     ];
-    const WEATHERING: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
     exactly_flags(material, FLAGS)
         && has_slots(paint, PANEL)
         && wear.palette_entry.is_some()
         && wear.surface.as_ref().is_some_and(|surface| {
             preview::white(surface.diffuse)
-                && has_slots(surface, WEATHERING)
+                && has_slots(surface, COMPACT)
                 && diffuse_tile(surface).is_some()
         })
 }
@@ -127,28 +127,60 @@ fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f3
     .then_some((base, wear, weight))
 }
 
-/// Matches active paint and wear tiles with explicit tints and no separate coverage.
-pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
+fn overlay_base(surface: &LayerSurface) -> bool {
+    const BLEND: (&str, TextureRole) = ("TexSlot8", TextureRole::Blend);
+    const DETAIL: (&str, TextureRole) = ("TexSlot7", TextureRole::Other);
+    surface.is_layer_shader()
+        && preview::white(surface.diffuse)
+        && (has_slots(surface, &[NORMAL, BLEND])
+            || has_slots(surface, &[NORMAL, DETAIL, BLEND])
+            || has_slots(surface, &[NORMAL, DETAIL, ("TexSlot8", TextureRole::Other)])
+            || (has_slots(surface, COMPACT) && diffuse_tile(surface).is_some()))
+}
+
+fn local_overlay(material: &Material) -> bool {
+    let [base, top] = material.layers.as_slice() else {
+        return false;
+    };
+    let secondary = super::flag(material, "SECONDARY_LAYER");
+    let name = if secondary { "Secondary" } else { "Wear" };
+    secondary != super::flag(material, "WEAR_LAYER")
+        && material
+            .string_gen_mask
+            .split('%')
+            .all(|flag| super::panel_flag(flag) || flag == "SECONDARY_LAYER")
+        && super::flag(material, "VERTCOLORS")
+        && opaque_surface(material)
+        && material.textures.is_empty()
+        && base
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+        && preview::has_paint(base)
+        && base.surface.as_ref().is_some_and(overlay_base)
+        && top
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+        && top.attribute("PaletteTint") == Some("0")
+        && top.palette_entry.is_none()
+        && super::blend_weight(material, top).is_some_and(|w| w > 0.0 && w < 1.0)
+        && top.surface.as_ref().is_some_and(|surface| {
+            preview::white(surface.diffuse)
+                && has_slots(surface, COMPACT)
+                && diffuse_tile(surface).is_some()
+        })
+}
+
+fn tiled_wear(material: &Material) -> bool {
     let Some((base, wear, weight)) = panel_pair(material) else {
         return false;
     };
     weight > 0.0
         && weight < 1.0
-        && material.glow == 0.0
-        && preview::black(material.emissive)
-        && super::flag(material, "USE_DAMAGE_MAP")
         && material
             .string_gen_mask
             .split('%')
             .all(|flag| super::panel_flag(flag) || flag == "USE_SPECULAR_MAPS")
         && (wear.palette_slot().is_none() || base.palette_slot() == wear.palette_slot())
-        && tiles.len() == 2
-        && tiles.iter().all(|tile| {
-            !tile.cutout
-                && tile.normal.is_some()
-                && tile.specular_map.is_none()
-                && tile.diffuse.is_some()
-        })
         && material.layers.iter().all(|layer| {
             (layer.attribute("PaletteTint") == Some("0") || layer.palette_entry.is_some())
                 && layer.surface.as_ref().is_some_and(|surface| {
@@ -162,6 +194,19 @@ pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
                         })
                 })
         })
+}
+
+/// Matches an active secondary finish or wear over solid or textured paint.
+pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
+    tiles.len() == 2
+        && tiles
+            .iter()
+            .all(|tile| !tile.cutout && tile.normal.is_some() && tile.specular_map.is_none())
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && super::flag(material, "USE_DAMAGE_MAP")
+        && ((tiles.iter().all(|tile| tile.diffuse.is_some()) && tiled_wear(material))
+            || local_overlay(material))
         && preview::preview_needs_sample(material)
 }
 
