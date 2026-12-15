@@ -91,15 +91,33 @@ pub(crate) fn macro_map(material: &Material) -> Option<String> {
     (!crate::is_colour_atlas(&path)).then_some(path)
 }
 
+fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
+    if surface.textures.iter().any(|slot| {
+        slot.is_layer_reflectance(false)
+            || TextureRole::of(&slot.map, &slot.file) == TextureRole::Specular
+    }) {
+        return None;
+    }
+    let mut diffuse = surface
+        .textures
+        .iter()
+        .filter(|slot| slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT));
+    let slot = diffuse.next()?;
+    if diffuse.next().is_some()
+        || !p4kx_model::is_diffuse_map(&slot.map, &slot.file)
+        || crate::is_colour_atlas(&slot.file)
+    {
+        return None;
+    }
+    crate::texture_roles::canonical(&slot.file)
+}
+
 /// Returns whether a dielectric palette multiplies one unambiguous colour tile.
 pub(crate) fn uses_painted_tile(material: &Material) -> bool {
     let [base, wear] = material.layers.as_slice() else {
         return false;
     };
-    if !material.textures.is_empty()
-        || !flag(material, "VERTCOLORS")
-        || base.palette_slot() != wear.palette_slot()
-    {
+    if !material.textures.is_empty() || !flag(material, "VERTCOLORS") {
         return false;
     }
     let Some(Coat { paint, surface }) = coat(material) else {
@@ -109,20 +127,21 @@ pub(crate) fn uses_painted_tile(material: &Material) -> bool {
         || preview::white(paint.tint)
         || preview::chromatic(paint.specular)
         || texture_pixels::metal_share(paint.specular) > 0.0
-        || surface.textures.iter().any(|slot| {
-            slot.is_layer_reflectance(false)
-                || TextureRole::of(&slot.map, &slot.file) == TextureRole::Specular
-        })
     {
         return false;
     }
-    let mut diffuse = surface
-        .textures
-        .iter()
-        .filter(|slot| slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT));
-    diffuse.next().is_some_and(|slot| {
-        p4kx_model::is_diffuse_map(&slot.map, &slot.file)
-            && !crate::is_colour_atlas(&slot.file)
-            && crate::texture_roles::canonical(&slot.file).is_some()
-    }) && diffuse.next().is_none()
+    let Some(tile) = diffuse_tile(surface) else {
+        return false;
+    };
+    if base.palette_slot() == wear.palette_slot() {
+        return true;
+    }
+    // Unbound wear can confirm the same tile without contributing its own tint.
+    wear.attribute("PaletteTint")
+        .is_none_or(|value| value.trim() == "0")
+        && wear
+            .surface
+            .as_ref()
+            .and_then(diffuse_tile)
+            .is_some_and(|path| path.eq_ignore_ascii_case(&tile))
 }

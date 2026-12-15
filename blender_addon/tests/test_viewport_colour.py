@@ -10,6 +10,7 @@ import pytest
 
 from p4kx_importer.image_pixels import minimum_alpha
 from p4kx_importer.glb_material_slots import ViewportFactor, collect_viewport_colours
+from p4kx_importer.graph_spec import GraphBuilder
 from p4kx_importer.material_graph import build_graph
 from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, parse_materials
 from p4kx_importer.material_surface import BuildContext
@@ -255,7 +256,7 @@ DETAIL = slot("TexSlot7", "detail", "t0002")
 
 def hull_paint(
     *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
-    loadable=None, current=None, base=WHITE, **fields,
+    loadable=None, current=None, base=WHITE, wear_maps=None, child_params=(), **fields,
 ):
     parent = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
@@ -265,9 +266,12 @@ def hull_paint(
         textures=[DIFFUSE, slot("TexSlot3", "normal", "t0003")],
     )
     parent.update(fields)
+    if wear_maps is None:
+        wear_maps = [slot("TexSlot1", "diffuse", "t0004")]
     materials = parse_materials([
-        parent, description("x0002", "Layer", diffuse=list(base), textures=list(child)),
-        description("x0003", "Layer", textures=[slot("TexSlot1", "diffuse", "t0004")]),
+        parent, description("x0002", "Layer", diffuse=list(base), textures=list(child),
+                            parameters=list(child_params)),
+        description("x0003", "Layer", textures=wear_maps),
     ], [])
     desc = materials["x0001"]
     palette = Palette("p0001", "test", primary, HULL, HULL, WHITE)
@@ -386,6 +390,105 @@ def test_tiled_palette_keeps_neutral_reflections_within_float32_tolerance():
 ])
 def test_tiled_palette_requires_one_opaque_image_and_a_matching_dielectric_primary(options):
     _, paint = tiled_paint(**options)
+    assert paint is None
+
+
+PANEL_AUX = slot("TexSlot8", "other", "t0003")
+
+
+def panel_paint(**fields):
+    options = dict(
+        layers=[layer("Primary", "x0002", palette="primary", uv_tiling=2.0), WEAR],
+        gen_mask=["VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP"],
+        child=[DIFFUSE, DETAIL, PANEL_AUX], wear_maps=[DIFFUSE, PANEL_AUX],
+    )
+    options.update(fields)
+    return tiled_paint(**options)
+
+
+@pytest.mark.parametrize("wear", [WEAR, dict(WEAR, palette="primary")])
+def test_disabled_layer_detail_keeps_the_tinted_image_without_the_white_overlay(wear):
+    _, paint = panel_paint(
+        layers=[layer("Primary", "x0002", palette="primary"), wear],
+        child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+    )
+    assert paint is not None
+    samples = {"t0001": image((0.5,) * 3), "t0002": image(WHITE)}
+    assert paint.average([(0, 0)], samples.get) == pytest.approx(tuple(c / 2 for c in RED))
+
+
+def test_enabled_layer_detail_keeps_its_red_overlay():
+    _, paint = panel_paint(
+        gen_mask=["VERTCOLORS", "WEAR_LAYER", "USE_DETAIL_MAPS"],
+        child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+    )
+    assert paint is not None
+    samples = {"t0001": image((0.5,) * 3), "t0002": image(WHITE)}
+    assert paint.average([(0, 0)], samples.get) == pytest.approx(tuple(0.75 * c for c in RED))
+
+
+def test_unbound_inactive_wear_shares_the_tile_and_overlays_primary_detail_after_tinting():
+    transform = {"name": "TexMod", "attributes": [{"name": "TileU", "value": "2"}]}
+    material, paint = panel_paint(child=[DIFFUSE, dict(DETAIL, elements=[transform]), PANEL_AUX])
+    assert material.diffuse_color == (*RED, 1.0)
+    assert paint is not None
+    diffuse = image(WHITE, BLACK)
+    detail = image(WHITE, (0.25, 0.9, 0.8))
+    samples = {"t0001": diffuse, "t0002": detail}
+    assert paint.average([(0.2, 0)], samples.get) == pytest.approx((0.5, 0.03, 0.0375))
+    assert paint.average([(0, 0)], {"t0001": diffuse}.get) is None
+    assert paint.average([(0, 0)], {"t0002": detail}.get) is None
+    material, paint = panel_paint(current=BLUE)
+    assert paint is None
+    assert material.diffuse_color == (*BLUE, 1.0)
+
+
+def test_shared_tile_without_authored_detail_samples_only_the_tinted_diffuse():
+    _, paint = panel_paint(child=[DIFFUSE], gen_mask=["VERTCOLORS", "WEAR_LAYER"])
+    assert paint is not None
+    colour = paint.average([(0, 0)], {"t0001": image((0.5,) * 3)}.get)
+    assert colour == pytest.approx(tuple(c / 2 for c in RED))
+
+
+@pytest.mark.parametrize(("channel", "strength"), [("Red", 1.0), ("Green", 0.5)])
+def test_shared_tile_rejects_a_different_detail_operation(monkeypatch, channel, strength):
+    mix = GraphBuilder.mix
+
+    def altered_mix(builder, a, b, factor, **options):
+        if options.get("blend") == "OVERLAY":
+            b, factor = b._replace(socket=channel), strength
+        return mix(builder, a, b, factor, **options)
+
+    monkeypatch.setattr(GraphBuilder, "mix", altered_mix)
+    material, paint = panel_paint()
+    assert paint is None
+    assert material.diffuse_color == (*RED, 1.0)
+
+
+@pytest.mark.parametrize("options", [
+    {"factor": BLUE},
+    {"palette": "secondary"},
+    {"layers": [layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="secondary")]},
+    {"layer_shares": [0.8, 0.2]},
+    {"parameters": []},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.5"}]},
+    {"gen_mask": ["WEAR_LAYER"]},
+    {"gen_mask": ["VERTCOLORS", "WEAR_LAYER", "USE_SPECULAR_MAPS"]},
+    {"wear_maps": []},
+    {"wear_maps": [dict(DIFFUSE, texture="t0004")]},
+    {"wear_maps": [dict(DIFFUSE, texture=None)]},
+    {"wear_maps": [DIFFUSE, DIFFUSE]},
+    {"wear_maps": [DIFFUSE, DETAIL]},
+    {"child": [dict(DIFFUSE, texture=None), DETAIL]},
+    {"child": [DIFFUSE, dict(DETAIL, texture=None)]},
+    {"child": [DIFFUSE, DETAIL, DETAIL]},
+    {"child": [DIFFUSE, dict(DETAIL, slot="TexSlot6")]},
+    {"child": [DIFFUSE, DETAIL, slot("TexSlot8", "mask", "t0004")]},
+    {"loadable": lambda key: key != "t0001"},
+    {"loadable": lambda key: key != "t0002"},
+])
+def test_unbound_wear_requires_a_shared_opaque_tile_and_all_authored_colour_inputs(options):
+    _, paint = panel_paint(**options)
     assert paint is None
 
 

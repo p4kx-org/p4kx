@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import re
 from array import array
+from dataclasses import replace
 from math import inf, isclose, nextafter
 
 from .graph_groups import LAYER_BLEND
 from .graph_spec import GraphSpec, NodeSpec
 from .material_coverage import primary_cutout
-from .material_layers import WEIGHT_EPSILON, layer_reflectance, macro_tiling
+from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
@@ -142,11 +143,15 @@ def _inactive_wear(desc: MaterialDesc, context: BuildContext, blend: NodeSpec) -
     return wear is not None and wear.shader.casefold() == "layer"
 
 
-def _opaque_diffuse(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
-    maps = [slot for slot in desc.textures if slot.usage != "normal"]
+def _opaque_diffuse(
+    desc: MaterialDesc, context: BuildContext, *, shared: bool = False, detail: TextureSlot | None = None,
+) -> TextureSlot | None:
+    maps = [slot for slot in desc.textures if slot.usage != "normal" and slot is not detail]
     if desc.shader.casefold() == "layer":
         # These layer slots do not contribute to the primary colour.
-        auxiliary = {("texslot7", "other"), ("texslot8", "blend")}
+        auxiliary = {("texslot8", "other")}
+        if not shared:
+            auxiliary.update({("texslot7", "other"), ("texslot8", "blend")})
         maps = [slot for slot in maps if (slot.slot.casefold(), slot.usage) not in auxiliary]
     if len(maps) != 1:
         return None
@@ -160,11 +165,19 @@ def _opaque_diffuse(desc: MaterialDesc, context: BuildContext) -> TextureSlot | 
     return tile
 
 
+def _image_input(spec: GraphSpec, node: NodeSpec, socket: str, tile: TextureSlot) -> bool:
+    image = spec.linked(node.key, socket)
+    if not image or image.socket != "Color":
+        return False
+    source = spec.node(image.key)
+    return source.kind == "ShaderNodeTexImage" and source.texture == tile.texture
+
+
 def _multiplies_image(spec: GraphSpec, mix: NodeSpec, socket: str, tile: TextureSlot) -> bool:
-    image = spec.linked(mix.key, socket)
     return (
-        mix.props.get("blend_type") == "MULTIPLY" and mix.inputs.get("Factor") == 1.0
-        and image is not None and image.socket == "Color" and spec.node(image.key).texture == tile.texture
+        mix.kind == "ShaderNodeMix" and mix.props.get("blend_type") == "MULTIPLY"
+        and mix.inputs.get("Factor") == 1.0 and not spec.linked(mix.key, "Factor")
+        and _image_input(spec, mix, socket, tile)
     )
 
 
@@ -181,31 +194,76 @@ def _flat_primary(
     return blend.inputs.get("Colour A") if _inactive_wear(desc, context, blend) else None
 
 
+def _shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
+    """Checks the inactive unbound layer against the primary panel image."""
+    wear = context.materials[desc.layers[1].material]
+    required = {"VERTCOLORS", "WEAR_LAYER"}
+    if (
+        not required <= desc.gen_mask <= required | {"USE_DAMAGE_MAP", "USE_DETAIL_MAPS"}
+        or desc.palette != desc.layers[0].palette or wear.palette or wear.layers or wear.stencil
+        or wear.alpha_mode != "opaque" or wear.alpha_test or wear.opacity != 1.0
+    ):
+        return False
+    other = _opaque_diffuse(wear, context, shared=True)
+    return other is not None and other.texture == tile.texture
+
+
+def _detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> NodeSpec | None:
+    """Traces the half-strength red-channel overlay to the tinted diffuse input."""
+    base = spec.linked(overlay.key, "A")
+    channel = spec.linked(overlay.key, "B")
+    if (
+        detail.slot.casefold() != "texslot7" or detail.u_oscillator
+        or overlay.kind != "ShaderNodeMix" or overlay.props.get("blend_type") != "OVERLAY"
+        or overlay.inputs.get("Factor") != 0.5 or spec.linked(overlay.key, "Factor")
+        or not base or base.socket != "Result" or not channel or channel.socket != "Red"
+    ):
+        return None
+    split = spec.node(channel.key)
+    if split.kind != "ShaderNodeSeparateColor" or not _image_input(spec, split, "Color", detail):
+        return None
+    return spec.node(base.key)
+
+
 def _tiled_primary(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, blend: NodeSpec, factor: Colour,
 ) -> BaseCoat | None:
-    """Selects a dielectric primary whose sole colour input is its tinted image."""
+    """Selects a dielectric primary with a verified tile and optional detail overlay."""
     if (
         factor == WHITE or desc.textures or not _inactive_wear(desc, context, blend)
-        or desc.layers[0].palette != desc.layers[1].palette or blend.inputs.get("Metallic A") != 0.0
+        or blend.inputs.get("Metallic A") != 0.0
     ):
         return None
+    shared = desc.layers[1].palette is None
+    if not shared and desc.layers[0].palette != desc.layers[1].palette:
+        return None
     primary = spec.linked(blend.key, "Colour A")
-    source = context.materials[desc.layers[0].material]
-    tile = _opaque_diffuse(source, context)
-    if not primary or source.diffuse != WHITE or not tile:
+    binding = desc.layers[0]
+    source = layer_maps(desc, binding, context.materials[binding.material])
+    detail = source.slot("detail") if shared else None
+    tile = _opaque_diffuse(source, context, shared=shared, detail=detail)
+    if not primary or primary.socket != "Result" or source.diffuse != WHITE or not tile:
+        return None
+    if shared and not _shared_wear_tile(desc, context, tile):
         return None
     mix = spec.node(primary.key)
-    if mix.inputs.get("B") != factor or not _multiplies_image(spec, mix, "A", tile):
+    if detail:
+        mix = _detail_base(spec, mix, detail)
+    if (
+        not mix or mix.inputs.get("B") != factor or spec.linked(mix.key, "B")
+        or not _multiplies_image(spec, mix, "A", tile)
+    ):
         return None
     coat = base_coat(desc, context, factor)
-    return coat if coat and not chromatic(coat.specular) else None
+    if not coat or chromatic(coat.specular):
+        return None
+    return replace(coat, detail=detail) if detail else coat
 
 
 def palette_paint(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour,
 ) -> BaseCoat | None:
-    """Selects palette paint shaded by a single primary or parent colour image."""
+    """Selects palette paint shaded by the primary tile or a parent macro image."""
     if (
         desc.shader.casefold() != "hardsurface" or not desc.layers or not context.palette
         or not reads_vertex_colours(desc) or desc.stencil or "STENCIL_MAP" in desc.gen_mask
@@ -224,7 +282,7 @@ def palette_paint(
         return None
     node = spec.node(output.key)
     if "MACRO_AO_MAP" not in desc.gen_mask:
-        return _tiled_primary(desc, context, spec, node, factor)
+        return _tiled_primary(desc, context, spec, node, factor) if output.socket == "Colour" else None
     if any(slot.usage not in {"normal", "detail", "blend", "gloss"} for slot in source.textures):
         return None
     macro = _opaque_diffuse(desc, context)
@@ -302,7 +360,7 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
             or source.stencil
         ):
             return None
-        source = layer_reflectance(desc, layer, source)
+        source = layer_maps(desc, layer, source)
         tint = layer_factor(desc, layer, source, None)
         repeat = layer.uv_tiling or 1.0
     else:

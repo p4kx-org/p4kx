@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Checks how wear strength and palette bindings affect diffuse sampling.
+
+use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
+use p4kx_model::{TintEntry, TintPalette, Transform};
+use p4kx_testkit::{TestMtl, TestMtlMaterial};
+
+use super::{NEUTRAL, PAINT, check_diffuse_read, colour};
+use crate::layer_specular::{DIFFUSE, NAME, cube_materials, preview};
+use crate::layer_textures;
+use crate::scene_support::{self, TestResult};
+use crate::textures::support::Stub;
+
+fn dielectric_layer(name: &str) -> TestMtlMaterial {
+    TestMtlMaterial::new(name)
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([0.04; 3])
+}
+
+fn shared_tile_panel(binding: &str, weight: &str) -> TestMtlMaterial {
+    preview::painted_hull()
+        .string_gen_mask("%VERTCOLORS%WEAR_LAYER")
+        .public_param("WearBlendBase", weight)
+        .layer_with(&[
+            ("Name", "Wear"),
+            ("Path", "layers/weathering.mtl"),
+            ("PaletteTint", binding),
+        ])
+}
+
+#[test]
+fn shared_tiles_keep_the_primary_tint_and_active_wear_weight() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    let tile = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
+    let image = layer_textures::uniform([255, 0, 0, 255])?;
+    let other = "objects/test/other_diff.dds";
+    let primary = PAINT.tint;
+    let mixed = primary.map(|channel| f32::midpoint(channel, 1.0));
+    for (binding, weight, image_path, sampled_tint) in [
+        ("1", "0", DIFFUSE, Some(primary)),
+        ("2", "0", DIFFUSE, None),
+        ("1", "0.5", DIFFUSE, None),
+        ("1", "invalid", DIFFUSE, None),
+        ("0", "0", DIFFUSE, Some(primary)),
+        ("0", "0", other, None),
+        ("0", "0.5", DIFFUSE, Some(mixed)),
+        ("invalid", "0", DIFFUSE, None),
+    ] {
+        let wear = dielectric_layer("weathering").texture("TexSlot1", image_path);
+        let parent = shared_tile_panel(binding, weight);
+        let status = layer_textures::status(
+            &cube_materials(parent),
+            vec![
+                ("layers/primary", TestMtl::single(&tile).cryxml()),
+                ("layers/weathering", TestMtl::single(&wear).cryxml()),
+            ],
+        );
+        let material = status
+            .library()
+            .and_then(|lib| lib.material(1))
+            .ok_or("tile")?;
+        let paint = palette.apply(material).ok_or("palette")?;
+        assert_eq!(
+            p4kx_gltf::preview_needs_sample(&paint),
+            sampled_tint.is_some(),
+            "{binding} {weight} {image_path}"
+        );
+        let mut scene = Scene::new();
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default().sized().with(DIFFUSE, &image);
+        let options = GlbOptions::default().with_colour_samples();
+        let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+        let actual = colour(&glb, NAME)?;
+        if let Some([red, green, blue]) = sampled_tint {
+            check_diffuse_read(&loader);
+            assert!(
+                (actual[0] - red).abs() < 0.005,
+                "{binding} {weight}: {actual:?}"
+            );
+            assert_eq!([actual[1], actual[2]], [0.0; 2]);
+            let (missing, _) = scene_support::write(&scene, &options, &Stub::default())?;
+            assert_eq!(colour(&missing, NAME)?, [red, green, blue], "missing tile");
+        } else {
+            assert_eq!(actual, PAINT.tint);
+            assert!(loader.calls().is_empty(), "ambiguous coat");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unpainted_wear_uses_its_texture_over_a_dark_palette() -> TestResult {
+    let base = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
+    let wear = dielectric_layer("rust").texture("TexSlot1", "objects/test/rust_diff.dds");
+    let model = scene_support::read_cube()?;
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    for (weight, expected) in [("0.75", [0.8125, 0.125, 0.1875]), ("0", PAINT.tint)] {
+        let parent = preview::painted_hull()
+            .string_gen_mask("%WEAR_LAYER")
+            .public_param("WearBlendBase", weight)
+            .layer_with(&[("Name", "Wear"), ("Path", "layers/wear.mtl")]);
+        let status = layer_textures::status(
+            &cube_materials(parent),
+            vec![
+                ("layers/primary", TestMtl::single(&base).cryxml()),
+                ("layers/wear", TestMtl::single(&wear).cryxml()),
+            ],
+        );
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default()
+            .sized()
+            .with(DIFFUSE, &layer_textures::uniform([255; 4])?)
+            .with(
+                "objects/test/rust_diff.dds",
+                &layer_textures::uniform([255, 0, 0, 255])?,
+            );
+        let options = GlbOptions::default().with_colour_samples();
+        let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+        let actual = colour(&glb, NAME)?;
+        for (value, target) in actual.into_iter().zip(expected) {
+            assert!((value - target).abs() < 0.005, "wear {weight}: {actual:?}");
+        }
+        assert_eq!(loader.calls().is_empty(), weight == "0");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_white_constant_wear_layer_does_not_discard_the_primary_image() -> TestResult {
+    let base = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
+    let wear = dielectric_layer("wear");
+    let parent = preview::painted_hull()
+        .string_gen_mask("%WEAR_LAYER")
+        .public_param("WearBlendBase", "0.25")
+        .layer_with(&[
+            ("Name", "Wear"),
+            ("Path", "layers/wear.mtl"),
+            ("PaletteTint", "1"),
+        ]);
+    let model = scene_support::read_cube()?;
+    let status = layer_textures::status(
+        &cube_materials(parent),
+        vec![
+            ("layers/primary", TestMtl::single(&base).cryxml()),
+            ("layers/wear", TestMtl::single(&wear).cryxml()),
+        ],
+    );
+    let entry = TintEntry {
+        specular: [0.04; 3],
+        ..NEUTRAL
+    };
+    let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &layer_textures::uniform([255, 0, 0, 255])?);
+    let options = GlbOptions::default().with_colour_samples();
+    let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+    let [red, green, blue] = colour(&glb, NAME)?;
+    assert!((red - 1.0).abs() < 0.001 && (0.24..0.26).contains(&green));
+    assert_eq!(blue.to_bits(), green.to_bits());
+    check_diffuse_read(&loader);
+    Ok(())
+}

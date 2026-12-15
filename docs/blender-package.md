@@ -669,12 +669,20 @@ Gladiator's grey hull panels use this finish. The importer keeps a custom
 swatch and leaves the shader graph intact. A live colour input, active wear,
 a stencil or an atlas rules out this approximation.
 
-For a nonmetallic primary coat such as the dark panel on the Aurora ES,
-the importer can instead sample the primary diffuse tile. The graph must
-multiply that image by the GLB colour. Both layers must share a palette
-entry with neutral specular colour. The wear layer must be explicitly
-disabled. Additional active detail or a conflicting map keeps the existing
-swatch.
+For nonmetallic paint with neutral specular colour, Solid view can sample
+the primary diffuse tile when the shader multiplies it by the GLB colour
+and wear is explicitly disabled. On the dark panel of the Aurora ES, both
+layers select the same palette entry and the tile supplies all colour detail.
+
+On the Hornet F7CM hull, the unbound wear layer shares the primary coat's
+opaque `TexSlot1` image. For vertex-blended HardSurface paint with a wear
+layer and an explicit `DetailDiffuse` parameter, the parent enables the
+layer's `TexSlot7` detail overlay with `USE_DETAIL_MAPS`. Without that flag
+the colour uses only the tinted image. This keeps the white detail channel
+from brightening the F7CM. For a shared image with active detail, Solid
+samples the shader's half-strength red overlay using the layer's UV scale
+and each image's transform. Missing active colour inputs or conflicting
+maps leave the GLB colour in place. Custom swatches are preserved.
 
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to

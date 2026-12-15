@@ -49,7 +49,20 @@ def _layer_inputs(desc: MaterialDesc) -> MaterialDesc:
     return replace(desc, textures=textures, stated_vertex_colours=reads_vertex_colours(desc))
 
 
-def layer_reflectance(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
+def layer_maps(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
+    """Resolves the colour inputs enabled by this layer binding."""
+    if (
+        layer.palette and parent.shader.casefold() == "hardsurface"
+        and {"VERTCOLORS", "WEAR_LAYER"} <= parent.gen_mask and "USE_DETAIL_MAPS" not in parent.gen_mask
+        and source.shader.casefold() == "layer" and source.number("DetailDiffuse") is not None
+    ):
+        detail = source.slot("detail")
+        if detail and detail.slot.casefold() == "texslot7":
+            return replace(source, textures=tuple(slot for slot in source.textures if slot is not detail))
+    return _layer_reflectance(parent, layer, source)
+
+
+def _layer_reflectance(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
     """Resolves an unclassified colour reflection map only for this unpainted layer binding."""
     if (
         parent.shader.casefold() != "hardsurface"
@@ -89,7 +102,7 @@ class LayerBlending:
             if layer.material in context.materials
         ]
         resolved = [
-            (at, layer, context.usable(layer_reflectance(desc, layer, layer_desc)))
+            (at, layer, context.usable(layer_maps(desc, layer, layer_desc)))
             for at, layer, layer_desc in resolved
         ]
         if not resolved:

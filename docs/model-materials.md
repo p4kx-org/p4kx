@@ -279,11 +279,12 @@ set to white pass the map colours through. A coloured entry protects the materia
 The bake retains the diffuse tint. A bare metal can qualify without a diffuse map.
 
 On opaque vertex-blended paint with no parent maps, a nonmetallic tint can
-multiply one primary diffuse tile. Both layers must use the same palette
-slot, the primary must have white diffuse and the Wear layer must declare
-zero weight. The viewer and sampled GLB average the tinted result once.
-An atlas, a reflection tile or an ambiguous wear weight prevents this
-shortcut. The Aurora ES uses this finish on its lower hull.
+multiply one primary diffuse tile. The primary must have white diffuse and
+the Wear layer must declare zero weight. Wear can use the same palette
+slot as the primary, as on the Aurora ES, or have no palette binding and
+reference the same diffuse image, as on the F7CM hull. The viewer and
+sampled GLB average the tinted result once. An atlas, a reflection tile
+or an ambiguous wear weight prevents this shortcut.
 
 For unpainted `Illum` without layers, the preview must select the `TexSlot1`
 `_diff` map and a white base colour factor. On metal this factor can come from the
