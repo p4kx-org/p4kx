@@ -13,7 +13,7 @@ mod cutout;
 mod fingerprint;
 mod maps;
 pub use self::cutout::uses_layer_cutout;
-pub(crate) use self::maps::{LayerMap, export_layers, macro_scale};
+pub(crate) use self::maps::{LayerMap, export_layers, flat_paint_map, macro_scale};
 use self::maps::{repeats, selected_specular};
 
 /// The most layers one baked image blends; the others keep out of it.

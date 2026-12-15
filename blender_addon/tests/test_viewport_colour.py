@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from p4kx_importer.image_pixels import minimum_alpha
-from p4kx_importer.glb_material_slots import collect_viewport_colours
+from p4kx_importer.glb_material_slots import ViewportFactor, collect_viewport_colours
 from p4kx_importer.material_graph import build_graph
-from p4kx_importer.material_model import BLACK, WHITE, parse_materials
+from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, parse_materials
 from p4kx_importer.material_surface import BuildContext
 from p4kx_importer.viewport_colour import base_coat, masked_primary
 from p4kx_importer.viewport_paint import viewport_paint
@@ -101,6 +101,12 @@ def test_only_covered_texels_supply_the_cutout_base_coat():
     assert surface.average([(0.1, 0)], {"t0001": source}.get) is None
 
 
+def viewport_material(current=None):
+    default = (0.8, 0.8, 0.8, 1.0)
+    rna = SimpleNamespace(properties={"diffuse_color": SimpleNamespace(default_array=default)})
+    return SimpleNamespace(bl_rna=rna, diffuse_color=(*current, 1.0) if current else default)
+
+
 def grille(*, current=WHITE, cutoff=0.25, alpha="opacity", loadable=None, **fields):
     desc = description(
         "x0001", "Illum", diffuse=list(BLACK), specular=list(WHITE),
@@ -121,8 +127,7 @@ def grille(*, current=WHITE, cutoff=0.25, alpha="opacity", loadable=None, **fiel
         "meshes": [{"primitives": [{"material": 0, "attributes": {"TEXCOORD_0": 0}}]}],
     })
     assert 0 in factors
-    rna = SimpleNamespace(properties={"diffuse_color": SimpleNamespace(default_array=(0.8, 0.8, 0.8, 1.0))})
-    material = SimpleNamespace(bl_rna=rna, diffuse_color=(*current, 1.0))
+    material = viewport_material(current)
     paint = viewport_paint(material, materials["x0001"], ctx, graph, factors[0])
     assert material.diffuse_color == (*current, 1.0)
     return paint
@@ -240,6 +245,92 @@ def test_macro_occlusion_multiplies_each_primary_sample_before_averaging():
     assert surface.average(uvs, {"t0001": images["t0001"]}.get) is None
     assert coat(layer_shares=[0.6, 0.4], **options) is None
     assert coat(layer_shares=[1.0, 0.0], textures=diffuse) is None
+
+
+HULL = PaletteColours((0.47,) * 3, (0.57,) * 3, 255.0)
+MACRO = slot("TexSlot1", "diffuse", "t0001")
+WEAR = layer("Wear", "x0003")
+DETAIL = slot("TexSlot7", "detail", "t0002")
+
+
+def hull_paint(
+    *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
+    loadable=None, current=None, **fields,
+):
+    parent = description(
+        "x0001", "HardSurface", reads_vertex_colours=True,
+        layers=[layer("Primary", "x0002", palette=binding), WEAR], layer_shares=[1.0, 0.0],
+        gen_mask=["MACRO_AO_MAP", "WEAR_LAYER", "USE_UV2_FOR_MACRO_MAPS", "MACRO_NORMAL_MAP"],
+        parameters=[{"name": "WearBlendBase", "value": "0"}, {"name": "MacroTiling", "value": "2"}],
+        textures=[MACRO, slot("TexSlot3", "normal", "t0003")],
+    )
+    parent.update(fields)
+    materials = parse_materials([
+        parent, description("x0002", "Layer", textures=list(child)),
+        description("x0003", "Layer", textures=[slot("TexSlot1", "diffuse", "t0004")]),
+    ], [])
+    desc = materials["x0001"]
+    palette = Palette("p0001", "test", primary, HULL, HULL, WHITE)
+    context = BuildContext(materials, palette, {"t0001": alpha}, loadable)
+    spec = build_graph(desc, context)
+    material = viewport_material(current)
+    paint = viewport_paint(material, desc, context, spec, ViewportFactor(factor, "opaque", 1.0))
+    assert spec == build_graph(desc, context)
+    return material, paint
+
+
+@pytest.mark.parametrize("binding", ["primary", "secondary", "tertiary"])
+def test_flat_metallic_paint_samples_only_the_parent_macro_when_wear_is_disabled(binding):
+    child = [DETAIL, slot("TexSlot8", "blend", "t0005"), slot("TexSlot2", "normal", "t0006")]
+    primary = HULL if binding == "primary" else PaletteColours(RED, (0.04,) * 3, 190.0)
+    material, paint = hull_paint(binding=binding, primary=primary, child=child)
+    assert material.diffuse_color == (*HULL.specular, 1.0)
+    assert paint is not None
+    samples = {"t0001": image(RED, BLUE)}
+    expected = tuple(a * b for a, b in zip(BLUE, HULL.specular))
+    assert paint.average([(0.3, 0.5)], samples.get) == pytest.approx(expected)
+    assert paint.average([(0.3, 0.5)], {}.get) is None
+
+
+def test_single_dielectric_primary_uses_the_matching_tint_and_preserves_a_user_swatch():
+    primary = PaletteColours(RED, (0.04,) * 3, 190.0)
+    options = dict(
+        primary=primary, factor=RED, layers=[layer("Primary", "x0002", palette="primary")],
+        layer_shares=[1.0], gen_mask=["MACRO_AO_MAP"],
+    )
+    _, paint = hull_paint(**options)
+    assert paint is not None
+    shaded = paint.average([(0, 0)], {"t0001": image((0.5,) * 3)}.get)
+    assert shaded == pytest.approx(tuple(c / 2 for c in RED))
+    material, paint = hull_paint(**options, current=BLUE)
+    assert paint is None
+    assert material.diffuse_color == (*BLUE, 1.0)
+
+
+@pytest.mark.parametrize("options", [
+    {"factor": BLUE},
+    {"binding": "glass"},
+    {"reads_vertex_colours": False},
+    {"layers": [layer("Primary", "x0002", palette="primary"), layer("Wear", "x0009")]},
+    {"layer_shares": [0.8, 0.2]},
+    {"parameters": []},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.5"}]},
+    {"gen_mask": ["MACRO_AO_MAP", "WEAR_LAYER", "STENCIL_MAP"]},
+    {"alpha": "opacity"},
+    {"alpha": "smoothness"},
+    {"alpha_test": 0.2},
+    {"opacity": 0.6},
+    {"loadable": lambda key: key != "t0001"},
+    {"textures": [dict(MACRO, file="paint_ATLAS_diff.tif")]},
+    {"textures": [MACRO, slot("TexSlot7", "mask", "t0005")]},
+    {"textures": [MACRO, slot("TexSlot6", "specular", "t0005")]},
+    {"child": [slot("TexSlot1", "diffuse", "t0002")]},
+    {"child": [slot("TexSlot6", "specular", "t0002")]},
+    {"child": [DETAIL], "primary": PaletteColours(RED, (0.04,) * 3, 190.0), "factor": RED},
+])
+def test_macro_paint_needs_a_matching_constant_primary_and_one_unambiguous_colour_image(options):
+    _, paint = hull_paint(**options)
+    assert paint is None
 
 
 def test_unmapped_and_masked_layers_do_not_supply_a_swatch():

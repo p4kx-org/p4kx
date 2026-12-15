@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from array import array
 from math import inf, isclose, nextafter
 
@@ -12,7 +13,7 @@ from .graph_groups import LAYER_BLEND
 from .graph_spec import GraphSpec
 from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_reflectance, macro_tiling
-from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc
+from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_surface import BuildContext, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
 
@@ -127,6 +128,73 @@ def _primary_weight(desc: MaterialDesc, context: BuildContext, factor: Colour) -
     ):
         return None
     return shares[0]
+
+
+def _flat_primary(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, macro: TextureSlot,
+) -> Colour | None:
+    """Reads a constant colour immediately before the parent macro multiplication."""
+    output = spec.linked("bsdf", "Base Color")
+    if not output:
+        return None
+    mix = spec.node(output.key)
+    image = spec.linked(mix.key, "B")
+    if (
+        mix.props.get("blend_type") != "MULTIPLY" or mix.inputs.get("Factor") != 1.0
+        or not image or spec.node(image.key).texture != macro.texture
+    ):
+        return None
+    if len(desc.layers) == 1 and desc.layer_shares in (None, (1.0,)):
+        return mix.inputs.get("A")
+    below = spec.linked(mix.key, "A")
+    if (
+        not below or len(desc.layers) != 2 or desc.layer_shares != (1.0, 0.0)
+        or desc.layers[1].name.casefold() != "wear" or "WEAR_LAYER" not in desc.gen_mask
+        or desc.number("WearBlendBase") != 0.0
+    ):
+        return None
+    wear = context.materials.get(desc.layers[1].material)
+    blend = spec.node(below.key)
+    if not wear or wear.shader.casefold() != "layer" or blend.group != LAYER_BLEND:
+        return None
+    return blend.inputs.get("Colour A")
+
+
+def flat_macro_paint(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour,
+) -> BaseCoat | None:
+    """Selects flat palette paint shaded only by a parent macro image."""
+    if (
+        desc.shader.casefold() != "hardsurface" or "MACRO_AO_MAP" not in desc.gen_mask
+        or not desc.layers or not context.palette or not reads_vertex_colours(desc)
+        or desc.stencil or "STENCIL_MAP" in desc.gen_mask or desc.alpha_mode != "opaque"
+        or desc.alpha_test or desc.opacity != 1.0 or desc.emission or desc.glow or desc.emissive != BLACK
+    ):
+        return None
+    layer = desc.layers[0]
+    source = context.materials.get(layer.material)
+    if (
+        layer.name.casefold() != "primary" or not context.palette.entry(layer.palette)
+        or not source or source.shader.casefold() != "layer" or source.palette or source.layers
+        or source.stencil or source.alpha_mode != "opaque" or source.alpha_test or source.opacity != 1.0
+        or any(slot.usage not in {"normal", "detail", "blend", "gloss"} for slot in source.textures)
+    ):
+        return None
+    maps = [slot for slot in desc.textures if slot.usage != "normal"]
+    if len(maps) != 1:
+        return None
+    macro = maps[0]
+    if (
+        macro.usage != "diffuse" or macro.slot.casefold() != "texslot1" or not macro.texture
+        or context.texture_alpha.get(macro.texture) != "none" or macro.u_oscillator
+        or "atlas" in re.split(r"[/\\_.-]", macro.file.casefold())
+    ):
+        return None
+    colour = _flat_primary(desc, context, spec, macro)
+    if not colour or not all(isclose(a, b, abs_tol=WEIGHT_EPSILON) for a, b in zip(colour, factor)):
+        return None
+    # The matched factor already includes the palette's metallic contribution.
+    return BaseCoat(factor, None, BLACK, None, 1.0, macro, macro_tiling(desc))
 
 
 def metal_cutout(

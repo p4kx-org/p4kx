@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_gltf::GlbSummary;
+use p4kx_gltf::{GlbOptions, GlbSummary, Scene, SceneNode, ScenePart};
+use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{DIFFUSE, DIFFUSE_PIXEL, NAME, cube_materials, parent};
-use crate::layer_textures::{base_of, export, uniform};
-use crate::scene_support::TestResult;
-use crate::textures::support::{Stub, near};
+use crate::layer_textures::{self, base_of, export, uniform};
+use crate::scene_support::{self, TestResult};
+use crate::textures::support::{self, Stub, near};
 
 const AO: &str = "objects/test/macro_diff.dds";
 const MACRO: &str = "%MACRO_AO_MAP%VERTCOLORS";
@@ -51,6 +52,86 @@ fn plain_paint_repeats_its_macro_map_independently_of_material_order() -> TestRe
     Ok(())
 }
 
+fn flat_coats() -> MaterialStatus {
+    let coat = TestMtlMaterial::new("paint")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([0.04; 3])
+        .texture("TexSlot2", "objects/test/coat_ddna.tif");
+    let panel = |name, palette| {
+        TestMtlMaterial::new(name)
+            .shader("HardSurface")
+            .string_gen_mask("%MACRO_AO_MAP%WEAR_LAYER")
+            .public_param("WearBlendBase", "0")
+            .texture("TexSlot1", AO)
+            .layer_with(&[
+                ("Name", "Primary"),
+                ("Path", "layers/primary.mtl"),
+                ("PaletteTint", palette),
+            ])
+            .layer_with(&[("Name", "Wear"), ("Path", "layers/wear.mtl")])
+    };
+    let slots = [super::unused(), panel("blue", "1"), panel("grey", "2")];
+    let files = vec![
+        ("layers/primary", TestMtl::single(&coat).cryxml()),
+        (
+            "layers/wear",
+            TestMtl::single(&coat.texture("TexSlot1", DIFFUSE)).cryxml(),
+        ),
+    ];
+    layer_textures::status(&slots, files)
+}
+
+#[test]
+fn flat_paints_share_the_macro_sample_and_keep_their_own_tint() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let status = flat_coats();
+    let blue = TintEntry {
+        tint: [0.25, 0.5, 0.75],
+        specular: [0.04; 3],
+        glossiness: 160.0,
+    };
+    let grey = TintEntry {
+        tint: [0.8; 3],
+        ..blue
+    };
+    let palette = TintPalette::new("paint", [blue, grey, blue], [1.0; 3]);
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("hull", None, Transform::IDENTITY).with_part(part))?;
+    let black = [0, 0, 0, 255];
+    let white = [255; 4];
+    let image = super::image([black, white, black, white])?;
+    let loader = Stub::default().sized().with(AO, &image);
+    let options = GlbOptions::default();
+    let (plain, _) = scene_support::write(&scene, &options, &loader)?;
+    assert!(loader.calls().is_empty(), "plain colours need no maps");
+    let sampled = options.with_colour_samples();
+    let (glb, summary) = scene_support::write(&scene, &sampled, &loader)?;
+    let (missing, _) = scene_support::write(&scene, &sampled, &Stub::default())?;
+    for (name, paint) in [("blue", blue), ("grey", grey)] {
+        let factor = |file| -> Result<_, Box<dyn std::error::Error>> {
+            Ok(support::material(file, name)?
+                .pbr_metallic_roughness()
+                .base_color_factor())
+        };
+        let [r, g, b] = paint.tint;
+        assert_eq!(factor(&plain)?, [r, g, b, 1.0]);
+        assert_eq!(factor(&missing)?, factor(&plain)?);
+        assert_eq!(factor(&glb)?, [r * 0.5, g * 0.5, b * 0.5, 1.0]);
+    }
+    assert_eq!(summary.textures, 0);
+    assert!(matches!(loader.calls().as_slice(), [(path, 8)] if path.eq_ignore_ascii_case(AO)));
+    let material = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("panel")?;
+    let paint = palette.apply(material).ok_or("paint")?;
+    assert!(p4kx_gltf::preview_needs_sample(&paint));
+    assert!(p4kx_gltf::layered_base_key(&paint).is_none());
+    Ok(())
+}
+
 fn tiles() -> Vec<(&'static str, Vec<u8>)> {
     let child = TestMtlMaterial::new("tile")
         .shader("Layer")
@@ -71,7 +152,7 @@ fn the_colour_factor_uses_paint_when_the_reflection_map_has_a_unit_multiplier() 
             ("Path", "layers/primary.mtl"),
             ("TintColor", "0.025,0.025,0.025"),
         ]);
-    let status = crate::layer_textures::status(
+    let status = layer_textures::status(
         &[hull],
         super::files("Layer", "TexSlot6", super::ORIGINAL_SPECULAR),
     );

@@ -18,7 +18,7 @@ from .material_model import WHITE, MaterialDesc
 from .material_surface import (
     GLTF_COLOUR_ATTRIBUTE, PER_VERTEX_TINT, BuildContext, reads_vertex_colours, signal_only_monitor,
 )
-from .viewport_colour import base_coat, masked_primary, metal_cutout, metal_wear
+from .viewport_colour import base_coat, flat_macro_paint, masked_primary, metal_cutout, metal_wear
 from .viewport_samples import BaseCoat, MetalWear
 
 if TYPE_CHECKING:
@@ -112,6 +112,9 @@ def viewport_paint(
         return None
     colour = spec.node("bsdf").inputs.get("Base Color", factor.colour)
     if spec.linked("bsdf", "Base Color") and (colour == WHITE or "MACRO_AO_MAP" in desc.gen_mask):
+        if coat := flat_macro_paint(desc, context, spec, factor.colour):
+            material.diffuse_color = (*factor.colour, factor.alpha)
+            return coat
         if coat := base_coat(desc, context, factor.colour):
             if colour == WHITE or coat.weight < 1:
                 return coat

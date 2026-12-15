@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_model::{LayerSurface, Material, MaterialLayer, TextureSlot};
+use p4kx_model::{LayerSurface, Material, MaterialLayer, TextureRole as Role, TextureSlot};
 
 use super::{LayerMaps, LayerPlan, LayerTarget, Layered};
 use crate::shading::preview;
@@ -51,6 +51,52 @@ pub(super) fn uses_macro_ao(material: &Material) -> bool {
             .string_gen_mask
             .split('%')
             .any(|flag| flag == "MACRO_AO_MAP")
+}
+
+/// Selects the sole colour multiplier of a solid palette coat.
+pub(crate) fn flat_paint_map(material: &Material) -> Option<String> {
+    if !uses_macro_ao(material)
+        || material.alpha_test > 0.0
+        || material.opacity < 1.0
+        || crate::material_alpha::uses_alpha(material)
+        || material.stencil().is_some()
+        || material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "STENCIL_MAP")
+    {
+        return None;
+    }
+    let primary = match material.layers.as_slice() {
+        [primary] => primary,
+        [primary, wear]
+            if material.wear_blend() == 0.0
+                && wear.attribute("Name")?.eq_ignore_ascii_case("Wear") =>
+        {
+            primary
+        }
+        _ => return None,
+    };
+    let surface = primary.surface.as_ref()?;
+    if !primary.attribute("Name")?.eq_ignore_ascii_case("Primary")
+        || !preview::has_paint(primary)
+        || preview::black(primary.palette_entry?.tint)
+        || !surface.is_layer_shader()
+        || surface.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case(p4kx_model::DIFFUSE_SLOT)
+                || slot.is_layer_reflectance(false)
+        })
+        || material.textures.iter().any(|slot| {
+            !matches!(
+                material.texture_role(&slot.map, &slot.file),
+                Role::Diffuse | Role::Normal
+            )
+        })
+    {
+        return None;
+    }
+    let path = crate::diffuse_texture_path(material)?;
+    (!crate::is_colour_atlas(&path)).then_some(path)
 }
 
 /// Returns the UV scale of an opaque macro map, including the default single repeat.

@@ -35,7 +35,7 @@ pub fn preview_needs_sample(material: &Material) -> bool {
     let Some(primary) = material.layers.first() else {
         return !material.tinted;
     };
-    if needs_map(primary) {
+    if needs_map(primary) || crate::layer_plan::flat_paint_map(material).is_some() {
         return true;
     }
     // A masked or worn layer can contribute its own maps over a painted base.

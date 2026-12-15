@@ -346,6 +346,12 @@ For a flat layer colour with only the parent map, the GLB retains the material f
 and bakes the UV repeats at the map's own resolution. The Blender material graph
 applies the parent image with its `MacroTiling` factor.
 
+For a solid palette coat such as the Gladiator hull, the viewer's Colours mode
+and sampled GLB multiply the paint by the mean linear RGB of its parent macro
+map. Each paint keeps its own multiplier when several coats share the image.
+An inactive wear layer is allowed. Alpha tests, stencils, atlases and competing
+colour tiles exclude this shortcut. An unreadable map leaves the paint intact.
+
 For two-layer, unmasked paint with vertex wear, a red value of 255 at every indexed
 vertex can exclude the secondary layer. If the primary is solid dielectric paint
 and the secondary uses neutral map multipliers, plain and sampled colour exports

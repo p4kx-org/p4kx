@@ -663,6 +663,12 @@ case. The primary UV transform also applies to the alpha channel. Samples
 at the cutoff survive. Active wear and competing masks retain their own
 coverage rules.
 
+In Solid view, the importer samples the parent macro occlusion image when
+it multiplies a constant palette colour matching the GLB factor. The
+Gladiator's grey hull panels use this finish. The importer keeps a custom
+swatch and leaves the shader graph intact. A live colour input, active wear,
+a stencil or an atlas rules out this approximation.
+
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
 64 face centres per mesh and material slot. Only samples whose diffuse alpha

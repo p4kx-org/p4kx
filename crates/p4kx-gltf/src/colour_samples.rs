@@ -176,11 +176,12 @@ fn unmasked_diffuse(path: &str) -> bool {
     p4kx_model::texture_suffix(path).eq_ignore_ascii_case("diff-no-mask")
 }
 
-fn plain_key(material: &Material) -> Option<String> {
-    if !material.layers.is_empty()
-        || !texture_roles::plain_illum(material)
-        || material.stencil_motif().is_some()
-    {
+fn plain_sample(material: &Material) -> Option<(String, [f32; 3])> {
+    if !material.layers.is_empty() {
+        let path = crate::layer_plan::flat_paint_map(material)?;
+        return Some((path, preview::preview_base(material, false).0));
+    }
+    if !texture_roles::plain_illum(material) || material.stencil_motif().is_some() {
         return None;
     }
     let maps = texture_roles::sources(material);
@@ -196,7 +197,7 @@ fn plain_key(material: &Material) -> Option<String> {
             && crate::shading::is_dark_metal(material)
             && !is_colour_atlas(&specular.path)
             && path.as_ref() == Some(&specular.path))
-        .then_some(specular.path);
+        .then_some((specular.path, factor));
     };
     if !(p4kx_model::texture_suffix(&diffuse.file).eq_ignore_ascii_case("diff")
         || unmasked_diffuse(&diffuse.file))
@@ -217,7 +218,7 @@ fn plain_key(material: &Material) -> Option<String> {
     {
         return None;
     }
-    Some(diffuse.path)
+    Some((diffuse.path, factor))
 }
 
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {
@@ -275,7 +276,7 @@ pub(crate) fn sample(
                 continue;
             };
             let id = (request.part, slot);
-            if let Some(path) = plain_key(material) {
+            if let Some((path, [red, green, blue])) = plain_sample(material) {
                 if is_colour_atlas(&path) {
                     if cutoff == 0.0 {
                         atlases.insert(id, (atlas::Source::Direct(path), material));
@@ -285,8 +286,9 @@ pub(crate) fn sample(
                 let colour = diffuse
                     .entry((path, cutoff.to_bits()))
                     .or_insert_with_key(|(path, _)| plain_colour(loader, path, cutoff));
-                if colour.is_some() {
-                    result.slots.entry(id).or_default().sampled_colour = *colour;
+                if let Some([r, g, b]) = *colour {
+                    result.slots.entry(id).or_default().sampled_colour =
+                        Some([red * r, green * g, blue * b]);
                 }
             } else if let Some(source) = atlas::primary(material) {
                 atlases.insert(id, (source, material));
