@@ -4,6 +4,7 @@
 use p4kx_model::{Material, MaterialLayer};
 
 use super::{Layer, Shaded, is_dark_metal, mix_layers, plain, shaded_layers, unit};
+use crate::layer_plan::primary as primary_paint;
 use crate::texture_pixels::metal_share;
 use crate::texture_roles;
 
@@ -35,7 +36,10 @@ pub fn preview_needs_sample(material: &Material) -> bool {
     let Some(primary) = material.layers.first() else {
         return !material.tinted;
     };
-    if needs_map(primary) || crate::layer_plan::flat_paint_map(material).is_some() {
+    if needs_map(primary)
+        || primary_paint::macro_map(material).is_some()
+        || primary_paint::uses_painted_tile(material)
+    {
         return true;
     }
     // A masked or worn layer can contribute its own maps over a painted base.

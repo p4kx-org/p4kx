@@ -7,7 +7,7 @@ use p4kx_model::Material;
 
 use crate::instance::Instance;
 use crate::layer_fallback;
-use crate::layer_plan::{LayerPlan, preview_layers, uses_layer_cutout};
+use crate::layer_plan::{LayerPlan, preview_layers, primary, uses_layer_cutout};
 use crate::layer_view::layered_base_textures;
 use crate::layout::Layout;
 use crate::material_alpha::alpha_of;
@@ -111,6 +111,9 @@ fn layer_key(material: &Material) -> Option<String> {
     if plan.mask.is_some() || !plan.refused.is_empty() {
         return None;
     }
+    if primary::uses_painted_tile(material) {
+        return Some(plan.fingerprint(false));
+    }
     for tile in &plan.layers {
         let source = material.layers.get(tile.at)?;
         let neutral_wear = neutral_wear(material, tile);
@@ -178,7 +181,7 @@ fn unmasked_diffuse(path: &str) -> bool {
 
 fn plain_sample(material: &Material) -> Option<(String, [f32; 3])> {
     if !material.layers.is_empty() {
-        let path = crate::layer_plan::flat_paint_map(material)?;
+        let path = primary::macro_map(material)?;
         return Some((path, preview::preview_base(material, false).0));
     }
     if !texture_roles::plain_illum(material) || material.stencil_motif().is_some() {

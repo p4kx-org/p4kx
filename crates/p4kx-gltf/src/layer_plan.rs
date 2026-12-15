@@ -12,8 +12,9 @@ use crate::texture_roles::{Source, canonical, layer_gloss_sources, sources_of};
 mod cutout;
 mod fingerprint;
 mod maps;
+pub(crate) mod primary;
 pub use self::cutout::uses_layer_cutout;
-pub(crate) use self::maps::{LayerMap, export_layers, flat_paint_map, macro_scale};
+pub(crate) use self::maps::{LayerMap, export_layers, macro_scale};
 use self::maps::{repeats, selected_specular};
 
 /// The most layers one baked image blends; the others keep out of it.

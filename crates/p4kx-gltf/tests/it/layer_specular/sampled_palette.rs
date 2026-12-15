@@ -100,6 +100,65 @@ fn only_opaque_black_paint_can_take_its_colour_from_a_chromatic_reflection() -> 
 }
 
 #[test]
+fn matching_inactive_wear_preserves_the_primary_tile_and_its_palette() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    let tile = TestMtlMaterial::new("base")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([0.04; 3])
+        .texture("TexSlot1", DIFFUSE);
+    let image = layer_textures::uniform([255, 0, 0, 255])?;
+    for (binding, weight, sample) in [
+        ("1", "0", true),
+        ("2", "0", false),
+        ("1", "0.5", false),
+        ("1", "invalid", false),
+    ] {
+        let parent = super::preview::painted_hull()
+            .string_gen_mask("%VERTCOLORS%WEAR_LAYER")
+            .public_param("WearBlendBase", weight)
+            .layer_with(&[
+                ("Name", "Wear"),
+                ("Path", "layers/primary.mtl"),
+                ("PaletteTint", binding),
+            ]);
+        let status = layer_textures::status(
+            &super::cube_materials(parent),
+            vec![("layers/primary", TestMtl::single(&tile).cryxml())],
+        );
+        let material = status
+            .library()
+            .and_then(|lib| lib.material(1))
+            .ok_or("tile")?;
+        let paint = palette.apply(material).ok_or("palette")?;
+        assert_eq!(
+            p4kx_gltf::preview_needs_sample(&paint),
+            sample,
+            "{binding} {weight}"
+        );
+        let mut scene = Scene::new();
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default().sized().with(DIFFUSE, &image);
+        let options = GlbOptions::default().with_colour_samples();
+        let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+        let actual = colour(&glb, NAME)?;
+        if sample {
+            check_diffuse_read(&loader);
+            assert!((actual[0] - 0.25).abs() < 0.005, "{actual:?}");
+            assert_eq!([actual[1], actual[2]], [0.0; 2]);
+            let (missing, _) = scene_support::write(&scene, &options, &Stub::default())?;
+            assert_eq!(colour(&missing, NAME)?, PAINT.tint);
+        } else {
+            assert_eq!(actual, PAINT.tint);
+            assert!(loader.calls().is_empty(), "ambiguous coat");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn unpainted_wear_uses_its_texture_over_a_dark_palette() -> TestResult {
     let base = TestMtlMaterial::new("base")
         .shader("Layer")

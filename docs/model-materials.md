@@ -278,6 +278,13 @@ and a dielectric finish or a neutral palette. Palette entries with both tint and
 set to white pass the map colours through. A coloured entry protects the material's paint.
 The bake retains the diffuse tint. A bare metal can qualify without a diffuse map.
 
+On opaque vertex-blended paint with no parent maps, a nonmetallic tint can
+multiply one primary diffuse tile. Both layers must use the same palette
+slot, the primary must have white diffuse and the Wear layer must declare
+zero weight. The viewer and sampled GLB average the tinted result once.
+An atlas, a reflection tile or an ambiguous wear weight prevents this
+shortcut. The Aurora ES uses this finish on its lower hull.
+
 For unpainted `Illum` without layers, the preview must select the `TexSlot1`
 `_diff` map and a white base colour factor. On metal this factor can come from the
 reflectance even when the diffuse tint is coloured. A dielectric can qualify without

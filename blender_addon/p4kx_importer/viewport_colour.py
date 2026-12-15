@@ -10,7 +10,7 @@ from array import array
 from math import inf, isclose, nextafter
 
 from .graph_groups import LAYER_BLEND
-from .graph_spec import GraphSpec
+from .graph_spec import GraphSpec, NodeSpec
 from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_reflectance, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
@@ -130,67 +130,106 @@ def _primary_weight(desc: MaterialDesc, context: BuildContext, factor: Colour) -
     return shares[0]
 
 
-def _flat_primary(
-    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, macro: TextureSlot,
-) -> Colour | None:
-    """Reads a constant colour immediately before the parent macro multiplication."""
-    output = spec.linked("bsdf", "Base Color")
-    if not output:
-        return None
-    mix = spec.node(output.key)
-    image = spec.linked(mix.key, "B")
+def _inactive_wear(desc: MaterialDesc, context: BuildContext, blend: NodeSpec) -> bool:
+    """Checks that the vertex blend leaves the primary layer fully visible."""
     if (
-        mix.props.get("blend_type") != "MULTIPLY" or mix.inputs.get("Factor") != 1.0
-        or not image or spec.node(image.key).texture != macro.texture
-    ):
-        return None
-    if len(desc.layers) == 1 and desc.layer_shares in (None, (1.0,)):
-        return mix.inputs.get("A")
-    below = spec.linked(mix.key, "A")
-    if (
-        not below or len(desc.layers) != 2 or desc.layer_shares != (1.0, 0.0)
+        blend.group != LAYER_BLEND or len(desc.layers) != 2 or desc.layer_shares != (1.0, 0.0)
         or desc.layers[1].name.casefold() != "wear" or "WEAR_LAYER" not in desc.gen_mask
         or desc.number("WearBlendBase") != 0.0
     ):
-        return None
+        return False
     wear = context.materials.get(desc.layers[1].material)
-    blend = spec.node(below.key)
-    if not wear or wear.shader.casefold() != "layer" or blend.group != LAYER_BLEND:
+    return wear is not None and wear.shader.casefold() == "layer"
+
+
+def _opaque_diffuse(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
+    maps = [slot for slot in desc.textures if slot.usage != "normal"]
+    if desc.shader.casefold() == "layer":
+        # These layer slots do not contribute to the primary colour.
+        auxiliary = {("texslot7", "other"), ("texslot8", "blend")}
+        maps = [slot for slot in maps if (slot.slot.casefold(), slot.usage) not in auxiliary]
+    if len(maps) != 1:
         return None
-    return blend.inputs.get("Colour A")
+    tile = maps[0]
+    if (
+        tile.usage != "diffuse" or tile.slot.casefold() != "texslot1" or not tile.texture
+        or context.texture_alpha.get(tile.texture) != "none" or tile.u_oscillator
+        or "atlas" in re.split(r"[/\\_.-]", tile.file.casefold())
+    ):
+        return None
+    return tile
 
 
-def flat_macro_paint(
+def _multiplies_image(spec: GraphSpec, mix: NodeSpec, socket: str, tile: TextureSlot) -> bool:
+    image = spec.linked(mix.key, socket)
+    return (
+        mix.props.get("blend_type") == "MULTIPLY" and mix.inputs.get("Factor") == 1.0
+        and image is not None and image.socket == "Color" and spec.node(image.key).texture == tile.texture
+    )
+
+
+def _flat_primary(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, mix: NodeSpec,
+) -> Colour | None:
+    """Reads a constant colour immediately before the parent macro multiplication."""
+    if len(desc.layers) == 1 and desc.layer_shares in (None, (1.0,)):
+        return mix.inputs.get("A")
+    below = spec.linked(mix.key, "A")
+    if not below:
+        return None
+    blend = spec.node(below.key)
+    return blend.inputs.get("Colour A") if _inactive_wear(desc, context, blend) else None
+
+
+def _tiled_primary(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, blend: NodeSpec, factor: Colour,
+) -> BaseCoat | None:
+    """Selects a dielectric primary whose sole colour input is its tinted image."""
+    if (
+        factor == WHITE or desc.textures or not _inactive_wear(desc, context, blend)
+        or desc.layers[0].palette != desc.layers[1].palette or blend.inputs.get("Metallic A") != 0.0
+    ):
+        return None
+    primary = spec.linked(blend.key, "Colour A")
+    source = context.materials[desc.layers[0].material]
+    tile = _opaque_diffuse(source, context)
+    if not primary or source.diffuse != WHITE or not tile:
+        return None
+    mix = spec.node(primary.key)
+    if mix.inputs.get("B") != factor or not _multiplies_image(spec, mix, "A", tile):
+        return None
+    return base_coat(desc, context, factor)
+
+
+def palette_paint(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour,
 ) -> BaseCoat | None:
-    """Selects flat palette paint shaded only by a parent macro image."""
+    """Selects palette paint shaded by a single primary or parent colour image."""
     if (
-        desc.shader.casefold() != "hardsurface" or "MACRO_AO_MAP" not in desc.gen_mask
-        or not desc.layers or not context.palette or not reads_vertex_colours(desc)
-        or desc.stencil or "STENCIL_MAP" in desc.gen_mask or desc.alpha_mode != "opaque"
-        or desc.alpha_test or desc.opacity != 1.0 or desc.emission or desc.glow or desc.emissive != BLACK
+        desc.shader.casefold() != "hardsurface" or not desc.layers or not context.palette
+        or not reads_vertex_colours(desc) or desc.stencil or "STENCIL_MAP" in desc.gen_mask
+        or desc.alpha_mode != "opaque" or desc.alpha_test or desc.opacity != 1.0
+        or desc.emission or desc.glow or desc.emissive != BLACK
     ):
         return None
     layer = desc.layers[0]
     source = context.materials.get(layer.material)
+    output = spec.linked("bsdf", "Base Color")
     if (
-        layer.name.casefold() != "primary" or not context.palette.entry(layer.palette)
+        not output or layer.name.casefold() != "primary" or not context.palette.entry(layer.palette)
         or not source or source.shader.casefold() != "layer" or source.palette or source.layers
         or source.stencil or source.alpha_mode != "opaque" or source.alpha_test or source.opacity != 1.0
-        or any(slot.usage not in {"normal", "detail", "blend", "gloss"} for slot in source.textures)
     ):
         return None
-    maps = [slot for slot in desc.textures if slot.usage != "normal"]
-    if len(maps) != 1:
+    node = spec.node(output.key)
+    if "MACRO_AO_MAP" not in desc.gen_mask:
+        return _tiled_primary(desc, context, spec, node, factor)
+    if any(slot.usage not in {"normal", "detail", "blend", "gloss"} for slot in source.textures):
         return None
-    macro = maps[0]
-    if (
-        macro.usage != "diffuse" or macro.slot.casefold() != "texslot1" or not macro.texture
-        or context.texture_alpha.get(macro.texture) != "none" or macro.u_oscillator
-        or "atlas" in re.split(r"[/\\_.-]", macro.file.casefold())
-    ):
+    macro = _opaque_diffuse(desc, context)
+    if not macro or not _multiplies_image(spec, node, "B", macro):
         return None
-    colour = _flat_primary(desc, context, spec, macro)
+    colour = _flat_primary(desc, context, spec, node)
     if not colour or not all(isclose(a, b, abs_tol=WEIGHT_EPSILON) for a, b in zip(colour, factor)):
         return None
     # The matched factor already includes the palette's metallic contribution.

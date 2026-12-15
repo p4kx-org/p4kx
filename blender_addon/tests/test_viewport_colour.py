@@ -248,25 +248,25 @@ def test_macro_occlusion_multiplies_each_primary_sample_before_averaging():
 
 
 HULL = PaletteColours((0.47,) * 3, (0.57,) * 3, 255.0)
-MACRO = slot("TexSlot1", "diffuse", "t0001")
+DIFFUSE = slot("TexSlot1", "diffuse", "t0001")
 WEAR = layer("Wear", "x0003")
 DETAIL = slot("TexSlot7", "detail", "t0002")
 
 
 def hull_paint(
     *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
-    loadable=None, current=None, **fields,
+    loadable=None, current=None, base=WHITE, **fields,
 ):
     parent = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
         layers=[layer("Primary", "x0002", palette=binding), WEAR], layer_shares=[1.0, 0.0],
         gen_mask=["MACRO_AO_MAP", "WEAR_LAYER", "USE_UV2_FOR_MACRO_MAPS", "MACRO_NORMAL_MAP"],
         parameters=[{"name": "WearBlendBase", "value": "0"}, {"name": "MacroTiling", "value": "2"}],
-        textures=[MACRO, slot("TexSlot3", "normal", "t0003")],
+        textures=[DIFFUSE, slot("TexSlot3", "normal", "t0003")],
     )
     parent.update(fields)
     materials = parse_materials([
-        parent, description("x0002", "Layer", textures=list(child)),
+        parent, description("x0002", "Layer", diffuse=list(base), textures=list(child)),
         description("x0003", "Layer", textures=[slot("TexSlot1", "diffuse", "t0004")]),
     ], [])
     desc = materials["x0001"]
@@ -321,15 +321,64 @@ def test_single_dielectric_primary_uses_the_matching_tint_and_preserves_a_user_s
     {"alpha_test": 0.2},
     {"opacity": 0.6},
     {"loadable": lambda key: key != "t0001"},
-    {"textures": [dict(MACRO, file="paint_ATLAS_diff.tif")]},
-    {"textures": [MACRO, slot("TexSlot7", "mask", "t0005")]},
-    {"textures": [MACRO, slot("TexSlot6", "specular", "t0005")]},
+    {"textures": [dict(DIFFUSE, file="paint_ATLAS_diff.tif")]},
+    {"textures": [DIFFUSE, slot("TexSlot7", "mask", "t0005")]},
+    {"textures": [DIFFUSE, slot("TexSlot6", "specular", "t0005")]},
     {"child": [slot("TexSlot1", "diffuse", "t0002")]},
     {"child": [slot("TexSlot6", "specular", "t0002")]},
     {"child": [DETAIL], "primary": PaletteColours(RED, (0.04,) * 3, 190.0), "factor": RED},
 ])
 def test_macro_paint_needs_a_matching_constant_primary_and_one_unambiguous_colour_image(options):
     _, paint = hull_paint(**options)
+    assert paint is None
+
+
+def tiled_paint(**fields):
+    options = dict(
+        primary=PaletteColours(RED, (0.04,) * 3, 163.0), factor=RED, palette="primary",
+        layers=[layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="primary")],
+        gen_mask=["VERTCOLORS", "WEAR_LAYER"], textures=[],
+        child=[DIFFUSE, slot("TexSlot2", "normal", "t0002"), slot("TexSlot7", "other", "t0003"),
+               slot("TexSlot8", "blend", "t0005")],
+    )
+    options.update(fields)
+    return hull_paint(**options)
+
+
+@pytest.mark.parametrize(("encoding", "linear"), [("sRGB", 0.21404114), ("Linear Rec.709", 0.5)])
+def test_dielectric_palette_samples_the_primary_tile_once_with_wear_disabled(encoding, linear):
+    material, paint = tiled_paint()
+    assert material.diffuse_color == (*RED, 1.0)
+    assert paint is not None
+    samples = {"t0001": image((0.5,) * 3, encoding=encoding)}
+    assert paint.average([(0, 0)], samples.get) == pytest.approx(tuple(c * linear for c in RED))
+    assert paint.average([(0, 0)], {}.get) is None
+    custom, paint = tiled_paint(current=BLUE)
+    assert paint is None
+    assert custom.diffuse_color == (*BLUE, 1.0)
+
+
+@pytest.mark.parametrize("options", [
+    {"factor": BLUE},
+    {"primary": HULL, "factor": HULL.tint},
+    {"base": (0.5,) * 3, "factor": tuple(c / 2 for c in RED)},
+    {"reads_vertex_colours": False},
+    {"layers": [layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="secondary")]},
+    {"layer_shares": [0.8, 0.2]},
+    {"gen_mask": ["VERTCOLORS"]},
+    {"parameters": []},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.5"}]},
+    {"textures": [slot("TexSlot3", "normal", "t0002")]},
+    {"alpha": "opacity"},
+    {"alpha_test": 0.5},
+    {"loadable": lambda key: key != "t0001"},
+    {"child": [dict(DIFFUSE, file="paint/Atlas/trim_diff.tif")]},
+    {"child": [DIFFUSE, slot("TexSlot1", "diffuse", "t0002")]},
+    {"child": [DIFFUSE, slot("TexSlot6", "specular", "t0002")]},
+    {"child": [DIFFUSE, DETAIL]},
+])
+def test_tiled_palette_requires_one_opaque_image_and_a_matching_dielectric_primary(options):
+    _, paint = tiled_paint(**options)
     assert paint is None
 
 
