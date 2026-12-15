@@ -38,12 +38,60 @@ fn panel(wear: Option<&str>, binding: &str) -> TestMtlMaterial {
 }
 
 fn paint_tile() -> TestMtlMaterial {
+    colour_tile(DIFFUSE)
+}
+
+fn colour_tile(path: &str) -> TestMtlMaterial {
     TestMtlMaterial::new("paint")
         .shader("Layer")
         .diffuse([1.0; 3])
         .specular([0.04; 3])
-        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot1", path)
         .texture("TexSlot2", "objects/test/panel_ddna.tif")
+}
+
+#[test]
+fn secondary_tiles_mix_two_local_tints_over_a_detailed_base() -> TestResult {
+    const TOP: &str = "objects/test/top_diff.dds";
+    let mut model = scene_support::read_cube()?;
+    let base = paint_tile()
+        .texture("TexSlot7", "objects/test/paint_detail.tif")
+        .texture("TexSlot8", "objects/test/grime_a.tif");
+    let top = colour_tile(TOP).texture("TexSlot8", "objects/test/rust_blend.tif");
+    let red = layer_textures::uniform([255, 0, 0, 255])?;
+    let blue = layer_textures::uniform([0, 0, 255, 255])?;
+    for (binding, sampled) in [("0", true), ("2", false)] {
+        let parent = panel(None, "0")
+            .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%SECONDARY_LAYER%USE_DETAIL_MAPS")
+            .public_param("WearBlendBase", "0.25")
+            .layer_with(&[
+                ("Name", "Secondary"),
+                ("Path", "layers/secondary.mtl"),
+                ("PaletteTint", binding),
+                ("TintColor", "0.125,0.125,0.125"),
+            ]);
+        model.materials = layer_textures::status(
+            &super::cube_materials(parent),
+            vec![
+                ("layers/primary", TestMtl::single(&base).cryxml()),
+                ("layers/secondary", TestMtl::single(&top).cryxml()),
+            ],
+        );
+        let loader = Stub::default().sized().with(DIFFUSE, &red).with(TOP, &blue);
+        let options = GlbOptions::default().with_colour_samples();
+        let glb = colours(&model, &options, &loader)?;
+        let slot = support::material(&glb, NAME)?;
+        let [r, g, b, _] = slot.pbr_metallic_roughness().base_color_factor();
+        if sampled {
+            assert!(
+                (r - 0.28125).abs() < 0.005 && g == 0.0 && (b - 0.03125).abs() < 0.005,
+                "{r} {g} {b}"
+            );
+        } else {
+            assert!(loader.calls().is_empty(), "unresolved overlay");
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -144,6 +192,13 @@ fn local_paint_keeps_macro_shading_when_wear_is_off() -> TestResult {
         .texture("TexSlot3", "objects/test/panel_ddna.tif");
     let terrain = panel(Some("0"), "0").string_gen_mask(PARALLAX);
     check_panels([
+        (
+            panel(None, "0")
+                .string_gen_mask("%MACRO_AO_MAP")
+                .texture("TexSlot1", "objects/test/shading_diff.tif"),
+            &compact,
+            true,
+        ),
         (macro_panel("0"), &compact, true),
         (macro_panel("0"), &auxiliary, true),
         (

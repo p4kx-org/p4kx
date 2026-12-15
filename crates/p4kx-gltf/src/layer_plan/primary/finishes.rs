@@ -197,6 +197,7 @@ pub(super) fn tiled_overlay(material: &Material) -> bool {
         return false;
     };
     let damage = flag(material, "USE_DAMAGE_MAP");
+    let local_pair = damage && flag(material, "SECONDARY_LAYER") && local(base) && local(top);
     weight > 0.0
         && weight < 1.0
         && material
@@ -204,8 +205,14 @@ pub(super) fn tiled_overlay(material: &Material) -> bool {
             .split('%')
             .all(|value| super::panel_flag(value) || value == "SECONDARY_LAYER")
         && flag(material, "VERTCOLORS")
-        && preview::has_paint(base)
-        && base.surface.as_ref().is_some_and(overlay_base)
+        && base.surface.as_ref().is_some_and(|surface| {
+            (preview::has_paint(base) && overlay_base(surface))
+                || (local_pair
+                    && surface.is_layer_shader()
+                    && preview::white(surface.diffuse)
+                    && super::has_slots(surface, super::panels::MATTE)
+                    && super::diffuse_tile(surface).is_some())
+        })
         && material.textures.is_empty()
         && material.glow == 0.0
         && preview::black(material.emissive)
