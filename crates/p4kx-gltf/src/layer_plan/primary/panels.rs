@@ -16,14 +16,21 @@ const PANEL: &[(&str, TextureRole)] = &[
     ("TexSlot8", TextureRole::Blend),
 ];
 
-/// Matches a single colour tile scaled by a local tint with no palette binding.
-pub(crate) fn tinted_panel(material: &Material) -> bool {
-    const SLOTS: &[(&str, TextureRole)] = &[
+fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
+    const COMPACT: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
+    const DETAILED: &[(&str, TextureRole)] = &[
         COLOUR,
         NORMAL,
         ("TexSlot7", TextureRole::Other),
         ("TexSlot8", TextureRole::Blend),
     ];
+    super::single_tile(material, surface)
+        || ((has_slots(surface, COMPACT) || has_slots(surface, DETAILED))
+            && diffuse_tile(surface).is_some())
+}
+
+/// Matches a single colour tile scaled by a local tint with no palette binding.
+pub(crate) fn tinted_panel(material: &Material) -> bool {
     let primary = match material.layers.as_slice() {
         [primary] if !super::flag(material, "WEAR_LAYER") => primary,
         [primary, wear] if super::disabled_wear(material, wear) => primary,
@@ -44,8 +51,7 @@ pub(crate) fn tinted_panel(material: &Material) -> bool {
             surface.is_layer_shader()
                 && preview::white(surface.diffuse)
                 && texture_pixels::metal_share(surface.specular) == 0.0
-                && has_slots(surface, SLOTS)
-                && diffuse_tile(surface).is_some()
+                && local_tile(material, surface)
         })
 }
 

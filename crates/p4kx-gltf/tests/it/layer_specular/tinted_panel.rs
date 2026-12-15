@@ -45,21 +45,39 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
         .diffuse([1.0; 3])
         .specular([0.04; 3])
         .texture("TexSlot1", DIFFUSE)
-        .texture("TexSlot2", "objects/test/panel_ddna.tif")
-        .texture("TexSlot7", "objects/test/detail_b.tif")
+        .texture("TexSlot2", "objects/test/panel_ddna.tif");
+    let compact = tile
+        .clone()
         .texture("TexSlot8", "objects/test/dust_blend.tif");
+    let detailed = compact
+        .clone()
+        .texture("TexSlot7", "objects/test/detail_b.tif");
+    let auxiliary = tile
+        .clone()
+        .texture("TexSlot7", "objects/test/detail_b.tif")
+        .texture("TexSlot8", "objects/test/grime_b.tif");
+    let masked = tile.texture("TexSlot8", "objects/test/panel_mask.tif");
+    let masked_aux = masked
+        .clone()
+        .texture("TexSlot7", "objects/test/detail_b.tif");
     let image = layer_textures::uniform([0, 255, 0, 255])?;
     let options = GlbOptions::default().with_colour_samples();
-    for (parent, sampled) in [
-        (panel(None, "0"), true),
-        (panel(Some("0"), "0"), true),
-        (panel(Some("0.5"), "0"), false),
-        (panel(None, "1"), false),
-        (panel(None, "0").alpha_test(0.5), false),
+    let aux_panel =
+        || panel(None, "0").string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%USE_DETAIL_MAPS");
+    for (parent, layer, sampled) in [
+        (panel(None, "0"), &detailed, true),
+        (panel(Some("0"), "0"), &detailed, true),
+        (panel(Some("0"), "0"), &compact, true),
+        (aux_panel(), &auxiliary, true),
+        (aux_panel(), &masked_aux, false),
+        (panel(None, "0"), &masked, false),
+        (panel(Some("0.5"), "0"), &detailed, false),
+        (panel(None, "1"), &detailed, false),
+        (panel(None, "0").alpha_test(0.5), &detailed, false),
     ] {
         model.materials = layer_textures::status(
             &super::cube_materials(parent),
-            vec![("layers/primary", TestMtl::single(&tile).cryxml())],
+            vec![("layers/primary", TestMtl::single(layer).cryxml())],
         );
         let loader = Stub::default().sized().with(DIFFUSE, &image);
         let glb = colours(&model, &options, &loader)?;
