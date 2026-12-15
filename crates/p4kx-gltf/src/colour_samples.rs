@@ -175,9 +175,7 @@ fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
         return (primary::tile_colour(material) == Some(primary::TileColour::Reflection))
             .then(|| preview::painted_shading(material).colour);
     }
-    if preview::preview_needs_sample(material)
-        || !preview::black(crate::shading::shading(material).colour)
-    {
+    if preview::preview_needs_sample(material) {
         return None;
     }
     let colour = preview::painted_shading(material).colour;

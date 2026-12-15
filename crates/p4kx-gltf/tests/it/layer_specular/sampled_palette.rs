@@ -103,6 +103,38 @@ fn only_opaque_black_paint_can_take_its_colour_from_a_chromatic_reflection() -> 
 }
 
 #[test]
+fn black_paint_keeps_the_full_hue_of_a_partial_metal_reflection() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let status = layer_textures::status(
+        &super::cube_materials(super::preview::painted_hull()),
+        super::files("Layer", "TexSlot2", "objects/test/metal_ddna.tif"),
+    );
+    let bronze = TintEntry {
+        tint: [0.0; 3],
+        specular: [0.275, 0.209, 0.165],
+        glossiness: 160.0,
+    };
+    let palette = TintPalette::new("bronze", [bronze; 3], [1.0; 3]);
+    let panel = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("tile")?;
+    let painted = palette.apply(panel).ok_or("paint")?;
+    let (preview, map) = p4kx_gltf::preview_base(&painted, false);
+    assert_eq!(preview, bronze.specular);
+    assert!(map.is_none());
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let loader = Stub::default();
+    let options = GlbOptions::default().with_colour_samples();
+    let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+    assert_eq!(colour(&sampled, NAME)?, preview);
+    assert!(loader.calls().is_empty(), "a normal map supplies no colour");
+    Ok(())
+}
+
+#[test]
 fn white_dielectric_paint_uses_diffuse_pixels_without_sampling_reflection() -> TestResult {
     let model = scene_support::read_cube()?;
     let status = layer_textures::status(
