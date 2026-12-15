@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Tests the macro colour multiplier over mixed paint and wear.
+
+use super::{PAINT, colour, dielectric_layer, panel_status, shared_tile_panel};
+use crate::layer_specular::{DIFFUSE, NAME};
+use crate::layer_textures;
+use crate::scene_support::{self, TestResult};
+use crate::textures::support::{self, Stub};
+use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
+use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
+
+const MACRO: &str = "objects/test/macro_diff.dds";
+const WORN: &str = "objects/test/wear_diff.dds";
+const FLAGS: &str =
+    "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
+
+fn status(binding: &str, weight: &str, flags: &str) -> MaterialStatus {
+    let material = shared_tile_panel(binding, weight)
+        .string_gen_mask(flags)
+        .texture("TexSlot1", MACRO)
+        .texture("TexSlot3", "objects/test/macro_ddn.dds")
+        .public_param("MacroTiling", "0.5");
+    let primary = dielectric_layer("base")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/base_ddna.dds")
+        .texture("TexSlot7", "objects/test/base_detail.dds")
+        .texture("TexSlot8", "objects/test/base_blend.dds");
+    let wear = dielectric_layer("weathering")
+        .diffuse([0.5; 3])
+        .texture("TexSlot1", WORN)
+        .texture("TexSlot2", "objects/test/wear_ddna.dds");
+    panel_status(material, &primary, &wear)
+}
+
+#[test]
+fn the_macro_image_modulates_the_complete_blend_once() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let status = status("0", "0.25", FLAGS);
+    let material = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("tile")?;
+    let macro_image = layer_textures::uniform([255, 0, 255, 255])?;
+    let tile = layer_textures::uniform([255, 255, 0, 255])?;
+    let wear = layer_textures::uniform([0, 255, 255, 255])?;
+    let metal = TintEntry {
+        tint: [0.0; 3],
+        specular: [0.325; 3],
+        ..PAINT
+    };
+    for (entry, red, blue) in [(PAINT, 0.1875, 0.125), (metal, 0.121_875, 0.246_875)] {
+        let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
+        let paint = palette.apply(material).ok_or("palette")?;
+        assert!(p4kx_gltf::preview_needs_sample(&paint));
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default()
+            .sized()
+            .with(MACRO, &macro_image)
+            .with(DIFFUSE, &tile)
+            .with(WORN, &wear);
+        let options = GlbOptions::default().with_colour_samples();
+        let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+        let value = colour(&sampled, NAME)?;
+        assert!(
+            (value[0] - red).abs() < 0.005 && value[1] == 0.0 && (value[2] - blue).abs() < 0.005,
+            "{entry:?} {value:?}"
+        );
+        assert_eq!(loader.calls().len(), 3);
+        let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+        let pixel = layer_textures::base_of(&textured, NAME)?.pixel(0, 0);
+        let baked = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("paint")?;
+        assert_eq!(baked.image.pixels().first_chunk::<4>(), pixel.as_ref());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_secondary_palette_or_an_unknown_blend_keeps_its_own_colour() -> TestResult {
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    for (binding, weight, flags) in [
+        ("2", "0.25", FLAGS),
+        ("0", "0.25", "%MACRO_AO_MAP%VERTCOLORS%WEAR_LAYER"),
+        ("0", "0.25", &format!("{FLAGS}%STENCIL_MAP")),
+        ("0", "broken", FLAGS),
+    ] {
+        let status = status(binding, weight, flags);
+        let material = status
+            .library()
+            .and_then(|lib| lib.material(1))
+            .ok_or("tile")?;
+        let paint = palette.apply(material).ok_or("palette")?;
+        assert!(!p4kx_gltf::preview_needs_sample(&paint));
+    }
+    Ok(())
+}

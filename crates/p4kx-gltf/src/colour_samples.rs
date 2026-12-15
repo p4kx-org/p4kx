@@ -111,7 +111,9 @@ fn layer_key(material: &Material) -> Option<String> {
     if plan.mask.is_some() || !plan.refused.is_empty() {
         return None;
     }
-    if primary::tile_colour(material) == Some(primary::TileColour::Diffuse) {
+    if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
+        || (plan.macro_ao.is_some() && !plan.cutout() && primary::weathered_macro(material))
+    {
         return Some(plan.fingerprint(false));
     }
     for tile in &plan.layers {

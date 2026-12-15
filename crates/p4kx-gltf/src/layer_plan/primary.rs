@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Selects paint whose only active layer is the primary coat.
+//! Selects colour maps for opaque palette coats and their weathering.
 
 use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRole, TintEntry};
 
@@ -42,14 +42,17 @@ struct Coat<'material> {
     paint: TintEntry,
 }
 
+fn opaque_surface(material: &Material) -> bool {
+    material.shader.eq_ignore_ascii_case("HardSurface")
+        && material.alpha_test <= 0.0
+        && material.opacity >= 1.0
+        && !crate::material_alpha::uses_alpha(material)
+        && material.stencil().is_none()
+        && !flag(material, "STENCIL_MAP")
+}
+
 fn coat(material: &Material) -> Option<Coat<'_>> {
-    if !material.shader.eq_ignore_ascii_case("HardSurface")
-        || material.alpha_test > 0.0
-        || material.opacity < 1.0
-        || crate::material_alpha::uses_alpha(material)
-        || material.stencil().is_some()
-        || flag(material, "STENCIL_MAP")
-    {
+    if !opaque_surface(material) {
         return None;
     }
     let primary = match material.layers.as_slice() {
@@ -199,6 +202,73 @@ fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSur
         && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
 }
 
+/// Matches a paint and wear pair whose two colour tiles share one macro multiplier.
+pub(crate) fn weathered_macro(material: &Material) -> bool {
+    const FLAGS: &[&str] = &[
+        "MACRO_AO_MAP",
+        "MACRO_NORMAL_MAP",
+        "VERTCOLORS",
+        "WEAR_LAYER",
+        "USE_DAMAGE_MAP",
+        "USE_DETAIL_MAPS",
+    ];
+    const BASE: &[(&str, TextureRole)] = &[
+        COLOUR,
+        NORMAL,
+        ("TexSlot7", TextureRole::Detail),
+        ("TexSlot8", TextureRole::Blend),
+    ];
+    let [base, wear] = material.layers.as_slice() else {
+        return false;
+    };
+    let (Some(primary), Some(worn)) = (&base.surface, &wear.surface) else {
+        return false;
+    };
+    let weight = material.wear_blend();
+    material.textures.len() == 2
+        && weight > 0.0
+        && weight < 1.0
+        && opaque_surface(material)
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && exactly_flags(material, FLAGS)
+        && material.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
+                && p4kx_model::is_diffuse_map(&slot.map, &slot.file)
+                && !crate::is_colour_atlas(&slot.file)
+                && crate::texture_roles::canonical(&slot.file).is_some()
+        })
+        && material.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case("TexSlot3")
+                && material.texture_role(&slot.map, &slot.file) == TextureRole::Normal
+        })
+        && base
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+        && preview::has_paint(base)
+        && primary.is_layer_shader()
+        && preview::white(primary.diffuse)
+        && has_slots(primary, BASE)
+        && diffuse_tile(primary).is_some()
+        && wear
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Wear"))
+        && wear.palette_slot().is_none()
+        && worn.is_layer_shader()
+        && !preview::chromatic(worn.diffuse)
+        && texture_pixels::metal_share(worn.specular) == 0.0
+        && has_slots(worn, &[COLOUR, NORMAL])
+        && diffuse_tile(worn).is_some()
+}
+
+fn exactly_flags(material: &Material, flags: &[&str]) -> bool {
+    flags.iter().all(|value| flag(material, value))
+        && material
+            .string_gen_mask
+            .split('%')
+            .all(|value| value.is_empty() || flags.contains(&value))
+}
+
 fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
     const SLOTS: &[(&str, TextureRole)] = &[
         COLOUR,
@@ -210,15 +280,10 @@ fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
     !material.reads_vertex_colours()
         && material.glow == 0.0
         && preview::black(material.emissive)
-        && flag(material, "VERTCOLORS")
-        && flag(material, "USE_DAMAGE_MAP")
-        && flag(material, "USE_DETAIL_MAPS")
-        && material.string_gen_mask.split('%').all(|value| {
-            matches!(
-                value,
-                "" | "VERTCOLORS" | "USE_DAMAGE_MAP" | "USE_DETAIL_MAPS"
-            )
-        })
+        && exactly_flags(
+            material,
+            &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
+        )
         && has_slots(primary, SLOTS)
         && diffuse_tile(primary).is_some()
 }

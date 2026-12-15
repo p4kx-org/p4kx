@@ -30,17 +30,17 @@ fn tile() -> TestMtlMaterial {
         .texture("TexSlot8", "objects/test/grime.dds")
 }
 
-fn status(parent: TestMtlMaterial, layer: TestMtlMaterial) -> MaterialStatus {
+fn status(parent: TestMtlMaterial, layer: &TestMtlMaterial) -> MaterialStatus {
     layer_textures::status(
         &cube_materials(parent),
-        vec![("layers/primary", TestMtl::single(&layer).cryxml())],
+        vec![("layers/primary", TestMtl::single(layer).cryxml())],
     )
 }
 
 #[test]
 fn single_paint_multiplies_only_the_active_image_by_its_palette() -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = status(panel(), tile());
+    let status = status(panel(), &tile());
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
     let material = status
         .library()
@@ -84,7 +84,7 @@ fn other_surface_inputs_keep_the_palette_fallback() -> TestResult {
         (panel(), tile().texture("TexSlot6", super::REFLECTION)),
         (panel(), tile().diffuse([0.3; 3])),
     ] {
-        let status = status(parent, layer);
+        let status = status(parent, &layer);
         let material = status
             .library()
             .and_then(|lib| lib.material(1))
