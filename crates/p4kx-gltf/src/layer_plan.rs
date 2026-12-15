@@ -241,9 +241,14 @@ pub(crate) fn preview_layers(material: &Material) -> Option<Layered> {
     if maps::uses_macro_ao(material)
         && ((material.layers.len() == 2 && plan.cutout()) || primary::weathered_panel(material))
     {
-        let own = sources_of(&material.textures, false).diffuse?;
-        let scale = macro_scale(material, &own)?;
-        plan.macro_ao = Some((own, [scale; 2]));
+        plan.macro_ao = Some(
+            if let Some(own) = sources_of(&material.textures, false).diffuse {
+                let scale = macro_scale(material, &own)?;
+                (own, [scale; 2])
+            } else {
+                maps::dedicated_ao(material)?
+            },
+        );
     }
     Some(plan)
 }

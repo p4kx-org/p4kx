@@ -300,8 +300,8 @@ fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
             material,
             &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
         )
-        && has_slots(primary, AUXILIARY_PANEL)
-        && diffuse_tile(primary).is_some()
+        && (panels::panel_diffuse(primary)
+            || (has_slots(primary, AUXILIARY_PANEL) && diffuse_tile(primary).is_some()))
 }
 
 /// Identifies the colour source of a tiled primary coat with no active wear layer.

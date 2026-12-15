@@ -12,6 +12,7 @@ use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 
 const MACRO: &str = "objects/test/macro_diff.dds";
+const OCCLUSION: &str = "objects/test/panel_ao.dds";
 const WORN: &str = "objects/test/wear_diff.dds";
 const FLAGS: &str =
     "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
@@ -90,11 +91,20 @@ fn a_palette_scales_the_active_tiles_with_or_without_parent_maps() -> TestResult
 
 #[test]
 fn a_single_palette_layer_samples_its_tile_and_macro_without_wear() -> TestResult {
+    check_single_macro(MACRO)
+}
+
+#[test]
+fn single_paint_samples_a_dedicated_occlusion_image() -> TestResult {
+    check_single_macro(OCCLUSION)
+}
+
+fn check_single_macro(source: &str) -> TestResult {
     let parent = crate::layer_specular::preview::painted_hull()
         .string_gen_mask(
             "%MACRO_AO_MAP%MACRO_NORMAL_MAP%VERTCOLORS%USE_DAMAGE_MAP%USE_SPECULAR_MAPS",
         )
-        .texture("TexSlot1", MACRO)
+        .texture("TexSlot1", source)
         .texture("TexSlot3", "objects/test/macro_ddn.dds");
     let tile = dielectric_layer("base")
         .texture("TexSlot1", DIFFUSE)
@@ -134,6 +144,7 @@ fn check_tiles(
     let loader = Stub::default()
         .sized()
         .with(MACRO, &macro_image)
+        .with(OCCLUSION, &macro_image)
         .with(DIFFUSE, &tile)
         .with(WORN, &wear);
     let options = GlbOptions::default().with_colour_samples();

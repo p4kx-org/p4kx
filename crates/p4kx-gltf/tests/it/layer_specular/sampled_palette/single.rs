@@ -84,6 +84,10 @@ fn panel() -> TestMtlMaterial {
 }
 
 fn tile() -> TestMtlMaterial {
+    panel_tile("objects/test/grime.dds")
+}
+
+fn panel_tile(auxiliary: &str) -> TestMtlMaterial {
     TestMtlMaterial::new("base")
         .shader("Layer")
         .diffuse([1.0; 3])
@@ -91,7 +95,7 @@ fn tile() -> TestMtlMaterial {
         .texture("TexSlot1", DIFFUSE)
         .texture("TexSlot2", "objects/test/base_ddna.dds")
         .texture("TexSlot7", "objects/test/weave_udm.dds")
-        .texture("TexSlot8", "objects/test/grime.dds")
+        .texture("TexSlot8", auxiliary)
 }
 
 fn status(parent: TestMtlMaterial, layer: &TestMtlMaterial) -> MaterialStatus {
@@ -103,16 +107,31 @@ fn status(parent: TestMtlMaterial, layer: &TestMtlMaterial) -> MaterialStatus {
 
 #[test]
 fn single_paint_multiplies_only_the_active_image_by_its_palette() -> TestResult {
+    check_single_paint(&tile())
+}
+
+#[test]
+fn single_paint_ignores_a_blend_image_without_another_layer() -> TestResult {
+    check_single_paint(&panel_tile("objects/test/dust_blend.dds"))
+}
+
+fn check_single_paint(tile: &TestMtlMaterial) -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = status(panel(), &tile());
+    let status = status(panel(), tile);
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
     let material = status
         .library()
         .and_then(|lib| lib.material(1))
         .ok_or("tile")?;
     let paint = palette.apply(material).ok_or("palette")?;
-    assert!(!paint.reads_vertex_colours());
-    assert!(p4kx_gltf::preview_needs_sample(&paint));
+    assert!(
+        !paint.reads_vertex_colours(),
+        "a single coat has no vertex blend"
+    );
+    assert!(
+        p4kx_gltf::preview_needs_sample(&paint),
+        "single paint should read the colour tile"
+    );
     let part = ScenePart::new(&model, &status).with_palette(&palette);
     let mut scene = Scene::new();
     scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
@@ -123,14 +142,25 @@ fn single_paint_multiplies_only_the_active_image_by_its_palette() -> TestResult 
     let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
     check_diffuse_read(&loader);
     let [red, green, blue] = colour(&sampled, NAME)?;
-    assert!((green - PAINT.tint[1]).abs() < 0.005);
-    assert_eq!([red, blue], [0.0; 2]);
+    assert!(
+        (green - PAINT.tint[1]).abs() < 0.005,
+        "unexpected tinted green {green}"
+    );
+    assert_eq!([red, blue], [0.0; 2], "only the green channel has coverage");
     let (missing, _) = scene_support::write(&scene, &options, &Stub::default())?;
-    assert_eq!(colour(&missing, NAME)?, PAINT.tint);
+    assert_eq!(
+        colour(&missing, NAME)?,
+        PAINT.tint,
+        "an absent tile preserves the paint tint"
+    );
     let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
     let pixel = layer_textures::base_of(&textured, NAME)?.pixel(0, 0);
     let baked = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("tile")?;
-    assert_eq!(baked.image.pixels().first_chunk::<4>(), pixel.as_ref());
+    assert_eq!(
+        baked.image.pixels().first_chunk::<4>(),
+        pixel.as_ref(),
+        "the exported pixel should match the preview"
+    );
     Ok(())
 }
 

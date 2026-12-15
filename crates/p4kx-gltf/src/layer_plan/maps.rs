@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_model::{LayerSurface, Material, MaterialLayer, TextureSlot};
+use p4kx_model::{
+    DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRole as Role, TextureSlot,
+};
 
 use super::{LayerMaps, LayerPlan, LayerTarget, Layered};
 use crate::shading::preview;
@@ -70,10 +72,43 @@ pub(crate) fn macro_scale(material: &Material, diffuse: &Source) -> Option<f32> 
     Some(scale)
 }
 
+/// Resolves a separate occlusion map without treating it as surface colour.
+pub(super) fn dedicated_ao(material: &Material) -> Option<(Source, [f32; 2])> {
+    if !uses_macro_ao(material) {
+        return None;
+    }
+    let mut files = material
+        .textures
+        .iter()
+        .filter(|slot| slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT));
+    let slot = files.next()?;
+    if files.next().is_some()
+        || material.texture_role(&slot.map, &slot.file) != Role::Occlusion
+        || crate::is_colour_atlas(&slot.file)
+    {
+        return None;
+    }
+    let source = Source {
+        path: canonical(&slot.file)?,
+        file: slot.file.clone(),
+        gloss: false,
+        opacity: false,
+    };
+    let repeats = macro_scale(material, &source)?;
+    Some((source, [repeats; 2]))
+}
+
 /// A macro map modulates the resolved paint without replacing its colour tiles.
 pub(crate) fn export_layers(material: &Material, diffuse: Option<&Source>) -> Option<Layered> {
     let Some(own) = diffuse else {
-        return super::layered_of(material);
+        let mut plan = super::layered_of(material)?;
+        if plan.has_colour_map()
+            && let Some(map) = dedicated_ao(material)
+            && super::primary::weathered_panel(material)
+        {
+            plan.macro_ao = Some(map);
+        }
+        return Some(plan);
     };
     let repeats = macro_scale(material, own)?;
     let mut plan = super::layered_of(material).filter(Layered::has_colour_map)?;
@@ -132,10 +167,7 @@ pub(super) fn selected_specular(
     // Bare metal can have only a reflectance map, without a diffuse lobe to blend.
     let bare = (preview::black(surface.diffuse)
         || (preview::white(surface.diffuse) && preview::white(surface.specular)))
-        && !surface
-            .textures
-            .iter()
-            .any(|slot| slot.map == p4kx_model::DIFFUSE_SLOT);
+        && !surface.textures.iter().any(|slot| slot.map == DIFFUSE_SLOT);
     if !material.shader.eq_ignore_ascii_case("HardSurface")
         || !surface.is_layer_shader()
         || painted

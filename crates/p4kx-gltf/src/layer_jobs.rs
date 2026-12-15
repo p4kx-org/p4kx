@@ -197,11 +197,10 @@ pub(crate) fn layer_jobs(material: &Material, found: &Sources, tints: Tints) -> 
         layered
             .has_colour_map()
             .then(|| layer_job(&layered, false, None, tints)),
-        (layered.macro_ao.is_none() && layered.has_normal())
+        (found.diffuse.is_none() && layered.has_normal())
             .then(|| layer_job(&layered, true, found.normal.as_ref(), tints)),
-        (layered.macro_ao.is_none()
-            && (layered.has_sampled_finish() || layered.has_specular_map()))
-        .then(|| finish_job(layered.clone(), tints)),
+        (found.diffuse.is_none() && (layered.has_sampled_finish() || layered.has_specular_map()))
+            .then(|| finish_job(layered.clone(), tints)),
         layered.refused,
     )
 }

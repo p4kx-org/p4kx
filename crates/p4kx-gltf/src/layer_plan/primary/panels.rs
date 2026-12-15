@@ -27,18 +27,17 @@ pub(super) const MATTE: &[(&str, TextureRole)] = &[
 pub(super) const COMPACT: &[(&str, TextureRole)] =
     &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
 
-fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
+pub(super) fn panel_diffuse(surface: &LayerSurface) -> bool {
     const DETAILED: &[(&str, TextureRole)] = &[
         COLOUR,
         NORMAL,
         ("TexSlot7", TextureRole::Other),
         ("TexSlot8", TextureRole::Blend),
     ];
-    super::single_tile(material, surface)
-        || ([COMPACT, DETAILED, PANEL, MATTE]
-            .iter()
-            .any(|layout| has_slots(surface, layout))
-            && diffuse_tile(surface).is_some())
+    [COMPACT, DETAILED, PANEL, MATTE]
+        .iter()
+        .any(|layout| has_slots(surface, layout))
+        && diffuse_tile(surface).is_some()
 }
 
 fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
@@ -52,7 +51,8 @@ fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
             )
     }) && material.textures.len() == 1 + usize::from(normal)
         && normal == macro_normal(material)
-        && super::macro_source(material).is_some()
+        && (super::macro_source(material).is_some()
+            || super::maps::dedicated_ao(material).is_some())
 }
 
 fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
@@ -68,12 +68,12 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
         }
         return super::flag(material, "VERTCOLORS")
             && material.string_gen_mask.split('%').all(super::panel_flag)
-            && local_tile(material, surface);
+            && (super::single_tile(material, surface) || panel_diffuse(surface));
     }
     // A macro shading map does not replace the tiled colour of the active coat.
     super::flag(material, "WEAR_LAYER")
         && macro_layout(material, &[])
-        && (local_tile(material, surface)
+        && (panel_diffuse(surface)
             || (has_slots(surface, super::AUXILIARY_PANEL) && diffuse_tile(surface).is_some()))
 }
 
