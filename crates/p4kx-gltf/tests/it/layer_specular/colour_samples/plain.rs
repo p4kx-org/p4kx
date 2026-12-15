@@ -3,7 +3,7 @@
 
 //! Checks colour multipliers and exclusion of ambiguous image bindings.
 
-use p4kx_gltf::GlbOptions;
+use p4kx_gltf::{GlbOptions, LoadedTexture};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{DIFFUSE, check_sample, colours, illum, maps, panel, unlayered};
@@ -160,6 +160,47 @@ fn opaque_paints_apply_their_own_factor_to_a_shared_image_once() -> TestResult {
     Ok(())
 }
 
+fn masked_paint() -> TestMtlMaterial {
+    panel(DIFFUSE)
+        .diffuse([0.6, 0.2, 0.1])
+        .specular([0.04; 3])
+        .string_gen_mask("%NORMAL_MAP%SPECULAR_MAP")
+        .texture("TexSlot2", "objects/test/paint_ddna.dds")
+        .alpha_test(0.5)
+}
+
+fn shared_paint(second: &str) -> TestMtlMaterial {
+    masked_paint()
+        .string_gen_mask("%NORMAL_MAP%SPECULAR_MAP%BLENDLAYER")
+        .texture("TexSlot9", second)
+        .texture("TexSlot10", SPECULAR)
+}
+
+#[test]
+fn masked_paints_apply_the_tint_to_rgb_and_covered_texels() -> TestResult {
+    let blue = layer_textures::uniform([0, 0, 255, 255])?;
+    let rgb = LoadedTexture::new(blue.image, false);
+    let red = [255, 0, 0, 255];
+    let clear = [0, 255, 0, 0];
+    let mask = layer_textures::image([red, clear, clear, red])?
+        .with_dds_alpha(p4kx_texture::DdsAlphaAssociation::Straight, true);
+    for paint in [masked_paint(), shared_paint(DIFFUSE)] {
+        let model = unlayered(paint)?;
+        let options = GlbOptions::default();
+        for (image, expected) in [(&rgb, [0.0, 0.0, 0.1]), (&mask, [0.6, 0.0, 0.0])] {
+            let loader = Stub::default().sized().with(DIFFUSE, image);
+            let original = colours(&model, &options, &loader)?;
+            let sampled = colours(&model, &options.with_colour_samples(), &loader)?;
+            assert_eq!(
+                loader.calls(),
+                [(DIFFUSE.to_owned(), p4kx_gltf::CUTOUT_MIP)]
+            );
+            check_sample(&original, &sampled, expected)?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn opaque_paint_sampling_excludes_masks_and_competing_sources() -> TestResult {
     for paint in [
@@ -170,6 +211,9 @@ fn opaque_paint_sampling_excludes_masks_and_competing_sources() -> TestResult {
         blended_panel().texture("TexSlot4", "objects/test/blend_mask.dds"),
         blended_panel().texture("TexSlot4", "objects/test/blend_diff.dds"),
         blend_paint().alpha_test(0.5),
+        shared_paint("objects/test/other_diff.dds"),
+        masked_paint().specular([0.8; 3]),
+        masked_paint().texture("TexSlot1", DIFFUSE),
         blend_paint().specular([0.8; 3]),
         blend_paint().texture("TexSlot1", "objects/test/other_diff.dds"),
     ] {

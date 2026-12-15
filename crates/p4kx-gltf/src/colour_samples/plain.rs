@@ -98,18 +98,34 @@ fn chromatic_image(material: &Material, maps: &Sources, selected: &str) -> bool 
         })
 }
 
-fn tinted_blend(material: &Material, path: &str) -> bool {
-    !is_colour_atlas(path)
-        && !crate::material_alpha::uses_alpha(material)
-        && material.stencil().is_none()
-        && !preview::chromatic(material.specular)
-        && crate::texture_pixels::metal_share(material.specular) == 0.0
-        && material
-            .string_gen_mask
-            .split('%')
-            .any(|flag| flag == "BLENDLAYER")
-        && unique_file(material, DIFFUSE_SLOT).is_some()
-        && diffuse_image(material, "TexSlot9")
+fn tinted_diffuse(material: &Material, maps: &Sources) -> bool {
+    let Some(base) = unique_file(material, DIFFUSE_SLOT) else {
+        return false;
+    };
+    if is_colour_atlas(base)
+        || material.stencil().is_some()
+        || preview::chromatic(material.specular)
+        || crate::texture_pixels::metal_share(material.specular) > 0.0
+    {
+        return false;
+    }
+    let blend = material
+        .string_gen_mask
+        .split('%')
+        .any(|flag| flag == "BLENDLAYER");
+    if !crate::material_alpha::uses_alpha(material) {
+        return blend && diffuse_image(material, "TexSlot9");
+    }
+    // A masked blend has one coverage image only when both finishes share it.
+    material.alpha_test > 0.0
+        && maps.specular.is_some()
+        && maps.normal.is_some()
+        && diffuse_image(material, DIFFUSE_SLOT)
+        && unique_file(material, "TexSlot2").is_some()
+        && unique_file(material, "TexSlot4").is_some()
+        && (!blend
+            || unique_file(material, "TexSlot9")
+                .is_some_and(|file| file.eq_ignore_ascii_case(base)))
 }
 
 pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
@@ -134,7 +150,7 @@ pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
     {
         return path.map(|image| (image, factor));
     }
-    let Some(diffuse) = maps.diffuse else {
+    let Some(diffuse) = &maps.diffuse else {
         // A bare metal's reflectance carries no cutout coverage.
         let specular = maps.specular?;
         return (material.alpha_test == 0.0
@@ -145,11 +161,11 @@ pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
             && path.as_ref() == Some(&specular.path))
         .then_some((specular.path, factor));
     };
-    let blended = !preview::white(factor) && tinted_blend(material, &diffuse.path);
+    let tinted = !preview::white(factor) && tinted_diffuse(material, &maps);
     if !(p4kx_model::texture_suffix(&diffuse.file).eq_ignore_ascii_case("diff")
         || unmasked_diffuse(&diffuse.file))
         || path.as_ref() != Some(&diffuse.path)
-        || (!preview::white(factor) && !blended)
+        || (!preview::white(factor) && !tinted)
     {
         return None;
     }
@@ -163,11 +179,11 @@ pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
         }
     } else if crate::texture_pixels::metal_share(material.specular) > 0.0
         || (texture_roles::illum_reflectance(material)
-            && !(blended
+            && !(tinted
                 && diffuse_image(material, "TexSlot4")
                 && diffuse_image(material, "TexSlot12")))
     {
         return None;
     }
-    Some((diffuse.path, factor))
+    path.map(|image| (image, factor))
 }
