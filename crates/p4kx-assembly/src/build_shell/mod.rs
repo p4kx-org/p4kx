@@ -3,13 +3,13 @@
 
 //! Restores rigid shell surfaces where simplification removes supporting geometry.
 
-mod cargo_step;
 mod coverage;
 mod flap;
 mod hierarchy;
 mod pair;
 mod shoulder;
 mod split_panel;
+mod steps;
 mod supports;
 #[cfg(test)]
 mod supports_tests;
@@ -23,7 +23,6 @@ use p4kx_extraction::ModelArchiveSource;
 use p4kx_model::{MaterialLibrary, Model, ModelFile};
 
 use self::pair::Pair;
-use self::shoulder::Shoulder;
 use crate::{AssemblyError, ModelFailure, ModelProvider, Part, ProvidedModel};
 
 fn source(files: &[ModelArchiveSource], input: ModelFile) -> Option<&ModelArchiveSource> {
@@ -80,7 +79,7 @@ fn candidates(model: &Model, library: &MaterialLibrary) -> Candidates {
     if level.level == 0 {
         return Candidates::default();
     }
-    if let Some(node) = cargo_step::find(model, level, library) {
+    if let Some(node) = steps::cargo(model, level, library) {
         return Candidates {
             cargo_step: Some(node),
             ..Candidates::default()
@@ -146,7 +145,7 @@ fn replacements(
         }
     }
     if let Some(node) = candidates.cargo_step
-        && let Some(cost) = cargo_step::cost(node, coarse, fine, library)
+        && let Some(cost) = steps::cargo_cost(node, coarse, fine, library)
         && cost <= spare
     {
         nodes.insert(node);
@@ -268,26 +267,22 @@ pub(crate) fn restore(
     } else {
         None
     };
-    // A lining can need LOD1 even when separate panels use LOD2.
-    let shoulder = if level.level == 3 {
-        Shoulder::find(model, level, library).map(|panel| (panel, level.vertex_count()))
-    } else {
-        None
-    };
+    let additional = supports::additional(model, level, library)
+        .map(|(group, lod)| (group, lod, level.vertex_count()));
     if let Some(reference) = reference {
         apply(root, provider, surfaces, reference, spare)?;
     }
-    if let Some((panel, before)) = shoulder
+    if let Some((group, lod, before)) = additional
         && let Some(model) = root.model()
         && let [level] = model.lods.as_slice()
         && let Some(added) = level.vertex_count().checked_sub(before)
         && let Some(remaining) = spare.checked_sub(added)
     {
         let surfaces = Candidates {
-            supports: Some(supports::Group::Shoulder(panel)),
+            supports: Some(group),
             ..Candidates::default()
         };
-        apply(root, provider, surfaces, 1, remaining)?;
+        apply(root, provider, surfaces, lod, remaining)?;
     }
     Ok(())
 }

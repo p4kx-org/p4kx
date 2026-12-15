@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::shoulder::Shoulder;
-use super::{flap, hierarchy, pair, split_panel, windscreen, wing};
+use super::{flap, hierarchy, pair, split_panel, steps, windscreen, wing};
 
 fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
     let shin = hierarchy::unique(model, "anim_foot_shin002")?;
@@ -139,6 +139,7 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 pub(super) enum Group {
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
+    Cabin(usize),
     Railen {
         panels: BTreeSet<usize>,
         body: usize,
@@ -196,6 +197,22 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     Some(Group::Supports(nodes))
 }
 
+// The cargo step requires LOD0 while its cabin needs LOD2. A lining can
+// likewise require LOD1 alongside panels from LOD2.
+pub(super) fn additional(
+    model: &Model,
+    level: &Lod,
+    library: &MaterialLibrary,
+) -> Option<(Group, u32)> {
+    if level.level != 3 {
+        return None;
+    }
+    if let Some(node) = steps::cabin(model, level, library) {
+        return Some((Group::Cabin(node), 2));
+    }
+    Shoulder::find(model, level, library).map(|panel| (Group::Shoulder(panel), 1))
+}
+
 impl Group {
     pub(super) fn select(
         self,
@@ -224,6 +241,11 @@ impl Group {
                     .replacement(coarse, fine, library, spare)
                     .into_iter()
                     .collect();
+            }
+            Self::Cabin(node) => {
+                if pair::mesh(fine, node).is_some_and(|mesh| steps::supported(mesh, library)) {
+                    include(BTreeSet::from([node]));
+                }
             }
             Self::Supports(nodes) => include(nodes),
             Self::Railen { panels, body } => {
