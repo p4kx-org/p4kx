@@ -14,6 +14,7 @@ use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
+mod single;
 mod wear;
 
 const REFLECTION: &str = "objects/test/layer_specular.dds";

@@ -199,7 +199,31 @@ fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSur
         && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
 }
 
-/// Identifies the colour source of a tiled primary coat with zero wear.
+fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
+    const SLOTS: &[(&str, TextureRole)] = &[
+        COLOUR,
+        NORMAL,
+        ("TexSlot7", TextureRole::Other),
+        ("TexSlot8", TextureRole::Other),
+    ];
+    // These auxiliary slots contribute neither base colour nor per-vertex coverage.
+    !material.reads_vertex_colours()
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && flag(material, "VERTCOLORS")
+        && flag(material, "USE_DAMAGE_MAP")
+        && flag(material, "USE_DETAIL_MAPS")
+        && material.string_gen_mask.split('%').all(|value| {
+            matches!(
+                value,
+                "" | "VERTCOLORS" | "USE_DAMAGE_MAP" | "USE_DETAIL_MAPS"
+            )
+        })
+        && has_slots(primary, SLOTS)
+        && diffuse_tile(primary).is_some()
+}
+
+/// Identifies the colour source of a tiled primary coat with no active wear layer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TileColour {
     Diffuse,
@@ -207,9 +231,6 @@ pub(crate) enum TileColour {
 }
 
 pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
-    let [base, wear] = material.layers.as_slice() else {
-        return None;
-    };
     if !material.textures.is_empty() {
         return None;
     }
@@ -220,9 +241,12 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     {
         return None;
     }
+    let coloured = preview::chromatic(paint.specular);
+    let [base, wear] = material.layers.as_slice() else {
+        return (!coloured && single_tile(material, surface)).then_some(TileColour::Diffuse);
+    };
     let same_slot = base.palette_slot() == wear.palette_slot();
     let wear_surface = wear.surface.as_ref()?;
-    let coloured = preview::chromatic(paint.specular);
     if flag(material, "PARALLAX_OCCLUSION_MAPPING")
         && same_slot
         && !coloured
