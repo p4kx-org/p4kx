@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING
 from .glb_material_slots import ViewportFactor, collect_viewport_colours
 from .glb_preflight import check_glb
 from .manifest_fields import PackageError
+from .material_model import Colour
+from .material_panel import single_palette_tile
+from .material_surface import BuildContext
 from .package_paths import resolve_file
 
 if TYPE_CHECKING:
@@ -58,9 +61,12 @@ def _preflight(package: Package, mesh_ids: Iterable[str]) -> MeshPreflight:
     problems: list[MeshProblem] = []
     incomplete: list[str] = []
     colours: dict[str, dict[int, ViewportFactor]] = {}
+    alpha = {texture.id: texture.alpha for texture in package.textures.values()}
     for mesh_id in sorted(mesh_ids):
+        mesh = package.meshes[mesh_id]
         try:
-            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, package.meshes[mesh_id])
+            tints = _palette_tints(package, mesh, alpha)
+            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, mesh, tints)
             if not counts_complete:
                 incomplete.append(mesh_id)
         except PackageError as error:
@@ -68,7 +74,24 @@ def _preflight(package: Package, mesh_ids: Iterable[str]) -> MeshPreflight:
     return MeshPreflight(paths, tuple(problems), tuple(incomplete), colours)
 
 
-def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool, dict[int, ViewportFactor]]:
+def _palette_tints(package: Package, mesh: Mesh, alpha: dict[str, str]) -> dict[int, Colour]:
+    """Binds plain GLB palette factors to their authored material slots."""
+    palette = package.palettes.get(mesh.palette_id) if mesh.palette_id else None
+    if not palette or mesh.rig is not None:
+        return {}
+    context = BuildContext(package.material_descriptions, palette, alpha, loadable=package.textures.__contains__)
+    tints = {}
+    for slot in mesh.materials:
+        desc = context.materials.get(slot.material or "")
+        if desc and (paint := single_palette_tile(desc, context)):
+            entry, _ = paint
+            tints[slot.index] = entry.tint
+    return tints
+
+
+def _preflight_mesh(
+    root: Path, mesh: Mesh, palette_tints: dict[int, Colour],
+) -> tuple[Path, bool, dict[int, ViewportFactor]]:
     path = resolve_file(root, mesh.file)
     if not path.is_file():
         raise PackageError(f"{path.name} is missing or is not a regular file.")
@@ -80,7 +103,8 @@ def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool, dict[int, Viewp
         mount_origins.check_artifact(path, info.bytes)
         verified_sha256 = mount_origins.sha256
     elif rig is None:
-        info = check_glb(path, inspect_json=partial(collect_viewport_colours, colours))
+        inspect = partial(collect_viewport_colours, colours, palette_tints=palette_tints)
+        info = check_glb(path, inspect_json=inspect)
     else:
         info = check_glb(path)
     if rig is not None and rig.body_zones is not None:

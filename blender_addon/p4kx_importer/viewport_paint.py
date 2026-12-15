@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from array import array
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import isclose
@@ -18,7 +19,7 @@ from .material_model import WHITE, MaterialDesc
 from .material_surface import (
     GLTF_COLOUR_ATTRIBUTE, PER_VERTEX_TINT, BuildContext, reads_vertex_colours, signal_only_monitor,
 )
-from .viewport_colour import base_coat, masked_primary, metal_cutout, metal_wear, palette_paint
+from .viewport_colour import base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, single_palette_paint
 from .viewport_samples import BaseCoat, MetalWear
 
 if TYPE_CHECKING:
@@ -86,6 +87,14 @@ def viewport_paint(
     factor: ViewportFactor,
 ) -> BaseCoat | MetalWear | TintedGlass | None:
     """Applies constant colours and returns finishes that need mesh samples."""
+    if factor.palette_tile:
+        # Blender stores the imported GLB swatch as single-precision channels.
+        if (
+            factor.alpha_mode != "opaque" or factor.alpha != 1.0 or factor.uv_cutoff is not None
+            or array("f", material.diffuse_color) != array("f", (*factor.colour, factor.alpha))
+        ):
+            return None
+        return single_palette_paint(desc, context, spec, factor.colour)
     if not _needs_colour(material, desc, spec, factor):
         return None
     if factor.alpha_mode != desc.alpha_mode:

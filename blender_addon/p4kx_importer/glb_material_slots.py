@@ -3,11 +3,11 @@
 
 """Verifies GLB material ordinals and retains factors for the solid viewport."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .material_model import Colour
+from .material_model import WHITE, Colour
 
 INDEX_PROPERTY = "p4kx_index"
 
@@ -20,6 +20,7 @@ class ViewportFactor:
     alpha_mode: str
     alpha: float
     uv_cutoff: float | None = None
+    palette_tile: bool = False
 
 
 def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
@@ -34,8 +35,10 @@ def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
     return None
 
 
-def collect_viewport_colours(colours: dict[int, ViewportFactor], document: dict[str, Any]) -> None:
-    """Collects vertex-masked tints and explicit white multipliers on mapped surfaces."""
+def collect_viewport_colours(
+    colours: dict[int, ViewportFactor], document: dict[str, Any], *, palette_tints: Mapping[int, Colour] | None = None,
+) -> None:
+    """Collects vertex tints, mapped white multipliers and verified plain palette tints."""
     masked, mapped = set(), set()
     for mesh in document.get("meshes", []):
         for row in mesh["primitives"]:
@@ -66,7 +69,15 @@ def collect_viewport_colours(colours: dict[int, ViewportFactor], document: dict[
             and len(factor) == 4
             and all(type(value) in (float, int) and 0 <= value <= 1 for value in factor)
             and (0 < factor[3] < 1 if mode == "BLEND" else factor[3] == 1)
-            and (index in masked or factor[:3] == [1, 1, 1])
         ):
+            colour = tuple(factor[:3])
+            if index not in masked and colour != WHITE:
+                metallic = pbr.get("metallicFactor")
+                if (
+                    mode == "OPAQUE" and type(metallic) in (float, int) and metallic == 0
+                    and "metallicRoughnessTexture" not in pbr and palette_tints and palette_tints.get(index) == colour
+                ):
+                    colours[index] = ViewportFactor(colour, "opaque", factor[3], palette_tile=True)
+                continue
             uv_cutoff = cutoff if mode == "MASK" and index not in masked else None
-            colours[index] = ViewportFactor(tuple(factor[:3]), mode.lower(), factor[3], uv_cutoff)
+            colours[index] = ViewportFactor(colour, mode.lower(), factor[3], uv_cutoff)

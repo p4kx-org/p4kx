@@ -19,11 +19,10 @@ def _opaque_layer(source: MaterialDesc) -> bool:
     )
 
 
-def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
-    """Returns the opaque primary layer of an unmasked palette finish."""
+def _opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
     if (
         desc.shader.casefold() != "hardsurface" or not desc.layers or not context.palette
-        or not reads_vertex_colours(desc) or desc.stencil or "STENCIL_MAP" in desc.gen_mask
+        or desc.stencil or "STENCIL_MAP" in desc.gen_mask
         or desc.alpha_mode != "opaque" or desc.alpha_test or desc.opacity != 1.0
         or desc.emission or desc.glow or desc.emissive != BLACK
     ):
@@ -36,6 +35,11 @@ def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | No
     ):
         return None
     return source
+
+
+def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
+    """Returns the opaque primary layer of a vertex-controlled palette finish."""
+    return _opaque_primary(desc, context) if reads_vertex_colours(desc) else None
 
 
 def inactive_wear(desc: MaterialDesc, context: BuildContext) -> bool:
@@ -108,6 +112,31 @@ def _panel_slots(
         slot.texture and not slot.u_oscillator and (context.loadable is None or context.loadable(slot.texture))
         for slot in source.textures
     )
+
+
+def single_palette_tile(
+    desc: MaterialDesc, context: BuildContext,
+) -> tuple[PaletteColours, TextureSlot] | None:
+    """Matches a single dielectric paint with no vertex blend or parent image."""
+    if (
+        desc.stated_vertex_colours is not False or desc.textures or len(desc.layers) != 1
+        or desc.layer_shares != (1.0,) or desc.palette != desc.layers[0].palette
+        or desc.gen_mask != {"VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"}
+    ):
+        return None
+    primary = _opaque_primary(desc, context)
+    entry = context.palette.entry(desc.palette) if context.palette else None
+    if (
+        not primary or primary.diffuse != WHITE or "STENCIL_MAP" in primary.gen_mask
+        or primary.emission or primary.glow or primary.emissive != BLACK
+        or not entry or entry.tint in (BLACK, WHITE) or chromatic(entry.specular) or metal_share(entry.specular)
+        or not _panel_slots(primary, context, {
+            ("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot7", "other"), ("texslot8", "other"),
+        })
+    ):
+        return None
+    tile = _opaque_tile(primary.slot("diffuse"), context)
+    return (entry, tile) if tile else None
 
 
 def _parallax_tile(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> TextureSlot | None:

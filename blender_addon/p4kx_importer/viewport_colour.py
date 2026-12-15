@@ -9,13 +9,13 @@ from array import array
 from dataclasses import replace
 from math import inf, isclose, nextafter
 
-from .graph_groups import LAYER_BLEND
+from .graph_groups import LAYER_BLEND, WEAR
 from .graph_spec import GraphSpec, NodeSpec
 from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
+    coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile, single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
@@ -149,6 +149,53 @@ def _multiplies_image(spec: GraphSpec, mix: NodeSpec, socket: str, tile: Texture
     )
 
 
+def _tinted_image(spec: GraphSpec, mix: NodeSpec, tile: TextureSlot, tint: Colour) -> bool:
+    return (
+        mix.inputs.get("B") == tint and not spec.linked(mix.key, "B")
+        and _multiplies_image(spec, mix, "A", tile)
+    )
+
+
+def single_palette_paint(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour,
+) -> BaseCoat | None:
+    """Traces one tinted image through optional constant wear to the opaque BSDF."""
+    paint = single_palette_tile(desc, context)
+    if not paint or spec.family != "surface" or spec.alpha_mode != "opaque":
+        return None
+    entry, tile = paint
+    output = spec.linked("bsdf", "Base Color")
+    if not output or factor != entry.tint:
+        return None
+    bsdf = spec.node("bsdf")
+    if (
+        bsdf.kind != "ShaderNodeBsdfPrincipled"
+        or bsdf.inputs.get("Metallic") != 0 or spec.linked("bsdf", "Metallic")
+        or bsdf.inputs.get("Alpha", 1.0) != 1 or spec.linked("bsdf", "Alpha")
+    ):
+        return None
+    layer = desc.layers[0]
+    tint = factor
+    strength = desc.number("WearBlendBase")
+    if layer.wear_tint and strength is not None:
+        wear = spec.node(output.key)
+        if (
+            output.socket != "Colour" or wear.kind != "ShaderNodeGroup" or wear.group != WEAR
+            or not 0 <= strength <= 1 or not all(0 <= c <= 1 for c in layer.wear_tint)
+            or wear.inputs.get("Wear") != strength or spec.linked(wear.key, "Wear")
+            or wear.inputs.get("Wear Tint") != layer.wear_tint or spec.linked(wear.key, "Wear Tint")
+        ):
+            return None
+        output = spec.linked(wear.key, "Colour")
+        tint = tuple(c * (1 + strength * (w - 1)) for c, w in zip(factor, layer.wear_tint))
+    if not output or output.socket != "Result":
+        return None
+    mix = spec.node(output.key)
+    if mix.props.get("data_type") != "RGBA" or not _tinted_image(spec, mix, tile, factor):
+        return None
+    return BaseCoat(tint, tile, entry.specular, None, layer.uv_tiling or 1.0)
+
+
 def _flat_primary(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, mix: NodeSpec,
 ) -> Colour | None:
@@ -222,10 +269,7 @@ def _tiled_primary(
     mix = spec.node(primary.key)
     if detail:
         mix = _detail_base(spec, mix, detail)
-    if (
-        not mix or mix.inputs.get("B") != factor or spec.linked(mix.key, "B")
-        or not _multiplies_image(spec, mix, "A", tile)
-    ):
+    if not mix or not _tinted_image(spec, mix, tile, factor):
         return None
     coat = base_coat(desc, context, factor)
     if not coat or (chromatic(coat.specular) and not panel):
