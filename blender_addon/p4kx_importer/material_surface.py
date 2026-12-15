@@ -119,7 +119,7 @@ def layer_factor(
     return tint
 
 
-def _chromatic(colour: Colour) -> bool:
+def chromatic(colour: Colour) -> bool:
     """Uses the glTF baker's single-precision tolerance for neutral colours."""
     return max(colour) - min(colour) > 2**-23
 
@@ -130,8 +130,8 @@ def surface_metal_share(parent: MaterialDesc, layer: MaterialDesc, tint: Colour 
     if (
         tint is not None
         and share == 1.0
-        and _chromatic(tint)
-        and not _chromatic(specular)
+        and chromatic(tint)
+        and not chromatic(specular)
         and min(layer.diffuse) >= 1.0
         and unmasked_layer(parent, layer)
     ):
@@ -258,7 +258,7 @@ def _plastic_reflectance(desc: MaterialDesc, background: Colour) -> float | None
     if (
         slot.slot.casefold() == "texslot9" and slot.usage == "other"
         and {"EMISSIVE_MAP"} <= desc.gen_mask <= {"EMISSIVE_MAP", "CRACKS"}
-        and _chromatic(desc.diffuse) and desc.specular == BLACK
+        and chromatic(desc.diffuse) and desc.specular == BLACK
     ):
         return 0.0
     red, green, blue = desc.diffuse

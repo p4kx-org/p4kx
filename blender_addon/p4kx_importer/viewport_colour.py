@@ -14,7 +14,7 @@ from .graph_spec import GraphSpec, NodeSpec
 from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_reflectance, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
-from .material_surface import BuildContext, layer_factor, metal_share, reads_vertex_colours
+from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
 
 
@@ -198,7 +198,8 @@ def _tiled_primary(
     mix = spec.node(primary.key)
     if mix.inputs.get("B") != factor or not _multiplies_image(spec, mix, "A", tile):
         return None
-    return base_coat(desc, context, factor)
+    coat = base_coat(desc, context, factor)
+    return coat if coat and not chromatic(coat.specular) else None
 
 
 def palette_paint(

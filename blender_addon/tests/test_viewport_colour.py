@@ -358,9 +358,16 @@ def test_dielectric_palette_samples_the_primary_tile_once_with_wear_disabled(enc
     assert custom.diffuse_color == (*BLUE, 1.0)
 
 
+def test_tiled_palette_keeps_neutral_reflections_within_float32_tolerance():
+    neutral = PaletteColours(RED, (0.0625, 0.0625, 0.0625 + 2**-23), 163.0)
+    _, paint = tiled_paint(primary=neutral)
+    assert paint is not None
+
+
 @pytest.mark.parametrize("options", [
     {"factor": BLUE},
     {"primary": HULL, "factor": HULL.tint},
+    {"primary": PaletteColours(RED, (0.02, 0.03, 0.04), 163.0)},
     {"base": (0.5,) * 3, "factor": tuple(c / 2 for c in RED)},
     {"reads_vertex_colours": False},
     {"layers": [layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="secondary")]},

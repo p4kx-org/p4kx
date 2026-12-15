@@ -672,8 +672,9 @@ a stencil or an atlas rules out this approximation.
 For a nonmetallic primary coat such as the dark panel on the Aurora ES,
 the importer can instead sample the primary diffuse tile. The graph must
 multiply that image by the GLB colour. Both layers must share a palette
-entry, with the wear layer explicitly disabled. Additional active detail
-or a conflicting map keeps the existing swatch.
+entry with neutral specular colour. The wear layer must be explicitly
+disabled. Additional active detail or a conflicting map keeps the existing
+swatch.
 
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
