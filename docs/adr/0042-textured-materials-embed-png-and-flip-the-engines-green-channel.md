@@ -26,6 +26,11 @@ chunk of the GLB.
   factor untouched (a dark diffuse colour would otherwise export a black dielectric). Only
   what the heuristic of the plain colours takes for a metal is treated so; any other material
   with a diffuse map and no specular map is a dielectric whose diffuse colour is the factor.
+- **Shared metal reflection.** An opaque, unpainted Illum blend on an explicit metal surface
+  can have a dark neutral diffuse colour and a stronger chromatic specular tint. When both
+  layers use the same reflection map and meet the preview's metal criteria, the exported
+  surface uses that tinted image at full metalness. Dark texels describe dim reflections.
+  The image cache distinguishes these surfaces from luminance-based blends.
 - **Roles by slot and name.** `TexSlot1` `_diff`, `TexSlot2` or `TexSlot3` `_ddna`/`_ddn`,
   `TexSlot4` `_spec`; the second layer, detail, displacement and tint maps are #127. The `.tif`
   name of the `.mtl` file is the `.dds` Entry; diffuse and specular bytes are sRGB although the

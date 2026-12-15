@@ -6,7 +6,7 @@ use json::Index;
 use p4kx_model::Material;
 
 use crate::layer_fallback::IntactBase;
-use crate::texture_plan::SlotImages;
+use crate::texture_plan::{BaseColour, SlotImages};
 
 /// The glTF textures a material is drawn with, besides its plain colours.
 #[derive(Debug, Clone, Copy, Default)]
@@ -14,9 +14,7 @@ pub(crate) struct MaterialTextures {
     pub(crate) sampled_colour: Option<[f32; 3]>,
     pub(crate) intact_base: Option<[f32; 3]>,
     pub(crate) primary_roughness: Option<f32>,
-    /// The base colour texture, whether the material's colours are already in it (if not, the
-    /// diffuse colour multiplies it) and whether it is blended of the layers of a layered material.
-    pub(crate) base: Option<(Index<json::Texture>, bool, bool)>,
+    pub(crate) base: Option<(Index<json::Texture>, BaseColour)>,
     pub(crate) minimum_alpha: Option<u8>,
     pub(crate) emissive: Option<Index<json::Texture>>,
     /// The normal texture.
@@ -31,8 +29,9 @@ pub(crate) struct MaterialTextures {
 impl MaterialTextures {
     pub(crate) fn base_colour(&self, material: &Material, shade: &crate::Shading) -> [f32; 3] {
         match self.base {
-            Some((_, true, _)) => [1.0; 3],
-            Some(_) => shade.colour,
+            Some((_, BaseColour::Baked | BaseColour::Layered)) => [1.0; 3],
+            Some((_, BaseColour::Reflection)) => shade.specular.map(|value| value.clamp(0.0, 1.0)),
+            Some((_, BaseColour::Material)) => shade.colour,
             None => self
                 .intact_base
                 .or(self.sampled_colour)
@@ -56,7 +55,7 @@ impl MaterialTextures {
             minimum_alpha: images.base.and_then(|base| base.minimum_alpha),
             base: images
                 .base
-                .and_then(|base| Some((texture(base.image)?, base.tinted, base.layered))),
+                .and_then(|base| Some((texture(base.image)?, base.colour))),
             emissive: images.emissive.and_then(texture),
             normal: images.normal.and_then(texture),
             metallic_roughness: images.metallic_roughness.and_then(|packed| {

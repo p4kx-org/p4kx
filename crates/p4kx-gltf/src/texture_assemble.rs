@@ -65,9 +65,8 @@ fn slot_images(wish: &Wish, drawn: Option<usize>, made: &[(Option<usize>, Outcom
         base: of(base).and_then(|(index, outcome)| {
             Some(BaseImage {
                 image: (*index)?,
-                tinted: outcome.tinted,
+                colour: outcome.colour,
                 minimum_alpha: outcome.minimum_alpha,
-                layered: outcome.layered,
             })
         }),
         emissive: of(emissive).and_then(|(index, _)| *index),

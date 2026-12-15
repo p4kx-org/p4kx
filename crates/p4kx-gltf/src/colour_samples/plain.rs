@@ -98,6 +98,17 @@ fn chromatic_image(material: &Material, maps: &Sources, selected: &str) -> bool 
         })
 }
 
+/// Selects a single unambiguous colour source for an opaque metal blend.
+pub(crate) fn shared_metal(material: &Material, maps: &Sources) -> bool {
+    maps.refused.is_empty()
+        && preview::shared_metal(material, maps)
+        && material.stencil_motif().is_none()
+        && maps
+            .specular
+            .as_ref()
+            .is_some_and(|map| chromatic_image(material, maps, &map.path))
+}
+
 fn tinted_diffuse(material: &Material, maps: &Sources) -> bool {
     let Some(base) = unique_file(material, DIFFUSE_SLOT) else {
         return false;

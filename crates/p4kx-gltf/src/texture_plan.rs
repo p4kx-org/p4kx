@@ -184,15 +184,22 @@ pub(crate) struct Failure {
     pub(crate) reason: String,
 }
 
+/// How the base image combines with the material's linear colour.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum BaseColour {
+    #[default]
+    Material,
+    Reflection,
+    Baked,
+    Layered,
+}
+
 /// The base colour image of a material.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseImage {
     pub(crate) image: usize,
     pub(crate) minimum_alpha: Option<u8>,
-    /// Whether the material's colours are in the image, so that its factor is white.
-    pub(crate) tinted: bool,
-    /// Whether the image is blended of the layers of a layered material.
-    pub(crate) layered: bool,
+    pub(crate) colour: BaseColour,
 }
 
 /// The metallic-roughness image of a material and which channels it carries.

@@ -11,7 +11,7 @@ use crate::texture_cache::Decoded;
 use crate::texture_loader::LoadedTexture;
 use crate::texture_make::{Made, Outcome, encode, load as load_texture};
 use crate::texture_origins::{TextureComponents, TexturePaletteUse, TextureReadUse};
-use crate::texture_plan::{Failure, Job};
+use crate::texture_plan::{BaseColour, Failure, Job};
 use crate::texture_report::TextureRole;
 use crate::texture_roles::Source;
 
@@ -230,8 +230,7 @@ pub(crate) fn make_base(
     let made = bake_base(job, decoded, failures)?;
     Some(made.map_err(|error| error.to_string()).and_then(|baked| {
         if !baked.material_layers.is_empty() {
-            outcome.tinted = true;
-            outcome.layered = true;
+            outcome.colour = BaseColour::Layered;
             outcome.palette_use = TexturePaletteUse::Layers;
         }
         outcome.texture_sources = baked.sources;

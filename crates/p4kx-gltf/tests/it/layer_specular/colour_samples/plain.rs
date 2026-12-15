@@ -74,6 +74,84 @@ fn metal_pair(second: &str) -> TestMtlMaterial {
 }
 
 #[test]
+fn shared_metal_keeps_the_reflected_colour_without_a_diffuse_image() -> TestResult {
+    let grey = [128, 128, 128, 255];
+    let loader = Stub::default()
+        .sized()
+        .with(SPECULAR, &layer_textures::uniform(grey)?);
+    let name = "metal";
+    let bright = [0.28, 0.25, 0.23];
+    let dark = [0.045, 0.04, 0.037];
+    for (panel, [red, green, blue]) in [
+        (metal_pair(DIFFUSE), bright),
+        (metal_pair(DIFFUSE).specular(dark), dark),
+        (
+            metal_pair("other_diff.tif").texture("TexSlot12", "mix.tif"),
+            bright,
+        ),
+    ] {
+        let slots = [layer_textures::unused(), panel.attribute("Name", name)];
+        let (glb, summary) = layer_textures::export(&slots, Vec::new(), &loader)?;
+        assert!(
+            summary.texture_fallbacks.is_empty(),
+            "the diffuse map is unused"
+        );
+        let pbr = support::material(&glb, name)?.pbr_metallic_roughness();
+        assert_eq!(layer_textures::base_of(&glb, name)?.pixel(0, 0), Some(grey));
+        assert_eq!(
+            pbr.base_color_factor().map(f32::to_bits),
+            [red, green, blue, 1.0_f32].map(f32::to_bits)
+        );
+        assert_eq!(pbr.metallic_factor().to_bits(), 1.0_f32.to_bits());
+        assert!(
+            pbr.metallic_roughness_texture().is_none(),
+            "metalness is constant"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_metal_separates_ambiguous_and_dielectric_bindings() -> TestResult {
+    let black = [0, 0, 0, 255];
+    let grey = [128, 128, 128, 255];
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &layer_textures::uniform(black)?)
+        .with(SPECULAR, &layer_textures::uniform(grey)?);
+    for other in [
+        metal_pair(DIFFUSE).surface_type("cloth"),
+        metal_pair("other_diff.tif")
+            .texture("TexSlot12", "mix.tif")
+            .specular([0.045, 0.04, 0.037]),
+        metal_pair(DIFFUSE).texture("TexSlot10", "other_spec.tif"),
+        metal_pair(DIFFUSE).texture("TexSlot4", "other_spec.tif"),
+        metal_pair(DIFFUSE).texture("TexSlot9", DIFFUSE),
+        metal_pair(DIFFUSE)
+            .texture("TexSlot12", "one.tif")
+            .texture("TexSlot12", "two.tif"),
+    ] {
+        let slots = [
+            layer_textures::unused(),
+            metal_pair(DIFFUSE).attribute("Name", "metal"),
+            other.attribute("Name", "other"),
+        ];
+        let (glb, _) = layer_textures::export(&slots, Vec::new(), &loader)?;
+        assert_eq!(
+            layer_textures::base_of(&glb, "metal")?.pixel(0, 0),
+            Some(grey)
+        );
+        assert_eq!(
+            layer_textures::base_of(&glb, "other")?.pixel(0, 0),
+            Some(black)
+        );
+        let packed = support::packed_image(&glb, &support::material(&glb, "other")?)?;
+        assert_eq!(packed.pixel(0, 0), Some([255, 255, 0, 255]));
+    }
+    Ok(())
+}
+
+#[test]
 fn coloured_reflections_follow_the_previews_choice_of_image() -> TestResult {
     let mixed = metal_pair("objects/test/paint_diff.dds")
         .texture("TexSlot12", "objects/test/paint_mix.dds");

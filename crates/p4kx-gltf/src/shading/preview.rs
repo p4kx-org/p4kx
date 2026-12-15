@@ -147,6 +147,23 @@ pub fn preview_lighting(material: &Material) -> PreviewLighting {
     PreviewLighting::Diffuse
 }
 
+fn reflection_dominates(diffuse: [f32; 3], specular: [f32; 3]) -> bool {
+    !chromatic(diffuse) && chromatic(specular) && specular.iter().zip(diffuse).all(|(&s, d)| s > d)
+}
+
+fn dark_metal_surface(material: &Material, diffuse: [f32; 3]) -> bool {
+    super::is_named_metal(material) && super::luminance(diffuse) < super::DARK_DIFFUSE
+}
+
+pub(crate) fn shared_metal(material: &Material, maps: &texture_roles::Sources) -> bool {
+    let diffuse = unit(material.diffuse);
+    let specular = unit(material.specular);
+    material.layers.is_empty()
+        && dark_metal_surface(material, diffuse)
+        && reflection_dominates(diffuse, specular)
+        && texture_roles::shares_blend_specular(material, metal_share(specular) > 0.0, maps)
+}
+
 /// Returns the preview colour and its optional plain texture multiplier.
 #[must_use]
 pub fn preview_base(material: &Material, plain_map: bool) -> ([f32; 3], Option<String>) {
@@ -161,17 +178,15 @@ pub fn preview_base(material: &Material, plain_map: bool) -> ([f32; 3], Option<S
         {
             return (specular, Some(map));
         }
-        if !chromatic(diffuse)
-            && chromatic(specular)
-            && specular.iter().zip(diffuse).all(|(&s, d)| s > d)
-            && let Some(map) = texture_roles::shared_blend_specular(
+        if reflection_dominates(diffuse, specular) && texture_roles::illum_reflectance(material) {
+            let maps = texture_roles::sources(material);
+            if texture_roles::shares_blend_specular(
                 material,
-                super::is_named_metal(material)
-                    && super::luminance(diffuse) < super::DARK_DIFFUSE
-                    && metal_share(specular) > 0.0,
-            )
-        {
-            return (specular, Some(map));
+                dark_metal_surface(material, diffuse) && metal_share(specular) > 0.0,
+                &maps,
+            ) {
+                return (specular, maps.specular.map(|map| map.path));
+            }
         }
     }
     let shade = painted_shading(material);

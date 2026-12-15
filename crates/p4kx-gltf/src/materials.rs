@@ -16,6 +16,7 @@ use crate::material_alpha::coverage;
 use crate::material_textures::MaterialTextures;
 use crate::missing_slot_preview::PreviewImages;
 use crate::shading::shading;
+use crate::texture_plan::BaseColour;
 use crate::texture_roles::sources_with;
 
 mod extensions;
@@ -276,10 +277,12 @@ pub(crate) fn build_material(
         .map_or((false, false), |(_, roughness, metallic)| {
             (roughness, metallic)
         });
-    let tinted = textures.base.is_some_and(|(_, tinted, _)| tinted);
-    let layered = textures.base.is_some_and(|(_, _, layered)| layered);
-    let shade = material_shading(material, layered);
-    let plain_metal = shade.metal && (!tinted || layered) && textures.intact_base.is_none();
+    let base = textures
+        .base
+        .map_or(BaseColour::Material, |(_, colour)| colour);
+    let shade = material_shading(material, base == BaseColour::Layered);
+    let plain_metal = base == BaseColour::Reflection
+        || (shade.metal && base != BaseColour::Baked && textures.intact_base.is_none());
     let colour = textures.base_colour(material, &shade);
     let (mode, alpha, cutoff) = coverage(material, textures, static_overlay);
     let decal = is_one_of(&material.shader, &DECAL_SHADERS);
@@ -295,7 +298,7 @@ pub(crate) fn build_material(
         double_sided: decal || material.flags.two_sided(),
         pbr_metallic_roughness: PbrMetallicRoughness {
             base_color_factor: PbrBaseColorFactor([colour[0], colour[1], colour[2], alpha]),
-            base_color_texture: textures.base.map(|(index, _, _)| texture_info(index)),
+            base_color_texture: textures.base.map(|(index, _)| texture_info(index)),
             metallic_factor: StrengthFactor(if carries_metalness || plain_metal {
                 1.0
             } else {

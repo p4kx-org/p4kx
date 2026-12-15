@@ -12,7 +12,9 @@ use crate::texture_budget::{Tally, Verdict};
 use crate::texture_cache::{Decoded, MAX_HELD_PIXELS, PreparedTextureJob, SourceStore};
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_origins::{TexturePaletteUse, TextureReadUse};
-use crate::texture_plan::{BaseAlpha, EncodedImage, Failure, Job, Key, MAX_TEXTURE_IMAGES};
+use crate::texture_plan::{
+    BaseAlpha, BaseColour, EncodedImage, Failure, Job, Key, MAX_TEXTURE_IMAGES,
+};
 use crate::texture_report::TextureRole;
 use crate::texture_roles::Source;
 
@@ -32,18 +34,11 @@ const OVER_BUDGET: &str =
 
 /// What making one image came to.
 #[derive(Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag says one thing about the image that the glTF material needs"
-)]
 pub(crate) struct Outcome {
     pub(crate) image: Option<EncodedImage>,
-    /// For a base colour image: whether the material's colours are in it.
-    pub(crate) tinted: bool,
+    pub(crate) colour: BaseColour,
     pub(crate) minimum_alpha: Option<u8>,
     pub(crate) intact_base: Option<[f32; 3]>,
-    /// For a base colour image: whether it is blended of the layers of a layered material.
-    pub(crate) layered: bool,
     /// For a metallic-roughness image: whether it carries the roughness.
     pub(crate) roughness: bool,
     /// For a metallic-roughness image: whether it carries the metalness.

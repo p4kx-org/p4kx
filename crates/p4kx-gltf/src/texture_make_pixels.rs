@@ -12,7 +12,7 @@ use crate::texture_origins::{TextureComponents, TexturePaletteUse};
 use crate::texture_pixels::{
     MetallicRoughness, Smoothness, base_colour, metallic_roughness, normal_map, opacity_colour,
 };
-use crate::texture_plan::{BaseAlpha, Failure, Job, Key};
+use crate::texture_plan::{BaseAlpha, BaseColour, Failure, Job, Key};
 use crate::texture_report::TextureRole;
 
 fn encode_base(
@@ -55,6 +55,14 @@ pub(super) fn make_flat_macro(
     )
 }
 
+const fn base_source(role: TextureRole, combined: bool) -> BaseColour {
+    match (role, combined) {
+        (TextureRole::Specular, _) => BaseColour::Reflection,
+        (_, true) => BaseColour::Baked,
+        (_, false) => BaseColour::Material,
+    }
+}
+
 pub(super) fn make_base(
     job: &Job,
     alpha: BaseAlpha,
@@ -69,7 +77,7 @@ pub(super) fn make_base(
         .as_ref()
         .filter(|_| role != TextureRole::Specular);
     let specular = load(decoded, TextureRole::Specular, other, failures);
-    outcome.tinted = specular.is_some();
+    outcome.colour = base_source(role, specular.is_some());
     if source.opacity {
         if job.tints.decal.is_some() {
             outcome.palette_use = TexturePaletteUse::Decal;

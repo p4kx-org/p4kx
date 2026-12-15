@@ -234,14 +234,14 @@ pub(crate) fn bare_metal_specular(material: &Material) -> Option<String> {
 }
 
 /// A masked metal blend can share its reflectance map across distinct diffuse maps.
-pub(crate) fn shared_blend_specular(material: &Material, metal: bool) -> Option<String> {
+pub(crate) fn shares_blend_specular(material: &Material, metal: bool, maps: &Sources) -> bool {
     if !illum_reflectance(material)
         || !material
             .string_gen_mask
             .split('%')
             .any(|flag| flag == "BLENDLAYER")
     {
-        return None;
+        return false;
     }
     let file = |slot: &str| {
         material
@@ -250,19 +250,20 @@ pub(crate) fn shared_blend_specular(material: &Material, metal: bool) -> Option<
             .find(|texture| texture.map == slot)
             .map(|texture| texture.file.as_str())
     };
-    let maps = sources(material);
-    let diffuse = maps.diffuse?;
-    let specular = maps.specular?;
-    if !file("TexSlot10")?.eq_ignore_ascii_case(&specular.file) {
-        return None;
-    }
-    let secondary = file("TexSlot9")?;
-    (secondary.eq_ignore_ascii_case(&diffuse.file)
-        || (metal
-            && is_diffuse_map(DIFFUSE_SLOT, secondary)
-            && canonical(secondary).is_some()
-            && canonical(file("TexSlot12")?).is_some()))
-    .then_some(specular.path)
+    let (Some(diffuse), Some(specular), Some(secondary), Some(reflection)) = (
+        &maps.diffuse,
+        &maps.specular,
+        file("TexSlot9"),
+        file("TexSlot10"),
+    ) else {
+        return false;
+    };
+    reflection.eq_ignore_ascii_case(&specular.file)
+        && (secondary.eq_ignore_ascii_case(&diffuse.file)
+            || (metal
+                && is_diffuse_map(DIFFUSE_SLOT, secondary)
+                && canonical(secondary).is_some()
+                && file("TexSlot12").and_then(canonical).is_some()))
 }
 
 /// Returns the path of the diffuse map of `material` as a [`TextureLoader`](crate::TextureLoader)

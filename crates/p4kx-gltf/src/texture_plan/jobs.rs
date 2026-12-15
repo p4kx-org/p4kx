@@ -131,16 +131,31 @@ fn base_job(
     })
 }
 
-/// An opaque Illum metal with no diffuse response takes its colour from reflectance alone.
-fn metal_base(material: &Material, source: Option<Source>, tints: Tints) -> Option<Job> {
-    let specular = source?;
-    if !material.layers.is_empty()
-        || !reflects_without_diffuse(material)
-        || !is_dark_metal(material)
-        || uses_alpha(material)
-    {
-        return None;
+/// Opaque metal reflectance supplies both colour and a constant metal factor.
+fn take_reflection(material: &Material, maps: &mut Sources) -> Option<Source> {
+    match &maps.diffuse {
+        None => {
+            let reflection = maps.specular.take()?;
+            (material.layers.is_empty()
+                && reflects_without_diffuse(material)
+                && is_dark_metal(material)
+                && !uses_alpha(material))
+            .then_some(reflection)
+        }
+        Some(source) if source.opacity => {
+            maps.specular = None;
+            None
+        }
+        Some(_) if crate::colour_samples::shared_metal(material, maps) => {
+            maps.diffuse = None;
+            maps.specular.take()
+        }
+        Some(_) => None,
     }
+}
+
+fn metal_base(source: Option<Source>, tints: Tints) -> Option<Job> {
+    let specular = source?;
     Some(Job {
         key: Key::MetalBase {
             specular: specular.identity(),
@@ -175,14 +190,7 @@ pub(super) fn jobs_of(
     add: &mut impl FnMut(Job) -> usize,
 ) -> Jobs {
     let mut found = sources_with(material, draws_by_opacity_map(material));
-    let reflection = match &found.diffuse {
-        None => found.specular.take(),
-        Some(source) if source.opacity => {
-            found.specular = None;
-            None
-        }
-        Some(_) => None,
-    };
+    let reflection = take_reflection(material, &mut found);
     let explicit_gloss = explicit_gloss_sources(material, &mut found.refused);
     let mut refused = refusals(&found.refused);
     let tints = tints_of(material);
@@ -203,7 +211,7 @@ pub(super) fn jobs_of(
             &mut refused,
         )
         .map(&mut *add),
-        (None, None) => metal_base(material, reflection, tints).map(&mut *add),
+        (None, None) => metal_base(reflection, tints).map(&mut *add),
     };
     let plain_normal = found
         .normal
