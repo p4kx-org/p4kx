@@ -451,19 +451,19 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `downcast-rs` | 1.2.1 | MIT License | <https://github.com/marcianx/downcast-rs> |
 | `dpi` | 0.1.2 | Apache License 2.0, MIT License | <https://github.com/rust-windowing/winit> |
 | `dyn-clone` | 1.0.20 | MIT License | <https://github.com/dtolnay/dyn-clone> |
-| `ecolor` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
-| `eframe` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/eframe> |
-| `egui` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
-| `egui-wgpu` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-wgpu> |
-| `egui-winit` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-winit> |
-| `egui_extras` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
+| `ecolor` | 0.38.1 | MIT License | <https://github.com/emilk/egui> |
+| `eframe` | 0.38.1 | MIT License | <https://github.com/emilk/egui/tree/main/crates/eframe> |
+| `egui` | 0.38.1 | MIT License | <https://github.com/emilk/egui> |
+| `egui-wgpu` | 0.38.1 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-wgpu> |
+| `egui-winit` | 0.38.1 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-winit> |
+| `egui_extras` | 0.38.1 | MIT License | <https://github.com/emilk/egui> |
 | `either` | 1.19.0 | MIT License | <https://github.com/rayon-rs/either> |
-| `emath` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/emath> |
+| `emath` | 0.38.1 | MIT License | <https://github.com/emilk/egui/tree/main/crates/emath> |
 | `endi` | 1.1.1 | MIT License | <https://github.com/zeenix/endi> |
 | `enumflags2` | 0.7.12 | MIT License | <https://github.com/meithecatte/enumflags2> |
 | `enumflags2_derive` | 0.7.12 | MIT License | <https://github.com/meithecatte/enumflags2> |
-| `epaint` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/epaint> |
-| `epaint_default_fonts` | 0.38.0 | MIT License, SIL Open Font License 1.1, Ubuntu Font Licence v1.0 | <https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts> |
+| `epaint` | 0.38.1 | MIT License | <https://github.com/emilk/egui/tree/main/crates/epaint> |
+| `epaint_default_fonts` | 0.38.1 | MIT License, SIL Open Font License 1.1, Ubuntu Font Licence v1.0 | <https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts> |
 | `equivalent` | 1.0.3 | MIT License | <https://github.com/indexmap-rs/equivalent> |
 | `errno` | 0.3.14 | MIT License | <https://github.com/lambda-fairy/rust-errno> |
 | `error-code` | 3.4.0 | Boost Software License 1.0 | <https://github.com/DoumanAsh/error-code> |
@@ -5871,14 +5871,14 @@ SOFTWARE.
 
 Used by:
 
-- `ecolor` 0.38.0 (<https://github.com/emilk/egui>)
-- `eframe` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/eframe>)
-- `egui-wgpu` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/egui-wgpu>)
-- `egui-winit` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/egui-winit>)
-- `egui` 0.38.0 (<https://github.com/emilk/egui>)
-- `egui_extras` 0.38.0 (<https://github.com/emilk/egui>)
-- `emath` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/emath>)
-- `epaint` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint>)
+- `ecolor` 0.38.1 (<https://github.com/emilk/egui>)
+- `eframe` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/eframe>)
+- `egui-wgpu` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/egui-wgpu>)
+- `egui-winit` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/egui-winit>)
+- `egui` 0.38.1 (<https://github.com/emilk/egui>)
+- `egui_extras` 0.38.1 (<https://github.com/emilk/egui>)
+- `emath` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/emath>)
+- `epaint` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/epaint>)
 
 ```text
 Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
@@ -7727,7 +7727,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 Used by:
 
-- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 MIT License
@@ -10655,7 +10655,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 This Font Software is licensed under the SIL Open Font License,
@@ -10756,7 +10756,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Used by:
 
-- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.1 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 -------------------------------

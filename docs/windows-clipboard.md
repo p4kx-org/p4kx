@@ -68,5 +68,5 @@ field rules still apply.
 ## Sources
 
 - [P4KX GUI feature declaration](../crates/p4kx-gui/Cargo.toml) and [resolved Cargo versions](../Cargo.lock)
-- `eframe` 0.38.0 `Cargo.toml` and `egui-winit` 0.38.0 `src/clipboard.rs` and `src/lib.rs`
+- `eframe` 0.38.1 `Cargo.toml` and `egui-winit` 0.38.1 `src/clipboard.rs` and `src/lib.rs`
 - `arboard` 3.7.0 `src/platform/windows.rs`
