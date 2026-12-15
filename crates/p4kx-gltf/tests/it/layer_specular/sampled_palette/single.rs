@@ -125,6 +125,22 @@ fn single_paint_without_detail_keeps_its_colour_tile() -> TestResult {
     check_single_paint(panel().string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP"), &tile)
 }
 
+fn relief_panel() -> TestMtlMaterial {
+    panel()
+        .string_gen_mask(
+            "%MACRO_NORMAL_MAP%VERTCOLORS%MACRO_HEIGHT_MAP%USE_DAMAGE_MAP%TERRAIN_BLENDING",
+        )
+        .texture("TexSlot3", "objects/test/panel_ddna.tif")
+        .texture("TexSlot6", "objects/test/scratches_detail.tif")
+}
+
+#[test]
+fn single_paint_keeps_the_tile_under_normal_and_height_maps() -> TestResult {
+    let coat =
+        panel_tile("objects/test/dust_blend.dds").texture("TexSlot6", "objects/test/grime.dds");
+    check_single_paint(relief_panel(), &coat)
+}
+
 fn check_single_paint(parent: TestMtlMaterial, tile: &TestMtlMaterial) -> TestResult {
     let model = scene_support::read_cube()?;
     let status = status(parent, tile);
@@ -178,6 +194,8 @@ fn check_single_paint(parent: TestMtlMaterial, tile: &TestMtlMaterial) -> TestRe
 fn other_surface_inputs_keep_the_palette_fallback() -> TestResult {
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
     for (parent, layer) in [
+        (relief_panel().texture("TexSlot1", DIFFUSE), tile()),
+        (relief_panel(), tile().texture("TexSlot6", REFLECTION)),
         (panel().alpha_test(0.25), tile()),
         (panel().texture("TexSlot1", DIFFUSE), tile()),
         (panel().string_gen_mask("%VERTCOLORS"), tile()),

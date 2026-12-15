@@ -126,7 +126,7 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
 }
 
 #[test]
-fn only_the_local_colour_tile_contributes_when_wear_is_off() -> TestResult {
+fn local_paint_keeps_macro_shading_when_wear_is_off() -> TestResult {
     const FLAGS: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP";
     const PARALLAX: &str = "%PARALLAX_OCCLUSION_MAPPING%USE_DAMAGE_MAP%WEAR_LAYER%TERRAIN_BLENDING";
     let compact = paint_tile().texture("TexSlot8", "dust_blend.tif");
@@ -190,29 +190,52 @@ fn the_base_tile_keeps_its_tint_under_a_separate_sticker() -> TestResult {
     ])
 }
 
+const MACRO: &str = "objects/test/shading_diff.dds";
+
 fn check_panels<'a>(
     cases: impl IntoIterator<Item = (TestMtlMaterial, &'a TestMtlMaterial, bool)>,
 ) -> TestResult {
     let mut model = scene_support::read_cube()?;
     let image = layer_textures::uniform([0, 255, 0, 255])?;
     let options = GlbOptions::default().with_colour_samples();
+    let shading = layer_textures::uniform([128, 128, 128, 255])?;
     for (parent, layer, sampled) in cases {
         model.materials = layer_textures::status(
             &super::cube_materials(parent),
             vec![("layers/primary", TestMtl::single(layer).cryxml())],
         );
-        let loader = Stub::default().sized().with(DIFFUSE, &image);
+        let loader = Stub::default()
+            .sized()
+            .with(DIFFUSE, &image)
+            .with(MACRO, &shading);
         let glb = colours(&model, &options, &loader)?;
         let slot = support::material(&glb, NAME)?;
         let [red, green, blue, _] = slot.pbr_metallic_roughness().base_color_factor();
         if sampled {
+            let material = model
+                .materials
+                .library()
+                .and_then(|lib| lib.material(1))
+                .ok_or("tile")?;
+            let shaded = material.string_gen_mask.contains("%MACRO_AO_MAP");
+            let calls = loader.calls();
+            assert_eq!(calls.len(), 1 + usize::from(shaded), "{calls:?}");
+            assert!(calls.contains(&(DIFFUSE.to_owned(), 8)), "primary tile");
             assert_eq!(
-                loader.calls(),
-                [(DIFFUSE.to_owned(), 8)],
-                "primary tile only"
+                calls.contains(&(MACRO.to_owned(), 8)),
+                shaded,
+                "parent shading"
             );
+            let scale = if shaded {
+                p4kx_model::srgb8_to_linear(128)
+            } else {
+                1.0
+            };
             assert!(red == 0.0 && blue == 0.0, "green tile");
-            assert!((green - 0.375).abs() < 0.003, "local tint applied once");
+            assert!(
+                (-0.375_f32).mul_add(scale, green).abs() < 0.003,
+                "local tint and shading applied once: {green}"
+            );
             let missing = colours(&model, &options, &Stub::default())?;
             let plain = support::material(&missing, NAME)?.pbr_metallic_roughness();
             assert_eq!(

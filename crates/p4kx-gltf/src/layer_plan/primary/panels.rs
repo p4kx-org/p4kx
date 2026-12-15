@@ -78,7 +78,7 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
 }
 
 /// Matches a single colour tile scaled by a local tint with no palette binding.
-pub(crate) fn tinted_panel(material: &Material) -> bool {
+fn tinted_panel(material: &Material) -> bool {
     let primary = match material.layers.as_slice() {
         [primary] if !super::flag(material, "WEAR_LAYER") => primary,
         [primary, wear] if super::disabled_wear(material, wear) => primary,
@@ -212,7 +212,6 @@ pub(super) fn tiled_palette(material: &Material) -> bool {
         return opaque_surface(material)
             && material.glow == 0.0
             && preview::black(material.emissive)
-            && super::flag(material, "MACRO_AO_MAP")
             && !super::flag(material, "WEAR_LAYER")
             && super::flag(material, "USE_DAMAGE_MAP")
             && base
@@ -221,7 +220,11 @@ pub(super) fn tiled_palette(material: &Material) -> bool {
             && base.palette_slot().is_some()
             && painted_tile(base)
             && colour_tile(base)
-            && macro_layout(material, &["PARALLAX_OCCLUSION_MAPPING"]);
+            && ((super::flag(material, "MACRO_AO_MAP")
+                && macro_layout(material, &["PARALLAX_OCCLUSION_MAPPING"]))
+                || (macro_normal(material)
+                    && super::relief_panel(material)
+                    && base.surface.as_ref().and_then(diffuse_tile).is_some()));
     }
     if !super::flag(material, "WEAR_LAYER") {
         return false;
@@ -317,7 +320,8 @@ fn macro_normal(material: &Material) -> bool {
 
 /// Matches layered paint whose contributing tiles have unambiguous colour sources.
 pub(crate) fn weathered_panel(material: &Material) -> bool {
-    tiled_palette(material)
+    tinted_panel(material)
+        || tiled_palette(material)
         || macro_normal_pair(material)
         || super::finishes::tiled_overlay(material)
 }

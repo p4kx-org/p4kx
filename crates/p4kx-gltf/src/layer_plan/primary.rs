@@ -13,7 +13,7 @@ use crate::texture_roles::{self, Source};
 mod finishes;
 mod panels;
 pub(crate) use finishes::{blended_reflection, composite, reflected_wear};
-pub(crate) use panels::{blended_panel, shared_reflection, tinted_panel, weathered_panel};
+pub(crate) use panels::{blended_panel, shared_reflection, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {
     material
@@ -290,6 +290,25 @@ const AUXILIARY_PANEL: &[(&str, TextureRole)] = &[
     ("TexSlot7", TextureRole::Other),
     ("TexSlot8", TextureRole::Other),
 ];
+
+fn relief_panel(material: &Material) -> bool {
+    const FLAGS: &[&str] = &[
+        "MACRO_NORMAL_MAP",
+        "VERTCOLORS",
+        "MACRO_HEIGHT_MAP",
+        "USE_DAMAGE_MAP",
+        "TERRAIN_BLENDING",
+    ];
+    exactly_flags(material, FLAGS)
+        && material.textures.len() == 2
+        && material.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case("TexSlot6")
+                && matches!(
+                    material.texture_role(&slot.map, &slot.file),
+                    TextureRole::Detail | TextureRole::Displacement
+                )
+        })
+}
 
 fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
     // These auxiliary slots contribute neither base colour nor per-vertex coverage.

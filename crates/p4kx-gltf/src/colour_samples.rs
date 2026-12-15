@@ -108,7 +108,6 @@ fn neutral_wear(material: &Material, tile: &LayerPlan) -> bool {
 fn resolved_paint(material: &Material, layers: &[LayerPlan]) -> bool {
     primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
         || primary::polished(material, layers)
-        || primary::tinted_panel(material)
         || primary::blended_panel(material, layers)
         || primary::composite(material, layers)
         || primary::weathered_panel(material)
