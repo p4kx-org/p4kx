@@ -112,36 +112,46 @@ fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
     crate::texture_roles::canonical(&slot.file)
 }
 
-/// Returns whether a dielectric palette multiplies one unambiguous colour tile.
-pub(crate) fn uses_painted_tile(material: &Material) -> bool {
+/// Identifies the colour source of a tiled primary coat with zero wear.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TileColour {
+    Diffuse,
+    Reflection,
+}
+
+pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     let [base, wear] = material.layers.as_slice() else {
-        return false;
+        return None;
     };
     if !material.textures.is_empty() || !flag(material, "VERTCOLORS") {
-        return false;
+        return None;
     }
-    let Some(Coat { paint, surface }) = coat(material) else {
-        return false;
-    };
+    let Coat { paint, surface } = coat(material)?;
     if !preview::white(surface.diffuse)
         || preview::white(paint.tint)
-        || preview::chromatic(paint.specular)
         || texture_pixels::metal_share(paint.specular) > 0.0
     {
-        return false;
+        return None;
     }
-    let Some(tile) = diffuse_tile(surface) else {
-        return false;
-    };
-    if base.palette_slot() == wear.palette_slot() {
-        return true;
-    }
-    // Unbound wear can confirm the same tile without contributing its own tint.
-    wear.attribute("PaletteTint")
-        .is_none_or(|value| value.trim() == "0")
+    let tile = diffuse_tile(surface)?;
+    let same_slot = base.palette_slot() == wear.palette_slot();
+    if !same_slot
         && wear
-            .surface
-            .as_ref()
-            .and_then(diffuse_tile)
-            .is_some_and(|path| path.eq_ignore_ascii_case(&tile))
+            .attribute("PaletteTint")
+            .is_some_and(|value| value.trim() != "0")
+    {
+        return None;
+    }
+    // A coloured reflection or an unbound wear layer needs independent image agreement.
+    if !same_slot || preview::chromatic(paint.specular) {
+        let other = diffuse_tile(wear.surface.as_ref()?)?;
+        if !other.eq_ignore_ascii_case(&tile) {
+            return None;
+        }
+    }
+    if preview::preview_lighting(material) == preview::PreviewLighting::Metal {
+        Some(TileColour::Reflection)
+    } else {
+        Some(TileColour::Diffuse)
+    }
 }

@@ -286,6 +286,13 @@ reference the same diffuse image, as on the F7CM hull. The viewer and
 sampled GLB average the tinted result once. An atlas, a reflection tile
 or an ambiguous wear weight prevents this shortcut.
 
+A coloured reflection below the metalness ramp requires the same diffuse
+image on both layers, even with matching palette slots. If every channel of
+the reflection reaches or exceeds the corresponding tint channel, the viewer
+and sampled GLB use the metallic reflection directly. Otherwise they sample
+the tinted image. This distinguishes the red paints on the two F7CM
+Heartseeker generations without changing their textured GLBs.
+
 For unpainted `Illum` without layers, the preview must select the `TexSlot1`
 `_diff` map and a white base colour factor. On metal this factor can come from the
 reflectance even when the diffuse tint is coloured. A dielectric can qualify without

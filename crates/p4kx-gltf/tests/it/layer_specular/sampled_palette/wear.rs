@@ -4,14 +4,14 @@
 //! Checks how wear strength and palette bindings affect diffuse sampling.
 
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
-use p4kx_model::{TintEntry, TintPalette, Transform};
+use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{NEUTRAL, PAINT, check_diffuse_read, colour};
 use crate::layer_specular::{DIFFUSE, NAME, cube_materials, preview};
 use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
-use crate::textures::support::Stub;
+use crate::textures::support::{self, Stub};
 
 fn dielectric_layer(name: &str) -> TestMtlMaterial {
     TestMtlMaterial::new(name)
@@ -31,11 +31,99 @@ fn shared_tile_panel(binding: &str, weight: &str) -> TestMtlMaterial {
         ])
 }
 
+fn tiled_status(binding: &str, weight: &str, image_path: &str) -> MaterialStatus {
+    let tile = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
+    let wear = dielectric_layer("weathering").texture("TexSlot1", image_path);
+    let parent = shared_tile_panel(binding, weight);
+    layer_textures::status(
+        &cube_materials(parent),
+        vec![
+            ("layers/primary", TestMtl::single(&tile).cryxml()),
+            ("layers/weathering", TestMtl::single(&wear).cryxml()),
+        ],
+    )
+}
+
+#[test]
+fn shared_tiles_follow_the_previews_coloured_reflection() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let image = layer_textures::uniform([255, 0, 0, 255])?;
+    let tint = [0.2, 0.03, 0.03];
+    for (specular, expected, sample) in [
+        ([0.23, 0.02, 0.02], [0.2, 0.0, 0.0], true),
+        ([0.26, 0.04, 0.04], [0.26, 0.04, 0.04], false),
+    ] {
+        let entry = TintEntry {
+            tint,
+            specular,
+            ..PAINT
+        };
+        let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
+        for binding in ["0", "1"] {
+            let status = tiled_status(binding, "0", DIFFUSE);
+            let material = status
+                .library()
+                .and_then(|lib| lib.material(1))
+                .ok_or("tile")?;
+            let paint = palette.apply(material).ok_or("palette")?;
+            assert_eq!(p4kx_gltf::preview_needs_sample(&paint), sample);
+            let part = ScenePart::new(&model, &status).with_palette(&palette);
+            let mut scene = Scene::new();
+            scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+            let loader = Stub::default().sized().with(DIFFUSE, &image);
+            let options = GlbOptions::default().with_colour_samples();
+            let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+            let actual = colour(&sampled, NAME)?;
+            for (value, target) in actual.into_iter().zip(expected) {
+                assert!((value - target).abs() < 0.005, "{actual:?} vs {expected:?}");
+            }
+            if sample {
+                check_diffuse_read(&loader);
+            } else {
+                assert!(
+                    loader.calls().is_empty(),
+                    "metal uses the palette reflection"
+                );
+                assert_eq!(p4kx_gltf::preview_base(&paint, false).0, specular);
+            }
+            let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+            let pixel = layer_textures::base_of(&textured, NAME)?.pixel(0, 0);
+            let baked = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("tile")?;
+            assert_eq!(baked.image.pixels().first_chunk::<4>(), pixel.as_ref());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn chromatic_tiled_paint_requires_matching_images_and_compatible_bindings() -> TestResult {
+    let model = scene_support::read_cube()?;
+    for specular in [[0.23, 0.02, 0.02], [0.26, 0.04, 0.04]] {
+        let entry = TintEntry {
+            tint: [0.2, 0.03, 0.03],
+            specular,
+            ..PAINT
+        };
+        let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
+        for (binding, image) in [("1", "objects/test/other_diff.dds"), ("2", DIFFUSE)] {
+            let status = tiled_status(binding, "0", image);
+            let part = ScenePart::new(&model, &status).with_palette(&palette);
+            let mut scene = Scene::new();
+            scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+            let options = GlbOptions::default().with_colour_samples();
+            let loader = Stub::default();
+            let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+            assert_eq!(colour(&sampled, NAME)?, entry.tint);
+            assert!(loader.calls().is_empty(), "conflicting paint sources");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn shared_tiles_keep_the_primary_tint_and_active_wear_weight() -> TestResult {
     let model = scene_support::read_cube()?;
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
-    let tile = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
     let image = layer_textures::uniform([255, 0, 0, 255])?;
     let other = "objects/test/other_diff.dds";
     let primary = PAINT.tint;
@@ -50,15 +138,7 @@ fn shared_tiles_keep_the_primary_tint_and_active_wear_weight() -> TestResult {
         ("0", "0.5", DIFFUSE, Some(mixed)),
         ("invalid", "0", DIFFUSE, None),
     ] {
-        let wear = dielectric_layer("weathering").texture("TexSlot1", image_path);
-        let parent = shared_tile_panel(binding, weight);
-        let status = layer_textures::status(
-            &cube_materials(parent),
-            vec![
-                ("layers/primary", TestMtl::single(&tile).cryxml()),
-                ("layers/weathering", TestMtl::single(&wear).cryxml()),
-            ],
-        );
+        let status = tiled_status(binding, weight, image_path);
         let material = status
             .library()
             .and_then(|lib| lib.material(1))

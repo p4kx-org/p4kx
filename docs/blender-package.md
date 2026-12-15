@@ -684,6 +684,13 @@ samples the shader's half-strength red overlay using the layer's UV scale
 and each image's transform. Missing active colour inputs or conflicting
 maps leave the GLB colour in place. Custom swatches are preserved.
 
+For a coloured reflection below the metalness ramp, the importer checks
+that both layers share one opaque diffuse image and that wear and detail
+are inactive. On the Heartseeker Mk I, the red panel uses its tinted
+image. On the Mk II, the reflection equals or exceeds the tint in all
+three channels. The shader and Solid view use this reflection colour
+directly. The shader retains the layer's normal and roughness.
+
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
 64 face centres per mesh and material slot. Only samples whose diffuse alpha

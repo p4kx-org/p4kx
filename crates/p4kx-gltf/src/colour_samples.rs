@@ -111,7 +111,7 @@ fn layer_key(material: &Material) -> Option<String> {
     if plan.mask.is_some() || !plan.refused.is_empty() {
         return None;
     }
-    if primary::uses_painted_tile(material) {
+    if primary::tile_colour(material) == Some(primary::TileColour::Diffuse) {
         return Some(plan.fingerprint(false));
     }
     for tile in &plan.layers {
@@ -164,9 +164,14 @@ fn layer_key(material: &Material) -> Option<String> {
 
 fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
     let paint = material.layers.first()?.palette_entry?;
-    if !preview::black(paint.tint)
-        || preview::preview_lighting(material) != PreviewLighting::Metal
-        || preview::preview_needs_sample(material)
+    if preview::preview_lighting(material) != PreviewLighting::Metal {
+        return None;
+    }
+    if !preview::black(paint.tint) {
+        return (primary::tile_colour(material) == Some(primary::TileColour::Reflection))
+            .then(|| preview::painted_shading(material).colour);
+    }
+    if preview::preview_needs_sample(material)
         || !preview::black(crate::shading::shading(material).colour)
     {
         return None;

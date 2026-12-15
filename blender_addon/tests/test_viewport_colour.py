@@ -256,7 +256,8 @@ DETAIL = slot("TexSlot7", "detail", "t0002")
 
 def hull_paint(
     *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
-    loadable=None, current=None, base=WHITE, wear_maps=None, child_params=(), **fields,
+    loadable=None, current=None, base=WHITE, wear_maps=None, child_params=(), secondary=HULL,
+    check_graph=None, **fields,
 ):
     parent = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
@@ -274,12 +275,14 @@ def hull_paint(
         description("x0003", "Layer", textures=wear_maps),
     ], [])
     desc = materials["x0001"]
-    palette = Palette("p0001", "test", primary, HULL, HULL, WHITE)
+    palette = Palette("p0001", "test", primary, secondary, HULL, WHITE)
     context = BuildContext(materials, palette, {"t0001": alpha}, loadable)
     spec = build_graph(desc, context)
     material = viewport_material(current)
     paint = viewport_paint(material, desc, context, spec, ViewportFactor(factor, "opaque", 1.0))
     assert spec == build_graph(desc, context)
+    if check_graph:
+        check_graph(spec)
     return material, paint
 
 
@@ -404,6 +407,83 @@ def panel_paint(**fields):
     )
     options.update(fields)
     return tiled_paint(**options)
+
+
+RED_COAT = PaletteColours((0.36, 0.04, 0.04), (0.42, 0.03, 0.03), 170.0)
+RED_METAL = PaletteColours((0.12, 0.01, 0.02), (0.29, 0.04, 0.02), 170.0)
+
+
+def red_panel(entry, wear=WEAR, **fields):
+    options = dict(
+        palette="secondary", secondary=entry, factor=entry.tint,
+        layers=[layer("Primary", "x0002", palette="secondary"), wear],
+        child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+    )
+    options.update(fields)
+    return panel_paint(**options)
+
+
+@pytest.mark.parametrize("wear", [WEAR, dict(WEAR, palette="secondary")])
+def test_coloured_reflection_keeps_the_tinted_tile_unless_it_dominates_every_channel(wear):
+    _, paint = red_panel(RED_COAT, wear)
+    assert paint is not None
+    colour = paint.average([(0, 0)], {"t0001": image((0.5,) * 3)}.get)
+    assert colour == pytest.approx(tuple(c / 2 for c in RED_COAT.tint))
+    for factor in (RED_METAL.tint, RED_METAL.specular):
+        _, paint = red_panel(RED_METAL, wear, factor=factor)
+        assert paint is not None
+        assert paint.average([(0, 0)], {}.get) == pytest.approx(RED_METAL.specular)
+
+
+def test_reflected_panel_keeps_the_normal_and_roughness_under_a_custom_swatch():
+    def check_graph(spec):
+        blend = spec.node(spec.linked("bsdf", "Base Color").key)
+        assert spec.linked("bsdf", "Metallic").key == blend.key
+        assert blend.inputs["Metallic A"] == 1.0
+        assert blend.inputs["Colour A"] == RED_METAL.specular
+        assert not spec.linked(blend.key, "Colour A")
+        assert spec.linked(blend.key, "Normal A")
+        assert blend.inputs["Roughness A"] == pytest.approx(1.0 - RED_METAL.glossiness / 255.0)
+
+    normal = slot("TexSlot2", "normal", "t0005")
+    material, paint = red_panel(
+        RED_METAL, current=BLUE, child=[DIFFUSE, normal, DETAIL, PANEL_AUX], check_graph=check_graph,
+    )
+    assert paint is None
+    assert material.diffuse_color == (*BLUE, 1.0)
+
+
+@pytest.mark.parametrize("tint", [BLACK, WHITE])
+def test_panel_reflection_excludes_black_and_white_tints(tint):
+    def check_graph(spec):
+        blend = spec.node(spec.linked("bsdf", "Base Color").key)
+        assert blend.inputs["Metallic A"] == 0.0
+        assert spec.linked(blend.key, "Colour A")
+
+    red_panel(replace(RED_METAL, tint=tint), check_graph=check_graph)
+
+
+@pytest.mark.parametrize("entry", [RED_COAT, RED_METAL])
+@pytest.mark.parametrize("options", [
+    {"current": BLUE},
+    {"factor": BLUE},
+    {"wear": dict(WEAR, palette="primary")},
+    {"wear_maps": [dict(DIFFUSE, texture="t0004")]},
+    {"wear_maps": [DIFFUSE, DIFFUSE]},
+    {"wear_maps": [DIFFUSE, slot("TexSlot6", "specular", "t0004")]},
+    {"child_params": []},
+    {"child": [DIFFUSE, slot("TexSlot8", "blend", "t0003")]},
+    {"gen_mask": ["VERTCOLORS", "WEAR_LAYER", "USE_DETAIL_MAPS"]},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.3"}]},
+    {"layer_shares": [0.7, 0.3]},
+    {"base": (0.9,) * 3},
+    {"alpha": "opacity"},
+    {"loadable": lambda key: key != "t0001"},
+])
+def test_coloured_panel_needs_an_unmodified_swatch_and_an_unambiguous_shared_tile(entry, options):
+    material, paint = red_panel(entry, **options)
+    assert paint is None
+    assert material.diffuse_color == (*options.get("current", options.get("factor", entry.tint)), 1.0)
 
 
 @pytest.mark.parametrize("wear", [WEAR, dict(WEAR, palette="primary")])
