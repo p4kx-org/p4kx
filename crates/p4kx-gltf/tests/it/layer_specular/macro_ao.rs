@@ -138,6 +138,45 @@ fn flat_paints_share_the_macro_sample_and_keep_their_own_tint() -> TestResult {
 }
 
 #[test]
+fn solid_macro_coats_keep_the_reflection_colour_of_dark_metallic_paint() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let status = flat_coats("1", "0.5");
+    let paint = TintEntry {
+        tint: [0.01; 3],
+        specular: [0.12, 0.02, 0.02],
+        glossiness: 160.0,
+    };
+    let palette = TintPalette::new("paint", [paint; 3], [1.0; 3]);
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("hull", None, Transform::IDENTITY).with_part(part))?;
+    let material = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("coat")?;
+    let panel = palette.apply(material).ok_or("paint")?;
+    assert_eq!(p4kx_gltf::base_colour_factor(&panel), paint.specular);
+    let image = super::image([[255; 4]; 4])?;
+    let loader = Stub::default().sized().with(AO, &image);
+    for options in [
+        support::textured(),
+        GlbOptions::default().with_colour_samples(),
+        GlbOptions::default(),
+    ] {
+        let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+        for name in ["blue", "grey"] {
+            let slot = support::material(&glb, name)?;
+            let pbr = slot.pbr_metallic_roughness();
+            for (actual, expected) in pbr.base_color_factor().into_iter().zip(paint.specular) {
+                assert!((actual - expected).abs() < 0.001, "{name}: {actual}");
+            }
+            assert_eq!(pbr.metallic_factor(), 1.0, "{name}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn flat_paints_respect_their_macro_scale_in_samples_and_preview() -> TestResult {
     let model = scene_support::read_cube()?;
     let black = [0, 0, 0, 255];

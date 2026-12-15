@@ -278,11 +278,7 @@ pub(crate) fn build_material(
         });
     let tinted = textures.base.is_some_and(|(_, tinted, _)| tinted);
     let layered = textures.base.is_some_and(|(_, _, layered)| layered);
-    let shade = if layered && material.shader.eq_ignore_ascii_case("HardSurface") {
-        crate::shading::preview::painted_shading(material)
-    } else {
-        shading(material)
-    };
+    let shade = material_shading(material, layered);
     let plain_metal = shade.metal && (!tinted || layered) && textures.intact_base.is_none();
     let colour = textures.base_colour(material, &shade);
     let (mode, alpha, cutoff) = coverage(material, textures, static_overlay);
@@ -342,10 +338,21 @@ pub(crate) fn is_one_of(shader: &str, names: &[&str]) -> bool {
     names.iter().any(|name| shader.eq_ignore_ascii_case(name))
 }
 
+fn material_shading(material: &Material, layered: bool) -> crate::Shading {
+    // A solid coat can carry its hue in the reflection even when only the parent maps occlusion.
+    if material.shader.eq_ignore_ascii_case("HardSurface")
+        && (layered || crate::layer_plan::primary::macro_map(material).is_some())
+    {
+        crate::shading::preview::painted_shading(material)
+    } else {
+        shading(material)
+    }
+}
+
 /// Returns the GLB base colour factor for `material` in colours mode.
 #[must_use]
 pub fn base_colour_factor(material: &Material) -> [f32; 3] {
-    shading(material).flat_colour(material)
+    material_shading(material, false).flat_colour(material)
 }
 
 #[cfg(test)]
