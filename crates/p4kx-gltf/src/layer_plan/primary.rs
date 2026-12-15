@@ -8,6 +8,7 @@ use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRol
 use super::maps;
 use crate::shading::preview;
 use crate::texture_pixels;
+use crate::texture_roles::{self, Source};
 
 mod panels;
 pub(crate) use panels::weathered_panel;
@@ -73,7 +74,7 @@ fn coat(material: &Material) -> Option<Coat<'_>> {
 }
 
 /// Selects the sole colour multiplier of a solid palette coat.
-pub(crate) fn macro_map(material: &Material) -> Option<String> {
+pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     if !maps::uses_macro_ao(material) {
         return None;
     }
@@ -93,8 +94,12 @@ pub(crate) fn macro_map(material: &Material) -> Option<String> {
             _ => return None,
         }
     }
-    let path = crate::texture_roles::canonical(diffuse?)?;
-    (!crate::is_colour_atlas(&path)).then_some(path)
+    let source = texture_roles::sources(material).diffuse?;
+    if source.file != diffuse?.trim() || crate::is_colour_atlas(&source.path) {
+        return None;
+    }
+    let scale = maps::macro_scale(material, &source)?;
+    Some((source, scale))
 }
 
 fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
@@ -119,7 +124,7 @@ fn diffuse_path(surface: &LayerSurface) -> Option<String> {
     {
         return None;
     }
-    crate::texture_roles::canonical(&slot.file)
+    texture_roles::canonical(&slot.file)
 }
 
 fn has_slots(surface: &LayerSurface, layout: &[(&str, TextureRole)]) -> bool {
@@ -181,7 +186,7 @@ fn shared_image(primary: &LayerSurface, wear: &LayerSurface, name: &str) -> Opti
             .textures
             .iter()
             .find(|slot| slot.map.eq_ignore_ascii_case(name))?;
-        crate::texture_roles::canonical(&slot.file)
+        texture_roles::canonical(&slot.file)
     }
 
     Some(path(primary, name)?.eq_ignore_ascii_case(&path(wear, name)?))

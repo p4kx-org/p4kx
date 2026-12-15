@@ -187,6 +187,18 @@ fn layers_for(material: &Material, target: LayerTarget) -> Option<Layered> {
         .filter_map(|layer| plan_of(material, target, layer, &mut refused))
         .collect();
     layers.truncate(MAX_BAKED_LAYERS);
+    if target == LayerTarget::Preview
+        && let [base] = layers.as_mut_slice()
+        && base.diffuse.is_none()
+        && base.specular_map.is_none()
+        && let Some((source, scale)) = primary::macro_map(material)
+        && scale.to_bits() != 1.0_f32.to_bits()
+    {
+        // A non-unit macro shades the complete coat, including its metallic contribution.
+        base.diffuse = Some((source, [scale; 2]));
+        base.colour = preview::painted_shading(material).colour;
+        base.metal = 0.0;
+    }
     let mapped = layers.iter().any(|layer| {
         layer.diffuse.is_some()
             || layer.specular_map.is_some()

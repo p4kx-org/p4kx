@@ -52,17 +52,18 @@ fn plain_paint_repeats_its_macro_map_independently_of_material_order() -> TestRe
     Ok(())
 }
 
-fn flat_coats() -> MaterialStatus {
+fn flat_coats(blue: &str, grey: &str) -> MaterialStatus {
     let coat = TestMtlMaterial::new("paint")
         .shader("Layer")
         .diffuse([1.0; 3])
         .specular([0.04; 3])
         .texture("TexSlot2", "objects/test/coat_ddna.tif");
-    let panel = |name, palette| {
+    let panel = |name, palette, scale| {
         TestMtlMaterial::new(name)
             .shader("HardSurface")
             .string_gen_mask("%MACRO_AO_MAP%WEAR_LAYER")
             .public_param("WearBlendBase", "0")
+            .public_param("MacroTiling", scale)
             .texture("TexSlot1", AO)
             .layer_with(&[
                 ("Name", "Primary"),
@@ -71,7 +72,11 @@ fn flat_coats() -> MaterialStatus {
             ])
             .layer_with(&[("Name", "Wear"), ("Path", "layers/wear.mtl")])
     };
-    let slots = [super::unused(), panel("blue", "1"), panel("grey", "2")];
+    let slots = [
+        super::unused(),
+        panel("blue", "1", blue),
+        panel("grey", "2", grey),
+    ];
     let files = vec![
         ("layers/primary", TestMtl::single(&coat).cryxml()),
         (
@@ -85,7 +90,7 @@ fn flat_coats() -> MaterialStatus {
 #[test]
 fn flat_paints_share_the_macro_sample_and_keep_their_own_tint() -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = flat_coats();
+    let status = flat_coats("1", "1");
     let blue = TintEntry {
         tint: [0.25, 0.5, 0.75],
         specular: [0.04; 3],
@@ -129,6 +134,60 @@ fn flat_paints_share_the_macro_sample_and_keep_their_own_tint() -> TestResult {
     let paint = palette.apply(material).ok_or("paint")?;
     assert!(p4kx_gltf::preview_needs_sample(&paint));
     assert!(p4kx_gltf::layered_base_key(&paint).is_none());
+    Ok(())
+}
+
+#[test]
+fn flat_paints_respect_their_macro_scale_in_samples_and_preview() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let black = [0, 0, 0, 255];
+    let white = [255; 4];
+    let image = super::image([black, white, black, white])?;
+    let paint = TintEntry {
+        tint: [0.25, 0.5, 0.75],
+        specular: [0.04; 3],
+        glossiness: 160.0,
+    };
+    let palette = TintPalette::new("paint", [paint; 3], [1.0; 3]);
+    for (blue, grey) in [("1", "0.5"), ("0.5", "1")] {
+        let status = flat_coats(blue, grey);
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("hull", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default().sized().with(AO, &image);
+        let options = GlbOptions::default().with_colour_samples();
+        let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+        let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+        for (index, name, scale) in [(1, "blue", blue), (2, "grey", grey)] {
+            let image = base_of(&textured, name)?;
+            let mean = |x| -> Result<_, Box<dyn std::error::Error>> {
+                let red = image.pixel(x, 0).ok_or("macro pixel")?[0];
+                Ok(p4kx_model::srgb8_to_linear(red))
+            };
+            let light = f32::midpoint(mean(0)?, mean(1)?);
+            let expected = if scale == "1" { 0.5 } else { 0.25 };
+            assert!((light - expected).abs() < 0.002, "macro intensity {light}");
+            let slot = support::material(&sampled, name)?;
+            let factor = slot.pbr_metallic_roughness().base_color_factor();
+            for (sample, tint) in factor.into_iter().zip(paint.tint) {
+                assert!(
+                    light.mul_add(-tint, sample).abs() < 0.003,
+                    "{name} {scale} {factor:?}"
+                );
+            }
+            if scale != "1" {
+                let layer = status
+                    .library()
+                    .and_then(|lib| lib.material(index))
+                    .ok_or("panel")?;
+                let panel = palette.apply(layer).ok_or("paint")?;
+                let tiled =
+                    p4kx_gltf::layered_base_texture(&panel, &loader, 4).ok_or("scaled panel")?;
+                let rgb = tiled.mean_colour().ok_or("colour")?;
+                assert_eq!(factor[..3], rgb);
+            }
+        }
+    }
     Ok(())
 }
 

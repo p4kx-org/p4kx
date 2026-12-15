@@ -113,6 +113,7 @@ fn layer_key(material: &Material) -> Option<String> {
     }
     if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
         || primary::weathered_panel(material)
+        || primary::macro_map(material).is_some()
     {
         return Some(plan.fingerprint(false));
     }
@@ -188,8 +189,9 @@ fn unmasked_diffuse(path: &str) -> bool {
 
 fn plain_sample(material: &Material) -> Option<(String, [f32; 3])> {
     if !material.layers.is_empty() {
-        let path = primary::macro_map(material)?;
-        return Some((path, preview::preview_base(material, false).0));
+        let (source, scale) = primary::macro_map(material)?;
+        return (scale.to_bits() == 1.0_f32.to_bits())
+            .then(|| (source.path, preview::preview_base(material, false).0));
     }
     if !texture_roles::plain_illum(material) || material.stencil_motif().is_some() {
         return None;
