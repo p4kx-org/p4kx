@@ -67,8 +67,8 @@ def opaque_diffuse(
     return tile
 
 
-def shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
-    """Checks the inactive wear layer against the primary panel image."""
+def _panel_wear(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
+    """Returns the wear layer for a matching, opaque panel binding."""
     binding = desc.layers[1]
     wear = layer_maps(desc, binding, context.materials[binding.material])
     required = {"VERTCOLORS", "WEAR_LAYER"}
@@ -78,9 +78,51 @@ def shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlo
         or wear.palette or wear.layers or wear.stencil
         or wear.alpha_mode != "opaque" or wear.alpha_test or wear.opacity != 1.0
     ):
+        return None
+    return wear
+
+
+def shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
+    """Checks the inactive wear layer against the primary panel image."""
+    wear = _panel_wear(desc, context)
+    if not wear:
         return False
     other = opaque_diffuse(wear, context, shared=True)
     return other is not None and other.texture == tile.texture
+
+
+def _panel_slots(
+    source: MaterialDesc, context: BuildContext, *layouts: set[tuple[str, str]],
+) -> bool:
+    """Checks authored slots before unavailable images can disappear from the graph."""
+    slots = {(slot.slot.casefold(), slot.usage) for slot in source.textures}
+    if len(slots) != len(source.textures) or slots not in layouts:
+        return False
+    return all(
+        slot.texture and not slot.u_oscillator and (context.loadable is None or context.loadable(slot.texture))
+        for slot in source.textures
+    )
+
+
+def matches_panel_wear(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
+    """Checks the inactive paint binding or the unbound black layer without diffuse input."""
+    binding = desc.layers[1]
+    if binding.palette:
+        return binding.palette == desc.layers[0].palette
+    wear = context.materials[binding.material]
+    if wear.diffuse != BLACK or wear.slot("diffuse"):
+        return shared_wear_tile(desc, context, tile)
+    if not _panel_wear(desc, context):
+        return False
+    primary = context.materials[desc.layers[0].material]
+    normal = {("texslot2", "normal")}
+    return (
+        primary.number("DetailDiffuse") is not None
+        and _panel_slots(wear, context, normal, normal | {("texslot6", "specular"), ("texslot8", "other")})
+        and _panel_slots(primary, context, normal | {
+            ("texslot1", "diffuse"), ("texslot7", "detail"), ("texslot8", "other"),
+        })
+    )
 
 
 def coloured_panel(desc: MaterialDesc, context: BuildContext) -> PaletteColours | None:

@@ -257,7 +257,7 @@ DETAIL = slot("TexSlot7", "detail", "t0002")
 def hull_paint(
     *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
     loadable=None, current=None, base=WHITE, wear_maps=None, child_params=(), secondary=HULL,
-    check_graph=None, **fields,
+    check_graph=None, wear_diffuse=WHITE, **fields,
 ):
     parent = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
@@ -272,7 +272,7 @@ def hull_paint(
     materials = parse_materials([
         parent, description("x0002", "Layer", diffuse=list(base), textures=list(child),
                             parameters=list(child_params)),
-        description("x0003", "Layer", textures=wear_maps),
+        description("x0003", "Layer", textures=wear_maps, diffuse=list(wear_diffuse)),
     ], [])
     desc = materials["x0001"]
     palette = Palette("p0001", "test", primary, secondary, HULL, WHITE)
@@ -411,6 +411,85 @@ def panel_paint(**fields):
 
 RED_COAT = PaletteColours((0.36, 0.04, 0.04), (0.42, 0.03, 0.03), 170.0)
 RED_METAL = PaletteColours((0.12, 0.01, 0.02), (0.29, 0.04, 0.02), 170.0)
+PANEL_NORMAL = slot("TexSlot2", "normal", "t0005")
+WEAR_SPECULAR = slot("TexSlot6", "specular", "t0006")
+
+
+def black_wear_panel(**fields):
+    options = dict(
+        child=[DIFFUSE, PANEL_NORMAL, DETAIL, PANEL_AUX],
+        child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+        wear_diffuse=BLACK, wear_maps=[PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX],
+    )
+    options.update(fields)
+    return panel_paint(**options)
+
+
+def test_black_wear_bound_to_the_same_palette_keeps_the_primary_image():
+    _, paint = black_wear_panel(
+        layers=[layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="primary")],
+    )
+    assert paint is not None
+    expected = tuple(0.5 * channel for channel in RED)
+    assert paint.average([(0, 0)], {"t0001": image((0.5,) * 3)}.get) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(("detail", "wear_maps"), [
+    (False, [PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX]),
+    (True, [PANEL_NORMAL]),
+])
+def test_inactive_black_wear_keeps_only_the_primary_shader_inputs(detail, wear_maps):
+    flags = ["VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP"]
+    if detail:
+        flags.append("USE_DETAIL_MAPS")
+    material, paint = black_wear_panel(gen_mask=flags, wear_maps=wear_maps)
+    assert material.diffuse_color == (*RED, 1.0)
+    assert paint is not None
+    samples = {"t0001": image(WHITE, (0.5,) * 3)}
+    if detail:
+        assert paint.average([(0.3, 0)], samples.get) is None
+        samples["t0002"] = image((1.0, 0.0, 0.0))
+    expected = tuple((0.75 if detail else 0.5) * c for c in RED)
+    assert paint.average([(0.3, 0)], samples.get) == pytest.approx(expected)
+    custom, paint = black_wear_panel(gen_mask=flags, wear_maps=wear_maps, current=BLUE)
+    assert paint is None
+    assert custom.diffuse_color == (*BLUE, 1.0)
+
+
+@pytest.mark.parametrize("options", [
+    {"factor": BLUE},
+    {"primary": RED_COAT, "factor": RED_COAT.tint},
+    {"primary": RED_METAL, "factor": RED_METAL.tint},
+    {"primary": HULL, "factor": HULL.specular},
+    {"layers": [layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="secondary")]},
+    {"layer_shares": [0.8, 0.2]},
+    {"parameters": []},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.3"}]},
+    {"gen_mask": ["VERTCOLORS", "WEAR_LAYER", "USE_SPECULAR_MAPS"]},
+    {"wear_diffuse": (0.01, 0.0, 0.0)},
+    {"wear_maps": [PANEL_NORMAL, dict(DIFFUSE, texture=None)]},
+    {"wear_maps": [PANEL_NORMAL, dict(DIFFUSE, texture="t0007")]},
+    {"wear_maps": [PANEL_NORMAL, WEAR_SPECULAR]},
+    {"wear_maps": [PANEL_NORMAL, PANEL_AUX]},
+    {"wear_maps": [PANEL_NORMAL, WEAR_SPECULAR, WEAR_SPECULAR, PANEL_AUX]},
+    {"wear_maps": [PANEL_NORMAL, dict(WEAR_SPECULAR, texture=None), PANEL_AUX]},
+    {"wear_maps": [PANEL_NORMAL, dict(WEAR_SPECULAR, slot="TexSlot5"), PANEL_AUX]},
+    {"wear_maps": [PANEL_NORMAL, WEAR_SPECULAR, dict(PANEL_AUX, usage="blend")]},
+    {"wear_maps": [PANEL_NORMAL, DETAIL]},
+    {"wear_maps": [PANEL_NORMAL, PANEL_NORMAL]},
+    {"wear_maps": []},
+    {"child_params": []},
+    {"child_params": [{"name": "DetailDiffuse", "value": "NaN"}]},
+    {"child": [DIFFUSE, PANEL_NORMAL, DETAIL]},
+    {"child": [DIFFUSE, PANEL_NORMAL, dict(DETAIL, texture=None), PANEL_AUX]},
+    {"child": [DIFFUSE, PANEL_NORMAL, DETAIL, DETAIL, PANEL_AUX]},
+    {"alpha": "opacity"},
+    {"loadable": lambda key: key != "t0001"},
+    {"loadable": lambda key: key != "t0006"},
+])
+def test_black_wear_requires_a_neutral_coat_and_an_unambiguous_layer_layout(options):
+    _, paint = black_wear_panel(**options)
+    assert paint is None
 
 
 def red_panel(entry, wear=WEAR, **fields):

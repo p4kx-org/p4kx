@@ -15,7 +15,7 @@ from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, shared_wear_tile,
+    coloured_panel, coloured_reflection, inactive_wear, matches_panel_wear, opaque_diffuse, palette_base,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
@@ -195,17 +195,15 @@ def _tiled_primary(
         return None
     if blend.inputs.get("Metallic A") != 0.0:
         return None
-    shared = desc.layers[1].palette is None
-    if not shared and desc.layers[0].palette != desc.layers[1].palette:
-        return None
+    unbound = desc.layers[1].palette is None
     primary = spec.linked(blend.key, "Colour A")
     binding = desc.layers[0]
     source = layer_maps(desc, binding, context.materials[binding.material])
-    detail = source.slot("detail") if shared else None
-    tile = opaque_diffuse(source, context, shared=shared, detail=detail)
+    detail = source.slot("detail") if unbound else None
+    tile = opaque_diffuse(source, context, shared=unbound, detail=detail)
     if not primary or primary.socket != "Result" or source.diffuse != WHITE or not tile:
         return None
-    if shared and not shared_wear_tile(desc, context, tile):
+    if not matches_panel_wear(desc, context, tile):
         return None
     mix = spec.node(primary.key)
     if detail:
