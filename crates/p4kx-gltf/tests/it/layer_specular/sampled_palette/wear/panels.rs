@@ -55,8 +55,7 @@ fn top_coat(name: &str, weight: &str, slot: &str) -> TestMtlMaterial {
         ])
 }
 
-fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus {
-    let panel = top_coat(name, weight, slot);
+fn overlay(panel: TestMtlMaterial, mapped: bool) -> MaterialStatus {
     let coat = |name| {
         dielectric_layer(name)
             .texture("TexSlot2", "objects/test/coat_ddna.dds")
@@ -74,15 +73,20 @@ fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus
 fn overlays_keep_their_share_over_tiled_and_solid_paint() -> TestResult {
     let unbound = Some([0.1875, 0.375, 0.8125]);
     let tinted = Some([0.1875, 0.375, 0.75]);
-    for (name, weight, slot, mapped, expected) in [
-        ("Secondary", "0.25", "0", true, Some([0.1875, 0.0, 0.25])),
-        ("Secondary", "0.25", "0", false, unbound),
-        ("Secondary", "0.25", "2", false, tinted),
-        ("Wear", "0.25", "0", false, unbound),
-        ("Secondary", "bad", "0", true, None),
-        ("Secondary", "0.25", "2", true, None),
+    let secondary = |slot| top_coat("Secondary", "0.25", slot);
+    let coat =
+        |slot| secondary(slot).string_gen_mask("%VERTCOLORS%SECONDARY_LAYER%USE_DETAIL_MAPS");
+    for (parent, mapped, expected) in [
+        (secondary("0"), true, Some([0.1875, 0.0, 0.25])),
+        (secondary("0"), false, unbound),
+        (secondary("2"), false, tinted),
+        (coat("1"), false, tinted),
+        (coat("2"), false, None),
+        (top_coat("Wear", "0.25", "0"), false, unbound),
+        (top_coat("Secondary", "bad", "0"), true, None),
+        (secondary("2"), true, None),
     ] {
-        let status = overlay(name, weight, slot, mapped);
+        let status = overlay(parent, mapped);
         check_overlay(&status, mapped, expected)?;
     }
     Ok(())

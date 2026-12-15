@@ -196,6 +196,7 @@ pub(super) fn tiled_overlay(material: &Material) -> bool {
     let Some((base, top, weight)) = super::panels::panel_pair(material) else {
         return false;
     };
+    let damage = flag(material, "USE_DAMAGE_MAP");
     weight > 0.0
         && weight < 1.0
         && material
@@ -208,10 +209,10 @@ pub(super) fn tiled_overlay(material: &Material) -> bool {
         && material.textures.is_empty()
         && material.glow == 0.0
         && preview::black(material.emissive)
-        && flag(material, "USE_DAMAGE_MAP")
-        && (local(top)
+        && ((damage && local(top))
             || (flag(material, "SECONDARY_LAYER")
                 && preview::has_paint(top)
+                && (damage || base.palette_slot() == top.palette_slot())
                 && base
                     .surface
                     .as_ref()
