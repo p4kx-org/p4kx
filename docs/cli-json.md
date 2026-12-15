@@ -571,7 +571,7 @@ With `--materials textures` the textures of all parts are embedded at the mip `-
 parts use it), `texture_pixels` their pixels, `textured_materials` the materials that have a
 texture, and `texture_fallbacks` the textures that were left out (objects with `material`,
 `role`, `file` and `reason`, as for `p4kx model glb`): their materials keep the plain colour. All
-four are 0 or empty with `--materials colours` (the default) or `--materials sampled`.
+four are 0 or empty with `--materials sampled` (the default) or `--materials colours`.
 With `--materials sampled`, primitives using different regions of one diffuse atlas
 can produce distinct GLB materials from the same source slot. This can affect
 `shared_materials`. For cutouts, the colour comes from texels passing the alpha test

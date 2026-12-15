@@ -266,8 +266,8 @@ tiles and a white specular multiplier, the plain GLB uses the tinted diffuse col
 It keeps the material's metalness and roughness. The default library options and CLI
 `--materials colours` require no image reads.
 
-The Entities viewer's Colours export and `entity glb --materials sampled` can derive
-a flat base colour from DDS images. They average RGB in linear light at mip 8 for
+The Entities viewer's Colours export and the `entity glb` default (`--materials sampled`)
+can derive a flat base colour from DDS images. They average RGB in linear light at mip 8 for
 ordinary maps. Sampling requires UVs and preserves metalness and roughness. If a
 sample is unavailable, the material keeps its plain colour. The GLB contains no images.
 

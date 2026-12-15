@@ -103,7 +103,7 @@ fn colours_mode_applies_palettes_without_textures() -> TestResult {
     let archive = write_archive(dir.path(), livery_entries())?;
     let out = dir.path().join("ship.glb");
 
-    let run = glb(&archive, &out, &[], true)?;
+    let run = glb(&archive, &out, &["--materials", "colours"], true)?;
 
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let report: Value = serde_json::from_str(&run.stdout)?;
@@ -153,9 +153,10 @@ fn sampled_colours_use_the_reflection_map_without_embedding_it() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = write_archive(dir.path(), reflective_hull())?;
     let out = dir.path().join("ship.glb");
-    let plain: &[&str] = &[];
+    let plain: &[&str] = &["--materials", "colours"];
     let sampled: &[&str] = &["--materials", "sampled"];
-    for (args, expected) in [(plain, [1.0; 4]), (sampled, [0.0, 1.0, 0.0, 1.0])] {
+    let green = [0.0, 1.0, 0.0, 1.0];
+    for (args, expected) in [(plain, [1.0; 4]), (sampled, green), (&[][..], green)] {
         let run = glb(&archive, &out, args, true)?;
         assert_eq!(run.code, Some(0), "{}", run.stderr);
         let report: Value = serde_json::from_str(&run.stdout)?;

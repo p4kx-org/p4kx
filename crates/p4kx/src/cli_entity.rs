@@ -14,9 +14,9 @@ use crate::exit::EXIT_CODES_HELP;
 /// The material modes of `p4kx entity glb --materials`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum EntityMaterialsArg {
-    /// Plain colours without textures.
+    /// Write plain colours without reading material images.
     Colours,
-    /// Use average colours from eligible opaque material maps without embedding images.
+    /// Sample eligible material maps for flat colours without embedding images.
     Sampled,
     /// Embed shared PNG images and list unreadable maps that leave their plain colour.
     Textures,
@@ -174,7 +174,7 @@ pub(crate) struct EntityGlbArgs {
     /// Choose how to write each material's base colour, opacity, roughness, metalness and
     /// emissive colour. The Entity's material library overrides the model's. Each part uses
     /// its own tint palette or its library's default. Unresolved palettes are listed.
-    #[arg(long, value_enum, value_name = "MODE", default_value_t = EntityMaterialsArg::Colours)]
+    #[arg(long, value_enum, value_name = "MODE", default_value_t = EntityMaterialsArg::Sampled)]
     pub(crate) materials: EntityMaterialsArg,
     /// The mip level of the textures of every part with --materials textures: 0 is the largest,
     /// each level halves the width and height; a texture with fewer mips gives its smallest.

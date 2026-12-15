@@ -269,8 +269,9 @@ for the detailed evidence, including source-use references, when the report supp
   that of every Entity of its default Loadout, each placed at its port as a node named
   `<port>/<entity>` below the node of the Entity it is attached to. `--lod <n>` applies to every
   model. The Entity's material library overrides its model's library.
-  `--materials colours` (the default) writes flat colours without reading images.
-  `--materials sampled` uses linear RGB averages for eligible `HardSurface` layers and
+  `--materials colours` writes flat colours without reading material images.
+  `--materials sampled` (the default) matches the Colours export in the Entities viewer.
+  It uses linear RGB averages for eligible `HardSurface` layers and
   unpainted `Illum` diffuse maps. It requests DDS mip 8 for ordinary maps and mip 4 for
   cutouts and eligible opaque diffuse atlases. Each primitive gets a flat colour from
   the atlas regions its triangles use. For cutouts, only texels passing the alpha test
