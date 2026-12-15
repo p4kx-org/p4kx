@@ -71,17 +71,14 @@ fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus
 }
 
 #[test]
-fn an_unbound_overlay_keeps_its_share_over_tiled_and_solid_paint() -> TestResult {
+fn overlays_keep_their_share_over_tiled_and_solid_paint() -> TestResult {
+    let unbound = Some([0.1875, 0.375, 0.8125]);
+    let tinted = Some([0.1875, 0.375, 0.75]);
     for (name, weight, slot, mapped, expected) in [
         ("Secondary", "0.25", "0", true, Some([0.1875, 0.0, 0.25])),
-        (
-            "Secondary",
-            "0.25",
-            "0",
-            false,
-            Some([0.1875, 0.375, 0.8125]),
-        ),
-        ("Wear", "0.25", "0", false, Some([0.1875, 0.375, 0.8125])),
+        ("Secondary", "0.25", "0", false, unbound),
+        ("Secondary", "0.25", "2", false, tinted),
+        ("Wear", "0.25", "0", false, unbound),
         ("Secondary", "bad", "0", true, None),
         ("Secondary", "0.25", "2", true, None),
     ] {

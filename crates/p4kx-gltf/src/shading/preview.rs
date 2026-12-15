@@ -202,13 +202,19 @@ pub fn preview_base(material: &Material, plain_map: bool) -> ([f32; 3], Option<S
     (colour, path)
 }
 
-/// Returns metallic paint carried entirely by the reflectance of an opaque black coat.
-pub(crate) fn reflected_black_paint(material: &Material) -> Option<super::Shading> {
+/// Returns opaque paint whose hue comes entirely from its palette reflection.
+pub(crate) fn reflected_paint(material: &Material) -> Option<super::Shading> {
     let paint = material.layers.first()?.palette_entry?;
-    if !black(paint.tint)
-        || preview_lighting(material) != PreviewLighting::Metal
+    if preview_lighting(material) != PreviewLighting::Metal
         || crate::material_alpha::uses_alpha(material)
-        || preview_needs_sample(material)
+    {
+        return None;
+    }
+    let reflected_tile =
+        primary_paint::tile_colour(material) == Some(primary_paint::TileColour::Reflection);
+    if !reflected_tile
+        && (preview_needs_sample(material)
+            || (!black(paint.tint) && !primary_paint::shared_reflection(material)))
     {
         return None;
     }

@@ -9,7 +9,8 @@ use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
-use p4kx_model::{MaterialStatus, TintPalette, Transform};
+use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
+use p4kx_testkit::TestMtlMaterial;
 
 const SPECULAR: &str = "objects/test/panel_spec.dds";
 const FLAGS: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_SPECULAR_MAPS%USE_DETAIL_MAPS";
@@ -25,6 +26,10 @@ fn status(binding: &str, weight: &str, reflection: &str, stencil: Option<&str>) 
             .public_param("StencilDiffuseColor2", tint)
             .public_param("StencilDiffuseColor3", "1,1,1");
     }
+    with_reflection(panel, reflection)
+}
+
+fn with_reflection(panel: TestMtlMaterial, reflection: &str) -> MaterialStatus {
     let coat = |name, base, spec| {
         dielectric_layer(name)
             .texture("TexSlot1", base)
@@ -72,6 +77,48 @@ fn the_wear_image_modulates_only_its_tinted_share_of_the_paint() -> TestResult {
             pixel.as_ref(),
             "preview and texture export"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_reflection_retains_the_hue_with_and_without_macro_shading() -> TestResult {
+    const AO: &str = "objects/test/shading_diff.dds";
+    let model = scene_support::read_cube()?;
+    let entry = TintEntry {
+        tint: [0.01; 3],
+        specular: [0.12, 0.02, 0.02],
+        ..PAINT
+    };
+    let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
+    let tile = layer_textures::uniform([0, 255, 255, 255])?;
+    let parent = shared_tile_panel("0", "0").string_gen_mask(FLAGS);
+    let shaded = parent
+        .clone()
+        .string_gen_mask(&format!("{FLAGS}%MACRO_AO_MAP"))
+        .texture("TexSlot1", AO);
+    for (panel, expected) in [(parent, entry.specular), (shaded, [0.0, 0.02, 0.02])] {
+        let status = with_reflection(panel, SPECULAR);
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default()
+            .sized()
+            .with(AO, &tile)
+            .with("objects/test/coat_ddna.dds", &tile);
+        let options = GlbOptions::default().with_colour_samples();
+        let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+        let value = colour(&sampled, NAME)?;
+        assert!(scene_support::close(value, expected), "{value:?}");
+        let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+        let slot = support::material(&textured, NAME)?;
+        let pbr = slot.pbr_metallic_roughness();
+        assert_eq!(
+            colour(&textured, NAME)?,
+            entry.specular,
+            "reflection factor"
+        );
+        assert_eq!(pbr.metallic_factor(), 1.0, "metallic paint");
     }
     Ok(())
 }

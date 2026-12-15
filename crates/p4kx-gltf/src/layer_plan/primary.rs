@@ -109,10 +109,10 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     if preview::black(paint.tint) && !reflective {
         return None;
     }
-    if surface
-        .textures
-        .iter()
-        .any(|slot| slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT) || slot.is_layer_reflectance(false))
+    if !(flag(material, "USE_SPECULAR_MAPS") && finishes::reflected_panel(surface))
+        && surface.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT) || slot.is_layer_reflectance(false)
+        })
     {
         return None;
     }

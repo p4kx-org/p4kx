@@ -53,7 +53,7 @@ fn wear_inputs(material: &Material) -> bool {
             .is_some_and(|file| TextureRole::of("TexSlot7", file) == TextureRole::Mask)
 }
 
-fn reflected_panel(surface: &LayerSurface) -> bool {
+pub(super) fn reflected_panel(surface: &LayerSurface) -> bool {
     let mut maps = surface.textures.iter().filter(|slot| {
         slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
             || slot.map.eq_ignore_ascii_case(super::REFLECTION.0)
@@ -136,6 +136,52 @@ fn sticker(material: &Material, paint: &MaterialLayer, wear: &MaterialLayer) -> 
 
 fn local(layer: &MaterialLayer) -> bool {
     layer.attribute("PaletteTint") == Some("0") && layer.palette_entry.is_none()
+}
+
+fn overlay_base(surface: &LayerSurface) -> bool {
+    const BLEND: (&str, TextureRole) = ("TexSlot8", TextureRole::Blend);
+    const DETAIL: (&str, TextureRole) = ("TexSlot7", TextureRole::Other);
+    surface.is_layer_shader()
+        && preview::white(surface.diffuse)
+        && (super::has_slots(surface, &[super::NORMAL, BLEND])
+            || super::has_slots(surface, &[super::NORMAL, DETAIL, BLEND])
+            || super::has_slots(
+                surface,
+                &[super::NORMAL, DETAIL, ("TexSlot8", TextureRole::Other)],
+            )
+            || (super::has_slots(surface, super::panels::COMPACT)
+                && super::diffuse_tile(surface).is_some()))
+}
+
+pub(super) fn tiled_overlay(material: &Material) -> bool {
+    let Some((base, top, weight)) = super::panels::panel_pair(material) else {
+        return false;
+    };
+    weight > 0.0
+        && weight < 1.0
+        && material
+            .string_gen_mask
+            .split('%')
+            .all(|value| super::panel_flag(value) || value == "SECONDARY_LAYER")
+        && flag(material, "VERTCOLORS")
+        && preview::has_paint(base)
+        && base.surface.as_ref().is_some_and(overlay_base)
+        && material.textures.is_empty()
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && flag(material, "USE_DAMAGE_MAP")
+        && (local(top)
+            || (flag(material, "SECONDARY_LAYER")
+                && preview::has_paint(top)
+                && base
+                    .surface
+                    .as_ref()
+                    .is_some_and(|s| diffuse_path(s).is_none())))
+        && top.surface.as_ref().is_some_and(|surface| {
+            preview::white(surface.diffuse)
+                && super::has_slots(surface, super::panels::COMPACT)
+                && super::diffuse_tile(surface).is_some()
+        })
 }
 
 fn local_wear(material: &Material, wear: &MaterialLayer) -> bool {

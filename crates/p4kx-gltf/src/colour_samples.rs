@@ -12,7 +12,7 @@ use crate::layer_view;
 use crate::layout::Layout;
 use crate::material_alpha::alpha_of;
 use crate::materials::Slot;
-use crate::shading::preview::{self, PreviewLighting};
+use crate::shading::preview;
 use crate::texture_cache::MAX_DECODE_PIXELS;
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_plan::{PartSlots, TextureSet};
@@ -175,17 +175,6 @@ fn layer_key(material: &Material) -> Option<String> {
     Some(plan.fingerprint(false))
 }
 
-fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
-    let paint = material.layers.first()?.palette_entry?;
-    if preview::black(paint.tint) {
-        return preview::reflected_black_paint(material).map(|shade| shade.colour);
-    }
-    (preview::preview_lighting(material) == PreviewLighting::Metal
-        && (primary::tile_colour(material) == Some(primary::TileColour::Reflection)
-            || (primary::shared_reflection(material) && !preview::preview_needs_sample(material))))
-    .then(|| preview::painted_shading(material).colour)
-}
-
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {
     try_load_colour(loader, path, mip).ok().flatten()
 }
@@ -280,9 +269,9 @@ pub(crate) fn sample(
             {
                 result.slots.entry(id).or_default().intact_base = Some(paint.colour);
             } else if cutoff == 0.0
-                && let Some(colour) = reflected_paint(material)
+                && let Some(paint) = preview::reflected_paint(material)
             {
-                result.slots.entry(id).or_default().sampled_colour = Some(colour);
+                result.slots.entry(id).or_default().sampled_colour = Some(paint.colour);
             }
         }
     }

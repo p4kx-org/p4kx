@@ -24,7 +24,8 @@ pub(super) const MATTE: &[(&str, TextureRole)] = &[
     ("TexSlot8", TextureRole::Other),
 ];
 
-const COMPACT: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
+pub(super) const COMPACT: &[(&str, TextureRole)] =
+    &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
 
 fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
     const DETAILED: &[(&str, TextureRole)] = &[
@@ -42,16 +43,14 @@ fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
 
 fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
     let normal = super::flag(material, "MACRO_NORMAL_MAP");
-    super::flag(material, "WEAR_LAYER")
-        && material.string_gen_mask.split('%').all(|value| {
-            super::panel_flag(value)
-                || extra_flags.contains(&value)
-                || matches!(
-                    value,
-                    "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
-                )
-        })
-        && material.textures.len() == 1 + usize::from(normal)
+    material.string_gen_mask.split('%').all(|value| {
+        super::panel_flag(value)
+            || extra_flags.contains(&value)
+            || matches!(
+                value,
+                "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
+            )
+    }) && material.textures.len() == 1 + usize::from(normal)
         && normal == macro_normal(material)
         && super::macro_source(material).is_some()
 }
@@ -72,7 +71,8 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
             && local_tile(material, surface);
     }
     // A macro shading map does not replace the tiled colour of the active coat.
-    macro_layout(material, &[])
+    super::flag(material, "WEAR_LAYER")
+        && macro_layout(material, &[])
         && (local_tile(material, surface)
             || (has_slots(surface, super::AUXILIARY_PANEL) && diffuse_tile(surface).is_some()))
 }
@@ -135,39 +135,6 @@ pub(super) fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &Materi
         return None;
     }
     Some((base, top, super::blend_weight(material, top)?))
-}
-
-fn overlay_base(surface: &LayerSurface) -> bool {
-    const BLEND: (&str, TextureRole) = ("TexSlot8", TextureRole::Blend);
-    const DETAIL: (&str, TextureRole) = ("TexSlot7", TextureRole::Other);
-    surface.is_layer_shader()
-        && preview::white(surface.diffuse)
-        && (has_slots(surface, &[NORMAL, BLEND])
-            || has_slots(surface, &[NORMAL, DETAIL, BLEND])
-            || has_slots(surface, &[NORMAL, DETAIL, ("TexSlot8", TextureRole::Other)])
-            || (has_slots(surface, COMPACT) && diffuse_tile(surface).is_some()))
-}
-
-fn local_overlay(material: &Material) -> bool {
-    let Some((base, top, weight)) = panel_pair(material) else {
-        return false;
-    };
-    weight > 0.0
-        && weight < 1.0
-        && material
-            .string_gen_mask
-            .split('%')
-            .all(|flag| super::panel_flag(flag) || flag == "SECONDARY_LAYER")
-        && super::flag(material, "VERTCOLORS")
-        && preview::has_paint(base)
-        && base.surface.as_ref().is_some_and(overlay_base)
-        && top.attribute("PaletteTint") == Some("0")
-        && top.palette_entry.is_none()
-        && top.surface.as_ref().is_some_and(|surface| {
-            preview::white(surface.diffuse)
-                && has_slots(surface, COMPACT)
-                && diffuse_tile(surface).is_some()
-        })
 }
 
 fn tiled_wear(material: &Material) -> bool {
@@ -241,6 +208,21 @@ fn palette_maps(material: &Material, wear: &MaterialLayer, weight: f32) -> bool 
 }
 
 pub(super) fn tiled_palette(material: &Material) -> bool {
+    if let [base] = material.layers.as_slice() {
+        return opaque_surface(material)
+            && material.glow == 0.0
+            && preview::black(material.emissive)
+            && super::flag(material, "MACRO_AO_MAP")
+            && !super::flag(material, "WEAR_LAYER")
+            && super::flag(material, "USE_DAMAGE_MAP")
+            && base
+                .attribute("Name")
+                .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+            && base.palette_slot().is_some()
+            && painted_tile(base)
+            && colour_tile(base)
+            && macro_layout(material, &["PARALLAX_OCCLUSION_MAPPING"]);
+    }
     if !super::flag(material, "WEAR_LAYER") {
         return false;
     }
@@ -271,8 +253,8 @@ pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
         && material.glow == 0.0
         && preview::black(material.emissive)
         && super::flag(material, "USE_DAMAGE_MAP")
-        && ((tiles.iter().all(|tile| tile.diffuse.is_some()) && tiled_wear(material))
-            || local_overlay(material))
+        && tiles.iter().all(|tile| tile.diffuse.is_some())
+        && tiled_wear(material)
         && preview::preview_needs_sample(material)
 }
 
@@ -319,7 +301,9 @@ fn macro_normal(material: &Material) -> bool {
 
 /// Matches layered paint whose contributing tiles have unambiguous colour sources.
 pub(crate) fn weathered_panel(material: &Material) -> bool {
-    tiled_palette(material) || macro_normal_pair(material)
+    tiled_palette(material)
+        || macro_normal_pair(material)
+        || super::finishes::tiled_overlay(material)
 }
 
 fn macro_normal_pair(material: &Material) -> bool {

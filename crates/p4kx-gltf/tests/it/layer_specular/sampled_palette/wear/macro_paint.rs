@@ -88,6 +88,26 @@ fn a_palette_scales_the_active_tiles_with_or_without_parent_maps() -> TestResult
     )
 }
 
+#[test]
+fn a_single_palette_layer_samples_its_tile_and_macro_without_wear() -> TestResult {
+    let parent = crate::layer_specular::preview::painted_hull()
+        .string_gen_mask(
+            "%MACRO_AO_MAP%MACRO_NORMAL_MAP%VERTCOLORS%USE_DAMAGE_MAP%USE_SPECULAR_MAPS",
+        )
+        .texture("TexSlot1", MACRO)
+        .texture("TexSlot3", "objects/test/macro_ddn.dds");
+    let tile = dielectric_layer("base")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/base_ddna.dds")
+        .texture("TexSlot6", "objects/test/paint_spec.dds");
+    check_tiles(
+        &panel_status(parent, &tile, &tile),
+        PAINT,
+        [0.25, 0.0, 0.0],
+        2,
+    )
+}
+
 fn check_tiles(
     status: &MaterialStatus,
     entry: TintEntry,

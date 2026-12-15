@@ -347,7 +347,7 @@ fn material_shading(material: &Material, base: Option<BaseColour>) -> crate::Sha
     {
         crate::shading::preview::painted_shading(material)
     } else if base == Some(BaseColour::Material)
-        && let Some(paint) = crate::shading::preview::reflected_black_paint(material)
+        && let Some(paint) = crate::shading::preview::reflected_paint(material)
     {
         paint
     } else {
