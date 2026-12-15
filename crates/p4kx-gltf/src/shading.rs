@@ -74,10 +74,10 @@ impl Shading {
 }
 
 pub(crate) fn unpainted_dark_tile(material: &Material) -> bool {
-    let [layer] = material.layers.as_slice() else {
+    let Some(layer) = crate::layer_plan::primary::sole_layer(material) else {
         return false;
     };
-    layer.palette_entry.is_none()
+    !preview::has_paint(layer)
         && layer
             .surface
             .as_ref()

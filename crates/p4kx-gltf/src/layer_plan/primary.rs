@@ -73,15 +73,20 @@ fn opaque_coat(material: &Material) -> bool {
         && material.stencil().is_none()
 }
 
+/// Returns the sole layer, ignoring a wear overlay with an explicit zero weight.
+pub(crate) fn sole_layer(material: &Material) -> Option<&MaterialLayer> {
+    match material.layers.as_slice() {
+        [primary] => Some(primary),
+        [primary, wear] if disabled_wear(material, wear) => Some(primary),
+        _ => None,
+    }
+}
+
 fn coat(material: &Material) -> Option<Coat<'_>> {
     if !opaque_surface(material) {
         return None;
     }
-    let primary = match material.layers.as_slice() {
-        [primary] => primary,
-        [primary, wear] if disabled_wear(material, wear) => primary,
-        _ => return None,
-    };
+    let primary = sole_layer(material)?;
     let surface = primary.surface.as_ref()?;
     let paint = primary.palette_entry?;
     (primary.attribute("Name")?.eq_ignore_ascii_case("Primary")

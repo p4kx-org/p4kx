@@ -1,19 +1,83 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks single-coat dielectric paint with auxiliary detail inputs.
+//! Checks single-coat paint with auxiliary maps.
 
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, TintPalette, Transform};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
-use super::{PAINT, check_diffuse_read, colour};
-use crate::layer_specular::{DIFFUSE, NAME, cube_materials, preview};
+use super::{NEUTRAL, PAINT, REFLECTION, check_diffuse_read, colour};
+use crate::layer_specular::{self, DIFFUSE, NAME, cube_materials, preview};
 use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
 const FLAGS: &str = "%VERTCOLORS%USE_DAMAGE_MAP%USE_DETAIL_MAPS";
+
+fn check_missing_reflection(parent: TestMtlMaterial) -> TestResult {
+    let model = scene_support::read_cube()?;
+    let tint = p4kx_model::srgb8_to_linear(64);
+    let status = layer_textures::status(
+        &cube_materials(parent),
+        layer_specular::layer_files("Layer", "TexSlot6", REFLECTION, tint),
+    );
+    let palette = TintPalette::new("finish", [NEUTRAL; 3], [1.0; 3]);
+    let material = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("tile")?;
+    let painted = palette.apply(material);
+    let surface = painted.as_ref().unwrap_or(material);
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &layer_textures::uniform([255, 0, 0, 255])?);
+    let mut scene = Scene::new();
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+
+    let (glb, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+    let base = layer_textures::base_of(&glb, NAME)?;
+    let red = [64, 0, 0, 255];
+    assert!(
+        support::near(base.pixel(0, 0), red),
+        "textured GLB: {:?}",
+        base.pixel(0, 0)
+    );
+    let image = p4kx_gltf::layered_base_texture(surface, &loader, 0).ok_or("preview")?;
+    let pixel = image.image.pixels().first_chunk::<4>().copied();
+    assert!(support::near(pixel, red), "preview pixel {pixel:?}");
+    let factor = p4kx_gltf::preview_base(surface, false).0;
+    assert!(
+        scene_support::close(factor, [tint; 3]),
+        "flat preview {factor:?}"
+    );
+
+    let flat = GlbOptions::default();
+    let (glb, _) = scene_support::write(&scene, &flat, &loader)?;
+    let base = colour(&glb, NAME)?;
+    assert!(scene_support::close(base, [tint; 3]), "flat GLB {base:?}");
+    let (sampled, _) = scene_support::write(&scene, &flat.with_colour_samples(), &loader)?;
+    let sample = colour(&sampled, NAME)?;
+    assert!(
+        scene_support::close(sample, [tint, 0.0, 0.0]),
+        "GLB sample {sample:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn neutral_palette_preserves_dark_diffuse_on_missing_reflection() -> TestResult {
+    check_missing_reflection(preview::painted_hull())
+}
+
+#[test]
+fn disabled_wear_preserves_dark_diffuse_on_missing_reflection() -> TestResult {
+    let parent = layer_specular::parent("HardSurface", "%USE_SPECULAR_MAPS%WEAR_LAYER")
+        .public_param("WearBlendBase", "0")
+        .layer_with(&[("Name", "Wear"), ("Path", "layers/primary.mtl")]);
+    check_missing_reflection(parent)
+}
 
 fn panel() -> TestMtlMaterial {
     preview::painted_hull().string_gen_mask(FLAGS)
@@ -81,7 +145,7 @@ fn other_surface_inputs_keep_the_palette_fallback() -> TestResult {
             panel().string_gen_mask(&format!("{FLAGS}%WEAR_LAYER")),
             tile(),
         ),
-        (panel(), tile().texture("TexSlot6", super::REFLECTION)),
+        (panel(), tile().texture("TexSlot6", REFLECTION)),
         (panel(), tile().diffuse([0.3; 3])),
     ] {
         let status = status(parent, &layer);
