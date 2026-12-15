@@ -18,7 +18,7 @@ from .material_panel import (
     coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile, single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
-from .viewport_samples import BaseCoat, MetalWear
+from .viewport_samples import BaseCoat, VertexWear
 
 
 def _palette_coat(
@@ -133,7 +133,7 @@ def _primary_weight(desc: MaterialDesc, context: BuildContext, factor: Colour) -
     return shares[0]
 
 
-def _image_input(spec: GraphSpec, node: NodeSpec, socket: str, tile: TextureSlot) -> bool:
+def image_input(spec: GraphSpec, node: NodeSpec, socket: str, tile: TextureSlot) -> bool:
     image = spec.linked(node.key, socket)
     if not image or image.socket != "Color":
         return False
@@ -141,18 +141,18 @@ def _image_input(spec: GraphSpec, node: NodeSpec, socket: str, tile: TextureSlot
     return source.kind == "ShaderNodeTexImage" and source.texture == tile.texture
 
 
-def _multiplies_image(spec: GraphSpec, mix: NodeSpec, socket: str, tile: TextureSlot) -> bool:
+def multiplies_image(spec: GraphSpec, mix: NodeSpec, socket: str, tile: TextureSlot) -> bool:
     return (
         mix.kind == "ShaderNodeMix" and mix.props.get("blend_type") == "MULTIPLY"
         and mix.inputs.get("Factor") == 1.0 and not spec.linked(mix.key, "Factor")
-        and _image_input(spec, mix, socket, tile)
+        and image_input(spec, mix, socket, tile)
     )
 
 
-def _tinted_image(spec: GraphSpec, mix: NodeSpec, tile: TextureSlot, tint: Colour) -> bool:
+def tinted_image(spec: GraphSpec, mix: NodeSpec, tile: TextureSlot, tint: Colour) -> bool:
     return (
         mix.inputs.get("B") == tint and not spec.linked(mix.key, "B")
-        and _multiplies_image(spec, mix, "A", tile)
+        and multiplies_image(spec, mix, "A", tile)
     )
 
 
@@ -191,7 +191,7 @@ def single_palette_paint(
     if not output or output.socket != "Result":
         return None
     mix = spec.node(output.key)
-    if mix.props.get("data_type") != "RGBA" or not _tinted_image(spec, mix, tile, factor):
+    if mix.props.get("data_type") != "RGBA" or not tinted_image(spec, mix, tile, factor):
         return None
     return BaseCoat(tint, tile, entry.specular, None, layer.uv_tiling or 1.0)
 
@@ -209,7 +209,7 @@ def _flat_primary(
     return blend.inputs.get("Colour A") if blend.group == LAYER_BLEND and inactive_wear(desc, context) else None
 
 
-def _detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> NodeSpec | None:
+def detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> NodeSpec | None:
     """Traces the half-strength red-channel overlay to the tinted diffuse input."""
     base = spec.linked(overlay.key, "A")
     channel = spec.linked(overlay.key, "B")
@@ -221,7 +221,7 @@ def _detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> Nod
     ):
         return None
     split = spec.node(channel.key)
-    if split.kind != "ShaderNodeSeparateColor" or not _image_input(spec, split, "Color", detail):
+    if split.kind != "ShaderNodeSeparateColor" or not image_input(spec, split, "Color", detail):
         return None
     return spec.node(base.key)
 
@@ -268,8 +268,8 @@ def _tiled_primary(
         return None
     mix = spec.node(primary.key)
     if detail:
-        mix = _detail_base(spec, mix, detail)
-    if not mix or not _tinted_image(spec, mix, tile, factor):
+        mix = detail_base(spec, mix, detail)
+    if not mix or not tinted_image(spec, mix, tile, factor):
         return None
     coat = base_coat(desc, context, factor)
     if not coat or (chromatic(coat.specular) and not panel):
@@ -291,7 +291,7 @@ def palette_paint(
     if any(slot.usage not in {"normal", "detail", "blend", "gloss"} for slot in source.textures):
         return None
     macro = opaque_diffuse(desc, context)
-    if not macro or not _multiplies_image(spec, node, "B", macro):
+    if not macro or not multiplies_image(spec, node, "B", macro):
         return None
     colour = _flat_primary(desc, context, spec, node)
     if not colour or not all(isclose(a, b, abs_tol=WEIGHT_EPSILON) for a, b in zip(colour, factor)):
@@ -383,7 +383,7 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
     )
 
 
-def metal_wear(desc: MaterialDesc, context: BuildContext, spec: GraphSpec) -> MetalWear | None:
+def metal_wear(desc: MaterialDesc, context: BuildContext, spec: GraphSpec) -> VertexWear | None:
     """Resolves a constant metallic foundation and its vertex-controlled wear layer."""
     if (
         desc.alpha_mode != "opaque" or len(desc.layers) != 2 or not reads_vertex_colours(desc)
@@ -402,7 +402,7 @@ def metal_wear(desc: MaterialDesc, context: BuildContext, spec: GraphSpec) -> Me
         return None
     strength = desc.number("WearBlendBase")
     if strength == 0:
-        return MetalWear(WHITE, None, 0.0)
+        return VertexWear(WHITE, None, 0.0)
     wear = desc.layers[1]
     source = context.materials.get(wear.material)
     if not source or wear.palette or source.shader.casefold() != "layer":
@@ -410,7 +410,7 @@ def metal_wear(desc: MaterialDesc, context: BuildContext, spec: GraphSpec) -> Me
     if source.slot("specular") or source.slot("detail") or source.slot("occlusion"):
         return None
     if source.specular == WHITE:
-        return MetalWear(WHITE, None, 0.0)
+        return VertexWear(WHITE, None, 0.0)
     tint = layer_factor(desc, wear, source, None)
     layer = BaseCoat(tint, source.slot("diffuse"), source.specular, None, wear.uv_tiling or 1.0)
-    return MetalWear(WHITE, layer, 1.0 if strength is None else strength)
+    return VertexWear(WHITE, layer, 1.0 if strength is None else strength)

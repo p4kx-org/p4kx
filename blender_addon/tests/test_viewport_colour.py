@@ -16,7 +16,7 @@ from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, 
 from p4kx_importer.material_surface import BuildContext
 from p4kx_importer.viewport_colour import base_coat, masked_primary
 from p4kx_importer.viewport_paint import viewport_paint
-from p4kx_importer.viewport_samples import BaseCoat, MetalWear, fill_viewport_colours
+from p4kx_importer.viewport_samples import BaseCoat, VertexWear, fill_viewport_colours
 from synthetic_materials import description, layer, slot
 
 BLUE = (0.01, 0.02, 0.4)
@@ -841,7 +841,7 @@ class Faces(list):
 
 
 def test_vertex_wear_samples_the_correct_tile_before_mixing():
-    wear = MetalWear(WHITE, BaseCoat(WHITE, coat().diffuse, (0.04,) * 3, None, 2.0), 0.5)
+    wear = VertexWear(WHITE, BaseCoat(WHITE, coat().diffuse, (0.04,) * 3, None, 2.0), 0.5)
     uvs = [(0.1, 0.5), (0.4, 0.5)]
     lookup = {"t0001": image(RED, BLUE)}.get
     assert wear.colour(uvs, [1.0, 0.0], lookup) == pytest.approx(tuple(0.75 + c / 4 for c in BLUE))

@@ -121,30 +121,33 @@ class BaseCoat:
 
 
 @dataclass(frozen=True, slots=True)
-class MetalWear:
-    """A constant metal base blended with a second layer by inverse vertex red."""
+class VertexWear:
+    """A constant or mapped base blended with wear by inverse vertex red."""
 
-    base: Colour
+    base: Colour | BaseCoat
     layer: BaseCoat | None
     strength: float
 
     def colour(self, uvs: list[UV], red: list[float], lookup: ImageLookup) -> Colour | None:
         """Blends the layers at each face centre using the shader's coverage."""
-        if self.strength == 0:
-            return self.base
-        if not red or len(red) != len(uvs):
+        if self.strength and (not red or len(red) != len(uvs)):
             return None
         weights = [max(0.0, min(1.0, (1.0 - value) * self.strength)) for value in red]
         if not any(weights):
-            return self.base
+            return self.base.average(uvs, lookup) if isinstance(self.base, BaseCoat) else self.base
         if self.layer is None:
             return None
         worn = self.layer.samples(uvs, lookup)
         if worn is None or any(rgb is None for rgb in worn):
             return None
         total = [0.0, 0.0, 0.0]
-        for colour, weight in zip(worn, weights):
-            for i, (a, b) in enumerate(zip(self.base, colour)):
+        base = self.base.samples(uvs, lookup) if isinstance(self.base, BaseCoat) else itertools.repeat(self.base)
+        if base is None:
+            return None
+        for primary, colour, weight in zip(base, worn, weights):
+            if primary is None:
+                return None
+            for i, (a, b) in enumerate(zip(primary, colour)):
                 total[i] += a + weight * (b - a)
         return tuple(v / len(uvs) for v in total)
 
@@ -167,7 +170,7 @@ def _face_centres(mesh: bpy.types.Mesh, wanted: set[int]) -> Iterable[tuple[int,
 
 def fill_viewport_colours(
     objects: Iterable[bpy.types.Object],
-    coats: dict[bpy.types.Material, BaseCoat | MetalWear],
+    coats: dict[bpy.types.Material, BaseCoat | VertexWear],
     lookup: ImageLookup,
 ) -> None:
     """Averages a bounded sample of face centres per slot without mixing neighbouring atlas regions."""
@@ -186,7 +189,7 @@ def fill_viewport_colours(
             material = mesh.materials[slot]
             samples.setdefault(material, []).append(uv)
             coat = coats[material]
-            if isinstance(coat, MetalWear) and coat.strength:
+            if isinstance(coat, VertexWear) and coat.strength:
                 attr = mesh.color_attributes.active_color
                 if attr and attr.domain in {"POINT", "CORNER"}:
                     indices = face.vertices if attr.domain == "POINT" else face.loop_indices
@@ -194,7 +197,7 @@ def fill_viewport_colours(
                     red.setdefault(material, []).append(mean)
     for material, uvs in samples.items():
         coat = coats[material]
-        if isinstance(coat, MetalWear):
+        if isinstance(coat, VertexWear):
             rgb = coat.colour(uvs, red.get(material, []), lookup)
         else:
             rgb = coat.average(uvs, lookup)

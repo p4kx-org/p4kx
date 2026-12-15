@@ -25,7 +25,7 @@ from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
 from .package import Mesh, Package, PackageError, Texture, resolve_file
 from .package_digests import file_sha256
 from .viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
-from .viewport_samples import BaseCoat, MetalWear, fill_viewport_colours
+from .viewport_samples import BaseCoat, VertexWear, fill_viewport_colours
 
 _COLOUR_SPACE_NAMES = {
     "srgb": "sRGB",
@@ -109,7 +109,7 @@ def apply_materials(
     context = _context(
         package, images, package.palettes.get(mesh.palette_id) if mesh.palette_id else None
     )
-    coats: dict[bpy.types.Material, BaseCoat | MetalWear] = {}
+    coats: dict[bpy.types.Material, BaseCoat | VertexWear] = {}
     glass: dict[bpy.types.Material, TintedGlass] = {}
     for entry in mesh.materials:
         description = package.material_descriptions.get(entry.material or "")
@@ -139,7 +139,7 @@ def apply_materials(
             if factor is None or index_of(material.get(INDEX_PROPERTY)) != entry.index:
                 continue
             paint = viewport_paint(material, description, context, spec, factor)
-            if isinstance(paint, (BaseCoat, MetalWear)):
+            if isinstance(paint, (BaseCoat, VertexWear)):
                 coats[material] = paint
             elif isinstance(paint, TintedGlass):
                 glass[material] = paint

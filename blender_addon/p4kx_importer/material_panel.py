@@ -101,7 +101,7 @@ def shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlo
     return other is not None and other.texture == tile.texture
 
 
-def _panel_slots(
+def panel_slots(
     source: MaterialDesc, context: BuildContext, *layouts: set[tuple[str, str]],
 ) -> bool:
     """Checks authored slots before unavailable images can disappear from the graph."""
@@ -130,7 +130,7 @@ def single_palette_tile(
         not primary or primary.diffuse != WHITE or "STENCIL_MAP" in primary.gen_mask
         or primary.emission or primary.glow or primary.emissive != BLACK
         or not entry or entry.tint in (BLACK, WHITE) or chromatic(entry.specular) or metal_share(entry.specular)
-        or not _panel_slots(primary, context, {
+        or not panel_slots(primary, context, {
             ("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot7", "other"), ("texslot8", "other"),
         })
     ):
@@ -150,8 +150,8 @@ def _shared_height(
     return (
         flags <= desc.gen_mask <= flags | {"VERTCOLORS"}
         and all(layer.palette == desc.palette for layer in desc.layers)
-        and _panel_slots(primary, context, common | {("texslot8", "blend")})
-        and _panel_slots(wear, context, common)
+        and panel_slots(primary, context, common | {("texslot8", "blend")})
+        and panel_slots(wear, context, common)
         and height is not None and worn_height is not None and height.texture == worn_height.texture
     )
 
@@ -173,7 +173,7 @@ def _dormant_detail(
     layouts = [blend | {("texslot7", "detail")}]
     if worn.palette == base.palette:
         layouts.append(common | {("texslot7", "detail"), ("texslot8", "other")})
-    return _panel_slots(authored, context, *layouts) and _panel_slots(wear, context, blend)
+    return panel_slots(authored, context, *layouts) and panel_slots(wear, context, blend)
 
 
 def _parallax_tile(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> TextureSlot | None:
@@ -198,8 +198,8 @@ def _black_wear(desc: MaterialDesc, context: BuildContext) -> bool:
     layouts = (full,) if desc.layers[1].palette else (normal, full)
     return (
         primary.number("DetailDiffuse") is not None
-        and _panel_slots(wear, context, *layouts)
-        and _panel_slots(primary, context, normal | {
+        and panel_slots(wear, context, *layouts)
+        and panel_slots(primary, context, normal | {
             ("texslot1", "diffuse"), ("texslot7", "detail"), ("texslot8", "other"),
         })
     )
