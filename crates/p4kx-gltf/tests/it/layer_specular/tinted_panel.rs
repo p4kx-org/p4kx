@@ -37,15 +37,19 @@ fn panel(wear: Option<&str>, binding: &str) -> TestMtlMaterial {
     panel
 }
 
-#[test]
-fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
-    let mut model = scene_support::read_cube()?;
-    let tile = TestMtlMaterial::new("paint")
+fn paint_tile() -> TestMtlMaterial {
+    TestMtlMaterial::new("paint")
         .shader("Layer")
         .diffuse([1.0; 3])
         .specular([0.04; 3])
         .texture("TexSlot1", DIFFUSE)
-        .texture("TexSlot2", "objects/test/panel_ddna.tif");
+        .texture("TexSlot2", "objects/test/panel_ddna.tif")
+}
+
+#[test]
+fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
+    let mut model = scene_support::read_cube()?;
+    let tile = paint_tile();
     let compact = tile
         .clone()
         .texture("TexSlot8", "objects/test/dust_blend.tif");
@@ -56,6 +60,13 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
         .clone()
         .texture("TexSlot7", "objects/test/detail_b.tif")
         .texture("TexSlot8", "objects/test/grime_b.tif");
+    let matte = tile
+        .clone()
+        .texture("TexSlot7", "objects/test/paint_detail.tif")
+        .texture("TexSlot8", "objects/test/grime_a.tif");
+    let chipped = compact
+        .clone()
+        .texture("TexSlot7", "objects/test/paint_detail.tif");
     let masked = tile.texture("TexSlot8", "objects/test/panel_mask.tif");
     let masked_aux = masked
         .clone()
@@ -66,6 +77,10 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
         || panel(None, "0").string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%USE_DETAIL_MAPS");
     for (parent, layer, sampled) in [
         (panel(None, "0"), &detailed, true),
+        (panel(Some("0"), "0"), &matte, true),
+        (panel(Some("0"), "0"), &chipped, true),
+        (panel(Some("0"), "1"), &matte, false),
+        (panel(Some("0"), "0").alpha_test(0.5), &chipped, false),
         (panel(Some("0"), "0"), &detailed, true),
         (panel(Some("0"), "0"), &compact, true),
         (aux_panel(), &auxiliary, true),

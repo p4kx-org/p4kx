@@ -16,6 +16,13 @@ const PANEL: &[(&str, TextureRole)] = &[
     ("TexSlot8", TextureRole::Blend),
 ];
 
+pub(super) const MATTE: &[(&str, TextureRole)] = &[
+    COLOUR,
+    NORMAL,
+    ("TexSlot7", TextureRole::Detail),
+    ("TexSlot8", TextureRole::Other),
+];
+
 fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
     const COMPACT: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
     const DETAILED: &[(&str, TextureRole)] = &[
@@ -25,7 +32,9 @@ fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
         ("TexSlot8", TextureRole::Blend),
     ];
     super::single_tile(material, surface)
-        || ((has_slots(surface, COMPACT) || has_slots(surface, DETAILED))
+        || ([COMPACT, DETAILED, PANEL, MATTE]
+            .iter()
+            .any(|layout| has_slots(surface, layout))
             && diffuse_tile(surface).is_some())
 }
 

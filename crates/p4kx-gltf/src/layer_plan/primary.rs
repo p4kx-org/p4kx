@@ -203,14 +203,12 @@ fn panel_flags(material: &Material) -> bool {
 
 fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
     const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
-    const PRIMARY: &[(&str, TextureRole)] =
-        &[COLOUR, NORMAL, ("TexSlot7", TextureRole::Detail), AUXILIARY];
     const WEATHERING: &[(&str, TextureRole)] = &[NORMAL, REFLECTION, AUXILIARY];
 
     // These inactive, unbound wear layers supply no competing base colour.
     preview::black(wear.diffuse)
         && panel_flags(material)
-        && has_slots(primary, PRIMARY)
+        && has_slots(primary, panels::MATTE)
         && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
 }
 
