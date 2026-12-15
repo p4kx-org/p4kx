@@ -91,7 +91,6 @@ fn coat(material: &Material) -> Option<Coat<'_>> {
     let paint = primary.palette_entry?;
     (primary.attribute("Name")?.eq_ignore_ascii_case("Primary")
         && preview::has_paint(primary)
-        && !preview::black(paint.tint)
         && surface.is_layer_shader())
     .then_some(Coat { surface, paint })
 }
@@ -101,7 +100,15 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     if !maps::uses_macro_ao(material) {
         return None;
     }
-    let surface = coat(material)?.surface;
+    let reflective = preview::preview_lighting(material) == preview::PreviewLighting::Metal;
+    // Identical metallic paint on every active tile leaves only the parent's occlusion.
+    if reflective && panels::shaded_palette(material) {
+        return macro_source(material);
+    }
+    let Coat { paint, surface } = coat(material)?;
+    if preview::black(paint.tint) && !reflective {
+        return None;
+    }
     if surface
         .textures
         .iter()
@@ -310,6 +317,7 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     }
     let Coat { paint, surface } = coat(material)?;
     if !preview::white(surface.diffuse)
+        || preview::black(paint.tint)
         || preview::white(paint.tint)
         || texture_pixels::metal_share(paint.specular) > 0.0
     {

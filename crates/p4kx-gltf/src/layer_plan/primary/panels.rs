@@ -40,6 +40,22 @@ fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
             && diffuse_tile(surface).is_some())
 }
 
+fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
+    let normal = super::flag(material, "MACRO_NORMAL_MAP");
+    super::flag(material, "WEAR_LAYER")
+        && material.string_gen_mask.split('%').all(|value| {
+            super::panel_flag(value)
+                || extra_flags.contains(&value)
+                || matches!(
+                    value,
+                    "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
+                )
+        })
+        && material.textures.len() == 1 + usize::from(normal)
+        && normal == macro_normal(material)
+        && super::macro_source(material).is_some()
+}
+
 fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
     const TERRAIN: &[&str] = &[
         "PARALLAX_OCCLUSION_MAPPING",
@@ -56,18 +72,7 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
             && local_tile(material, surface);
     }
     // A macro shading map does not replace the tiled colour of the active coat.
-    let normal = super::flag(material, "MACRO_NORMAL_MAP");
-    super::flag(material, "WEAR_LAYER")
-        && material.string_gen_mask.split('%').all(|value| {
-            super::panel_flag(value)
-                || matches!(
-                    value,
-                    "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
-                )
-        })
-        && material.textures.len() == 1 + usize::from(normal)
-        && normal == macro_normal(material)
-        && super::macro_source(material).is_some()
+    macro_layout(material, &[])
         && (local_tile(material, surface)
             || (has_slots(surface, super::AUXILIARY_PANEL) && diffuse_tile(surface).is_some()))
 }
@@ -176,19 +181,45 @@ fn tiled_wear(material: &Material) -> bool {
             .split('%')
             .all(|flag| super::panel_flag(flag) || flag == "USE_SPECULAR_MAPS")
         && (wear.palette_slot().is_none() || base.palette_slot() == wear.palette_slot())
-        && material.layers.iter().all(|layer| {
-            (layer.attribute("PaletteTint") == Some("0") || layer.palette_entry.is_some())
-                && layer.surface.as_ref().is_some_and(|surface| {
-                    surface.is_layer_shader()
-                        && super::diffuse_path(surface).is_some()
-                        && surface.textures.iter().all(|slot| {
-                            !matches!(
-                                TextureRole::of(&slot.map, &slot.file),
-                                TextureRole::Mask | TextureRole::Stencil
-                            )
-                        })
+        && material.layers.iter().all(colour_tile)
+}
+
+fn colour_tile(layer: &MaterialLayer) -> bool {
+    (layer.attribute("PaletteTint") == Some("0") || layer.palette_entry.is_some())
+        && layer.surface.as_ref().is_some_and(|surface| {
+            surface.is_layer_shader()
+                && super::diffuse_path(surface).is_some()
+                && surface.textures.iter().all(|slot| {
+                    !matches!(
+                        TextureRole::of(&slot.map, &slot.file),
+                        TextureRole::Mask | TextureRole::Stencil
+                    )
                 })
         })
+}
+
+pub(super) fn shaded_palette(material: &Material) -> bool {
+    if !super::flag(material, "MACRO_AO_MAP") {
+        return false;
+    }
+    let Some((base, wear, weight)) = panel_pair(material) else {
+        return false;
+    };
+    material.glow == 0.0
+        && preview::black(material.emissive)
+        && super::flag(material, "USE_DAMAGE_MAP")
+        && macro_layout(
+            material,
+            &["USE_UV2_FOR_MACRO_MAPS", "PARALLAX_OCCLUSION_MAPPING"],
+        )
+        && base.palette_slot().is_some()
+        && painted_tile(base)
+        && colour_tile(base)
+        && (weight == 0.0
+            || (weight < 1.0
+                && base.palette_slot() == wear.palette_slot()
+                && painted_tile(wear)
+                && colour_tile(wear)))
 }
 
 /// Matches an active secondary finish or wear over solid or textured paint.
@@ -248,8 +279,12 @@ fn macro_normal(material: &Material) -> bool {
     })
 }
 
-/// Checks two active colour tiles sharing a macro normal, with or without macro shading.
+/// Matches a paint and wear pair whose active tiles share macro shading.
 pub(crate) fn weathered_panel(material: &Material) -> bool {
+    shaded_palette(material) || macro_normal_pair(material)
+}
+
+fn macro_normal_pair(material: &Material) -> bool {
     const NORMAL_ONLY: &[&str] = &["MACRO_NORMAL_MAP", "USE_DAMAGE_MAP", "WEAR_LAYER"];
     const SHADED: &[&str] = &[
         "MACRO_AO_MAP",

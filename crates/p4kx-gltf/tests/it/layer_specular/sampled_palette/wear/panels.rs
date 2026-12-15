@@ -257,20 +257,53 @@ fn stencil(colour: &str) -> TestMtlMaterial {
         .public_param("StencilDiffuseColor3", "1,1,1")
 }
 
+const REFLECTIVE: TintEntry = TintEntry {
+    tint: [0.107; 3],
+    specular: [0.195, 0.305, 0.242],
+    ..PAINT
+};
+
+const SHADING: &str = "objects/test/shading_diff.dds";
+
+fn occluded_reflection(slot: &str) -> TestMtlMaterial {
+    shared_tile_panel(slot, "0.25")
+        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP")
+        .texture("TexSlot1", SHADING)
+}
+
+#[test]
+fn shared_reflection_uses_only_the_macro_image_and_survives_its_absence() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = TintPalette::new("paint", [REFLECTIVE; 3], [1.0; 3]);
+    let status = panel_status(
+        occluded_reflection("1"),
+        &tile(DIFFUSE),
+        &tile(OTHER).diffuse([0.75; 3]),
+    );
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let image = layer_textures::uniform([0, 255, 255, 255])?;
+    let options = GlbOptions::default().with_colour_samples();
+    for (loader, expected) in [
+        (Stub::default(), REFLECTIVE.specular),
+        (
+            Stub::default().sized().with(SHADING, &image),
+            [0.0, 0.305, 0.242],
+        ),
+    ] {
+        let (glb, _) = scene_support::write(&scene, &options, &loader)?;
+        let value = colour(&glb, NAME)?;
+        assert!(scene_support::close(value, expected), "{value:?}");
+        assert!(matches!(loader.calls().as_slice(), [(path, 8)] if path == SHADING));
+    }
+    Ok(())
+}
+
 #[test]
 fn matching_palette_reflections_survive_weathering_with_different_tiles() -> TestResult {
     let model = scene_support::read_cube()?;
-    let entry = TintEntry {
-        tint: [0.107; 3],
-        specular: [0.195, 0.305, 0.242],
-        ..PAINT
-    };
-    let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
-    let macro_panel = |slot| {
-        shared_tile_panel(slot, "0.25")
-            .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP")
-            .texture("TexSlot1", "objects/test/shading_diff.tif")
-    };
+    let palette = TintPalette::new("paint", [REFLECTIVE; 3], [1.0; 3]);
     let plain = top_coat("Secondary", "0", "2");
     for (parent, reflected) in [
         (shared_tile_panel("1", "0.18"), true),
@@ -283,8 +316,7 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         (top_coat("Wear", "0", "invalid"), false),
         (plain.clone().opacity(0.5), false),
         (plain.texture("TexSlot1", "unrelated_diff.dds"), false),
-        (macro_panel("1"), true),
-        (macro_panel("2"), false),
+        (occluded_reflection("2"), false),
         (stencil("1,1,1"), true),
         (shaded_stencil(), true),
         (stencil("1,0,0"), false),
@@ -303,7 +335,7 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         let (original, _) = scene_support::write(&scene, &options, &loader)?;
         let (sampled, _) = scene_support::write(&scene, &options.with_colour_samples(), &loader)?;
         let expected = if reflected {
-            entry.specular
+            REFLECTIVE.specular
         } else {
             colour(&original, NAME)?
         };

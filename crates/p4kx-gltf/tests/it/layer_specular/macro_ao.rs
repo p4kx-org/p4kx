@@ -139,10 +139,15 @@ fn flat_paints_share_the_macro_sample_and_keep_their_own_tint() -> TestResult {
 
 #[test]
 fn solid_macro_coats_keep_the_reflection_colour_of_dark_metallic_paint() -> TestResult {
+    check_macro_reflection([0.01; 3], [255; 4], [0.12, 0.02, 0.02])?;
+    check_macro_reflection([0.0; 3], [0, 255, 255, 255], [0.0, 0.02, 0.02])
+}
+
+fn check_macro_reflection(tint: [f32; 3], pixel: [u8; 4], sampled: [f32; 3]) -> TestResult {
     let model = scene_support::read_cube()?;
     let status = flat_coats("1", "0.5");
     let paint = TintEntry {
-        tint: [0.01; 3],
+        tint,
         specular: [0.12, 0.02, 0.02],
         glossiness: 160.0,
     };
@@ -155,19 +160,35 @@ fn solid_macro_coats_keep_the_reflection_colour_of_dark_metallic_paint() -> Test
         .and_then(|lib| lib.material(1))
         .ok_or("coat")?;
     let panel = palette.apply(material).ok_or("paint")?;
-    assert_eq!(p4kx_gltf::base_colour_factor(&panel), paint.specular);
-    let image = super::image([[255; 4]; 4])?;
+    assert_eq!(
+        p4kx_gltf::base_colour_factor(&panel),
+        paint.specular,
+        "unshaded reflection"
+    );
+    let image = super::image([pixel; 4])?;
     let loader = Stub::default().sized().with(AO, &image);
-    for options in [
-        support::textured(),
-        GlbOptions::default().with_colour_samples(),
-        GlbOptions::default(),
+    for (options, expected_colour, textured) in [
+        (support::textured(), paint.specular, true),
+        (GlbOptions::default().with_colour_samples(), sampled, false),
+        (GlbOptions::default(), paint.specular, false),
     ] {
         let (glb, _) = scene_support::write(&scene, &options, &loader)?;
         for name in ["blue", "grey"] {
             let slot = support::material(&glb, name)?;
             let pbr = slot.pbr_metallic_roughness();
-            for (actual, expected) in pbr.base_color_factor().into_iter().zip(paint.specular) {
+            assert_eq!(
+                pbr.base_color_texture().is_some(),
+                textured,
+                "{name} occlusion image"
+            );
+            if textured {
+                assert_eq!(
+                    base_of(&glb, name)?.pixel(0, 0),
+                    Some(pixel),
+                    "{name} occlusion value"
+                );
+            }
+            for (actual, expected) in pbr.base_color_factor().into_iter().zip(expected_colour) {
                 assert!((actual - expected).abs() < 0.001, "{name}: {actual}");
             }
             assert_eq!(pbr.metallic_factor(), 1.0, "{name}");

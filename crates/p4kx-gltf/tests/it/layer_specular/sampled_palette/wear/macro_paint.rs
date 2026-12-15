@@ -36,8 +36,30 @@ fn status(binding: &str, weight: &str, flags: &str) -> MaterialStatus {
 
 #[test]
 fn the_macro_image_modulates_the_complete_blend_once() -> TestResult {
+    check_macro_paint("0", "0.25", PAINT, [0.1875, 0.125], 3)?;
+    let metal = TintEntry {
+        tint: [0.0; 3],
+        specular: [0.325; 3],
+        ..PAINT
+    };
+    check_macro_paint("0", "0.25", metal, [0.121_875, 0.246_875], 3)
+}
+
+#[test]
+fn the_macro_image_shades_each_active_tile_of_one_palette() -> TestResult {
+    check_macro_paint("1", "0", PAINT, [0.25, 0.0], 2)?;
+    check_macro_paint("1", "0.25", PAINT, [0.1875, 0.09375], 3)
+}
+
+fn check_macro_paint(
+    binding: &str,
+    weight: &str,
+    entry: TintEntry,
+    [red, blue]: [f32; 2],
+    calls: usize,
+) -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = status("0", "0.25", FLAGS);
+    let status = status(binding, weight, FLAGS);
     let material = status
         .library()
         .and_then(|lib| lib.material(1))
@@ -45,36 +67,40 @@ fn the_macro_image_modulates_the_complete_blend_once() -> TestResult {
     let macro_image = layer_textures::uniform([255, 0, 255, 255])?;
     let tile = layer_textures::uniform([255, 255, 0, 255])?;
     let wear = layer_textures::uniform([0, 255, 255, 255])?;
-    let metal = TintEntry {
-        tint: [0.0; 3],
-        specular: [0.325; 3],
-        ..PAINT
-    };
-    for (entry, red, blue) in [(PAINT, 0.1875, 0.125), (metal, 0.121_875, 0.246_875)] {
-        let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
-        let paint = palette.apply(material).ok_or("palette")?;
-        assert!(p4kx_gltf::preview_needs_sample(&paint));
-        let part = ScenePart::new(&model, &status).with_palette(&palette);
-        let mut scene = Scene::new();
-        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
-        let loader = Stub::default()
-            .sized()
-            .with(MACRO, &macro_image)
-            .with(DIFFUSE, &tile)
-            .with(WORN, &wear);
-        let options = GlbOptions::default().with_colour_samples();
-        let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
-        let value = colour(&sampled, NAME)?;
-        assert!(
-            (value[0] - red).abs() < 0.005 && value[1] == 0.0 && (value[2] - blue).abs() < 0.005,
-            "{entry:?} {value:?}"
-        );
-        assert_eq!(loader.calls().len(), 3);
-        let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
-        let pixel = layer_textures::base_of(&textured, NAME)?.pixel(0, 0);
-        let baked = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("paint")?;
-        assert_eq!(baked.image.pixels().first_chunk::<4>(), pixel.as_ref());
-    }
+    let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
+    let paint = palette.apply(material).ok_or("palette")?;
+    assert!(
+        p4kx_gltf::preview_needs_sample(&paint),
+        "macro shading requires a sample"
+    );
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let loader = Stub::default()
+        .sized()
+        .with(MACRO, &macro_image)
+        .with(DIFFUSE, &tile)
+        .with(WORN, &wear);
+    let options = GlbOptions::default().with_colour_samples();
+    let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
+    let value = colour(&sampled, NAME)?;
+    assert!(
+        (value[0] - red).abs() < 0.005 && value[1] == 0.0 && (value[2] - blue).abs() < 0.005,
+        "{entry:?} {value:?}"
+    );
+    assert_eq!(
+        loader.calls().len(),
+        calls,
+        "one read per active colour source"
+    );
+    let (textured, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+    let pixel = layer_textures::base_of(&textured, NAME)?.pixel(0, 0);
+    let baked = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("paint")?;
+    assert_eq!(
+        baked.image.pixels().first_chunk::<4>(),
+        pixel.as_ref(),
+        "preview and texture export"
+    );
     Ok(())
 }
 
