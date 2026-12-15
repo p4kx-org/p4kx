@@ -114,6 +114,7 @@ fn layer_key(material: &Material) -> Option<String> {
     }
     if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
         || primary::tinted_panel(material)
+        || primary::blended_panel(material, &plan.layers)
         || primary::weathered_panel(material)
         || primary::macro_map(material).is_some()
     {

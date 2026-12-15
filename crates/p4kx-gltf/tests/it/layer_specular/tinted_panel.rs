@@ -47,6 +47,42 @@ fn paint_tile() -> TestMtlMaterial {
 }
 
 #[test]
+fn active_local_wear_preserves_both_tile_tints_and_their_weight() -> TestResult {
+    let mut model = scene_support::read_cube()?;
+    let tile = paint_tile().texture("TexSlot8", "objects/test/dust_blend.tif");
+    let image = layer_textures::uniform([0, 255, 0, 255])?;
+    for (binding, sampled) in [("0", true), ("2", false)] {
+        let parent = panel(None, "0")
+            .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER")
+            .public_param("WearBlendBase", "0.5")
+            .layer_with(&[
+                ("Name", "Wear"),
+                ("Path", "layers/primary.mtl"),
+                ("PaletteTint", binding),
+                ("TintColor", "0.125,0.125,0.125"),
+            ]);
+        model.materials = layer_textures::status(
+            &super::cube_materials(parent),
+            vec![("layers/primary", TestMtl::single(&tile).cryxml())],
+        );
+        let loader = Stub::default().sized().with(DIFFUSE, &image);
+        let glb = colours(
+            &model,
+            &GlbOptions::default().with_colour_samples(),
+            &loader,
+        )?;
+        let slot = support::material(&glb, NAME)?;
+        let [red, green, blue, _] = slot.pbr_metallic_roughness().base_color_factor();
+        assert_eq!(!loader.calls().is_empty(), sampled);
+        if sampled {
+            assert!(red == 0.0 && blue == 0.0);
+            assert!((green - 0.25).abs() < 0.003);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
     let mut model = scene_support::read_cube()?;
     let tile = paint_tile();

@@ -6,6 +6,7 @@
 use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRole};
 
 use super::{COLOUR, NORMAL, diffuse_tile, exactly_flags, has_slots, opaque_surface, shared_image};
+use crate::layer_plan::LayerPlan;
 use crate::shading::preview;
 use crate::texture_pixels;
 
@@ -50,7 +51,7 @@ pub(crate) fn tinted_panel(material: &Material) -> bool {
         && material.glow == 0.0
         && preview::black(material.emissive)
         && super::flag(material, "VERTCOLORS")
-        && super::panel_flags(material)
+        && material.string_gen_mask.split('%').all(super::panel_flag)
         && primary
             .attribute("Name")
             .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
@@ -86,20 +87,61 @@ pub(super) fn inactive_weathering(
         })
 }
 
+fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f32)> {
+    let [base, wear] = material.layers.as_slice() else {
+        return None;
+    };
+    let weight = super::wear_weight(material, wear)?;
+    (opaque_surface(material)
+        && material.textures.is_empty()
+        && base.attribute("Name")?.eq_ignore_ascii_case("Primary"))
+    .then_some((base, wear, weight))
+}
+
+/// Matches active paint and wear tiles with explicit tints and no separate coverage.
+pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
+    let Some((base, wear, weight)) = panel_pair(material) else {
+        return false;
+    };
+    weight > 0.0
+        && weight < 1.0
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && super::flag(material, "USE_DAMAGE_MAP")
+        && material
+            .string_gen_mask
+            .split('%')
+            .all(|flag| super::panel_flag(flag) || flag == "USE_SPECULAR_MAPS")
+        && (wear.palette_slot().is_none() || base.palette_slot() == wear.palette_slot())
+        && tiles.len() == 2
+        && tiles.iter().all(|tile| {
+            !tile.cutout
+                && tile.normal.is_some()
+                && tile.specular_map.is_none()
+                && tile.diffuse.is_some()
+        })
+        && material.layers.iter().all(|layer| {
+            (layer.attribute("PaletteTint") == Some("0") || layer.palette_entry.is_some())
+                && layer.surface.as_ref().is_some_and(|surface| {
+                    surface.is_layer_shader()
+                        && super::diffuse_path(surface).is_some()
+                        && surface.textures.iter().all(|slot| {
+                            !matches!(
+                                TextureRole::of(&slot.map, &slot.file),
+                                TextureRole::Mask | TextureRole::Stencil
+                            )
+                        })
+                })
+        })
+        && preview::preview_needs_sample(material)
+}
+
 /// Checks that both tiled coats use the same reflection throughout their blend.
 pub(crate) fn shared_reflection(material: &Material) -> bool {
-    let [base, wear] = material.layers.as_slice() else {
+    let Some((base, wear, weight)) = panel_pair(material) else {
         return false;
     };
-    let Some(weight) = super::wear_weight(material, wear) else {
-        return false;
-    };
-    opaque_surface(material)
-        && material.textures.is_empty()
-        && base
-            .attribute("Name")
-            .is_some_and(|name| name.eq_ignore_ascii_case("Primary"))
-        && base.palette_slot().is_some()
+    base.palette_slot().is_some()
         && base.palette_slot() == wear.palette_slot()
         && material.layers.iter().enumerate().all(|(index, layer)| {
             preview::has_paint(layer)
