@@ -226,7 +226,7 @@ fn write_model(
             model.materials.library(),
             lod,
             fallback,
-            textures.and_then(|loader| options.preview_images(loader)),
+            textures.map(|loader| options.preview_images(loader)),
         ),
         twin: None,
     };

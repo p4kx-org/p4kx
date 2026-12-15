@@ -10,13 +10,14 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from .graph_spec import GraphBuilder, Ref
-from .material_model import WHITE, Colour, MaterialDesc, Palette, TextureSlot
+from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, Palette, PaletteColours, TextureSlot
 
 SURFACE_SHADERS = frozenset({"hardsurface", "illum", "layerblend", "layerblend_v2", "layer", "simple"})
 GLASS_SHADERS = frozenset({"glasspbr"})
 DECAL_SHADERS = frozenset({"meshdecal"})
 HOLOGRAM_SHADERS = frozenset({"hologram", "hologramcig"})
 NODRAW_SHADERS = frozenset({"nodraw", "nodraw_proxy", "proxy"})
+DARK_DIFFUSE = 0.2
 MAX_BLENDED_LAYERS = 4
 MASKED_LAYERS = 4
 TINT_PALETTE_DECAL = "$TintPaletteDecal"
@@ -54,6 +55,7 @@ class BuildContext:
     texture_alpha: Mapping[str, str]
     loadable: Callable[[str], bool] | None = None
     ddna_pairs: Mapping[str, str] = field(default_factory=dict)
+    minimum_alpha: Callable[[str], float | None] | None = None
 
     def usable(self, desc: MaterialDesc) -> MaterialDesc:
         """Returns ``desc`` without the texture slots that cannot be loaded."""
@@ -91,6 +93,30 @@ def unmasked_layer(parent: MaterialDesc, layer: MaterialDesc) -> bool:
         and not parent.slot("blend")
         and not parent.slot("mask")
     )
+
+
+def layer_factor(
+    parent: MaterialDesc, layer: Layer, source: MaterialDesc, entry: PaletteColours | None
+) -> Colour:
+    """Resolves linear diffuse colour before the reflection map contributes to the surface."""
+    tint = layer.tint_colour
+    plain = unmasked_layer(parent, source)
+    if entry:
+        return multiply(entry.tint, source.diffuse if plain else tint or WHITE)
+    if not plain or not tint or layer.palette or source.slot("diffuse"):
+        return tint or source.diffuse
+    mapped = source.slot("specular") is not None
+    if mapped and "USE_SPECULAR_MAPS" not in parent.gen_mask:
+        return tint
+    if not mapped and tint != WHITE:
+        return tint
+    light = luminance(source.diffuse)
+    if light < DARK_DIFFUSE and (
+        (light > 0.0 and metal_share(source.specular) == 0.0)
+        or (mapped and tint == WHITE and source.specular == WHITE)
+    ):
+        return multiply(tint, source.diffuse)
+    return tint
 
 
 def _chromatic(colour: Colour) -> bool:
@@ -153,16 +179,58 @@ def vertex_tint(builder: GraphBuilder, colour: Ref | Colour) -> tuple[Ref, Ref]:
     return tinted, Ref(node, "Alpha")
 
 
-def has_monitor_picture(desc: MaterialDesc) -> bool:
-    """Recognizes a static Monitor with a single colour image."""
-    if desc.shader.casefold() != "monitor" or desc.layers or desc.palette or len(desc.textures) != 1:
+def plain_opaque(desc: MaterialDesc) -> bool:
+    """Checks for a drawn, opaque surface without competing colour or emission inputs."""
+    return (
+        not (desc.gen_mask or desc.no_draw or desc.layers or desc.palette or desc.stencil or desc.emission)
+        and desc.stated_vertex_colours is False and desc.alpha_mode == "opaque"
+        and desc.opacity == 1.0 and desc.alpha_test == 0.0
+    )
+
+
+def signal_only_monitor(desc: MaterialDesc) -> bool:
+    """Recognizes dense glass with a runtime signal as its only picture source."""
+    if (
+        desc.shader.casefold() != "monitor" or desc.name.casefold() != "rtt_screen"
+        or desc.surface_type.casefold() != "glass_dense" or desc.two_sided or not plain_opaque(desc)
+        or desc.textures or desc.diffuse != WHITE or desc.specular != BLACK
+        or desc.emissive != BLACK or desc.glow != 0.0
+    ):
+        return False
+    controls = {key.casefold(): desc.number(key) for key in desc.parameters}
+    if "backcolour" in controls:
+        return False
+    for key in ("resolutionx", "resolutiony"):
+        value = controls.get(key)
+        if value is None or value <= 0 or not value.is_integer():
+            return False
+    return all((controls.get(key) or 0.0) > 0 for key in ("grainamount", "pixelvisibility", "viewangle"))
+
+
+def has_static_picture(desc: MaterialDesc, texture_alpha: Mapping[str, str]) -> bool:
+    """Recognizes a single static Monitor picture or the base artwork of a UI button."""
+    shader = desc.shader.casefold()
+    if shader not in ("monitor", "uimesh") or desc.layers or desc.palette or len(desc.textures) != 1:
         return False
     image = desc.slot("diffuse")
+    if image is None or not image.texture or image.slot.casefold() != "texslot1":
+        return False
+    path = image.file.strip()
+    if not path or path.startswith("$"):
+        return False
+    if shader == "monitor":
+        return True
+    # The pulse is a runtime effect. Only the image and its authored opacity are static.
     return (
-        image is not None
-        and image.slot.casefold() == "texslot1"
-        and bool(image.file.strip())
-        and not image.file.lstrip().startswith("$")
+        desc.gen_mask <= {"PULSEGRADIENT"}
+        and desc.alpha_mode == "blend"
+        and 0.0 < desc.opacity < 1.0
+        and desc.alpha_test == 0.0
+        and texture_alpha.get(image.texture) == "opacity"
+        and not desc.stated_vertex_colours
+        and desc.emissive == BLACK
+        and desc.emission is None
+        and metal_share(desc.specular) == 0.0
     )
 
 
@@ -171,27 +239,86 @@ class DisplayInputs(NamedTuple):
 
     background: Colour
     emission_map: TextureSlot | None = None
+    warning: str | None = None
+    reflectance: float | None = None
+
+
+def _plastic_reflectance(desc: MaterialDesc, background: Colour) -> float | None:
+    if (
+        desc.surface_type.casefold() != "plastic_thin" or len(desc.textures) != 1
+        or desc.two_sided or desc.alpha_mode != "opaque" or desc.opacity != 1.0 or desc.alpha_test != 0.0
+        or reads_vertex_colours(desc) or desc.emissive != BLACK or desc.emission is not None
+        or desc.number("EmissiveOpacity") != 0.0
+    ):
+        return None
+    slot = desc.textures[0]
+    path = slot.file.strip()
+    if not path or path.startswith("$"):
+        return None
+    if (
+        slot.slot.casefold() == "texslot9" and slot.usage == "other"
+        and {"EMISSIVE_MAP"} <= desc.gen_mask <= {"EMISSIVE_MAP", "CRACKS"}
+        and _chromatic(desc.diffuse) and desc.specular == BLACK
+    ):
+        return 0.0
+    red, green, blue = desc.diffuse
+    strength = desc.specular[0]
+    if (
+        slot.slot.casefold() == "texslot2" and slot.usage == "normal"
+        and desc.gen_mask == {"NORMAL_MAP", "EMISSIVE_REFLECTION"}
+        and red == green == blue < min(background)
+        and desc.specular == (strength,) * 3 and 0.0 < strength <= 0.04
+    ):
+        return strength
+    return None
+
+
+def _inactive_glass_display(desc: MaterialDesc) -> bool:
+    return (
+        desc.surface_type.casefold() == "glass_thin"
+        and desc.opacity >= 1.0
+        and desc.alpha_test == 0.0
+        and desc.emissive == BLACK
+        and "EMISSIVE_MAP" in desc.gen_mask
+        and desc.number("EmissiveOpacity") == 0.0
+    )
 
 
 def display_inputs(desc: MaterialDesc) -> DisplayInputs | None:
-    """Resolves an unpainted display before unavailable images are filtered out."""
-    if desc.shader.casefold() != "displayscreen" or desc.layers or desc.palette or desc.diffuse != WHITE:
+    """Resolves static display inputs before unavailable images are filtered out."""
+    if signal_only_monitor(desc):
+        return DisplayInputs(
+            BLACK,
+            warning=f"Monitor {desc.name!r} approximates the unavailable runtime signal "
+            "as a black, switched-off screen.",
+        )
+    if desc.shader.casefold() != "displayscreen" or desc.layers or desc.palette:
         return None
     background = desc.colour_parameter("BackColour")
     if background is None:
         return None
-    seen_display_slot = False
+    reflectance = _plastic_reflectance(desc, background)
+    if reflectance is not None:
+        return DisplayInputs(desc.diffuse, reflectance=reflectance)
+    target = None
     motif = None
     for slot in desc.textures:
-        static = slot.file.strip().casefold() not in ("", "$rendertotexture")
+        name = slot.file.strip().casefold()
+        static = name not in ("", "$rendertotexture")
         if static and slot.usage == "diffuse":
             return None
         if slot.slot.casefold() == "texslot9":
-            if seen_display_slot:
+            if target is not None:
                 return None
-            seen_display_slot = True
+            target = name
             if static:
                 motif = slot
+    if desc.diffuse != WHITE:
+        red, green, blue = desc.diffuse
+        if target != "$rendertotexture" or max(background) >= min(desc.diffuse):
+            return None
+        if not (red == green == blue or _inactive_glass_display(desc)):
+            return None
     if motif is not None and (motif.file.lstrip().startswith("$") or "EMISSIVE_MAP" not in desc.gen_mask):
         return None
     return DisplayInputs(background, motif)

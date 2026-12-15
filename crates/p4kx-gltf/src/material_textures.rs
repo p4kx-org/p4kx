@@ -13,10 +13,11 @@ use crate::texture_plan::SlotImages;
 pub(crate) struct MaterialTextures {
     pub(crate) sampled_colour: Option<[f32; 3]>,
     pub(crate) intact_base: Option<[f32; 3]>,
+    pub(crate) primary_roughness: Option<f32>,
     /// The base colour texture, whether the material's colours are already in it (if not, the
     /// diffuse colour multiplies it) and whether it is blended of the layers of a layered material.
     pub(crate) base: Option<(Index<json::Texture>, bool, bool)>,
-    pub(crate) masked: bool,
+    pub(crate) minimum_alpha: Option<u8>,
     pub(crate) emissive: Option<Index<json::Texture>>,
     /// The normal texture.
     pub(crate) normal: Option<Index<json::Texture>>,
@@ -45,12 +46,14 @@ impl MaterialTextures {
         image_textures: &[Index<json::Texture>],
     ) -> Self {
         let texture = |image: usize| image_textures.get(image).copied();
+        let intact_base = images
+            .intact_base
+            .filter(|_| IntactBase::unpainted_trim(material));
         Self {
             sampled_colour: images.sampled_colour,
-            intact_base: images
-                .intact_base
-                .filter(|_| IntactBase::unpainted_trim(material)),
-            masked: images.base.is_some_and(|base| base.masked),
+            intact_base,
+            primary_roughness: intact_base.and(images.primary_roughness),
+            minimum_alpha: images.base.and_then(|base| base.minimum_alpha),
             base: images
                 .base
                 .and_then(|base| Some((texture(base.image)?, base.tinted, base.layered))),

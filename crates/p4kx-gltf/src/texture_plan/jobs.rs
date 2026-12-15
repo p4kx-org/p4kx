@@ -14,7 +14,7 @@ use crate::texture_roles::{
     sources_with,
 };
 
-use super::{Failure, Job, Key, Wanted};
+use super::{BaseAlpha, Failure, Job, Key, Wanted};
 
 const NEUTRAL: [u8; 3] = [u8::MAX; 3];
 
@@ -111,7 +111,15 @@ fn base_job(
                 .decal
                 .filter(|_| diffuse.opacity)
                 .map(|colours| colours.map(quantise)),
-            keep_alpha: diffuse.opacity || uses_alpha(material),
+            alpha: if material.masked_decal_opacity().is_some() {
+                BaseAlpha::Clip {
+                    cutoff_bits: material.alpha_test.to_bits(),
+                }
+            } else if diffuse.opacity || uses_alpha(material) {
+                BaseAlpha::Keep
+            } else {
+                BaseAlpha::Opaque
+            },
             opacity_source: diffuse.opacity,
         },
         diffuse: Some(diffuse.clone()),

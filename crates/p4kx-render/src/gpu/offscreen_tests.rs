@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::probe::{self, Probe, TEST_ADAPTERS};
 use super::{AssemblyDraw, Colours, Frame, Look, OffscreenError, Shading, Subject};
-use crate::assembly::synthetic::ship;
+use crate::assembly::{AssemblyScene, colour_samples, synthetic};
 use crate::{Camera, DrawList};
 
 const SIZE: [u32; 2] = [96, 64];
@@ -14,12 +14,16 @@ pub(super) fn open(test: &str) -> Option<Probe> {
     probe::open(test, TEST_ADAPTERS)
 }
 
+pub(super) fn frame(size: [u32; 2]) -> Frame {
+    frame_of(size, synthetic::ship())
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "a test size is far below the 2^24 an f32 holds exactly"
 )]
-pub(super) fn frame(size: [u32; 2]) -> Frame {
-    let scene = Arc::new(ship());
+fn frame_of(size: [u32; 2], scene: AssemblyScene) -> Frame {
+    let scene = Arc::new(scene);
     let mut camera = Camera::framing(scene.bounds());
     let aspect = size[0] as f32 / size[1].max(1) as f32;
     camera.fit(aspect);
@@ -70,6 +74,84 @@ fn the_ship_is_drawn_into_a_picture_of_the_wanted_size_on_the_background() {
         .filter(|&&pixel| pixel != background)
         .count();
     assert!(drawn > 150, "the ship covers pixels, found {drawn}");
+}
+
+#[test]
+fn effect_texture_alpha_multiplies_surface_opacity() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(mut offscreen) = open("effect_texture_alpha") else {
+        return Ok(());
+    };
+    for shader in ["UIMesh", "VFX_Transparent"] {
+        let mut draw = |opacity, alpha| -> Result<_, Box<dyn std::error::Error>> {
+            let scene = colour_samples::effect_scene(shader, opacity, alpha)?;
+            Ok(offscreen.draw(&frame_of(SIZE, scene))?)
+        };
+        let full = draw(0.5, 255)?;
+        let clear = draw(0.5, 0)?;
+        assert!(full.rgba() != clear.rgba(), "visible {shader} overlay");
+        let mapped = draw(0.5, 51)?;
+        let plain = draw(0.1, 255)?;
+        assert!(
+            mapped
+                .rgba()
+                .iter()
+                .zip(plain.rgba())
+                .all(|(a, b)| a.abs_diff(*b) <= 1),
+            "{shader} with 20% map coverage at half opacity should match 10% opacity"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn glass_film_multiplies_linear_tint_and_coverage_among_plain_glass() {
+    let Some(mut offscreen) = open("glass_film") else {
+        return;
+    };
+    let tint = [0, 153, 0, 51];
+    let film = synthetic::glazed_ship([0.6, 0.8, 0.5, 0.3], Some(tint));
+    let plain = synthetic::glazed_ship([0.0, 0.48, 0.0, 0.06], None);
+    let actual = offscreen.draw(&frame_of(SIZE, film)).expect("film");
+    let expected = offscreen.draw(&frame_of(SIZE, plain)).expect("reference");
+    assert!(
+        actual
+            .rgba()
+            .iter()
+            .zip(expected.rgba())
+            .all(|(a, b)| a.abs_diff(*b) <= 1),
+        "a constant film should match its precomputed RGBA at the same depth"
+    );
+}
+
+#[test]
+fn panes_show_only_the_outward_face_even_on_mirrored_parts() {
+    let Some(mut offscreen) = open("panes") else {
+        return;
+    };
+    let mut draw = |mirror, reverse| {
+        offscreen
+            .draw(&frame_of(SIZE, synthetic::panes(mirror, reverse)))
+            .expect("pane")
+    };
+    let front = draw(false, false);
+    let back = draw(false, true);
+    assert!(front.rgba() != back.rgba());
+    let clear = synthetic::glazed_ship([0.0; 4], None);
+    for (reverse, reference) in [(false, &front), (true, &back)] {
+        let mirrored = draw(true, reverse);
+        assert!(
+            reference
+                .rgba()
+                .iter()
+                .zip(mirrored.rgba())
+                .all(|(a, b)| a.abs_diff(*b) <= 1)
+        );
+    }
+    let uncovered = offscreen.draw(&frame_of(SIZE, clear)).expect("hull");
+    assert!(
+        back.rgba() == uncovered.rgba(),
+        "no light from inside faces"
+    );
 }
 
 #[test]

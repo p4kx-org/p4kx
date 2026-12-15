@@ -17,10 +17,15 @@ use super::{AssemblyScene, MAX_VIEW_TEXTURE_BYTES, VIEW_TEXTURE_MIP, ViewTexture
 const TEXTURE_WAVE: usize = 16;
 const MAX_TEXTURE_SIDE: u32 = 4096;
 
+struct Coverage {
+    minimum: u8,
+    opacity: bool,
+}
+
 #[derive(Default)]
 pub(super) struct SceneTextures {
     pub(super) indices: HashMap<String, u32>,
-    minimum_alpha: Vec<u8>,
+    coverage: Vec<Coverage>,
     bytes: usize,
     atlases: HashMap<String, AtlasSamples>,
 }
@@ -44,9 +49,15 @@ impl SceneTextures {
     }
 
     pub(super) fn clips(&self, index: u32, cutoff: f32) -> bool {
-        self.minimum_alpha
+        self.coverage
             .get(index as usize)
-            .is_some_and(|&alpha| f32::from(alpha) / f32::from(u8::MAX) < cutoff)
+            .is_some_and(|entry| f32::from(entry.minimum) / f32::from(u8::MAX) < cutoff)
+    }
+
+    pub(super) fn uses_opacity(&self, index: u32) -> bool {
+        self.coverage
+            .get(index as usize)
+            .is_some_and(|entry| entry.opacity)
     }
 
     pub(super) fn layer_cutoff(&self, surface: &Surface, texture: Option<u32>) -> Option<f32> {
@@ -72,13 +83,23 @@ impl SceneTextures {
         &mut self,
         texture: LoadedTexture,
         textures: &mut Vec<ViewTexture>,
+        decal_cutoff: Option<f32>,
     ) -> Option<u32> {
         let index = u32::try_from(textures.len()).ok()?;
         if !self.reserve(&texture) {
             return None;
         }
-        let image = texture.image;
-        let minimum = if texture.has_alpha {
+        let opacity = texture.uses_opacity();
+        let has_alpha = texture.has_alpha;
+        let mut image = if opacity {
+            texture.into_colour_image().ok()?
+        } else {
+            texture.image
+        };
+        if opacity && let Some(cutoff) = decal_cutoff {
+            image.clip_alpha(cutoff);
+        }
+        let minimum = if has_alpha {
             image
                 .pixels()
                 .as_chunks::<4>()
@@ -90,7 +111,7 @@ impl SceneTextures {
         } else {
             u8::MAX
         };
-        self.minimum_alpha.push(minimum);
+        self.coverage.push(Coverage { minimum, opacity });
         let mips = super::chain(image.width(), image.height(), image.pixels());
         textures.push(ViewTexture::new(
             image.width(),
@@ -193,8 +214,9 @@ impl AssemblyScene {
                     }
                     continue;
                 }
+                let cutoff = sources.decal_image(path).map(|decal| decal.cutoff);
                 if let Some(index) =
-                    texture.and_then(|image| kept.keep_texture(image, &mut self.textures))
+                    texture.and_then(|image| kept.keep_texture(image, &mut self.textures, cutoff))
                 {
                     kept.indices.insert(path.clone(), index);
                 } else {
@@ -246,7 +268,10 @@ fn load_wave(
                 } else {
                     mip
                 };
-                loader.load(path, level).ok()
+                let source = sources
+                    .decal_image(path)
+                    .map_or(path.as_str(), |decal| &decal.path);
+                loader.load(source, level).ok()
             }
         })
         .collect();
@@ -304,7 +329,7 @@ mod tests {
             let rgba = vec![0, 0, 0, 255, 0, 0, 0, opacity];
             let texture = LoadedTexture::new(RgbaImage::new(2, 1, rgba)?, has_alpha);
             let index = kept
-                .keep_texture(texture, &mut textures)
+                .keep_texture(texture, &mut textures, None)
                 .ok_or("missing test texture")?;
             assert_eq!(
                 kept.clips(index, 1.0),

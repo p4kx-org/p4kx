@@ -123,15 +123,15 @@ impl LoadedTexture {
     }
 
     pub(crate) fn straight_texel(&self, pixel: [u8; 4], index: usize) -> [u8; 4] {
-        let opacity = self.original_opacity().map_or(pixel[3], |alpha| {
+        let opacity = Self::original_opacity(self.alpha.as_ref()).map_or(pixel[3], |alpha| {
             alpha.get(index).copied().unwrap_or(pixel[3])
         });
         self.opacity_transform()
             .texel_with_opacity(self.decoded_transfer(), pixel, opacity)
     }
 
-    fn original_opacity(&self) -> Option<&[u8]> {
-        match self.alpha.as_ref().map(|alpha| &alpha.source) {
+    fn original_opacity(alpha: Option<&DdsAlphaInput>) -> Option<&[u8]> {
+        match alpha.map(|input| &input.source) {
             Some(AlphaSource::Split { original }) => original.as_deref(),
             _ => None,
         }
@@ -142,17 +142,44 @@ impl LoadedTexture {
         if transform == DdsAlphaTransform::Preserve {
             return Ok(Cow::Borrowed(&self.image));
         }
-        let mut image = self.image.clone();
+        let image = Self::straight_image(
+            self.image.clone(),
+            self.alpha.as_ref(),
+            transform,
+            self.decoded_transfer(),
+        )?;
+        Ok(Cow::Owned(image))
+    }
+
+    /// Returns the decoded colour pixels with straight alpha, reusing the image buffer.
+    ///
+    /// # Errors
+    /// Returns a length error if the original opacity does not match the image.
+    pub fn into_colour_image(self) -> Result<RgbaImage, TextureError> {
+        let transform = self.opacity_transform();
         let transfer = self.decoded_transfer();
-        if let Some(opacity) = self.original_opacity() {
+        Self::straight_image(self.image, self.alpha.as_ref(), transform, transfer)
+    }
+
+    fn straight_image(
+        mut image: RgbaImage,
+        alpha: Option<&DdsAlphaInput>,
+        transform: DdsAlphaTransform,
+        transfer: DdsTransfer,
+    ) -> Result<RgbaImage, TextureError> {
+        if transform != DdsAlphaTransform::Preserve
+            && let Some(opacity) = Self::original_opacity(alpha)
+        {
             transform.image_with_opacity(transfer, &mut image, opacity)?;
         } else {
             transform.image(transfer, &mut image);
         }
-        Ok(Cow::Owned(image))
+        Ok(image)
     }
 
-    pub(crate) const fn uses_opacity(&self) -> bool {
+    /// Returns whether the decoded alpha channel can supply surface opacity.
+    #[must_use]
+    pub const fn uses_opacity(&self) -> bool {
         let Some(alpha) = &self.alpha else {
             return self.has_alpha;
         };
@@ -288,6 +315,13 @@ impl Eq for LoadedTexture {}
 
 /// Gives the GLB writer the textures of the materials, wherever they are stored.
 pub trait TextureLoader: Sync {
+    /// Returns the SHA-256 of the concatenated stored-byte digests of the DDS header and
+    /// consecutive numbered parts, in that order, without opening images.
+    /// Returns `None` for unknown, ambiguous or split-alpha sources.
+    fn dds_directory_digest(&self, _path: &str) -> Option<[u8; 32]> {
+        None
+    }
+
     /// Loads mip `mip`, 0 being the largest, of the texture at `path`. A `mip` beyond the
     /// texture's last one selects the last.
     ///
@@ -332,6 +366,10 @@ pub(crate) struct WithFallbacks<'a> {
 }
 
 impl TextureLoader for WithFallbacks<'_> {
+    fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
+        self.inner.dds_directory_digest(path)
+    }
+
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError> {
         match self.inner.load(path, mip) {
             Err(TextureLoadError::NotFound) => self

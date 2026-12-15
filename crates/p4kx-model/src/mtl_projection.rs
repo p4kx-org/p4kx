@@ -81,10 +81,69 @@ impl Material {
                 .any(|role| role == TextureRole::Displacement)
     }
 
+    /// Returns the authored opacity multiplier of a diffuse-only Illum decal.
+    #[must_use]
+    pub fn masked_decal_opacity(&self) -> Option<f32> {
+        if self.textures.len() != 1
+            || !self.layers.is_empty()
+            || !self.is_masked_illum_decal()
+            || self.alpha_test > 1.0
+            || !self.has_diffuse_map()
+        {
+            return None;
+        }
+        let [factor, ..] = self.public_param("DecalDiffuseOpacity")?;
+        let plain = self.string_gen_mask.split('%').all(|flag| {
+            matches!(
+                flag,
+                "" | "DECAL" | "DECAL_OPACITY_MAP" | "VERTCOLORS" | "USE_DAMAGE_MAP"
+            )
+        });
+        (plain && factor > 0.0 && factor <= 1.0).then(|| factor * self.opacity.clamp(0.0, 1.0))
+    }
+
     /// Returns whether the effect clips the product of texture alpha and material opacity.
     #[must_use]
     pub fn is_transparent_effect(&self) -> bool {
         self.shader.eq_ignore_ascii_case("VFX_Transparent")
+    }
+
+    /// Returns whether this is a one-sided, clear refractive pane without a coverage mask.
+    #[must_use]
+    pub fn is_clear_refractive_pane(&self) -> bool {
+        if !self.is_glass()
+            || !self.surface_type.eq_ignore_ascii_case("glass_thin")
+            || self.flags.two_sided()
+            || self.opacity <= 0.0
+            || self.alpha_test != 0.0
+            || self.has_diffuse_map()
+            || !self.layers.is_empty()
+            || self.reads_vertex_colours()
+            || self.emissive.iter().any(|&channel| channel > 0.0)
+            || self
+                .public_param("RefractionGloss")
+                .is_none_or(|[gloss, ..]| gloss.to_bits() != 1.0_f32.to_bits())
+        {
+            return false;
+        }
+        let mut refractive = false;
+        for flag in self.string_gen_mask.split('%') {
+            match flag {
+                "REFRACTION" => refractive = true,
+                ""
+                | "DIRT"
+                | "NORMAL_MAP"
+                | "PER_VERTEX_CURVATURE"
+                | "SECOND_UVS"
+                | "SURFACE_WATER_RTT"
+                | "THIN_FILM"
+                | "USE_TINT_PALETTE"
+                | "DEPTH_PASS"
+                | "USE_DAMAGE_MAP" => {}
+                _ => return false,
+            }
+        }
+        refractive
     }
 
     /// Limits the visible contribution of a transparent pane to its reflective share.

@@ -30,6 +30,7 @@ def verify(location: Path) -> None:
         image = cache.get(row.id)
         assert image is not None, package.warnings
         assert image.alpha_mode == "STRAIGHT"
+        assert cache.lowest_opacity(row.id) == 0.0
         if expected_format == "png":
             assert image.colorspace_settings.name == "Linear Rec.709"
             alphas = list(image.pixels)[3::4]

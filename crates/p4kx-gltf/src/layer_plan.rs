@@ -9,8 +9,10 @@ use crate::surface_finish::SurfaceFinish;
 use crate::texture_report::TextureRole;
 use crate::texture_roles::{Source, canonical, layer_gloss_sources, sources_of};
 
+mod cutout;
 mod fingerprint;
 mod maps;
+pub use self::cutout::uses_layer_cutout;
 pub(crate) use self::maps::{LayerMap, export_layers, macro_scale};
 use self::maps::{repeats, selected_specular};
 
@@ -134,9 +136,11 @@ fn plan_of(
         (source, tiling)
     })
     .collect();
+    let cutout = shaded.at == 0 && uses_layer_cutout(material);
     let specular_map = selected_specular(material, layer, surface, target, refused);
     // A zero diffuse multiplier leaves bare metal with only its reflectance, even in dark texels.
     if target == LayerTarget::Preview
+        && !cutout
         && specular_map.is_some()
         && preview::black(surface.diffuse)
         && shaded.layer.metal >= 1.0
@@ -144,7 +148,7 @@ fn plan_of(
         found.diffuse = None;
     }
     Some(LayerPlan {
-        cutout: uses_layer_cutout(material),
+        cutout,
         gloss,
         finish: shaded.layer.finish,
         roughness: shaded.layer.roughness,
@@ -196,44 +200,6 @@ fn layers_for(material: &Material, target: LayerTarget) -> Option<Layered> {
     })
 }
 
-/// Returns whether a single primary layer can supply a hard surface's cutout mask.
-///
-/// The diffuse image also needs a decoded opacity channel.
-#[must_use]
-pub fn uses_layer_cutout(material: &Material) -> bool {
-    let [layer] = material.layers.as_slice() else {
-        return false;
-    };
-    if !(material.alpha_test > 0.0 && material.alpha_test <= 1.0)
-        || material.stencil().is_some()
-        || material
-            .string_gen_mask
-            .split('%')
-            .any(|flag| flag == "STENCIL_MAP")
-        || !material.shader.eq_ignore_ascii_case("HardSurface")
-        || !layer
-            .attribute("Name")
-            .is_some_and(|name| name.eq_ignore_ascii_case("Primary"))
-        || material.textures.iter().any(|slot| {
-            matches!(
-                material.texture_role(&slot.map, &slot.file),
-                Role::Diffuse | Role::Mask | Role::Stencil | Role::Blend
-            )
-        })
-    {
-        return false;
-    }
-    let Some(surface) = layer.surface.as_ref().filter(|s| s.is_layer_shader()) else {
-        return false;
-    };
-    let mut diffuse = surface.textures.iter().filter(|slot| {
-        slot.map == DIFFUSE_SLOT || p4kx_model::is_diffuse_map(&slot.map, &slot.file)
-    });
-    diffuse.next().is_some_and(|slot| {
-        slot.map == DIFFUSE_SLOT && p4kx_model::is_diffuse_map(&slot.map, &slot.file)
-    }) && diffuse.next().is_none()
-}
-
 /// Returns whether the texture export bakes the material's layered colour maps.
 #[must_use]
 pub fn draws_layer_diffuse(material: &Material) -> bool {
@@ -246,10 +212,20 @@ pub(crate) fn preview_layers(material: &Material) -> Option<Layered> {
     if !maps::uses_macro_ao(material) && sources_of(&material.textures, false).diffuse.is_some() {
         return None;
     }
-    layers_for(material, LayerTarget::Preview).filter(Layered::has_colour_map)
+    let mut plan = layers_for(material, LayerTarget::Preview).filter(Layered::has_colour_map)?;
+    if plan.cutout() && material.layers.len() == 2 && maps::uses_macro_ao(material) {
+        let own = sources_of(&material.textures, false).diffuse?;
+        let scale = macro_scale(material, &own)?;
+        plan.macro_ao = Some((own, [scale; 2]));
+    }
+    Some(plan)
 }
 
 impl Layered {
+    pub(crate) fn cutout(&self) -> bool {
+        self.layers.first().is_some_and(|layer| layer.cutout)
+    }
+
     pub(crate) fn has_colour_map(&self) -> bool {
         self.has_diffuse() || self.has_specular_map()
     }

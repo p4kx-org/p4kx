@@ -5,9 +5,10 @@ use std::cell::LazyCell;
 
 use p4kx_model::{Material, Mesh, STENCIL_SLOT, Submesh};
 
-use super::{Layout, PrimitiveLayout};
+use super::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::block_data::BlockData;
-use crate::glb_options::GlbOptions;
+use crate::glb_options::{ColourSampling, GlbOptions, MaterialMode, VertexColours};
+use crate::layer_fallback;
 use crate::materials::MaterialPlan;
 use crate::texture_roles;
 
@@ -15,8 +16,32 @@ pub(super) struct DrawableSubmesh<'m> {
     ordinal: usize,
     source: &'m Submesh,
     indices: &'m [u32],
+    flat_colour: PrimitiveColour,
     pub(super) colours: bool,
     pub(super) stencil_uvs: bool,
+}
+
+fn flat_colour(
+    material: &Material,
+    mesh: &Mesh,
+    indices: &[u32],
+    options: &GlbOptions,
+) -> PrimitiveColour {
+    if options.vertex_colours != VertexColours::Tints
+        || options.sampling == ColourSampling::MissingSlots
+        || material.layers.len() != 2
+    {
+        return PrimitiveColour::Material;
+    }
+    layer_fallback::VertexWear::from_indices(mesh, indices)
+        .paint(material)
+        .map_or(PrimitiveColour::Material, |paint| match options.materials {
+            MaterialMode::Colours => PrimitiveColour::Intact {
+                colour: paint.colour.map(f32::to_bits),
+                roughness: paint.roughness.to_bits(),
+            },
+            MaterialMode::Textures => PrimitiveColour::Unworn,
+        })
 }
 
 fn requests_stencil_uvs(material: &Material) -> bool {
@@ -80,6 +105,7 @@ impl<'m> Layout<'m> {
                 ordinal,
                 source: submesh,
                 indices,
+                flat_colour: flat_colour(material, mesh, indices, options),
                 colours: options.vertex_colours.admits(material),
                 stencil_uvs: options.stencil_uvs
                     && mesh.second_uvs.is_some()
@@ -106,7 +132,7 @@ impl<'m> Layout<'m> {
                 }),
                 material_id: drawn.source.material_id,
                 model_submesh: drawn.ordinal,
-                atlas_colour: None,
+                flat_colour: drawn.flat_colour,
                 colours: drawn.colours,
                 stencil_uvs: drawn.stencil_uvs,
             })

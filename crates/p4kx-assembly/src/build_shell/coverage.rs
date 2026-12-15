@@ -36,6 +36,13 @@ struct Coverage {
 enum Layout {
     Pair,
     Combined,
+    Lined,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Faces {
+    Front,
+    Both,
 }
 
 struct Grid {
@@ -58,7 +65,7 @@ impl Grid {
     fn new(bounds: WorldBox, layout: Layout) -> Self {
         let resolution = match layout {
             Layout::Pair => PAIR_RESOLUTION,
-            Layout::Combined => COMBINED_RESOLUTION,
+            Layout::Combined | Layout::Lined => COMBINED_RESOLUTION,
         };
         let [min_x, min_y, min_z] = bounds.min().map(f64::from);
         let [max_x, max_y, max_z] = bounds.max().map(f64::from);
@@ -79,6 +86,8 @@ impl Grid {
         let separation = match layout {
             Layout::Pair => f64::INFINITY,
             Layout::Combined => pitch / 2.0,
+            // One rigid panel has no neighbouring inserts. Compare within one coarse grid cell.
+            Layout::Lined => pitch * f64::from(COMBINED_RESOLUTION / PAIR_RESOLUTION),
         };
         Self {
             axes,
@@ -97,10 +106,15 @@ impl Grid {
         paint: impl Fn(u16) -> bool,
         damage: impl Fn(u16) -> bool,
     ) -> bool {
+        let (shell_faces, lining_faces) = match self.layout {
+            Layout::Pair => (Faces::Both, Faces::Both),
+            Layout::Combined => (Faces::Front, Faces::Front),
+            Layout::Lined => (Faces::Front, Faces::Both),
+        };
         let capture = |[outer, inner]: [&Mesh; 2]| {
             Some((
-                Coverage::of(outer, self, None, &paint)?,
-                Coverage::of(inner, self, transform, &damage)?,
+                Coverage::of(outer, self, None, shell_faces, &paint)?,
+                Coverage::of(inner, self, transform, lining_faces, &damage)?,
             ))
         };
         let Some((outer, inner)) = capture(coarse) else {
@@ -124,10 +138,13 @@ impl Grid {
         if !comparison.restored(self.layout) || !footprint.aligned() {
             return false;
         }
+        if self.layout == Layout::Lined {
+            return true;
+        }
         // Separate inserts stay at the selected level and share the same depth buffer.
         let (mut current, mut proposed) = (inner, lining);
         for (mesh, frame) in children {
-            let Some(child) = Coverage::of(mesh, self, Some(frame), &damage) else {
+            let Some(child) = Coverage::of(mesh, self, Some(frame), lining_faces, &damage) else {
                 return false;
             };
             current.merge(&child);
@@ -167,6 +184,22 @@ pub(super) fn restored(
         std::iter::empty(),
         paint,
         damage,
+    )
+}
+
+/// Tests whether the back of a two-sided lining breaks through the outer paint.
+pub(super) fn lined(coarse: &Mesh, fine: &Mesh, paint: u16, lining: u16) -> bool {
+    let points = coarse.positions.iter().chain(&fine.positions).copied();
+    let Some(bounds) = WorldBox::around(points) else {
+        return false;
+    };
+    Grid::new(bounds, Layout::Lined).compare(
+        [coarse; 2],
+        [fine; 2],
+        None,
+        std::iter::empty(),
+        |id| id == paint,
+        |id| id == lining,
     )
 }
 
@@ -235,7 +268,7 @@ impl Comparison {
     const fn restored(&self, layout: Layout) -> bool {
         let coarse_fraction = match layout {
             Layout::Pair => PAIR_FRACTION,
-            Layout::Combined => COMBINED_FRACTION,
+            Layout::Combined | Layout::Lined => COMBINED_FRACTION,
         };
         self.exposed_after < self.exposed_before
             && self.rays >= MIN_COMPARISONS
@@ -250,6 +283,7 @@ impl Coverage {
         mesh: &Mesh,
         grid: &Grid,
         transform: Option<&Transform>,
+        faces: Faces,
         include: &impl Fn(u16) -> bool,
     ) -> Option<Self> {
         let vertex = |index: u32| {
@@ -273,9 +307,9 @@ impl Coverage {
             }
             for &[first, second, third] in triangles {
                 let points = [vertex(first)?, vertex(second)?, vertex(third)?];
-                rasterize(grid.layout, xy, x, y, points);
-                rasterize(grid.layout, yz, y, z, points.map(|[x, y, z]| [y, z, x]));
-                rasterize(grid.layout, zx, z, x, points.map(|[x, y, z]| [z, x, y]));
+                rasterize(faces, xy, x, y, points);
+                rasterize(faces, yz, y, z, points.map(|[x, y, z]| [y, z, x]));
+                rasterize(faces, zx, z, x, points.map(|[x, y, z]| [z, x, y]));
             }
         }
         Some(Self { planes })
@@ -312,7 +346,7 @@ fn extent(line: &[f64], [a, b, c]: Point) -> Range<usize> {
 }
 
 fn rasterize(
-    layout: Layout,
+    faces: Faces,
     plane: &mut [Depth],
     x: &[f64],
     y: &[f64],
@@ -344,10 +378,10 @@ fn rasterize(
             if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
                 let depth = u.mul_add(bz - az, v.mul_add(cz - az, az));
                 // The cyclic projections preserve winding. A positive area faces the high end of the axis.
-                if layout == Layout::Pair || area > 0.0 {
+                if faces == Faces::Both || area > 0.0 {
                     *front = front.max(depth);
                 }
-                if layout == Layout::Pair || area < 0.0 {
+                if faces == Faces::Both || area < 0.0 {
                     *back = back.max(-depth);
                 }
             }

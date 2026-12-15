@@ -12,22 +12,28 @@ use crate::texture_origins::{TextureComponents, TexturePaletteUse};
 use crate::texture_pixels::{
     MetallicRoughness, Smoothness, base_colour, metallic_roughness, normal_map, opacity_colour,
 };
-use crate::texture_plan::{Failure, Job, Key};
+use crate::texture_plan::{BaseAlpha, Failure, Job, Key};
 use crate::texture_report::TextureRole;
 
 fn encode_base(
-    image: &RgbaImage,
-    keep_alpha: bool,
+    mut image: RgbaImage,
+    alpha: BaseAlpha,
     outcome: &mut Outcome,
 ) -> Result<super::EncodedImage, String> {
-    outcome.masked = keep_alpha
-        && image
+    if let BaseAlpha::Clip { cutoff_bits } = alpha {
+        // BLEND has no alpha test. Clip before applying the material opacity.
+        image.clip_alpha(f32::from_bits(cutoff_bits));
+    }
+    if alpha != BaseAlpha::Opaque {
+        outcome.minimum_alpha = image
             .pixels()
             .as_chunks::<4>()
             .0
             .iter()
-            .any(|pixel| pixel[3] < u8::MAX);
-    encode(image, DdsTransfer::Srgb)
+            .map(|pixel| pixel[3])
+            .min();
+    }
+    encode(&image, DdsTransfer::Srgb)
 }
 
 pub(super) fn make_flat_macro(
@@ -45,13 +51,13 @@ pub(super) fn make_flat_macro(
     Some(
         crate::layer_bake::flat_macro(&diffuse, scale)
             .map_err(|error| error.to_string())
-            .and_then(|image| encode_base(&image, false, outcome)),
+            .and_then(|image| encode_base(image, BaseAlpha::Opaque, outcome)),
     )
 }
 
 pub(super) fn make_base(
     job: &Job,
-    keep_alpha: bool,
+    alpha: BaseAlpha,
     decoded: &Decoded,
     outcome: &mut Outcome,
     failures: &mut Vec<Failure>,
@@ -74,7 +80,7 @@ pub(super) fn make_base(
         return Some(
             opacity_colour(&diffuse.image, job.tints.decal)
                 .map_err(|error| error.to_string())
-                .and_then(|image| encode_base(&image, keep_alpha, outcome)),
+                .and_then(|image| encode_base(image, alpha, outcome)),
         );
     }
     if specular.is_some() {
@@ -89,6 +95,7 @@ pub(super) fn make_base(
     } else {
         None
     };
+    let keep_alpha = alpha != BaseAlpha::Opaque;
     let components = if mask.is_none() && keep_alpha && diffuse.uses_opacity() {
         TextureComponents::ColorAndAlpha
     } else {
@@ -111,7 +118,7 @@ pub(super) fn make_base(
             mask.as_deref().map(|texture| &texture.image),
         )
         .map_err(|error| error.to_string())
-        .and_then(|image| encode_base(&image, keep_alpha, outcome)),
+        .and_then(|image| encode_base(image, alpha, outcome)),
     )
 }
 

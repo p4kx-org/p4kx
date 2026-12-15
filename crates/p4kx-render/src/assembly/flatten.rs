@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::GearPoseInput;
+use p4kx_extraction::VertexWear;
 use p4kx_extraction::model::{Mesh, Model};
 
 use super::super::scene::{Bounds, IDENTITY, Part, Vertex, rigid_lod};
@@ -15,6 +16,7 @@ pub(super) struct Range {
     pub(super) first_index: u32,
     pub(super) index_count: u32,
     pub(super) material: u16,
+    pub(super) wear: VertexWear,
     pub(super) has_primary_uvs: bool,
 }
 
@@ -104,6 +106,7 @@ impl Flat {
                     first_index: first,
                     index_count: count - count % 3,
                     material: 0,
+                    wear: VertexWear::from_indices(mesh, &part.indices),
                     has_primary_uvs,
                 },
                 node,
@@ -122,6 +125,10 @@ impl Flat {
                         first_index: first.checked_add(start)?,
                         index_count: length - length % 3,
                         material: submesh.material_id,
+                        wear: VertexWear::from_indices(
+                            mesh,
+                            mesh.submesh_indices(submesh).unwrap_or_default(),
+                        ),
                         has_primary_uvs,
                     },
                     node,

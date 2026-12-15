@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+"""Checks solid-view colour sampling at the mesh's primary UVs."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from p4kx_importer.image_pixels import minimum_alpha
+from p4kx_importer.glb_material_slots import collect_viewport_colours
+from p4kx_importer.material_graph import build_graph
+from p4kx_importer.material_model import BLACK, WHITE, parse_materials
+from p4kx_importer.material_surface import BuildContext
+from p4kx_importer.viewport_colour import base_coat, masked_primary
+from p4kx_importer.viewport_paint import viewport_paint
+from p4kx_importer.viewport_samples import BaseCoat, MetalWear, fill_viewport_colours
+from synthetic_materials import description, layer, slot
+
+BLUE = (0.01, 0.02, 0.4)
+RED = (0.6, 0.04, 0.05)
+
+
+def coat(*, diffuse=WHITE, tint=WHITE, albedo=True, reflection=True, flags=(), **fields):
+    textures = []
+    if albedo:
+        textures.append(slot("TexSlot1", "diffuse", "t0001"))
+    if reflection:
+        textures.append(slot("TexSlot6", "specular", "t0002"))
+    parent = description(
+        "x0001", "HardSurface",
+        layers=[layer("Primary", "x0002", tint_colour=list(tint)), layer("Wear", "x0003")],
+        gen_mask=["USE_SPECULAR_MAPS", "WEAR_LAYER", *flags], **fields,
+    )
+    child = description(
+        "x0002", "Layer", diffuse=list(diffuse), textures=textures,
+        specular=list(WHITE) if reflection else [0.04] * 3,
+    )
+    materials = parse_materials([parent, child, description("x0003", "Layer")], [])
+    return base_coat(materials["x0001"], BuildContext(materials, None, {}))
+
+
+class Pixels(list):
+    reads = 0
+
+    def foreach_get(self, target):
+        self.reads += 1
+        for index, value in enumerate(self):
+            target[index] = value
+
+
+def image(*colours, encoding="Non-Color", floating=False):
+    return SimpleNamespace(
+        size=(len(colours), 1), pixels=Pixels(channel for rgb in colours for channel in (*rgb, 1.0)),
+        is_float=floating, colorspace_settings=SimpleNamespace(name=encoding),
+    )
+
+
+def test_mask_coverage_reads_only_decoded_alpha():
+    source = image((0.0, 0.1, 0.0), (0.25, 0.2, 0.3))
+    assert minimum_alpha(source) == 1.0
+    source.pixels[-1] = 0.5
+    assert minimum_alpha(source) == 0.5
+    source.pixels.pop()
+    assert minimum_alpha(source) is None
+    assert source.pixels.reads == 2
+
+
+@pytest.mark.parametrize(
+    ("encoding", "floating", "linear"),
+    [("sRGB", False, 0.21404114), ("sRGB", True, 0.5), ("Linear Rec.709", False, 0.5)],
+)
+def test_byte_srgb_is_decoded_once_and_float_pixels_are_already_linear(encoding, floating, linear):
+    source = image((0.5,) * 3, encoding=encoding, floating=floating)
+    surface = coat(reflection=False)
+    assert surface.average([(0.1, 0.5)] * 8, {"t0001": source}.get) == pytest.approx((linear,) * 3)
+    assert source.pixels.reads == 1
+
+
+def test_a_parent_palette_does_not_replace_an_unpainted_primary_layer():
+    assert coat(palette="primary", albedo=False, diffuse=BLUE).tint == BLUE
+
+
+
+def test_reflection_uses_the_same_uv_as_albedo_before_averaging():
+    images = {"t0001": image(RED, BLUE), "t0002": image((0.01,) * 3, (0.6,) * 3)}
+    surface = coat()
+    assert surface.average([(0.2, 0.5)], images.get) == pytest.approx(RED)
+    assert surface.average([(0.7, 0.5)], images.get) == pytest.approx((0.6,) * 3)
+    assert surface.average([(-0.3, 0.5)], images.get) == pytest.approx((0.6,) * 3)
+    assert surface.average([(0.2, 0.5)], {"t0001": image(RED)}.get) is None
+    assert surface.average([(0.2, 0.5), (0.7, 0.5)], images.get) == pytest.approx((0.6, 0.32, 0.325))
+
+
+def test_only_covered_texels_supply_the_cutout_base_coat():
+    surface = replace(coat(reflection=False), cutoff=0.25)
+    source = image(RED, BLUE)
+    source.pixels[3], source.pixels[7] = 0.1, 0.25
+    assert surface.average([(0.1, 0), (0.6, 0)], {"t0001": source}.get) == pytest.approx(BLUE)
+    assert surface.average([(0.1, 0)], {"t0001": source}.get) is None
+
+
+def grille(*, current=WHITE, cutoff=0.25, alpha="opacity", loadable=None, **fields):
+    desc = description(
+        "x0001", "Illum", diffuse=list(BLACK), specular=list(WHITE),
+        reads_vertex_colours=False, alpha_mode="mask", alpha_test=cutoff,
+        gen_mask=["SPECULAR_MAP", "VERTCOLORS", "PARALLAX_OCCLUSION_MAPPING"],
+        textures=[slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot4", "specular", "t0002")],
+    )
+    desc.update(fields)
+    materials = parse_materials([desc], [])
+    ctx = BuildContext(materials, None, {"t0001": alpha, "t0002": "none"}, loadable)
+    graph = build_graph(materials["x0001"], ctx)
+    factors = {}
+    collect_viewport_colours(factors, {
+        "materials": [{
+            "extras": {"p4kx_index": 0}, "alphaMode": "MASK", "alphaCutoff": cutoff,
+            "pbrMetallicRoughness": {"baseColorFactor": [1.0] * 4},
+        }],
+        "meshes": [{"primitives": [{"material": 0, "attributes": {"TEXCOORD_0": 0}}]}],
+    })
+    assert 0 in factors
+    rna = SimpleNamespace(properties={"diffuse_color": SimpleNamespace(default_array=(0.8, 0.8, 0.8, 1.0))})
+    material = SimpleNamespace(bl_rna=rna, diffuse_color=(*current, 1.0))
+    paint = viewport_paint(material, materials["x0001"], ctx, graph, factors[0])
+    assert material.diffuse_color == (*current, 1.0)
+    return paint
+
+
+@pytest.mark.parametrize("cutoff", [0.25, 0.2])
+def test_white_metal_grille_uses_reflection_only_where_the_illum_shader_is_visible(cutoff):
+    paint = grille(cutoff=cutoff)
+    assert paint is not None
+    mask = image(WHITE, WHITE, WHITE)
+    mask.pixels[3], mask.pixels[7] = 0.0, cutoff
+    lookup = {"t0001": mask, "t0002": image(WHITE, WHITE, (0.6,) * 3)}.get
+    assert paint.average([(0.1, 0), (0.5, 0), (0.9, 0)], lookup) == pytest.approx((0.6,) * 3)
+    assert paint.average([(0.1, 0), (0.5, 0)], lookup) is None
+
+
+@pytest.mark.parametrize("fields", [
+    {"current": RED},
+    {"alpha": "smoothness"},
+    {"alpha_test": 0.5},
+    {"shader": "HardSurface"},
+    {"reads_vertex_colours": True},
+    {"gen_mask": ["SPECULAR_MAP", "DECAL"]},
+    {"gen_mask": []},
+    {"palette": "primary"},
+    {"diffuse": list(RED)},
+    {"specular": list(BLUE)},
+    {"emissive": list(RED), "glow": 1.0},
+    {"layers": [layer("Primary", "x0002")]},
+    {"opacity": 0.2},
+    {"loadable": lambda key: key != "t0001"},
+    {"loadable": lambda key: key != "t0002"},
+    {"textures": [
+        slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot4", "specular", "t0002"),
+        slot("TexSlot7", "mask", "t0003"),
+    ]},
+])
+def test_metal_cutout_requires_unmodified_paint_and_matching_map_coverage(fields):
+    assert grille(**fields) is None
+
+
+def test_unbound_paint_samples_the_explicit_primary_tile_and_detail():
+    paint = description(
+        "x0001", "HardSurface", reads_vertex_colours=True,
+        layers=[layer("Primary", "x0002", palette="secondary"), layer("Wear", "x0003")],
+        layer_shares=[1.0, 0.0], gen_mask=["VERTCOLORS", "WEAR_LAYER"],
+    )
+    primary = description("x0002", "Layer", specular=[0.04] * 3, textures=[
+        slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot7", "detail", "t0002"),
+    ])
+    materials = parse_materials([paint, primary, description("x0003", "Layer")], [])
+    desc = materials["x0001"]
+    context = BuildContext(materials, None, {"t0001": "none"})
+    surface = base_coat(desc, context)
+    samples = {"t0001": image(RED), "t0002": image((0.25, 0.0, 0.0))}
+    assert surface.average([(0, 0)], samples.get) == pytest.approx((0.5, 0.03, 0.0375))
+    assert base_coat(replace(desc, layer_shares=(0.9, 0.1)), context) is None
+
+
+def test_wear_tint_is_verified_against_both_layer_shares():
+    parent = description(
+        "x0001", "HardSurface", alpha_mode="mask", alpha_test=1.0, reads_vertex_colours=True,
+        layers=[layer("Primary", "x0002", tint_colour=list(RED)), layer("Wear", "x0003", tint_colour=list(BLUE))],
+        layer_shares=[0.9, 0.1], gen_mask=["VERTCOLORS", "WEAR_LAYER"],
+    )
+    primary = description("x0002", "Layer", textures=[slot("TexSlot1", "diffuse", "t0001")])
+    materials = parse_materials([parent, primary, description("x0003", "Layer")], [])
+    desc = materials["x0001"]
+    context = BuildContext(materials, None, {"t0001": "none"})
+    spec = build_graph(desc, context)
+    factor = tuple(r * 0.9 + b * 0.1 for r, b in zip(RED, BLUE))
+    assert masked_primary(desc, context, spec, factor)
+    assert not masked_primary(desc, context, spec, RED)
+
+
+def test_a_specular_only_panel_keeps_the_dark_diffuse():
+    surface = coat(diffuse=BLUE, albedo=False)
+    assert surface.average([(0.5, 0.5)], {"t0002": image((0.01,) * 3)}.get) == pytest.approx(BLUE)
+
+
+def test_tint_and_uv_transform_apply_to_the_mapped_base():
+    surface = coat(reflection=False, tint=(1.0, 0.5, 0.25))
+    surface = replace(surface, diffuse=replace(surface.diffuse, tiling=(2.0, 1.0), offset=(0.2, 0.0)))
+    colour = surface.average([(0.2, 0.5)], {"t0001": image(BLUE, RED)}.get)
+    assert colour == pytest.approx((0.6, 0.02, 0.0125))
+
+
+@pytest.mark.parametrize(("alpha", "allowed"), [("none", True), ("opacity", False), ("smoothness", False)])
+def test_masked_paint_requires_an_exact_primary_tint_and_full_coverage(alpha, allowed):
+    paint = description(
+        "x0001", "HardSurface", alpha_mode="mask", alpha_test=1.0, reads_vertex_colours=True,
+        layers=[layer("Primary", "x0002", tint_colour=list(BLUE)), layer("Wear", "x0003")],
+        layer_shares=[1.0, 0.0], gen_mask=["VERTCOLORS", "WEAR_LAYER"],
+    )
+    primary = description("x0002", "Layer", textures=[slot("TexSlot1", "diffuse", "t0001")])
+    materials = parse_materials([paint, primary, description("x0003", "Layer")], [])
+    desc = materials["x0001"]
+    context = BuildContext(materials, None, {"t0001": alpha})
+    spec = build_graph(desc, context)
+    assert masked_primary(desc, context, spec, BLUE) is allowed
+    assert not masked_primary(desc, context, spec, RED)
+    assert not masked_primary(replace(desc, layer_shares=(0.9, 0.1)), context, spec, BLUE)
+    assert not masked_primary(replace(desc, opacity=0.4), context, spec, BLUE)
+    assert not masked_primary(replace(desc, stated_vertex_colours=False), context, spec, BLUE)
+
+
+def test_macro_occlusion_multiplies_each_primary_sample_before_averaging():
+    images = {"t0001": image(RED, BLUE), "t0003": image(WHITE, (0.5,) * 3)}
+    diffuse = [slot("TexSlot1", "diffuse", "t0003")]
+    options = dict(textures=diffuse, reflection=False, flags=["MACRO_AO_MAP"])
+    surface = coat(layer_shares=[1.0, 0.0], **options)
+    uvs = [(0.25, 0.5), (0.75, 0.5)]
+    expected = tuple((a + b * 0.5) / 2 for a, b in zip(RED, BLUE))
+    assert surface.average(uvs, images.get) == pytest.approx(expected)
+    assert surface.average(uvs, {"t0001": images["t0001"]}.get) is None
+    assert coat(layer_shares=[0.6, 0.4], **options) is None
+    assert coat(layer_shares=[1.0, 0.0], textures=diffuse) is None
+
+
+def test_unmapped_and_masked_layers_do_not_supply_a_swatch():
+    assert coat(albedo=False, reflection=False) is None
+    assert coat(textures=[slot("TexSlot7", "mask", "t0004")]) is None
+    assert coat(reads_vertex_colours=False) is None
+
+
+def single_surface(*, shader="HardSurface", flagged=True, **fields):
+    textures = [slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot6", "specular", "t0002")]
+    if shader == "Illum":
+        fields.update(textures=textures, specular=list(WHITE))
+    else:
+        fields.setdefault("layers", [layer("Primary", "x0002", tint_colour=list(WHITE))])
+    parent = description(
+        "x0001", shader, gen_mask=["USE_SPECULAR_MAPS"] if flagged else [],
+        reads_vertex_colours=False, **fields,
+    )
+    child = description("x0002", "Layer", textures=textures, specular=list(WHITE))
+    materials = parse_materials([parent, child], [])
+    return base_coat(materials["x0001"], BuildContext(materials, None, {}))
+
+
+@pytest.mark.parametrize("shader", ["HardSurface", "Illum"])
+def test_one_unpainted_mapped_surface_does_not_need_a_vertex_mask(shader):
+    surface = single_surface(shader=shader)
+    assert surface.diffuse.texture == "t0001"
+    assert surface.reflection.texture == "t0002"
+
+
+def test_an_unpainted_surface_still_requires_an_unambiguous_base():
+    assert single_surface(layers=[layer("Other", "x0002")]) is None
+    assert single_surface(shader="Illum", palette="primary") is None
+    assert single_surface(textures=[slot("TexSlot7", "mask", "t0001")]) is None
+    assert single_surface(alpha_mode="mask") is None
+    assert single_surface(flagged=False) is None
+
+
+class Faces(list):
+    def foreach_get(self, field, target):
+        for index, value in enumerate(self):
+            target[index] = getattr(value, field)
+
+
+def test_vertex_wear_samples_the_correct_tile_before_mixing():
+    wear = MetalWear(WHITE, BaseCoat(WHITE, coat().diffuse, (0.04,) * 3, None, 2.0), 0.5)
+    uvs = [(0.1, 0.5), (0.4, 0.5)]
+    lookup = {"t0001": image(RED, BLUE)}.get
+    assert wear.colour(uvs, [1.0, 0.0], lookup) == pytest.approx(tuple(0.75 + c / 4 for c in BLUE))
+    assert wear.colour(uvs, [1.0], lookup) is None
+    assert wear.colour(uvs, [1.0, 0.0], {}.get) is None
+    assert wear.colour(uvs, [1.0, 1.0], {}.get) == WHITE
+
+
+def test_centre_samples_stay_in_the_matching_material_slot():
+    class Material:
+        diffuse_color = None
+
+    painted, untouched, other = Material(), Material(), Material()
+    uv = [SimpleNamespace(uv=(u, 0.5)) for u in (0.01, 0.2, 0.3, 0.9, 0.6, 0.7)]
+    data = SimpleNamespace(
+        uv_layers=SimpleNamespace(active=SimpleNamespace(data=uv)),
+        materials=[painted, untouched, other],
+        polygons=Faces([
+            SimpleNamespace(material_index=0, loop_indices=range(3)),
+            SimpleNamespace(material_index=2, loop_indices=range(3, 6)),
+        ]),
+    )
+    objects = [SimpleNamespace(type="MESH", data=data)]
+    surface = coat(reflection=False)
+    fill_viewport_colours(objects, {painted: surface, other: surface}, {"t0001": image(BLUE, RED)}.get)
+    assert painted.diffuse_color == pytest.approx((*BLUE, 1.0))
+    assert other.diffuse_color == pytest.approx((*RED, 1.0))
+    assert untouched.diffuse_color is None

@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 use p4kx_model::{MAX_INFLUENCES, Material};
 
 use crate::TextureLoader;
+use crate::missing_slot_preview::PreviewImages;
 
 /// How an export writes the materials.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -97,12 +98,12 @@ impl Default for GlbOptions {
 }
 
 impl GlbOptions {
-    pub(crate) fn preview_images<'a>(
-        &self,
-        loader: &'a dyn TextureLoader,
-    ) -> Option<(&'a dyn TextureLoader, u32)> {
-        (self.materials == MaterialMode::Textures || self.sampling != ColourSampling::None)
-            .then_some((loader, self.texture_mip))
+    pub(crate) fn preview_images<'a>(&self, loader: &'a dyn TextureLoader) -> PreviewImages<'a> {
+        if self.materials == MaterialMode::Textures || self.sampling != ColourSampling::None {
+            PreviewImages::Pixels(loader, self.texture_mip)
+        } else {
+            PreviewImages::Directory(loader)
+        }
     }
 
     /// Uses plain indexed materials with image reads limited to verified missing-slot previews.

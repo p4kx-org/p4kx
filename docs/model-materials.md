@@ -121,7 +121,11 @@ precedence. Changing the geometry or UVs disables the inference.
   textured GLB and package read the requested mip. Missing or substituted
   images, a transformed map, mip levels beyond 5 or any colour mismatch leave
   the archive default in place. The preview does not infer opacity or emission.
-  A plain colour GLB keeps the archive default without reading images.
+  For plain colour GLBs the exporter checks the directory SHA-256 digests
+  of both DDS headers and their numbered parts. Only the matching pair
+  on the verified geometry permits the shared mip-2 colour (sRGB 187, 13, 8).
+  This check reads no image bytes and cannot detect damaged payloads under
+  unchanged directory entries. Other sources keep the archive default.
 
 These previews skip the default image in the GLB. The package keeps the
 archive reference and [marks the preview](blender-package.md) separately.
@@ -195,8 +199,8 @@ SDK callers preparing a vehicle model can request the same selection with
 | glTF | from |
 | --- | --- |
 | base colour | `Diffuse`; for metals `Specular` |
-| alpha | `Opacity`; 1 with `AlphaTest` (masked); at most 0.3 for `GlassPBR` |
-| alpha mode | `MASK` with cutoff `AlphaTest` when above 0; `BLEND` for `GlassPBR`, the decal shaders `MeshDecal` and `Decal`, and `Opacity` below 1; else `OPAQUE` |
+| alpha | `Opacity` multiplied by the declared factor for plain Illum decals, 1 for binary masks, at most 0.3 for `GlassPBR`, otherwise `Opacity` |
+| alpha mode | `BLEND` for diffuse-only Illum decals with explicit coverage as described below, `MASK` with cutoff `AlphaTest` for other positive thresholds, `BLEND` for `GlassPBR`, the decal shaders `MeshDecal` and `Decal`, and `Opacity` below 1; else `OPAQUE` |
 | double sided | `MtlFlags` two-sided, and the decal shaders |
 | metallic | 1 when `Specular` is bright (luminance at least 0.5) and the `SurfaceType` starts with `metal` or `Diffuse` is dark (luminance under 0.2); else 0 |
 | roughness | 1 - `Shininess` / 255; 0.5 for `HardSurface`, `LayerBlend_V2` and `Layer`, whose gloss comes from textures and layers |
@@ -342,6 +346,46 @@ For a flat layer colour with only the parent map, the GLB retains the material f
 and bakes the UV repeats at the map's own resolution. The Blender material graph
 applies the parent image with its `MacroTiling` factor.
 
+For two-layer, unmasked paint with vertex wear, a red value of 255 at every indexed
+vertex can exclude the secondary layer. If the primary is solid dielectric paint
+and the secondary uses neutral map multipliers, plain and sampled colour exports
+use the primary layer's roughness as well as its colour. The viewer checks the
+same indexed vertices before requesting wear images in either material mode.
+Ranges that share one material slot can have different wear weights. A mixed
+range retains the blended finish. Missing vertex colours or a parent diffuse
+map, including macro occlusion, prevent the solid-paint shortcut.
+
+On the 890 Jump airlock, the LOD1 surround uses an empty white trim.
+Its indexed positions and UVs identify the panel that covers the same area
+at LOD0. Display and export use the panel from the same material library.
+The Blender package records source slot 23 and binds display slot 29.
+For this panel the untinted plastic tile has a unit image multiplier.
+Without a base image or a sampled colour, the GLB uses the panel's own
+diffuse value when the wear layer has zero weight.
+
+The Railen's LOD3 hull lacks the windshield and part of its frame.
+When the hull has no glass and its materials match, the assembly can
+use the original LOD2 body with the frame and glass together. The wing
+panels have priority within the vertex budget.
+
+At LOD2 and LOD3 the Shiv's two-sided lining can protrude through the
+paint on the right shoulder. The assembly compares depths across the
+painted area from three axes. It can use the LOD1 shoulder when the
+lining recedes behind the paint, the material slots agree and the
+remaining vertex budget covers the change.
+
+On the base Freelancer the trailing strip on the left flap shares the
+adjacent paint at LOD3. Three triangles on the right wing's inner fairing
+also use a different finish from their mirrored counterparts. The assembly
+checks the flap and wing pairs separately against the painted UV regions in
+LOD2 and LOD3. Each pair can use both original LOD2 nodes when the material
+layouts match and the remaining vertex budget covers the pair.
+
+An unconfigured white material can still represent solid geometry. On the Hornet
+F7CM and Heartseeker, an empty wing projection has zero alpha only when the material
+library, opaque backing materials and indexed positions and UVs of all three ranges
+match the same detail level. The GLB retains the projection's triangles.
+
 A white layer diffuse and a neutral full-strength specular multiplier can scale maps.
 In the GLB colour mode a resolved layer with a diffuse map keeps its authored tint.
 For a palette entry with a chromatic tint, that tint supplies the paint colour.
@@ -355,6 +399,28 @@ A luminous `MeshDecal` with `PARALLAX_OCCLUSION_MAPPING`, a positive alpha test,
 diffuse map and a single `TexSlot6` mask uses linear RGB luminance from that mask as
 coverage. The GLB uses alpha blending. Without the mask image the decal has zero
 coverage. Stencil decals follow their own coverage rule.
+
+Plain `Illum` decals can carry lettering in the alpha channel of a single diffuse
+image. This applies to `DECAL` and `DECAL_OPACITY_MAP` with optional `VERTCOLORS`
+and `USE_DAMAGE_MAP`, no layers, and both `AlphaTest` and `DecalDiffuseOpacity`
+in (0, 1]. Texels below the cutoff are transparent. The viewer, textured GLB
+and Blender material multiply surviving coverage by `DecalDiffuseOpacity`
+and the clamped material opacity. The GLB stores the clipped alpha in the image
+and the multiplier in the material. The viewer, GLB and Blender suppress the
+rectangle when the image cannot supply a cutout.
+
+A full-strength, untinted white `Illum` decal with `NORMAL_MAP` can describe a
+recess. P4KX checks for a pair of `_diff` and `_ddna` maps in slots 1 and 2
+with the same path stem containing a `pom` token. With both
+`PARALLAX_OCCLUSION_MAPPING` and `SPECULAR_MAP`, the shader must also set a
+positive `PomDisplacement`. Slot 4 then supplies the matching `_spec` map.
+A diffuse file ending directly in `_pom` shares its stem with the normal
+map and can use a separate substrate `_spec` map in slot 4. This rule requires
+`DecalAlphaMult` and `DecalDiffuseOpacity` of 1, a positive alpha test, the
+two decal flags above and no additional layers or maps. Only a confirmed
+neutral diffuse image makes the pair a static overlay. The viewer skips its
+colour pass, the GLB gives it zero opacity, and the Blender package marks it
+with `p4kx_static_overlay`. Static previews omit the relief depth.
 
 For Corbel's `LayerBlend_V2` shell, v0.5.0 approximates both child `TintMode` values
 (`1` and `2`) with the tint and specular colour of the selected palette entry.
@@ -380,6 +446,10 @@ cubemap, array or volume is no surface texture and is listed as unreadable.
 | normal texture | the `_ddna`/`_ddn` map: X and the reconstructed Z (BC5 stores X and Y only, Z is `V(1-x�-y�)`) as decoded, **green inverted**, opaque |
 | metallic-roughness texture | green = 1 - smoothness, blue = metalness from the specular map, red full |
 | factors | with a metallic-roughness texture that carries the channel 1, else the plain value of the table above; with a diffuse map the `Diffuse` colour is the base colour factor |
+
+When both wear images are missing, a primitive whose vertices all use
+the intact base can still use the primary normal map's smoothness.
+A mixed primitive keeps its fallback. Missing images stay in the report.
 
 *Roughness.* Smoothness inputs are linear data. An explicitly selected P4KX HardSurface
 palette finish uses `roughness = clamp(1 - sampledSmoothness × GlossMult × paletteGlossiness / 255,
@@ -413,7 +483,15 @@ map to blend with. Different sizes are sampled to the larger (nearest texel).
 *Alpha.* A masked material uses the alpha channel of its diffuse map with the cutoff
 `AlphaTest`, which closes the open note of #104 that `MASK` needs the texture alpha; the factor
 stays 1. A `GlassPBR` material keeps the alpha factor of at most 0.3 and blends, times the alpha of
-its diffuse map; its glass layers and dirt maps are layered materials (#127).
+its diffuse map. Its glass layers and dirt maps are layered materials (#127).
+
+For clear one-sided `glass_thin` panes with `REFRACTION` and
+`RefractionGloss` of 1, the viewer draws only the front face, including on
+mirrored instances. This keeps the interior pane out of the exterior view.
+The GLB sets the optional `KHR_materials_transmission.transmissionFactor`
+to 1 and preserves the blended base colour and alpha for readers without
+transmission support. This mapping excludes layered, emissive, masked,
+vertex-tinted and diffuse-mapped surfaces.
 
 ### Green channel of the normal map
 
@@ -458,9 +536,41 @@ A `DisplayScreen` without its own diffuse map can supply a `BackColour` backgrou
 For a white, untinted display with no layers and the `EMISSIVE_MAP` flag, a single static
 `TexSlot9` image supplies the sRGB emission pattern. The textured GLB uses
 `emissiveTexture` with the authored light strength. Runtime targets have no static image.
+For a runtime `TexSlot9` target, the viewer, GLB and Blender importer can use a
+background darker than all diffuse channels. This also applies to a coloured
+`glass_thin` screen when `EMISSIVE_MAP` is set, `EmissiveOpacity` is explicitly
+zero and the emissive colour is black. The screen must be opaque, with no alpha
+test, palette, tint, layers or diffuse map. Normal maps remain active.
+
+Inactive, one-sided `plastic_thin` displays can use their diffuse colour with
+the material's dielectric reflectance. A coloured panel with a single
+`TexSlot9` emission map and zero specular colour receives zero reflectance.
+A dark neutral panel with only a `TexSlot2` normal map and
+`EMISSIVE_REFLECTION` retains its neutral reflectance up to 4%. Both require
+zero emission and explicit zero `EmissiveOpacity`. The GLB uses
+`KHR_materials_specular` and Blender sets the Principled BSDF specular IOR level.
+
+A one-sided, opaque `Monitor` named `RTT_Screen` with dense glass, a white
+multiplier and no maps or background can depend entirely on the runtime signal.
+For an unlit panel with resolution, grain, pixel visibility and viewing angle
+controls, the static preview keeps the geometry and assumes a switched-off
+signal (black). This is an approximation. Other monitor materials keep their
+own pictures and colours.
+
+Pulsing `UIMesh` buttons with zero specular intensity and scrolling
+`VFX_Transparent` strips with black specular colour can declare a
+non-reflecting surface. For matching shader inputs the GLB sets
+`KHR_materials_specular.specularFactor` to zero. A mapped specular colour
+takes precedence. The preview retains opacity and any static emission.
+
+For opaque `Ping` effects with two matching animated noise inputs and two
+black-to-white ramps, the four images drive an animation. The static preview
+uses the authored diffuse colour and emission. The ramps and noise stay out
+of the base colour, normal and metalness maps.
+
 On `Illum` with `%BLENDLAYER`, the `TexSlot9` diffuse image belongs to the second layer.
 
-Other emission and occlusion mappings, the PBR extensions for glass (#127) and
+Other emission and occlusion mappings, other glass effects (#127) and
 `KHR_texture_transform` remain outside this mapping.
 
 ## Texture transfer in GLB

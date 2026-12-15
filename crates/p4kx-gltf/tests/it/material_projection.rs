@@ -22,18 +22,14 @@ fn decal() -> TestMtlMaterial {
 #[test]
 fn the_illum_shape_requires_real_mask_samples() -> TestResult {
     let source = [plain("unused"), decal(), plain("paint")];
-    for (has_alpha, sample, visible) in [(true, 128, true), (true, 255, false), (false, 0, false)] {
+    for (has_alpha, sample) in [(true, 128), (true, 255), (false, 0)] {
         let map = texture([245, 246, 247, sample], has_alpha)?;
         let loader = Stub::default().with("mark_diff.dds", &map);
         let (glb, _) = export(&source, &loader, &textured())?;
         let decal = material(&glb, "decal")?;
         assert_eq!(decal.alpha_mode(), AlphaMode::Mask, "authored mask");
         let colour = decal.pbr_metallic_roughness().base_color_factor();
-        assert_eq!(
-            colour[3] > 0.0,
-            visible,
-            "alpha {has_alpha} sample {sample}"
-        );
+        assert_eq!(colour[3].to_bits(), 0, "alpha {has_alpha} sample {sample}");
         assert!(
             decal.extras().is_none(),
             "ordinary GLB has no package annotations"
@@ -57,8 +53,7 @@ fn blended_parallax_decals_need_the_diffuse_alpha_but_the_specular_surface_remai
         .string_gen_mask("%NORMAL_MAP%SPECULAR_MAP%DECAL%PARALLAX_OCCLUSION_MAPPING")
         .texture("TexSlot4", "mark_spec.tif");
     let source = [plain("unused"), panel, surface];
-    let map = texture([124, 123, 123, 128], true)?;
-    let loader = Stub::default().with("mark_diff.dds", &map);
+    let loader = decal_loader([0, 128, 255, 255])?;
     for (options, visible) in [
         (GlbOptions::default(), false),
         (GlbOptions::default().with_colour_samples(), false),
@@ -139,6 +134,94 @@ fn static_display_background_and_clipped_effect_preserve_the_authored_values() -
             (colour[3] - expected).abs() < f32::EPSILON,
             "effect opacity {opacity}"
         );
+    }
+    Ok(())
+}
+
+fn lettering() -> TestMtlMaterial {
+    decal()
+        .opacity(0.5)
+        .public_param("DecalDiffuseOpacity", "0.5")
+}
+
+#[test]
+fn masked_illum_opacity_requires_a_clipped_image() -> TestResult {
+    let source = [plain("unused"), lettering(), plain("paint")];
+    let load = |sample, alpha| -> Result<Stub, Box<dyn std::error::Error>> {
+        let map = texture([245, 246, 247, sample], alpha)?;
+        Ok(Stub::default().with("mark_diff.dds", &map))
+    };
+    for (case, loader, options) in [
+        ("missing", Stub::default(), textured()),
+        ("no alpha", load(0, false)?, textured()),
+        ("opaque", load(255, true)?, textured()),
+        ("no cutout", load(128, true)?, textured()),
+        ("colours", load(0, true)?, GlbOptions::default()),
+        (
+            "sampled",
+            load(0, true)?,
+            GlbOptions::default().with_colour_samples(),
+        ),
+    ] {
+        let (glb, _) = export(&source, &loader, &options)?;
+        let slot = material(&glb, "decal")?;
+        assert_eq!(slot.alpha_mode(), AlphaMode::Blend, "{case}");
+        let alpha = slot.pbr_metallic_roughness().base_color_factor()[3];
+        assert_eq!(alpha.to_bits(), 0, "rectangular decal in {case}");
+    }
+    Ok(())
+}
+
+fn decal_loader(samples: [u8; 4]) -> Result<Stub, Box<dyn std::error::Error>> {
+    use p4kx_gltf::LoadedTexture;
+    use p4kx_texture::RgbaImage;
+
+    let pixels = samples.into_iter().flat_map(|alpha| [21, 22, 23, alpha]);
+    let map = LoadedTexture::new(RgbaImage::new(2, 2, pixels.collect())?, true);
+    Ok(Stub::default().with("mark_diff.dds", &map))
+}
+
+#[test]
+fn masked_illum_decals_test_a_shared_image_against_each_cutoff() -> TestResult {
+    let stripe = decal().attribute("Name", "stripe").alpha_test(0.6);
+    let source = [plain("unused"), decal(), stripe];
+    let loader = decal_loader([255, 102, 153, 255])?;
+    let (glb, _) = export(&source, &loader, &textured())?;
+    for (name, cutoff, visible) in [("decal", 0.4, false), ("stripe", 0.6, true)] {
+        let slot = material(&glb, name)?;
+        assert_eq!(slot.alpha_mode(), AlphaMode::Mask, "{name}");
+        assert_eq!(slot.alpha_cutoff(), Some(cutoff), "{name}");
+        let pbr = slot.pbr_metallic_roughness();
+        assert_eq!(pbr.base_color_factor()[3] > 0.0, visible, "{name}");
+    }
+    assert_eq!(glb.document.images().len(), 1, "shared diffuse map");
+    Ok(())
+}
+
+#[test]
+fn masked_illum_opacity_blends_surviving_texels_per_cutoff() -> TestResult {
+    use crate::textures::support;
+
+    let stripe = lettering().attribute("Name", "stripe").alpha_test(0.6);
+    let source = [plain("unused"), lettering(), stripe];
+    let loader = decal_loader([101, 102, 153, 255])?;
+    let (glb, _) = export(&source, &loader, &textured())?;
+    for (name, expected) in [("decal", [0, 102, 153, 255]), ("stripe", [0, 0, 153, 255])] {
+        let slot = material(&glb, name)?;
+        assert_eq!(slot.alpha_mode(), AlphaMode::Blend, "{name}");
+        assert_eq!(slot.alpha_cutoff(), None, "{name}");
+        let pbr = slot.pbr_metallic_roughness();
+        assert_eq!(
+            pbr.base_color_factor()[3].to_bits(),
+            0.25_f32.to_bits(),
+            "{name}"
+        );
+        let image = support::image_of(&glb, pbr.base_color_texture().map(|info| info.texture()))?;
+        assert_eq!((image.width, image.height), (2, 2), "{name}");
+        let pixels = image.rgba.as_chunks::<4>().0;
+        for (&texel, alpha) in pixels.iter().zip(expected) {
+            assert_eq!(texel, [21, 22, 23, alpha], "{name}");
+        }
     }
     Ok(())
 }

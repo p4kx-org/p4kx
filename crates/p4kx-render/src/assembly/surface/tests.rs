@@ -8,6 +8,10 @@ use p4kx_testkit::{TestMtl, TestMtlMaterial};
 use super::{MaterialSuppressionReason, Piece, SurfacePass, surface_of};
 use crate::assembly::AssemblyPieceSource;
 
+fn resolve(part: &Piece<'_>, id: u16, mode: ModelMaterials) -> super::ResolvedSurface {
+    super::resolve(part, id, mode, None, super::VertexWear::default())
+}
+
 fn plain(diffuse: [f32; 3], specular: [f32; 3], surface: &str) -> Material {
     let mut material = Material::engine_default();
     material.diffuse = diffuse;
@@ -49,11 +53,7 @@ fn only_a_shared_illum_blend_with_reflective_metal_uses_the_specular_pair() {
         blend("plate_spec.tif", [0.02, 0.01, 0.01]),
     ]));
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        let surface = |id| {
-            super::resolve(&piece(&library), id, mode, None)
-                .surface
-                .expect("plate")
-        };
+        let surface = |id| resolve(&piece(&library), id, mode).surface.expect("plate");
         let plate = surface(0);
         assert_eq!(plate.texture.as_deref(), Some("plate_spec.dds"));
         assert_eq!(plate.colour[..3], metal);
@@ -88,7 +88,7 @@ fn bare_illum_metal_uses_its_base_colour_map_in_both_previews() {
     ]));
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
         let map = |id| {
-            super::resolve(&piece(&library), id, mode, None)
+            resolve(&piece(&library), id, mode)
                 .surface
                 .expect("surface")
                 .texture
@@ -157,18 +157,18 @@ fn decal_rectangles_require_a_texture_and_use_the_authored_cutoff() {
     let part = piece(&file);
     for id in 0..3 {
         assert!(
-            super::resolve(&part, id, ModelMaterials::Colours, None)
+            resolve(&part, id, ModelMaterials::Colours)
                 .surface
                 .is_none()
         );
-        let cutout = super::resolve(&part, id, ModelMaterials::Textures, None)
+        let cutout = resolve(&part, id, ModelMaterials::Textures)
             .surface
             .expect("logo");
         assert_eq!(cutout.pass, SurfacePass::Cutout);
         assert_eq!(cutout.colour[3], 0.22);
     }
     assert_eq!(
-        super::resolve(&part, 3, ModelMaterials::Colours, None)
+        resolve(&part, 3, ModelMaterials::Colours)
             .surface
             .expect("body")
             .pass,
@@ -202,7 +202,7 @@ fn empty_livery_slots_do_not_cover_the_underlying_paint() {
     ]));
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
         for id in 0..6 {
-            let surface = super::resolve(&piece(&library), id, mode, None);
+            let surface = resolve(&piece(&library), id, mode);
             assert_eq!(surface.surface.is_some(), id >= 3, "{id} {mode:?}");
         }
     }
@@ -240,7 +240,7 @@ fn only_transparent_effects_below_their_alpha_cutoff_are_clipped() {
     let materials = materials(&file);
     let piece = piece(&materials);
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        let clipped = super::resolve(&piece, 0, mode, None);
+        let clipped = resolve(&piece, 0, mode);
         assert!(
             clipped.surface.is_none(),
             "effect blocks the hull in {mode:?}"
@@ -249,13 +249,9 @@ fn only_transparent_effects_below_their_alpha_cutoff_are_clipped() {
         assert_eq!(suppression.reason, MaterialSuppressionReason::Hidden);
         assert_eq!(suppression.slot, 0);
 
-        let cutout = super::resolve(&piece, 1, mode, None)
-            .surface
-            .expect("cutout");
+        let cutout = resolve(&piece, 1, mode).surface.expect("cutout");
         assert_eq!(cutout.pass, SurfacePass::Opaque);
-        let visible = super::resolve(&piece, 2, mode, None)
-            .surface
-            .expect("effect");
+        let visible = resolve(&piece, 2, mode).surface.expect("effect");
         assert_eq!(visible.pass, SurfacePass::Translucent);
     }
 }
@@ -272,16 +268,8 @@ fn particle_meshes_are_hidden_without_suppressing_black_hull_paint() {
         .expect("particle library"),
     );
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        assert!(
-            super::resolve(&piece(&hull), 0, mode, None)
-                .surface
-                .is_some()
-        );
-        assert!(
-            super::resolve(&piece(&particle), 0, mode, None)
-                .surface
-                .is_none()
-        );
+        assert!(resolve(&piece(&hull), 0, mode).surface.is_some());
+        assert!(resolve(&piece(&particle), 0, mode).surface.is_none());
     }
 }
 
@@ -339,13 +327,13 @@ fn static_preview_omits_projected_ui_and_white_relief_masks_only() {
             (1, MaterialSuppressionReason::Decal),
             (7, MaterialSuppressionReason::Decal),
         ] {
-            let omitted = super::resolve(&piece, slot, mode, None);
+            let omitted = resolve(&piece, slot, mode);
             assert!(omitted.surface.is_none(), "{slot} {mode:?}");
             assert_eq!(omitted.suppression.expect("reason").reason, reason);
         }
         for slot in 2..=6 {
             assert!(
-                super::resolve(&piece, slot, mode, None).surface.is_some(),
+                resolve(&piece, slot, mode).surface.is_some(),
                 "{slot} {mode:?}"
             );
         }
@@ -370,6 +358,10 @@ fn glass_is_translucent_and_a_decal_is_not_drawn() {
     );
 }
 
+mod airlock;
 mod camera;
+mod film;
+mod hornet;
 mod layers;
 mod projection;
+mod sabre;

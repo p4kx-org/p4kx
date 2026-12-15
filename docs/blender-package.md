@@ -104,7 +104,13 @@ every texture and `--no-vertex-colours` leaves the vertex colours out of the mes
 
 For a rigid hull, the Assembly can use finer geometry from the same model
 where simplification exposes the lining through the paint. Both layers
-can belong to one mesh or to a panel and its insert. In a vertex map,
+can belong to one mesh or to a panel and its insert. The ARGO MPUV cargo
+container also uses finer geometry when all four step supports are missing
+and the complete supports are present at level 0. At level 3 the Assembly
+can recover a complete group of landing covers on the Hyun or paired rear
+engine mounts and nacelles on the MOLE and MOTH from level 2. This requires
+matching model identity, hierarchy, materials and bones, valid meshes and
+enough space for the whole group. In a vertex map,
 `selectedLod` identifies the model level. Use `geometryLod` and `geometryChunk`
 together with the source references to locate the mesh in the Archive. A chunk
 number alone can refer to different data at different levels.
@@ -417,6 +423,23 @@ file's `materials` array, the `index` of the matching entry in the manifest's `m
 the mesh. Blender can create separate materials for primitives with and without vertex colours
 that use the same glTF slot. The add-on applies the slot's description to every material with
 the matching index. `p4kx entity glb` files omit this package property.
+For a [runtime screen](model-materials.md) without a
+static image, a supported inactive glass display uses its darker `BackColour`
+for both the material preview and Principled base colour. A static emission
+image keeps its own mapping.
+
+For a signal-only `Monitor` on dense glass, the importer approximates the
+missing signal as a switched-off screen in Workbench and the material graph.
+For a paired-noise `Ping` effect it uses the authored colour and emission
+without the animated field. Both approximations produce an import warning.
+The original texture bindings and parameters remain in the material description.
+
+For a pulsing `UIMesh` button or scrolling `VFX_Transparent` strip, the
+importer checks the shader inputs and available image channels. When the
+source specifies zero reflection, it sets Principled Specular IOR Level
+to zero. The image, opacity and static emission remain connected. The
+import warning identifies the pulse or UV motion omitted from the preview.
+
 Mesh materials can also carry `extras.p4kx_static_overlay` set to `true`. This marks a
 surface with zero static coverage, such as a runtime projection or a temporary camera
 helper. The add-on keeps the primitive and gives it a transparent material even if the
@@ -553,6 +576,13 @@ and exactly those of the file: **no palette is applied**; the description says w
 entry the material takes and the mesh says which palette it has. A reader that cannot interpret a
 shader still has every value the file holds.
 
+For opaque `Cloth` with a diffuse image, a tangent normal map and the two
+fibre parameters, the add-on approximates fibre reflection with Principled
+Sheen. The maximum linear channel of `FiberReflectance` sets its weight.
+Dividing the RGB channels by that weight gives the tint. A zero weight
+disables the sheen. Roughness is `1 − FiberSmoothness`. This leaves the base
+colour and the normal map's smoothness channel independent of the sheen.
+
 | Field | Meaning |
 | --- | --- |
 | `id`, `name` | The id, and the name in the file (empty when it has none). |
@@ -612,6 +642,33 @@ one unambiguous `TexSlot6` tile ending in `_spec_colored` or `_specular` for ref
 when no explicit specular binding exists. The slot keeps its original `other` usage.
 Its specular rendition preserves the DDS transfer through `encoding`. The add-on resolves
 the tile per binding so a painted use of the same layer keeps its own palette.
+
+For layered `HardSurface` materials with `MACRO_NORMAL_MAP`, the add-on combines
+the parent normal from `TexSlot3` with the layer normals. The parent uses
+`MacroTiling`. The layers supply the roughness. If the parent map is unavailable,
+the layer normals remain active.
+
+A single unmasked, untinted primary layer can declare neutral white diffuse and
+specular factors to multiply two source images. If both references are present
+but resolve to no image, and the parent has no competing texture or palette,
+the importer preserves the dielectric finish and opacity of the GLB.
+
+The add-on can use the diffuse alpha of a HardSurface primary layer for an
+alpha-tested cutout. The image must declare opacity and have no competing
+mask. A second Wear layer is compatible when both layers resolve, the parent
+has full opacity, `WEAR_LAYER` and `PARALLAX_OCCLUSION_MAPPING` are set,
+`WearBlendBase` is explicitly zero and the layer shares are 1 and 0.
+A parent macro occlusion map must load with no alpha of its own for this
+case. The primary UV transform also applies to the alpha channel. Samples
+at the cutoff survive. Active wear and competing masks retain their own
+coverage rules.
+
+In Solid view, unpainted metal grilles with an `Illum` shader can derive
+their display colour from the reflection map. The importer samples up to
+64 face centres per mesh and material slot. Only samples whose diffuse alpha
+exceeds the cutout threshold contribute. This requires an opacity channel,
+a unit specular multiplier, black diffuse and no vertex tint. The material
+graph keeps its existing colour and alpha connections.
 
 On a two-layer surface with solid nonmetallic paint, a neutral wear layer can depend
 on both a diffuse and a specular image. If the source names both images and neither

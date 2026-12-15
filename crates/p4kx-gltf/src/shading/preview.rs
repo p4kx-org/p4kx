@@ -29,7 +29,7 @@ pub(crate) fn has_paint(layer: &MaterialLayer) -> bool {
 /// Returns whether flat preview colours need a sample from the material's maps.
 #[must_use]
 pub fn preview_needs_sample(material: &Material) -> bool {
-    if material.is_glass() {
+    if material.is_glass() || crate::runtime_effects::uses_animated_noise(material) {
         return false;
     }
     let Some(primary) = material.layers.first() else {

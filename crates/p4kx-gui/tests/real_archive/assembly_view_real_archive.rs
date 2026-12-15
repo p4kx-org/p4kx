@@ -247,7 +247,7 @@ fn a_capital_ship_is_drawn_in_the_window() -> TestResult {
     let repeat = started.elapsed();
 
     assert_eq!(report.uploads(), 1, "uploaded once");
-    assert_eq!(report.buffers(), 3, "one vertex, index and instance buffer");
+    check_mesh_buffers(harness.state(), &report)?;
     assert!(report.instances() > report.draw_calls(), "instanced");
     assert!(!report.is_lost(), "the device is fine");
     let path = save_png(
@@ -263,6 +263,22 @@ fn a_capital_ship_is_drawn_in_the_window() -> TestResult {
         path = path.display()
     ));
     textured(&mut harness, &report, class)
+}
+
+fn check_mesh_buffers(model: &Model, report: &GpuReport) -> TestResult {
+    let scene = view(model)
+        .and_then(AssemblyView::scene)
+        .ok_or("no scene")?;
+    let tints = scene.vertex_tints();
+    if let Some(colours) = tints {
+        assert_eq!(colours.len(), scene.vertices().len(), "one tint per vertex");
+    }
+    assert_eq!(
+        report.buffers(),
+        3 + usize::from(tints.is_some()),
+        "vertex, index and instance buffers plus optional vertex tints"
+    );
+    Ok(())
 }
 
 fn textured(harness: &mut Harness<'_, Model>, report: &GpuReport, class: &str) -> TestResult {
@@ -285,6 +301,7 @@ fn textured(harness: &mut Harness<'_, Model>, report: &GpuReport, class: &str) -
     let started = Instant::now();
     let picture = harness.render()?;
     let first = started.elapsed();
+    check_mesh_buffers(harness.state(), report)?;
     let images = view(harness.state())
         .and_then(AssemblyView::scene)
         .map_or(0, |scene| scene.texture_count());

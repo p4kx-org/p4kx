@@ -36,6 +36,28 @@ fn plates(low: f32, high: f32) -> Result<Mesh, Box<dyn Error>> {
 }
 
 #[test]
+fn lined_panel_tests_both_faces_only_on_the_lining() -> Result<(), Box<dyn Error>> {
+    let panel = |z| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = plates(0.0, z)?;
+        let [paint, lining] = mesh.submeshes.as_mut_slice() else {
+            return Err("paint and lining".into());
+        };
+        paint.material_id = 0;
+        lining.material_id = 1;
+        mesh.indices.get_mut(6..).ok_or("lining indices")?.reverse();
+        Ok(mesh)
+    };
+    let exposed = panel(0.03)?;
+    let inside = panel(-0.02)?;
+    assert!(super::lined(&exposed, &inside, 0, 1));
+    assert!(!super::lined(&inside, &exposed, 0, 1));
+    assert!(!super::lined(&exposed, &exposed, 0, 1));
+    assert!(!super::lined(&exposed, &panel(0.0)?, 0, 1));
+    assert!(!super::lined(&exposed, &inside, 0, 2));
+    Ok(())
+}
+
+#[test]
 fn the_nearest_surface_on_either_side_counts_in_the_outer_frame() -> Result<(), Box<dyn Error>> {
     let mut shell = plates(0., 2.)?;
     let mut coarse = plates(0.25, 1.75)?;

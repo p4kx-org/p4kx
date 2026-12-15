@@ -13,12 +13,12 @@ pub(super) struct Pair {
     inner: usize,
 }
 
-fn mesh(level: &Lod, node: usize) -> Option<&Mesh> {
+pub(super) fn mesh(level: &Lod, node: usize) -> Option<&Mesh> {
     let index = level.meshes.binary_search_by_key(&node, |m| m.node).ok()?;
     level.meshes.get(index)
 }
 
-fn opaque(library: &MaterialLibrary, id: u16) -> Option<&str> {
+pub(super) fn opaque(library: &MaterialLibrary, id: u16) -> Option<&str> {
     let material = library.material(id)?;
     (!library.is_empty_slot(id)
         && material.is_surface_shader()
@@ -51,14 +51,18 @@ fn starts_with(name: &str, prefix: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
 }
 
-fn intact(coarse: &Mesh, fine: &Mesh, library: &MaterialLibrary) -> bool {
+pub(super) fn usable(fine: &Mesh, library: &MaterialLibrary) -> bool {
     fine.non_finite_primary_uvs == 0
         && !fine.indices.is_empty()
-        && coarse.influences.is_none()
         && fine.influences.is_none()
         && fine.submeshes.iter().all(|sub| {
             library.material(sub.material_id).is_some() && !library.is_empty_slot(sub.material_id)
         })
+}
+
+pub(super) fn intact(coarse: &Mesh, fine: &Mesh, library: &MaterialLibrary) -> bool {
+    usable(fine, library)
+        && coarse.influences.is_none()
         && coarse.submeshes.iter().all(|sub| {
             fine.submeshes
                 .iter()

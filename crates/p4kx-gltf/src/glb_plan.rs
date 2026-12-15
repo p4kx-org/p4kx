@@ -8,7 +8,7 @@ use crate::animations::{AnimationPlan, Targets, plan as plan_animations};
 use crate::document::skeleton_written;
 use crate::glb::{GlbOptions, GlbSummary, MaterialMode};
 use crate::instance::{Content, Instance};
-use crate::layout::{Layout, Rigging};
+use crate::layout::{Layout, PrimitiveColour, Rigging};
 use crate::materials::Slot;
 use crate::skin::inverse_binds;
 use crate::texture_loader::TextureLoader;
@@ -145,13 +145,17 @@ pub(crate) fn texture_set(
         .filter(|(_, instance)| instance.twin.is_none())
         .map(|(part, instance)| {
             let mut slots: Vec<Slot> = Vec::new();
-            for slot in layout
-                .part_materials(part)
-                .into_iter()
-                .filter(|usage| usage.has_uvs)
-                .filter_map(|usage| instance.plan.slot(usage.id))
-                .filter(|&slot| instance.plan.preview(slot).is_none())
-            {
+            let mut unworn = Vec::new();
+            for usage in layout.part_materials(part) {
+                let Some(slot) = instance.plan.slot(usage.id) else {
+                    continue;
+                };
+                if !usage.has_uvs || instance.plan.preview(slot).is_some() {
+                    continue;
+                }
+                if usage.flat_colour == PrimitiveColour::Unworn && !unworn.contains(&slot) {
+                    unworn.push(slot);
+                }
                 if !slots.contains(&slot) {
                     slots.push(slot);
                 }
@@ -160,6 +164,7 @@ pub(crate) fn texture_set(
                 part,
                 plan: &instance.plan,
                 slots,
+                unworn,
             }
         })
         .collect();

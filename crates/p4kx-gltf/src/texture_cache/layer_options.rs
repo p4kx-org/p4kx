@@ -61,12 +61,12 @@ impl<'path> DecodeLane<'path> {
 impl SourceStore<'_> {
     pub(crate) fn admit_layer_maps<'job>(&mut self, job: &'job Job) -> PreparedTextureJob<'job> {
         let mut prepared = self.admit_layer_specular(job);
-        // Occlusion can only modulate the plate. Reserve its colour and reflectance first.
+        // Cutouts require a decoded macro map to rule out competing coverage.
         if matches!(job.key, Key::LayerBase { .. })
             && job
                 .layered
                 .as_ref()
-                .is_some_and(|layered| layered.macro_ao.is_some())
+                .is_some_and(|layered| layered.macro_ao.is_some() && !layered.cutout())
             && self.header_pixels(super::paths(prepared.job())) > self.limit
             && let Some((source, _)) = prepared
                 .job

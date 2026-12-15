@@ -5,14 +5,15 @@ use std::collections::{HashMap, HashSet};
 
 use p4kx_assembly::Assembly;
 use p4kx_extraction::ArchiveDefaultMaterial;
-use p4kx_extraction::model::Material;
+use p4kx_extraction::model::{Material, PaletteSlot};
 use p4kx_extraction::{
-    MissingSlotPreview, PreviewLighting, layered_base_key, preview_base, preview_lighting,
-    preview_needs_sample,
+    MissingSlotPreview, PreviewLighting, VertexWear, layered_base_key, preview_base,
+    preview_lighting, preview_needs_sample,
 };
 use p4kx_settings::ModelMaterials;
 
 use super::build::{BuildOptions, SharedMesh};
+use super::flatten::Range;
 use super::pieces::Piece;
 use super::{MaterialSuppressionReason, SurfacePass};
 
@@ -21,13 +22,14 @@ pub(super) const LAYERED_PREFIX: &str = "layered:";
 
 const DECAL_SHADERS: [&str; 2] = ["MeshDecal", "Decal"];
 
-/// Unresolved slots can depend on geometry as well as the library and palette.
+/// Geometry distinguishes unresolved slots, empty decals and displays sharing a library.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct SurfaceKey {
     materials: usize,
     palette: Option<usize>,
     id: u16,
     geometry: Option<usize>,
+    wear: VertexWear,
 }
 
 /// One baked image and its sampling policy for the selected preview mode.
@@ -37,6 +39,13 @@ pub(super) struct LayerImage {
     pub(super) atlas: bool,
 }
 
+/// A diffuse image whose surviving texels retain partial coverage.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DecalImage {
+    pub(super) path: String,
+    pub(super) cutoff: f32,
+}
+
 /// How one material ID of a part is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Surface {
@@ -44,6 +53,7 @@ pub(super) struct Surface {
     pub(super) pass: SurfacePass,
     pub(super) library_slot: Option<usize>,
     pub(super) texture: Option<String>,
+    pub(super) decal: Option<DecalImage>,
     /// The layered material whose blended image is the texture, which a path does not name.
     pub(super) layered: Option<LayerImage>,
 }
@@ -78,7 +88,7 @@ fn address<T>(value: &T) -> usize {
 
 pub(super) fn surface_key(part: &Piece<'_>, id: u16) -> SurfaceKey {
     let geometry = part.materials.library().and_then(|library| {
-        if library.material(id).is_none() {
+        if p4kx_extraction::display_needs_geometry(library, id) {
             part.model.map(address)
         } else {
             None
@@ -89,6 +99,14 @@ pub(super) fn surface_key(part: &Piece<'_>, id: u16) -> SurfaceKey {
         palette: part.palette.map(address),
         id,
         geometry,
+        wear: VertexWear::default(),
+    }
+}
+
+pub(super) fn range_key(part: &Piece<'_>, range: &Range) -> SurfaceKey {
+    SurfaceKey {
+        wear: range.wear,
+        ..surface_key(part, range.material)
     }
 }
 
@@ -99,18 +117,30 @@ fn resolve_at(
     fallback: Option<&Material>,
     lod: u32,
 ) -> ResolvedSurface {
-    let mode = options.materials;
-    if key.geometry.is_some()
-        && let Some(library) = part.materials.library()
-        && let Some(level) = part.model.and_then(|m| m.nearest_lod(lod))
-        && let Some(preview) = MissingSlotPreview::for_lod(
-            library,
-            level,
-            options
-                .textures
-                .map(|loader| (loader, super::VIEW_TEXTURE_MIP)),
-        )
-    {
+    let resolve_slot = |id| resolve(part, id, options.materials, fallback, key.wear);
+    let Some((library, level)) = key
+        .geometry
+        .and_then(|_| Some((part.materials.library()?, part.model?.nearest_lod(lod)?)))
+    else {
+        return resolve_slot(key.id);
+    };
+    if library.material(key.id).is_some() {
+        if p4kx_extraction::empty_decal_slot(library, level) == Some(key.id) {
+            return ResolvedSurface::suppressed(
+                usize::from(key.id),
+                MaterialSuppressionReason::Decal,
+            );
+        }
+        let display = p4kx_extraction::display_material_id(library, level, key.id);
+        return resolve_slot(display);
+    }
+    if let Some(preview) = MissingSlotPreview::for_lod(
+        library,
+        level,
+        options
+            .textures
+            .map(|loader| (loader, super::VIEW_TEXTURE_MIP)),
+    ) {
         let surface = match preview {
             MissingSlotPreview::Projection => None,
             MissingSlotPreview::Colour([r, g, b]) => Some(Surface {
@@ -118,16 +148,17 @@ fn resolve_at(
                 pass: SurfacePass::Opaque,
                 library_slot: None,
                 texture: None,
+                decal: None,
                 layered: None,
             }),
-            _ => return resolve(part, key.id, mode, fallback),
+            _ => return resolve_slot(key.id),
         };
         return ResolvedSurface {
             surface,
             suppression: None,
         };
     }
-    resolve(part, key.id, mode, fallback)
+    resolve_slot(key.id)
 }
 
 fn resolve(
@@ -135,6 +166,7 @@ fn resolve(
     id: u16,
     mode: ModelMaterials,
     fallback: Option<&Material>,
+    wear: VertexWear,
 ) -> ResolvedSurface {
     let selected = part.materials.library().and_then(|library| {
         if fallback.is_some() && library.is_empty_slot(id) {
@@ -163,11 +195,23 @@ fn resolve(
         };
         return ResolvedSurface::suppressed(slot, reason);
     }
-    if is_one_of(&found.shader, &DECAL_SHADERS) {
-        return ResolvedSurface::suppressed(slot, MaterialSuppressionReason::Decal);
-    }
     let tinted = part.palette.and_then(|palette| palette.apply(found));
-    let Some(mut surface) = surface_of(tinted.as_ref().unwrap_or(found), mode) else {
+    let material = tinted.as_ref().unwrap_or(found);
+    if let Some([r, g, b]) = wear.intact_colour(material) {
+        let (pass, parameter) = surface_pass(material, mode);
+        return ResolvedSurface {
+            surface: Some(Surface {
+                colour: [r, g, b, parameter],
+                pass,
+                library_slot: Some(slot),
+                texture: None,
+                decal: None,
+                layered: None,
+            }),
+            suppression: None,
+        };
+    }
+    let Some(mut surface) = surface_of(material, mode) else {
         return ResolvedSurface::suppressed(slot, MaterialSuppressionReason::Decal);
     };
     surface.library_slot = Some(slot);
@@ -214,24 +258,27 @@ impl Surface {
     }
 }
 
-/// Resolves the plain colour and the image that can supply colour or texture detail.
-pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Surface> {
-    if is_one_of(&material.shader, &DECAL_SHADERS) {
-        return None;
-    }
-    if material.is_masked_illum_decal() {
-        if mode == ModelMaterials::Colours {
-            return None;
-        }
-        let ([red, green, blue], texture) = preview_base(material, true);
-        return Some(Surface {
-            colour: [red, green, blue, material.alpha_test.clamp(0.0, 1.0)],
-            pass: SurfacePass::Cutout,
-            library_slot: None,
-            texture: Some(texture?),
-            layered: None,
-        });
-    }
+fn is_masked_mesh_decal(material: &Material) -> bool {
+    const FLAGS: [&str; 3] = ["DIFFUSE_MAP", "VERTDATA", "USE_DAMAGE_MAP"];
+    let mut flags = material
+        .string_gen_mask
+        .split('%')
+        .filter(|flag| !flag.is_empty());
+    material.shader.eq_ignore_ascii_case("MeshDecal")
+        && material.alpha_test > 0.0
+        && material.glow == 0.0
+        && material.layers.is_empty()
+        && FLAGS
+            .iter()
+            .all(|required| flags.clone().any(|flag| flag == *required))
+        && flags.all(|flag| FLAGS.contains(&flag))
+        && material.has_diffuse_map()
+        && material
+            .public_param("DecalDiffuseOpacity")
+            .is_none_or(|value| value[0] > 0.0)
+}
+
+fn surface_pass(material: &Material, mode: ModelMaterials) -> (SurfacePass, f32) {
     let opacity = material.opacity.clamp(0.0, 1.0);
     let masked = material.alpha_test > 0.0 && !material.is_transparent_effect();
     let alpha = if material.is_glass() {
@@ -241,8 +288,21 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
     } else {
         opacity
     };
-    let (pass, parameter) = if alpha < 1.0 {
-        (SurfacePass::Translucent, alpha)
+    if is_palette_film(material) {
+        (SurfacePass::GlassFilm, alpha)
+    } else if material.is_clear_refractive_pane() {
+        (SurfacePass::RefractivePane, alpha)
+    } else if alpha < 1.0 {
+        let mapped = mode == ModelMaterials::Textures
+            && (material.is_transparent_effect() || material.shader.eq_ignore_ascii_case("UIMesh"))
+            && material.alpha_test == 0.0
+            && material.layers.is_empty()
+            && material.has_diffuse_map();
+        if mapped {
+            (SurfacePass::BlendedTexture, alpha)
+        } else {
+            (SurfacePass::Translucent, alpha)
+        }
     } else if material.uses_wear_vertex_colours() {
         (SurfacePass::Tinted, alpha)
     } else {
@@ -251,7 +311,62 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
             PreviewLighting::Metal => (SurfacePass::Metal, alpha),
             PreviewLighting::Coated(reflectance) => (SurfacePass::Coated, reflectance),
         }
-    };
+    }
+}
+
+fn is_palette_film(material: &Material) -> bool {
+    let mut flags = material.string_gen_mask.split('%');
+    material.is_glass()
+        && material.palette == Some(PaletteSlot::Glass)
+        && material.tinted
+        && material.diffuse.iter().any(|&value| value < 1.0)
+        && material.tints_by_vertex_colours()
+        && flags.clone().any(|flag| flag == "THIN_FILM")
+        && flags.clone().any(|flag| flag == "USE_TINT_PALETTE")
+        && !flags.any(|flag| flag == "REFRACTION")
+        && material.alpha_test == 0.0
+        && material.opacity >= 1.0
+        && !material.has_diffuse_map()
+        && material
+            .public_param("ThinFilmStrength")
+            .is_some_and(|value| value[0] > 0.0)
+        && material
+            .public_param("GlassTintStrength")
+            .is_none_or(|value| value[0] >= 1.0)
+}
+
+/// Resolves the plain colour and the image that can supply colour or texture detail.
+pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Surface> {
+    if material.is_masked_illum_decal() || is_masked_mesh_decal(material) {
+        if mode == ModelMaterials::Colours {
+            return None;
+        }
+        let ([red, green, blue], texture) = preview_base(material, true);
+        let path = texture?;
+        if let Some(opacity) = material.masked_decal_opacity() {
+            let cutoff = material.alpha_test;
+            return Some(Surface {
+                colour: [red, green, blue, opacity],
+                pass: SurfacePass::BlendedTexture,
+                library_slot: None,
+                texture: Some(format!("decal:{:08x}:{path}", cutoff.to_bits())),
+                decal: Some(DecalImage { path, cutoff }),
+                layered: None,
+            });
+        }
+        return Some(Surface {
+            colour: [red, green, blue, material.alpha_test.clamp(0.0, 1.0)],
+            pass: SurfacePass::Cutout,
+            library_slot: None,
+            texture: Some(path),
+            decal: None,
+            layered: None,
+        });
+    }
+    if is_one_of(&material.shader, &DECAL_SHADERS) {
+        return None;
+    }
+    let (pass, parameter) = surface_pass(material, mode);
     let use_image = mode == ModelMaterials::Textures || preview_needs_sample(material);
     let atlas = (use_image && mode == ModelMaterials::Colours)
         .then(|| p4kx_extraction::primary_colour_atlas(material))
@@ -264,6 +379,7 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
         colour: [red, green, blue, parameter],
         pass,
         library_slot: None,
+        decal: None,
         layered: None,
         texture: atlas.or(plain),
     };
@@ -278,13 +394,20 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
 pub(super) struct SceneSurfaces {
     pub(super) surfaces: HashMap<SurfaceKey, ResolvedSurface>,
     pub(super) wanted: Vec<String>,
-    layered: HashMap<String, SurfaceKey>,
+    prepared: HashMap<String, SurfaceKey>,
 }
 
 impl SceneSurfaces {
-    pub(super) fn layer_image(&self, path: &str) -> Option<&LayerImage> {
-        let key = self.layered.get(path)?;
-        self.surfaces.get(key)?.surface.as_ref()?.layered.as_ref()
+    fn prepared_surface(&self, key: &str) -> Option<&Surface> {
+        self.surfaces.get(self.prepared.get(key)?)?.surface.as_ref()
+    }
+
+    pub(super) fn layer_image(&self, key: &str) -> Option<&LayerImage> {
+        self.prepared_surface(key)?.layered.as_ref()
+    }
+
+    pub(super) fn decal_image(&self, key: &str) -> Option<&DecalImage> {
+        self.prepared_surface(key)?.decal.as_ref()
     }
 }
 
@@ -302,7 +425,7 @@ pub(super) fn surfaces_of(
         .default_material(lod)
         .and_then(ArchiveDefaultMaterial::material);
     let mut surfaces = HashMap::new();
-    let mut layered = HashMap::new();
+    let mut prepared = HashMap::new();
     let mut wanted: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for (at, part) in pieces.iter().enumerate() {
@@ -316,7 +439,7 @@ pub(super) fn surfaces_of(
             continue;
         };
         for range in &mesh.ranges {
-            let key = surface_key(part, range.material);
+            let key = range_key(part, range);
             surfaces.entry(key).or_insert_with(|| {
                 let resolved = resolve_at(part, key, options, fallback, lod);
                 let surface = resolved.surface.as_ref();
@@ -324,8 +447,8 @@ pub(super) fn surfaces_of(
                     && seen.insert(path.clone())
                 {
                     wanted.push(path.clone());
-                    if surface.is_some_and(|s| s.layered.is_some()) {
-                        layered.insert(path.clone(), key);
+                    if surface.is_some_and(|s| s.layered.is_some() || s.decal.is_some()) {
+                        prepared.insert(path.clone(), key);
                     }
                 }
                 resolved
@@ -335,7 +458,7 @@ pub(super) fn surfaces_of(
     SceneSurfaces {
         surfaces,
         wanted,
-        layered,
+        prepared,
     }
 }
 

@@ -14,14 +14,18 @@ from typing import Any
 
 import bpy
 
+from .glb_material_slots import ViewportFactor
 from .graph_groups import group_spec
 from .graph_spec import GraphSpec, Socket
+from .image_pixels import minimum_alpha
 from .material_graph import BuildContext, build_graph, transparent_surface
 from .material_basic import basic_description
 from .material_model import Palette
 from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
 from .package import Mesh, Package, PackageError, Texture, resolve_file
 from .package_digests import file_sha256
+from .viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
+from .viewport_samples import BaseCoat, MetalWear, fill_viewport_colours
 
 _COLOUR_SPACE_NAMES = {
     "srgb": "sRGB",
@@ -40,6 +44,7 @@ class ImageCache:
     def __init__(self, package: Package) -> None:
         self._package = package
         self._images: dict[str, bpy.types.Image | None] = {}
+        self._minimum_alpha: dict[str, float | None] = {}
 
     def get(self, texture_id: str) -> bpy.types.Image | None:
         """Returns the image of a texture, or ``None`` when its file cannot be loaded."""
@@ -51,6 +56,13 @@ class ImageCache:
     def loads(self, texture_id: str) -> bool:
         """Returns whether the file of a texture loads; loads it on the first call."""
         return self.get(texture_id) is not None
+
+    def lowest_opacity(self, texture_id: str) -> float | None:
+        """Caches the minimum image alpha independently of material-specific cutoffs."""
+        if texture_id not in self._minimum_alpha:
+            image = self.get(texture_id)
+            self._minimum_alpha[texture_id] = minimum_alpha(image) if image is not None else None
+        return self._minimum_alpha[texture_id]
 
     def _load(self, texture: Texture) -> bpy.types.Image | None:
         try:
@@ -73,7 +85,12 @@ class ImageCache:
 
 
 def apply_materials(
-    created: Iterable[bpy.types.Material], package: Package, mesh: Mesh, images: ImageCache
+    created: Iterable[bpy.types.Material],
+    package: Package,
+    mesh: Mesh,
+    images: ImageCache,
+    viewport_colours: dict[int, ViewportFactor],
+    objects: Iterable[bpy.types.Object],
 ) -> None:
     """Builds the node trees of the glTF materials one mesh import created.
 
@@ -92,6 +109,8 @@ def apply_materials(
     context = _context(
         package, images, package.palettes.get(mesh.palette_id) if mesh.palette_id else None
     )
+    coats: dict[bpy.types.Material, BaseCoat | MetalWear] = {}
+    glass: dict[bpy.types.Material, TintedGlass] = {}
     for entry in mesh.materials:
         description = package.material_descriptions.get(entry.material or "")
         names = []
@@ -113,8 +132,19 @@ def apply_materials(
         for warning in spec.warnings:
             if warning not in package.warnings:
                 package.warnings.append(warning)
+        factor = viewport_colours.get(entry.index) if description is not None else None
         for name in names:
-            build_tree(materials[name], spec, images)
+            material = materials[name]
+            build_tree(material, spec, images)
+            if factor is None or index_of(material.get(INDEX_PROPERTY)) != entry.index:
+                continue
+            paint = viewport_paint(material, description, context, spec, factor)
+            if isinstance(paint, (BaseCoat, MetalWear)):
+                coats[material] = paint
+            elif isinstance(paint, TintedGlass):
+                glass[material] = paint
+    fill_viewport_colours(objects, coats, images.get)
+    fill_glass_colours(objects, glass)
 
 
 def build_tree(material: bpy.types.Material, spec: GraphSpec, images: ImageCache) -> None:
@@ -217,4 +247,5 @@ def _context(package: Package, images: ImageCache, palette: Palette | None = Non
             for texture in package.textures.values()
             if texture.ddna is not None
         },
+        images.lowest_opacity,
     )

@@ -53,9 +53,7 @@ pub(super) fn instances_of<'m>(
                 part.materials.library(),
                 lod,
                 part.fallback,
-                twin.is_none()
-                    .then(|| options.preview_images(textures))
-                    .flatten(),
+                twin.is_none().then(|| options.preview_images(textures)),
             );
             plan.placeholder_box = part.placeholder_box;
             if twin.is_some() {

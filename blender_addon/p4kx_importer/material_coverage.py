@@ -6,8 +6,93 @@
 from __future__ import annotations
 
 from .graph_spec import GraphBuilder, Ref
-from .material_model import BLACK, WHITE, MaterialDesc
+from .material_model import BLACK, WHITE, MaterialDesc, TextureSlot
 from .material_surface import BuildContext
+
+
+def _unmasked_parent(desc: MaterialDesc, context: BuildContext) -> bool:
+    if "MACRO_AO_MAP" not in desc.gen_mask:
+        return not desc.textures
+    if len(desc.textures) != 1:
+        return False
+    macro = desc.textures[0]
+    return (
+        macro.slot.casefold() == "texslot1" and macro.usage == "diffuse"
+        and macro.texture is not None and context.texture_alpha.get(macro.texture) == "none"
+        and (context.loadable is None or context.loadable(macro.texture))
+    )
+
+
+def _primary_only(desc: MaterialDesc, context: BuildContext) -> bool:
+    if len(desc.layers) == 1:
+        return desc.layer_shares in (None, (1.0,)) and not any(
+            slot.usage in {"diffuse", "mask", "stencil", "blend"} for slot in desc.textures
+        )
+    # Vertex wear scales the inverted red channel by WearBlendBase independently of the layer shares.
+    if (
+        len(desc.layers) != 2 or desc.layer_shares != (1.0, 0.0)
+        or desc.opacity != 1.0 or desc.number("WearBlendBase") != 0.0
+        or not {"PARALLAX_OCCLUSION_MAPPING", "WEAR_LAYER"} <= desc.gen_mask
+        or not _unmasked_parent(desc, context)
+    ):
+        return False
+    wear = desc.layers[1]
+    source = context.materials.get(wear.material) if wear.material else None
+    return wear.name.casefold() == "wear" and source is not None and source.shader.casefold() == "layer"
+
+
+def primary_cutout(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
+    """Returns the primary diffuse tile when it alone defines the surface cutout."""
+    desc = context.materials.get(desc.id, desc)
+    if (
+        desc.shader.casefold() != "hardsurface"
+        or desc.alpha_mode != "mask" or not 0.0 < desc.alpha_test <= 1.0
+        or desc.stencil or "STENCIL_MAP" in desc.gen_mask
+        or not _primary_only(desc, context)
+    ):
+        return None
+    layer = desc.layers[0]
+    if layer.name.casefold() != "primary" or not layer.material:
+        return None
+    source = context.materials.get(layer.material)
+    if source is None or source.shader.casefold() != "layer":
+        return None
+    tiles = [
+        slot for slot in source.textures
+        if slot.usage == "diffuse" or slot.slot.casefold() == "texslot1"
+    ]
+    if len(tiles) != 1:
+        return None
+    slot = tiles[0]
+    if (
+        slot.usage != "diffuse"
+        or slot.slot.casefold() != "texslot1"
+        or not slot.texture
+        or context.texture_alpha.get(slot.texture) != "opacity"
+        or (context.loadable is not None and not context.loadable(slot.texture))
+    ):
+        return None
+    return slot
+
+
+def _decal_opacity(desc: MaterialDesc) -> float | None:
+    """Returns the opacity scale of a plain Illum decal with fractional coverage."""
+    required = {"DECAL", "DECAL_OPACITY_MAP"}
+    if (
+        desc.shader.casefold() != "illum" or not 0.0 < desc.alpha_test <= 1.0
+        or not required <= desc.gen_mask <= required | {"VERTCOLORS", "USE_DAMAGE_MAP"}
+        or desc.layers or len(desc.textures) != 1
+    ):
+        return None
+    scale = desc.first_component("DecalDiffuseOpacity")
+    if scale is None or not 0.0 < scale <= 1.0:
+        return None
+    return scale * min(max(desc.opacity, 0.0), 1.0)
+
+
+def _cutout(builder: GraphBuilder, alpha: Ref, threshold: float) -> Ref:
+    """Keeps texels at the cutoff, including fully opaque texels at a threshold of one."""
+    return builder.math("SUBTRACT", 1.0, builder.math("LESS_THAN", alpha, threshold))
 
 
 class Coverage:
@@ -41,8 +126,12 @@ class Coverage:
             and not (desc.slot("mask") or desc.slot("stencil"))
         ):
             image = desc.slot("diffuse")
-            if image is None or self.context.texture_alpha.get(image.texture) != "opacity":
+            if not image or not image.texture or self.context.texture_alpha.get(image.texture) != "opacity":
                 return True
+            if self.context.minimum_alpha is not None:
+                minimum = self.context.minimum_alpha(image.texture)
+                if minimum is None or minimum >= min(1.0, desc.alpha_test):
+                    return True
         return self._colourless_decal()
 
     def _parallax_overlay(self) -> bool:
@@ -74,42 +163,6 @@ class Coverage:
         opacity = desc.number("DecalDiffuseOpacity")
         return "DECAL" in desc.gen_mask and opacity is not None and opacity <= 0.0
 
-    def _primary_alpha(self) -> Ref | None:
-        """Reuses the sole primary layer's diffuse opacity when the parent has no coverage map."""
-        desc = self.context.materials.get(self.desc.id, self.desc)
-        if (
-            desc.shader.casefold() != "hardsurface"
-            or not 0.0 < desc.alpha_test <= 1.0
-            or len(desc.layers) != 1
-            or desc.layer_shares not in (None, (1.0,))
-            or desc.stencil
-            or "STENCIL_MAP" in desc.gen_mask
-            or any(slot.usage in {"diffuse", "mask", "stencil", "blend"} for slot in desc.textures)
-        ):
-            return None
-        layer = desc.layers[0]
-        if layer.name.casefold() != "primary" or not layer.material:
-            return None
-        source = self.context.materials.get(layer.material)
-        if source is None or source.shader.casefold() != "layer":
-            return None
-        tiles = [
-            slot for slot in source.textures
-            if slot.usage == "diffuse" or slot.slot.casefold() == "texslot1"
-        ]
-        if len(tiles) != 1:
-            return None
-        slot = tiles[0]
-        if (
-            slot.usage != "diffuse"
-            or slot.slot.casefold() != "texslot1"
-            or not slot.texture
-            or self.context.texture_alpha.get(slot.texture) != "opacity"
-            or (self.context.loadable is not None and not self.context.loadable(slot.texture))
-        ):
-            return None
-        return Ref(self._image(slot, layer.uv_tiling or 1.0), "Alpha")
-
     def _alpha(self) -> Ref | float | None:
         desc, b = self.desc, self.builder
         mode = "blend" if self.family in ("glass", "decal", "hologram") else desc.alpha_mode
@@ -137,11 +190,17 @@ class Coverage:
             and self.context.texture_alpha.get(slot.texture) == "opacity"
         ):
             source = Ref(self._image(slot, 1.0), "Alpha")
+            if mode == "mask":
+                scale = _decal_opacity(self.context.materials.get(desc.id, desc))
+                if scale is not None:
+                    b.spec.alpha_mode = "blend"
+                    coverage = b.math("MULTIPLY", source, _cutout(b, source, desc.alpha_test))
+                    return b.math("MULTIPLY", coverage, scale)
         if mode == "mask":
-            if source is None and (primary := self._primary_alpha()):
-                # An alpha at the cutoff survives, including 1.0 on fully opaque texels.
-                return b.math("SUBTRACT", 1.0, b.math("LESS_THAN", primary, desc.alpha_test))
-            return b.math("GREATER_THAN", source, desc.alpha_test) if source else None
+            if source is None and (tile := primary_cutout(desc, self.context)):
+                primary = Ref(self._image(tile, desc.layers[0].uv_tiling or 1.0), "Alpha")
+                return _cutout(b, primary, desc.alpha_test)
+            return _cutout(b, source, desc.alpha_test) if source else None
         if mode != "blend":
             return None
         opacity = desc.opacity

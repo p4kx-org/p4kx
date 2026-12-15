@@ -10,11 +10,11 @@ from p4kx_importer.material_model import WHITE, Palette, PaletteColours, parse_m
 from synthetic_materials import description, layer, slot
 
 
-def graph(shader, *, alpha=None, **fields):
+def graph(shader, *, alpha=None, minimum_alpha=None, **fields):
     materials = parse_materials(
         [description("x0001", shader, **fields), description("x0002", "Layer")], []
     )
-    return build_graph(materials["x0001"], BuildContext(materials, None, alpha or {}))
+    return build_graph(materials["x0001"], BuildContext(materials, None, alpha or {}, minimum_alpha=minimum_alpha))
 
 
 @pytest.mark.parametrize("vertex", [False, True])
@@ -200,6 +200,82 @@ def test_display_uses_its_background_only_without_a_static_picture():
     assert painted.node("bsdf").inputs["Base Color"] == (0.35,) * 3
 
 
+@pytest.mark.parametrize("background", [0.0, 0.01])
+def test_runtime_display_background_replaces_neutral_grey(background):
+    target = slot("TexSlot9", "other", None, file="$RenderToTexture")
+    spec = graph(
+        "DisplayScreen",
+        diffuse=[0.24620135] * 3,
+        specular=[0.0] * 3,
+        parameters=[{"name": "BackColour", "value": ",".join([str(background)] * 3)}],
+        textures=[target],
+    )
+    assert spec.node("bsdf").inputs["Base Color"] == (background,) * 3
+    assert spec.linked("bsdf", "Base Color") is None
+
+
+@pytest.mark.parametrize(
+    ("diffuse", "targets", "background"),
+    [
+        ((0.1, 0.3, 0.5), ["$RenderToTexture"], "0.01,0.01,0.01"),
+        ((0.35,) * 3, ["$RenderToTexture", "$RenderToTexture"], "0.01,0.01,0.01"),
+        ((0.35,) * 3, [""], "0.01,0.01,0.01"),
+        ((0.35,) * 3, ["static.tif"], "0.01,0.01,0.01"),
+        ((0.35,) * 3, ["$RenderToTexture"], "nan,0.1,0.2"),
+        ((0.35,) * 3, ["$RenderToTexture"], "1,1,1"),
+    ],
+)
+def test_runtime_display_background_preserves_paint_and_ambiguous_inputs(diffuse, targets, background):
+    spec = graph(
+        "DisplayScreen",
+        diffuse=list(diffuse),
+        parameters=[{"name": "BackColour", "value": background}],
+        textures=[slot("TexSlot9", "other", None, file=file) for file in targets],
+    )
+    assert spec.node("bsdf").inputs["Base Color"] == diffuse
+
+
+@pytest.mark.parametrize(
+    ("changes", "background"),
+    [
+        ({}, True),
+        ({"surface_type": "plastic_thin"}, False),
+        ({"opacity": 0.5}, False),
+        ({"emissive": [1.0] * 3}, False),
+        ({"gen_mask": ["MACRO_EMISSIVE_MAP"]}, False),
+        ({"emission_opacity": "0.5"}, False),
+        ({"emission_opacity": "0,0,0"}, False),
+        ({"target": "static.dds"}, False),
+        ({"palette": "primary"}, False),
+    ],
+)
+def test_inactive_glass_display_preserves_normal_and_only_uses_a_confirmed_background(changes, background):
+    tint = (0.54, 0.75, 1.0)
+    inputs = {"surface_type": "glass_thin", "gen_mask": ["NORMAL_MAP", "EMISSIVE_MAP"]}
+    inputs.update(changes)
+    target = inputs.pop("target", "$RenderToTexture")
+    opacity = inputs.pop("emission_opacity", "0")
+    spec = graph(
+        "DisplayScreen",
+        diffuse=list(tint),
+        glow=0.05,
+        parameters=[
+            {"name": "BackColour", "value": "0,0,0"},
+            {"name": "EmissiveOpacity", "value": opacity},
+        ],
+        textures=[
+            slot("TexSlot2", "normal", "t0001"),
+            slot("TexSlot9", "other", None, file=target),
+        ],
+        **inputs,
+    )
+    assert spec.node("bsdf").inputs["Base Color"] == ((0.0,) * 3 if background else tint)
+    assert spec.linked("bsdf", "Normal") is not None
+    if background:
+        assert not spec.warnings
+        assert "Emission Strength" not in spec.node("bsdf").inputs
+
+
 def test_static_overlay_has_no_opaque_surface():
     spec = transparent_surface()
     assert spec.alpha_mode == "blend"
@@ -222,6 +298,94 @@ def test_masked_decal_needs_real_coverage():
     spec = graph("Illum", textures=[image], alpha={"t0001": "opacity"}, **fields)
     assert spec.linked("bsdf", "Alpha")
     assert "ShaderNodeBsdfPrincipled" in graph("Illum", gen_mask=["DECAL"]).kinds()
+
+
+def masked_decal(*, flags=(), extra=(), opacity=0.5, **changes):
+    fields = dict(
+        gen_mask=["DECAL", "DECAL_OPACITY_MAP", *flags],
+        textures=[slot("TexSlot1", "diffuse", "t0001"), *extra],
+        alpha_mode="mask", alpha_test=0.01, alpha={"t0001": "opacity"},
+        parameters=[{"name": "DecalDiffuseOpacity", "value": "0.49640301"}],
+    )
+    fields.update(changes)
+    return graph("Illum", opacity=opacity, **fields)
+
+
+@pytest.mark.parametrize(("minimum", "hidden"), [
+    (None, True), (1.0, True), (0.5, True), (0.49, False), (0.0, False),
+])
+@pytest.mark.parametrize("fields", [
+    {}, {"parameters": []}, {"gen_mask": ["DECAL", "DISPLACEMENT_MAPPING"]},
+])
+def test_illum_decal_requires_actual_uncovered_texels(minimum, hidden, fields):
+    spec = masked_decal(minimum_alpha={"t0001": minimum}.get, alpha_test=0.5, **fields)
+    assert ("ShaderNodeBsdfTransparent" in spec.kinds()) == hidden
+
+
+@pytest.mark.parametrize(("fields", "mode"), [({}, "blend"), ({"parameters": []}, "mask")])
+def test_mask_thresholds_are_applied_independently_for_a_shared_image(fields, mode):
+    minimum = {"t0001": 0.4}.get
+    low = masked_decal(minimum_alpha=minimum, alpha_test=0.25, **fields)
+    high = masked_decal(minimum_alpha=minimum, alpha_test=0.5, **fields)
+    assert "ShaderNodeBsdfTransparent" in low.kinds()
+    assert high.linked("bsdf", "Alpha")
+    assert high.alpha_mode == mode
+
+
+@pytest.mark.parametrize("value", ["0.5", "0.5,0.7,0.8"])
+def test_plain_decal_matches_first_public_component_ignoring_key_case(value):
+    spec = masked_decal(parameters=[{"name": "decalDIFFUSEopacity", "value": value}])
+    assert spec.alpha_mode == "blend"
+    output = spec.linked("bsdf", "Alpha")
+    assert spec.node(output.key).inputs[1] == 0.25
+
+
+def test_full_decal_strength_keeps_transparent_texels():
+    spec = masked_decal(parameters=[{"name": "DecalDiffuseOpacity", "value": "1"}], opacity=1.0)
+    assert spec.alpha_mode == "blend"
+    output = spec.linked("bsdf", "Alpha")
+    assert spec.node(output.key).inputs[1] == 1.0
+    assert spec.linked(spec.linked(output.key, 0).key, 0).socket == "Alpha"
+
+
+@pytest.mark.parametrize("flags, opacity, scale", [
+    (["USE_DAMAGE_MAP", "VERTCOLORS"], 1.0, 0.49640301),
+    ([], 0.5, 0.248201505),
+    (["VERTCOLORS"], 1.5, 0.49640301),
+    (["USE_DAMAGE_MAP"], -0.5, 0.0),
+])
+def test_masked_decal_preserves_image_alpha_at_and_above_cutoff(flags, opacity, scale):
+    spec = masked_decal(flags=flags, opacity=opacity)
+    assert spec.alpha_mode == "blend"
+    output = spec.linked("bsdf", "Alpha")
+    assert spec.node(output.key).props["operation"] == "MULTIPLY"
+    assert spec.node(output.key).inputs[1] == pytest.approx(scale)
+    coverage = spec.linked(output.key, 0)
+    assert spec.node(coverage.key).props["operation"] == "MULTIPLY"
+    image = spec.linked(coverage.key, 0)
+    assert image.socket == "Alpha" and spec.node(image.key).texture == "t0001"
+    keep = spec.linked(coverage.key, 1)
+    assert spec.node(keep.key).props["operation"] == "SUBTRACT"
+    assert spec.node(keep.key).inputs[0] == 1.0
+    below = spec.linked(keep.key, 1)
+    assert spec.node(below.key).props["operation"] == "LESS_THAN"
+    assert spec.node(below.key).inputs[1] == 0.01
+    assert spec.linked(below.key, 0) == image
+
+
+@pytest.mark.parametrize("fields", [
+    {"gen_mask": ["DECAL"]}, {"gen_mask": ["DECAL_OPACITY_MAP"]}, {"flags": ["SPECULAR_MAP"]},
+    {"alpha_test": 0.0}, {"alpha_test": 1.1}, {"layers": [layer("Primary", "x0002")]},
+    {"extra": [slot("TexSlot2", "normal", "t0002")]},
+    {"parameters": []}, {"parameters": [{"name": "DecalDiffuseOpacity", "value": "1.1"}]},
+])
+def test_other_masks_keep_binary_coverage(fields):
+    spec = masked_decal(**fields)
+    assert spec.alpha_mode == "mask"
+    keep = spec.linked("bsdf", "Alpha")
+    assert spec.node(keep.key).props["operation"] == "SUBTRACT"
+    below = spec.linked(keep.key, 1)
+    assert spec.node(below.key).props["operation"] == "LESS_THAN"
 
 
 def test_masked_mesh_decal_cannot_draw_a_normal_map_without_the_base_image():

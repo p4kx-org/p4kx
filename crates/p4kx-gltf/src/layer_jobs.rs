@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use p4kx_model::Material;
 
-use crate::layer_plan::{Layered, export_layers};
+use crate::layer_plan::{self, Layered, export_layers};
+use crate::surface_finish::SurfaceFinish;
 use crate::texture_assemble::Wish;
 use crate::texture_pixels::Tints;
 use crate::texture_plan::{Job, Key};
@@ -21,6 +22,7 @@ enum Priority {
     LayerNormal,
     FallbackNormal,
     FactorySpecular,
+    PrimaryFinish,
 }
 
 /// Reserves the image budget for base colours and their masks first, remapping material requests.
@@ -34,7 +36,13 @@ pub(crate) fn base_colours_first(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Jo
         .filter_map(|wish| wish.fallback)
         .filter(|job| !primary.contains(job))
         .collect();
+    let finishes: HashSet<usize> = wanted
+        .iter()
+        .filter_map(|wish| wish.primary_finish)
+        .filter(|job| !primary.contains(job))
+        .collect();
     let rank = |at: usize, job: &Job| match job.key {
+        _ if finishes.contains(&at) => Priority::PrimaryFinish,
         Key::Base { .. } | Key::LayerBase { .. } | Key::MetalBase { .. } => Priority::BaseColour,
         Key::FactoryBowSpecularColour { .. } => Priority::FactorySpecular,
         Key::LayerNormal { .. } => Priority::LayerNormal,
@@ -58,6 +66,7 @@ pub(crate) fn base_colours_first(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Jo
             .jobs
             .iter_mut()
             .flatten()
+            .chain(wish.primary_finish.iter_mut())
             .chain(wish.fallback.iter_mut())
             .chain(wish.specular_colour.iter_mut())
         {
@@ -70,9 +79,7 @@ pub(crate) fn base_colours_first(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Jo
         .unzip()
 }
 
-/// Returns for each of `len` jobs the layered normal jobs of the materials that use it only as
-/// their fallback; the job is unneeded once all of them made an image. Empty for a job that some
-/// material draws as its own normal image.
+/// Lists the image jobs whose success lets the exporter skip each fallback.
 pub(crate) fn fallback_guards(wanted: &[Wish], len: usize) -> Vec<Vec<usize>> {
     let primary: HashSet<usize> = wanted
         .iter()
@@ -80,14 +87,15 @@ pub(crate) fn fallback_guards(wanted: &[Wish], len: usize) -> Vec<Vec<usize>> {
         .collect();
     let mut guards = vec![Vec::new(); len];
     for wish in wanted {
-        let [_, Some(layered), _, _] = wish.jobs else {
-            continue;
-        };
-        if let Some(fallback) = wish.fallback.filter(|job| !primary.contains(job))
-            && let Some(guard) = guards.get_mut(fallback)
-            && !guard.contains(&layered)
-        {
-            guard.push(layered);
+        let [base, normal, _, _] = wish.jobs;
+        for (main, fallback) in [(base, wish.primary_finish), (normal, wish.fallback)] {
+            if let Some(main) = main
+                && let Some(fallback) = fallback.filter(|job| !primary.contains(job))
+                && let Some(guard) = guards.get_mut(fallback)
+                && !guard.contains(&main)
+            {
+                guard.push(main);
+            }
         }
     }
     guards
@@ -131,6 +139,55 @@ pub(crate) type LayerJobs = (
     Vec<(TextureRole, String)>,
 );
 
+/// Samples only the primary DDNA on surfaces whose vertex weights exclude all wear.
+pub(crate) fn primary_finish(material: &Material) -> Option<Job> {
+    let mut plan = layer_plan::layered_of(material)?;
+    let [base, _] = plan.layers.as_mut_slice() else {
+        return None;
+    };
+    let [source, trim] = material.layers.as_slice() else {
+        return None;
+    };
+    if base.at != 0
+        || base.finish.is_some()
+        || !base.normal.as_ref()?.0.gloss
+        || !source.surface.as_ref()?.is_layer_shader()
+        || !trim.surface.as_ref()?.is_layer_shader()
+        || !source.attribute("Name")?.eq_ignore_ascii_case("Primary")
+        || !trim.attribute("Name")?.eq_ignore_ascii_case("Secondary")
+        || !material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "SECONDARY_LAYER")
+        || !material.textures.is_empty()
+    {
+        return None;
+    }
+    base.finish = Some(SurfaceFinish::layer(source));
+    base.share = 1.0;
+    let tints = Tints {
+        diffuse: base.colour,
+        specular: base.specular,
+        decal: None,
+    };
+    plan.layers.truncate(1);
+    Some(finish_job(plan, tints))
+}
+
+fn finish_job(layered: Layered, tints: Tints) -> Job {
+    Job {
+        key: Key::LayerFinish {
+            blend: layered.finish_fingerprint(),
+        },
+        diffuse: None,
+        normal: None,
+        specular: None,
+        explicit_gloss: Vec::new(),
+        tints,
+        layered: Some(layered),
+    }
+}
+
 /// Plans layered colour, normal and finish images.
 pub(crate) fn layer_jobs(material: &Material, found: &Sources, tints: Tints) -> LayerJobs {
     let Some(layered) = export_layers(material, found.diffuse.as_ref()) else {
@@ -144,17 +201,7 @@ pub(crate) fn layer_jobs(material: &Material, found: &Sources, tints: Tints) -> 
             .then(|| layer_job(&layered, true, found.normal.as_ref(), tints)),
         (layered.macro_ao.is_none()
             && (layered.has_sampled_finish() || layered.has_specular_map()))
-        .then(|| Job {
-            key: Key::LayerFinish {
-                blend: layered.finish_fingerprint(),
-            },
-            diffuse: None,
-            normal: None,
-            specular: None,
-            explicit_gloss: Vec::new(),
-            tints,
-            layered: Some(layered.clone()),
-        }),
+        .then(|| finish_job(layered.clone(), tints)),
         layered.refused,
     )
 }

@@ -50,6 +50,16 @@ def test_a_dark_layer_tints_its_diffuse_before_macro_occlusion():
     assert graph.linked("bsdf", "Specular IOR Level") is not None
 
 
+@pytest.mark.parametrize("diffuse", [(0.0, 0.0, 0.0), (0.01033,) * 3])
+def test_unit_tint_preserves_dark_diffuse_under_a_metal_reflection_map(diffuse):
+    graph = panel_graph(diffuse=diffuse, tint=(1.0,) * 3, reflectance=1.0)
+    ao = graph.node(graph.linked("bsdf", "Base Color").key)
+    mix = graph.node(graph.linked(ao.key, "A").key)
+    assert mix.inputs["A"] == pytest.approx(diffuse)
+    assert graph.node(graph.linked(mix.key, "B").key).texture == "t0001"
+    assert graph.linked("bsdf", "Metallic") == graph.linked(mix.key, "Factor")
+
+
 def test_a_layer_with_its_own_albedo_keeps_the_texture_tint():
     graph = panel_graph(albedo=True)
     ao = graph.node(graph.linked("bsdf", "Base Color").key)

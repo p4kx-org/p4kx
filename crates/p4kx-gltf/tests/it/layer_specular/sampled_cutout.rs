@@ -57,7 +57,11 @@ fn panels() -> Result<[Model; 4], Box<dyn Error>> {
     Ok([illum, plain, metal, grate])
 }
 
-fn check_mask_samples(model: &Model, loader: &Stub, cases: &[(&str, [f32; 3])]) -> TestResult {
+pub(super) fn check_mask_samples(
+    model: &Model,
+    loader: &Stub,
+    cases: &[(&str, [f32; 3])],
+) -> TestResult {
     let options = GlbOptions::default();
     let flat = colour_samples::colours(model, &options, loader)?;
     assert!(loader.calls().is_empty(), "ordinary colours read a cutout");

@@ -67,7 +67,9 @@ pub(crate) fn sources(material: &Material) -> Sources {
 /// `opacity_maps`, a stencil decal has its [stencil map](Material::stencil_texture) there too,
 /// red channel as the opacity.
 pub(crate) fn sources_with(material: &Material, opacity_maps: bool) -> Sources {
-    if material.is_hair_cap() {
+    if crate::runtime_effects::uses_animated_noise(material) {
+        Sources::default()
+    } else if material.is_hair_cap() {
         collect(&material.textures, Some(SCALP_SUFFIX))
     } else if opacity_maps && let Some(stencil) = material.stencil_texture() {
         stencil_sources(&material.textures, stencil)

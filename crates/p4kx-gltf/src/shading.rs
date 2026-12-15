@@ -49,8 +49,14 @@ pub fn shading(material: &Material) -> Shading {
 }
 
 impl Shading {
-    /// Returns the untextured colour of a single mapped metal without sampling its images.
+    /// Returns the flat colour when mapped layers use neutral image multipliers.
     pub(crate) fn flat_colour(&self, material: &Material) -> [f32; 3] {
+        if !self.metal
+            && preview::white(self.colour)
+            && crate::airlock_trim::has_flat_panel_colour(material)
+        {
+            return unit(material.diffuse);
+        }
         let [layer] = material.layers.as_slice() else {
             return self.colour;
         };
@@ -98,11 +104,47 @@ fn plain(material: &Material) -> Shading {
 }
 
 fn display_colour(material: &Material) -> Option<[f32; 3]> {
-    if material.layers.is_empty() && !material.tinted && preview::white(material.diffuse) {
-        material.display_background()
-    } else {
-        None
+    if !material.layers.is_empty() || material.tinted {
+        return None;
     }
+    if crate::runtime_effects::signal_only_monitor(material) {
+        // With the runtime signal off, the screen's white multiplier receives black.
+        return Some([0.0; 3]);
+    }
+    let background = material.display_background()?;
+    if preview::white(material.diffuse) {
+        return Some(background);
+    }
+    let [red, green, blue] = material.diffuse.map(f32::to_bits);
+    let neutral = red == green && green == blue;
+    let darkest = material.diffuse.into_iter().fold(f32::INFINITY, f32::min);
+    if material.palette.is_some()
+        || !(neutral || inactive_glass_display(material))
+        || background.iter().any(|&value| value >= darkest)
+    {
+        return None;
+    }
+    let runtime = material.textures.iter().any(|slot| {
+        slot.map.eq_ignore_ascii_case("TexSlot9")
+            && slot.file.trim().eq_ignore_ascii_case("$RenderToTexture")
+    });
+    runtime.then_some(background)
+}
+
+fn inactive_glass_display(material: &Material) -> bool {
+    material.surface_type.eq_ignore_ascii_case("glass_thin")
+        && material.opacity >= 1.0
+        && material.alpha_test == 0.0
+        && preview::black(material.emissive)
+        && material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "EMISSIVE_MAP")
+        && material
+            .public_params
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("EmissiveOpacity"))
+            .is_some_and(|(_, value)| value.trim().parse::<f32>() == Ok(0.0))
 }
 
 /// Returns the colour of the motif of a stencil decal drawn by its stencil map that takes its own

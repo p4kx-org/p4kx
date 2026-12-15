@@ -9,7 +9,7 @@ mod atlas_samples;
 mod build;
 mod build_place;
 #[cfg(test)]
-mod colour_samples;
+pub(crate) mod colour_samples;
 mod draw;
 mod flatten;
 mod frustum;
@@ -72,6 +72,26 @@ pub(crate) enum SurfacePass {
     Tinted,
     Cutout,
     Translucent,
+    BlendedTexture,
+    RefractivePane,
+    GlassFilm,
+}
+
+impl SurfacePass {
+    pub(crate) const fn is_translucent(self) -> bool {
+        matches!(
+            self,
+            Self::Translucent | Self::BlendedTexture | Self::RefractivePane | Self::GlassFilm
+        )
+    }
+
+    pub(crate) const fn requires_texture(self) -> bool {
+        matches!(self, Self::Cutout | Self::BlendedTexture)
+    }
+
+    pub(crate) const fn uses_vertex_tints(self) -> bool {
+        matches!(self, Self::Tinted | Self::GlassFilm)
+    }
 }
 
 /// Where a draw group's triangles are in the shared index buffer and how they are shaded.
@@ -207,7 +227,9 @@ pub struct AssemblyScene {
 }
 
 impl AssemblyScene {
-    pub(crate) fn vertex_tints(&self) -> Option<&[[u8; 4]]> {
+    /// Returns one RGBA tint per shared vertex when a draw pass needs vertex colours.
+    #[must_use]
+    pub fn vertex_tints(&self) -> Option<&[[u8; 4]]> {
         self.vertex_tints.as_deref()
     }
 
@@ -230,7 +252,7 @@ impl AssemblyScene {
     pub(crate) fn is_translucent(&self, group: u32) -> bool {
         self.groups
             .get(group as usize)
-            .is_some_and(|group| group.pass == SurfacePass::Translucent)
+            .is_some_and(|group| group.pass.is_translucent())
     }
 
     pub(crate) fn items(&self) -> &[Item] {

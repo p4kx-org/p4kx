@@ -18,6 +18,9 @@ const HAIR_CARD_CUTOFF: f32 = 0.5;
 ///
 /// The opacity of a stencil decal drawn by its stencil map counts times its `StencilOpacity`.
 pub(crate) fn alpha_of(material: &Material) -> (AlphaMode, f32, Option<f32>) {
+    if let Some(opacity) = material.masked_decal_opacity() {
+        return (AlphaMode::Blend, opacity, None);
+    }
     let stencil = material
         .stencil_motif()
         .map_or(1.0, |stencil| stencil.opacity);
@@ -110,7 +113,11 @@ pub(crate) fn coverage(
     let masked_decal = mode == AlphaMode::Mask && material.shader.eq_ignore_ascii_case("MeshDecal");
     let missing_image = textures.base.is_none()
         && (masked_decal || material.is_hair_cap() || material.is_stencil_decal());
-    let missing_mask = material.is_masked_illum_decal() && !textures.masked;
+    let missing_mask = material.is_masked_illum_decal()
+        && (textures.base.is_none()
+            || textures.minimum_alpha.is_none_or(|minimum| {
+                f32::from(minimum) / f32::from(u8::MAX) >= cutoff.unwrap_or(material.alpha_test)
+            }));
     (
         mode,
         if missing_image || missing_mask {

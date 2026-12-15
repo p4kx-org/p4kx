@@ -431,6 +431,10 @@ def check_layered_material(folder: Path) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addon_utils.enable("io_scene_gltf2", default_set=False)
     manifest = synthetic_materials.manifest_11()
+    manifest["textures"].append(synthetic_materials.texture(7, "linear", "none"))
+    panel = manifest["materials"][0]
+    panel["gen_mask"].append("MACRO_NORMAL_MAP")
+    panel["textures"].append(synthetic_materials.slot("TexSlot3", "normal", "t0007"))
     gun = manifest["meshes"][0]
     gun["triangles"] = 2
     scene = synthetic.write_package(folder, manifest)
@@ -442,8 +446,16 @@ def check_layered_material(folder: Path) -> None:
         synthetic.glb(
             gun["id"],
             [entry["name"] for entry in gun["materials"]],
-            external={"meshes": [{"primitives": primitives}]},
-            extras=True,
+            external={
+                "meshes": [{"primitives": primitives}],
+                "materials": [
+                    {
+                        "name": gun["materials"][0]["name"],
+                        "pbrMetallicRoughness": {"baseColorFactor": [0.125, 0.25, 0.5, 1.0]},
+                        "extras": {"p4kx_index": 0},
+                    }
+                ],
+            },
         )
     )
     loaded = package.load_package(scene)
@@ -461,6 +473,7 @@ def check_layered_material(folder: Path) -> None:
     check(len(slot_materials) == 2, "one glTF slot yields two drawn Blender materials")
     for variant in slot_materials:
         check(variant.get("p4kx_index") == 0, "each variant retains the same physical slot index")
+        check(tuple(variant.diffuse_color) == (0.125, 0.25, 0.5, 1.0), "both variants show the linear slot colour")
         check(variant.get("p4kx_material") == "x0001", "both drawn variants use the authored description")
         check(
             any(node.type == "GROUP" and node.node_tree.name == "P4KX Layer Blend v1"
@@ -473,7 +486,7 @@ def check_layered_material(folder: Path) -> None:
     check(material.get("p4kx_material") == "x0001", "description id is kept")
     nodes = material.node_tree.nodes
     groups = {n.node_tree.name for n in nodes if n.type == "GROUP"}
-    check(groups == {"P4KX Layer Blend v1", "P4KX Wear v1"}, f"groups: {groups}")
+    check(groups == {"P4KX Layer Blend v1", "P4KX Wear v1", "P4KX Macro Normal v1"}, f"groups: {groups}")
 
     def group_count(prefix: str) -> int:
         return len([g for g in bpy.data.node_groups if g.name.startswith(prefix)])
@@ -493,9 +506,16 @@ def check_layered_material(folder: Path) -> None:
     check((0.8, 0.09, 0.08) in tints, f"palette tint on the first layer: {tints}")
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     source = bsdf.inputs["Normal"].links[0].from_node
-    check(source.type == "GROUP", f"normal comes from the blend group: {source.type}")
+    check(source.node_tree.name == "P4KX Macro Normal v1", "normal combines macro and layer detail")
+    check(all(link.is_valid for link in source.node_tree.links), "valid macro normal connections")
+    detail = source.inputs["Macro Normal"].links[0].from_node
+    check(detail.type == "NORMAL_MAP" and detail.space == "TANGENT", "tangent macro normal")
+    image = detail.inputs["Color"].links[0].from_node.image
+    check(Path(image.filepath).name == "t0007.png", "macro normal uses the parent texture")
+    check(len(image.pixels[:4]) == 4 and image.has_data, "readable macro normal image")
     metallic = bsdf.inputs["Metallic"].links[0].from_node
     check(metallic.type == "GROUP", f"metallic comes from the blend group: {metallic.type}")
+    check(source.inputs["Layer Normal"].links[0].from_node == metallic, "layer normals follow the blend")
 
     second = bpy.data.materials["Box_mat2"]
     check(second.get("p4kx_material") == "x0001", "second material pairs by index")
@@ -509,8 +529,12 @@ def check_layered_material(folder: Path) -> None:
     check(unknown_bsdf.inputs["Specular IOR Level"].is_linked, "specular level from the map")
     check(unknown_bsdf.inputs["Base Color"].is_linked, "base colour mixed with the specular map")
 
+    edited = next(iter(slot_materials))
+    edited.diffuse_color = (0.5, 0.25, 0.125, 1.0)
     importer.import_package(bpy.context, package.load_package(scene))
+    check(tuple(edited.diffuse_color) == (0.5, 0.25, 0.125, 1.0), "a second import preserves the edited colour")
     check(group_count("P4KX Layer Blend") == 1, "a second import reuses the blend group")
+    check(group_count("P4KX Macro Normal") == 1, "a second import reuses the macro normal group")
     check(group_count("P4KX Wear") == 1, "a second import reuses the wear group")
 
 

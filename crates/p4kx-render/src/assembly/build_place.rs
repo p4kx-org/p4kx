@@ -7,7 +7,7 @@ use super::build::SharedMesh;
 use super::interior_bounds::InteriorBounds;
 use super::pieces::Piece;
 use super::scene_textures::SceneTextures;
-use super::surface::{ResolvedSurface, Surface, SurfaceKey, surface_key};
+use super::surface::{ResolvedSurface, Surface, SurfaceKey, range_key};
 use super::{
     AssemblyScene, Group, Item, MAX_VIEW_ITEMS, MaterialSuppression, MaterialSuppressionEffect,
     MaterialSuppressionReason, PartDraw, PartInfo, SurfacePass,
@@ -15,6 +15,37 @@ use super::{
 use crate::scene::{Bounds, apply};
 
 type GroupKey = (usize, usize, Group);
+
+fn draw_group(
+    range: &super::flatten::Range,
+    surface: &Surface,
+    texture: Option<u32>,
+    textures: &SceneTextures,
+) -> (Group, Option<f32>) {
+    // A layer provides the body itself. Only a usable mask may clip its triangles.
+    let mapped = texture.filter(|_| range.has_primary_uvs);
+    let cutoff = textures.layer_cutoff(surface, mapped);
+    let texture = if surface.pass == SurfacePass::BlendedTexture {
+        mapped
+    } else {
+        texture
+    };
+    let source = Group {
+        first_index: range.first_index,
+        index_count: range.index_count,
+        texture,
+        pass: if cutoff.is_some() {
+            SurfacePass::Cutout
+        } else if surface.pass == SurfacePass::BlendedTexture
+            && !mapped.is_some_and(|index| textures.uses_opacity(index))
+        {
+            SurfacePass::Translucent
+        } else {
+            surface.pass
+        },
+    };
+    (source, cutoff)
+}
 
 struct Placement<'a> {
     surfaces: &'a HashMap<SurfaceKey, ResolvedSurface>,
@@ -25,7 +56,11 @@ struct Placement<'a> {
 }
 
 impl<'a> Placement<'a> {
-    fn drawable(&mut self, key: SurfaceKey) -> Option<(&'a Surface, Option<u32>)> {
+    fn drawable(
+        &mut self,
+        key: SurfaceKey,
+        range: &super::flatten::Range,
+    ) -> Option<(&'a Surface, Option<u32>)> {
         let resolved = self.surfaces.get(&key)?;
         let Some(surface) = resolved.surface.as_ref() else {
             if let (Some(suppressed), Some(suppression)) =
@@ -42,9 +77,20 @@ impl<'a> Placement<'a> {
             .as_ref()
             .and_then(|path| self.textures.indices.get(path))
             .copied();
-        if surface.pass == SurfacePass::Cutout
-            && !texture.is_some_and(|index| self.textures.clips(index, surface.colour[3]))
-        {
+        let missing_mask = surface.decal.as_ref().map_or_else(
+            || {
+                surface.pass == SurfacePass::Cutout
+                    && !texture.is_some_and(|index| self.textures.clips(index, surface.colour[3]))
+            },
+            |decal| {
+                !range.has_primary_uvs
+                    || !texture.is_some_and(|index| {
+                        self.textures.uses_opacity(index)
+                            && self.textures.clips(index, decal.cutoff)
+                    })
+            },
+        );
+        if missing_mask {
             if let (Some(suppressed), Some(slot)) =
                 (self.suppressions.as_mut(), surface.library_slot)
             {
@@ -179,24 +225,10 @@ impl AssemblyScene {
         }
         let mut pending = Vec::new();
         for (position, range) in mesh.ranges.iter().enumerate() {
-            let Some((surface, texture)) = placement.drawable(surface_key(part, range.material))
-            else {
+            let Some((surface, texture)) = placement.drawable(range_key(part, range), range) else {
                 continue;
             };
-            // A layer provides the body itself. Only a usable mask may clip its triangles.
-            let cutoff = placement
-                .textures
-                .layer_cutoff(surface, texture.filter(|_| range.has_primary_uvs));
-            let source = Group {
-                first_index: range.first_index,
-                index_count: range.index_count,
-                texture,
-                pass: if cutoff.is_some() {
-                    SurfacePass::Cutout
-                } else {
-                    surface.pass
-                },
-            };
+            let (source, cutoff) = draw_group(range, surface, texture, placement.textures);
             for &slice in bounds.groups(self, &part.world, &source).iter() {
                 let next = u32::try_from(self.groups.len()).unwrap_or(u32::MAX);
                 let group = *placement
@@ -211,7 +243,7 @@ impl AssemblyScene {
                 }
                 let mut colour = placement.textures.draw_colour(
                     surface,
-                    texture,
+                    source.texture,
                     range.has_primary_uvs.then_some(group),
                     self,
                 );

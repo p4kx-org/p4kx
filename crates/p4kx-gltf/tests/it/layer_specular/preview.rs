@@ -14,33 +14,6 @@ use crate::scene_support::TestResult;
 use crate::textures::support::Stub;
 
 #[test]
-fn preview_draws_the_background_of_a_display_without_a_static_image() -> TestResult {
-    let screen = TestMtlMaterial::new("panel")
-        .shader("DisplayScreen")
-        .diffuse([1.0; 3])
-        .public_param("BackColour", "0.01,0.02,0.03");
-    let display = screen.clone().texture("TexSlot9", "$RenderToTexture");
-    let static_image = screen.clone().texture("TexSlot1", DIFFUSE);
-    let lit = screen.clone().texture("TexSlot9", "panel_glow.tif");
-    let decal = screen.clone().shader("Illum");
-    let resolved = status(&[display, screen, static_image, decal, lit], Vec::new());
-    let library = resolved.library().ok_or("screens")?;
-    for (index, material) in library.materials.iter().enumerate() {
-        for use_map in [true, false] {
-            let (colour, image) = p4kx_gltf::preview_base(material, use_map);
-            let expected = if index < 2 {
-                [0.01, 0.02, 0.03]
-            } else {
-                [1.0; 3]
-            };
-            assert_eq!(colour, expected, "slot {index}");
-            assert_eq!(image.is_some(), index == 2 && use_map);
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn preview_can_draw_a_layer_with_only_a_reflectance_map() -> TestResult {
     let child = TestMtlMaterial::new("metal")
         .shader("Layer")

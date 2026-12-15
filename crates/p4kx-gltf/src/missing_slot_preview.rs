@@ -4,9 +4,8 @@
 //! Static appearance for verified geometry whose library has no matching slot.
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh};
-use sha2::{Digest, Sha256};
 
-use crate::{TextureLoader, axes, materials};
+use crate::{TextureLoader, indexed_surface, materials};
 
 mod camera;
 
@@ -66,6 +65,12 @@ pub enum MissingSlotPreview {
     Colour([f32; 3]),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PreviewImages<'a> {
+    Pixels(&'a dyn TextureLoader, u32),
+    Directory(&'a dyn TextureLoader),
+}
+
 impl MissingSlotPreview {
     /// Returns a preview only when the entire fallback is one verified surface.
     #[must_use]
@@ -73,6 +78,18 @@ impl MissingSlotPreview {
         library: &MaterialLibrary,
         lod: &Lod,
         maps: Option<(&dyn TextureLoader, u32)>,
+    ) -> Option<Self> {
+        Self::resolve(
+            library,
+            lod,
+            maps.map(|(loader, mip)| PreviewImages::Pixels(loader, mip)),
+        )
+    }
+
+    pub(crate) fn resolve(
+        library: &MaterialLibrary,
+        lod: &Lod,
+        maps: Option<PreviewImages<'_>>,
     ) -> Option<Self> {
         if library.single {
             return None;
@@ -84,11 +101,11 @@ impl MissingSlotPreview {
                 camera::colour(library, mesh, indices, maps?).map(Self::Colour)
             }
             LIFT_SCREEN if path.eq_ignore_ascii_case(LIFT_LIBRARY) => {
-                let key = fingerprint(mesh, indices)?;
+                let key = indexed_surface::fingerprint(mesh, indices)?;
                 LIFT_PROJECTIONS.contains(&key).then_some(Self::Projection)
             }
             GEAR_RING if path.eq_ignore_ascii_case(GEAR_LIBRARY) => {
-                let key = fingerprint(mesh, indices)?;
+                let key = indexed_surface::fingerprint(mesh, indices)?;
                 if !LANDING_RINGS.contains(&key) {
                     return None;
                 }
@@ -119,22 +136,6 @@ fn unresolved<'a>(library: &MaterialLibrary, lod: &'a Lod) -> Option<(&'a Mesh, 
         }
     }
     found
-}
-
-fn fingerprint(mesh: &Mesh, indices: &[u32]) -> Option<[u8; 32]> {
-    if mesh.non_finite_primary_uvs != 0 || mesh.positions.len() != mesh.uvs.len() {
-        return None;
-    }
-    let mut hash = Sha256::new();
-    for &index in indices {
-        let vertex = usize::try_from(index).ok()?;
-        let position = axes::to_y_up(*mesh.positions.get(vertex)?);
-        let uv = *mesh.uvs.get(vertex)?;
-        for component in position.into_iter().chain(uv) {
-            hash.update(component.to_le_bytes());
-        }
-    }
-    Some(hash.finalize().into())
 }
 
 fn shared_colour(library: &MaterialLibrary) -> Option<[f32; 3]> {

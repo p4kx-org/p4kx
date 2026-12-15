@@ -172,7 +172,10 @@ fn parts_sharing_a_mesh_range_become_one_run_of_instances() {
 #[test]
 fn translucent_items_are_drawn_from_the_far_part_to_the_near_one() {
     let mut scene = scene();
-    scene.groups.push(group(true));
+    scene.groups.push(Group {
+        pass: super::SurfacePass::GlassFilm,
+        ..group(true)
+    });
     scene.draws.clear();
     let item = |group| Item {
         library_slot: Some(0),

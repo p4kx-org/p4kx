@@ -17,7 +17,7 @@ from .collision_importer import import_helpers
 from .glass_tint import drop_tint_without_colours
 from .lights import gltf_to_blender_light_quaternion, light_settings
 from .material_surface import GLTF_COLOUR_ATTRIBUTE
-from .mesh_preflight import preflight_meshes
+from .mesh_preflight import MeshPreflight, preflight_meshes
 from .materials import ImageCache, apply_materials
 from .light_model import Light
 from .package import (
@@ -82,7 +82,7 @@ def import_package(
     context.scene.collection.children.link(root)
     result = ImportResult(root=root)
     result.warnings.extend(problem.message() for problem in preflight.problems)
-    templates = _import_meshes(context, package, root, result, preflight.paths)
+    templates = _import_meshes(context, package, root, result, preflight)
     created: dict[int, bpy.types.Object] = {}
     for node in package.nodes:
         template = templates.get(node.mesh) if node.mesh else None
@@ -107,13 +107,13 @@ def _import_meshes(
     package: Package,
     root: bpy.types.Collection,
     result: ImportResult,
-    paths: dict[str, Path],
+    preflight: MeshPreflight,
 ) -> dict[str, bpy.types.Collection]:
     images = ImageCache(package)
     holder = bpy.data.collections.new(blender_name(f"{package.entity_name} meshes"))
     templates: dict[str, bpy.types.Collection] = {}
     try:
-        for mesh_id, path in paths.items():
+        for mesh_id in preflight.paths:
             mesh = package.meshes[mesh_id]
             if mesh.rig is not None:
                 continue
@@ -122,7 +122,7 @@ def _import_meshes(
             # Blender needs an active layer for glTF, but evaluating every earlier mesh is costly.
             root.children.link(template)
             try:
-                imported = _import_glb(context, package, mesh, path, template, images)
+                imported = _import_glb(context, package, mesh, preflight, template, images)
             finally:
                 root.children.unlink(template)
             if imported:
@@ -142,7 +142,7 @@ def _import_glb(
     context: bpy.types.Context,
     package: Package,
     mesh: Mesh,
-    path: Path,
+    preflight: MeshPreflight,
     template: bpy.types.Collection,
     images: ImageCache,
 ) -> bool:
@@ -151,7 +151,7 @@ def _import_glb(
     context.view_layer.active_layer_collection = layer
     before = _snapshot()
     try:
-        status = _run_gltf(context, path)
+        status = _run_gltf(context, preflight.paths[mesh.id])
     except RuntimeError:
         status = set()
     finally:
@@ -160,8 +160,9 @@ def _import_glb(
         _discard_new(before)
         return False
     created = [material for material in bpy.data.materials if material not in before["materials"]]
-    apply_materials(created, package, mesh, images)
-    drop_tint_without_colours(created, [o for o in bpy.data.objects if o not in before["objects"]])
+    objects = [o for o in bpy.data.objects if o not in before["objects"]]
+    apply_materials(created, package, mesh, images, preflight.viewport_colours[mesh.id], objects)
+    drop_tint_without_colours(created, objects)
     return True
 
 

@@ -8,7 +8,7 @@ use super::device::guarded;
 use super::limits::{Rejected, check_buffer};
 use super::resources::{MaterialTexture, VERTEX_STRIDE, filled};
 use super::{AssemblyDraw, BASE_TEXTURE, Drawn, Frame, GpuReport, Renderer, Shading};
-use crate::assembly::{AssemblyScene, SurfacePass};
+use crate::assembly::AssemblyScene;
 
 /// The shared meshes, the instance buffer and the textures of an Assembly, destroyed when
 /// dropped.
@@ -34,6 +34,9 @@ impl AssemblyBuffers {
     fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
+        if let Some(tints) = &self.tints {
+            pass.set_vertex_buffer(2, tints.slice(..));
+        }
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
     }
 
@@ -228,26 +231,27 @@ impl Renderer {
             }
             _ => &solid,
         };
-        for &(pipeline, only) in steps {
-            if only == Some(SurfacePass::Tinted) {
-                let Some(tints) = &buffers.tints else {
-                    continue;
-                };
-                pass.set_vertex_buffer(2, tints.slice(..));
-            }
-            pass.set_pipeline(pipeline);
+        for &step in steps {
+            let mut active = None;
             for run in view.list.draws() {
                 let Some(group) = view.scene.groups().get(run.group as usize) else {
                     continue;
                 };
-                if only.is_some_and(|selected| group.pass != selected) {
+                let Some(pipeline) = self.pipelines.assembly.for_group(step, group.pass) else {
                     continue;
+                };
+                if step.1.is_some() && group.pass.uses_vertex_tints() && buffers.tints.is_none() {
+                    continue;
+                }
+                if active != Some(pipeline) {
+                    pass.set_pipeline(pipeline);
+                    active = Some(pipeline);
                 }
                 let texture = group
                     .texture
                     .and_then(|at| buffers.textures.get(at as usize))
                     .and_then(Option::as_ref);
-                if group.pass == SurfacePass::Cutout && texture.is_none() {
+                if group.pass.requires_texture() && texture.is_none() {
                     continue;
                 }
                 pass.set_bind_group(1, &texture.unwrap_or(white).group, &[]);

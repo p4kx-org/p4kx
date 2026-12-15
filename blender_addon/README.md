@@ -23,6 +23,17 @@ importer that ships with Blender must be enabled. Optional DDS textures written 
   It keeps surfaces marked `p4kx_static_overlay` transparent, including runtime displays without
   a static image. Unknown shaders and 1.0 packages get a basic setup (diffuse, normal map,
   specular, alpha). Unknown shaders also produce a warning.
+  In Workbench, select Material as the colour source to preview solid paint.
+  The importer uses the shader base colour or the indexed GLB paint factor.
+  For texture-driven finishes it samples up to 64 face centres per mesh
+  slot and combines diffuse colour, reflection and supported detail or
+  macro shading in linear light. Fully transparent cutout samples do not
+  contribute. A constant metal base can also use its vertex wear weights.
+  Glass uses the area-weighted vertex tint and the GLB alpha factor.
+  Active thin films also use the vertex alpha. These solid-view settings
+  leave the shader inputs unchanged.
+  One solid colour cannot show wear patterns, cutouts or decals.
+  Use Material Preview or a rendered view to see the shader nodes in action.
 - Builds the Interior of a package written with `--interior`, or of one written by
   `p4kx interior package` on its own: containers and models as empties
   and instances, lights as Blender point, spot and sun lights (mapping in

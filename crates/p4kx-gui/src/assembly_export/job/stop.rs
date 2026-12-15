@@ -78,6 +78,11 @@ impl StoppableTextures<'_> {
 }
 
 impl TextureLoader for StoppableTextures<'_> {
+    fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
+        self.stopped().ok()?;
+        self.textures.dds_directory_digest(path)
+    }
+
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError> {
         self.stopped()?;
         self.textures.load(path, mip)

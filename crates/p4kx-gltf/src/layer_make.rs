@@ -138,6 +138,22 @@ pub(crate) fn bake_base(
         layered.macro_ao.as_ref().map(|(source, _)| source),
         failures,
     );
+    if layered.cutout() && layered.macro_ao.is_some() {
+        let parent = ao.as_deref()?;
+        if parent.uses_opacity() {
+            // A parent with its own coverage remains the direct base map.
+            return Some(
+                crate::texture_pixels::base_colour(parent, None, job.tints, true, None).map(
+                    |image| LayerImage {
+                        image,
+                        has_alpha: true,
+                        sources: vec![parent.colour_contribution(TextureComponents::ColorAndAlpha)],
+                        material_layers: Vec::new(),
+                    },
+                ),
+            );
+        }
+    }
     let loaded = loaded_maps(layered, decoded, LayerMap::Diffuse, failures);
     let specular = loaded_maps(layered, decoded, LayerMap::Specular, failures);
     let sized_by = mask
@@ -212,12 +228,14 @@ pub(crate) fn make_base(
     failures: &mut Vec<Failure>,
 ) -> Made {
     let made = bake_base(job, decoded, failures)?;
-    outcome.tinted = true;
-    outcome.layered = true;
     Some(made.map_err(|error| error.to_string()).and_then(|baked| {
+        if !baked.material_layers.is_empty() {
+            outcome.tinted = true;
+            outcome.layered = true;
+            outcome.palette_use = TexturePaletteUse::Layers;
+        }
         outcome.texture_sources = baked.sources;
         outcome.material_layers = baked.material_layers;
-        outcome.palette_use = TexturePaletteUse::Layers;
         encode(&baked.image, DdsTransfer::Srgb)
     }))
 }

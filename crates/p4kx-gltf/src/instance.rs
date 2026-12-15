@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::MissingSlotPreview;
 use crate::factory_bow_reflectance;
-use crate::layout::{Layout, MaterialUse};
+use crate::layout::{Layout, MaterialUse, PrimitiveColour};
 use crate::material_index::MaterialIndex;
 use crate::material_textures::MaterialTextures;
 use crate::materials::{MaterialPlan, Slot, build_material, display_name};
@@ -64,14 +64,44 @@ fn images_for_use(
     slot: Slot,
     usage: MaterialUse,
 ) -> SlotImages {
-    match (usage.has_uvs, usage.atlas_colour) {
-        (false, _) => SlotImages::default(),
-        (true, None) => textures.of(part, slot),
-        (true, Some(colour)) => SlotImages {
-            sampled_colour: Some(colour.rgb()),
+    match usage.flat_colour {
+        PrimitiveColour::Unworn | PrimitiveColour::Material if usage.has_uvs => {
+            let mut images = textures.of(part, slot);
+            if usage.flat_colour == PrimitiveColour::Unworn && images.primary_finish.is_some() {
+                images.metallic_roughness = images.primary_finish;
+            }
+            images
+        }
+        PrimitiveColour::Unworn | PrimitiveColour::Material => SlotImages::default(),
+        PrimitiveColour::Atlas(bits) => SlotImages {
+            sampled_colour: Some(bits.map(f32::from_bits)),
+            ..SlotImages::default()
+        },
+        PrimitiveColour::Intact { colour, roughness } => SlotImages {
+            intact_base: Some(colour.map(f32::from_bits)),
+            primary_roughness: Some(f32::from_bits(roughness)),
             ..SlotImages::default()
         },
     }
+}
+
+const fn material_key(
+    slot: Slot,
+    flat_colour: PrimitiveColour,
+    images: &SlotImages,
+) -> (Slot, bool, PrimitiveColour) {
+    let has_images = images.sampled_colour.is_some()
+        || images.base.is_some()
+        || images.intact_base.is_some()
+        || images.normal.is_some()
+        || images.metallic_roughness.is_some()
+        || images.emissive.is_some()
+        || images.specular_colour.is_some();
+    let colour = match flat_colour {
+        PrimitiveColour::Unworn if images.primary_finish.is_none() => PrimitiveColour::Material,
+        other => other,
+    };
+    (slot, has_images, colour)
 }
 
 /// Pushes each instance's materials and records their indices and static visibility.
@@ -99,14 +129,7 @@ pub(crate) fn materials(
                     continue;
                 };
                 let images = images_for_use(textures, part, slot, usage);
-                let has_images = images.sampled_colour.is_some()
-                    || images.base.is_some()
-                    || images.intact_base.is_some()
-                    || images.normal.is_some()
-                    || images.metallic_roughness.is_some()
-                    || images.emissive.is_some()
-                    || images.specular_colour.is_some();
-                let key = (slot, has_images, usage.atlas_colour);
+                let key = material_key(slot, usage.flat_colour, &images);
                 let index = if let Some(&index) = pushed.get(&key) {
                     index
                 } else {
@@ -141,23 +164,26 @@ pub(crate) fn materials(
 }
 
 fn declare_material_extensions(root: &mut Root) {
-    if root.materials.iter().any(|material| {
-        material
-            .extensions
-            .as_ref()
-            .is_some_and(|extensions| extensions.emissive_strength.is_some())
-    }) {
-        root.extensions_used
-            .push("KHR_materials_emissive_strength".to_owned());
+    let mut emission = false;
+    let mut specular = false;
+    let mut transmission = false;
+    for extensions in root
+        .materials
+        .iter()
+        .filter_map(|material| material.extensions.as_ref())
+    {
+        emission |= extensions.emissive_strength.is_some();
+        specular |= extensions.specular.is_some();
+        transmission |= extensions.transmission.is_some();
     }
-    if root.materials.iter().any(|material| {
-        material
-            .extensions
-            .as_ref()
-            .is_some_and(|extensions| extensions.specular.is_some())
-    }) {
-        root.extensions_used
-            .push(factory_bow_reflectance::EXTENSION.to_owned());
+    for (used, name) in [
+        (emission, "KHR_materials_emissive_strength"),
+        (specular, factory_bow_reflectance::EXTENSION),
+        (transmission, "KHR_materials_transmission"),
+    ] {
+        if used {
+            root.extensions_used.push(name.to_owned());
+        }
     }
 }
 

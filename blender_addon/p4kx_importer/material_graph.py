@@ -12,11 +12,15 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .graph_spec import GraphBuilder, GraphSpec, Ref
+from .material_cloth import cloth_sheen
 from .material_coverage import Coverage
 from .material_emission import StaticEmission
 from .material_finish import gloss_sample
 from .material_glass import GlassSurface
+from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
+from .material_ping import is_animated_ping
+from .material_projection import static_projection
 from .package import BLENDER_NAME_BYTES
 from .material_model import WHITE, Colour, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import (
@@ -33,12 +37,11 @@ from .material_surface import (
     Surface,
     display_inputs,
     family_of,
-    has_monitor_picture,
+    has_static_picture,
+    layer_factor,
     luminance,
     metal_share,
-    multiply,
     surface_metal_share,
-    unmasked_layer,
     vertex_tint,
 )
 
@@ -53,8 +56,6 @@ __all__ = [
     "metal_share",
     "transparent_surface",
 ]
-
-DARK_DIFFUSE = 0.2
 
 
 def build_graph(desc: MaterialDesc, context: BuildContext) -> GraphSpec:
@@ -79,12 +80,23 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
-        self.monitor_picture = has_monitor_picture(desc) and self.desc.slot("diffuse") is not None
-        self.family = "surface" if display or self.monitor_picture else family_of(desc.shader)
+        self.projection = static_projection(desc, self.desc, context.texture_alpha)
+        self.static_picture = self.projection is not None or (
+            has_static_picture(desc, context.texture_alpha) and self.desc.slot("diffuse") is not None
+        )
+        self.sheen = cloth_sheen(desc, self.desc, context.texture_alpha)
+        self.static_ping = is_animated_ping(desc)
+        surface = display or self.static_picture or self.sheen or self.static_ping
+        self.family = "surface" if surface else family_of(desc.shader)
         self.display_map = display.emission_map if display else None
+        self.display_reflectance = display.reflectance if display else None
         if display:
             self.desc = replace(self.desc, diffuse=display.background)
+        elif self.static_ping:
+            self.desc = replace(self.desc, textures=())
         self.builder = GraphBuilder(self.family)
+        if display and display.warning:
+            self.builder.spec.warnings.append(display.warning)
         self._images: dict[tuple[str, float, tuple[float, float], tuple[float, float]], str] = {}
 
     def build(self) -> GraphSpec:
@@ -93,7 +105,17 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         spec.properties = self._properties()
         if self._invisible():
             return transparent_surface(self.builder)
-        if self.family == "unknown":
+        if self.projection is not None:
+            spec.warnings.append(
+                f"{desc.shader} material {desc.name or desc.id!r} uses a static preview "
+                f"without its {self.projection.value}."
+            )
+        elif self.static_ping:
+            spec.warnings.append(
+                f"Ping material {desc.name or desc.id!r} uses a static preview "
+                "without animated noise, rim or intersection effects."
+            )
+        elif self.family == "unknown":
             spec.warnings.append(
                 f"Shader {desc.shader!r} of material {desc.name or desc.id!r} is not known: "
                 "a basic material is built."
@@ -217,10 +239,8 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         smoothness: Ref | float | None = None
         if slot := desc.slot("normal"):
             image = self._image(slot, tiling)
-            map_key = b.add("ShaderNodeNormalMap", props={"space": "TANGENT"})
-            samples, smoothness = self._normal_samples(slot, tiling, image)
-            b.link(samples, map_key, "Color")
-            normal = Ref(map_key, "Normal")
+            normal = self._normal_map(slot, image)
+            smoothness = self._normal_smoothness(slot, tiling, image)
         if smoothness is None and (slot := desc.slot("gloss")):
             smoothness = gloss_sample(b, self._image(slot, tiling), self.desc, self.context.palette)
         if smoothness is None:
@@ -231,28 +251,35 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         scaled = smoothness if gloss_mult == 1.0 else b.math("MULTIPLY", smoothness, gloss_mult)
         return Surface(colour, b.math("SUBTRACT", 1.0, scaled, clamp=True), normal, metallic, level)
 
-    def _normal_samples(
-        self, slot: TextureSlot, tiling: float, image: str
-    ) -> tuple[Ref, Ref | None]:
-        colour = Ref(image, "Color")
-        companion = self.context.ddna_pairs.get(slot.texture or "")
-        if companion is None:
-            alpha = Ref(image, "Alpha") if self.context.texture_alpha.get(slot.texture or "") == "smoothness" else None
-            return colour, alpha
+    def _normal_map(self, slot: TextureSlot, image: str) -> Ref:
+        """Converts a normal texture to a shading vector, flipping Y for paired DDS images."""
         b = self.builder
-        separated = b.add("ShaderNodeSeparateColor")
-        b.link(colour, separated, "Color")
-        flipped = b.math("SUBTRACT", 1.0, Ref(separated, "Green"))
-        combined = b.add("ShaderNodeCombineColor")
-        b.link(Ref(separated, "Red"), combined, "Red")
-        b.link(flipped, combined, "Green")
-        b.link(Ref(separated, "Blue"), combined, "Blue")
+        mapped = b.add("ShaderNodeNormalMap", props={"space": "TANGENT"})
+        colour = Ref(image, "Color")
+        if slot.texture in self.context.ddna_pairs:
+            separated = b.add("ShaderNodeSeparateColor")
+            b.link(colour, separated, "Color")
+            flipped = b.math("SUBTRACT", 1.0, Ref(separated, "Green"))
+            combined = b.add("ShaderNodeCombineColor")
+            b.link(Ref(separated, "Red"), combined, "Red")
+            b.link(flipped, combined, "Green")
+            b.link(Ref(separated, "Blue"), combined, "Blue")
+            colour = Ref(combined, "Color")
+        b.link(colour, mapped, "Color")
+        return Ref(mapped, "Normal")
+
+    def _normal_smoothness(self, slot: TextureSlot, tiling: float, image: str) -> Ref | None:
+        """Reads smoothness from DDNA alpha or its separate DDS companion."""
+        key = slot.texture or ""
+        companion = self.context.ddna_pairs.get(key)
+        if companion is None:
+            return Ref(image, "Alpha") if self.context.texture_alpha.get(key) == "smoothness" else None
         if self.context.loadable is not None and not self.context.loadable(companion):
-            return Ref(combined, "Color"), None
+            return None
         smooth_image = self._image(replace(slot, texture=companion), tiling)
-        smooth_channels = b.add("ShaderNodeSeparateColor")
-        b.link(Ref(smooth_image, "Color"), smooth_channels, "Color")
-        return Ref(combined, "Color"), Ref(smooth_channels, "Red")
+        smooth_channels = self.builder.add("ShaderNodeSeparateColor")
+        self.builder.link(Ref(smooth_image, "Color"), smooth_channels, "Color")
+        return Ref(smooth_channels, "Red")
 
     def _metal(
         self,
@@ -263,7 +290,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         tint: Colour | None,
     ) -> tuple[Ref | Colour, Ref | float, Ref | None]:
         b = self.builder
-        if self.monitor_picture:
+        if self.static_picture or self.static_ping or missing_primary_maps(self.desc, desc, self.context):
             return diffuse, 0.0, None
         share = surface_metal_share(self.desc, desc, tint, specular)
         if slot := desc.slot("specular"):
@@ -298,20 +325,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
     def _layer_surface(self, layer: Layer, desc: MaterialDesc) -> Surface:
         palette = self.context.palette
         entry = palette.entry(layer.palette) if palette else None
-        tint = layer.tint_colour
-        mapped = desc.slot("specular") is not None
-        if entry:
-            factor = multiply(entry.tint, desc.diffuse if unmasked_layer(self.desc, desc) else tint or WHITE)
-        elif (
-            tint and not layer.palette and unmasked_layer(self.desc, desc)
-            and not desc.slot("diffuse")
-            and ((mapped and "USE_SPECULAR_MAPS" in self.desc.gen_mask) or (not mapped and tint == WHITE))
-            and 0.0 < luminance(desc.diffuse) < DARK_DIFFUSE
-            and metal_share(desc.specular) == 0.0
-        ):
-            factor = multiply(tint, desc.diffuse)
-        else:
-            factor = tint or desc.diffuse
+        factor = layer_factor(self.desc, layer, desc, entry)
         smooth = entry.glossiness / 255.0 if entry else NEUTRAL_SMOOTHNESS
         specular = entry.specular if entry else desc.specular
         gloss = 1.0 if layer.gloss_mult is None else layer.gloss_mult
@@ -357,8 +371,16 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         if surface.normal is not None:
             b.link(surface.normal, bsdf, "Normal")
         b.put(bsdf, "Metallic", surface.metallic)
-        if surface.level is not None:
+        if self.projection is not None:
+            b.put(bsdf, "Specular IOR Level", 0.0)
+        elif self.display_reflectance is not None:
+            b.put(bsdf, "Specular IOR Level", self.display_reflectance * SPECULAR_LEVEL_PER_F0)
+        elif surface.level is not None:
             b.link(surface.level, bsdf, "Specular IOR Level")
+        if self.sheen is not None:
+            b.put(bsdf, "Sheen Weight", self.sheen.weight)
+            b.put(bsdf, "Sheen Tint", self.sheen.tint)
+            b.put(bsdf, "Sheen Roughness", self.sheen.roughness)
         self._emission(bsdf)
         if self.family == "hologram":
             b.put(bsdf, "Emission Color", colour)

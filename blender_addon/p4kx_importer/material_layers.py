@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .graph_groups import LAYER_BLEND, WEAR
+from .graph_groups import LAYER_BLEND, MACRO_NORMAL, WEAR
 from .graph_spec import Ref
 from .material_layer_fallback import Resolved, intact_base
 from .material_model import Colour, Layer, MaterialDesc
@@ -24,7 +24,7 @@ WEIGHT_EPSILON = 1.1920929e-07
 MAX_MACRO_TILING = 4096.0
 
 
-def _macro_tiling(desc: MaterialDesc) -> float:
+def macro_tiling(desc: MaterialDesc) -> float:
     """Returns the parent map's positive UV scale within the glTF bake limit."""
     for name in desc.parameters:
         if name.casefold() == "macrotiling":
@@ -49,7 +49,7 @@ def _layer_inputs(desc: MaterialDesc) -> MaterialDesc:
     return replace(desc, textures=textures, stated_vertex_colours=reads_vertex_colours(desc))
 
 
-def _layer_reflectance(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
+def layer_reflectance(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
     """Resolves an unclassified colour reflection map only for this unpainted layer binding."""
     if (
         parent.shader.casefold() != "hardsurface"
@@ -89,32 +89,49 @@ class LayerBlending:
             if layer.material in context.materials
         ]
         resolved = [
-            (at, layer, context.usable(_layer_reflectance(desc, layer, layer_desc)))
+            (at, layer, context.usable(layer_reflectance(desc, layer, layer_desc)))
             for at, layer, layer_desc in resolved
         ]
         if not resolved:
             return self._base()
         self.desc = desc = _layer_inputs(desc)
         diffuse = desc.slot("diffuse")
-        macro = desc.shader.casefold() == "hardsurface" and "MACRO_AO_MAP" in desc.gen_mask
+        hard_surface = desc.shader.casefold() == "hardsurface"
+        macro = hard_surface and "MACRO_AO_MAP" in desc.gen_mask
+        own_colour = diffuse is not None and not macro
         use_channels = not desc.slot("blend") and (desc.slot("mask") or reads_vertex_colours(desc))
         if intact := intact_base(desc, resolved, context):
             surface = self._layer_surface(*intact)
         elif desc.slot("blend"):
             surface = self._by_precedence(resolved)
         elif use_channels:
-            surface = self._by_channels(resolved, diffuse is not None and not macro)
+            surface = self._by_channels(resolved, own_colour)
         else:
             surface = self._by_position(resolved)
         if surface is None:
             return self._base()
+        if hard_surface and "MACRO_NORMAL_MAP" in desc.gen_mask and not (use_channels and own_colour):
+            surface = self._with_macro_normal(surface)
         # The macro map shades the resolved paint without occupying a blend channel.
         if macro and diffuse:
-            image = Ref(self._image(diffuse, _macro_tiling(desc)), "Color")
+            image = Ref(self._image(diffuse, macro_tiling(desc)), "Color")
             return surface._replace(colour=self.builder.mix(surface.colour, image, 1.0, blend="MULTIPLY"))
         if diffuse and not use_channels:
             return surface._replace(colour=self._base().colour)
         return surface
+
+    def _with_macro_normal(self, surface: Surface) -> Surface:
+        """Combines the parent's normal with the blended layers without replacing their finish."""
+        slot = self.desc.slot("normal")
+        if not slot or slot.slot.casefold() != "texslot3":
+            return surface
+        macro = self._normal_map(slot, self._image(slot, macro_tiling(self.desc)))
+        if surface.normal is None:
+            return surface._replace(normal=macro)
+        node = self.builder.add("ShaderNodeGroup", group=MACRO_NORMAL)
+        self.builder.link(surface.normal, node, "Layer Normal")
+        self.builder.link(macro, node, "Macro Normal")
+        return surface._replace(normal=Ref(node, "Normal"))
 
     def _by_channels(self, resolved: list[Resolved], own_colour: bool) -> Surface:
         desc = self.desc

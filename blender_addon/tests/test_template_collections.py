@@ -51,9 +51,10 @@ def load(importer, result, package, run):
         layer_collection=result.root, active_layer_collection=result.root
     )
     paths = {key: package.root / mesh.file for key, mesh in package.meshes.items()}
+    preflight = importer.MeshPreflight(paths, (), (), {key: {} for key in paths})
     with patch.object(importer, "_run_gltf", run):
         return importer._import_meshes(
-            SimpleNamespace(view_layer=view), package, result.root, result, paths
+            SimpleNamespace(view_layer=view), package, result.root, result, preflight
         )
 
 

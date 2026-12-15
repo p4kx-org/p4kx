@@ -9,7 +9,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::build::issue;
 use crate::build_head_library::use_head_libraries;
-use crate::build_models::{Models, Outcome, fall_back, gear_uv, read_models};
+use crate::build_models::{Models, Outcome, fall_back, gear_detail, read_models};
 use crate::flatten::Draft;
 use crate::{
     AssemblyError, AssemblyOptions, DeployedGear, Issue, IssueKind, ModelFailure, ModelProvider,
@@ -25,7 +25,7 @@ pub(crate) fn load_models(
 ) -> Result<Models, AssemblyError> {
     let mut models = read_models(drafts, provider, options)?;
     fall_back(drafts, &mut models, provider, options, issues)?;
-    gear_uv::restore(drafts, &mut models, provider, options, issues)?;
+    gear_detail::restore(drafts, &mut models, provider, options, issues)?;
     use_head_libraries(drafts, provider, issues);
     pose_gears(drafts, &mut models, provider, issues)?;
     Ok(models)

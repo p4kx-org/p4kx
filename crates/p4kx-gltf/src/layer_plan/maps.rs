@@ -55,7 +55,10 @@ pub(super) fn uses_macro_ao(material: &Material) -> bool {
 
 /// Returns the UV scale of an opaque macro map, including the default single repeat.
 pub(crate) fn macro_scale(material: &Material, diffuse: &Source) -> Option<f32> {
-    if diffuse.opacity || !uses_macro_ao(material) || crate::material_alpha::uses_alpha(material) {
+    if diffuse.opacity
+        || !uses_macro_ao(material)
+        || (crate::material_alpha::uses_alpha(material) && !super::uses_layer_cutout(material))
+    {
         return None;
     }
     let scale = material

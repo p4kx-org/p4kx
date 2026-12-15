@@ -24,6 +24,7 @@ struct VertexOutput {
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) colour: vec4<f32>,
+    @location(4) @interpolate(flat) orientation: f32,
 }
 
 fn place(input: VertexInput) -> VertexOutput {
@@ -45,6 +46,7 @@ fn place(input: VertexInput) -> VertexOutput {
     output.normal = select(vec3<f32>(0.0), unit, has_normal);
     output.uv = input.uv;
     output.colour = input.colour;
+    output.orientation = dot(input.row0.xyz, cofactor_x);
     return output;
 }
 
@@ -60,6 +62,13 @@ fn vs_tinted(input: VertexInput, @location(7) tint: vec4<f32>) -> VertexOutput {
     return output;
 }
 
+@vertex
+fn vs_glass_film(input: VertexInput, @location(7) tint: vec4<f32>) -> VertexOutput {
+    var output = place(input);
+    output.colour = input.colour * tint;
+    return output;
+}
+
 fn reflection(direction: vec3<f32>) -> f32 {
     const roughness = 0.5;
     const exponent = 2.0 / (roughness * roughness) - 2.0;
@@ -68,7 +77,7 @@ fn reflection(direction: vec3<f32>) -> f32 {
     return sky + 0.50 * pow(key, exponent);
 }
 
-fn shade(input: VertexOutput, metal: bool, cutout: bool, coated: bool) -> vec4<f32> {
+fn shaded_texel(input: VertexOutput, metal: bool, coated: bool) -> vec4<f32> {
     let texel = textureSample(base_texture, base_sampler, input.uv);
     let slope = cross(dpdx(input.world), dpdy(input.world));
     let flat_normal = slope / max(length(slope), 1.0e-20);
@@ -94,29 +103,45 @@ fn shade(input: VertexOutput, metal: bool, cutout: bool, coated: bool) -> vec4<f
         colour = mix(colour, vec3<f32>(reflection(direction)), weight);
     }
     colour /= 1.22;
-    if cutout && texel.a < input.colour.a {
-        discard;
-    }
-    let opacity = select(input.colour.a, 1.0, cutout || coated);
-    return vec4<f32>(clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
+    return vec4<f32>(clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0)), texel.a);
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return shade(input, false, false, false);
+    return vec4<f32>(shaded_texel(input, false, false).rgb, input.colour.a);
+}
+
+@fragment
+fn fs_pane(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let colour = shaded_texel(input, false, false);
+    // A mirrored instance reverses the winding of the pane.
+    if front == (input.orientation < 0.0) {
+        discard;
+    }
+    return vec4<f32>(colour.rgb, input.colour.a);
+}
+
+@fragment
+fn fs_blended_texture(input: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = shaded_texel(input, false, false);
+    return vec4<f32>(texel.rgb, input.colour.a * texel.a);
 }
 
 @fragment
 fn fs_metal(input: VertexOutput) -> @location(0) vec4<f32> {
-    return shade(input, true, false, false);
+    return vec4<f32>(shaded_texel(input, true, false).rgb, input.colour.a);
 }
 
 @fragment
 fn fs_coated(input: VertexOutput) -> @location(0) vec4<f32> {
-    return shade(input, false, false, true);
+    return vec4<f32>(shaded_texel(input, false, true).rgb, 1.0);
 }
 
 @fragment
 fn fs_cutout(input: VertexOutput) -> @location(0) vec4<f32> {
-    return shade(input, false, true, false);
+    let texel = shaded_texel(input, false, false);
+    if texel.a < input.colour.a {
+        discard;
+    }
+    return vec4<f32>(texel.rgb, 1.0);
 }

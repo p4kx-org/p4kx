@@ -56,6 +56,10 @@ textures of Assemblies).
   the shader mixes diffuse light with the reflected sky using the neutral reflectance
   at normal incidence. For neutral Illum wear maps with a vertex colour source,
   the mesh supplies the base RGB and the map modulates it.
+  On an untinted grey DisplayScreen, a runtime-only image in TexSlot9
+  can expose a neutral placeholder. When BackColour is darker in all
+  channels, it supplies the static background in the viewer, GLB and
+  Blender. Preserve authored paint, palettes and static images.
   In Colours mode, untinted maps and layers with white multipliers can supply a flat
   colour from a small mip (level 8). The viewer averages straight RGB in linear light
   without uploading an image. For an atlas the viewer samples mip 4 at the UV centroid
@@ -65,17 +69,28 @@ textures of Assemblies).
   and selected reflectance maps. Missing reflectance leaves the underlying diffuse colour.
   A missing image or one beyond the 256 MiB texture budget leaves the plain material colour
   except for masked decals.
-- **Static visibility.** The preview skips hidden materials, decals, neutral Illum relief
+- **Static visibility.** The preview skips hidden materials, neutral Illum relief
   masks, empty livery decals, runtime UI projections and geometry from the transparent
   particle mesh library. It retains the attachment hierarchy of untextured, material-free
   twelve-triangle `TempBox` proxies without drawing the box. A display without a
   static image can use its authored background. A clear white refractive pane
   with no diffuse map limits its coverage to its nonzero specular reflectance.
-  Illum decals with a positive alpha cutoff need a clipping mask. Colours mode omits
-  these overlays. Textures mode draws them only if an uploaded image contains alpha
-  below the cutoff. The shader discards the uncovered fragments.
+  Colours mode omits decal overlays. Textures mode draws masked Illum decals and
+  non-glowing, single-surface MeshDecal labels with a diffuse map and exactly the
+  flags `DIFFUSE_MAP`, `VERTDATA` and `USE_DAMAGE_MAP`. Both require a positive
+  alpha cutoff and an uploaded image with alpha below that cutoff. The shader
+  discards uncovered fragments. The preview omits other decal overlays.
   A transparent effect below its alpha cutoff has no visible coverage. Other transparent
-  effects retain their opacity. Ordinary alpha-tested cutouts draw solid. Lighting is
+  effects retain their opacity. In Textures mode translucent `UIMesh` and
+  `VFX_Transparent` surfaces without layers or an alpha cutoff multiply their
+  material opacity by the diffuse image's opacity. This needs primary UVs and
+  a channel that supplies opacity. The sorted pass uses straight colours.
+  In Textures mode a primary layer can supply a
+  cutout even with an explicitly disabled wear layer. A macro occlusion map
+  must load without its own alpha to allow that combination.
+  Tinted glass films blend vertex RGBA with the bound palette and glass
+  opacity in the sorted translucent pass. Ordinary glass uses the material
+  opacity alone. Lighting is
   normalised to a maximum of 1 and instance normals use the cofactor of the transform.
 - **Rigid LOD parts.** The shared model decoder checks a detached mesh against the local
   bounds of its NMC node. It applies the companion transform to the mesh only if it restores

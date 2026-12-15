@@ -50,6 +50,15 @@ impl RgbaImage {
         &mut self.pixels
     }
 
+    /// Clears alpha below the normalized cutoff, retaining coverage at and above it.
+    pub fn clip_alpha(&mut self, cutoff: f32) {
+        for pixel in self.pixels.as_chunks_mut::<RGBA>().0 {
+            if f32::from(pixel[3]) / f32::from(u8::MAX) < cutoff {
+                pixel[3] = 0;
+            }
+        }
+    }
+
     /// Returns the width in pixels.
     #[must_use]
     pub const fn width(&self) -> u32 {

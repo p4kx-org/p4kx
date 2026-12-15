@@ -46,6 +46,7 @@ fn a_palette_tint_keeps_the_scalp_map_of_the_body() -> Result<(), Box<dyn std::e
         factory_bow: false,
         placeholder_box: false,
         preview: None,
+        empty_decal: None,
     };
     let corrected = library
         .materials

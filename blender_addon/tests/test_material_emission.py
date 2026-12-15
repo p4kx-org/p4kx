@@ -71,6 +71,72 @@ def _display(*, shader="DisplayScreen", loadable=None, **fields):
     return build_graph(parsed["x0001"], BuildContext(parsed, None, {}, loadable=loadable))
 
 
+def _inactive_plastic(*, normal=False, control="0", **changes):
+    inputs = dict(
+        surface_type="plastic_thin", reads_vertex_colours=False, glow=0.72,
+        emissive=[0.0] * 3, specular=[0.0] * 3, diffuse=[0.11443538, 0.36625263, 0.4793202],
+        gen_mask=["EMISSIVE_MAP", "CRACKS"],
+        parameters=[
+            {"name": "BackColour", "value": "0.01,0.01,0.01"},
+            {"name": "EmissiveOpacity", "value": control},
+        ],
+    )
+    if normal:
+        inputs.update(
+            textures=[slot("TexSlot2", "normal", "t0001")],
+            gen_mask=["NORMAL_MAP", "EMISSIVE_REFLECTION"],
+            diffuse=[0.006512091] * 3, specular=[0.01228649] * 3,
+        )
+    inputs.update(changes)
+    return _display(**inputs)
+
+
+@pytest.mark.parametrize("flags", [["EMISSIVE_MAP"], ["EMISSIVE_MAP", "CRACKS"]])
+def test_unlit_plastic_motif_has_only_its_paint(flags):
+    graph = _inactive_plastic(gen_mask=flags)
+    assert graph.family == "surface" and not graph.warnings
+    assert "ShaderNodeTexImage" not in graph.kinds()
+    inputs = graph.node("bsdf").inputs
+    assert inputs["Base Color"] == (0.11443538, 0.36625263, 0.4793202)
+    assert inputs["Specular IOR Level"] == 0.0
+    assert "Emission Strength" not in inputs
+
+
+def test_unlit_plastic_screen_keeps_normal_map_and_authored_reflection():
+    graph = _inactive_plastic(normal=True)
+    assert graph.family == "surface" and not graph.warnings
+    assert graph.linked("bsdf", "Normal") is not None
+    inputs = graph.node("bsdf").inputs
+    assert inputs["Base Color"] == (0.006512091,) * 3
+    assert inputs["Specular IOR Level"] == pytest.approx(0.01228649 * 12.5)
+    assert "Emission Strength" not in inputs
+
+
+@pytest.mark.parametrize("normal", [True, False])
+@pytest.mark.parametrize("change", [
+    {"control": "1"}, {"control": "0,0,0"}, {"control": None},
+    {"opacity": 0.5}, {"alpha_test": 0.2}, {"two_sided": True},
+    {"surface_type": "glass_thin"}, {"emissive": [0.1] * 3}, {"palette": "primary"},
+    {"parameters": [{"name": "EmissiveOpacity", "value": "0"}]},
+    {"reads_vertex_colours": True}, {"gen_mask": ["EMISSIVE_MAP", "NORMAL_MAP"]},
+    {"textures": [slot("TexSlot9", "other", None, file="$Other")]},
+    {"textures": [slot("TexSlot9", "other", "t0001"), slot("TexSlot9", "other", "t0002")]},
+])
+def test_unconfirmed_display_does_not_get_a_plastic_reflection(normal, change):
+    spec = _inactive_plastic(normal=normal, **change)
+    assert "Specular IOR Level" not in spec.node("bsdf").inputs
+
+
+@pytest.mark.parametrize("change", [
+    {"diffuse": [0.08] * 3}, {"specular": [0.02] * 3},
+    {"normal": True, "diffuse": [0.2] * 3},
+    {"normal": True, "specular": [0.02, 0.02, 0.04]},
+    {"normal": True, "specular": [0.06] * 3},
+])
+def test_unlit_display_requires_its_own_tint_and_reflectance(change):
+    assert "Specular IOR Level" not in _inactive_plastic(**change).node("bsdf").inputs
+
+
 def test_display_uses_only_the_motif_for_emission_and_keeps_its_background():
     graph = _display()
     bsdf = graph.node("bsdf")

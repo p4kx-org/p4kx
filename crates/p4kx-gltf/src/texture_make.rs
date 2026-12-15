@@ -12,7 +12,7 @@ use crate::texture_budget::{Tally, Verdict};
 use crate::texture_cache::{Decoded, MAX_HELD_PIXELS, PreparedTextureJob, SourceStore};
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_origins::{TexturePaletteUse, TextureReadUse};
-use crate::texture_plan::{EncodedImage, Failure, Job, Key, MAX_TEXTURE_IMAGES};
+use crate::texture_plan::{BaseAlpha, EncodedImage, Failure, Job, Key, MAX_TEXTURE_IMAGES};
 use crate::texture_report::TextureRole;
 use crate::texture_roles::Source;
 
@@ -40,7 +40,7 @@ pub(crate) struct Outcome {
     pub(crate) image: Option<EncodedImage>,
     /// For a base colour image: whether the material's colours are in it.
     pub(crate) tinted: bool,
-    pub(crate) masked: bool,
+    pub(crate) minimum_alpha: Option<u8>,
     pub(crate) intact_base: Option<[f32; 3]>,
     /// For a base colour image: whether it is blended of the layers of a layered material.
     pub(crate) layered: bool,
@@ -113,13 +113,14 @@ fn run_with(jobs: &[Job], store: SourceStore<'_>, budget: Budget) -> Vec<Outcome
     run_with_guards(jobs, store, budget, &[])
 }
 
-fn unneeded(guard: Option<&Vec<usize>>, outcomes: &[Outcome]) -> bool {
-    guard.is_some_and(|guard| {
-        !guard.is_empty()
-            && guard
-                .iter()
-                .all(|job| outcomes.get(*job).is_some_and(|o| o.image.is_some()))
-    })
+fn unneeded(key: &Key, guard: &[usize], outcomes: &[Outcome]) -> bool {
+    !guard.is_empty()
+        && guard.iter().all(|index| {
+            outcomes.get(*index).is_some_and(|outcome| match key {
+                Key::LayerFinish { .. } => outcome.intact_base.is_none(),
+                _ => outcome.image.is_some(),
+            })
+        })
 }
 
 fn settle(job: &Job, outcome: Outcome, tally: &mut Tally) -> Outcome {
@@ -138,6 +139,30 @@ fn settle(job: &Job, outcome: Outcome, tally: &mut Tally) -> Outcome {
         }
         None => outcome,
     }
+}
+
+fn plan_chunk(
+    chunk: &[PreparedTextureJob<'_>],
+    guards: &[Vec<usize>],
+    outcomes: &[Outcome],
+    tally: &mut Tally,
+    store: &mut SourceStore<'_>,
+) -> Vec<Verdict> {
+    let start = outcomes.len();
+    chunk
+        .iter()
+        .enumerate()
+        .map(|(at, job)| {
+            let skip = guards
+                .get(start + at)
+                .is_some_and(|guard| unneeded(&job.job().key, guard, outcomes));
+            if job.needs_image() && !skip {
+                tally.plan(job.job(), store)
+            } else {
+                Verdict::Skipped
+            }
+        })
+        .collect()
 }
 
 fn run_with_guards(
@@ -159,17 +184,7 @@ fn run_with_guards(
         let len = guarded_len(guards, start, group_len);
         let (chunk, after) = rest.split_at_mut(len);
         let next = after.get(..PARALLEL_IMAGES).unwrap_or(after);
-        let verdicts: Vec<Verdict> = chunk
-            .iter()
-            .enumerate()
-            .map(|(at, job)| {
-                if job.needs_image() && !unneeded(guards.get(start + at), &outcomes) {
-                    tally.plan(job.job(), &mut store)
-                } else {
-                    Verdict::Skipped
-                }
-            })
-            .collect();
+        let verdicts = plan_chunk(chunk, guards, &outcomes, &mut tally, &mut store);
         let decoded = store.prepare(
             chunk
                 .iter()
@@ -339,11 +354,9 @@ fn make(job: &Job, decoded: &Decoded) -> Outcome {
             &mut outcome,
             &mut failures,
         ),
-        Key::Base { keep_alpha, .. } => {
-            make_base(job, *keep_alpha, decoded, &mut outcome, &mut failures)
-        }
+        Key::Base { alpha, .. } => make_base(job, *alpha, decoded, &mut outcome, &mut failures),
         Key::MetalBase { .. } | Key::Emissive { .. } => {
-            make_base(job, false, decoded, &mut outcome, &mut failures)
+            make_base(job, BaseAlpha::Opaque, decoded, &mut outcome, &mut failures)
         }
         Key::Normal { .. } => make_normal(job, decoded, &mut outcome, &mut failures),
         Key::MetallicRoughness { .. } => make_packed(job, decoded, &mut outcome, &mut failures),

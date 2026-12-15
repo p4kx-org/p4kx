@@ -35,24 +35,23 @@ pub(crate) struct PrimitiveLayout {
     pub(crate) indices: usize,
     pub(crate) material_id: u16,
     pub(crate) model_submesh: usize,
-    pub(crate) atlas_colour: Option<AtlasColour>,
+    pub(crate) flat_colour: PrimitiveColour,
     /// Whether the primitive carries the mesh's vertex colours as `COLOR_0`.
     pub(crate) colours: bool,
     pub(crate) stencil_uvs: bool,
 }
 
-/// Exact linear RGB bits distinguish primitives that sample different regions of one atlas.
+/// A primitive's vertex data can select a distinct colour or finish in a shared slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct AtlasColour([u32; 3]);
-
-impl AtlasColour {
-    pub(crate) fn new(rgb: [f32; 3]) -> Self {
-        Self(rgb.map(f32::to_bits))
-    }
-
-    pub(crate) fn rgb(self) -> [f32; 3] {
-        self.0.map(f32::from_bits)
-    }
+pub(crate) enum PrimitiveColour {
+    Material,
+    Atlas([u32; 3]),
+    Intact {
+        colour: [u32; 3],
+        roughness: u32,
+    },
+    /// Full primary weight on every indexed vertex of a textured surface.
+    Unworn,
 }
 
 /// The material of a primitive and the UV binding available to its textures.
@@ -60,7 +59,7 @@ impl AtlasColour {
 pub(crate) struct MaterialUse {
     pub(crate) id: u16,
     pub(crate) has_uvs: bool,
-    pub(crate) atlas_colour: Option<AtlasColour>,
+    pub(crate) flat_colour: PrimitiveColour,
 }
 
 /// The blocks of one mesh and the bounds of its converted positions.
@@ -88,7 +87,7 @@ impl MeshLayout {
         MaterialUse {
             id: primitive.material_id,
             has_uvs: self.uvs.is_some(),
-            atlas_colour: primitive.atlas_colour,
+            flat_colour: primitive.flat_colour,
         }
     }
 }

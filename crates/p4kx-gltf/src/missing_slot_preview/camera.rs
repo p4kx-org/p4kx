@@ -3,7 +3,8 @@
 
 use p4kx_model::{MaterialLibrary, Mesh};
 
-use crate::{LoadedTexture, TextureLoader, layer_sampling, texture_roles};
+use super::PreviewImages;
+use crate::{LoadedTexture, TextureLoader, indexed_surface, layer_sampling, texture_roles};
 
 pub(super) const LIBRARY: &str =
     "objects/spaceships/ships/drak/caterpillar/drak_caterpillar_exterior";
@@ -64,18 +65,19 @@ pub(super) fn colour(
     library: &MaterialLibrary,
     mesh: &Mesh,
     indices: &[u32],
-    maps: (&dyn TextureLoader, u32),
+    maps: PreviewImages<'_>,
 ) -> Option<[f32; 3]> {
-    if !CAMERA_SURFACES.contains(&super::fingerprint(mesh, indices)?) {
+    if !CAMERA_SURFACES.contains(&indexed_surface::fingerprint(mesh, indices)?) {
         return None;
     }
-    let (loader, mip) = maps;
-    if mip > LAST_LOCAL_MIP {
-        return None;
-    }
-    let side = ATLAS_SIDE >> mip;
     let opaque = source(library, [16, 36], OPAQUE)?;
     let translucent = source(library, [17, 37], TRANSLUCENT)?;
+    let (loader, mip) = match maps {
+        PreviewImages::Directory(loader) => return directory_colour(loader, &opaque, &translucent),
+        PreviewImages::Pixels(loader, mip) if mip <= LAST_LOCAL_MIP => (loader, mip),
+        PreviewImages::Pixels(..) => return None,
+    };
+    let side = ATLAS_SIDE >> mip;
     let first = read_map(loader, &opaque, mip, side)?;
     let second = read_map(loader, &translucent, mip, side)?;
     let mut low = [1.0_f32; 2];
@@ -86,6 +88,27 @@ pub(super) fn colour(
         high = [high[0].max(u), high[1].max(v)];
     }
     common_colour(&first, &second, low, high)
+}
+
+const OPAQUE_DIGEST: [u8; 32] = [
+    0xe2, 0x9f, 0xc5, 0xd3, 0xf2, 0x1e, 0xfb, 0x80, 0x11, 0x23, 0x59, 0x46, 0x36, 0xd3, 0xff, 0xa6,
+    0x53, 0x1e, 0x22, 0x9e, 0x92, 0x02, 0x08, 0x22, 0x07, 0xcb, 0xa1, 0x14, 0x14, 0xb8, 0xac, 0x10,
+];
+const TRANSLUCENT_DIGEST: [u8; 32] = [
+    0xb8, 0x1b, 0x43, 0x7c, 0x72, 0xf7, 0xc7, 0x55, 0xb9, 0x25, 0x44, 0x5c, 0x4b, 0x87, 0xda, 0xeb,
+    0x1f, 0xd1, 0x6a, 0x4f, 0xd8, 0x3c, 0xf6, 0xa8, 0xf3, 0xb4, 0x62, 0xcb, 0x0e, 0x8e, 0xbe, 0x26,
+];
+
+fn directory_colour(
+    loader: &dyn TextureLoader,
+    opaque: &str,
+    translucent: &str,
+) -> Option<[f32; 3]> {
+    // All six texels in the mip-2 filter footprint share this sRGB value on both maps.
+    const CAMERA_RGB: [u8; 3] = [187, 13, 8];
+    (loader.dds_directory_digest(opaque)? == OPAQUE_DIGEST
+        && loader.dds_directory_digest(translucent)? == TRANSLUCENT_DIGEST)
+        .then(|| CAMERA_RGB.map(crate::texture_pixels::linear))
 }
 
 fn source(library: &MaterialLibrary, slots: [u16; 2], expected: &str) -> Option<String> {

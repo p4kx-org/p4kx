@@ -207,7 +207,7 @@ impl AssemblyScene {
             resolved
                 .surface
                 .as_ref()
-                .is_some_and(|s| s.pass == super::SurfacePass::Tinted)
+                .is_some_and(|s| s.pass.uses_vertex_tints())
         }) {
             let levels = distinct.iter().zip(&meshes).filter_map(|(input, mesh)| {
                 mesh.as_ref()?;

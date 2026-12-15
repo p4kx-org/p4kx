@@ -7,7 +7,7 @@ use p4kx_model::Material;
 
 use crate::instance::Instance;
 use crate::layer_plan::preview_layers;
-use crate::layout::{AtlasColour, Layout};
+use crate::layout::{Layout, PrimitiveColour};
 use crate::material_alpha::alpha_of;
 use crate::materials::Slot;
 use crate::shading::preview;
@@ -140,11 +140,13 @@ pub(super) fn sample(
             else {
                 continue;
             };
-            primitive.atlas_colour = crate::atlas_colour(&image, indices, |vertex| {
+            primitive.flat_colour = crate::atlas_colour(&image, indices, |vertex| {
                 let v = vertex as usize;
                 Some((*mesh.positions.get(v)?, *mesh.uvs.get(v)?))
             })
-            .map(AtlasColour::new);
+            .map_or(PrimitiveColour::Material, |rgb| {
+                PrimitiveColour::Atlas(rgb.map(f32::to_bits))
+            });
         }
     }
 }

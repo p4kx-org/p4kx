@@ -43,6 +43,7 @@ mod real_entity_head_skins;
 mod real_entity_interior;
 mod real_face_tags;
 mod real_followups;
+mod real_gear_joints;
 mod real_generic_lashes;
 mod real_generic_npc_clothing;
 mod real_generic_teeth_eyes;

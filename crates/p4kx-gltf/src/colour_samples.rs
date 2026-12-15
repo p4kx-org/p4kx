@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use p4kx_model::Material;
 
 use crate::instance::Instance;
+use crate::layer_fallback;
 use crate::layer_plan::{LayerPlan, preview_layers, uses_layer_cutout};
 use crate::layer_view::layered_base_textures;
 use crate::layout::Layout;
@@ -13,7 +14,7 @@ use crate::material_alpha::alpha_of;
 use crate::materials::Slot;
 use crate::shading::preview::{self, PreviewLighting};
 use crate::texture_cache::MAX_DECODE_PIXELS;
-use crate::texture_loader::{LoadedTexture, TextureLoader};
+use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_plan::{PartSlots, TextureSet};
 use crate::texture_roles;
 use gltf_json::material::AlphaMode;
@@ -220,12 +221,21 @@ fn plain_key(material: &Material) -> Option<String> {
 }
 
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {
-    if let Some((width, height)) = loader.dimensions(path, mip).ok()?
+    try_load_colour(loader, path, mip).ok().flatten()
+}
+
+/// A pixel-budget refusal is distinct from an inaccessible image.
+fn try_load_colour(
+    loader: &dyn TextureLoader,
+    path: &str,
+    mip: u32,
+) -> Result<Option<LoadedTexture>, TextureLoadError> {
+    if let Some((width, height)) = loader.dimensions(path, mip)?
         && u64::from(width) * u64::from(height) > MAX_DECODE_PIXELS
     {
-        return None;
+        return Ok(None);
     }
-    loader.load(path, mip).ok()
+    loader.load(path, mip).map(Some)
 }
 
 fn plain_colour(loader: &dyn TextureLoader, path: &str, cutoff: f32) -> Option<[f32; 3]> {
@@ -247,6 +257,15 @@ pub(crate) fn sample(
     let mut atlases = BTreeMap::new();
     let mut result = TextureSet::default();
     let mut diffuse = HashMap::new();
+    let mut failures = HashMap::new();
+    let mut failed = |path: &str| {
+        if let Some(&known) = failures.get(path) {
+            return known;
+        }
+        let missing = try_load_colour(loader, path, COLOUR_SAMPLE_MIP).is_err();
+        failures.insert(path.to_owned(), missing);
+        missing
+    };
     let mut opaque = LayerSamples::default();
     let mut masked = LayerSamples::default();
     for request in parts {
@@ -278,6 +297,11 @@ pub(crate) fn sample(
                     &mut opaque
                 };
                 group.add(id, material, key, cutoff);
+            } else if cutoff == 0.0
+                && let Some(paint) =
+                    layer_fallback::paint_if(material, |base| base.failed_maps(&mut failed))
+            {
+                result.slots.entry(id).or_default().intact_base = Some(paint.colour);
             } else if cutoff == 0.0
                 && let Some(colour) = reflected_paint(material)
             {

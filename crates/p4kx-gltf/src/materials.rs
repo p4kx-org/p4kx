@@ -6,19 +6,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gltf_json as json;
 use json::Index;
-use json::extensions::material::{EmissiveStrength, EmissiveStrengthFactor, Specular};
+use json::extensions::material::{
+    EmissiveStrength, EmissiveStrengthFactor, Specular, Transmission, TransmissionFactor,
+};
 use json::material::{
     AlphaCutoff, EmissiveFactor, PbrBaseColorFactor, PbrMetallicRoughness, StrengthFactor,
 };
 use json::validation::Checked::Valid;
 use p4kx_model::{Lod, Material, MaterialLibrary, TintPalette};
 
+use crate::MissingSlotPreview;
 use crate::factory_bow_reflectance;
 use crate::material_alpha::coverage;
 use crate::material_textures::MaterialTextures;
+use crate::missing_slot_preview::PreviewImages;
 use crate::shading::shading;
 use crate::texture_roles::sources_with;
-use crate::{MissingSlotPreview, TextureLoader};
+
+mod projection;
 
 pub(crate) const DECAL_SHADERS: [&str; 2] = ["MeshDecal", "Decal"];
 
@@ -40,6 +45,7 @@ pub(crate) struct MaterialPlan<'m> {
     factory_bow: bool,
     pub(crate) placeholder_box: bool,
     preview: Option<MissingSlotPreview>,
+    empty_decal: Option<usize>,
 }
 
 impl<'m> MaterialPlan<'m> {
@@ -47,7 +53,7 @@ impl<'m> MaterialPlan<'m> {
         library: Option<&'m MaterialLibrary>,
         lod: &Lod,
         fallback: Option<&'m Material>,
-        images: Option<(&dyn TextureLoader, u32)>,
+        images: Option<PreviewImages<'_>>,
     ) -> Self {
         let ids: BTreeSet<u16> = lod.drawable_material_ids().collect();
         let slots: BTreeMap<u16, Option<Slot>> = ids
@@ -56,7 +62,8 @@ impl<'m> MaterialPlan<'m> {
                 (
                     id,
                     library.map_or(Some(Slot::Default), |library| {
-                        resolve(library, id, fallback.is_some())
+                        let display = crate::display_material_id(library, lod, id);
+                        resolve(library, display, fallback.is_some())
                     }),
                 )
             })
@@ -76,10 +83,13 @@ impl<'m> MaterialPlan<'m> {
         }
         let preview = library
             .filter(|_| slots.values().any(|slot| *slot == Some(Slot::Default)))
-            .and_then(|library| MissingSlotPreview::for_lod(library, lod, images));
+            .and_then(|library| MissingSlotPreview::resolve(library, lod, images));
         Self {
             library,
             preview,
+            empty_decal: library
+                .and_then(|lib| crate::empty_decal_slot(lib, lod))
+                .map(usize::from),
             slots,
             default: fallback.map_or_else(|| Cow::Owned(Material::engine_default()), Cow::Borrowed),
             overrides,
@@ -134,6 +144,7 @@ impl<'m> MaterialPlan<'m> {
         Self {
             library: None,
             preview: None,
+            empty_decal: None,
             slots: BTreeMap::new(),
             default: Cow::Owned(Material::engine_default()),
             overrides: BTreeMap::new(),
@@ -165,10 +176,11 @@ impl<'m> MaterialPlan<'m> {
         let (Some(library), Slot::Library(position)) = (self.library, slot) else {
             return false;
         };
-        library
-            .materials
-            .get(position)
-            .is_some_and(|material| material.is_static_overlay(&library.path))
+        self.empty_decal == Some(position)
+            || library
+                .materials
+                .get(position)
+                .is_some_and(|material| material.is_static_overlay(&library.path))
     }
 
     /// Returns distinct drawable slots in first material ID order, with all assigned IDs.
@@ -300,7 +312,7 @@ pub(crate) fn build_material(
             roughness_factor: StrengthFactor(if carries_roughness {
                 1.0
             } else {
-                shade.roughness
+                textures.primary_roughness.unwrap_or(shade.roughness)
             }),
             metallic_roughness_texture: textures
                 .metallic_roughness
@@ -344,6 +356,17 @@ fn material_extensions(
         extensions.get_or_insert_default().specular = Some(Specular {
             specular_color_texture: Some(texture_info(texture)),
             ..Specular::default()
+        });
+    } else if let Some(specular_factor) = projection::specular_factor(material) {
+        extensions.get_or_insert_default().specular = Some(Specular {
+            specular_factor,
+            ..Specular::default()
+        });
+    }
+    if material.is_clear_refractive_pane() {
+        extensions.get_or_insert_default().transmission = Some(Transmission {
+            transmission_factor: TransmissionFactor(1.0),
+            ..Transmission::default()
         });
     }
     (emissive_factor, extensions)

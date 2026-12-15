@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Keeps rigid shell surfaces together when simplification exposes their lining.
+//! Restores rigid shell surfaces where simplification removes supporting geometry.
 
+mod cargo_step;
 mod coverage;
+mod flap;
+mod hierarchy;
 mod pair;
+mod shoulder;
+mod split_panel;
+mod supports;
+#[cfg(test)]
+mod supports_tests;
+mod windscreen;
+mod wing;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -13,6 +23,7 @@ use p4kx_extraction::ModelArchiveSource;
 use p4kx_model::{MaterialLibrary, Model, ModelFile};
 
 use self::pair::Pair;
+use self::shoulder::Shoulder;
 use crate::{AssemblyError, ModelFailure, ModelProvider, Part, ProvidedModel};
 
 fn source(files: &[ModelArchiveSource], input: ModelFile) -> Option<&ModelArchiveSource> {
@@ -58,6 +69,8 @@ fn compatible<'a>(part: &Part, candidate: &'a ProvidedModel) -> Option<&'a Model
 struct Candidates {
     pairs: Vec<Pair>,
     combined: Vec<usize>,
+    cargo_step: Option<usize>,
+    supports: Option<supports::Group>,
 }
 
 fn candidates(model: &Model, library: &MaterialLibrary) -> Candidates {
@@ -66,6 +79,18 @@ fn candidates(model: &Model, library: &MaterialLibrary) -> Candidates {
     };
     if level.level == 0 {
         return Candidates::default();
+    }
+    if let Some(node) = cargo_step::find(model, level, library) {
+        return Candidates {
+            cargo_step: Some(node),
+            ..Candidates::default()
+        };
+    }
+    if let Some(nodes) = supports::find(model, level, library) {
+        return Candidates {
+            supports: Some(nodes),
+            ..Candidates::default()
+        };
     }
     let mut candidates = Candidates::default();
     let mut unique = BTreeSet::new();
@@ -120,8 +145,17 @@ fn replacements(
             spare -= cost;
         }
     }
-    for mesh in fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node)) {
-        let Some(origin) = mesh.origin() else {
+    if let Some(node) = candidates.cargo_step
+        && let Some(cost) = cargo_step::cost(node, coarse, fine, library)
+        && cost <= spare
+    {
+        nodes.insert(node);
+    }
+    if let Some(group) = candidates.supports {
+        nodes = group.select(model, coarse, fine, library, spare);
+    }
+    for &node in &nodes {
+        let Some(origin) = pair::mesh(fine, node).and_then(p4kx_model::Mesh::origin) else {
             return BTreeSet::new();
         };
         let chunk = base.chunks.iter().find(|c| origin.matches_chunk(c));
@@ -168,15 +202,34 @@ fn restore_surfaces(
     ) else {
         return;
     };
-    let selected = |mesh: &&mut p4kx_model::Mesh| nodes.contains(&mesh.node);
-    let meshes = coarse.meshes.iter_mut().filter(selected);
-    let originals = fine.meshes.iter_mut().filter(selected);
-    for (mesh, original) in meshes.zip(originals) {
-        std::mem::swap(mesh, original);
-    }
+    coarse.meshes.retain(|mesh| !nodes.contains(&mesh.node));
+    coarse.meshes.extend(
+        fine.meshes
+            .drain(..)
+            .filter(|mesh| nodes.contains(&mesh.node)),
+    );
+    coarse.meshes.sort_unstable_by_key(|mesh| mesh.node);
     let mut inputs = root.model_archive_sources.to_vec();
     inputs.push(input);
     root.model_archive_sources = inputs.into();
+}
+
+fn apply(
+    root: &mut Part,
+    provider: &dyn ModelProvider,
+    surfaces: Candidates,
+    reference: u32,
+    spare: usize,
+) -> Result<(), AssemblyError> {
+    let Some(path) = root.geometry() else {
+        return Ok(());
+    };
+    match provider.model(path, reference) {
+        Ok(candidate) => restore_surfaces(root, surfaces, candidate, spare),
+        Err(ModelFailure::Fatal(error)) => return Err(AssemblyError::Provider(error)),
+        Err(ModelFailure::Missing | ModelFailure::Unreadable { .. }) => {}
+    }
+    Ok(())
 }
 
 pub(crate) fn restore(
@@ -202,19 +255,39 @@ pub(crate) fn restore(
     {
         return Ok(());
     }
-    let surfaces = candidates(model, library);
-    if surfaces.pairs.is_empty() && surfaces.combined.is_empty() {
-        return Ok(());
-    }
     let [level] = model.lods.as_slice() else {
         return Ok(());
     };
-    // Prefer the first simplified level over the full-resolution mesh on distant levels.
-    let reference = u32::from(level.level > 1);
-    match provider.model(path, reference) {
-        Ok(candidate) => restore_surfaces(root, surfaces, candidate, spare),
-        Err(ModelFailure::Fatal(error)) => return Err(AssemblyError::Provider(error)),
-        Err(ModelFailure::Missing | ModelFailure::Unreadable { .. }) => return Ok(()),
+    let surfaces = candidates(model, library);
+    let reference = if surfaces.supports.is_some() {
+        Some(level.level.saturating_sub(1))
+    } else if surfaces.cargo_step.is_some() {
+        Some(0)
+    } else if !surfaces.pairs.is_empty() || !surfaces.combined.is_empty() {
+        Some(u32::from(level.level > 1))
+    } else {
+        None
+    };
+    // A lining can need LOD1 even when separate panels use LOD2.
+    let shoulder = if level.level == 3 {
+        Shoulder::find(model, level, library).map(|panel| (panel, level.vertex_count()))
+    } else {
+        None
+    };
+    if let Some(reference) = reference {
+        apply(root, provider, surfaces, reference, spare)?;
+    }
+    if let Some((panel, before)) = shoulder
+        && let Some(model) = root.model()
+        && let [level] = model.lods.as_slice()
+        && let Some(added) = level.vertex_count().checked_sub(before)
+        && let Some(remaining) = spare.checked_sub(added)
+    {
+        let surfaces = Candidates {
+            supports: Some(supports::Group::Shoulder(panel)),
+            ..Candidates::default()
+        };
+        apply(root, provider, surfaces, 1, remaining)?;
     }
     Ok(())
 }

@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .glb_material_slots import ViewportFactor, collect_viewport_colours
 from .glb_preflight import check_glb
 from .manifest_fields import PackageError
 from .package_paths import resolve_file
@@ -33,11 +34,12 @@ class MeshProblem:
 
 @dataclass(frozen=True, slots=True)
 class MeshPreflight:
-    """Validated paths and problems for the meshes the add-on uses."""
+    """Validated mesh paths, solid-view colours and import problems."""
 
     paths: dict[str, Path]
     problems: tuple[MeshProblem, ...]
     incomplete_counts: tuple[str, ...]
+    viewport_colours: dict[str, dict[int, ViewportFactor]]
 
 
 def preflight_meshes(package: Package) -> MeshPreflight:
@@ -55,27 +57,30 @@ def _preflight(package: Package, mesh_ids: Iterable[str]) -> MeshPreflight:
     paths: dict[str, Path] = {}
     problems: list[MeshProblem] = []
     incomplete: list[str] = []
+    colours: dict[str, dict[int, ViewportFactor]] = {}
     for mesh_id in sorted(mesh_ids):
         try:
-            path, counts_complete = _preflight_mesh(package.root, package.meshes[mesh_id])
-            paths[mesh_id] = path
+            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, package.meshes[mesh_id])
             if not counts_complete:
                 incomplete.append(mesh_id)
         except PackageError as error:
             problems.append(MeshProblem(mesh_id, str(error)))
-    return MeshPreflight(paths, tuple(problems), tuple(incomplete))
+    return MeshPreflight(paths, tuple(problems), tuple(incomplete), colours)
 
 
-def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool]:
+def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool, dict[int, ViewportFactor]]:
     path = resolve_file(root, mesh.file)
     if not path.is_file():
         raise PackageError(f"{path.name} is missing or is not a regular file.")
     rig = mesh.rig
     verified_sha256 = None
+    colours: dict[int, ViewportFactor] = {}
     if rig is not None and (mount_origins := rig.worn_mount_provenance) is not None:
         info = check_glb(path, inspect_json=partial(mount_origins.inspect, bones=rig.bones))
         mount_origins.check_artifact(path, info.bytes)
         verified_sha256 = mount_origins.sha256
+    elif rig is None:
+        info = check_glb(path, inspect_json=partial(collect_viewport_colours, colours))
     else:
         info = check_glb(path)
     if rig is not None and rig.body_zones is not None:
@@ -98,7 +103,7 @@ def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool]:
     counts_complete = (
         info.geometry is not None and mesh.vertices is not None and mesh.triangles is not None
     )
-    return path, counts_complete
+    return path, counts_complete, colours
 
 
 def _check_count(path: Path, name: str, declared: int | None, actual: int) -> None:

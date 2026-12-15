@@ -30,19 +30,23 @@
 //! armour on a body: the bones once, one skin, and the bones of each piece matched to the
 //! skeleton by name. [`write_rigged_glb_with`] adds the textures of the materials.
 
+mod airlock_trim;
 mod animations;
 mod atlas_colour;
 mod axes;
 mod block_data;
 mod colour_samples;
 mod display_emission;
+mod display_material;
 mod document;
+mod empty_decal;
 mod error;
 mod factory_bow_reflectance;
 mod glb;
 mod glb_json;
 mod glb_options;
 mod glb_plan;
+mod indexed_surface;
 mod instance;
 mod layer_bake;
 mod layer_fallback;
@@ -69,6 +73,7 @@ mod rig_addresses;
 mod rig_animation;
 mod rig_emission;
 mod rig_mount;
+mod runtime_effects;
 mod scene;
 mod scene_glb_observer;
 mod scene_light;
@@ -94,11 +99,14 @@ pub use atlas_colour::{ATLAS_MIP, atlas_colour};
 pub use colour_samples::{
     COLOUR_SAMPLE_MIP, CUTOUT_MIP, is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas,
 };
+pub use display_material::{display_material_id, display_needs_geometry};
+pub use empty_decal::empty_decal_slot;
 pub use error::GltfError;
 pub use glb::{
     GlbOptions, GlbSummary, MaterialMode, VertexColours, write_glb, write_glb_animated,
     write_glb_animated_with, write_glb_animated_with_fallback, write_glb_observed, write_glb_with,
 };
+pub use layer_fallback::VertexWear;
 pub use layer_plan::{draws_layer_diffuse, uses_layer_cutout};
 pub use layer_view::{layered_base_key, layered_base_texture, layered_base_textures};
 pub use materials::base_colour_factor;

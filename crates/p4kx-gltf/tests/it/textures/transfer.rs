@@ -188,6 +188,10 @@ fn split_alpha_keeps_its_output_opacity_and_uses_embedded_opacity_for_colour() -
     let (glb, _) = export(&[plain("unused"), authored], &stub, &textured())?;
     let plate = material(&glb, "plate")?;
     assert_eq!(
+        map.into_colour_image()?.pixels().first_chunk::<4>(),
+        Some(&[128, 64, 255, 64])
+    );
+    assert_eq!(
         base_image(&glb, &plate)?.pixel(0, 0),
         Some([188, 137, 255, 64]),
         "unassociation divides by 128, and the output keeps the merged opacity 64"

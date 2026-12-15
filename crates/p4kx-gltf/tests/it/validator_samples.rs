@@ -28,7 +28,11 @@ fn the_synthetic_glbs_are_written_for_the_validator() -> TestResult {
     let skinned = rigged_bytes(&[])?;
     let coloured = coloured_bytes(&[
         glass("unused", ""),
-        glass("glass_ext", "%NORMAL_MAP"),
+        glass("glass_ext", "%NORMAL_MAP%REFRACTION")
+            .surface_type("glass_thin")
+            .public_param("RefractionGloss", "1")
+            .diffuse([0.42, 0.57, 0.56])
+            .specular([0.04; 3]),
         glass("lens", "%PER_VERTEX_TINT"),
         TestMtlMaterial::new("plain"),
     ])?;

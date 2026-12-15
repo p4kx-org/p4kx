@@ -53,27 +53,7 @@ fn ship(library: &TestMtl) -> ArchiveBuilder {
         let u = if vertex < CAP_VERTICES { 1.125 } else { -0.125 };
         model = model.with_uv(vertex, [u, 0.5]);
     }
-    let entries = p4kx_testkit::assembly_entries()
-        .into_iter()
-        .filter(|entry| {
-            !entry.path().ends_with("ship.cgf")
-                && !entry.path().ends_with("ship.cgfm")
-                && !entry.path().ends_with("ship.mtl")
-        });
-    entries
-        .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
-        .entry(TestEntry::stored(
-            r"Data\Objects\Test\ship.cgf",
-            model.cgf(),
-        ))
-        .entry(TestEntry::stored(
-            r"Data\Objects\Test\ship.cgfm",
-            model.cgfm(),
-        ))
-        .entry(TestEntry::stored(
-            r"Data\Objects\Test\ship.mtl",
-            library.cryxml(),
-        ))
+    super::with_model(&model, library)
 }
 
 #[test]

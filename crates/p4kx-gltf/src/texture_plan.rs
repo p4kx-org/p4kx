@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use p4kx_texture::DdsTransfer;
 
-use crate::layer_jobs::{base_colours_first, fallback_guards};
+use crate::layer_jobs::{self, base_colours_first, fallback_guards};
 use crate::layer_plan::{LayerMaps, Layered};
 use crate::materials::{MaterialPlan, Slot, display_name};
 use crate::surface_finish::SurfaceFinish;
@@ -25,6 +25,14 @@ pub const MAX_TEXTURE_IMAGES: usize = 512;
 /// The most pixels all the images of one GLB hold together.
 pub const MAX_TEXTURE_PIXELS: u64 = 1 << 29;
 
+/// Selects which diffuse alpha samples survive into the base image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum BaseAlpha {
+    Opaque,
+    Keep,
+    Clip { cutoff_bits: u32 },
+}
+
 /// What an image of the GLB is made of; equal keys give equal images, which are embedded once.
 ///
 /// A specular map brings the material's colours into the image, because a metal's colour is its
@@ -37,7 +45,7 @@ pub(crate) enum Key {
         tint: [u8; 3],
         decal: Option<[[u8; 3]; 3]>,
         mask: Option<Box<Source>>,
-        keep_alpha: bool,
+        alpha: BaseAlpha,
         opacity_source: bool,
         macro_scale_bits: Option<u32>,
     },
@@ -180,7 +188,7 @@ pub(crate) struct Failure {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseImage {
     pub(crate) image: usize,
-    pub(crate) masked: bool,
+    pub(crate) minimum_alpha: Option<u8>,
     /// Whether the material's colours are in the image, so that its factor is white.
     pub(crate) tinted: bool,
     /// Whether the image is blended of the layers of a layered material.
@@ -200,11 +208,13 @@ pub(crate) struct MetallicRoughnessImage {
 pub(crate) struct SlotImages {
     pub(crate) sampled_colour: Option<[f32; 3]>,
     pub(crate) intact_base: Option<[f32; 3]>,
+    pub(crate) primary_roughness: Option<f32>,
     pub(crate) base: Option<BaseImage>,
     pub(crate) normal: Option<usize>,
     pub(crate) emissive: Option<usize>,
     pub(crate) specular_colour: Option<usize>,
     pub(crate) metallic_roughness: Option<MetallicRoughnessImage>,
+    pub(crate) primary_finish: Option<MetallicRoughnessImage>,
 }
 
 /// The PNG images of a GLB, shared between materials, and what each material uses of them.
@@ -225,6 +235,7 @@ pub(crate) struct PartSlots<'a> {
     pub(crate) part: usize,
     pub(crate) plan: &'a MaterialPlan<'a>,
     pub(crate) slots: Vec<Slot>,
+    pub(crate) unworn: Vec<Slot>,
 }
 
 impl TextureSet {
@@ -253,7 +264,14 @@ impl TextureSet {
                     requested.plan.approximates_factory_bow(slot),
                     &mut add,
                 );
+                let primary_finish = requested
+                    .unworn
+                    .contains(&slot)
+                    .then(|| layer_jobs::primary_finish(material))
+                    .flatten()
+                    .map(add);
                 wanted.push(Wish {
+                    primary_finish,
                     part: requested.part,
                     slot,
                     name: display_name(material, slot),
