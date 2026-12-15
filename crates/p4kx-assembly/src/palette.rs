@@ -8,6 +8,8 @@ use thiserror::Error;
 
 use crate::read::{as_struct, struct_field, text, unsigned};
 
+#[path = "palette_default.rs"]
+mod material_default;
 #[path = "palette_source.rs"]
 mod source;
 
@@ -85,9 +87,19 @@ pub trait PaletteProvider {
     fn guid_at_observed(&self, path: &str) -> Result<PaletteRead<Guid>, PaletteFailure> {
         self.guid_at(path).map(PaletteRead::unobserved)
     }
+
+    /// Selects the Record supplying a material library's `DefaultPalette`.
+    ///
+    /// # Errors
+    /// Returns [`PaletteFailure`] for a missing or unusable selection.
+    fn material_default_observed(&self, path: &str) -> Result<PaletteRead<Guid>, PaletteFailure> {
+        self.guid_at_observed(path)
+    }
 }
 
 /// Reads tint palettes from the `TintPaletteTree` Records of a DataForge.
+/// A missing vehicle material default can select a unique `Brand` Record with the same
+/// manufacturer, vehicle and palette name.
 #[derive(Debug, Clone, Copy)]
 pub struct ForgePalettes<'f> {
     forge: &'f DataForge<'f>,
@@ -145,11 +157,19 @@ impl PaletteProvider for ForgePalettes<'_> {
                     .type_name()
                     .is_ok_and(|name| name == TINT_PALETTE_TREE)
             })
-            .map(|record| PaletteRead {
-                value: record.guid(),
-                record: Some(PaletteRecordSelection::of(&record)),
-            })
+            .map(selection)
             .ok_or(PaletteFailure::Missing)
+    }
+
+    fn material_default_observed(&self, path: &str) -> Result<PaletteRead<Guid>, PaletteFailure> {
+        material_default::select(self, path)
+    }
+}
+
+const fn selection(record: Record<'_>) -> PaletteRead<Guid> {
+    PaletteRead {
+        value: record.guid(),
+        record: Some(PaletteRecordSelection::of(&record)),
     }
 }
 
@@ -159,13 +179,18 @@ fn unreadable(reason: impl Into<String>) -> PaletteFailure {
     }
 }
 
-fn read_record(record: &Record<'_>) -> Result<TintPalette, PaletteFailure> {
+fn check_type(record: &Record<'_>) -> Result<(), PaletteFailure> {
     let type_name = record
         .type_name()
         .map_err(|error| unreadable(error.to_string()))?;
     if type_name != TINT_PALETTE_TREE {
         return Err(unreadable(format!("the Record is a {type_name}")));
     }
+    Ok(())
+}
+
+fn read_record(record: &Record<'_>) -> Result<TintPalette, PaletteFailure> {
+    check_type(record)?;
     let tree = record
         .tree()
         .map_err(|error| unreadable(error.to_string()))?;

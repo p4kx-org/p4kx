@@ -325,3 +325,6 @@ fn the_texture_mip_picks_the_size_of_the_embedded_image() -> TestResult {
 
 #[path = "assembly_palette_sources.rs"]
 mod sources;
+
+#[path = "vehicle_defaults.rs"]
+mod vehicle_defaults;
