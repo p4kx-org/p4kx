@@ -11,7 +11,7 @@ from math import inf, isclose, nextafter
 
 from .graph_groups import LAYER_BLEND, WEAR
 from .graph_spec import GraphSpec, NodeSpec
-from .material_coverage import primary_cutout
+from .material_coverage import masked_primary_tile, primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
@@ -298,6 +298,38 @@ def palette_paint(
         return None
     # The matched factor already includes the palette's metallic contribution.
     return BaseCoat(factor, None, BLACK, None, 1.0, macro, macro_tiling(desc))
+
+
+def rgb_primary(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, cutoff: float | None,
+) -> BaseCoat | None:
+    """Samples a direct, non-metallic RGB input with no opacity channel to test."""
+    if (
+        spec.family != "surface" or spec.alpha_mode != "mask" or desc.opacity != 1
+        or (cutoff is not None and cutoff != desc.alpha_test)
+        or spec.linked("bsdf", "Alpha") or spec.node("bsdf").inputs.get("Alpha", 1.0) != 1
+    ):
+        return None
+    tile = masked_primary_tile(desc, context)
+    if not tile:
+        return None
+    layer = desc.layers[0]
+    source = context.materials[layer.material]
+    if layer.palette or source.palette or source.stencil or opaque_diffuse(source, context) != tile:
+        return None
+    node = spec.node("bsdf")
+    colour, metal = "Base Color", "Metallic"
+    if len(desc.layers) == 2:
+        link = spec.linked(node.key, colour)
+        if not link or link.socket != "Colour":
+            return None
+        node = spec.node(link.key)
+        if node.group != LAYER_BLEND:
+            return None
+        colour, metal = "Colour A", "Metallic A"
+    if spec.linked(node.key, metal) or node.inputs.get(metal) != 0 or not image_input(spec, node, colour, tile):
+        return None
+    return BaseCoat(WHITE, tile, BLACK, None, layer.uv_tiling or 1.0)
 
 
 def metal_cutout(

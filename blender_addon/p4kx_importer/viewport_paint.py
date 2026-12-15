@@ -19,7 +19,9 @@ from .material_model import WHITE, MaterialDesc
 from .material_surface import (
     GLTF_COLOUR_ATTRIBUTE, PER_VERTEX_TINT, BuildContext, reads_vertex_colours, signal_only_monitor,
 )
-from .viewport_colour import base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, single_palette_paint
+from .viewport_colour import (
+    base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_palette_paint,
+)
 from .viewport_samples import BaseCoat, VertexWear
 from .viewport_weathering import weathered_paint
 
@@ -107,9 +109,13 @@ def viewport_paint(
                 return mapped
         elif not default and "PARALLAX_OCCLUSION_MAPPING" in desc.gen_mask:
             return palette_paint(desc, context, spec, factor.colour)
-    if not default:
-        return None
-    if factor.alpha_mode != desc.alpha_mode:
+    if (
+        factor.alpha_mode == desc.alpha_mode == "mask" and factor.colour == WHITE and factor.alpha == 1
+        and (default or tuple(material.diffuse_color) == (*WHITE, 1.0))
+    ):
+        if coat := rgb_primary(desc, context, spec, factor.uv_cutoff):
+            return coat
+    if not default or factor.alpha_mode != desc.alpha_mode:
         return None
     if factor.uv_cutoff is not None:
         return metal_cutout(desc, context, spec, factor.uv_cutoff)

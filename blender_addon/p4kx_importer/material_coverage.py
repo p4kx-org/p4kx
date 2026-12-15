@@ -43,6 +43,12 @@ def _primary_only(desc: MaterialDesc, context: BuildContext) -> bool:
 
 def primary_cutout(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
     """Returns the primary diffuse tile when it alone defines the surface cutout."""
+    tile = masked_primary_tile(desc, context)
+    return tile if tile and context.texture_alpha.get(tile.texture) == "opacity" else None
+
+
+def masked_primary_tile(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
+    """Returns the sole visible primary colour image of a masked surface."""
     desc = context.materials.get(desc.id, desc)
     if (
         desc.shader.casefold() != "hardsurface"
@@ -68,7 +74,6 @@ def primary_cutout(desc: MaterialDesc, context: BuildContext) -> TextureSlot | N
         slot.usage != "diffuse"
         or slot.slot.casefold() != "texslot1"
         or not slot.texture
-        or context.texture_alpha.get(slot.texture) != "opacity"
         or (context.loadable is not None and not context.loadable(slot.texture))
     ):
         return None
