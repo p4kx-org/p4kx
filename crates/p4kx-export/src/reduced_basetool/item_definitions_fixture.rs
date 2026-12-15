@@ -3,10 +3,10 @@
 
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-pub(super) const SHARED_TEXT: &str = "fixture_item_shared";
-pub(super) const SHORT_NAME: &str = "fixture_item_short";
-pub(super) const DISPLAY_NAME: &str = "fixture_item_display";
-pub(super) const DISPLAY_TYPE: &str = "fixture_item_type";
+pub(crate) const SHARED_TEXT: &str = "fixture_item_shared";
+pub(crate) const SHORT_NAME: &str = "fixture_item_short";
+pub(crate) const DISPLAY_NAME: &str = "fixture_item_display";
+pub(crate) const DISPLAY_TYPE: &str = "fixture_item_type";
 const OWNER: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";
 const ATTACHMENT: &str = "SAttachableComponentParams";
@@ -20,7 +20,7 @@ const HIGH: u128 = 0x1177_9005;
 const LOW: u128 = 0x1177_9002;
 const MAKER_GUID: u128 = 0x1177_9006;
 
-pub(super) fn database() -> DataForgeBuilder {
+pub(crate) fn database() -> DataForgeBuilder {
     schema(TestType::ReferenceTo(MAKER.to_owned()))
         .record(item(
             HIGH,
@@ -47,7 +47,7 @@ pub(super) fn database() -> DataForgeBuilder {
         .record(manufacturer("FixtureAlias", "ALIAS"))
 }
 
-pub(super) fn authored_manufacturer() -> DataForgeBuilder {
+pub(crate) fn authored_manufacturer() -> DataForgeBuilder {
     schema(TestType::String).record(item(
         HIGH,
         "FixtureManufacturerText",

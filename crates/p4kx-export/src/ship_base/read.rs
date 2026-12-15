@@ -169,6 +169,20 @@ impl<'f> ShipReader<'f> {
         })
     }
 
+    pub(crate) fn read_observed_cargo(
+        &mut self,
+        record: &Record<'f>,
+        tree: &RecordTree<'f>,
+        observation: &mut Observation<'_, 'f>,
+    ) -> Result<Cargo, CatalogReadFailure<'f>> {
+        let node = self
+            .resolver
+            .resolve_tree(record, tree)
+            .map_err(|error| CatalogReadFailure::of(record, &error))?;
+        let entries = node.loadout_with_port_positions();
+        Ok(self.read_cargo(record, &node, &entries, Some(observation)))
+    }
+
     fn read_cargo(
         &mut self,
         record: &Record<'f>,

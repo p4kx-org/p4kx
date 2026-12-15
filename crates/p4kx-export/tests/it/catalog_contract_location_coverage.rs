@@ -54,6 +54,19 @@ fn all_visits_distinguish_uncertain_headers_failed_bodies_and_empty_owners() -> 
     let (_folder, archive) =
         commodity_v3_fixture::open_bytes(damaged_mission_records()?, DcbOrigin::Encrypted)?;
 
+    for batch in [
+        ContractLocationBatch::All,
+        ContractLocationBatch::CatalogTemplates,
+    ] {
+        check_damaged_owners(&archive, batch)?;
+    }
+    Ok(())
+}
+
+fn check_damaged_owners(
+    archive: &p4kx_extraction::Archive,
+    batch: ContractLocationBatch<'_>,
+) -> TestResult {
     let mut header = CatalogRecordCoverage::default();
     header.unreadable_headers.push(0);
     let mut body = CatalogRecordCoverage::default();
@@ -65,8 +78,8 @@ fn all_visits_distinguish_uncertain_headers_failed_bodies_and_empty_owners() -> 
     ]
     .into_iter();
     let summary = contract_locations::visit_contract_location_queries(
-        &archive,
-        ContractLocationBatch::All,
+        archive,
+        batch,
         None,
         |row| -> TestResult {
             let (index, admitted, coverage) = expected.next().ok_or("unexpected extra owner")?;

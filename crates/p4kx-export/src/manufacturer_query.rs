@@ -6,6 +6,12 @@ use p4kx_extraction::{
     SourceInventory, TreeBuilder,
 };
 
+#[path = "manufacturer_names.rs"]
+mod names;
+
+use names::{Definitions, View};
+pub use names::{ManufacturerName, ManufacturerNameSnapshot};
+
 use super::unlocalized_record_query;
 use super::{
     CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
@@ -16,8 +22,8 @@ use crate::catalog_query_session::{
     CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
 };
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
-use crate::guid_text::sort_by_guid;
-use crate::manufacturer::{self, Manufacturer, ManufacturerDefinition};
+use crate::guid_text::{CatalogGuid, sort_by_guid};
+use crate::manufacturer::{self, ManufacturerDefinition};
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -28,13 +34,13 @@ const KIND: Kind = Kind::Manufacturers;
 #[derive(Debug)]
 #[non_exhaustive]
 #[must_use]
-pub struct ManufacturerSnapshot<'source> {
+pub struct ManufacturerSnapshot<'source, Row = ManufacturerDefinition<'source>> {
     /// The installed Archive Build, when available.
     pub build: Option<Build>,
     /// Availability of the manufacturer definition family.
     pub availability: DatasetAvailability,
     /// Definitions in canonical GUID order, retaining the physical positions for equal GUIDs.
-    pub rows: Vec<ManufacturerDefinition<'source>>,
+    pub rows: Vec<Row>,
     /// Public names referenced by the selected definitions.
     pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
     /// Protected game texts referenced by the selected definitions.
@@ -51,7 +57,7 @@ pub struct ManufacturerSnapshot<'source> {
     pub coverage: CatalogRecordCoverage,
 }
 
-impl<'source> ManufacturerSnapshot<'source> {
+impl<'source, Row> ManufacturerSnapshot<'source, Row> {
     /// Resolves a public name among the texts referenced by this snapshot.
     #[must_use]
     pub fn public_name(
@@ -137,7 +143,7 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ManufacturerSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            with_parsed(
+            with_parsed::<Definitions, T>(
                 archive,
                 entry,
                 forge,
@@ -150,14 +156,14 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-fn with_parsed<T>(
+fn with_parsed<V: View, T>(
     archive: &Archive,
     entry: CatalogQuerySource<'_>,
     forge: &DataForge<'_>,
     selection: CatalogRecordSelection,
     requested_languages: &[Language],
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ManufacturerSnapshot<'_>) -> T,
+    inspect: impl for<'source> FnOnce(ManufacturerSnapshot<'source, V::Row<'source>>) -> T,
 ) -> Result<T, CatalogError> {
     let mut coverage = CatalogRecordCoverage::default();
     let mut records = Vec::new();
@@ -180,8 +186,8 @@ fn with_parsed<T>(
     let texts = Texts::parse(&sources)?;
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
-    let rows = read_selected(records, &projection, &mut coverage, cancel)?;
-    let table = manufacturer::table(forge, rows);
+    let rows = read_selected::<V>(records, &projection, &mut coverage, cancel)?;
+    let table = manufacturer::selected_table(forge, rows);
     let canonical_texts = projection.finish_rows()?;
     let available_languages = selected_languages
         .iter()
@@ -204,12 +210,12 @@ fn with_parsed<T>(
     }))
 }
 
-fn read_selected<'source>(
+fn read_selected<'source, V: View>(
     records: Vec<Record<'source>>,
     projection: &CatalogProjection<'_, 'source>,
     coverage: &mut CatalogRecordCoverage,
     cancel: Option<&CancelToken>,
-) -> Result<Vec<Manufacturer<'source>>, CatalogError> {
+) -> Result<Vec<V::Row<'source>>, CatalogError> {
     let mut trees = TreeBuilder::new();
     let mut rows = Vec::new();
     for record in records {
@@ -219,7 +225,7 @@ fn read_selected<'source>(
             continue;
         };
         let admission = RecordObservation::capture(projection.original(), &record)?;
-        let decoded = manufacturer::read(&tree, projection, &admission, cancel)?;
+        let decoded = V::read(&tree, projection, &admission, cancel)?;
         if decoded
             .notes
             .iter()
@@ -227,8 +233,8 @@ fn read_selected<'source>(
         {
             coverage.incomplete_fields.push(record.index());
         }
-        rows.push(decoded.value);
+        rows.push((CatalogGuid(tree.guid()), decoded.value));
     }
-    sort_by_guid(&mut rows, |row| row.guid);
-    Ok(rows)
+    sort_by_guid(&mut rows, |(guid, _)| *guid);
+    Ok(rows.into_iter().map(|(_, row)| row).collect())
 }

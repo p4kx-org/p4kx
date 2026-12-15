@@ -16,7 +16,7 @@ use crate::export_diagnostic::{
 };
 use crate::export_ledger::{ExportAccountingError, SourceDisposition};
 
-use super::Capture;
+use super::{Capture, VehicleProjection};
 
 impl Capture<'_> {
     fn canonical(
@@ -196,7 +196,9 @@ impl LoadoutReadObserver for Capture<'_> {
     }
 
     fn observes_vehicle_totals(&self) -> bool {
-        self.input.is_some() && self.kind == crate::Kind::Ships
+        self.input.is_some()
+            && self.kind == crate::Kind::Ships
+            && self.vehicle_projection == VehicleProjection::Full
     }
 
     fn observes_vehicle_thresholds(&self) -> bool {

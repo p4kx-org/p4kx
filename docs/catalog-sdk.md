@@ -1055,6 +1055,54 @@ Compare ordered identities, coverage and the emitted business data before switch
 consumer from resolved loadouts to declarations. Stage the cache until all requested visits
 succeed.
 
+### Build a compact equipment index
+
+Use one `CatalogQuerySession` and call `session.parsed(None)?` once per Archive.
+Choose the methods on that parsed view independently.
+They return typed data without running the facility interior projection, building a
+Catalog JSON document or writing a file. Select only the languages the application
+uses, including any fallback language. Only the name readers need localization.
+
+| Method | Selection | Values available to the callback |
+| --- | --- | --- |
+| `with_manufacturer_names` | `CatalogRecordSelection` | Physical index, GUID and full name. Resolve the name with `snapshot.public_name(id)`. The protected text table stays empty. |
+| `with_ship_index` | `CatalogRecordSelection` | Ship and vehicle identity, class, name, manufacturer reference, attachment tags, playability, cargo SCU, completeness and grid issues. |
+| `with_ship_index_and_store_slugs` | All ships and vehicles | The same index, Store slug rows and a mapping summary, resolved from the same physical identities. |
+| `visit_part_index` | `ItemDefinitionSelection` | One physical index and borrowed part per visit, including class, GUID, localized name, type, subtype, size, grade and the two authored tag strings. |
+| `visit_slot_owners_parallel` | `LoadoutOwnerSelection` and a nonzero window | Owner identity, dependency status and a borrowed slice of resolved slots with fit rules, flags and factory attachments. |
+
+Choose `with_ship_index_and_store_slugs` when both results are needed. It
+uses the embedded mapping and the index's coverage. Filter for playability
+after mapping so aliases and retired identities can be checked against the
+whole Build. Use `with_ship_store_slugs` for a separate Store query.
+
+Both index calls resolve the factory Loadout and follow the container and port
+dependencies needed for cargo capacity. The index skips the exporter's vehicle
+totals and measurement evidence for mass and running gear. The resolver still
+parses vehicle XML to follow port selections. The slot visitor resolves its
+own Loadout tree.
+Sharing a parsed session avoids parsing DataForge again. It does not share the
+resolved tree between these queries.
+
+For a complete refresh select `CatalogRecordSelection::All`, wrapped in
+`ItemDefinitionSelection::Records` and `LoadoutOwnerSelection::Records` for the
+two visits. This includes standalone Items with ports. For a detail page, use
+`RecordIndex` or the two visitors' `RecordIndices` batches. Never reuse physical
+indices across Builds. Several Records can share a GUID.
+
+Join each slot owner by kind and physical index within the same Archive. Each
+slot's `parent` points to an earlier position in the same slice. A root has no
+parent. Repeated port names are distinct occurrences. `slots == None` means the
+owner emitted no Loadout row. A present empty slice means a row with no ports.
+Copy only the values the application retains before returning from each visit.
+
+Keep missing translations, incomplete cargo and unresolved dependencies distinct
+from zero values. Check field coverage, batch misses and dependency coverage
+before publishing a staged cache. A window of 32 bounds read-ahead independently
+of the thread count. The [installed refresh test](../crates/p4kx-export/tests/real_archive/real_archive_equipment_index.rs)
+shows the combined Store read, checks owner joins and compares selected values
+with the fuller SDK readers.
+
 ## Declared ship and item equipment
 
 Use `equipment::visit_declared_equipment`, its decoded-Entry variant, or the

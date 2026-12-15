@@ -11,4 +11,4 @@ mod manufacturer_read;
 pub use display::{ManufacturerAudioTrigger, ManufacturerDisplayFeatures};
 pub(crate) use manufacturer_definition::Manufacturer;
 pub use manufacturer_definition::{ManufacturerDefinition, ManufacturerLocalization};
-pub(crate) use manufacturer_read::{read, table};
+pub(crate) use manufacturer_read::{ManufacturerRead, read, read_name, selected_table, table};

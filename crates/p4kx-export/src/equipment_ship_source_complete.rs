@@ -4,6 +4,7 @@
 use p4kx_extraction::{SourceValueState, SourcedValue};
 
 use super::Scope;
+use crate::catalog_queries::ship_index::ShipIndexRow;
 use crate::catalog_v3::authored_fields::authored_manufacturer::ManufacturerValue;
 use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
 use crate::loadout::ledger::ShipVehicleField;
@@ -56,6 +57,19 @@ pub(super) fn complete(row: &ShipSource<'_>, scope: Scope) -> bool {
             .crew_manifest()
             .value()
             .is_none_or(|value| reference(value))
+}
+
+pub(super) fn index(row: &ShipIndexRow<'_>) -> bool {
+    known(row.record_index())
+        && known(row.guid())
+        && known(row.class_name())
+        && known(row.name())
+        && known(row.manufacturer_guid())
+        && known(row.attachment_tags())
+        && known(row.playability())
+        && known(row.cargo_scu())
+        && known(row.cargo_grids_with_issue())
+        && row.cargo_scu_complete()
 }
 
 fn vehicle<T>(

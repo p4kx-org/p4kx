@@ -11,7 +11,10 @@ use super::{
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::unlocalized_record_query::plan::{read_owner, rule_allows};
-use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability, LocationQuery};
+use crate::catalog_queries::{
+    CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, LocationQuery,
+    mission_definitions,
+};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::guid_text::{CatalogGuid, GuidText};
 use crate::template_tag_cache::{DeferredTemplateTags, OwnerTags};
@@ -33,10 +36,40 @@ pub(super) fn selected<'source>(
     selection: ContractLocationSelection,
     cancel: Option<&CancelToken>,
 ) -> Result<ContractLocationSnapshot<'source>, CatalogError> {
+    let admission = Admission::new(forge.record(selection.owner));
+    isolated(
+        archive,
+        entry,
+        forge,
+        selection,
+        admission,
+        availability(forge, ContractLocationBatch::All),
+        cancel,
+    )
+}
+
+fn availability(forge: &DataForge<'_>, batch: ContractLocationBatch<'_>) -> DatasetAvailability {
+    let families: &[Kind] = match batch {
+        ContractLocationBatch::CatalogTemplates => &[Kind::ContractTemplates],
+        ContractLocationBatch::All | ContractLocationBatch::Selected(_) => &FAMILIES,
+    };
+    DatasetAvailability::from_source_declarations(forge, |name| {
+        families.iter().any(|kind| kind.records().type_name == name)
+    })
+}
+
+fn isolated<'source>(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &'source DataForge<'source>,
+    selection: ContractLocationSelection,
+    admission: Admission<'source>,
+    availability: DatasetAvailability,
+    cancel: Option<&CancelToken>,
+) -> Result<ContractLocationSnapshot<'source>, CatalogError> {
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let mut reader = Reader::new(archive, forge, &input, cancel);
-    reader.read(Admission::new(forge.record(selection.owner)), selection)
+    Reader::new(archive, forge, &input, availability, cancel).read(admission, selection)
 }
 
 struct Admission<'source> {
@@ -49,6 +82,15 @@ impl<'source> Admission<'source> {
         let mut coverage = CatalogRecordCoverage::default();
         let owner = record
             .and_then(|record| selected_kind(&record, &mut coverage).map(|kind| (record, kind)));
+        Self { owner, coverage }
+    }
+
+    fn catalog_template(record: Record<'source>) -> Self {
+        let mut coverage = CatalogRecordCoverage::default();
+        let kind = Kind::ContractTemplates;
+        let owner =
+            mission_definitions::admits(&record, kind, CatalogRecordSelection::All, &mut coverage)
+                .then_some((record, kind));
         Self { owner, coverage }
     }
 }
@@ -67,15 +109,14 @@ impl<'context, 'source> Reader<'context, 'source> {
         archive: &'context Archive,
         forge: &'source DataForge<'source>,
         input: &'context OriginalCatalogInput<'context, 'source>,
+        availability: DatasetAvailability,
         cancel: Option<&'context CancelToken>,
     ) -> Self {
         Self {
             archive,
             input,
             tags: DeferredTemplateTags::new(forge, input, cancel),
-            availability: DatasetAvailability::from_source_declarations(forge, |name| {
-                FAMILIES.iter().any(|kind| kind.records().type_name == name)
-            }),
+            availability,
             trees: TreeBuilder::new(),
             cancel,
         }
@@ -150,7 +191,8 @@ pub(super) fn visit<'source, E: From<CatalogError>>(
 ) -> Result<ContractLocationVisitSummary, E> {
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let mut reader = Reader::new(archive, forge, &input, cancel);
+    let availability = availability(forge, batch);
+    let mut reader = Reader::new(archive, forge, &input, availability, cancel);
     let mut summary = ContractLocationVisitSummary {
         build: archive.build().cloned(),
         availability: reader.availability,
@@ -165,7 +207,15 @@ pub(super) fn visit<'source, E: From<CatalogError>>(
             let row = if entry.provenance_mode() == ProvenanceMode::MarkersOnly {
                 reader.read(admission, selection)?
             } else {
-                selected(archive, entry, forge, selection, cancel)?
+                isolated(
+                    archive,
+                    entry,
+                    forge,
+                    selection,
+                    admission,
+                    availability,
+                    cancel,
+                )?
             };
             visit(&row)?;
             checkpoint(cancel)?;
@@ -176,10 +226,14 @@ pub(super) fn visit<'source, E: From<CatalogError>>(
             Ok(())
         };
     match batch {
-        ContractLocationBatch::All => {
+        ContractLocationBatch::All | ContractLocationBatch::CatalogTemplates => {
             for record in forge.records() {
                 checkpoint(cancel)?;
-                let admission = Admission::new(Some(record));
+                let admission = if matches!(batch, ContractLocationBatch::CatalogTemplates) {
+                    Admission::catalog_template(record)
+                } else {
+                    Admission::new(Some(record))
+                };
                 if admission.owner.is_some() || !admission.coverage.unreadable_headers.is_empty() {
                     deliver(ContractLocationSelection::owner(record.index()), admission)?;
                 }

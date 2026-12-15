@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, StructValue};
+use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue, StructValue};
 
 use super::display;
 use super::manufacturer_definition::{
@@ -14,13 +14,14 @@ use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::{ExampleBodyReceipt, OriginalFlowFields};
 use crate::catalog_read::{CatalogFields, CatalogRecordContext};
 use crate::catalog_table::CatalogTable;
+use crate::catalog_text_contract::PublicNameRef;
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::{FieldCapture, FieldError};
 use crate::template_field_capture::TemplateFieldCapture;
 
-pub(crate) struct ManufacturerRead<'source> {
-    pub(crate) value: Manufacturer<'source>,
+pub(crate) struct ManufacturerRead<T> {
+    pub(crate) value: T,
     pub(crate) notes: Vec<FieldError>,
 }
 
@@ -30,7 +31,51 @@ pub(crate) fn read<'source>(
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
-) -> Result<ManufacturerRead<'source>, CatalogError> {
+) -> Result<ManufacturerRead<Manufacturer<'source>>, CatalogError> {
+    read_with(
+        tree,
+        projection,
+        admission,
+        cancel,
+        |fields, context, capture, notes| {
+            definition(tree, projection, fields, context, capture, notes)
+        },
+    )
+}
+
+pub(crate) fn read_name<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<ManufacturerRead<Option<PublicNameRef>>, CatalogError> {
+    read_with(
+        tree,
+        projection,
+        admission,
+        cancel,
+        |fields, context, capture, notes| {
+            let Some(source) = fields.structure("Localization", notes)?.into_value() else {
+                return Ok(None);
+            };
+            let fields = CatalogFields::observed(source, "Localization", context, capture)?;
+            Ok(name(&fields, tree.record_index(), projection, notes)?.into_value())
+        },
+    )
+}
+
+fn read_with<'source, T>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+    decode: impl FnOnce(
+        &CatalogFields<'_, 'source, '_>,
+        &CatalogRecordContext<'_>,
+        &dyn FieldCapture<'source>,
+        &mut Vec<FieldError>,
+    ) -> Result<T, CatalogError>,
+) -> Result<ManufacturerRead<T>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let original = OriginalFlowFields::read(&scope, cancel)?;
@@ -42,6 +87,18 @@ pub(crate) fn read<'source>(
         .record(tree.record_index())
         .with_cancel(cancel);
     let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let value = decode(&fields, &context, &capture, &mut notes)?;
+    Ok(ManufacturerRead { value, notes })
+}
+
+fn definition<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    fields: &CatalogFields<'_, 'source, '_>,
+    context: &CatalogRecordContext<'_>,
+    capture: &dyn FieldCapture<'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<Manufacturer<'source>, CatalogError> {
     fields.check_observed(
         &[
             "Code",
@@ -54,40 +111,44 @@ pub(crate) fn read<'source>(
             "LogoFullColor",
             "LogoSimplifiedWhite",
         ],
-        &mut notes,
+        notes,
     )?;
-    let localization = fields
-        .structure("Localization", &mut notes)?
-        .try_map(|source| {
-            localization(
-                source,
-                tree.record_index(),
-                projection,
-                &context,
-                &capture,
-                &mut notes,
-            )
-        })?;
+    let localization = fields.structure("Localization", notes)?.try_map(|source| {
+        localization(
+            source,
+            tree.record_index(),
+            projection,
+            context,
+            capture,
+            notes,
+        )
+    })?;
     let definition = ManufacturerDefinition {
         source: CanonicalRecordHeader::read(tree, projection.origins())?,
-        code: fields.text("Code", &mut notes)?,
+        code: fields.text("Code", notes)?,
         localization,
-        audio_manufacturer_tag: fields.reference("AudioManufacturerTag", &mut notes)?,
-        building_blocks_style: fields.reference("BuildingBlocksStyle", &mut notes)?,
-        dashboard_canvas_config: fields.reference("DashboardCanvasConfig", &mut notes)?,
-        light_amplification: fields.reference("LightAmplification", &mut notes)?,
-        logo: fields.text("Logo", &mut notes)?,
-        logo_full_color: fields.text("LogoFullColor", &mut notes)?,
-        logo_simplified_white: fields.text("LogoSimplifiedWhite", &mut notes)?,
+        audio_manufacturer_tag: fields.reference("AudioManufacturerTag", notes)?,
+        building_blocks_style: fields.reference("BuildingBlocksStyle", notes)?,
+        dashboard_canvas_config: fields.reference("DashboardCanvasConfig", notes)?,
+        light_amplification: fields.reference("LightAmplification", notes)?,
+        logo: fields.text("Logo", notes)?,
+        logo_full_color: fields.text("LogoFullColor", notes)?,
+        logo_simplified_white: fields.text("LogoSimplifiedWhite", notes)?,
     };
-    Ok(ManufacturerRead {
-        value: Manufacturer {
-            guid: CatalogGuid(tree.guid()),
-            record_path: tree.record_path(),
-            definition,
-        },
-        notes,
+    Ok(Manufacturer {
+        guid: CatalogGuid(tree.guid()),
+        record_path: tree.record_path(),
+        definition,
     })
+}
+
+fn name<'source>(
+    fields: &CatalogFields<'_, 'source, '_>,
+    index: u32,
+    projection: &CatalogProjection<'_, 'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<PublicNameRef>, CatalogError> {
+    projection.name(fields.locale("Name", notes)?, index, "Localization.Name")
 }
 
 fn check_guid(
@@ -133,11 +194,7 @@ fn localization<'source>(
         })?;
     Ok(ManufacturerLocalization {
         source_type: fields.source_type()?,
-        name: projection.name(
-            fields.locale("Name", notes)?,
-            record_index,
-            "Localization.Name",
-        )?,
+        name: name(&fields, record_index, projection, notes)?,
         description: projection.description(
             fields.locale("Description", notes)?,
             record_index,
@@ -157,9 +214,9 @@ pub(crate) fn table<'source>(
     forge: &DataForge<'_>,
     rows: Vec<Manufacturer<'source>>,
 ) -> CatalogTable<ManufacturerDefinition<'source>> {
-    CatalogTable::new(
-        forge,
-        &["SCItemManufacturer"],
-        rows.into_iter().map(|row| row.definition).collect(),
-    )
+    selected_table(forge, rows.into_iter().map(|row| row.definition).collect())
+}
+
+pub(crate) fn selected_table<Row>(forge: &DataForge<'_>, rows: Vec<Row>) -> CatalogTable<Row> {
+    CatalogTable::new(forge, &["SCItemManufacturer"], rows)
 }

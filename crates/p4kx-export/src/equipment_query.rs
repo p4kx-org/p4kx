@@ -187,6 +187,8 @@ mod owner_visit;
 /// Scoped canonical Paint compatibility.
 #[path = "equipment_paint_compatibility_query.rs"]
 pub mod paints;
+#[path = "part_index_visit.rs"]
+mod part_index_visit;
 #[path = "equipment_planet_audio_query.rs"]
 pub mod planet_audio;
 #[path = "equipment_procedural_definitions_query.rs"]

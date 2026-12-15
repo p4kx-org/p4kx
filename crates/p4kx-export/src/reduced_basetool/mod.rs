@@ -137,6 +137,8 @@ mod gameplay_properties_tests;
 #[cfg(test)]
 mod installed_selection_tests;
 #[cfg(test)]
+pub(crate) mod item_definitions_fixture;
+#[cfg(test)]
 mod item_definitions_tests;
 #[cfg(test)]
 mod jump_inventory_tests;

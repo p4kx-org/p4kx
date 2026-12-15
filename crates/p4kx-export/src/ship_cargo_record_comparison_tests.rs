@@ -16,7 +16,7 @@ use crate::build::original_input::ship_pool_test_input;
 use crate::build::original_input::test_support::TestResult;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
 use crate::export_diagnostic::ExportSourceRole;
-use crate::loadout::ledger::ShipAggregateValues;
+use crate::loadout::ledger::{ShipAggregateValues, VehicleProjection};
 use crate::record_observation::RecordObservation;
 use crate::ship_base::ShipCargoSource;
 use crate::{CatalogError, Kind};
@@ -34,6 +34,77 @@ const SHIFTED_HOST: u32 = 8;
 const EMPTY_HOST: u32 = 9;
 const EXTRA: &str = "synthetic/cargo-sibling.xml";
 const SUPPRESS: &str = "synthetic/cargo-suppress.xml";
+
+fn check_cached_reader(pool: &ShipPool<'_>, expected: VehicleProjection) -> TestResult {
+    use p4kx_assembly::LoadoutReadObserver;
+
+    let (totals, replacements) = crate::export_evidence_lock::lock(&pool.observed)?
+        .last()
+        .map(|reader| {
+            (
+                reader.capture.observes_vehicle_totals(),
+                reader.capture.observes_xml_port_replacements(),
+            )
+        })
+        .ok_or("missing cached reader")?;
+    assert_eq!(
+        totals,
+        expected == VehicleProjection::Full,
+        "measurement scope"
+    );
+    assert!(replacements, "cargo must retain XML evidence");
+    Ok(())
+}
+
+#[test]
+fn cargo_projection_keeps_grid_evidence_across_full_and_compact_reads() -> TestResult {
+    let xml = r#"<Loadout><Items><Item portName="bay" itemName="Carrier"/></Items></Loadout>"#;
+    let host = TestEntry::stored(format!("Data/{ANCESTOR}"), xml.as_bytes()).encrypted();
+    ship_pool_test_input::with_input(&database(), vec![host], |_, files, forge, input| {
+        let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
+        let record = forge.record(XML_HOST).ok_or("nested cargo host")?;
+        let tree = record.tree()?;
+        let operands = crate::catalog_v3::authored_fields::ship_source_read::aggregate_for_test(
+            &tree,
+            input,
+            &RecordObservation::capture(input, &record)?,
+        )?;
+        for _ in 0..2 {
+            let mut sources = crate::export_field_walk::inspect(
+                &tree,
+                &record,
+                Some(Kind::Ships),
+                ExportSourceRole::Selected,
+                None,
+            )?;
+            let cargo = pool
+                .read_index_cargo(&operands, &record, &tree, &mut sources, input, None)?
+                .map_err(|_| "cargo-only resolution failed")?;
+            check_cached_reader(&pool, VehicleProjection::Cargo)?;
+            let full = read(&pool, input, XML_HOST)?.cargo;
+            assert_eq!(
+                cargo.scu().value(),
+                full.scu().value(),
+                "nested grid capacity"
+            );
+            assert_eq!(cargo.scu_complete(), full.scu_complete(), "grid coverage");
+            assert_eq!(
+                cargo.grids_with_issue().value(),
+                full.grids_with_issue().value(),
+                "invalid grids"
+            );
+            for origin in [cargo.scu().origin(), cargo.grids_with_issue().origin()] {
+                assert_eq!(
+                    origin.contains_encrypted_source(),
+                    Some(true),
+                    "inherited XML selector"
+                );
+            }
+            check_cached_reader(&pool, VehicleProjection::Full)?;
+        }
+        Ok(())
+    })
+}
 
 #[test]
 fn inherited_xml_sibling_shifts_only_later_grid_positions() -> TestResult {

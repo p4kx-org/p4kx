@@ -4,26 +4,35 @@
 use std::sync::Arc;
 
 use p4kx_assembly::{ArchiveFiles, Entities};
-use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeError, Language};
+use p4kx_extraction::{Archive, CancelToken, DataForge, Language};
 
 use super::super::dependency_coverage::EquipmentCoverageFold;
 use super::super::owner_groups::OwnerGroups;
 use super::ShipSourceDependencyCoverage;
-use super::{Scope, ShipSnapshot, ShipSourceSnapshot, complete};
+use super::{Scope, ShipSnapshot, ShipSourceSnapshot};
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
+use crate::catalog_queries::equipment::EquipmentSnapshot;
+use crate::catalog_queries::ship_index::ShipIndexSnapshot;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::ExportLedger;
 use crate::playability_rules::{Evidence, ShipDependencies};
 use crate::record_observation::RecordObservation;
-use crate::ship::{ShipSource, source_projection};
 use crate::ship_pool::ShipPool;
 use crate::texts::{TextSources, Texts};
 use crate::variant_use_sets::VariantSourceUseSets;
-use crate::{CatalogError, ExportAccountingError, Kind};
+use crate::{CatalogError, Kind};
+
+#[path = "equipment_ship_source_profile.rs"]
+mod profile;
+
+use profile::{Index, Profile};
+
+type Snapshot<'source, P> =
+    EquipmentSnapshot<'source, <P as Profile>::Row<'source>, ShipSourceDependencyCoverage>;
 
 pub(super) struct Query<'query> {
     pub(super) archive: &'query Archive,
@@ -34,27 +43,10 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
-struct SelectedShips<'source> {
-    rows: Vec<ShipSource<'source>>,
+struct SelectedShips<Row> {
+    rows: Vec<Row>,
     coverage: CatalogRecordCoverage,
     dependencies: ShipSourceDependencyCoverage,
-}
-
-impl<'source> SelectedShips<'source> {
-    fn project_variants(
-        &mut self,
-        scope: Scope,
-        archive: &'source Archive,
-        input: &'source OriginalCatalogInput<'source, 'source>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<VariantSourceUseSets, CatalogError> {
-        match scope {
-            Scope::Sources => Ok(VariantSourceUseSets::default()),
-            Scope::Canonical | Scope::Reduced => {
-                super::variants::project(archive, input, &mut self.rows, &mut self.coverage, cancel)
-            }
-        }
-    }
 }
 
 impl<'query> Query<'query> {
@@ -65,6 +57,15 @@ impl<'query> Query<'query> {
         checkpoint(self.cancel)?;
         let owners = self.owners()?;
         self.project_plan(owners, Scope::Sources, |snapshot, _| inspect(snapshot))
+    }
+
+    pub(super) fn run_index<T>(
+        self,
+        inspect: impl FnOnce(ShipIndexSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        checkpoint(self.cancel)?;
+        let owners = self.owners()?;
+        self.project_plan(owners, Index, |snapshot, _| inspect(snapshot))
     }
 
     pub(super) fn run_plan<T>(
@@ -91,16 +92,16 @@ impl<'query> Query<'query> {
         })
     }
 
-    fn project_plan<T>(
+    fn project_plan<T, P: Profile>(
         &self,
         mut groups: OwnerGroups<'query>,
-        scope: Scope,
-        inspect: impl FnOnce(ShipSourceSnapshot<'_>, VariantSourceUseSets) -> T,
+        scope: P,
+        inspect: impl for<'source> FnOnce(Snapshot<'source, P>, VariantSourceUseSets) -> T,
     ) -> Result<T, CatalogError> {
         let mut owners = Vec::new();
         groups.fill(&mut owners, self.cancel)?;
         if owners.is_empty() {
-            return self.empty(groups.finish(), |snapshot| {
+            return self.empty::<_, P>(groups.finish(), |snapshot| {
                 inspect(snapshot, VariantSourceUseSets::default())
             });
         }
@@ -122,12 +123,13 @@ impl<'query> Query<'query> {
             self.cancel,
             scope,
         )?;
-        let variant_sets = selected.project_variants(scope, self.archive, &input, self.cancel)?;
+        let variant_sets =
+            scope.project_variants(&mut selected, self.archive, &input, self.cancel)?;
         let rows = projection.finish_rows()?;
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
         Ok(inspect(
-            ShipSourceSnapshot {
+            EquipmentSnapshot {
                 build: self.archive.build().cloned(),
                 availability: if selected.rows.is_empty() {
                     self.declared_availability()
@@ -152,10 +154,10 @@ impl<'query> Query<'query> {
         ))
     }
 
-    fn empty<T>(
+    fn empty<T, P: Profile>(
         &self,
         coverage: CatalogRecordCoverage,
-        inspect: impl FnOnce(ShipSourceSnapshot<'_>) -> T,
+        inspect: impl for<'source> FnOnce(Snapshot<'source, P>) -> T,
     ) -> Result<T, CatalogError> {
         let mut dependencies = ShipSourceDependencyCoverage::default();
         dependencies.finish(self.archive, &ExportLedger::default())?;
@@ -164,7 +166,7 @@ impl<'query> Query<'query> {
             .registry()
             .finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
-        Ok(inspect(ShipSourceSnapshot {
+        Ok(inspect(EquipmentSnapshot {
             build: self.archive.build().cloned(),
             availability: self.declared_availability(),
             rows: Vec::new(),
@@ -194,15 +196,15 @@ impl<'query> Query<'query> {
     }
 }
 
-fn project<'source>(
+fn project<'source, P: Profile>(
     mut groups: OwnerGroups<'source>,
     mut owners: Vec<Owner<'source>>,
     input: &'source OriginalCatalogInput<'source, 'source>,
     projection: &CatalogProjection<'_, 'source>,
     files: &'source ArchiveFiles<'source>,
     cancel: Option<&CancelToken>,
-    scope: Scope,
-) -> Result<SelectedShips<'source>, CatalogError> {
+    scope: P,
+) -> Result<SelectedShips<P::Row<'source>>, CatalogError> {
     checkpoint(cancel)?;
     let entities = Arc::new(Entities::new(input.forge()));
     checkpoint(cancel)?;
@@ -224,10 +226,10 @@ fn project<'source>(
             pool: &pool,
             playability: playability.evidence(),
             cancel,
-            scope,
         };
         for owner in &owners {
             if let Some(row) = projector.project_owner(
+                scope,
                 owner,
                 &mut owner_ledger,
                 &mut groups.coverage,
@@ -254,17 +256,17 @@ struct ShipQueryProjector<'context, 'source> {
     pool: &'context ShipPool<'source>,
     playability: &'context Evidence,
     cancel: Option<&'context CancelToken>,
-    scope: Scope,
 }
 
 impl<'source> ShipQueryProjector<'_, 'source> {
-    fn project_owner(
+    fn project_owner<P: Profile>(
         &self,
+        scope: P,
         owner: &Owner<'source>,
         ledger: &mut ExportLedger,
         coverage: &mut CatalogRecordCoverage,
         dependencies: &mut ShipSourceDependencyCoverage,
-    ) -> Result<Option<ShipSource<'source>>, CatalogError> {
+    ) -> Result<Option<P::Row<'source>>, CatalogError> {
         checkpoint(self.cancel)?;
         let admission = RecordObservation::capture(self.input, &owner.record)?;
         ledger.merge(crate::export_field_walk::inspect_observed(
@@ -275,37 +277,12 @@ impl<'source> ShipQueryProjector<'_, 'source> {
             ExportSourceRole::Selected,
             self.cancel,
         )?);
-        let projected = source_projection::read(
-            self.pool,
-            self.projection,
-            self.input,
-            &admission,
-            &owner.tree,
-            ledger,
-            self.cancel,
-        )?;
-        if let Err(failure) = projected.read {
-            if matches!(
-                failure.canonical_error(),
-                Some(DataForgeError::ObservationStopped)
-            ) {
-                return Err(CatalogError::Cancelled);
-            }
+        let Some(row) = scope.read(self, owner, &admission, ledger)? else {
             dependencies.record_failure(owner.record.index());
             coverage.incomplete_fields.push(owner.record.index());
             return Ok(None);
-        }
-        let aggregates = projected
-            .aggregates
-            .ok_or(ExportAccountingError::UnobservedFailure)?;
-        let playability = projected.source.playability_proof.decide(
-            &owner.tree,
-            projected.source.vehicle,
-            self.playability,
-            self.input,
-        )?;
-        let row = ShipSource::from_read(projected.source, aggregates, playability)?;
-        if !complete::complete(&row, self.scope) {
+        };
+        if !scope.complete(&row) {
             coverage.incomplete_fields.push(owner.record.index());
             dependencies.source_incomplete(owner.record.index());
         }

@@ -26,6 +26,8 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[path = "item_localization_read.rs"]
 mod localization_read;
+#[path = "part_index_read.rs"]
+pub(crate) mod part_index_read;
 #[path = "item_definition_staging.rs"]
 mod staging;
 #[path = "item_storage_read.rs"]
@@ -33,6 +35,7 @@ pub(crate) mod storage;
 #[path = "item_definition_views.rs"]
 mod views;
 
+use self::part_index_read::PartFit;
 pub(crate) use self::staging::{ItemDefinitionStaging, StagedItemDefinitions};
 
 const PHYSICS: &str = "SEntityPhysicsControllerParams";
@@ -281,18 +284,16 @@ impl<'source> ItemAttachmentPresentation<'source> {
         projection: &CatalogProjection<'_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
-        let item_type = definition.item_type(notes)?;
-        let tags = definition.tags(notes)?;
+        let fit = PartFit::read(definition, notes)?;
         let source = definition.observed();
-        let weapon_motion = WeaponAttachmentMotion::read(&item_type, &tags);
         Ok(Self {
-            item_type,
-            item_subtype: source.borrowed_label("SubType", notes)?,
-            size: source.authored_number("Size", notes)?,
-            tags,
-            required_tags: definition.required_tags(notes)?,
-            weapon_motion,
-            grade: source.authored_number("Grade", notes)?,
+            weapon_motion: WeaponAttachmentMotion::read(&fit.item_type, &fit.tags),
+            item_type: fit.item_type,
+            item_subtype: fit.item_subtype,
+            size: fit.size,
+            tags: fit.tags,
+            required_tags: fit.required_tags,
+            grade: fit.grade,
             manufacturer: AuthoredManufacturer::read(source, "Manufacturer", notes)?,
             localization: localization_read::read(source, projection, notes)?,
         })

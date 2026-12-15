@@ -9,15 +9,13 @@ use serde_json::{Value, json};
 
 use super::ReducedError;
 use super::item_definitions;
+use super::item_definitions_fixture as fixture;
 use super::manufacturer_definitions;
 use super::record_targets::RecordTargets;
 use super::selected_texts::SelectedTexts;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-
-#[path = "item_definitions_fixture.rs"]
-mod fixture;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

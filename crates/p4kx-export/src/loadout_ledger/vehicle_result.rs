@@ -18,7 +18,7 @@ use super::vehicle_source_absence::MissingVehicleSource;
 use super::vehicle_stage::PendingVehicle;
 use crate::catalog_read::original::{EntryCapture, RecordSubjectKey};
 use crate::ship_base::{
-    Hull, Mass, MeasurementOrigins, ShipCargoObservation, ShipCargoSource, ShipRead,
+    Cargo, Hull, Mass, MeasurementOrigins, ShipCargoObservation, ShipCargoSource, ShipRead,
     ThresholdOrigins, VehicleKindPath,
 };
 use crate::{CatalogError, ExportAccountingError, MassBasis, VehicleKind};
@@ -66,6 +66,23 @@ struct MeasuredVehicle<'read> {
 }
 
 impl Capture<'_> {
+    pub(crate) fn finish_cargo(
+        &self,
+        record: &Record<'_>,
+        read: Option<&Cargo>,
+        observation: ShipCargoObservation<'_, '_>,
+    ) -> Result<Option<ShipCargoSource>, CatalogError> {
+        let Some(pending) = self.take_vehicle(record, read.is_some())? else {
+            return Ok(None);
+        };
+        let input = self
+            .input
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        let cargo = read.ok_or(ExportAccountingError::UnobservedFailure)?;
+        let membership = pending.cargo_membership(input, self.cancel.as_ref())?;
+        observation.finish(cargo, &membership).map(Some)
+    }
+
     pub(crate) fn finish_vehicle(
         &self,
         archive: &Archive,

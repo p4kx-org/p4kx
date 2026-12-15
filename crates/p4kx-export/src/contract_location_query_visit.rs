@@ -16,6 +16,8 @@ pub enum ContractLocationBatch<'a> {
     /// All direct owners, including development leftovers and possible unreadable headers,
     /// in physical Record order.
     All,
+    /// Catalog-admitted Contract Templates and possible unreadable headers in Record order.
+    CatalogTemplates,
     /// One callback per selection in caller order, including repeated and missing owners.
     Selected(&'a [ContractLocationSelection]),
 }

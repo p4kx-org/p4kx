@@ -147,7 +147,7 @@ fn read_component_texts<'source>(
 }
 
 impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
-    fn ship_locale<T>(
+    pub(super) fn ship_locale<T>(
         &self,
         name: &str,
         selection: &OriginalArraySelection,
