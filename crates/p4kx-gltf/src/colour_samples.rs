@@ -112,6 +112,7 @@ fn resolved_paint(material: &Material, layers: &[LayerPlan]) -> bool {
         || primary::blended_panel(material, layers)
         || primary::composite(material, layers)
         || primary::weathered_panel(material)
+        || primary::reflected_wear(material)
         || primary::macro_map(material).is_some()
 }
 

@@ -12,7 +12,7 @@ use crate::texture_roles::{self, Source};
 
 mod finishes;
 mod panels;
-pub(crate) use finishes::{blended_reflection, composite};
+pub(crate) use finishes::{blended_reflection, composite, reflected_wear};
 pub(crate) use panels::{blended_panel, shared_reflection, tinted_panel, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {

@@ -121,7 +121,7 @@ pub(super) fn inactive_weathering(
         })
 }
 
-fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f32)> {
+pub(super) fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f32)> {
     let [base, top] = material.layers.as_slice() else {
         return None;
     };
@@ -184,7 +184,7 @@ fn tiled_wear(material: &Material) -> bool {
         && material.layers.iter().all(colour_tile)
 }
 
-fn colour_tile(layer: &MaterialLayer) -> bool {
+pub(super) fn colour_tile(layer: &MaterialLayer) -> bool {
     (layer.attribute("PaletteTint") == Some("0") || layer.palette_entry.is_some())
         && layer.surface.as_ref().is_some_and(|surface| {
             surface.is_layer_shader()

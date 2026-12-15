@@ -16,6 +16,7 @@ use crate::textures::support::{self, Stub};
 mod macro_paint;
 mod panels;
 mod parallax;
+mod reflected_wear;
 
 fn dielectric_layer(name: &str) -> TestMtlMaterial {
     TestMtlMaterial::new(name)

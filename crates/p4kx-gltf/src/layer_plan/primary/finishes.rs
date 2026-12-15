@@ -3,7 +3,7 @@
 
 //! Checks which layered finishes have an unambiguous colour image for every active coat.
 
-use p4kx_model::{DIFFUSE_SLOT, Material, MaterialLayer, TextureRole};
+use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRole};
 
 use super::{diffuse_path, flag, opaque_coat, wear_weight};
 use crate::layer_plan::LayerPlan;
@@ -29,20 +29,80 @@ fn shaded(material: &Material) -> bool {
             .is_some_and(|file| TextureRole::of("TexSlot3", file) == TextureRole::Normal)
 }
 
-pub(super) fn reflection_maps(material: &Material) -> bool {
+fn neutral_stencil(material: &Material) -> bool {
     const TINTS: [&str; 3] = [
         "StencilDiffuseColor",
         "StencilDiffuseColor2",
         "StencilDiffuseColor3",
     ];
+    TINTS
+        .iter()
+        .all(|key| material.public_colour(key).is_some_and(preview::white))
+}
+
+fn wear_inputs(material: &Material) -> bool {
+    if !flag(material, "STENCIL_MAP") {
+        return material.textures.is_empty();
+    }
+    material.textures.len() == 1
+        && neutral_stencil(material)
+        && material
+            .public_param("StencilTintOverride")
+            .is_some_and(|[value, ..]| value.to_bits() == 1.0_f32.to_bits())
+        && image(material, "TexSlot7")
+            .is_some_and(|file| TextureRole::of("TexSlot7", file) == TextureRole::Mask)
+}
+
+fn reflected_panel(surface: &LayerSurface) -> bool {
+    let mut maps = surface.textures.iter().filter(|slot| {
+        slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
+            || slot.map.eq_ignore_ascii_case(super::REFLECTION.0)
+    });
+    let (Some(a), Some(b), None) = (maps.next(), maps.next(), maps.next()) else {
+        return false;
+    };
+    // A duplicated reflection tile in the diffuse slot leaves the palette as the base colour.
+    !a.map.eq_ignore_ascii_case(&b.map)
+        && a.file.eq_ignore_ascii_case(&b.file)
+        && TextureRole::of(DIFFUSE_SLOT, &a.file) == TextureRole::Specular
+        && !crate::is_colour_atlas(&a.file)
+}
+
+/// Matches a solid palette colour under a tinted wear tile sharing its reflection image.
+pub(crate) fn reflected_wear(material: &Material) -> bool {
+    let Some((base, wear, weight)) = super::panels::panel_pair(material) else {
+        return false;
+    };
+    let (Some(primary), Some(worn)) = (&base.surface, &wear.surface) else {
+        return false;
+    };
+    weight > 0.0
+        && weight < 1.0
+        && flag(material, "WEAR_LAYER")
+        && flag(material, "USE_DAMAGE_MAP")
+        && flag(material, "USE_SPECULAR_MAPS")
+        && material.string_gen_mask.split('%').all(|value| {
+            super::panel_flag(value) || matches!(value, "STENCIL_MAP" | "USE_SPECULAR_MAPS")
+        })
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && wear_inputs(material)
+        && preview::has_paint(base)
+        && primary.is_layer_shader()
+        && preview::white(primary.diffuse)
+        && reflected_panel(primary)
+        && local(wear)
+        && super::panels::colour_tile(wear)
+        && super::shared_image(primary, worn, super::REFLECTION.0) == Some(true)
+}
+
+pub(super) fn reflection_maps(material: &Material) -> bool {
     if !flag(material, "STENCIL_MAP") {
         return material.textures.is_empty() || super::macro_source(material).is_some();
     }
     if !flag(material, "IRIDESCENCE")
         || flag(material, "STENCIL_AS_STICKER")
-        || !TINTS
-            .iter()
-            .all(|key| material.public_colour(key).is_some_and(preview::white))
+        || !neutral_stencil(material)
     {
         return false;
     }
