@@ -87,13 +87,17 @@ fn tile() -> TestMtlMaterial {
     panel_tile("objects/test/grime.dds")
 }
 
-fn panel_tile(auxiliary: &str) -> TestMtlMaterial {
+fn base_tile() -> TestMtlMaterial {
     TestMtlMaterial::new("base")
         .shader("Layer")
         .diffuse([1.0; 3])
         .specular([0.03; 3])
         .texture("TexSlot1", DIFFUSE)
         .texture("TexSlot2", "objects/test/base_ddna.dds")
+}
+
+fn panel_tile(auxiliary: &str) -> TestMtlMaterial {
+    base_tile()
         .texture("TexSlot7", "objects/test/weave_udm.dds")
         .texture("TexSlot8", auxiliary)
 }
@@ -107,17 +111,23 @@ fn status(parent: TestMtlMaterial, layer: &TestMtlMaterial) -> MaterialStatus {
 
 #[test]
 fn single_paint_multiplies_only_the_active_image_by_its_palette() -> TestResult {
-    check_single_paint(&tile())
+    check_single_paint(panel(), &tile())
 }
 
 #[test]
 fn single_paint_ignores_a_blend_image_without_another_layer() -> TestResult {
-    check_single_paint(&panel_tile("objects/test/dust_blend.dds"))
+    check_single_paint(panel(), &panel_tile("objects/test/dust_blend.dds"))
 }
 
-fn check_single_paint(tile: &TestMtlMaterial) -> TestResult {
+#[test]
+fn single_paint_without_detail_keeps_its_colour_tile() -> TestResult {
+    let tile = base_tile().texture("TexSlot8", "objects/test/grime.dds");
+    check_single_paint(panel().string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP"), &tile)
+}
+
+fn check_single_paint(parent: TestMtlMaterial, tile: &TestMtlMaterial) -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = status(panel(), tile);
+    let status = status(parent, tile);
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
     let material = status
         .library()

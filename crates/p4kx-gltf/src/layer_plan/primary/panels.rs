@@ -234,12 +234,21 @@ pub(super) fn tiled_palette(material: &Material) -> bool {
         && palette_maps(material, wear, weight)
         && base.palette_slot().is_some()
         && painted_tile(base)
-        && colour_tile(base)
-        && (weight == 0.0
-            || (weight < 1.0
-                && base.palette_slot() == wear.palette_slot()
-                && painted_tile(wear)
-                && colour_tile(wear)))
+        && palette_tiles(base, wear, weight)
+}
+
+fn palette_tiles(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> bool {
+    if weight == 0.0 {
+        return colour_tile(base);
+    }
+    if weight >= 1.0 {
+        return false;
+    }
+    if !colour_tile(base) {
+        return super::finishes::wear_over_solid(base, wear);
+    }
+    base.palette_slot() == wear.palette_slot()
+        && ((painted_tile(wear) && colour_tile(wear)) || super::finishes::dark_wear(wear))
 }
 
 /// Matches an active secondary finish or wear over solid or textured paint.

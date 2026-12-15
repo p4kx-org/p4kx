@@ -296,12 +296,15 @@ fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
     !material.reads_vertex_colours()
         && material.glow == 0.0
         && preview::black(material.emissive)
-        && exactly_flags(
-            material,
-            &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
-        )
+        && (exactly_flags(material, &["VERTCOLORS", "USE_DAMAGE_MAP"])
+            || exactly_flags(
+                material,
+                &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
+            ))
         && (panels::panel_diffuse(primary)
-            || (has_slots(primary, AUXILIARY_PANEL) && diffuse_tile(primary).is_some()))
+            || ((has_slots(primary, AUXILIARY_PANEL)
+                || has_slots(primary, &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Other)]))
+                && diffuse_tile(primary).is_some()))
 }
 
 /// Identifies the colour source of a tiled primary coat with no active wear layer.

@@ -138,6 +138,45 @@ fn local(layer: &MaterialLayer) -> bool {
     layer.attribute("PaletteTint") == Some("0") && layer.palette_entry.is_none()
 }
 
+/// Resolves a solid palette colour under a separate wear image.
+pub(super) fn wear_over_solid(base: &MaterialLayer, wear: &MaterialLayer) -> bool {
+    const BLEND: (&str, TextureRole) = ("TexSlot8", TextureRole::Blend);
+    const WEAR: &[(&str, TextureRole)] = &[
+        super::COLOUR,
+        super::NORMAL,
+        ("TexSlot6", TextureRole::Blend),
+        BLEND,
+    ];
+    local(wear)
+        && base
+            .surface
+            .as_ref()
+            .is_some_and(|s| super::has_slots(s, &[super::NORMAL, BLEND]))
+        && wear.surface.as_ref().is_some_and(|s| {
+            super::has_slots(s, WEAR)
+                && super::diffuse_tile(s).is_some()
+                && !preview::chromatic(s.diffuse)
+        })
+}
+
+/// A palette-bound black coat without a diffuse image adds a constant share.
+pub(super) fn dark_wear(wear: &MaterialLayer) -> bool {
+    preview::has_paint(wear)
+        && wear.surface.as_ref().is_some_and(|s| {
+            preview::black(s.diffuse)
+                && s.textures.iter().all(|slot| {
+                    matches!(
+                        TextureRole::of(&slot.map, &slot.file),
+                        TextureRole::Normal
+                            | TextureRole::Specular
+                            | TextureRole::Blend
+                            | TextureRole::Displacement
+                            | TextureRole::Detail
+                    )
+                })
+        })
+}
+
 fn overlay_base(surface: &LayerSurface) -> bool {
     const BLEND: (&str, TextureRole) = ("TexSlot8", TextureRole::Blend);
     const DETAIL: (&str, TextureRole) = ("TexSlot7", TextureRole::Other);

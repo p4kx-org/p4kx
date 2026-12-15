@@ -118,6 +118,46 @@ fn check_single_macro(source: &str) -> TestResult {
     )
 }
 
+#[test]
+fn a_single_colour_image_modulates_only_its_share_of_a_painted_panel() -> TestResult {
+    const LOCAL: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER";
+    let parent = shared_tile_panel("1", "0.25").string_gen_mask(LOCAL);
+    let base = dielectric_layer("base")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/base_ddna.dds");
+    let dark = dielectric_layer("wear")
+        .diffuse([0.0; 3])
+        .texture("TexSlot2", "objects/test/wear_ddna.dds");
+    check_tiles(
+        &panel_status(parent, &base, &dark),
+        PAINT,
+        [0.1875, 0.375, 0.0],
+        1,
+    )
+}
+
+#[test]
+fn a_single_colour_image_on_wear_keeps_the_solid_paint_underneath() -> TestResult {
+    let parent = shared_tile_panel("0", "0.25")
+        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP")
+        .texture("TexSlot1", MACRO);
+    let base = dielectric_layer("base")
+        .texture("TexSlot2", "objects/test/base_ddna.dds")
+        .texture("TexSlot8", "objects/test/base_blend.dds");
+    let worn = dielectric_layer("wear")
+        .diffuse([0.5; 3])
+        .texture("TexSlot1", WORN)
+        .texture("TexSlot2", "objects/test/wear_ddna.dds")
+        .texture("TexSlot6", "objects/test/dust_blend.dds")
+        .texture("TexSlot8", "objects/test/wear_blend.dds");
+    check_tiles(
+        &panel_status(parent, &base, &worn),
+        PAINT,
+        [0.1875, 0.0, 0.6875],
+        2,
+    )
+}
+
 fn check_tiles(
     status: &MaterialStatus,
     entry: TintEntry,
