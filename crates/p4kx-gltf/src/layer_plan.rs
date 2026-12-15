@@ -214,8 +214,9 @@ pub(crate) fn preview_layers(material: &Material) -> Option<Layered> {
         return None;
     }
     let mut plan = layers_for(material, LayerTarget::Preview).filter(Layered::has_colour_map)?;
-    if (plan.cutout() && material.layers.len() == 2 && maps::uses_macro_ao(material))
-        || primary::weathered_macro(material)
+    if maps::uses_macro_ao(material)
+        && material.layers.len() == 2
+        && (plan.cutout() || primary::weathered_panel(material))
     {
         let own = sources_of(&material.textures, false).diffuse?;
         let scale = macro_scale(material, &own)?;

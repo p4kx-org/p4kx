@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Resolves weathered panel colour tiles and the shading shared by both layers.
+
+use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, MaterialLayer, TextureRole};
+
+use super::{COLOUR, NORMAL, diffuse_tile, exactly_flags, has_slots, opaque_surface, shared_image};
+use crate::shading::preview;
+use crate::texture_pixels;
+
+const PANEL: &[(&str, TextureRole)] = &[
+    COLOUR,
+    NORMAL,
+    ("TexSlot7", TextureRole::Detail),
+    ("TexSlot8", TextureRole::Blend),
+];
+
+pub(super) fn inactive_weathering(
+    material: &Material,
+    paint: &LayerSurface,
+    wear: &MaterialLayer,
+) -> bool {
+    const FLAGS: &[&str] = &[
+        "VERTCOLORS",
+        "WEAR_LAYER",
+        "USE_DAMAGE_MAP",
+        "PARALLAX_OCCLUSION_MAPPING",
+    ];
+    const WEATHERING: &[(&str, TextureRole)] = &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Blend)];
+    exactly_flags(material, FLAGS)
+        && has_slots(paint, PANEL)
+        && wear.palette_entry.is_some()
+        && wear.surface.as_ref().is_some_and(|surface| {
+            preview::white(surface.diffuse)
+                && has_slots(surface, WEATHERING)
+                && diffuse_tile(surface).is_some()
+        })
+}
+
+fn macro_normal(material: &Material) -> bool {
+    material.textures.iter().any(|slot| {
+        slot.map.eq_ignore_ascii_case("TexSlot3")
+            && material.texture_role(&slot.map, &slot.file) == TextureRole::Normal
+    })
+}
+
+/// Checks two active colour tiles sharing a macro normal, with or without macro shading.
+pub(crate) fn weathered_panel(material: &Material) -> bool {
+    const NORMAL_ONLY: &[&str] = &["MACRO_NORMAL_MAP", "USE_DAMAGE_MAP", "WEAR_LAYER"];
+    const SHADED: &[&str] = &[
+        "MACRO_AO_MAP",
+        "MACRO_NORMAL_MAP",
+        "VERTCOLORS",
+        "WEAR_LAYER",
+        "USE_DAMAGE_MAP",
+        "USE_DETAIL_MAPS",
+    ];
+    let [base, wear] = material.layers.as_slice() else {
+        return false;
+    };
+    let (Some(primary), Some(worn)) = (&base.surface, &wear.surface) else {
+        return false;
+    };
+    let weight = material.wear_blend();
+    if !(weight > 0.0
+        && weight < 1.0
+        && macro_normal(material)
+        && opaque_surface(material)
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && base
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+        && preview::has_paint(base)
+        && primary.is_layer_shader()
+        && preview::white(primary.diffuse)
+        && has_slots(primary, PANEL)
+        && wear
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Wear"))
+        && worn.is_layer_shader())
+    {
+        return false;
+    }
+    if material.textures.len() == 1 {
+        return exactly_flags(material, NORMAL_ONLY)
+            && base.palette_slot() == wear.palette_slot()
+            && wear.palette_entry.is_some()
+            && preview::white(worn.diffuse)
+            && has_slots(worn, PANEL)
+            && shared_image(primary, worn, DIFFUSE_SLOT) == Some(true);
+    }
+    material.textures.len() == 2
+        && exactly_flags(material, SHADED)
+        && material.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
+                && p4kx_model::is_diffuse_map(&slot.map, &slot.file)
+                && !crate::is_colour_atlas(&slot.file)
+                && crate::texture_roles::canonical(&slot.file).is_some()
+        })
+        && wear.palette_slot().is_none()
+        && !preview::chromatic(worn.diffuse)
+        && texture_pixels::metal_share(worn.specular) == 0.0
+        && has_slots(worn, &[COLOUR, NORMAL])
+        && diffuse_tile(primary).is_some()
+        && diffuse_tile(worn).is_some()
+}

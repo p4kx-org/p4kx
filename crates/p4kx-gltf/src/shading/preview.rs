@@ -38,7 +38,7 @@ pub fn preview_needs_sample(material: &Material) -> bool {
     };
     if needs_map(primary)
         || primary_paint::macro_map(material).is_some()
-        || primary_paint::weathered_macro(material)
+        || primary_paint::weathered_panel(material)
         || primary_paint::tile_colour(material) == Some(primary_paint::TileColour::Diffuse)
     {
         return true;

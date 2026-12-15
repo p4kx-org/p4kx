@@ -14,6 +14,7 @@ use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
 mod macro_paint;
+mod panels;
 mod parallax;
 
 fn dielectric_layer(name: &str) -> TestMtlMaterial {

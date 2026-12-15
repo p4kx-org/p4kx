@@ -139,22 +139,49 @@ def single_palette_tile(
     return (entry, tile) if tile else None
 
 
-def _parallax_tile(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> TextureSlot | None:
-    """Selects the primary image of two opaque paints sharing a displacement map."""
-    wear = context.materials[desc.layers[1].material]
+def _shared_height(
+    desc: MaterialDesc, context: BuildContext, primary: MaterialDesc, wear: MaterialDesc,
+) -> bool:
     flags = {"PARALLAX_OCCLUSION_MAPPING", "USE_DAMAGE_MAP", "WEAR_LAYER", "USE_DETAIL_MAPS"}
     common = {
         ("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot3", "displacement"), ("texslot6", "specular"),
     }
     height, worn_height = primary.slot("displacement"), wear.slot("displacement")
+    return (
+        flags <= desc.gen_mask <= flags | {"VERTCOLORS"}
+        and all(layer.palette == desc.palette for layer in desc.layers)
+        and _panel_slots(primary, context, common | {("texslot8", "blend")})
+        and _panel_slots(wear, context, common)
+        and height is not None and worn_height is not None and height.texture == worn_height.texture
+    )
+
+
+def _dormant_detail(
+    desc: MaterialDesc, context: BuildContext, primary: MaterialDesc, wear: MaterialDesc,
+) -> bool:
+    """Checks that the authored detail map is absent from the resolved paint."""
+    base, worn = desc.layers
+    authored = context.materials[base.material]
     if (
-        not flags <= desc.gen_mask <= flags | {"VERTCOLORS"} or desc.stated_vertex_colours is not True
-        or any(layer.palette != desc.palette for layer in desc.layers)
-        or not _opaque_layer(wear) or wear.diffuse != WHITE
-        or not _panel_slots(primary, context, common | {("texslot8", "blend")})
-        or not _panel_slots(wear, context, common)
-        or not height or not worn_height or height.texture != worn_height.texture
+        desc.gen_mask != {"PARALLAX_OCCLUSION_MAPPING", "VERTCOLORS", "USE_DAMAGE_MAP", "WEAR_LAYER"}
+        or desc.palette != base.palette or not context.palette or not context.palette.entry(worn.palette)
+        or primary.slot("detail") or authored.number("DetailDiffuse") is None
     ):
+        return False
+    common = {("texslot1", "diffuse"), ("texslot2", "normal")}
+    blend = common | {("texslot8", "blend")}
+    layouts = [blend | {("texslot7", "detail")}]
+    if worn.palette == base.palette:
+        layouts.append(common | {("texslot7", "detail"), ("texslot8", "other")})
+    return _panel_slots(authored, context, *layouts) and _panel_slots(wear, context, blend)
+
+
+def _parallax_tile(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> TextureSlot | None:
+    """Selects the active diffuse image from a verified parallax paint pair."""
+    wear = context.materials[desc.layers[1].material]
+    if desc.stated_vertex_colours is not True or not _opaque_layer(wear) or wear.diffuse != WHITE:
+        return None
+    if not (_shared_height(desc, context, primary, wear) or _dormant_detail(desc, context, primary, wear)):
         return None
     tile = _opaque_tile(primary.slot("diffuse"), context)
     other = _opaque_tile(wear.slot("diffuse"), context)

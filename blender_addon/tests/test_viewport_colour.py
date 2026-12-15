@@ -483,6 +483,73 @@ def test_parallax_paint_rejects_an_active_graph_wear_input(monkeypatch):
     assert paint is None
 
 
+DORMANT_FLAGS = ["PARALLAX_OCCLUSION_MAPPING", "VERTCOLORS", "USE_DAMAGE_MAP", "WEAR_LAYER"]
+BLEND_MAP = slot("TexSlot8", "blend", "t0008")
+DORMANT_PRIMARY = [DIFFUSE, PANEL_NORMAL, DETAIL, BLEND_MAP]
+DORMANT_WEAR = [dict(DIFFUSE, texture="t0004"), PANEL_NORMAL, BLEND_MAP]
+
+
+def dormant_parallax_paint(binding="primary", weathering="primary", **fields):
+    options = dict(
+        gen_mask=DORMANT_FLAGS, palette=binding, secondary=PaletteColours(BLUE, (0.04,) * 3, 180.0),
+        factor=BLUE if binding == "secondary" else RED,
+        layers=[layer("Primary", "x0002", palette=binding), dict(WEAR, palette=weathering)],
+        child=DORMANT_PRIMARY, child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+        wear_maps=DORMANT_WEAR,
+    )
+    options.update(fields)
+    return parallax_paint(**options)
+
+
+@pytest.mark.parametrize(("base", "wear", "aux"), [
+    ("primary", "primary", BLEND_MAP),
+    ("primary", "tertiary", BLEND_MAP),
+    ("secondary", "secondary", PANEL_AUX),
+])
+def test_parallax_without_active_detail_samples_only_the_primary(base, wear, aux):
+    child = [DIFFUSE, PANEL_NORMAL, DETAIL, aux]
+    material, paint = dormant_parallax_paint(base, wear, child=child)
+    tint = BLUE if base == "secondary" else RED
+    assert material.diffuse_color == (*tint, 1.0)
+    assert paint is not None and paint.detail is None
+    samples = {"t0001": image((0.5,) * 3)}
+    assert paint.average([(0, 0)], samples.get) == pytest.approx(tuple(c / 2 for c in tint))
+    assert paint.average([(0, 0)], {}.get) is None
+
+
+@pytest.mark.parametrize("options", [
+    {"current": BLUE},
+    {"factor": BLUE},
+    {"palette": "secondary"},
+    {"weathering": None},
+    {"weathering": "glass"},
+    {"weathering": "tertiary", "child": [DIFFUSE, PANEL_NORMAL, DETAIL, PANEL_AUX]},
+    {"weathering": "tertiary", "wear_diffuse": BLACK},
+    {"weathering": "tertiary", "wear_maps": DORMANT_WEAR[:-1]},
+    {"weathering": "tertiary", "wear_maps": [*DORMANT_WEAR[:-1], PANEL_AUX]},
+    {"weathering": "tertiary", "wear_maps": [DIFFUSE, *DORMANT_WEAR[1:]]},
+    {"wear_alpha": "opacity"},
+    {"alpha": "smoothness"},
+    {"child_params": []},
+    {"child": [*DORMANT_PRIMARY, DETAIL]},
+    {"child": [*DORMANT_PRIMARY, HEIGHT]},
+    {"child": [DIFFUSE, PANEL_NORMAL, BLEND_MAP]},
+    {"child": [dict(DIFFUSE, file="paint/atlas_diff.tif"), *DORMANT_PRIMARY[1:]]},
+    {"loadable": lambda key: key != "t0002"},
+    {"loadable": lambda key: key != "t0004"},
+    {"primary": RED_COAT, "factor": RED_COAT.tint},
+    {"gen_mask": [*DORMANT_FLAGS, "USE_DETAIL_MAPS"]},
+    {"gen_mask": [flag for flag in DORMANT_FLAGS if flag != "VERTCOLORS"]},
+    {"gen_mask": [*DORMANT_FLAGS, "USE_SPECULAR_MAPS"]},
+    {"reads_vertex_colours": None},
+    {"layer_shares": [0.8, 0.2]},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.1"}]},
+])
+def test_dormant_parallax_needs_verified_slots_and_inactive_wear(options):
+    _, paint = dormant_parallax_paint(**options)
+    assert paint is None
+
+
 def black_wear_panel(**fields):
     options = dict(
         child=[DIFFUSE, PANEL_NORMAL, DETAIL, PANEL_AUX],

@@ -9,6 +9,9 @@ use super::maps;
 use crate::shading::preview;
 use crate::texture_pixels;
 
+mod panels;
+pub(crate) use panels::weathered_panel;
+
 pub(super) fn flag(material: &Material, name: &str) -> bool {
     material
         .string_gen_mask
@@ -202,65 +205,6 @@ fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSur
         && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
 }
 
-/// Matches a paint and wear pair whose two colour tiles share one macro multiplier.
-pub(crate) fn weathered_macro(material: &Material) -> bool {
-    const FLAGS: &[&str] = &[
-        "MACRO_AO_MAP",
-        "MACRO_NORMAL_MAP",
-        "VERTCOLORS",
-        "WEAR_LAYER",
-        "USE_DAMAGE_MAP",
-        "USE_DETAIL_MAPS",
-    ];
-    const BASE: &[(&str, TextureRole)] = &[
-        COLOUR,
-        NORMAL,
-        ("TexSlot7", TextureRole::Detail),
-        ("TexSlot8", TextureRole::Blend),
-    ];
-    let [base, wear] = material.layers.as_slice() else {
-        return false;
-    };
-    let (Some(primary), Some(worn)) = (&base.surface, &wear.surface) else {
-        return false;
-    };
-    let weight = material.wear_blend();
-    material.textures.len() == 2
-        && weight > 0.0
-        && weight < 1.0
-        && opaque_surface(material)
-        && material.glow == 0.0
-        && preview::black(material.emissive)
-        && exactly_flags(material, FLAGS)
-        && material.textures.iter().any(|slot| {
-            slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
-                && p4kx_model::is_diffuse_map(&slot.map, &slot.file)
-                && !crate::is_colour_atlas(&slot.file)
-                && crate::texture_roles::canonical(&slot.file).is_some()
-        })
-        && material.textures.iter().any(|slot| {
-            slot.map.eq_ignore_ascii_case("TexSlot3")
-                && material.texture_role(&slot.map, &slot.file) == TextureRole::Normal
-        })
-        && base
-            .attribute("Name")
-            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
-        && preview::has_paint(base)
-        && primary.is_layer_shader()
-        && preview::white(primary.diffuse)
-        && has_slots(primary, BASE)
-        && diffuse_tile(primary).is_some()
-        && wear
-            .attribute("Name")
-            .is_some_and(|s| s.eq_ignore_ascii_case("Wear"))
-        && wear.palette_slot().is_none()
-        && worn.is_layer_shader()
-        && !preview::chromatic(worn.diffuse)
-        && texture_pixels::metal_share(worn.specular) == 0.0
-        && has_slots(worn, &[COLOUR, NORMAL])
-        && diffuse_tile(worn).is_some()
-}
-
 fn exactly_flags(material: &Material, flags: &[&str]) -> bool {
     flags.iter().all(|value| flag(material, value))
         && material
@@ -323,6 +267,9 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
         return None;
     }
     let tile = diffuse_tile(surface)?;
+    if !same_slot && !coloured && panels::inactive_weathering(material, surface, wear) {
+        return Some(TileColour::Diffuse);
+    }
     if !same_slot
         && wear
             .attribute("PaletteTint")

@@ -112,7 +112,7 @@ fn layer_key(material: &Material) -> Option<String> {
         return None;
     }
     if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
-        || (plan.macro_ao.is_some() && !plan.cutout() && primary::weathered_macro(material))
+        || primary::weathered_panel(material)
     {
         return Some(plan.fingerprint(false));
     }
