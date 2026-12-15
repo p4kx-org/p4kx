@@ -13,6 +13,8 @@ use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
+mod parallax;
+
 fn dielectric_layer(name: &str) -> TestMtlMaterial {
     TestMtlMaterial::new(name)
         .shader("Layer")
@@ -34,16 +36,14 @@ fn shared_tile_panel(binding: &str, weight: &str) -> TestMtlMaterial {
 fn tiled_status(binding: &str, weight: &str, image_path: &str) -> MaterialStatus {
     let tile = dielectric_layer("base").texture("TexSlot1", DIFFUSE);
     let wear = dielectric_layer("weathering").texture("TexSlot1", image_path);
-    panel_status(binding, weight, &tile, &wear)
+    panel_status(shared_tile_panel(binding, weight), &tile, &wear)
 }
 
 fn panel_status(
-    binding: &str,
-    weight: &str,
+    parent: TestMtlMaterial,
     tile: &TestMtlMaterial,
     wear: &TestMtlMaterial,
 ) -> MaterialStatus {
-    let parent = shared_tile_panel(binding, weight);
     layer_textures::status(
         &cube_materials(parent),
         vec![
@@ -79,7 +79,7 @@ fn inactive_black_wear_leaves_the_primary_diffuse_as_the_only_colour_map() -> Te
             .texture("TexSlot8", "objects/test/base_aux.dds")
             .texture("TexSlot6", super::REFLECTION),
     ] {
-        let status = panel_status("0", "0", &detail_coat(), &wear);
+        let status = panel_status(shared_tile_panel("0", "0"), &detail_coat(), &wear);
         let material = status
             .library()
             .and_then(|lib| lib.material(1))
@@ -147,7 +147,7 @@ fn ambiguous_wear_does_not_authorise_a_primary_only_sample() -> TestResult {
             PAINT,
         ),
     ] {
-        let status = panel_status(binding, weight, &tile, &wear);
+        let status = panel_status(shared_tile_panel(binding, weight), &tile, &wear);
         let material = status
             .library()
             .and_then(|lib| lib.material(1))

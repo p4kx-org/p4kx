@@ -98,6 +98,10 @@ fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
     }) {
         return None;
     }
+    diffuse_path(surface)
+}
+
+fn diffuse_path(surface: &LayerSurface) -> Option<String> {
     let mut diffuse = surface
         .textures
         .iter()
@@ -127,17 +131,61 @@ fn has_slots(surface: &LayerSurface, layout: &[(&str, TextureRole)]) -> bool {
         })
 }
 
-fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
-    const NORMAL: (&str, TextureRole) = ("TexSlot2", TextureRole::Normal);
-    const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
-    const PRIMARY: &[(&str, TextureRole)] = &[
-        (DIFFUSE_SLOT, TextureRole::Diffuse),
+const COLOUR: (&str, TextureRole) = (DIFFUSE_SLOT, TextureRole::Diffuse);
+const NORMAL: (&str, TextureRole) = ("TexSlot2", TextureRole::Normal);
+const REFLECTION: (&str, TextureRole) = ("TexSlot6", TextureRole::Specular);
+const DISPLACEMENT: (&str, TextureRole) = ("TexSlot3", TextureRole::Displacement);
+
+fn displaced_panel(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
+    const PAINT: &[(&str, TextureRole)] = &[
+        COLOUR,
         NORMAL,
-        ("TexSlot7", TextureRole::Detail),
-        AUXILIARY,
+        DISPLACEMENT,
+        REFLECTION,
+        ("TexSlot8", TextureRole::Blend),
     ];
-    const WEATHERING: &[(&str, TextureRole)] =
-        &[NORMAL, ("TexSlot6", TextureRole::Specular), AUXILIARY];
+    const WEAR: &[(&str, TextureRole)] = &[COLOUR, NORMAL, DISPLACEMENT, REFLECTION];
+    let allowed = material.string_gen_mask.split('%').all(|value| {
+        matches!(
+            value,
+            "" | "VERTCOLORS"
+                | "WEAR_LAYER"
+                | "USE_DAMAGE_MAP"
+                | "USE_DETAIL_MAPS"
+                | "PARALLAX_OCCLUSION_MAPPING"
+        )
+    });
+    // The blend mask is local to the primary surface.
+    allowed
+        && flag(material, "USE_DETAIL_MAPS")
+        && flag(material, "USE_DAMAGE_MAP")
+        && preview::white(wear.diffuse)
+        && has_slots(primary, PAINT)
+        && has_slots(wear, WEAR)
+        && shared_image(primary, wear, DISPLACEMENT.0) == Some(true)
+        && shared_image(primary, wear, DIFFUSE_SLOT) == Some(false)
+}
+
+fn shared_image(primary: &LayerSurface, wear: &LayerSurface, name: &str) -> Option<bool> {
+    fn path(surface: &LayerSurface, name: &str) -> Option<String> {
+        if name == DIFFUSE_SLOT {
+            return diffuse_path(surface);
+        }
+        let slot = surface
+            .textures
+            .iter()
+            .find(|slot| slot.map.eq_ignore_ascii_case(name))?;
+        crate::texture_roles::canonical(&slot.file)
+    }
+
+    Some(path(primary, name)?.eq_ignore_ascii_case(&path(wear, name)?))
+}
+
+fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
+    const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
+    const PRIMARY: &[(&str, TextureRole)] =
+        &[COLOUR, NORMAL, ("TexSlot7", TextureRole::Detail), AUXILIARY];
+    const WEATHERING: &[(&str, TextureRole)] = &[NORMAL, REFLECTION, AUXILIARY];
 
     // These inactive, unbound wear layers supply no competing base colour.
     preview::black(wear.diffuse)
@@ -162,7 +210,7 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     let [base, wear] = material.layers.as_slice() else {
         return None;
     };
-    if !material.textures.is_empty() || !flag(material, "VERTCOLORS") {
+    if !material.textures.is_empty() {
         return None;
     }
     let Coat { paint, surface } = coat(material)?;
@@ -172,8 +220,20 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     {
         return None;
     }
-    let tile = diffuse_tile(surface)?;
     let same_slot = base.palette_slot() == wear.palette_slot();
+    let wear_surface = wear.surface.as_ref()?;
+    let coloured = preview::chromatic(paint.specular);
+    if flag(material, "PARALLAX_OCCLUSION_MAPPING")
+        && same_slot
+        && !coloured
+        && displaced_panel(material, surface, wear_surface)
+    {
+        return Some(TileColour::Diffuse);
+    }
+    if !flag(material, "VERTCOLORS") {
+        return None;
+    }
+    let tile = diffuse_tile(surface)?;
     if !same_slot
         && wear
             .attribute("PaletteTint")
@@ -181,9 +241,8 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     {
         return None;
     }
-    let wear_surface = wear.surface.as_ref()?;
-    let needs_match = preview::chromatic(paint.specular)
-        || (!same_slot && !black_panel_wear(material, surface, wear_surface));
+    let needs_match =
+        coloured || (!same_slot && !black_panel_wear(material, surface, wear_surface));
     if needs_match && !diffuse_tile(wear_surface)?.eq_ignore_ascii_case(&tile) {
         return None;
     }
