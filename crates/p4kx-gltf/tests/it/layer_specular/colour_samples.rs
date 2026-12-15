@@ -15,6 +15,7 @@ use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
 mod plain;
+mod polished;
 const COLOURED: &str = "objects/test/trim_spec_colored.dds";
 const SPECULAR: &str = "objects/test/trim_specular.dds";
 const CYAN: [u8; 4] = [0, 255, 255, 255];
@@ -212,28 +213,6 @@ fn a_scene_keeps_paint_separate_from_samples_of_the_same_layer() -> TestResult {
             "slot {name}"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn bare_metal_with_only_a_reflection_tile_can_supply_its_own_colour() -> TestResult {
-    let child = TestMtlMaterial::new("metal")
-        .shader("Layer")
-        .diffuse([0.0; 3])
-        .specular([1.0; 3])
-        .texture("TexSlot6", COLOURED);
-    let mut model = scene_support::read_cube()?;
-    model.materials = layer_textures::status(
-        &super::cube_materials(super::parent("HardSurface", "")),
-        vec![("layers/primary", TestMtl::single(&child).cryxml())],
-    );
-    let loader = Stub::default()
-        .sized()
-        .with(COLOURED, &layer_textures::uniform(CYAN)?);
-    let options = GlbOptions::default().with_colour_samples();
-    let glb = colours(&model, &options, &loader)?;
-    let pbr = support::material(&glb, NAME)?.pbr_metallic_roughness();
-    assert_eq!(pbr.base_color_factor(), [0.0, 1.0, 1.0, 1.0]);
     Ok(())
 }
 

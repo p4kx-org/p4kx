@@ -124,6 +124,15 @@ fn palette() -> TintPalette {
     TintPalette::new("paint", [PAINT, PAINT, dark], [1.0; 3])
 }
 
+fn stencil(colour: &str) -> TestMtlMaterial {
+    top_coat("Secondary", "0", "2")
+        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%SECONDARY_LAYER%STENCIL_MAP%IRIDESCENCE")
+        .texture("TexSlot7", "objects/test/finish_diff.dds")
+        .public_param("StencilDiffuseColor", "1,1,1")
+        .public_param("StencilDiffuseColor2", colour)
+        .public_param("StencilDiffuseColor3", "1,1,1")
+}
+
 #[test]
 fn matching_palette_reflections_survive_weathering_with_different_tiles() -> TestResult {
     let model = scene_support::read_cube()?;
@@ -152,6 +161,12 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         (plain.texture("TexSlot1", "unrelated_diff.dds"), false),
         (macro_panel("1"), true),
         (macro_panel("2"), false),
+        (stencil("1,1,1"), true),
+        (stencil("1,0,0"), false),
+        (
+            stencil("1,1,1").texture("TexSlot7", "other_diff.tif"),
+            false,
+        ),
     ] {
         let status = panel_status(parent, &tile(DIFFUSE), &tile(OTHER));
         let part = ScenePart::new(&model, &status).with_palette(&palette);

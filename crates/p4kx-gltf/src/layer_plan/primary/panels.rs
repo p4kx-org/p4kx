@@ -125,7 +125,7 @@ fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f3
     if secondary == super::flag(material, "WEAR_LAYER")
         || !base.attribute("Name")?.eq_ignore_ascii_case("Primary")
         || !top.attribute("Name")?.eq_ignore_ascii_case(name)
-        || !opaque_surface(material)
+        || !super::opaque_coat(material)
     {
         return None;
     }
@@ -194,6 +194,7 @@ fn tiled_wear(material: &Material) -> bool {
 /// Matches an active secondary finish or wear over solid or textured paint.
 pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
     material.textures.is_empty()
+        && !super::flag(material, "STENCIL_MAP")
         && tiles.len() == 2
         && tiles
             .iter()
@@ -219,15 +220,37 @@ fn painted_tile(layer: &MaterialLayer) -> bool {
         })
 }
 
+fn reflection_maps(material: &Material) -> bool {
+    const TINTS: [&str; 3] = [
+        "StencilDiffuseColor",
+        "StencilDiffuseColor2",
+        "StencilDiffuseColor3",
+    ];
+    if !super::flag(material, "STENCIL_MAP") {
+        return material.textures.is_empty() || super::macro_source(material).is_some();
+    }
+    if !super::flag(material, "IRIDESCENCE")
+        || super::flag(material, "STENCIL_AS_STICKER")
+        || !TINTS
+            .iter()
+            .all(|key| material.public_colour(key).is_some_and(preview::white))
+    {
+        return false;
+    }
+    let [stencil] = material.textures.as_slice() else {
+        return false;
+    };
+    stencil.map.eq_ignore_ascii_case("TexSlot7")
+        && p4kx_model::is_diffuse_map(DIFFUSE_SLOT, &stencil.file)
+        && crate::texture_roles::canonical(&stencil.file).is_some()
+}
+
 /// Checks that every contributing layer uses the same palette reflection.
 pub(crate) fn shared_reflection(material: &Material) -> bool {
     let Some((base, top, weight)) = panel_pair(material) else {
         return false;
     };
-    if base.palette_slot().is_none()
-        || !painted_tile(base)
-        || (!material.textures.is_empty() && super::macro_source(material).is_none())
-    {
+    if base.palette_slot().is_none() || !painted_tile(base) || !reflection_maps(material) {
         return false;
     }
     let same_paint = base.palette_slot() == top.palette_slot() && preview::has_paint(top);

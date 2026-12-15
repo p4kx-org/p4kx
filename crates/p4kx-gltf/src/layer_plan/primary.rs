@@ -54,12 +54,15 @@ struct Coat<'material> {
 }
 
 fn opaque_surface(material: &Material) -> bool {
+    opaque_coat(material) && !flag(material, "STENCIL_MAP")
+}
+
+fn opaque_coat(material: &Material) -> bool {
     material.shader.eq_ignore_ascii_case("HardSurface")
         && material.alpha_test <= 0.0
         && material.opacity >= 1.0
         && !crate::material_alpha::uses_alpha(material)
         && material.stencil().is_none()
-        && !flag(material, "STENCIL_MAP")
 }
 
 fn coat(material: &Material) -> Option<Coat<'_>> {
@@ -111,6 +114,38 @@ fn macro_source(material: &Material) -> Option<(Source, f32)> {
     }
     let scale = maps::macro_scale(material, &source)?;
     Some((source, scale))
+}
+
+/// Matches a bare metallic finish whose only colour source is a reflection tile.
+pub(crate) fn polished(material: &Material, layers: &[super::LayerPlan]) -> bool {
+    let ([coat], [tile]) = (material.layers.as_slice(), layers) else {
+        return false;
+    };
+    let Some(surface) = &coat.surface else {
+        return false;
+    };
+    let Some((reflection, _)) = &tile.specular_map else {
+        return false;
+    };
+    opaque_surface(material)
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && coat
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+        && coat.attribute("PaletteTint") == Some("0")
+        && coat.palette_entry.is_none()
+        && !tile.cutout
+        && tile.diffuse.is_none()
+        && tile.metal >= 1.0
+        && !crate::is_colour_atlas(&reflection.path)
+        && surface.is_layer_shader()
+        && preview::black(surface.diffuse)
+        && has_slots(
+            surface,
+            &[NORMAL, REFLECTION, ("TexSlot8", TextureRole::Blend)],
+        )
+        && macro_source(material).is_some()
 }
 
 fn diffuse_tile(surface: &LayerSurface) -> Option<String> {

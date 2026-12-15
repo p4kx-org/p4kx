@@ -113,6 +113,7 @@ fn layer_key(material: &Material) -> Option<String> {
         return None;
     }
     if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
+        || primary::polished(material, &plan.layers)
         || primary::tinted_panel(material)
         || primary::blended_panel(material, &plan.layers)
         || primary::weathered_panel(material)
