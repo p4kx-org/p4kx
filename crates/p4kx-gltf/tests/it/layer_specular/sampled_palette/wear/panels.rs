@@ -49,6 +49,48 @@ fn palette() -> TintPalette {
 }
 
 #[test]
+fn matching_palette_reflections_survive_weathering_with_different_tiles() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let entry = TintEntry {
+        tint: [0.107; 3],
+        specular: [0.195, 0.305, 0.242],
+        ..PAINT
+    };
+    let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
+    for (binding, weight, reflected) in [
+        ("1", "0.18", true),
+        ("1", "0", true),
+        ("1", "bad", false),
+        ("2", "0.18", false),
+    ] {
+        let status = panel_status(
+            shared_tile_panel(binding, weight),
+            &tile(DIFFUSE),
+            &tile(OTHER),
+        );
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let loader = Stub::default();
+        let options = GlbOptions::default();
+        let (original, _) = scene_support::write(&scene, &options, &loader)?;
+        let (sampled, _) = scene_support::write(&scene, &options.with_colour_samples(), &loader)?;
+        let expected = if reflected {
+            entry.specular
+        } else {
+            colour(&original, NAME)?
+        };
+        let actual = colour(&sampled, NAME)?;
+        assert!(
+            scene_support::close(actual, expected),
+            "{binding} {weight}: {actual:?}"
+        );
+        assert!(loader.calls().is_empty(), "constant palette reflection");
+    }
+    Ok(())
+}
+
+#[test]
 fn identical_active_colours_or_zero_wear_need_one_diffuse_image() -> TestResult {
     let model = scene_support::read_cube()?;
     let palette = palette();

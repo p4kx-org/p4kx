@@ -173,8 +173,9 @@ fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
         return None;
     }
     if !preview::black(paint.tint) {
-        return (primary::tile_colour(material) == Some(primary::TileColour::Reflection))
-            .then(|| preview::painted_shading(material).colour);
+        return (primary::tile_colour(material) == Some(primary::TileColour::Reflection)
+            || (primary::shared_reflection(material) && !preview::preview_needs_sample(material)))
+        .then(|| preview::painted_shading(material).colour);
     }
     if preview::preview_needs_sample(material) {
         return None;

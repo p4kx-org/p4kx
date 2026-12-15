@@ -86,6 +86,35 @@ pub(super) fn inactive_weathering(
         })
 }
 
+/// Checks that both tiled coats use the same reflection throughout their blend.
+pub(crate) fn shared_reflection(material: &Material) -> bool {
+    let [base, wear] = material.layers.as_slice() else {
+        return false;
+    };
+    let Some(weight) = super::wear_weight(material, wear) else {
+        return false;
+    };
+    opaque_surface(material)
+        && material.textures.is_empty()
+        && base
+            .attribute("Name")
+            .is_some_and(|name| name.eq_ignore_ascii_case("Primary"))
+        && base.palette_slot().is_some()
+        && base.palette_slot() == wear.palette_slot()
+        && material.layers.iter().enumerate().all(|(index, layer)| {
+            preview::has_paint(layer)
+                && layer.surface.as_ref().is_some_and(|surface| {
+                    surface.is_layer_shader()
+                        && ((index == 1 && weight == 0.0) || preview::white(surface.diffuse))
+                        && surface.textures.iter().any(|slot| {
+                            slot.map.eq_ignore_ascii_case(NORMAL.0)
+                                && TextureRole::of(&slot.map, &slot.file) == NORMAL.1
+                                && crate::texture_roles::canonical(&slot.file).is_some()
+                        })
+                })
+        })
+}
+
 fn macro_normal(material: &Material) -> bool {
     material.textures.iter().any(|slot| {
         slot.map.eq_ignore_ascii_case("TexSlot3")

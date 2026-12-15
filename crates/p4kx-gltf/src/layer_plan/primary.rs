@@ -11,7 +11,7 @@ use crate::texture_pixels;
 use crate::texture_roles::{self, Source};
 
 mod panels;
-pub(crate) use panels::{tinted_panel, weathered_panel};
+pub(crate) use panels::{shared_reflection, tinted_panel, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {
     material
@@ -20,13 +20,14 @@ pub(super) fn flag(material: &Material, name: &str) -> bool {
         .any(|value| value == name)
 }
 
-pub(super) fn disabled_wear(material: &Material, wear: &MaterialLayer) -> bool {
+fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
     let mut weights = material
         .public_params
         .iter()
         .filter(|(name, _)| name.eq_ignore_ascii_case("WearBlendBase"));
-    // The usual zero default also covers unreadable values, which cannot prove sole coverage.
-    material.opacity.to_bits() == 1.0_f32.to_bits()
+    // The default weight also covers unreadable values, which cannot prove sole coverage.
+    let weight = weights.next()?.1.trim().parse::<f32>().ok()?;
+    (material.opacity.to_bits() == 1.0_f32.to_bits()
         && flag(material, "WEAR_LAYER")
         && wear
             .attribute("Name")
@@ -35,10 +36,13 @@ pub(super) fn disabled_wear(material: &Material, wear: &MaterialLayer) -> bool {
             .surface
             .as_ref()
             .is_some_and(LayerSurface::is_layer_shader)
-        && weights
-            .next()
-            .is_some_and(|(_, value)| value.trim().parse::<f32>() == Ok(0.0))
         && weights.next().is_none()
+        && (0.0..=1.0).contains(&weight))
+    .then_some(weight)
+}
+
+pub(super) fn disabled_wear(material: &Material, wear: &MaterialLayer) -> bool {
+    wear_weight(material, wear) == Some(0.0)
 }
 
 struct Coat<'material> {
