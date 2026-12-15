@@ -14,6 +14,7 @@ fn layer(at: usize, share: f32) -> LayerPlan {
         diffuse: None,
         normal: None,
         specular_map: None,
+        diffuse_if_unreflected: false,
         colour: [1.0; 3],
         specular: [0.0; 3],
         metal: 0.0,

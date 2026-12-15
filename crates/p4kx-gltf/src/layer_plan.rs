@@ -42,6 +42,8 @@ pub(crate) struct LayerPlan {
     pub(crate) normal: Option<(Source, [f32; 2])>,
     /// The selected child specular map and its UV repeats.
     pub(crate) specular_map: Option<(Source, [f32; 2])>,
+    /// Keeps the diffuse tint when the reflection image has a unit scale and cannot be read.
+    pub(crate) diffuse_if_unreflected: bool,
     /// The layer's diffuse colour times its tint, which the diffuse map multiplies.
     pub(crate) colour: [f32; 3],
     /// The layer's specular colour, which its colour moves towards by its metalness.
@@ -158,6 +160,7 @@ fn plan_of(
         diffuse: tiled(found.diffuse, DIFFUSE_SLOT),
         normal: tiled(found.normal, normal_slot),
         specular_map,
+        diffuse_if_unreflected: false,
         colour: shaded.layer.diffuse,
         specular: shaded.layer.specular,
         metal: shaded.layer.metal,
@@ -187,6 +190,15 @@ fn layers_for(material: &Material, target: LayerTarget) -> Option<Layered> {
         .filter_map(|layer| plan_of(material, target, layer, &mut refused))
         .collect();
     layers.truncate(MAX_BAKED_LAYERS);
+    if mask.is_none()
+        && let [base] = layers.as_mut_slice()
+    {
+        base.diffuse_if_unreflected = base.specular_map.is_some()
+            && base.diffuse.is_some()
+            && preview::white(base.specular)
+            && !preview::black(base.colour)
+            && crate::shading::unpainted_dark_tile(material);
+    }
     if target == LayerTarget::Preview
         && let [base] = layers.as_mut_slice()
         && base.diffuse.is_none()

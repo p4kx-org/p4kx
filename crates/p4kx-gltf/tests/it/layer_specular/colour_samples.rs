@@ -217,6 +217,47 @@ fn a_scene_keeps_paint_separate_from_samples_of_the_same_layer() -> TestResult {
 }
 
 #[test]
+fn a_missing_reflection_keeps_the_tinted_image_in_both_exports() -> TestResult {
+    let tint = p4kx_model::srgb8_to_linear(64);
+    let model = mapped_metal(tint, COLOURED)?;
+    let red = layer_textures::uniform([255, 0, 0, 255])?;
+    let material = model
+        .materials
+        .library()
+        .and_then(|lib| lib.materials.get(1))
+        .ok_or("metal panel")?;
+    let diffuse = || Stub::default().sized().with(DIFFUSE, &red);
+    for loader in [
+        diffuse(),
+        diffuse().sized_as(COLOURED, (16_384, 16_384)),
+        diffuse()
+            .sized_as(COLOURED, (2, 2))
+            .failing(COLOURED, TextureLoadError::Unreadable(COLOURED.into())),
+    ] {
+        let preview = p4kx_gltf::layered_base_texture(material, &loader, 0).ok_or("preview")?;
+        let expected = [64, 0, 0, 255];
+        assert!(support::near(
+            preview.image.pixels().first_chunk::<4>().copied(),
+            expected
+        ));
+        let mut bytes = Vec::new();
+        p4kx_gltf::write_glb_with(&model, &support::textured(), &loader, &mut bytes)?;
+        let textured = p4kx_testkit::check_glb(&bytes)?;
+        let base = layer_textures::base_of(&textured, NAME)?;
+        assert!(
+            support::near(base.pixel(0, 0), expected),
+            "tinted layer texel: {:?}",
+            base.pixel(0, 0)
+        );
+        let plain = GlbOptions::default();
+        let original = colours(&model, &plain, &loader)?;
+        let sampled = colours(&model, &plain.with_colour_samples(), &loader)?;
+        check_sample(&original, &sampled, [tint, 0.0, 0.0])?;
+    }
+    Ok(())
+}
+
+#[test]
 fn unreadable_tiles_leave_the_original_metal_colour() -> TestResult {
     let model = mapped_metal(p4kx_model::srgb8_to_linear(64), COLOURED)?;
     let mut loader = Stub::default().sized();

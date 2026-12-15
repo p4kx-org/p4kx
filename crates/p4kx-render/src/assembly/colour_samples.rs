@@ -27,7 +27,10 @@ struct Samples {
 
 impl TextureLoader for Samples {
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError> {
-        if path == "objects/test/missing_diff.dds" {
+        if matches!(
+            path,
+            "objects/test/missing_diff.dds" | "objects/test/missing_spec.dds"
+        ) {
             self.missing_requested.store(true, Ordering::Relaxed);
             return Err(TextureLoadError::NotFound);
         }

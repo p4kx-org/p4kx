@@ -98,6 +98,9 @@ impl Layered {
                 if layer.cutout {
                     text.push_str("|cutout");
                 }
+                if layer.diffuse_if_unreflected {
+                    text.push_str("|unreflected-diffuse");
+                }
                 layer.append_specular_fingerprint(&mut text);
             }
         }

@@ -51,6 +51,11 @@ fn a_white_reflectance_scale_is_not_the_colour_of_a_mapped_metal() -> TestResult
             expected,
             "{flags} {slot} {map}"
         );
+        assert_eq!(
+            preview_base(mat, false),
+            (expected, None),
+            "untextured preview of {flags} {slot} {map}"
+        );
     }
     Ok(())
 }

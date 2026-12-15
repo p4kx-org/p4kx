@@ -22,6 +22,7 @@ fn layer(at: usize, share: f32) -> LayerPlan {
         diffuse: None,
         normal: None,
         specular_map: None,
+        diffuse_if_unreflected: false,
         finish: Some(SurfaceFinish::new(0.5, Some(0.8))),
         roughness: 0.6,
         colour: [1.0; 3],

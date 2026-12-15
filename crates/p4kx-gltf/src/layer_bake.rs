@@ -141,6 +141,9 @@ fn layer_colour(
         (Some(tile), Some((_, repeats))) => tinted_tile(tile, *repeats, uv, layer.colour),
         _ => layer.colour,
     };
+    if reflected.is_none() && layer.diffuse_if_unreflected {
+        return mixed;
+    }
     let reflectance = reflected.unwrap_or(Reflectance {
         colour: layer.specular,
         metallic: layer.metal,

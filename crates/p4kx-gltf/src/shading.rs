@@ -57,32 +57,31 @@ impl Shading {
         {
             return unit(material.diffuse);
         }
-        let [layer] = material.layers.as_slice() else {
-            return self.colour;
-        };
-        if !self.metal
-            || !preview::white(self.specular)
-            || preview::black(self.diffuse)
-            || layer.palette_entry.is_some()
-            || !layer
-                .surface
-                .as_ref()
-                .is_some_and(|s| luminance(s.diffuse) < DARK_DIFFUSE)
-        {
+        if !self.metal || !preview::white(self.specular) || !unpainted_dark_tile(material) {
             return self.colour;
         }
         let source = crate::texture_roles::sources_of(&material.textures, false).diffuse;
-        let mapped =
-            crate::layer_plan::export_layers(material, source.as_ref()).is_some_and(|plan| {
-                plan.mask.is_none()
-                    && plan
-                        .layers
-                        .first()
-                        .is_some_and(|tile| tile.diffuse.is_some() && tile.specular_map.is_some())
-            });
-        // Unit reflectance scales the map. Only the tinted diffuse carries a flat colour.
-        if mapped { self.diffuse } else { self.colour }
+        if crate::layer_plan::export_layers(material, source.as_ref()).is_some_and(|plan| {
+            plan.layers
+                .first()
+                .is_some_and(|tile| tile.diffuse_if_unreflected)
+        }) {
+            self.diffuse
+        } else {
+            self.colour
+        }
     }
+}
+
+pub(crate) fn unpainted_dark_tile(material: &Material) -> bool {
+    let [layer] = material.layers.as_slice() else {
+        return false;
+    };
+    layer.palette_entry.is_none()
+        && layer
+            .surface
+            .as_ref()
+            .is_some_and(|s| luminance(s.diffuse) < DARK_DIFFUSE)
 }
 
 fn plain(material: &Material) -> Shading {

@@ -174,10 +174,15 @@ pub fn preview_base(material: &Material, plain_map: bool) -> ([f32; 3], Option<S
             return (specular, Some(map));
         }
     }
-    let colour = painted_shading(material).colour;
+    let shade = painted_shading(material);
     let path = plain_map
         .then(|| crate::diffuse_texture_path(material))
         .flatten();
+    let colour = if path.is_none() && !material.layers.is_empty() {
+        shade.flat_colour(material)
+    } else {
+        shade.colour
+    };
     (colour, path)
 }
 

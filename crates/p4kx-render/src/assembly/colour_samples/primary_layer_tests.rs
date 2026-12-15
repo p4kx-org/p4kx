@@ -30,6 +30,47 @@ fn trim_ship(cutoff: f32, second: TestMtlMaterial) -> ArchiveBuilder {
     super::with_layer(&library, &layer)
 }
 
+#[test]
+fn missing_colour_and_reflection_keep_a_dark_metal_tint() -> TestResult {
+    let panel = TestMtlMaterial::new("panel")
+        .shader("HardSurface")
+        .string_gen_mask("%USE_SPECULAR_MAPS")
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/paint.mtl"),
+            ("TintColor", "0.5,0.5,0.5"),
+        ]);
+    let library = TestMtl::multi(&[
+        TestMtlMaterial::new("unused"),
+        panel,
+        TestMtlMaterial::new("other"),
+    ]);
+    let layer = TestMtl::single(
+        &TestMtlMaterial::new("paint")
+            .shader("Layer")
+            .diffuse([0.03125; 3])
+            .specular([1.0; 3])
+            .texture("TexSlot1", "objects/test/missing_diff.tif")
+            .texture("TexSlot6", "objects/test/missing_spec.tif"),
+    );
+    let archive = super::with_layer(&library, &layer);
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        let samples = super::Samples::default();
+        let scene = super::build(&archive, mode, &samples)?;
+        let panel = scene
+            .items
+            .iter()
+            .find(|item| item.library_slot == Some(1))
+            .ok_or("missing paint")?;
+        assert_eq!(
+            panel.colour,
+            [0.015_625, 0.015_625, 0.015_625, 1.0],
+            "{mode:?}"
+        );
+    }
+    Ok(())
+}
+
 fn masked_ship(cutoff: f32) -> ArchiveBuilder {
     let label = TestMtlMaterial::new("label")
         .shader("Illum")
