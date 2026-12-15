@@ -106,7 +106,39 @@ pub fn layered_base_textures(
     loader: &dyn TextureLoader,
     mip: u32,
 ) -> Vec<Option<LoadedTexture>> {
-    let mut results: Vec<Option<LoadedTexture>> = materials.iter().map(|_| None).collect();
+    map_previews(materials, loader, mip, |_, _, _, image| Some(image))
+}
+
+pub(crate) fn layered_base_samples(
+    materials: &[&Material],
+    loader: &dyn TextureLoader,
+    mip: u32,
+) -> Vec<Option<[f32; 3]>> {
+    map_previews(materials, loader, mip, |material, job, decoded, image| {
+        let Some(plan) = job.layered.as_ref().filter(|plan| plan.cutout()) else {
+            return image.mean_colour();
+        };
+        if image.uses_opacity() {
+            return image.mean_at_cutoff(material.alpha_test);
+        }
+        // Only a loaded RGB tile proves that the entire primary layer contributes.
+        let primary = plan.layers.first()?;
+        let (source, _) = primary.diffuse.as_ref()?;
+        let tile = decoded.get(&source.path)?.as_ref().ok()?;
+        if tile.has_alpha || tile.image.pixels().is_empty() {
+            return None;
+        }
+        image.mean_colour()
+    })
+}
+
+fn map_previews<T: Send>(
+    materials: &[&Material],
+    loader: &dyn TextureLoader,
+    mip: u32,
+    finish: impl Fn(&Material, &Job, &Decoded, LoadedTexture) -> Option<T> + Sync,
+) -> Vec<Option<T>> {
+    let mut results: Vec<Option<T>> = materials.iter().map(|_| None).collect();
     let (positions, planned): (Vec<usize>, Vec<Job>) = materials
         .iter()
         .enumerate()
@@ -133,7 +165,7 @@ pub fn layered_base_textures(
                 .filter(|(_, fits)| **fits)
                 .map(|(job, _)| job.job()),
         );
-        let made: Vec<Option<LoadedTexture>> = chunk
+        let made: Vec<Option<T>> = chunk
             .par_iter()
             .zip(&fits)
             .enumerate()
@@ -143,7 +175,8 @@ pub fn layered_base_textures(
                 }
                 let at = done + offset;
                 let material = materials.get(*positions.get(at)?)?;
-                preview(material, job.job(), planned.get(at)?, &decoded, &store)
+                let image = preview(material, job.job(), planned.get(at)?, &decoded, &store)?;
+                finish(material, job.job(), &decoded, image)
             })
             .collect();
         store.keep(decoded, next.iter().map(PreparedTextureJob::job));

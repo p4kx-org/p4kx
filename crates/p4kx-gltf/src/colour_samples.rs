@@ -7,8 +7,8 @@ use p4kx_model::Material;
 
 use crate::instance::Instance;
 use crate::layer_fallback;
-use crate::layer_plan::{LayerPlan, preview_layers, primary, uses_layer_cutout};
-use crate::layer_view::layered_base_textures;
+use crate::layer_plan::{LayerPlan, preview_layers, primary};
+use crate::layer_view;
 use crate::layout::Layout;
 use crate::material_alpha::alpha_of;
 use crate::materials::Slot;
@@ -346,15 +346,8 @@ impl<'a> LayerSamples<'a> {
 
     fn apply(self, loader: &dyn TextureLoader, mip: u32, result: &mut TextureSet) {
         let mut colours = Vec::with_capacity(self.materials.len());
-        for batch in self.materials.chunks(crate::layer_view::PARALLEL_IMAGES) {
-            let images = layered_base_textures(batch, loader, mip);
-            colours.extend(images.into_iter().zip(batch).map(|(image, material)| {
-                if uses_layer_cutout(material) {
-                    image?.mean_at_cutoff(material.alpha_test)
-                } else {
-                    image?.mean_colour()
-                }
-            }));
+        for batch in self.materials.chunks(layer_view::PARALLEL_IMAGES) {
+            colours.extend(layer_view::layered_base_samples(batch, loader, mip));
         }
         for (slot, position) in self.uses {
             if let Some(&Some(colour)) = colours.get(position) {

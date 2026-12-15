@@ -8,7 +8,7 @@ use std::error::Error;
 use p4kx_gltf::{GlbOptions, LoadedTexture};
 use p4kx_model::Model;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
-use p4kx_texture::DdsAlphaAssociation;
+use p4kx_texture::{DdsAlphaAssociation, RgbaImage};
 
 use super::{DIFFUSE, FLAG, NAME, SPECULAR, colour_samples};
 use crate::layer_textures;
@@ -201,6 +201,25 @@ fn a_dark_unpainted_metal_can_get_its_only_colour_from_specular() -> TestResult 
         let loader = Stub::default().sized().with(SPECULAR, &tile);
         colour_samples::colours(&model, &options, &loader)?;
         assert_eq!(loader.calls().len(), 0, "protected surface read a map");
+    }
+    Ok(())
+}
+
+#[test]
+fn rgb_only_primary_layers_keep_the_whole_diffuse_colour_at_each_cutoff() -> TestResult {
+    let source = LoadedTexture::new(layer_textures::image(PIXELS)?.image, false);
+    let mean = [p4kx_model::srgb8_to_linear(128) / 4.0, 0.5, 0.25];
+    check_panels(&source, mean, mean)
+}
+
+#[test]
+fn a_reflection_cannot_replace_missing_or_empty_primary_rgb() -> TestResult {
+    let [_, _, metal, _] = panels()?;
+    let reflection = layer_textures::uniform([0, 255, 0, 255])?;
+    let empty = LoadedTexture::new(RgbaImage::new(0, 0, Vec::new())?, false);
+    let loader = || Stub::default().sized().with(SPECULAR, &reflection);
+    for source in [loader(), loader().with(DIFFUSE, &empty)] {
+        check_mask_samples(&metal, &source, &[(NAME, [1.0; 3]), (SOLID, [1.0; 3])])?;
     }
     Ok(())
 }
