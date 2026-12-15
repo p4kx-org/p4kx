@@ -4,7 +4,7 @@
 use p4kx_assembly::GearPoseInput;
 use p4kx_extraction::model::{Mesh, Model};
 
-use super::super::scene::{Bounds, IDENTITY, Part, Vertex, world_transforms};
+use super::super::scene::{Bounds, IDENTITY, Part, Vertex, rigid_lod};
 use super::super::skeleton::Skeleton;
 use super::gear_key_trace::{GearKeyTrace, GearMeshInput};
 use super::mesh_node_input::{MeshNodeCapture, MeshNodeInput, MeshNodeTrace};
@@ -15,6 +15,7 @@ pub(super) struct Range {
     pub(super) first_index: u32,
     pub(super) index_count: u32,
     pub(super) material: u16,
+    pub(super) has_primary_uvs: bool,
 }
 
 /// A model at one level of detail as one triangle list in model space, node transforms applied.
@@ -35,6 +36,7 @@ pub(super) fn flatten(
     wanted: u32,
     capture: MeshNodeCapture,
     gear: Option<GearPoseInput<'_>>,
+    excluded_from_bounds: &[usize],
 ) -> Option<Flat> {
     let lod = model.nearest_lod(wanted)?;
     let gear = gear.and_then(|pose| {
@@ -44,7 +46,7 @@ pub(super) fn flatten(
             .position(|candidate| std::ptr::eq(candidate, lod))?;
         Some((pose, level))
     });
-    let world = world_transforms(&model.nodes);
+    let world = rigid_lod::placements(&model.nodes, lod);
     let skeleton = Skeleton::of(model.bones_of(lod));
     let bones = skeleton.as_ref().map_or(0, Skeleton::bone_count);
     let mut flat = Flat {
@@ -72,6 +74,9 @@ pub(super) fn flatten(
             lod_ordinal,
             mesh: ordinal,
         });
+        if excluded_from_bounds.binary_search(&ordinal).is_err() {
+            flat.include_bounds(&part, node, pose);
+        }
         flat.append_mesh(mesh, part, node, pose)?;
     }
     (!flat.indices.is_empty() && flat.bounds.is_valid()).then_some(flat)
@@ -88,11 +93,8 @@ impl Flat {
         let base = u32::try_from(self.vertices.len()).ok()?;
         let first = u32::try_from(self.indices.len()).ok()?;
         let count = u32::try_from(part.indices.len()).ok()?;
-        let before = self.bounds;
-        self.include_bounds(&part.bounds, node);
-        if let Some((trace, pose)) = self.gear_key_trace.as_mut().zip(pose) {
-            trace.update_bounds(pose, &part.vertices, before, self.bounds);
-        }
+        let has_primary_uvs =
+            mesh.uvs.len() == mesh.positions.len() && mesh.non_finite_primary_uvs == 0;
         self.indices
             .extend(part.indices.iter().map(|index| index.saturating_add(base)));
         self.vertices.extend(part.vertices);
@@ -102,6 +104,7 @@ impl Flat {
                     first_index: first,
                     index_count: count - count % 3,
                     material: 0,
+                    has_primary_uvs,
                 },
                 node,
                 pose,
@@ -119,6 +122,7 @@ impl Flat {
                         first_index: first.checked_add(start)?,
                         index_count: length - length % 3,
                         material: submesh.material_id,
+                        has_primary_uvs,
                     },
                     node,
                     pose,
@@ -129,11 +133,19 @@ impl Flat {
         Some(())
     }
 
-    fn include_bounds(&mut self, bounds: &Bounds, node: Option<MeshNodeInput>) {
-        let before = self.mesh_node_trace.as_ref().map(|_| self.bounds);
-        self.bounds.union(bounds);
-        if let Some((trace, before)) = self.mesh_node_trace.as_mut().zip(before) {
+    fn include_bounds(
+        &mut self,
+        part: &Part,
+        node: Option<MeshNodeInput>,
+        pose: Option<GearMeshInput<'_>>,
+    ) {
+        let before = self.bounds;
+        self.bounds.union(&part.bounds);
+        if let Some(trace) = self.mesh_node_trace.as_mut() {
             trace.update_bounds(before, self.bounds, node);
+        }
+        if let Some((trace, pose)) = self.gear_key_trace.as_mut().zip(pose) {
+            trace.update_bounds(pose, &part.vertices, before, self.bounds);
         }
     }
 

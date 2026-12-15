@@ -14,10 +14,11 @@ use json::validation::Checked::Valid;
 use p4kx_model::{Lod, Material, MaterialLibrary, TintPalette};
 
 use crate::factory_bow_reflectance;
-use crate::glb_options::VertexColours;
-use crate::material_alpha::{alpha_of, is_cut_out_by_base_image};
+use crate::material_alpha::coverage;
+use crate::material_textures::MaterialTextures;
 use crate::shading::shading;
 use crate::texture_roles::sources_with;
+use crate::{MissingSlotPreview, TextureLoader};
 
 pub(crate) const DECAL_SHADERS: [&str; 2] = ["MeshDecal", "Decal"];
 
@@ -37,6 +38,8 @@ pub(crate) struct MaterialPlan<'m> {
     default: Cow<'m, Material>,
     overrides: BTreeMap<usize, Material>,
     factory_bow: bool,
+    pub(crate) placeholder_box: bool,
+    preview: Option<MissingSlotPreview>,
 }
 
 impl<'m> MaterialPlan<'m> {
@@ -44,6 +47,7 @@ impl<'m> MaterialPlan<'m> {
         library: Option<&'m MaterialLibrary>,
         lod: &Lod,
         fallback: Option<&'m Material>,
+        images: Option<(&dyn TextureLoader, u32)>,
     ) -> Self {
         let ids: BTreeSet<u16> = lod.drawable_material_ids().collect();
         let slots: BTreeMap<u16, Option<Slot>> = ids
@@ -70,12 +74,17 @@ impl<'m> MaterialPlan<'m> {
                 }
             }
         }
+        let preview = library
+            .filter(|_| slots.values().any(|slot| *slot == Some(Slot::Default)))
+            .and_then(|library| MissingSlotPreview::for_lod(library, lod, images));
         Self {
             library,
+            preview,
             slots,
             default: fallback.map_or_else(|| Cow::Owned(Material::engine_default()), Cow::Borrowed),
             overrides,
             factory_bow: false,
+            placeholder_box: false,
         }
     }
 
@@ -124,23 +133,13 @@ impl<'m> MaterialPlan<'m> {
     pub(crate) fn empty() -> Self {
         Self {
             library: None,
+            preview: None,
             slots: BTreeMap::new(),
             default: Cow::Owned(Material::engine_default()),
             overrides: BTreeMap::new(),
             factory_bow: false,
+            placeholder_box: false,
         }
-    }
-
-    /// Returns whether nothing is drawn with `id`.
-    pub(crate) fn hidden(&self, id: u16) -> bool {
-        self.slots.get(&id).is_some_and(Option::is_none)
-    }
-
-    /// Returns whether the primitive drawn with `id` carries the vertex colours of its mesh under
-    /// `colours`.
-    pub(crate) fn writes_vertex_colours(&self, id: u16, colours: VertexColours) -> bool {
-        self.slot(id)
-            .is_some_and(|slot| colours.admits(self.material(slot)))
     }
 
     /// Returns the slot of `id`, or `None` when nothing is drawn with it.
@@ -150,6 +149,26 @@ impl<'m> MaterialPlan<'m> {
 
     pub(crate) fn approximates_factory_bow(&self, slot: Slot) -> bool {
         self.factory_bow && slot == Slot::Library(factory_bow_reflectance::SLOT)
+    }
+
+    pub(crate) const fn preview(&self, slot: Slot) -> Option<MissingSlotPreview> {
+        match slot {
+            Slot::Default => self.preview,
+            Slot::Library(_) => None,
+        }
+    }
+
+    pub(crate) fn is_static_overlay(&self, slot: Slot) -> bool {
+        if self.placeholder_box || self.preview(slot) == Some(MissingSlotPreview::Projection) {
+            return true;
+        }
+        let (Some(library), Slot::Library(position)) = (self.library, slot) else {
+            return false;
+        };
+        library
+            .materials
+            .get(position)
+            .is_some_and(|material| material.is_static_overlay(&library.path))
     }
 
     /// Returns distinct drawable slots in first material ID order, with all assigned IDs.
@@ -213,21 +232,6 @@ fn resolve(library: &MaterialLibrary, id: u16, physical_fallback: bool) -> Optio
     }
 }
 
-/// The glTF textures a material is drawn with, besides its plain colours.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct MaterialTextures {
-    /// The base colour texture, whether the material's colours are already in it (if not, the
-    /// diffuse colour multiplies it) and whether it is blended of the layers of a layered material.
-    pub(crate) base: Option<(Index<json::Texture>, bool, bool)>,
-    /// The normal texture.
-    pub(crate) normal: Option<Index<json::Texture>>,
-    /// The metallic-roughness texture and whether it carries the roughness and the metalness; a
-    /// channel it lacks keeps the plain value.
-    pub(crate) metallic_roughness: Option<(Index<json::Texture>, bool, bool)>,
-    /// The sRGB map of the dielectric normal-incidence reflectance scale.
-    pub(crate) specular_colour: Option<Index<json::Texture>>,
-}
-
 /// Returns the name of the material of `slot`: the file's, or `material_<position>`, or `default`.
 pub(crate) fn display_name(material: &Material, slot: Slot) -> String {
     if !material.name.is_empty() {
@@ -257,6 +261,7 @@ pub(crate) fn build_material(
     material: &Material,
     fallback_name: &str,
     textures: &MaterialTextures,
+    static_overlay: bool,
 ) -> json::Material {
     let (carries_roughness, carries_metalness) = textures
         .metallic_roughness
@@ -265,15 +270,16 @@ pub(crate) fn build_material(
         });
     let tinted = textures.base.is_some_and(|(_, tinted, _)| tinted);
     let layered = textures.base.is_some_and(|(_, _, layered)| layered);
-    let shade = shading(material);
-    let plain_metal = shade.metal && (!tinted || layered);
-    let colour = if tinted { [1.0; 3] } else { shade.colour };
-    let (mode, mut alpha, cutoff) = alpha_of(material);
-    if is_cut_out_by_base_image(material) && textures.base.is_none() {
-        alpha = 0.0;
-    }
+    let shade = if layered && material.shader.eq_ignore_ascii_case("HardSurface") {
+        crate::shading::preview::painted_shading(material)
+    } else {
+        shading(material)
+    };
+    let plain_metal = shade.metal && (!tinted || layered) && textures.intact_base.is_none();
+    let colour = textures.base_colour(material, &shade);
+    let (mode, alpha, cutoff) = coverage(material, textures, static_overlay);
     let decal = is_one_of(&material.shader, &DECAL_SHADERS);
-    let (emissive_factor, extensions) = material_extensions(material, textures.specular_colour);
+    let (emissive_factor, extensions) = material_extensions(material, textures);
     json::Material {
         name: Some(if material.name.is_empty() {
             fallback_name.to_owned()
@@ -309,6 +315,7 @@ pub(crate) fn build_material(
             extras: json::extras::Extras::default(),
         }),
         emissive_factor,
+        emissive_texture: textures.emissive.map(texture_info),
         extensions,
         ..json::Material::default()
     }
@@ -325,10 +332,15 @@ fn texture_info(index: Index<json::Texture>) -> json::texture::Info {
 
 fn material_extensions(
     material: &Material,
-    specular_colour: Option<Index<json::Texture>>,
+    textures: &MaterialTextures,
 ) -> (EmissiveFactor, Option<json::extensions::material::Material>) {
-    let (emissive_factor, mut extensions) = emissive(material);
-    if let Some(texture) = specular_colour {
+    let (emissive_factor, mut extensions) =
+        if textures.emissive.is_none() && material.display_emission_map().is_some() {
+            (EmissiveFactor([0.0; 3]), None)
+        } else {
+            emissive(material)
+        };
+    if let Some(texture) = textures.specular_colour {
         extensions.get_or_insert_default().specular = Some(Specular {
             specular_color_texture: Some(texture_info(texture)),
             ..Specular::default()
@@ -341,14 +353,10 @@ pub(crate) fn is_one_of(shader: &str, names: &[&str]) -> bool {
     names.iter().any(|name| shader.eq_ignore_ascii_case(name))
 }
 
-/// Returns the base colour factor the GLB writer gives `material` without a specular map.
-///
-/// It is [`Shading::colour`](crate::Shading::colour): the specular colour of a metal, else the
-/// diffuse colour, clamped to 0 to 1, for a layered material the blend of its layers; a diffuse
-/// texture is multiplied by it.
+/// Returns the GLB base colour factor for `material` in colours mode.
 #[must_use]
 pub fn base_colour_factor(material: &Material) -> [f32; 3] {
-    shading(material).colour
+    shading(material).flat_colour(material)
 }
 
 #[expect(

@@ -116,6 +116,14 @@ fn made(outcomes: &[Outcome]) -> usize {
 }
 
 #[test]
+fn the_default_budget_fits_a_full_ship_and_still_caps_small_images() {
+    let loader = Squares::new(1).sized();
+    let outcomes = run(&normal_jobs(513), 0, &loader, Budget::DEFAULT);
+    assert_eq!(made(&outcomes), 512);
+    assert_eq!(loader.loads(), 512);
+}
+
+#[test]
 fn images_beyond_the_count_budget_are_left_out_and_reported() {
     let outcomes = run(
         &normal_jobs(11),

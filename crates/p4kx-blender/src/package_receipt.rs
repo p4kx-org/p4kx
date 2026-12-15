@@ -58,7 +58,7 @@ pub(crate) fn write_metadata(
     mut files: Vec<PackageFile>,
     context: &PackageWriteContext<'_>,
 ) -> PackageResult<PackageTotals> {
-    let manifest_digest = write_json(&staging.join(MANIFEST_FILE), manifest, context, true)?;
+    let manifest_digest = write_json(&staging.join(MANIFEST_FILE), manifest, context, false)?;
     files.push(PackageFile::new(MANIFEST_FILE.to_owned(), &manifest_digest));
     files.sort_unstable_by(|left, right| left.path.cmp(&right.path));
     let receipt_path = staging.join(RECEIPT_FILE);

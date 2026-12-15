@@ -268,13 +268,22 @@ for the detailed evidence, including source-use references, when the report supp
 - `p4kx entity glb <archive> <entity> --out <file>` exports an Entity as one GLB: its geometry and
   that of every Entity of its default Loadout, each placed at its port as a node named
   `<port>/<entity>` below the node of the Entity it is attached to. `--lod <n>` applies to every
-  model and `--materials colours` writes plain colours, with the material library an Entity's
-  Record names replacing the one its model names; `--materials textures` also embeds the
-  textures of every part as PNG, each image once, at the mip `--texture-mip <n>` picks for the
-  whole Assembly. The tint palette of each part (its Entity's, else the default of its material
+  model. The Entity's material library overrides its model's library.
+  `--materials colours` (the default) writes flat colours without reading images.
+  `--materials sampled` uses linear RGB averages for eligible `HardSurface` layers and
+  unpainted `Illum` diffuse maps. It requests DDS mip 8 for ordinary maps and mip 4 for
+  cutouts and eligible opaque diffuse atlases. Each primitive gets a flat colour from
+  the atlas regions its triangles use. For cutouts, only texels passing the alpha test
+  contribute. Use `--materials textures` to show the openings. Coloured palette entries
+  retain their paint. Missing samples leave the plain colour in place. Sampled GLBs
+  embed no images.
+  See [material selection and sampling](model-materials.md).
+  `--materials textures` embeds the textures of every part as PNG, each image once.
+  `--texture-mip <n>` selects the mip for embedded images only.
+  The tint palette of each part (its Entity's, else the default of its material
   library) gives the colours of the materials that take one, so liveries look right. Parts
   below the Entity whose Entity or geometry cannot be resolved are skipped and listed, and so are
-  palettes and textures that cannot be resolved. When the geometry of the Entity itself is not in
+  unresolved palettes and failed texture embeddings. When the geometry of the Entity itself is not in
   the Archive (exit code 2) or cannot be read, also for want of its `.chrm` companion (exit code
   3), the command fails naming the file and writes nothing; `entity package` does the same.
   Entity GLB exports publish a sibling `<file>.p4kx-origin.jsonl` bound to the written bytes.

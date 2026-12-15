@@ -15,6 +15,7 @@ use crate::animations::{AnimationPlan, push_animations};
 use crate::block_data::BlockData;
 use crate::instance::{Content, Instance, MaterialIds, materials};
 use crate::layout::{Block, Layout, MeshLayout};
+use crate::material_index::MaterialIndex;
 use crate::morphs::{mesh_extras, primitive_targets, push_targets};
 use crate::nodes::{Skeleton, push_nodes};
 use crate::scene_nodes::{SceneSkin, push_scene_nodes};
@@ -37,7 +38,7 @@ pub(crate) fn document(
     layout: &Layout<'_>,
     textures: &TextureSet,
     animations: &[AnimationPlan],
-) -> (Root, usize) {
+) -> (Root, MaterialIndex) {
     let Content {
         wrappers,
         instances,
@@ -62,7 +63,7 @@ pub(crate) fn document(
     });
     let image_textures =
         buffer.map_or_default(|buffer| push_images(&mut root, buffer, layout, textures));
-    let (materials, shared_materials) =
+    let (materials, material_index) =
         materials(&mut root, layout, instances, textures, &image_textures);
     let (node_meshes, skinned) = buffer.map_or_else(
         || empty_nodes(instances),
@@ -89,7 +90,7 @@ pub(crate) fn document(
             push_animations(&mut root, buffer, layout, animations);
         }
     }
-    (root, shared_materials)
+    (root, material_index)
 }
 
 /// Returns the skeleton of the scene when `rig` is given and a mesh is skinned, after writing the
@@ -291,23 +292,19 @@ fn push_mesh(
         );
         attributes.insert(Valid(Semantic::Positions), accessor);
     }
-    if let Some(normals) = mesh.normals.and_then(block) {
-        let accessor = push_accessor(root, buffer, &normals, None);
-        attributes.insert(Valid(Semantic::Normals), accessor);
-    }
-    if let Some(uvs) = mesh.uvs.and_then(block) {
-        let accessor = push_accessor(root, buffer, &uvs, None);
-        attributes.insert(Valid(Semantic::TexCoords(0)), accessor);
-    }
-    if let Some(tangents) = mesh.tangents.and_then(block) {
-        let accessor = push_accessor(root, buffer, &tangents, None);
-        attributes.insert(Valid(Semantic::Tangents), accessor);
+    for (index, semantic) in [
+        (mesh.normals, Semantic::Normals),
+        (mesh.uvs, Semantic::TexCoords(0)),
+        (mesh.tangents, Semantic::Tangents),
+    ] {
+        if let Some(data) = index.and_then(block) {
+            attributes.insert(Valid(semantic), push_accessor(root, buffer, &data, None));
+        }
     }
     push_skin_attributes(root, buffer, layout, mesh, &mut attributes);
-    let colours = mesh
-        .colours
-        .and_then(block)
-        .map(|colours| push_accessor(root, buffer, &colours, None));
+    let mut accessor = |data: Block<'_>| push_accessor(root, buffer, &data, None);
+    let colours = mesh.colours.and_then(block).map(&mut accessor);
+    let stencil_uvs = mesh.stencil_uvs.and_then(block).map(accessor);
     let targets = push_targets(root, buffer, layout, mesh);
     let primitives = mesh
         .primitives
@@ -317,6 +314,9 @@ fn push_mesh(
             let mut attributes = attributes.clone();
             if let Some(colours) = colours.filter(|_| primitive.colours) {
                 attributes.insert(Valid(Semantic::Colors(0)), colours);
+            }
+            if let Some(uvs) = stencil_uvs.filter(|_| primitive.stencil_uvs) {
+                attributes.insert(Valid(Semantic::TexCoords(1)), uvs);
             }
             let usage = mesh.material_use(primitive);
             Some(Primitive {

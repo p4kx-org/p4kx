@@ -15,6 +15,7 @@ use crate::manifest::{EntityRef, NodeKind};
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Drawn<'a> {
     pub(crate) model: &'a Model,
+    pub(crate) placeholder_box: bool,
     pub(crate) model_sources: &'a [ModelArchiveSource],
     pub(crate) materials: &'a MaterialStatus,
     pub(crate) material_entry: Option<&'a EntryOrigin>,
@@ -155,6 +156,7 @@ fn push_attachments<'a>(items: &mut Vec<Item<'a>>, assembly: &'a Assembly) {
             geometry: Some(attached.geometry()),
             drawn: Some(Drawn {
                 model: attached.model(),
+                placeholder_box: false,
                 model_sources: attached.model_archive_sources(),
                 materials: attached.materials(),
                 material_entry: attached.material_archive_origins().library(),
@@ -205,6 +207,7 @@ fn part_item<'a>(part: &'a Part, items: &[Item<'_>]) -> Item<'a> {
             .filter(|_| !part.is_cdf_rig_only())
             .map(|model| Drawn {
                 model,
+                placeholder_box: part.is_placeholder_box(),
                 model_sources: part.model_archive_sources(),
                 materials: part.materials(),
                 material_entry: part.material_archive_origins().library(),
@@ -244,6 +247,7 @@ fn interior_item<'a>(
         geometry: part.model_path(),
         drawn: part.model().map(|model| Drawn {
             model,
+            placeholder_box: false,
             model_sources: part.model_archive_sources(),
             materials: part.materials(),
             material_entry: part.material_archive_origins().library(),

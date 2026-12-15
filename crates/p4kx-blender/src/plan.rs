@@ -5,12 +5,12 @@ use std::collections::HashMap;
 
 use crate::items::Item;
 
-type MeshKey = (usize, usize, usize);
+type MeshKey = (usize, usize, usize, bool);
 
 /// The distinct meshes of a scene and which mesh each of its nodes draws.
 ///
-/// Two nodes draw the same GLB mesh when they have the same model, material library and palette,
-/// the same objects as the Assembly and its Interior share them (ADR-0077, ADR-0080).
+/// Nodes share a GLB mesh if they share the model, material library and palette
+/// and have the same placeholder status (ADR-0077, ADR-0080).
 #[derive(Debug)]
 pub(crate) struct MeshPlan {
     firsts: Vec<usize>,
@@ -80,5 +80,6 @@ fn key_of(item: &Item<'_>) -> Option<MeshKey> {
         drawn
             .palette
             .map_or(0, |palette| std::ptr::from_ref(palette).addr()),
+        drawn.placeholder_box,
     ))
 }

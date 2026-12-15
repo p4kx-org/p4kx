@@ -6,7 +6,9 @@
 mod gloss;
 mod mapping;
 mod metals;
+mod parallax_decals;
 mod reports;
 mod stencil;
+mod stencil_uvs;
 pub(crate) mod support;
 mod transfer;

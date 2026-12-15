@@ -36,11 +36,11 @@ impl Eq for AppearanceOnlyVariant {}
 impl Geometry {
     /// Reads tagged `SubGeometry` in breadth-first order, carrying each node's ancestor tags.
     ///
-    /// With a hull base, a tagged node with only material or palette keeps the base model.
+    /// A tagged node with only material or palette keeps the base model when available.
     pub(crate) fn read_variants(
         component: &StructValue<'_>,
         owner: GeometryComponent,
-        hull_base: Option<&Self>,
+        base: Option<&Self>,
     ) -> GeometryVariants {
         let Some(node) = struct_field(component, "Geometry") else {
             return GeometryVariants::default();
@@ -70,7 +70,7 @@ impl Geometry {
                             .at(".Tags"),
                         );
                     }
-                    variants.add(sub, owner, &slots, &tags, &tag_locations, hull_base);
+                    variants.add(sub, owner, &slots, &tags, &tag_locations, base);
                     next.push((sub, tags, tag_locations, slots));
                 }
             }
@@ -88,7 +88,7 @@ impl GeometryVariants {
         slots: &[usize],
         tags: &[String],
         tag_locations: &[SourceLocation],
-        hull_base: Option<&Geometry>,
+        base: Option<&Geometry>,
     ) {
         let Some(data) = struct_field(node, "Geometry") else {
             return;
@@ -99,9 +99,7 @@ impl GeometryVariants {
                 tag_locations: tag_locations.into(),
                 geometry: Geometry::from_data(data, owner, slots, path, None),
             });
-        } else if let Some(base) =
-            hull_base.filter(|_| !tags.is_empty() && permits_base_model(data))
-        {
+        } else if let Some(base) = base.filter(|_| !tags.is_empty() && permits_base_model(data)) {
             let mut geometry = Geometry::from_data(data, owner, slots, base.path(), None);
             if geometry.material().is_some() || geometry.palette().is_some() {
                 let position = geometry.variant_position();

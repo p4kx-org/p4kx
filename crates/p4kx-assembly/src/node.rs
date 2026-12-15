@@ -11,7 +11,7 @@ use crate::entities::describe;
 #[path = "record_loadout_effect_tests.rs"]
 mod record_loadout_effect_tests;
 use crate::geometry_choice::GeometryChoice;
-use crate::node_body::is_head_type;
+use crate::node_geometry::{self, PortFlags, Refinement};
 use crate::node_inputs::NodeInputs;
 use crate::node_notes;
 use crate::resolver::LoadoutResolver;
@@ -21,23 +21,19 @@ use crate::tree::UnresolvedClass;
 use crate::vehicle::flags_contain;
 use crate::walk::Walk;
 use crate::{
-    Attachment, EntityNode, LoadoutError, LoadoutReferenceSelection, LoadoutTargetGuid,
-    LoadoutXmlClassUse, PortConstraints, PortNode, PortVisibility, Target, Unresolved,
-    VehicleImplementation,
+    Attachment, EntityNode, GeometryVariant, LoadoutError, LoadoutReferenceSelection,
+    LoadoutTargetGuid, LoadoutXmlClassUse, PortConstraints, PortNode, PortVisibility, Target,
+    Unresolved, VehicleImplementation,
 };
 
 #[path = "pending_ports.rs"]
 mod pending_ports;
 use pending_ports::{Pending, pending_ports};
 
-/// Returns the flags `spec`'s port container gives all its ports when they choose a sub-geometry:
-/// those of a head, which name the character the face parts belong to; none for any other Entity.
-fn shared_port_flags(spec: &EntitySpec) -> &[String] {
-    if is_head_type(spec.classification.item_type_text()) {
-        &spec.port_flags
-    } else {
-        &[]
-    }
+/// The explicit Loadout and selected model of an attachment.
+pub(crate) struct Overrides<'a> {
+    loadout: &'a LoadoutSpec,
+    variant: Option<&'a GeometryVariant>,
 }
 
 impl LoadoutResolver<'_> {
@@ -45,7 +41,7 @@ impl LoadoutResolver<'_> {
     pub(crate) fn node(
         &mut self,
         spec: &EntitySpec,
-        overrides: Option<&LoadoutSpec>,
+        overrides: Option<&Overrides<'_>>,
         walk: &mut Walk,
     ) -> EntityNode {
         let attached_vehicle = spec.docked_vehicle && !walk.is_root();
@@ -59,7 +55,8 @@ impl LoadoutResolver<'_> {
         let mut issues = Vec::new();
         let mut ports = Vec::new();
         let retention = self.vehicle_retention(spec, walk.is_root());
-        let Some(inputs) = self.node_inputs(spec, overrides, &mut issues, retention) else {
+        let loadout = overrides.map(|mount| mount.loadout);
+        let Some(inputs) = self.node_inputs(spec, loadout, &mut issues, retention) else {
             return shell(spec, attached_vehicle, false);
         };
         let NodeInputs {
@@ -67,7 +64,7 @@ impl LoadoutResolver<'_> {
             landing_gear,
             entries,
         } = inputs;
-        let shared = shared_port_flags(spec);
+        let flags = PortFlags::new(spec, vehicle.as_deref());
         let record_observation = self
             .observation
             .as_ref()
@@ -83,7 +80,8 @@ impl LoadoutResolver<'_> {
                 break;
             }
             walk.enter(pending.name);
-            let mut port = self.port_node(pending, walk, &mut issues, vehicle.as_deref(), shared);
+            let refinement = overrides.and_then(|mount| pending.refinement(spec, mount.variant?));
+            let mut port = self.port_node(pending, walk, &mut issues, flags, refinement);
             walk.leave();
             port.visibility = visibility_of(&port, vehicle.as_deref());
             ports.push(port);
@@ -104,15 +102,16 @@ impl LoadoutResolver<'_> {
         pending: Pending<'_>,
         walk: &mut Walk,
         issues: &mut Vec<LoadoutError>,
-        vehicle: Option<&VehicleImplementation>,
-        shared: &[String],
+        flags: PortFlags<'_>,
+        refinement: Option<Refinement<'_>>,
     ) -> PortNode {
         let constraints = pending
             .definition
             .as_deref()
             .and_then(PortConstraints::of_definition)
             .or_else(|| {
-                vehicle
+                flags
+                    .vehicle
                     .and_then(|vehicle| vehicle.item_port(pending.name))
                     .and_then(PortConstraints::of_vehicle)
             })
@@ -128,14 +127,20 @@ impl LoadoutResolver<'_> {
             visibility: PortVisibility::default(),
             origin: pending.origin.cloned(),
         };
-        if !self.change(&mut node, walk) {
-            node.attachment = self.attach(pending.target, pending.loadout, pending.xml_use, walk);
+        if !self.change(&mut node, walk, flags) {
+            if !matches!(pending.target, TargetSpec::None) {
+                node.attachment = self.attach(
+                    pending.target,
+                    pending.loadout,
+                    pending.xml_use,
+                    walk,
+                    &flags.words(&node),
+                    refinement,
+                );
+            }
             if matches!(node.attachment, Attachment::Empty) {
                 node.nested = self.nested_ports(pending.loadout, walk, issues);
             }
-        }
-        if !self.observation_stopped() {
-            self.choose_sub_geometry(&mut node, vehicle, shared);
         }
         node
     }
@@ -147,6 +152,8 @@ impl LoadoutResolver<'_> {
         loadout: Option<&LoadoutSpec>,
         xml_use: Option<&LoadoutXmlClassUse>,
         walk: &mut Walk,
+        words: &[&str],
+        refinement: Option<Refinement<'_>>,
     ) -> Attachment {
         let failure = |named, error| unresolved(named, error, target, xml_use);
         if self.observation_stopped() {
@@ -171,17 +178,9 @@ impl LoadoutResolver<'_> {
             Err(error) => return failure(named, error),
         };
         let guid = selected.guid();
-        if let Some(error) = walk.limit(guid) {
-            if matches!(error, LoadoutError::TooDeep)
-                && resolver_observation::notify(
-                    self.observation.as_deref(),
-                    LoadoutReadEvent::InventoryIncomplete,
-                )
-                .is_err()
-            {
-                return failure(named, LoadoutError::ObservationStopped);
-            }
-            return failure(named, error.with_target(&selected, xml_use));
+        let refinement = refinement.filter(|choice| choice.record_index == record.index());
+        if let Some(error) = self.attachment_limit(walk, &selected, xml_use, refinement.is_some()) {
+            return failure(named, error);
         }
         let spec = self.spec_record(&record);
         let spec = match spec.as_ref() {
@@ -193,16 +192,43 @@ impl LoadoutResolver<'_> {
                 );
             }
         };
+        let variant = refinement
+            .map(|choice| choice.variant)
+            .or_else(|| node_geometry::select_variant(&spec.variants, words));
+        let overrides = loadout.map(|loadout| Overrides { loadout, variant });
         walk.ancestors.push(guid);
-        let mut child = self.node(spec, loadout, walk);
+        let mut child = self.node(spec, overrides.as_ref(), walk);
         child.attachment_target = Some(selected.with_xml_use(xml_use));
         walk.ancestors.pop();
-        if !self.observation_stopped()
-            && let Some(ambiguity) = self.ambiguity(target)
-        {
-            child.issues.insert(0, ambiguity);
+        if !self.observation_stopped() {
+            if let Some(variant) = variant {
+                node_geometry::apply_variant(&mut child, variant);
+            }
+            if let Some(ambiguity) = self.ambiguity(target) {
+                child.issues.insert(0, ambiguity);
+            }
         }
         Attachment::Entity(Box::new(child))
+    }
+
+    fn attachment_limit(
+        &self,
+        walk: &Walk,
+        selected: &LoadoutTargetGuid,
+        xml_use: Option<&LoadoutXmlClassUse>,
+        refines_parent: bool,
+    ) -> Option<LoadoutError> {
+        let error = walk.limit(selected.guid(), refines_parent)?;
+        if matches!(error, LoadoutError::TooDeep)
+            && resolver_observation::notify(
+                self.observation.as_deref(),
+                LoadoutReadEvent::InventoryIncomplete,
+            )
+            .is_err()
+        {
+            return Some(LoadoutError::ObservationStopped);
+        }
+        Some(error.with_target(selected, xml_use))
     }
 
     fn failed_attachment(

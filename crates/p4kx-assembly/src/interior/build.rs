@@ -4,7 +4,7 @@
 use p4kx_extraction::Archive;
 
 use super::classes::ClassLookup;
-use super::models::attach;
+use super::models::{RoomHull, attach};
 use super::tile_light::TileLightOwner;
 use super::walk::walk;
 use super::{Interior, InteriorForge, InteriorOptions, InteriorWatch};
@@ -99,7 +99,7 @@ impl Interior {
         watch: &InteriorWatch<'_>,
         (forge, models): (Option<&InteriorForge<'_>>, Option<&dyn ModelProvider>),
     ) -> Result<Self, AssemblyError> {
-        Self::build_owned(layers, entry, options, watch, (forge, models), None)
+        Self::build_owned(layers, entry, options, watch, (forge, models), None, None)
     }
 
     pub(crate) fn build_owned(
@@ -109,10 +109,11 @@ impl Interior {
         watch: &InteriorWatch<'_>,
         (forge, models): (Option<&InteriorForge<'_>>, Option<&dyn ModelProvider>),
         owner: Option<TileLightOwner<'_>>,
+        hull: Option<RoomHull>,
     ) -> Result<Self, AssemblyError> {
         let classes = forge.map(|forge| forge as &dyn ClassLookup);
         let mut walked = walk(layers, entry, options, watch, classes, owner)?;
-        let default_material = attach(&mut walked, options, watch, classes, models)?;
+        let default_material = attach(&mut walked, options, watch, classes, models, hull)?;
         Ok(Self {
             parts: walked.parts,
             container_sources: walked.container_sources,

@@ -16,7 +16,7 @@ import bpy
 
 from .graph_groups import group_spec
 from .graph_spec import GraphSpec, Socket
-from .material_graph import BuildContext, build_graph
+from .material_graph import BuildContext, build_graph, transparent_surface
 from .material_basic import basic_description
 from .material_model import Palette
 from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
@@ -82,6 +82,9 @@ def apply_materials(
     on the basic material graph when available.
     """
     materials = {material.name: material for material in created}
+    for material in materials.values():
+        if material.get("p4kx_static_overlay") is True:
+            build_tree(material, transparent_surface(), images)
     pairs = pair_by_index(
         [(entry.index, entry.name) for entry in mesh.materials],
         [(name, index_of(m.get(INDEX_PROPERTY))) for name, m in materials.items()],
@@ -90,10 +93,17 @@ def apply_materials(
         package, images, package.palettes.get(mesh.palette_id) if mesh.palette_id else None
     )
     for entry in mesh.materials:
-        names = pairs.get(entry.index)
+        description = package.material_descriptions.get(entry.material or "")
+        names = []
+        for name in pairs.get(entry.index, ()):
+            material = materials[name]
+            if material.get("p4kx_static_overlay") is True or material.get("p4kx_inferred_colour") is True:
+                if description is not None:
+                    material["p4kx_material"] = description.id
+            else:
+                names.append(name)
         if not names:
             continue
-        description = package.material_descriptions.get(entry.material or "")
         if description is not None:
             spec = build_graph(description, context)
         elif entry.textures:

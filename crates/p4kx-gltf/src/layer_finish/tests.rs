@@ -17,6 +17,7 @@ fn layer(at: usize, share: f32) -> LayerPlan {
     LayerPlan {
         at,
         share,
+        cutout: false,
         gloss: Vec::new(),
         diffuse: None,
         normal: None,
@@ -45,6 +46,7 @@ fn mask_selects_exact_sampled_layer_and_preserves_alpha_read_authority()
         Input::default(),
     ];
     let layered = Layered {
+        macro_ao: None,
         layers: vec![layer(0, 0.5), layer(3, 0.5)],
         mask: None,
         refused: Vec::new(),
@@ -69,6 +71,7 @@ fn sampled_and_constant_layers_blend_finished_roughness_by_existing_shares()
     let texture = source();
     let map = SmoothnessMap::new(&texture, [1.0; 2], (1, 1), SmoothnessChannel::Alpha)?;
     let layered = Layered {
+        macro_ao: None,
         layers: vec![layer(0, 0.25), layer(3, 0.75)],
         mask: None,
         refused: Vec::new(),
@@ -99,6 +102,7 @@ fn red_and_alpha_reach_distinct_finished_layer_pixels_after_minification()
         .collect();
     let texture = LoadedTexture::new(RgbaImage::new(2, 2, pixels)?, true);
     let layered = Layered {
+        macro_ao: None,
         layers: vec![layer(0, 1.0)],
         mask: None,
         refused: Vec::new(),

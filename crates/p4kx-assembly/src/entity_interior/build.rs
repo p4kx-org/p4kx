@@ -9,6 +9,7 @@ use p4kx_extraction::{Archive, Entry, PathIndex};
 use super::EntityInterior;
 use super::budget::Budget;
 use super::lookup::{check_tree, find, node_path};
+use crate::interior::RoomHull;
 use crate::interior::tile_light::TileLightOwner;
 use crate::{
     Assembly, AssemblyError, Attachment, ContainerSource, EntityNode, Interior, InteriorForge,
@@ -97,6 +98,7 @@ impl EntityInterior {
         let mut built = Self::default();
         let budget = Budget::new(assembly, options);
         let owners = vehicle_owners(tree);
+        let hull = RoomHull::measure(assembly, options);
         let total = assembly.containers.iter().map(|list| list.len()).sum();
         let named = assembly
             .containers
@@ -134,14 +136,19 @@ impl EntityInterior {
                             .flatten()
                     }),
                 });
-            let interior = Interior::build_owned(
+            let mut interior = Interior::build_owned(
                 &[archive, &opened],
                 entry.path(),
                 &limited,
                 watch,
                 (forge, models),
                 tile_owner,
+                hull.zip(owner).map(|(bounds, owner)| {
+                    RoomHull::new(bounds, owner.world().then(&placement.transform))
+                }),
             )?;
+            placement.align_overlays(assembly.parts(), part, reference, &mut interior);
+            placement.align_displays(&mut interior);
             built.add(part, owner_path, reference, placement.transform, interior);
         }
         Ok(built)

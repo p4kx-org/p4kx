@@ -8,9 +8,12 @@ use json::{Index, Root};
 use p4kx_model::{Animation, Lod, Model, Transform};
 use serde_json::Value;
 
+use crate::MissingSlotPreview;
 use crate::factory_bow_reflectance;
 use crate::layout::{Layout, MaterialUse};
-use crate::materials::{MaterialPlan, MaterialTextures, Slot, build_material, display_name};
+use crate::material_index::MaterialIndex;
+use crate::material_textures::MaterialTextures;
+use crate::materials::{MaterialPlan, Slot, build_material, display_name};
 use crate::scene_light::SceneLight;
 use crate::scene_rig::SceneRig;
 use crate::texture_plan::{SlotImages, TextureSet};
@@ -47,21 +50,46 @@ pub(crate) struct Content<'a, 'm> {
 
 pub(crate) type MaterialIds = BTreeMap<MaterialUse, Index<json::Material>>;
 
-/// Pushes the materials of every instance and returns their indices and the number shared.
+#[derive(PartialEq, Eq, Hash)]
+struct SharedMaterial {
+    definition: String,
+    physical_fallback: bool,
+    static_overlay: bool,
+    inferred_colour: bool,
+}
+
+fn images_for_use(
+    textures: &TextureSet,
+    part: usize,
+    slot: Slot,
+    usage: MaterialUse,
+) -> SlotImages {
+    match (usage.has_uvs, usage.atlas_colour) {
+        (false, _) => SlotImages::default(),
+        (true, None) => textures.of(part, slot),
+        (true, Some(colour)) => SlotImages {
+            sampled_colour: Some(colour.rgb()),
+            ..SlotImages::default()
+        },
+    }
+}
+
+/// Pushes each instance's materials and records their indices and static visibility.
 pub(crate) fn materials(
     root: &mut Root,
     layout: &Layout<'_>,
     instances: &[Instance<'_>],
     textures: &TextureSet,
     image_textures: &[Index<json::Texture>],
-) -> (Vec<MaterialIds>, usize) {
-    let mut shared: HashMap<(String, bool), Index<json::Material>> = HashMap::new();
+) -> (Vec<MaterialIds>, MaterialIndex) {
+    let mut shared = HashMap::new();
+    let mut material_index = MaterialIndex::default();
     let mut requests = 0_usize;
     let ids = instances
         .iter()
         .enumerate()
         .map(|(part, instance)| {
-            let mut pushed: BTreeMap<(Slot, bool), Index<json::Material>> = BTreeMap::new();
+            let mut pushed = BTreeMap::new();
             let mut by_id = MaterialIds::new();
             if instance.twin.is_some() {
                 return by_id;
@@ -70,28 +98,35 @@ pub(crate) fn materials(
                 let Some(slot) = instance.plan.slot(usage.id) else {
                     continue;
                 };
-                let images = if usage.has_uvs {
-                    textures.of(part, slot)
-                } else {
-                    SlotImages::default()
-                };
-                let has_images = images.base.is_some()
+                let images = images_for_use(textures, part, slot, usage);
+                let has_images = images.sampled_colour.is_some()
+                    || images.base.is_some()
+                    || images.intact_base.is_some()
                     || images.normal.is_some()
                     || images.metallic_roughness.is_some()
+                    || images.emissive.is_some()
                     || images.specular_colour.is_some();
-                let key = (slot, has_images);
+                let key = (slot, has_images, usage.atlas_colour);
                 let index = if let Some(&index) = pushed.get(&key) {
                     index
                 } else {
                     requests += 1;
-                    let built = built_material(instance, slot, images, image_textures);
+                    let overlay = instance.plan.is_static_overlay(slot);
+                    let mut built = built_material(instance, slot, images, image_textures, overlay);
+                    let inferred = apply_preview(&mut built, instance.plan.preview(slot));
                     let index = if instances.len() > 1 {
                         let physical =
                             slot == Slot::Default && instance.plan.has_physical_fallback();
-                        push_shared(root, &mut shared, built, physical)
+                        push_shared(root, &mut shared, built, physical, overlay, inferred)
                     } else {
                         root.push(built)
                     };
+                    if inferred {
+                        material_index.inferred_colours.insert(index.value());
+                    }
+                    if overlay {
+                        material_index.static_overlays.insert(index.value());
+                    }
                     pushed.insert(key, index);
                     index
                 };
@@ -101,7 +136,8 @@ pub(crate) fn materials(
         })
         .collect();
     declare_material_extensions(root);
-    (ids, requests.saturating_sub(root.materials.len()))
+    material_index.shared = requests.saturating_sub(root.materials.len());
+    (ids, material_index)
 }
 
 fn declare_material_extensions(root: &mut Root) {
@@ -130,31 +166,43 @@ fn built_material(
     slot: Slot,
     images: SlotImages,
     image_textures: &[Index<json::Texture>],
+    overlay: bool,
 ) -> json::Material {
-    let texture = |image: usize| image_textures.get(image).copied();
     let material = instance.plan.material(slot);
-    let drawn_with = MaterialTextures {
-        base: images
-            .base
-            .and_then(|base| Some((texture(base.image)?, base.tinted, base.layered))),
-        normal: images.normal.and_then(texture),
-        metallic_roughness: images
-            .metallic_roughness
-            .and_then(|packed| Some((texture(packed.image)?, packed.roughness, packed.metallic))),
-        specular_colour: images.specular_colour.and_then(texture),
+    let drawn_with = MaterialTextures::resolve(material, images, image_textures);
+    build_material(
+        material,
+        &display_name(material, slot),
+        &drawn_with,
+        overlay,
+    )
+}
+
+fn apply_preview(material: &mut json::Material, preview: Option<MissingSlotPreview>) -> bool {
+    let Some(MissingSlotPreview::Colour(colour)) = preview else {
+        return false;
     };
-    build_material(material, &display_name(material, slot), &drawn_with)
+    let pbr = &mut material.pbr_metallic_roughness;
+    pbr.base_color_factor.0[..3].copy_from_slice(&colour);
+    true
 }
 
 fn push_shared(
     root: &mut Root,
-    shared: &mut HashMap<(String, bool), Index<json::Material>>,
+    shared: &mut HashMap<SharedMaterial, Index<json::Material>>,
     material: json::Material,
     physical_fallback: bool,
+    overlay: bool,
+    inferred_colour: bool,
 ) -> Index<json::Material> {
     match serde_json::to_string(&material) {
-        Ok(key) => *shared
-            .entry((key, physical_fallback))
+        Ok(definition) => *shared
+            .entry(SharedMaterial {
+                definition,
+                physical_fallback,
+                static_overlay: overlay,
+                inferred_colour,
+            })
             .or_insert_with(|| root.push(material.clone())),
         Err(_) => root.push(material),
     }

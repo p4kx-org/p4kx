@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use p4kx_texture::DdsTransfer;
 
-use crate::layer_jobs::{fallback_guards, layer_normals_last};
+use crate::layer_jobs::{base_colours_first, fallback_guards};
 use crate::layer_plan::{LayerMaps, Layered};
 use crate::materials::{MaterialPlan, Slot, display_name};
 use crate::surface_finish::SurfaceFinish;
@@ -20,7 +20,7 @@ use crate::texture_roles::Source;
 mod jobs;
 
 /// The most images one GLB embeds.
-pub const MAX_TEXTURE_IMAGES: usize = 256;
+pub const MAX_TEXTURE_IMAGES: usize = 512;
 
 /// The most pixels all the images of one GLB hold together.
 pub const MAX_TEXTURE_PIXELS: u64 = 1 << 29;
@@ -36,8 +36,16 @@ pub(crate) enum Key {
         specular: Option<(String, [u8; 3])>,
         tint: [u8; 3],
         decal: Option<[[u8; 3]; 3]>,
+        mask: Option<Box<Source>>,
         keep_alpha: bool,
         opacity_source: bool,
+        macro_scale_bits: Option<u32>,
+    },
+    Emissive {
+        source: String,
+    },
+    MetalBase {
+        specular: String,
     },
     FactoryBowSpecularColour {
         source: String,
@@ -77,6 +85,13 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    pub(crate) fn decal_mask(&self) -> Option<&Source> {
+        match &self.key {
+            Key::Base { mask, .. } => mask.as_deref(),
+            _ => None,
+        }
+    }
+
     pub(crate) const fn layer_maps(&self) -> LayerMaps {
         match self.key {
             Key::LayerNormal { .. } => LayerMaps::Normal,
@@ -114,15 +129,15 @@ impl Job {
     pub(crate) fn primary(&self) -> Option<(TextureRole, &Source)> {
         match &self.key {
             Key::Base { .. } => self.diffuse.as_ref().map(|s| (TextureRole::Diffuse, s)),
+            Key::Emissive { .. } => self.diffuse.as_ref().map(|s| (TextureRole::Emissive, s)),
             Key::Normal { .. } => self.normal.as_ref().map(|s| (TextureRole::Normal, s)),
-            Key::FactoryBowSpecularColour { .. } => {
+            Key::MetalBase { .. } | Key::FactoryBowSpecularColour { .. } => {
                 self.specular.as_ref().map(|s| (TextureRole::Specular, s))
             }
             Key::LayerBase { .. } => self
                 .layered
                 .as_ref()
-                .and_then(|layered| layered.sizing(false))
-                .map(|s| (TextureRole::Diffuse, s)),
+                .and_then(|layered| layered.size_sources(LayerMaps::Diffuse).next()),
             Key::LayerNormal { .. } => self
                 .layered
                 .as_ref()
@@ -165,6 +180,7 @@ pub(crate) struct Failure {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BaseImage {
     pub(crate) image: usize,
+    pub(crate) masked: bool,
     /// Whether the material's colours are in the image, so that its factor is white.
     pub(crate) tinted: bool,
     /// Whether the image is blended of the layers of a layered material.
@@ -182,8 +198,11 @@ pub(crate) struct MetallicRoughnessImage {
 /// The images, as indices into [`TextureSet::images`], one material is drawn with.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SlotImages {
+    pub(crate) sampled_colour: Option<[f32; 3]>,
+    pub(crate) intact_base: Option<[f32; 3]>,
     pub(crate) base: Option<BaseImage>,
     pub(crate) normal: Option<usize>,
+    pub(crate) emissive: Option<usize>,
     pub(crate) specular_colour: Option<usize>,
     pub(crate) metallic_roughness: Option<MetallicRoughnessImage>,
 }
@@ -198,8 +217,8 @@ pub(crate) struct TextureSet {
     pub(crate) fallbacks: Vec<TextureFallback>,
 }
 
-/// The jobs of a material: its base colour, normal and metallic-roughness images.
-pub(crate) type Wanted = [Option<usize>; 3];
+/// Image jobs in base colour, normal, metallic-roughness and emission order.
+pub(crate) type Wanted = [Option<usize>; 4];
 
 /// The materials of one model instance whose images are wanted.
 pub(crate) struct PartSlots<'a> {
@@ -245,7 +264,7 @@ impl TextureSet {
                 });
             }
         }
-        let (jobs, order) = layer_normals_last(jobs, &mut wanted);
+        let (jobs, order) = base_colours_first(jobs, &mut wanted);
         let guards = fallback_guards(&wanted, jobs.len());
         let own: HashMap<String, String> = parts
             .iter()

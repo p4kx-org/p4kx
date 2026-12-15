@@ -21,11 +21,16 @@ zero, 3555 whose offset equals the bone within 0.05 m and 261 that disagree. The
 are of two kinds: a bone at the hull's origin with the real position in the offset (MISC Hull C,
 Command Module), and hulls longer or shorter than the base ship the offset was written for (the
 Constellation Phoenix and Taurus, XIAN Scout, Retaliator animated parts, differences of 0.05 m to
-several metres). So the rule is, comparing translations only (0.05 m per axis):
+several metres). The placement rule uses a translation tolerance of 0.05 m per axis.
 
 - a bone that resolves and sits away from the origin places the container alone; an offset that
   disagrees with it is an `offset_differs` issue (an offset of zero is no disagreement);
-- a bone at the origin places the container with the offset: `bone * offset`;
+- a bone at the origin places the container with `bone * offset` unless both describe the
+  same frame with a non-identity rotation. In that case the bone alone places the room.
+  The frame and identity tests allow 0.00001 per matrix entry to account for rounding in
+  the model hierarchy and Euler angles. The frame test includes translation in metres.
+  For example, the Hyun's `hardpoint_vvg` and its room offset both rotate −108.387° about X.
+  Applying that rotation once places the airlock and bridge over their respective anchors.
 - no bone name, or a bone the hull lacks (`helper_not_found`), places it at the offset from the
   origin, whatever its size;
 - an offset that is not finite is the identity with an `invalid_offset` issue.

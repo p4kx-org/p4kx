@@ -248,7 +248,10 @@ X/Y/Z degrees with the Child chain and Entity matrix. A scalar room declared
 on the ship uses the ship Entity's origin. A named helper on the direct
 ship model uses its original node and parent matrices. It uses the
 authored offset when the helper is within Assembly's 5 cm origin
-tolerance. A missing or ambiguous helper yields `absent` or `invalid`
+tolerance. If both translations match and the offset repeats the helper's
+nonzero rotation, the helper places the room once. The comparison allows an
+absolute difference of 0.00001 per matrix entry, including metres for
+translations. A missing or ambiguous helper yields `absent` or `invalid`
 respectively. Character-definition indirection and attached item placement
 yield `unsupported`. The helper lookup covers model nodes and their ancestors.
 An omitted offset, malformed coordinate or unreadable input has its own

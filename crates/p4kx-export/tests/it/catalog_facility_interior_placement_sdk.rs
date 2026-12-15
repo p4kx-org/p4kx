@@ -225,6 +225,7 @@ fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestRe
         (fixture::Case::Direct, 2, false),
         (fixture::Case::ItemRooms, 4, true),
         (fixture::Case::HelperFrame, 2, false),
+        (fixture::Case::HelperRepeatsRotation, 2, false),
         (fixture::Case::AmbiguousClass, 0, false),
     ] {
         let (_folder, archive) = fixture::archive(case)?;
@@ -277,6 +278,11 @@ fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestRe
     Ok(())
 }
 
+fn wire_rows(sdk: &FacilityInteriorPlacementSnapshot) -> TestResult<Value> {
+    // The catalog stores the JSON spelling of f32 coordinates, while to_value widens them.
+    Ok(serde_json::from_slice(&serde_json::to_vec(&sdk.rows)?)?)
+}
+
 fn verify_wire_and_evidence(
     sdk: &FacilityInteriorPlacementSnapshot,
     catalog: &FixtureCatalogs,
@@ -284,7 +290,7 @@ fn verify_wire_and_evidence(
 ) -> TestResult {
     assert_marker_inventory(&sdk.coverage.source_inventory);
     assert_eq!(
-        serde_json::to_value(&sdk.rows)?,
+        wire_rows(sdk)?,
         serde_json::to_value(placement_markers(catalog)?)?,
         "selected placement order, transforms and configuration joins keep their markers"
     );
@@ -357,7 +363,7 @@ fn default_interior_placement_query_preserves_the_canonical_markers() -> TestRes
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let sdk = session.read_facility_interior_placements(0, None)?;
     assert_eq!(
-        serde_json::to_value(&sdk.rows)?,
+        wire_rows(&sdk)?,
         serde_json::to_value(interior_rows(catalog)?)?,
         "the default placement rows preserve the catalog values, states and encryption markers"
     );

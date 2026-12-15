@@ -9,6 +9,7 @@ pub(crate) const KIND_16_LEN: usize = 136;
 const MODEL_INDEX_AT: usize = 60;
 const TRANSFORM_AT: usize = 64;
 const TRANSFORM_LEN: usize = 96;
+const MATERIAL_INDEX_AT: usize = 170;
 const PALETTE_AT: usize = 172;
 
 /// The length of a placement for a measured object-table layout word.
@@ -29,6 +30,7 @@ pub struct IncludedPlacement<'chunk> {
     row_offset: u64,
     model_index: u16,
     transform: &'chunk [u8; TRANSFORM_LEN],
+    material_index: u16,
     palette_byte: u8,
 }
 
@@ -36,10 +38,12 @@ impl<'chunk> IncludedPlacement<'chunk> {
     fn read(bytes: &'chunk [u8], row_offset: u64) -> Option<Self> {
         let model = bytes.get(MODEL_INDEX_AT..)?.first_chunk()?;
         let transform = bytes.get(TRANSFORM_AT..)?.first_chunk()?;
+        let material = bytes.get(MATERIAL_INDEX_AT..)?.first_chunk()?;
         Some(Self {
             row_offset,
             model_index: u16::from_le_bytes(*model),
             transform,
+            material_index: u16::from_le_bytes(*material),
             palette_byte: *bytes.get(PALETTE_AT)?,
         })
     }
@@ -54,6 +58,19 @@ impl<'chunk> IncludedPlacement<'chunk> {
     #[must_use]
     pub const fn model_index_range(self) -> Range<u64> {
         let start = self.row_offset + MODEL_INDEX_AT as u64;
+        start..start + size_of::<u16>() as u64
+    }
+
+    /// Returns the original material selector word, including `0xffff` for no selection.
+    #[must_use]
+    pub const fn material_index(self) -> u16 {
+        self.material_index
+    }
+
+    /// Returns the chunk-relative byte range of the material selector.
+    #[must_use]
+    pub const fn material_index_range(self) -> Range<u64> {
+        let start = self.row_offset + MATERIAL_INDEX_AT as u64;
         start..start + size_of::<u16>() as u64
     }
 

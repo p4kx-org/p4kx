@@ -8,11 +8,14 @@ use crate::build_models::Loaded;
 use crate::creature_rig;
 use crate::flatten::Draft;
 use crate::model_placement_sources::{BoneOwner, ModelAnchor, ModelPlacement};
-use crate::placement::{self, BonePlacement, NodePlacement, PlacementSkeleton, offset_transform};
+use crate::placement::{self, BonePlacement, NodePlacement, PlacementSkeleton};
 use crate::{
     GearPlacementSource, Issue, IssueKind, LandingGear, Part, Placement, PortDefinition, PortNode,
     PortPlacementSource, PortTransform,
 };
+
+mod docking;
+mod port_pose;
 
 pub(crate) struct PlacedPart {
     pub(crate) local: Transform,
@@ -76,7 +79,7 @@ impl Anchor {
         draft: &Draft<'_>,
         issues: &mut Vec<Issue>,
     ) -> PlacedPart {
-        let offset = with_offset(self.transform, definition, model);
+        let offset = with_offset(&self, definition, model, draft);
         issues.extend(offset.issue.map(|kind| issue(draft, kind)));
         let source =
             PortPlacementSource::anchor(port, &self.kind, definition, offset.node.is_some());
@@ -190,24 +193,25 @@ struct PortOffset {
 }
 
 fn with_offset(
-    base: Transform,
+    anchor: &Anchor,
     definition: Option<&PortTransform>,
     model: Option<&Loaded>,
+    draft: &Draft<'_>,
 ) -> PortOffset {
     let mut offset = PortOffset {
-        transform: base,
+        transform: anchor.transform,
         node: None,
         issue: None,
     };
     if let Some(definition) = definition {
-        offset.transform = base.then(&offset_transform(
-            definition.position(),
-            definition.rotation(),
-        ));
-        match placement::item_offset_placement(
-            model.map(|loaded| loaded.model.as_ref()),
-            definition.offset_helper(),
-        ) {
+        let model = model.map(|loaded| loaded.model.as_ref());
+        if let Some(vehicle) = docking::vehicle_offset(draft, &anchor.kind, definition, model) {
+            return vehicle;
+        }
+        let declared = placement::offset_transform(definition.position(), definition.rotation());
+        offset.transform =
+            port_pose::compose(&anchor.kind, &anchor.transform, definition, &declared);
+        match placement::item_offset_placement(model, definition.offset_helper()) {
             Ok(Some(placement)) => {
                 offset.transform = offset.transform.then(&placement.inverse);
                 offset.node = Some(placement.node);

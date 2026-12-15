@@ -18,7 +18,7 @@ pub(crate) use self::vehicle_spec::{
     VehicleSource, VehicleSpec, read_vehicle_source, vehicle_component,
 };
 use crate::armour::{ZoneList, read_zones};
-use crate::geometry::GeometryComponent;
+use crate::geometry::{AppearanceOnlyVariant, GeometryComponent};
 use crate::loadout_path::PathRead;
 use crate::loadout_reference::LoadoutReference;
 use crate::loadout_xml_use::XmlRoute;
@@ -119,6 +119,7 @@ pub(crate) struct EntitySpec {
     pub(crate) outfit: Option<OutfitInfo>,
     pub(crate) geometry: Option<Geometry>,
     pub(crate) variants: Vec<GeometryVariant>,
+    pub(crate) appearance_only: Vec<AppearanceOnlyVariant>,
     pub(crate) vehicle: Option<VehicleSpec>,
     pub(crate) docked_vehicle: bool,
     pub(crate) classification: ItemClassification,
@@ -157,15 +158,11 @@ impl EntitySpec {
         let attachable = attachable_component(tree);
         let definition = attachable.and_then(|(_, component)| struct_field(component, "AttachDef"));
         let attach_tags = definition.map_or_default(|definition| text(definition, "Tags"));
-        let mut vehicle = vehicle_component(tree)
+        let vehicle = vehicle_component(tree)
             .map(|(ordinal, component)| read_vehicle(component, ordinal, tree, paths, attach_tags));
         let variants = geometry_component.map_or_default(|(ordinal, component)| {
-            let hull_base = geometry.as_ref().filter(|_| vehicle.is_some());
-            Geometry::read_variants(component, position(ordinal), hull_base)
+            Geometry::read_variants(component, position(ordinal), geometry.as_ref())
         });
-        if let Some(vehicle) = &mut vehicle {
-            vehicle.appearance_only = variants.appearance_only;
-        }
         let classification = paths.item_classification(tree, attachable);
         let container = inventory_container(&components, paths, classification.item_type_text());
         Self {
@@ -197,6 +194,7 @@ impl EntitySpec {
             outfit,
             geometry,
             variants: variants.models,
+            appearance_only: variants.appearance_only,
             vehicle,
         }
     }

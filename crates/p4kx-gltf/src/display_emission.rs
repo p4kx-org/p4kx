@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use p4kx_model::Material;
+
+use crate::texture_cache::Decoded;
+use crate::texture_loader::LoadedTexture;
+use crate::texture_pixels::{OPAQUE, RGBA, Tints, colour_decoder, encode, fill, texel};
+use crate::texture_plan::{Failure, Job, Key};
+use crate::texture_report::TextureRole;
+use crate::texture_roles::{Source, canonical};
+
+fn active_map(material: &Material) -> Option<&str> {
+    let slot = material.display_emission_map()?;
+    (material.glow > 0.0 && material.emissive.iter().any(|&value| value > 0.0))
+        .then(|| slot.file.trim())
+}
+
+pub(crate) fn preview_key(material: &Material) -> Option<String> {
+    let file = canonical(active_map(material)?)?;
+    let background = material.display_background()?;
+    Some(format!(
+        "display:{background:?}:{:?}:{}:{file}",
+        material.emissive, material.glow
+    ))
+}
+
+pub(crate) fn job(material: &Material, tints: Tints, refused: &mut Vec<Failure>) -> Option<Job> {
+    let file = active_map(material)?;
+    let Some(path) = canonical(file) else {
+        refused.push(Failure {
+            role: TextureRole::Emissive,
+            file: file.to_owned(),
+            reason: crate::texture_roles::REFUSED.to_owned(),
+        });
+        return None;
+    };
+    let source = Source {
+        path,
+        file: file.to_owned(),
+        gloss: false,
+        opacity: false,
+    };
+    Some(Job {
+        key: Key::Emissive {
+            source: source.identity(),
+        },
+        diffuse: Some(source),
+        normal: None,
+        specular: None,
+        explicit_gloss: Vec::new(),
+        tints,
+        layered: None,
+    })
+}
+
+/// Composites the lit motif over its background in linear colour for the single-map viewer.
+pub(crate) fn preview(material: &Material, job: &Job, decoded: &Decoded) -> Option<LoadedTexture> {
+    let source = job.diffuse.as_ref()?;
+    let texture = decoded.get(&source.path)?.as_ref().ok()?;
+    let image = &texture.image;
+    let [red, green, blue] = material.display_background()?;
+    let [r, g, b] = material
+        .emissive
+        .map(|value| value.max(0.0) * material.glow);
+    let decode = colour_decoder(texture.decoded_transfer());
+    let width = image.width();
+    let result = fill(width, image.height(), |y, out| {
+        for (x, pixel) in out.as_chunks_mut::<RGBA>().0.iter_mut().enumerate() {
+            let [sr, sg, sb, _] =
+                texture.straight_texel(texel(image, x, y), y * width as usize + x);
+            *pixel = [
+                encode(decode(sr).mul_add(r, red)),
+                encode(decode(sg).mul_add(g, green)),
+                encode(decode(sb).mul_add(b, blue)),
+                OPAQUE,
+            ];
+        }
+    })
+    .ok()?;
+    Some(LoadedTexture::new(result, false))
+}

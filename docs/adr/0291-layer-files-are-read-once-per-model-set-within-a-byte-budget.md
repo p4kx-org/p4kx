@@ -25,11 +25,15 @@ the loads of several libraries, from several threads (`MaterialStatus::load_with
 its lock guards only the table of files, and each file is fetched and parsed outside it, once per
 key, through a `OnceLock`, so concurrent loads of different files do not wait for each other.
 `ArchiveModels` owns one for the Assembly, the GUI exports and the Blender package; it lives as long
-as that provider, one job; it also owns the one `TextureVerdicts`, the colour verdicts of the
-textures, under the same rule. The cache starts over when it holds 1,024 files or 64 MiB of layer files:
-the surfaces are copied from the file bytes, so the bytes bound its memory, and the file count
+as that provider, one job. The layer cache starts over at 1,024 files or 64 MiB of layer files.
+The surfaces are copied from the file bytes, so the bytes bound its memory, and the file count
 bounds the table. A file skipped for the budget is never cached, so the next load tries it again.
 `LayerLimits` sets all four limits, for tests.
+
+**Texture verdicts.** The same provider owns a `TextureVerdicts` table keyed by Archive entry.
+A parallel mip decode can run another lookup of the same texture on the waiting worker
+(ADR-0138). Probes therefore run outside the table lock. Concurrent misses can decode the
+same mip independently. The first published verdict, including an inconclusive one, is shared.
 
 **Only drawing resolves layers.** `MaterialReading` says how far a library is read: `Skipped` reads
 nothing, `Plain` reads the library without the layer files and the diffuse maps (`p4kx model info`

@@ -59,10 +59,33 @@ impl<'path> DecodeLane<'path> {
 }
 
 impl SourceStore<'_> {
-    pub(crate) fn admit_layer_specular<'job>(
-        &mut self,
-        job: &'job Job,
-    ) -> PreparedTextureJob<'job> {
+    pub(crate) fn admit_layer_maps<'job>(&mut self, job: &'job Job) -> PreparedTextureJob<'job> {
+        let mut prepared = self.admit_layer_specular(job);
+        // Occlusion can only modulate the plate. Reserve its colour and reflectance first.
+        if matches!(job.key, Key::LayerBase { .. })
+            && job
+                .layered
+                .as_ref()
+                .is_some_and(|layered| layered.macro_ao.is_some())
+            && self.header_pixels(super::paths(prepared.job())) > self.limit
+            && let Some((source, _)) = prepared
+                .job
+                .to_mut()
+                .layered
+                .as_mut()
+                .and_then(|layered| layered.macro_ao.take())
+        {
+            prepared.failures.push(Failure {
+                role: TextureRole::Diffuse,
+                file: source.file,
+                reason: "the optional macro occlusion map would exceed the texture decode budget"
+                    .to_owned(),
+            });
+        }
+        prepared
+    }
+
+    fn admit_layer_specular<'job>(&mut self, job: &'job Job) -> PreparedTextureJob<'job> {
         let mut prepared = PreparedTextureJob {
             job: Cow::Borrowed(job),
             failures: Vec::new(),

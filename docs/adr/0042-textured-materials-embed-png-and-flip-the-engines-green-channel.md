@@ -32,10 +32,12 @@ chunk of the GLB.
   format says `UNORM`.
 - **PNG in the GLB, once.** One file is easier to move than a GLB with images next to it, and an
   image is made once per key (its sources and the colours that go into it) however many
-  materials use it, which is the sharing #126 extends across models. At most 256 images and
+  materials use it, which is the sharing #126 extends across models. At most 512 images and
   2^29 pixels per file and 2^26 pixels per texture, so that a ship cannot exhaust memory or the
   4 GiB of a GLB; what does not fit is left out and listed. ADR-0138 checks the per-file budget
-  from the texture headers before decoding.
+  from the texture headers before decoding. A complete ship with separate colour, finish
+  and normal maps can need more than 400 small images. The 512-image limit accommodates
+  those sets while keeping the pixel and per-texture limits independent of the image count.
 - **A texture is a status, not an error.** A texture that is missing, has an unsafe path, cannot
   be decoded or does not fit leaves the material its plain colour and is listed in the summary
   (`GlbSummary::texture_fallbacks`, `p4kx model glb` in text and `--json`), like a missing

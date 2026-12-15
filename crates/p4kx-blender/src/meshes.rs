@@ -4,10 +4,10 @@
 use std::io::BufWriter;
 use std::path::Path;
 
-use p4kx_extraction::{OriginDigestWriter, SourceUse, SourceUses};
+use p4kx_extraction::{ArchiveDefaultMaterial, OriginDigestWriter, SourceUse, SourceUses};
 
 use p4kx_gltf::{
-    GlbOptions, GlbSummary, GltfError, Scene, SceneNode, ScenePart, write_scene_glb,
+    GlbOptions, GlbSummary, GltfError, Scene, SceneNode, ScenePart, TextureLoader, write_scene_glb,
     write_scene_glb_observed,
 };
 use p4kx_model::{Material, Transform};
@@ -24,6 +24,24 @@ use crate::stoppable::Stoppable;
 use crate::triangle_evidence::{self, IndexCountOperand, TriangleEvidence};
 use crate::{PackageError, PackageResult, PackageWriteContext};
 
+#[derive(Clone, Copy)]
+pub(crate) struct MeshMaterials<'a> {
+    fallback: Option<&'a Material>,
+    textures: &'a dyn TextureLoader,
+}
+
+impl<'a> MeshMaterials<'a> {
+    pub(crate) fn new(
+        fallback: Option<&'a ArchiveDefaultMaterial>,
+        textures: &'a dyn TextureLoader,
+    ) -> Self {
+        Self {
+            fallback: fallback.and_then(ArchiveDefaultMaterial::material),
+            textures,
+        }
+    }
+}
+
 pub(crate) struct WrittenMesh {
     pub(crate) summary: GlbSummary,
     pub(crate) file: PackageFile,
@@ -38,13 +56,13 @@ pub(crate) fn write_all(
     options: &GlbOptions,
     folder: &Path,
     cancelled: &PackageWriteContext<'_>,
-    fallback: Option<&Material>,
+    materials: MeshMaterials<'_>,
 ) -> PackageResult<Vec<WrittenMesh>> {
     (0..plan.len())
         .into_par_iter()
         .map(|index| {
             cancelled.check()?;
-            write_one(items, plan, index, options, folder, cancelled, fallback)
+            write_one(items, plan, index, options, folder, cancelled, materials)
         })
         .collect()
 }
@@ -56,7 +74,7 @@ fn write_one(
     options: &GlbOptions,
     folder: &Path,
     context: &PackageWriteContext<'_>,
-    fallback: Option<&Material>,
+    materials: MeshMaterials<'_>,
 ) -> PackageResult<WrittenMesh> {
     let id = mesh_id(index);
     let first = first_drawn(items, plan, index);
@@ -64,8 +82,11 @@ fn write_one(
     let mut name = String::new();
     if let Some(first) = first {
         first.label.clone_into(&mut name);
-        let drawn = ScenePart::new(first.model, first.materials);
-        let drawn = fallback.map_or(drawn, |material| drawn.with_fallback(material));
+        let drawn = ScenePart::new(first.model, first.materials)
+            .with_placeholder_box(first.placeholder_box);
+        let drawn = materials
+            .fallback
+            .map_or(drawn, |material| drawn.with_fallback(material));
         let drawn = first
             .palette
             .map_or(drawn, |palette| drawn.with_palette(palette));
@@ -74,7 +95,15 @@ fn write_one(
             .push(node)
             .map_err(|source| mesh_error(&id, &name, source))?;
     }
-    write_files(&scene, first, options, folder, (&id, &name), context)
+    write_files(
+        &scene,
+        first,
+        options,
+        folder,
+        (&id, &name),
+        context,
+        materials.textures,
+    )
 }
 
 fn write_files(
@@ -84,6 +113,7 @@ fn write_files(
     folder: &Path,
     (id, name): (&str, &str),
     context: &PackageWriteContext<'_>,
+    textures: &dyn TextureLoader,
 ) -> PackageResult<WrittenMesh> {
     let filename = format!("{id}.glb");
     let path = folder.join(&filename);
@@ -96,11 +126,13 @@ fn write_files(
     let (file, ownership) = context.create_file(&path)?.into_parts();
     let mut sink = BufWriter::new(file);
     let mut writer = Stoppable::new(OriginDigestWriter::new(&mut sink), context);
-    let options = package_mesh_options(options).with_material_indices();
+    let options = package_mesh_options(options)
+        .with_package_previews()
+        .with_stencil_uvs();
     let mut counts = TriangleEvidence::new();
     let mut triangle_operands = Vec::new();
     let summary = if let Some(drawn) = drawn {
-        write_scene_glb_observed(scene, &options, None, &mut writer, &mut |row| {
+        write_scene_glb_observed(scene, &options, Some(textures), &mut writer, &mut |row| {
             counts.observe(&row, context, |operand| {
                 triangle_operands.push(operand);
                 Ok(())

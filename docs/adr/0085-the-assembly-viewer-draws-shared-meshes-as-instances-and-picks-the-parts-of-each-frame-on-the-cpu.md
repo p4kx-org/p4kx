@@ -11,14 +11,18 @@ textures of Assemblies).
   library, tint palette and node transforms. A view option that changes the Assembly (level of
   detail, left-out ports, replaced Entities) builds it again; the view never has data the export
   lacks. The Export dialog starts with the detail and materials of the view.
-- **Shared meshes are flattened and uploaded once.** Models are told apart by the reference of
-  the `Arc<Model>` the Assembly shares between parts (ADR-0077), flattened in parallel with the
-  code of the Model tab (node transforms applied, skinned meshes in the skeleton's space) and
-  merged into one vertex and one index buffer. A part is an instance: three rows of its world
-  transform and a colour, 64 bytes. The GPU holds three buffers and one texture per image for
-  the whole ship, however many parts it has.
-- **Draw groups.** A mesh range (one material of one mesh) with its texture and blend mode is a
-  group. The parts that show the same group are one contiguous run of the instance buffer and one
+- **Shared meshes are flattened and uploaded once.** The viewer groups parts by their shared
+  `Arc<Model>` (ADR-0077). Interior containers can load separate copies of the same model. For
+  these the viewer reuses one reference per physical model Entry at the selected level of
+  detail. The Entry binding includes its containing Archives, so a container-local model can
+  shadow a file at the same path. Each instance keeps its transform, materials and palette.
+  The Model tab's code flattens the meshes in parallel, applying node transforms and keeping
+  skinned meshes in the skeleton's space. It merges them into one vertex and one index buffer.
+  Each instance holds three rows of its world transform and a colour in 64 bytes. The GPU holds
+  these three buffers and one texture per image for the whole ship. A scene using mesh
+  paint also uploads four bytes per vertex in mesh order. Neutral Illum wear maps with
+  `VERTCOLORS` and no competing masks use the vertex RGB as the paint colour.
+- **Draw groups.** A mesh range with its texture and surface pass is a group. The parts that show the same group are one contiguous run of the instance buffer and one
   `draw_indexed` with that many instances. The colour is per instance, so liveries of one mesh
   share a group. Opaque groups are drawn first with depth writes, translucent ones (glass,
   materials with opacity below 1) after them with alpha blending and without depth writes,
@@ -31,21 +35,63 @@ textures of Assemblies).
   the view, never the triangles; a repaint with the same camera, size, hidden set and scene
   draws nothing (`Drawn` carries the list's serial). The pick is cached by the UI until the
   camera, the size or the hidden set changes.
-- **Materials.** Colours: the base colour factor of the sub-material the export would choose
-  (`library.single` or the material ID, else the engine default), replaced by the tint palette of
-  the part: `p4kx_gltf::base_colour_factor`, the specular colour of a metal and else the diffuse
-  colour, the same function the GLB writer uses for plain materials. A base colour the writer bakes
-  from a specular map is not reproduced. The light is normalised to a maximum of 1, so a bright
-  material is not clipped, and normals of instances go through the cofactor of the transform. Textures: the diffuse texture the GLB writer uses (`diffuse_texture_path`) at mip 2,
-  multiplied by that colour, uploaded once per image and shared by every part that names it.
-  Hidden materials (`NoDraw`, flags, zero opacity) and decals are not drawn: a decal's shape is
-  only in its texture's alpha, which the viewer does not blend. Alpha-tested materials are drawn
-  solid. Normal and specular maps and layered materials are not drawn (ADR-0080 has the same
-  limit for the layers). Images are read at most up to 256 MiB of pixels in total; a texture
-  that does not fit or cannot be read keeps its plain colour, and the build counts it.
-- **Limits.** The shared meshes hold at most 4 million vertices and 8 million triangles, and the
-  scene 524,288 draw items; a model or part that would pass them is left out and counted in
-  `Left`. A device that cannot take the buffers rejects the scene like the Model tab (ADR-0031).
+- **Rigid mesh placement.** At reduced detail, a unique left/right sibling pair can have
+  opposite quarter turns about X and mirrored pivots within 1 mm. For unskinned meshes
+  with matching index counts and material sequences, only one of which lies clear of its
+  pivot by more than twice its radius, the viewer tests undoing the turn on that mesh.
+  The other mesh must meet its pivot within 1 cm. The corrected bounds must mirror its
+  bounds within 1 cm. This affects the preview mesh only. Helper frames, children,
+  level 0 and exported transforms keep the authored pose.
+- **Materials.** The assembly viewer selects the sub-material by material ID or the single
+  library slot, falls back to the engine default and applies the part's palette. Paint with
+  zero diffuse tint and coloured reflectance gets its hue from that reflectance.
+  Untinted Illum blends with a common specular map can use it when its coloured
+  factor exceeds the neutral diffuse factor in every channel. This requires identical
+  diffuse maps or a masked blend on dark metal. A bare metal with dark diffuse
+  and an explicit specular map can also take its colour from that map. A layer with unit diffuse and specular paint
+  multipliers keeps the colour from its maps. An ambient occlusion map on the parent
+  does not replace the layer's colour. A layer with only a specular colour map can
+  supply a dark finish. Secondary layers keep their own maps even over painted base
+  layers. A dark bare metal layer reflects a broad sky highlight. For coated paint
+  the shader mixes diffuse light with the reflected sky using the neutral reflectance
+  at normal incidence. For neutral Illum wear maps with a vertex colour source,
+  the mesh supplies the base RGB and the map modulates it.
+  In Colours mode, untinted maps and layers with white multipliers can supply a flat
+  colour from a small mip (level 8). The viewer averages straight RGB in linear light
+  without uploading an image. For an atlas the viewer samples mip 4 at the UV centroid
+  of each triangle in the mesh range, weighting the samples by triangle area. Unrelated
+  atlas regions do not contribute. In Textures mode it uploads each selected image once at
+  mip 2. A plain map multiplies the material colour. A blended image includes its tints
+  and selected reflectance maps. Missing reflectance leaves the underlying diffuse colour.
+  A missing image or one beyond the 256 MiB texture budget leaves the plain material colour
+  except for masked decals.
+- **Static visibility.** The preview skips hidden materials, decals, neutral Illum relief
+  masks, empty livery decals, runtime UI projections and geometry from the transparent
+  particle mesh library. It retains the attachment hierarchy of untextured, material-free
+  twelve-triangle `TempBox` proxies without drawing the box. A display without a
+  static image can use its authored background. A clear white refractive pane
+  with no diffuse map limits its coverage to its nonzero specular reflectance.
+  Illum decals with a positive alpha cutoff need a clipping mask. Colours mode omits
+  these overlays. Textures mode draws them only if an uploaded image contains alpha
+  below the cutoff. The shader discards the uncovered fragments.
+  A transparent effect below its alpha cutoff has no visible coverage. Other transparent
+  effects retain their opacity. Ordinary alpha-tested cutouts draw solid. Lighting is
+  normalised to a maximum of 1 and instance normals use the cofactor of the transform.
+- **Rigid LOD parts.** The shared model decoder checks a detached mesh against the local
+  bounds of its NMC node. It applies the companion transform to the mesh only if it restores
+  all six faces within 1 cm. This leaves helper frames and skinned meshes unchanged.
+- **Interior bounds.** Freeze the exterior bounds before placing room contents. For
+  containers anchored inside that box, measure only the indices of visible material
+  ranges on protruding models. Explicit exterior anchors can extend the assembly. Exclude a range
+  entirely outside the hull box. When a hull plane separates part of a range from the
+  rest and no triangle crosses that plane, draw the surviving spans from the original
+  shared buffer. Keep geometry crossing the plane. The preview leaves the source model
+  and exported triangles intact.
+- **Limits.** The assembly and its interior share a budget of 8 million vertices and 16 million
+  triangles. This allows twice the single-model budget while keeping each buffer within the
+  256 MiB default of wgpu (32 bytes per vertex and 12 bytes per triangle). The scene holds at
+  most 524,288 draw items. A model or part that exceeds these limits is left out and counted
+  in `Left`. A device that cannot take the buffers rejects the scene like the Model tab (ADR-0031).
 - **Off the UI thread, cancellable, with progress.** `AssemblyView` builds on a background thread:
   it reads the models (counted as they arrive), flattens them in waves of 64, reads textures in
   waves of 16 and reports each step; every wave checks a `CancelToken`. Dropping the build or
@@ -71,6 +117,11 @@ worst of 200 camera positions (235 visible parts in 2,445 draw calls). `AEGS_Idr
 of the Polaris at level 3 (2,746 instances in 1,633 draw calls, 28 textures with the textures
 mode) is rendered by `a_capital_ship_is_drawn_in_the_window` of the real-Archive suite; the
 software adapter of the test machine needs 0.4 s a frame, which says nothing about a GPU.
+
+The LIVE Idris-M at level 0 with Interior enabled requires 7,635,557 shared vertices and
+8,200,796 shared triangles. Its bridge floor sits at the pilot seat height of 19.749 m. The
+real-Archive test checks that the viewer draws that floor from inside the cockpit only when
+the Interior is visible.
 
 ## Considered Options
 

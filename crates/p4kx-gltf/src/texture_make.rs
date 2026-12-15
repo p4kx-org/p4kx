@@ -6,6 +6,7 @@ use std::sync::Arc;
 use p4kx_texture::{DdsTransfer, RgbaImage, write_png_with_transfer};
 use rayon::prelude::*;
 
+use crate::layer_fallback::IntactBase;
 use crate::layer_make::{make_base as make_base_layers, make_normal as make_normal_layers};
 use crate::texture_budget::{Tally, Verdict};
 use crate::texture_cache::{Decoded, MAX_HELD_PIXELS, PreparedTextureJob, SourceStore};
@@ -39,6 +40,8 @@ pub(crate) struct Outcome {
     pub(crate) image: Option<EncodedImage>,
     /// For a base colour image: whether the material's colours are in it.
     pub(crate) tinted: bool,
+    pub(crate) masked: bool,
+    pub(crate) intact_base: Option<[f32; 3]>,
     /// For a base colour image: whether it is blended of the layers of a layered material.
     pub(crate) layered: bool,
     /// For a metallic-roughness image: whether it carries the roughness.
@@ -138,16 +141,16 @@ fn settle(job: &Job, outcome: Outcome, tally: &mut Tally) -> Outcome {
 }
 
 fn run_with_guards(
-    jobs: &[Job],
+    declared: &[Job],
     mut store: SourceStore<'_>,
     budget: Budget,
     guards: &[Vec<usize>],
 ) -> Vec<Outcome> {
     let mut tally = Tally::new(budget);
-    let mut outcomes: Vec<Outcome> = Vec::with_capacity(jobs.len());
-    let mut jobs: Vec<_> = jobs
+    let mut outcomes: Vec<Outcome> = Vec::with_capacity(declared.len());
+    let mut jobs: Vec<_> = declared
         .iter()
-        .map(|job| store.admit_layer_specular(job))
+        .map(|job| store.admit_layer_maps(job))
         .collect();
     let mut rest = jobs.as_mut_slice();
     while !rest.is_empty() {
@@ -179,8 +182,6 @@ fn run_with_guards(
             .zip(&verdicts)
             .map(|(job, verdict)| verdict.runs().then(|| make(job.job(), &decoded)))
             .collect();
-        store.keep(decoded, next.iter().map(PreparedTextureJob::job));
-        rest = after;
         for verdict in &verdicts {
             if let Verdict::Reserved(size) = verdict {
                 tally.give_back(*size);
@@ -188,11 +189,21 @@ fn run_with_guards(
         }
         for ((prepared, verdict), outcome) in chunk.iter_mut().zip(verdicts).zip(made) {
             let job = prepared.job();
+            let attempted = verdict.runs() || matches!(verdict, Verdict::Failed(_));
             let outcome = job_outcome(job, outcome, verdict);
             let mut outcome = settle(job, outcome, &mut tally);
+            if attempted && outcome.image.is_none() && matches!(job.key, Key::LayerBase { .. }) {
+                outcome.intact_base = declared
+                    .get(outcomes.len())
+                    .and_then(|job| job.layered.as_ref())
+                    .and_then(IntactBase::of)
+                    .and_then(|intact| intact.colour(&store, &decoded));
+            }
             outcome.failures.append(&mut prepared.failures);
             outcomes.push(outcome);
         }
+        store.keep(decoded, next.iter().map(PreparedTextureJob::job));
+        rest = after;
     }
     outcomes
 }
@@ -318,8 +329,21 @@ fn make(job: &Job, decoded: &Decoded) -> Outcome {
     let mut outcome = Outcome::default();
     let mut failures = Vec::new();
     let made = match &job.key {
+        Key::Base {
+            macro_scale_bits: Some(bits),
+            ..
+        } => pixels::make_flat_macro(
+            job,
+            f32::from_bits(*bits),
+            decoded,
+            &mut outcome,
+            &mut failures,
+        ),
         Key::Base { keep_alpha, .. } => {
             make_base(job, *keep_alpha, decoded, &mut outcome, &mut failures)
+        }
+        Key::MetalBase { .. } | Key::Emissive { .. } => {
+            make_base(job, false, decoded, &mut outcome, &mut failures)
         }
         Key::Normal { .. } => make_normal(job, decoded, &mut outcome, &mut failures),
         Key::MetallicRoughness { .. } => make_packed(job, decoded, &mut outcome, &mut failures),

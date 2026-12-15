@@ -33,7 +33,7 @@ impl Wish {
     /// Returns the job whose normal image the material is drawn with: its own, or the fallback
     /// when `outcomes` made no image for it.
     fn normal_job(&self, outcomes: &[Outcome]) -> Option<usize> {
-        let [_, normal, _] = self.jobs;
+        let [_, normal, _, _] = self.jobs;
         match (normal, self.fallback) {
             (Some(job), Some(fallback)) if outcomes.get(job).is_some_and(|o| o.image.is_none()) => {
                 Some(fallback)
@@ -45,16 +45,20 @@ impl Wish {
 
 /// Returns the images the material of `wish` is drawn with, `drawn` being its normal job.
 fn slot_images(wish: &Wish, drawn: Option<usize>, made: &[(Option<usize>, Outcome)]) -> SlotImages {
-    let [base, _, packed] = wish.jobs;
+    let [base, _, packed, emissive] = wish.jobs;
     let of = |job: Option<usize>| job.and_then(|job| made.get(job));
     SlotImages {
+        sampled_colour: None,
+        intact_base: of(base).and_then(|(_, outcome)| outcome.intact_base),
         base: of(base).and_then(|(index, outcome)| {
             Some(BaseImage {
                 image: (*index)?,
                 tinted: outcome.tinted,
+                masked: outcome.masked,
                 layered: outcome.layered,
             })
         }),
+        emissive: of(emissive).and_then(|(index, _)| *index),
         normal: of(drawn).and_then(|(index, _)| *index),
         specular_colour: of(wish.specular_colour).and_then(|(index, _)| *index),
         metallic_roughness: of(packed).and_then(|(index, outcome)| {
@@ -131,8 +135,8 @@ impl TextureSet {
             .map(|wish| wish.normal_job(&outcomes))
             .collect();
         for (wish, normal) in wanted.iter().zip(&drawn) {
-            let [base, _, packed] = wish.jobs;
-            for job in [base, *normal, packed, wish.specular_colour]
+            let [base, _, packed, emissive] = wish.jobs;
+            for job in [base, *normal, packed, emissive, wish.specular_colour]
                 .into_iter()
                 .flatten()
             {
@@ -160,13 +164,14 @@ impl TextureSet {
         }
         let mut reported = Reported::new();
         for (wish, drawn) in wanted.iter().zip(drawn) {
-            let [base, normal, packed] = wish.jobs;
+            let [base, normal, packed, emissive] = wish.jobs;
             set.slots
                 .insert((wish.part, wish.slot), slot_images(wish, drawn, &made));
             let made_failures = [
                 base,
                 normal,
                 packed,
+                emissive,
                 wish.specular_colour,
                 drawn.filter(|job| Some(*job) != normal),
             ]

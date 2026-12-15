@@ -24,15 +24,49 @@ impl Material {
     }
 
     pub(crate) fn is_relief_decal_candidate(&self) -> bool {
-        self.shader.eq_ignore_ascii_case("MeshDecal")
+        self.shader.eq_ignore_ascii_case("MeshDecal") && self.has_relief_mask()
+    }
+
+    /// Returns whether an Illum overlay supplies only a neutral relief mask.
+    #[must_use]
+    pub fn is_illum_relief_decal(&self) -> bool {
+        self.is_illum_relief_candidate()
             && self
-                .string_gen_mask
-                .split('%')
-                .any(|flag| flag == "PARALLAX_OCCLUSION_MAPPING")
-            && self.diffuse.iter().all(|channel| *channel >= WHITE_FROM)
+                .diffuse_map_is_grey
+                .unwrap_or_else(|| self.has_relief_mask())
+    }
+
+    fn is_illum_relief_candidate(&self) -> bool {
+        self.shader.eq_ignore_ascii_case("Illum")
+            && self.string_gen_mask.split('%').any(|flag| flag == "DECAL")
+            && (self.has_relief_mask() || self.has_masked_normal())
+    }
+
+    fn has_masked_normal(&self) -> bool {
+        let mut flags = self.string_gen_mask.split('%');
+        self.alpha_test > 0.0
+            && flags.clone().any(|flag| flag == "DECAL_OPACITY_MAP")
+            && flags.any(|flag| flag == "NORMAL_MAP")
+            && self
+                .public_param("DecalDiffuseOpacity")
+                .is_some_and(|opacity| opacity[0] > 0.0 && opacity[0] < 1.0)
+            && self.palette.is_none()
+            && !self.tinted
+            && self.neutral_diffuse()
+    }
+
+    fn neutral_diffuse(&self) -> bool {
+        self.diffuse.iter().all(|channel| *channel >= WHITE_FROM)
             && self
                 .public_param("ETintModeType")
                 .is_none_or(|mode| mode[0] == 0.0)
+    }
+
+    fn has_relief_mask(&self) -> bool {
+        self.string_gen_mask.split('%').any(|flag| {
+            flag == "PARALLAX_OCCLUSION_MAPPING"
+                || (flag == "DISPLACEMENT_MAPPING" && self.shader.eq_ignore_ascii_case("Illum"))
+        }) && self.neutral_diffuse()
             && self.textures.iter().any(|texture| {
                 let suffix = texture_suffix(&texture.file);
                 suffix.eq_ignore_ascii_case("displ") || suffix.eq_ignore_ascii_case("disp")
@@ -53,7 +87,7 @@ pub(crate) fn check_diffuse_maps(
     companions: &mut dyn CompanionResolver,
 ) {
     for material in &mut library.materials {
-        if material.is_relief_decal_candidate()
+        if (material.is_relief_decal_candidate() || material.is_illum_relief_candidate())
             && let Some(file) = material.diffuse_file()
         {
             material.diffuse_map_is_grey = companions.texture_is_grey(file);

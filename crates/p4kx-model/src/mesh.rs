@@ -124,6 +124,7 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
                 influences: skin.streams.bone_map.map(|_| Vec::new()),
                 uvs: Vec::new(),
                 second_uvs: skin.streams.second_uvs.map(|_| Vec::new()),
+                non_finite_primary_uvs: 0,
                 non_finite_uvs: 0,
                 indices: Vec::with_capacity(indices),
                 submeshes: Vec::with_capacity(group.len()),
@@ -180,6 +181,7 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
             .source
             .push(u32::try_from(vertex).unwrap_or(UNUSED));
         self.mesh.uvs.push(uv);
+        self.mesh.non_finite_primary_uvs += usize::from(repaired);
         if let (Some(stream), Some(normals)) = (&self.skin.streams.normals, &mut self.mesh.normals)
         {
             normals.push(stream.normal(vertex)?);

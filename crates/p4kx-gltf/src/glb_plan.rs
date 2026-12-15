@@ -6,7 +6,7 @@ use p4kx_model::{Animation, Influences};
 
 use crate::animations::{AnimationPlan, Targets, plan as plan_animations};
 use crate::document::skeleton_written;
-use crate::glb::{GlbOptions, GlbSummary};
+use crate::glb::{GlbOptions, GlbSummary, MaterialMode};
 use crate::instance::{Content, Instance};
 use crate::layout::{Layout, Rigging};
 use crate::materials::Slot;
@@ -60,7 +60,7 @@ pub(crate) fn plan_layout<'m>(
                     .map(Vec::as_slice),
                 morphs: &[],
             };
-            layout.add_part(part, lod, options.vertex_colours, &instance.plan, rigging);
+            layout.add_part(part, lod, options, &instance.plan, rigging);
             if let Some(slot) = hidden.get_mut(part) {
                 *slot = layout.hidden_primitives - before;
             }
@@ -129,11 +129,16 @@ fn single_animation_plans<'m>(
 }
 
 pub(crate) fn texture_set(
-    layout: &Layout<'_>,
+    layout: &mut Layout<'_>,
     instances: &[Instance<'_>],
-    mip: u32,
+    options: &GlbOptions,
     textures: &dyn TextureLoader,
 ) -> TextureSet {
+    if options.materials == MaterialMode::Colours
+        && options.sampling != crate::glb_options::ColourSampling::All
+    {
+        return TextureSet::default();
+    }
     let parts: Vec<PartSlots<'_>> = instances
         .iter()
         .enumerate()
@@ -145,6 +150,7 @@ pub(crate) fn texture_set(
                 .into_iter()
                 .filter(|usage| usage.has_uvs)
                 .filter_map(|usage| instance.plan.slot(usage.id))
+                .filter(|&slot| instance.plan.preview(slot).is_none())
             {
                 if !slots.contains(&slot) {
                     slots.push(slot);
@@ -157,7 +163,10 @@ pub(crate) fn texture_set(
             }
         })
         .collect();
-    TextureSet::build(&parts, mip, textures)
+    match options.materials {
+        MaterialMode::Colours => crate::colour_samples::sample(&parts, textures, layout, instances),
+        MaterialMode::Textures => TextureSet::build(&parts, options.texture_mip, textures),
+    }
 }
 
 /// Returns how many texture references of the materials point at a texture another reference

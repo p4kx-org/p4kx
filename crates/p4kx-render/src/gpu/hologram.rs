@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::assembly::buffer_layouts;
+use super::assembly_pipelines::buffer_layouts;
 use super::pipelines::{COLOUR_FORMAT, DEPTH_FORMAT};
 
 const SHADER: &str = include_str!("hologram.wgsl");

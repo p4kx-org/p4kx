@@ -92,6 +92,67 @@ fn an_entity_that_holds_itself_further_up_is_a_cycle_not_an_endless_tree() -> Te
 }
 
 #[test]
+fn a_terminal_override_can_select_a_more_specific_model_of_its_parent_record() -> TestResult {
+    let ship = entity(A, "Ship")
+        .port(TestPort::new("collar").flags("uneditable left ext"))
+        .loadout(manual(vec![
+            TestLoadoutEntry::reference("collar", B)
+                .loadout(manual(vec![TestLoadoutEntry::reference("door", B)])),
+        ]));
+    let collar = entity(B, "Collar")
+        .port(TestPort::new("door").flags("$HATCH").default_item(B))
+        .geometry_variant("left ext", "objects/sleeve.cga", None)
+        .geometry_variant("right ext hatch", "objects/right.cga", None)
+        .geometry_variant("left ext hatch", "objects/left.cga", None);
+    let root = resolve(&database(&[ship, collar]), "Ship")?;
+    let sleeve = child(&root, "collar")?;
+    let door = child(&sleeve, "door")?;
+    assert_eq!(
+        sleeve.geometry().ok_or("sleeve")?.path(),
+        "objects/sleeve.cga"
+    );
+    assert_eq!(door.geometry().ok_or("door")?.path(), "objects/left.cga");
+    assert_eq!(door.guid(), sleeve.guid());
+    assert_eq!(error_at(&door, "door")?.kind(), "cycle");
+    Ok(())
+}
+
+#[test]
+fn a_self_reference_needs_a_distinct_model_and_all_parent_tags() -> TestResult {
+    let mut collar = entity(B, "Collar")
+        .geometry_variant("left ext", "objects/sleeve.cga", None)
+        .geometry_variant("left ext alias", r"Data\Objects\Sleeve.cga", None)
+        .geometry_variant("ext a b", "objects/other.cga", None)
+        .geometry_variant("left ext hatch", "objects/door.cga", None);
+    let mut overrides = Vec::new();
+    for (port, flags) in [
+        ("alias", "alias"),
+        ("partial", "a b"),
+        ("plain", "left"),
+        ("another", "hatch"),
+    ] {
+        collar = collar.port(TestPort::new(port).flags(flags));
+        let entry = TestLoadoutEntry::reference(port, B);
+        overrides.push(if port == "another" {
+            entry.loadout(manual(vec![TestLoadoutEntry::reference("plain", B)]))
+        } else {
+            entry
+        });
+    }
+    let ship = entity(A, "Ship")
+        .port(TestPort::new("collar").flags("left ext"))
+        .loadout(manual(vec![
+            TestLoadoutEntry::reference("collar", B).loadout(manual(overrides)),
+        ]));
+    let root = resolve(&database(&[ship, collar]), "Ship")?;
+    let sleeve = child(&root, "collar")?;
+    for port in ["alias", "partial", "plain", "another"] {
+        assert_eq!(error_at(&sleeve, port)?.kind(), "cycle", "{port}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_chain_deeper_than_the_limit_ends_in_too_deep() -> TestResult {
     let count = MAX_LOADOUT_DEPTH + 5;
     let entities: Vec<TestEntity> = (0..count)

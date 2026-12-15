@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use p4kx_model::{GREY_PROBE_MIP, MAX_GREY_SATURATION};
 
@@ -22,7 +22,7 @@ pub fn probe_saturation(index: &PathIndex<'_>, file: &str) -> Option<f32> {
 
 fn entry_path(file: &str) -> Option<String> {
     let path = p4kx_gltf::texture_path(file)?;
-    Some(format!("Data\\{}", path.replace('/', "\\")))
+    Some(crate::archive_material_reference::asset_path(&path))
 }
 
 fn decode_saturation(index: &PathIndex<'_>, entry: &str) -> Option<f32> {
@@ -32,17 +32,13 @@ fn decode_saturation(index: &PathIndex<'_>, entry: &str) -> Option<f32> {
     Some(image.mean_saturation())
 }
 
-type Verdict = Arc<OnceLock<Option<bool>>>;
+type Verdicts = HashMap<usize, Option<bool>>;
 
-/// The colour verdicts of the textures judged while reading models.
+/// Caches the first colour verdict published for each texture entry in one Archive.
 ///
-/// They are kept by the position of the texture's Entry, so a map several materials or libraries
-/// name is decoded once, also when threads ask for it at the same time.
-///
-/// The handle is opaque: pass it to [`crate::ModelSource`]. Positions are those of one Archive, so
-/// use one handle per Archive, shared by every read of it.
+/// Share the handle across reads of the same Archive only. Concurrent misses can probe in parallel.
 #[derive(Debug, Default)]
-pub struct TextureVerdicts(Mutex<HashMap<usize, Verdict>>);
+pub struct TextureVerdicts(Mutex<Verdicts>);
 
 impl TextureVerdicts {
     /// Returns an empty cache.
@@ -62,16 +58,17 @@ impl TextureVerdicts {
         })
     }
 
-    /// Returns the verdict of `position`, judging it with `judge` on the first ask only.
+    fn table(&self) -> MutexGuard<'_, Verdicts> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn get_or_judge(&self, position: usize, judge: impl FnOnce() -> Option<bool>) -> Option<bool> {
-        let cell = Arc::clone(
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(position)
-                .or_default(),
-        );
-        *cell.get_or_init(judge)
+        if let Some(&cached) = self.table().get(&position) {
+            return cached;
+        }
+        // A parallel mip decode can run another material lookup for the same entry on this worker.
+        let result = judge();
+        *self.table().entry(position).or_insert(result)
     }
 }
 
@@ -152,7 +149,26 @@ mod tests {
     }
 
     #[test]
-    fn a_verdict_is_judged_once_per_texture() {
+    fn a_nested_probe_can_publish_the_same_entry() -> TestResult {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let (sender, receiver) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let cache = TextureVerdicts::new();
+            let result = cache.get_or_judge(7, || {
+                assert_eq!(cache.get_or_judge(7, || Some(true)), Some(true));
+                Some(false)
+            });
+            sender.send(result)
+        });
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(5))?, Some(true));
+        worker.join().map_err(|_| "probe failed")??;
+        Ok(())
+    }
+
+    #[test]
+    fn sequential_reads_share_a_verdict_per_texture() {
         let verdicts = TextureVerdicts::new();
         let judged = Cell::new(0);
         let judge = || {

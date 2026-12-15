@@ -5,7 +5,9 @@
 
 use std::fs;
 
-use p4kx_extraction::{AnimationSet, GlbOptions, MaterialMode, ModelInfo, ModelSource};
+use p4kx_extraction::{
+    AnimationSet, ArchiveMaterialPaths, GlbOptions, MaterialMode, ModelInfo, ModelSource,
+};
 use p4kx_testkit::gltf::material::AlphaMode;
 use p4kx_testkit::{MATERIAL_REFERENCE_MODEL, TestEntry, TestMtl, TestMtlMaterial, check_glb};
 
@@ -71,6 +73,33 @@ fn admitted_references_load_the_library_and_assign_its_materials() -> TestResult
         );
         assert_eq!(caps.alpha_mode(), AlphaMode::Opaque, "opaque caps");
         assert_eq!(sides.alpha_mode(), AlphaMode::Blend, "translucent sides");
+    }
+    Ok(())
+}
+
+#[test]
+fn engine_assets_bind_the_engine_library_in_both_reference_and_model_reads() -> TestResult {
+    let target = "Engine/EngineAssets/TextureMsg/DefaultSolids.mtl";
+    for (reference, expected) in [
+        ("engine/engineassets/texturemsg/defaultsolids", target),
+        (r"ENGINEAssets\TextureMsg\DefaultSolids.mtl", target),
+        ("EngineAssetsOld/paint", "Data/EngineAssetsOld/paint.mtl"),
+        ("Engine/paint", "Data/Engine/paint.mtl"),
+    ] {
+        let paths = ArchiveMaterialPaths::new(MATERIAL_REFERENCE_MODEL, reference)
+            .map_err(|error| format!("invalid material reference {reference:?}: {error}"))?;
+        assert!(paths.sibling.is_none());
+        assert!(paths.data_root.eq_ignore_ascii_case(expected));
+        let folder = tempfile::tempdir()?;
+        let archive = fixture_archive(folder.path(), reference, Some(expected), [])?;
+        let source = ModelSource::from_archive(&archive, MATERIAL_REFERENCE_MODEL)?;
+        let library = source
+            .model()
+            .materials
+            .library()
+            .ok_or("missing library")?;
+        assert_eq!(library.path, reference);
+        assert_eq!(library.target.as_deref(), Some(expected));
     }
     Ok(())
 }

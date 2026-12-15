@@ -21,6 +21,9 @@ use p4kx_testkit::{
 
 use crate::assembly_support::{TestResult, fixture};
 
+#[path = "interior_paths.rs"]
+mod paths;
+
 fn build_in(
     path: &Path,
     options: &InteriorOptions,

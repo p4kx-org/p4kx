@@ -68,6 +68,28 @@ fn catalog_uses_the_selected_model_helper_and_its_original_parent_route() -> Tes
 }
 
 #[test]
+fn catalog_uses_the_selected_model_helper_once_when_its_rotation_repeats() -> TestResult {
+    let (_folder, archive) = fixture::archive(fixture::Case::HelperRepeatsRotation)?;
+    let catalog = build(&archive)?;
+    let rows = interior_rows(&catalog)?;
+    let row = rows.first().ok_or("physical placement")?;
+    let cell = proof::cell(proof::at(row, "/source")?, "shipFrameTransform", "present")?;
+    for (path, expected) in [
+        ("/value/0/3", 1.0),
+        ("/value/1/3", 2.215_975),
+        ("/value/2/3", -2.844_197),
+        ("/value/1/2", 0.948_947_55),
+    ] {
+        let actual = proof::at(cell, path)?.as_f64().ok_or("matrix entry")?;
+        assert!((actual - expected).abs() < 1e-5, "{path} = {actual}");
+    }
+    let uses = proof::uses(&catalog, cell)?;
+    assert_eq!(super::ship_frame::original_value_payloads(&uses), 6);
+    assert_original_model(&catalog, cell)?;
+    proof::closure(&catalog)
+}
+
+#[test]
 fn catalog_reports_missing_and_ambiguous_helpers_without_using_the_offset_as_a_fallback()
 -> TestResult {
     for (case, state) in [

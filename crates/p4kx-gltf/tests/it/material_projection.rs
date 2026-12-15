@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Static material coverage in ordinary glTF and indexed Blender-package geometry.
+
+use p4kx_gltf::GlbOptions;
+use p4kx_testkit::TestMtlMaterial;
+use p4kx_testkit::gltf::material::AlphaMode;
+use serde_json::Value;
+
+use crate::textures::support::{Stub, TestResult, export, material, plain, texture, textured};
+
+fn decal() -> TestMtlMaterial {
+    TestMtlMaterial::new("decal")
+        .shader("Illum")
+        .string_gen_mask("%DECAL%DECAL_OPACITY_MAP")
+        .alpha_test(0.4)
+        .diffuse([1.0; 3])
+        .texture("TexSlot1", "mark_diff.tif")
+}
+
+#[test]
+fn the_illum_shape_requires_real_mask_samples() -> TestResult {
+    let source = [plain("unused"), decal(), plain("paint")];
+    for (has_alpha, sample, visible) in [(true, 128, true), (true, 255, false), (false, 0, false)] {
+        let map = texture([245, 246, 247, sample], has_alpha)?;
+        let loader = Stub::default().with("mark_diff.dds", &map);
+        let (glb, _) = export(&source, &loader, &textured())?;
+        let decal = material(&glb, "decal")?;
+        assert_eq!(decal.alpha_mode(), AlphaMode::Mask, "authored mask");
+        let colour = decal.pbr_metallic_roughness().base_color_factor();
+        assert_eq!(
+            colour[3] > 0.0,
+            visible,
+            "alpha {has_alpha} sample {sample}"
+        );
+        assert!(
+            decal.extras().is_none(),
+            "ordinary GLB has no package annotations"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn blended_parallax_decals_need_the_diffuse_alpha_but_the_specular_surface_remains() -> TestResult {
+    let panel = decal()
+        .diffuse([0.0; 3])
+        .specular([1.0; 3])
+        .alpha_test(0.01)
+        .string_gen_mask("%NORMAL_MAP%DECAL%PARALLAX_OCCLUSION_MAPPING")
+        .texture("TexSlot2", "mark_ddna.tif")
+        .texture("TexSlot8", "mark_displ.tif");
+    let surface = panel
+        .clone()
+        .attribute("Name", "panel")
+        .string_gen_mask("%NORMAL_MAP%SPECULAR_MAP%DECAL%PARALLAX_OCCLUSION_MAPPING")
+        .texture("TexSlot4", "mark_spec.tif");
+    let source = [plain("unused"), panel, surface];
+    let map = texture([124, 123, 123, 128], true)?;
+    let loader = Stub::default().with("mark_diff.dds", &map);
+    for (options, visible) in [
+        (GlbOptions::default(), false),
+        (GlbOptions::default().with_colour_samples(), false),
+        (textured(), true),
+    ] {
+        let (glb, _) = export(&source, &loader, &options)?;
+        for (name, covered) in [("decal", visible), ("panel", true)] {
+            let slot = material(&glb, name)?;
+            assert_eq!(slot.alpha_mode(), AlphaMode::Mask, "{name}");
+            assert_eq!(slot.alpha_cutoff(), Some(0.01), "{name}");
+            let factor = slot.pbr_metallic_roughness().base_color_factor();
+            assert_eq!(factor[3] > 0.0, covered, "{name} with mask {visible}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_package_distinguishes_an_external_mask_from_a_runtime_projection() -> TestResult {
+    let ui = plain("projection")
+        .shader("UIPlane")
+        .texture("TexSlot9", "$RenderToTexture");
+    let source = [plain("unused"), ui, decal()];
+    let (glb, _) = export(
+        &source,
+        &Stub::default(),
+        &GlbOptions::default().with_material_indices(),
+    )?;
+    for (name, projection) in [("projection", Some(true)), ("decal", None)] {
+        let slot = material(&glb, name)?;
+        let extras = slot.extras().as_ref().ok_or("indexed material")?;
+        let fields: Value = serde_json::from_str(extras.get())?;
+        assert_eq!(
+            fields.get("p4kx_static_overlay").and_then(Value::as_bool),
+            projection,
+            "{name}"
+        );
+        assert_eq!(
+            fields.get("p4kx_index").and_then(Value::as_u64),
+            slot.index().map(|index| index as u64),
+            "{name}"
+        );
+        assert!(
+            slot.pbr_metallic_roughness().base_color_factor()[3].abs() < f32::EPSILON,
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn static_display_background_and_clipped_effect_preserve_the_authored_values() -> TestResult {
+    let display = TestMtlMaterial::new("screen")
+        .shader("DisplayScreen")
+        .diffuse([1.0; 3])
+        .texture("TexSlot9", "$RenderToTexture")
+        .public_param("BackColour", "0.01,0.02,0.03");
+    let effect = plain("effect").shader("VFX_Transparent").alpha_test(0.5);
+    for (opacity, expected) in [(0.2, 0.0), (0.7, 0.7)] {
+        let source = [
+            plain("unused"),
+            display.clone(),
+            effect.clone().opacity(opacity),
+        ];
+        let (glb, _) = export(&source, &Stub::default(), &GlbOptions::default())?;
+        let screen = material(&glb, "screen")?
+            .pbr_metallic_roughness()
+            .base_color_factor();
+        assert_eq!(
+            screen,
+            [0.01, 0.02, 0.03, 1.0],
+            "display without a static image"
+        );
+        let colour = material(&glb, "effect")?
+            .pbr_metallic_roughness()
+            .base_color_factor();
+        assert!(
+            (colour[3] - expected).abs() < f32::EPSILON,
+            "effect opacity {opacity}"
+        );
+    }
+    Ok(())
+}

@@ -64,6 +64,25 @@ def description(material_id: str, shader: str, **fields: Any) -> dict[str, Any]:
     return value
 
 
+FILM_FLAGS = ["THIN_FILM", "USE_TINT_PALETTE", "PER_VERTEX_TINT"]
+
+
+def thin_film(strength: float = 1.0, film: float = 1.0) -> dict[str, Any]:
+    """Returns glass with an active palette film and vertex coverage."""
+    return description(
+        "x0001",
+        "GlassPBR",
+        palette="glass",
+        gen_mask=list(FILM_FLAGS),
+        reads_vertex_colours=True,
+        alpha_mode="blend",
+        parameters=[
+            {"name": "GlassTintStrength", "value": str(strength)},
+            {"name": "ThinFilmStrength", "value": str(film)},
+        ],
+    )
+
+
 def layer(name: str, material: str, **fields: Any) -> dict[str, Any]:
     """Returns a layer that names the description ``material``."""
     return {"name": name, "path": f"{name}.mtl", "material": material, "attributes": [], **fields}

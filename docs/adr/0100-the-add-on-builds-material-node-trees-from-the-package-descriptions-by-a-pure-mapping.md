@@ -56,7 +56,8 @@ ADR-0093 (its Specular IOR Level placeholder is replaced by the specular map rul
 | Family | Shaders | Surface |
 | --- | --- | --- |
 | surface | `HardSurface`, `Illum`, `Layer`, `LayerBlend`, `LayerBlend_V2`, `Simple` | Principled BSDF; layers when the description has them |
-| glass | `GlassPBR` | Principled with Transmission Weight 1, IOR 1.45, blended; the `glass` palette entry is the colour; with `PER_VERTEX_TINT` the colour is multiplied by the vertex colours (ADR-0253); the surface is 15 % of that Principled BSDF and 85 % a Transparent BSDF in the colour, faded by the description's alpha, so EEVEE shows the scene behind it tinted (ADR-0258, ADR-0282) |
+| glass | `GlassPBR` | The `glass` palette entry supplies the tint, multiplied by vertex RGB for `PER_VERTEX_TINT` (ADR-0253). Ordinary glass blends 15 % Principled (Transmission Weight 1, IOR 1.45) with 85 % tinted Transparent BSDF, faded by the description’s alpha (ADR-0258, ADR-0282). |
+| tinted film | `GlassPBR` with `THIN_FILM`, `USE_TINT_PALETTE` and `PER_VERTEX_TINT` | For a nonwhite resolved glass tint, positive `ThinFilmStrength`, vertex colours, no `REFRACTION`, no alpha test and no opacity fade, use the tinted Principled surface with alpha 0.3 × vertex alpha as in glTF. This keeps frames visible through paired faces without multiplying the dark palette colour twice. Missing vertex colours contribute white and alpha 1. |
 | decal | `MeshDecal` | Principled, blended; a `$TintPaletteDecal` slot takes the palette's primary tint; `DecalDiffuseOpacity` scales the opacity; a stencil decal is cut out by its `stencil` map (ADR-0298) |
 | hologram | `Hologram`, `HologramCIG` | Principled, the colour as emission (strength at least 1), blended |
 | nodraw | `NoDraw`, `NoDraw_Proxy`, `Proxy`, or the `no_draw` flag | Transparent BSDF |
@@ -102,7 +103,13 @@ smoothness. A mesh without a palette keeps the description's own colours.
 **Layers.** A layer is drawn from the description its `material` names (its diffuse and normal
 map, its own `diffuse` and shininess). Its colour factor is the entry named by its `palette`
 times its `tint_colour`, else `tint_colour`, else its `diffuse`; `uv_tiling` scales its UVs and
-`gloss_mult` its smoothness. If the base material has no diffuse map, the first layer is the
+`gloss_mult` its smoothness. On a `HardSurface` parent without a blend or mask slot, a
+palette-selected `Layer` takes the palette tint times the child diffuse. The layer tint
+is the alternative when no palette entry is selected. When the child diffuse is white
+and the selected paint has a hue, a neutral fully metallic specular multiplier preserves
+that painted diffuse. The map can still drive the Specular IOR Level.
+
+If the base material has no diffuse map, the first layer is the
 foundation of the surface; otherwise the base material is. Each further layer is blended over
 the result by one channel of the base material's `blend` map (else `mask` map, else the mesh's
 vertex colours): red for the first, green, blue and alpha. More than four blended layers are

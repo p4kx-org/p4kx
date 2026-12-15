@@ -3,6 +3,9 @@
 
 use p4kx_model::{Model, Transform};
 
+/// Maximum hull overhang in metres for a room model.
+pub const HULL_SLACK: f32 = 1.0;
+
 /// An axis-aligned box in world space, in metres, built from finite points only.
 ///
 /// A box may be degenerate: a single point or a flat or thin slab has zero extent on some axes
@@ -156,7 +159,7 @@ impl WorldBox {
 
 /// Returns the transform from the space of node `index` of `model` to the model's space, or
 /// `None` when the node is missing or the parents loop.
-fn node_chain(model: &Model, index: usize) -> Option<Transform> {
+pub(crate) fn node_chain(model: &Model, index: usize) -> Option<Transform> {
     let mut chain = Transform::IDENTITY;
     let mut at = Some(index);
     for _ in 0..=model.nodes.len() {

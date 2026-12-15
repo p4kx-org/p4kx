@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_texture::DdsTransfer;
+use p4kx_texture::{DdsTransfer, RgbaImage};
 
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_loader::LoadedTexture;
@@ -15,6 +15,40 @@ use crate::texture_pixels::{
 use crate::texture_plan::{Failure, Job, Key};
 use crate::texture_report::TextureRole;
 
+fn encode_base(
+    image: &RgbaImage,
+    keep_alpha: bool,
+    outcome: &mut Outcome,
+) -> Result<super::EncodedImage, String> {
+    outcome.masked = keep_alpha
+        && image
+            .pixels()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] < u8::MAX);
+    encode(image, DdsTransfer::Srgb)
+}
+
+pub(super) fn make_flat_macro(
+    job: &Job,
+    scale: f32,
+    decoded: &Decoded,
+    outcome: &mut Outcome,
+    failures: &mut Vec<Failure>,
+) -> Made {
+    let (role, source) = job.primary()?;
+    let diffuse = load(decoded, role, Some(source), failures)?;
+    outcome
+        .texture_sources
+        .push(diffuse.colour_contribution(TextureComponents::Color));
+    Some(
+        crate::layer_bake::flat_macro(&diffuse, scale)
+            .map_err(|error| error.to_string())
+            .and_then(|image| encode_base(&image, false, outcome)),
+    )
+}
+
 pub(super) fn make_base(
     job: &Job,
     keep_alpha: bool,
@@ -22,20 +56,15 @@ pub(super) fn make_base(
     outcome: &mut Outcome,
     failures: &mut Vec<Failure>,
 ) -> Made {
-    let diffuse = load(
-        decoded,
-        TextureRole::Diffuse,
-        job.diffuse.as_ref(),
-        failures,
-    )?;
-    let specular = load(
-        decoded,
-        TextureRole::Specular,
-        job.specular.as_ref(),
-        failures,
-    );
+    let (role, source) = job.primary()?;
+    let diffuse = load(decoded, role, Some(source), failures)?;
+    let other = job
+        .specular
+        .as_ref()
+        .filter(|_| role != TextureRole::Specular);
+    let specular = load(decoded, TextureRole::Specular, other, failures);
     outcome.tinted = specular.is_some();
-    if job.diffuse.as_ref().is_some_and(|source| source.opacity) {
+    if source.opacity {
         if job.tints.decal.is_some() {
             outcome.palette_use = TexturePaletteUse::Decal;
         }
@@ -45,13 +74,22 @@ pub(super) fn make_base(
         return Some(
             opacity_colour(&diffuse.image, job.tints.decal)
                 .map_err(|error| error.to_string())
-                .and_then(|image| encode(&image, DdsTransfer::Srgb)),
+                .and_then(|image| encode_base(&image, keep_alpha, outcome)),
         );
     }
     if specular.is_some() {
         outcome.palette_use = TexturePaletteUse::DiffuseAndSpecular;
     }
-    let components = if keep_alpha && diffuse.uses_opacity() {
+    let mask = if let Some(source) = job.decal_mask() {
+        let mask = load(decoded, TextureRole::Diffuse, Some(source), failures)?;
+        outcome
+            .texture_sources
+            .push(mask.contribution(TextureComponents::Color));
+        Some(mask)
+    } else {
+        None
+    };
+    let components = if mask.is_none() && keep_alpha && diffuse.uses_opacity() {
         TextureComponents::ColorAndAlpha
     } else {
         TextureComponents::Color
@@ -65,9 +103,15 @@ pub(super) fn make_base(
             .map(|texture| texture.colour_contribution(TextureComponents::Color)),
     );
     Some(
-        base_colour(&diffuse, specular.as_deref(), job.tints, keep_alpha)
-            .map_err(|error| error.to_string())
-            .and_then(|image| encode(&image, DdsTransfer::Srgb)),
+        base_colour(
+            &diffuse,
+            specular.as_deref(),
+            job.tints,
+            keep_alpha,
+            mask.as_deref().map(|texture| &texture.image),
+        )
+        .map_err(|error| error.to_string())
+        .and_then(|image| encode_base(&image, keep_alpha, outcome)),
     )
 }
 

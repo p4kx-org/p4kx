@@ -164,6 +164,65 @@ impl LoadedTexture {
                 ))
     }
 
+    /// Returns the nearest repeating texel's straight RGB colour in linear light.
+    #[must_use]
+    pub fn nearest_colour(&self, [u, v]: [f32; 2]) -> Option<[f32; 3]> {
+        if !u.is_finite() || !v.is_finite() {
+            return None;
+        }
+        let nearest = |coordinate, length| {
+            let (left, right, fraction) = crate::layer_sampling::axis(coordinate, 1.0, length);
+            if fraction < 0.5 { left } else { right }
+        };
+        let width = self.image.width() as usize;
+        let row = nearest(v, self.image.height() as usize);
+        let index = row.checked_mul(width)?.checked_add(nearest(u, width))?;
+        let pixel = self.image.pixels().as_chunks::<4>().0.get(index)?;
+        Some(self.linear_colour(self.straight_texel(*pixel, index)))
+    }
+
+    fn linear_colour(&self, [red, green, blue, _]: [u8; 4]) -> [f32; 3] {
+        [red, green, blue].map(crate::texture_pixels::colour_decoder(
+            self.decoded_transfer(),
+        ))
+    }
+
+    /// Returns the mean straight RGB colour of the decoded mip in linear light.
+    #[must_use]
+    pub fn mean_colour(&self) -> Option<[f32; 3]> {
+        self.mean_at_cutoff(0.0)
+    }
+
+    /// Returns mean linear RGB over texels at or above the opacity cutoff.
+    /// A positive cutoff requires declared opacity and at least one surviving texel.
+    #[must_use]
+    pub fn mean_at_cutoff(&self, cutoff: f32) -> Option<[f32; 3]> {
+        if cutoff > 0.0 && !self.uses_opacity() {
+            return None;
+        }
+        let mut sum = [0.0_f64; 3];
+        let mut count = 0_u32;
+        for (index, &pixel) in self.image.pixels().as_chunks::<4>().0.iter().enumerate() {
+            let straight = self.straight_texel(pixel, index);
+            if f32::from(straight[3]) / f32::from(u8::MAX) < cutoff {
+                continue;
+            }
+            count = count.checked_add(1)?;
+            for (channel, sample) in sum.iter_mut().zip(self.linear_colour(straight)) {
+                *channel += f64::from(sample);
+            }
+        }
+        if count == 0 {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a normalized mean fits the renderer's f32 channels"
+        )]
+        let mean = sum.map(|value| (value / f64::from(count)) as f32);
+        Some(mean)
+    }
+
     /// Returns the encoding of the decoded RGB samples.
     #[must_use]
     pub const fn decoded_transfer(&self) -> DdsTransfer {
@@ -178,6 +237,10 @@ impl LoadedTexture {
     pub const fn with_read(mut self, read: TextureReadId) -> Self {
         self.read = Some(read);
         self
+    }
+
+    pub(crate) const fn is_fallback(&self) -> bool {
+        self.fallback
     }
 
     const fn with_fallback(mut self) -> Self {

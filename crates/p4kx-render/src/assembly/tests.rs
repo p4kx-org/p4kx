@@ -4,14 +4,31 @@
 use std::collections::HashSet;
 
 use super::{
-    AssemblyPieceSource, AssemblyScene, DrawList, Group, Item, Left, MIN_PART_PIXELS, PartDraw,
-    PartInfo, hidden_mask,
+    AssemblyPieceSource, AssemblyScene, DrawList, Group, Item, Left, MAX_VIEW_TRIANGLES,
+    MAX_VIEW_VERTICES, MIN_PART_PIXELS, PartDraw, PartInfo, hidden_mask,
 };
-use crate::scene::{Bounds, Rows};
+use crate::scene::{Bounds, Rows, Vertex};
 use crate::{Camera, Matrix};
 
 const ASPECT: f32 = 1.5;
 const HEIGHT: f32 = 600.0;
+
+#[test]
+fn shared_geometry_fits_the_default_gpu_buffers() {
+    let vertices = MAX_VIEW_VERTICES * size_of::<Vertex>();
+    let indices = MAX_VIEW_TRIANGLES * size_of::<[u32; 3]>();
+    for limits in [wgpu::Limits::default(), wgpu::Limits::downlevel_defaults()] {
+        let bytes = limits.max_buffer_size;
+        assert!(
+            vertices as u64 <= bytes,
+            "vertex buffer needs {vertices} bytes"
+        );
+        assert!(
+            indices as u64 <= bytes,
+            "index buffer needs {indices} bytes"
+        );
+    }
+}
 
 fn at(x: f32, y: f32, z: f32) -> Rows {
     [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]
@@ -83,7 +100,11 @@ fn group(translucent: bool) -> Group {
         first_index: 0,
         index_count: 36,
         texture: None,
-        translucent,
+        pass: if translucent {
+            super::SurfacePass::Translucent
+        } else {
+            super::SurfacePass::Opaque
+        },
     }
 }
 
@@ -95,6 +116,7 @@ fn scene() -> AssemblyScene {
     };
     AssemblyScene {
         vertices: Vec::new(),
+        vertex_tints: None,
         indices: vec![0; 36],
         groups: vec![group(false), group(true)],
         items: vec![item(0), item(0), item(0), item(1), item(0)],

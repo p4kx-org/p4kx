@@ -19,7 +19,10 @@ importer that ships with Blender must be enabled. Optional DDS textures written 
   tints what lies behind it, decals (stencil decals cut out by their stencil map, in the livery's
   primary decal colour), holograms and alpha modes, with the node groups `P4KX Layer Blend v1`
   and `P4KX Wear v1` shared by all materials. The glTF materials are matched by their `p4kx_index` custom
-  property. Unknown shaders and 1.0 packages get a basic setup (diffuse, normal map, specular, alpha); unknown shaders also a warning.
+  property. The add-on multiplies a HardSurface macro occlusion map into the resolved paint once.
+  It keeps surfaces marked `p4kx_static_overlay` transparent, including runtime displays without
+  a static image. Unknown shaders and 1.0 packages get a basic setup (diffuse, normal map,
+  specular, alpha). Unknown shaders also produce a warning.
 - Builds the Interior of a package written with `--interior`, or of one written by
   `p4kx interior package` on its own: containers and models as empties
   and instances, lights as Blender point, spot and sun lights (mapping in

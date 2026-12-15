@@ -10,6 +10,7 @@ const SKIPPED_KIND: u32 = 16;
 const SKIPPED_LEN: usize = 136;
 const MODEL_INDEX_AT: usize = 60;
 const TRANSFORM_AT: usize = 64;
+const MATERIAL_AT: usize = 170;
 const PALETTE_AT: usize = 172;
 const INCLUDED_OBJECTS: u32 = 0x0010;
 const SOC_HEADER: u32 = 0x0002;
@@ -26,6 +27,7 @@ struct TestSocObject {
     kind: u32,
     model: u16,
     rows: [[f64; 4]; 3],
+    material: u16,
     palette: u8,
 }
 
@@ -37,6 +39,7 @@ struct TestSocObject {
 #[derive(Debug, Clone)]
 pub struct TestSoc {
     models: Vec<String>,
+    materials: Vec<String>,
     palettes: Vec<String>,
     objects: Vec<TestSocObject>,
     entities: Vec<TestSocEntity>,
@@ -47,6 +50,7 @@ impl Default for TestSoc {
     fn default() -> Self {
         Self {
             models: Vec::new(),
+            materials: Vec::new(),
             palettes: Vec::new(),
             objects: Vec::new(),
             entities: Vec::new(),
@@ -113,6 +117,13 @@ impl TestSoc {
         self
     }
 
+    /// Adds a path to the zero-based local material table.
+    #[must_use]
+    pub fn material(mut self, path: impl Into<String>) -> Self {
+        self.materials.push(path.into());
+        self
+    }
+
     /// Adds `path` to the tint palette table.
     #[must_use]
     pub fn palette(mut self, path: impl Into<String>) -> Self {
@@ -128,11 +139,24 @@ impl TestSoc {
 
     /// Places the model number `model` with `rows`, tinted by the palette number `palette`.
     #[must_use]
-    pub fn object_with(mut self, model: u16, rows: [[f64; 4]; 3], palette: u8) -> Self {
+    pub fn object_with(self, model: u16, rows: [[f64; 4]; 3], palette: u8) -> Self {
+        self.object_with_selectors(model, rows, u16::MAX, palette)
+    }
+
+    /// Places a model with the supplied local material and palette selectors.
+    #[must_use]
+    pub fn object_with_selectors(
+        mut self,
+        model: u16,
+        rows: [[f64; 4]; 3],
+        material: u16,
+        palette: u8,
+    ) -> Self {
         self.objects.push(TestSocObject {
             kind: 1,
             model,
             rows,
+            material,
             palette,
         });
         self
@@ -145,6 +169,7 @@ impl TestSoc {
             kind,
             model: 0,
             rows: SOC_IDENTITY,
+            material: u16::MAX,
             palette: 0,
         });
         self
@@ -162,13 +187,11 @@ impl TestSoc {
         for model in &self.models {
             put_name(&mut out, model);
         }
-        put_u16(&mut out, 0);
-        put_u16(
-            &mut out,
-            u16::try_from(self.palettes.len()).unwrap_or(u16::MAX),
-        );
-        for palette in &self.palettes {
-            put_name(&mut out, palette);
+        for paths in [&self.materials, &self.palettes] {
+            put_u16(&mut out, u16::try_from(paths.len()).unwrap_or(u16::MAX));
+        }
+        for path in self.materials.iter().chain(&self.palettes) {
+            put_name(&mut out, path);
         }
         put_u32(&mut out, self.layout);
         for bound in [f32::MIN, f32::MIN, f32::MIN, f32::MAX, f32::MAX, f32::MAX] {
@@ -336,6 +359,7 @@ fn record(object: &TestSocObject, model_len: usize) -> Vec<u8> {
     for (position, value) in object.rows.iter().flatten().enumerate() {
         set(TRANSFORM_AT + position * 8, &value.to_le_bytes());
     }
+    set(MATERIAL_AT, &object.material.to_le_bytes());
     set(PALETTE_AT, &[object.palette]);
     record
 }

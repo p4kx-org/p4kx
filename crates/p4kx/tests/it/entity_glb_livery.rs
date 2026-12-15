@@ -6,7 +6,10 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use p4kx_testkit::{ArchiveBuilder, TestEntry, check_glb, livery_entries};
+use p4kx_testkit::{
+    ArchiveBuilder, SplitDds, TestEntry, TestMtl, TestMtlMaterial, TestTextureFormat, check_glb,
+    livery_entries,
+};
 use serde_json::Value;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -112,6 +115,83 @@ fn colours_mode_applies_palettes_without_textures() -> TestResult {
         (r - 1.0).abs() < 1e-4 && g.abs() < 1e-4 && b.abs() < 1e-4
     });
     assert!(red, "the ship's primary colour is (255, 0, 0)");
+    Ok(())
+}
+
+fn reflective_hull() -> Vec<TestEntry> {
+    const LIBRARY: &str = r"Data\Objects\Test\livery.mtl";
+    let hull = TestMtlMaterial::new("plate")
+        .shader("HardSurface")
+        .string_gen_mask("%USE_SPECULAR_MAPS")
+        .layer_with(&[("Name", "Primary"), ("Path", "Objects/Test/plate.mtl")]);
+    let layer = TestMtlMaterial::new("steel")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([1.0; 3])
+        .texture("TexSlot1", "Objects/Test/livery_diff.tif")
+        .texture("TexSlot6", "Objects/Test/plate_spec.tif");
+    let dds = SplitDds::new(TestTextureFormat::LegacyBgra8, 1, 1);
+    let mut green = dds.header_bytes();
+    green.truncate(dds.header_len());
+    green.extend([0, 255, 0, 255]);
+    let mut entries = livery_entries();
+    entries.retain(|entry| entry.path() != LIBRARY);
+    entries.push(TestEntry::stored(LIBRARY, TestMtl::single(&hull).cryxml()));
+    entries.push(TestEntry::stored(
+        r"Data\Objects\Test\plate.mtl",
+        TestMtl::single(&layer).cryxml(),
+    ));
+    entries.push(TestEntry::stored(
+        r"Data\Objects\Test\plate_spec.dds",
+        green,
+    ));
+    entries
+}
+
+#[test]
+fn sampled_colours_use_the_reflection_map_without_embedding_it() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path(), reflective_hull())?;
+    let out = dir.path().join("ship.glb");
+    let plain: &[&str] = &[];
+    let sampled: &[&str] = &["--materials", "sampled"];
+    for (args, expected) in [(plain, [1.0; 4]), (sampled, [0.0, 1.0, 0.0, 1.0])] {
+        let run = glb(&archive, &out, args, true)?;
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        let report: Value = serde_json::from_str(&run.stdout)?;
+        for count in [
+            "textures",
+            "texture_pixels",
+            "textured_materials",
+            "shared_textures",
+        ] {
+            assert_eq!(
+                report.get(count),
+                Some(&Value::from(0)),
+                "{count} in {args:?}"
+            );
+        }
+        assert_eq!(
+            report.get("texture_fallbacks"),
+            Some(&serde_json::json!([])),
+            "no embedded texture was requested"
+        );
+        let checked = check_glb(&std::fs::read(&out)?)?;
+        assert_eq!(checked.document.images().len(), 0, "flat colours only");
+        let plate = checked
+            .document
+            .materials()
+            .find(|material| material.name() == Some("plate"))
+            .ok_or("missing plate material")?;
+        let actual = plate.pbr_metallic_roughness().base_color_factor();
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 1e-4),
+            "plate with {args:?} has {actual:?}, expected {expected:?}"
+        );
+    }
     Ok(())
 }
 

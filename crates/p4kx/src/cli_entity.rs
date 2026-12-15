@@ -16,7 +16,9 @@ use crate::exit::EXIT_CODES_HELP;
 pub(crate) enum EntityMaterialsArg {
     /// Plain colours without textures.
     Colours,
-    /// The plain colours with the textures of the materials as embedded PNG images.
+    /// Use average colours from eligible opaque material maps without embedding images.
+    Sampled,
+    /// Embed shared PNG images and list unreadable maps that leave their plain colour.
     Textures,
 }
 
@@ -169,14 +171,9 @@ pub(crate) struct EntityGlbArgs {
     /// is written at the nearest lower level it has.
     #[arg(long, value_name = "N", default_value_t = 0, value_parser = lod_range())]
     pub(crate) lod: u32,
-    /// How to write the materials. colours: one glTF material per distinct material, with base
-    /// colour, opacity, roughness, metalness and emissive colour and no textures. textures: the
-    /// same with the diffuse, normal and specular maps of every part as PNG images, each image
-    /// once however many parts use it; a texture that cannot be read leaves the plain colour and
-    /// is listed. A material library the Entity's Record names replaces the one its model names.
-    /// The tint palette of each part (the one its Record names, else the default of its
-    /// material library) gives the colours of the materials that take one, in both modes; a
-    /// palette that cannot be resolved is listed.
+    /// Choose how to write each material's base colour, opacity, roughness, metalness and
+    /// emissive colour. The Entity's material library overrides the model's. Each part uses
+    /// its own tint palette or its library's default. Unresolved palettes are listed.
     #[arg(long, value_enum, value_name = "MODE", default_value_t = EntityMaterialsArg::Colours)]
     pub(crate) materials: EntityMaterialsArg,
     /// The mip level of the textures of every part with --materials textures: 0 is the largest,

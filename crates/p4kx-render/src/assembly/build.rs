@@ -4,27 +4,24 @@
 use std::collections::HashMap;
 
 use p4kx_assembly::{Assembly, GearPoseInput};
-use p4kx_extraction::model::Material;
+use p4kx_extraction::TextureLoader;
 use p4kx_extraction::model::Model;
-use p4kx_extraction::{LoadedTexture, TextureLoader, layered_base_textures};
 use p4kx_settings::ModelMaterials;
 use rayon::prelude::*;
 use thiserror::Error;
 
-use super::flatten::{self, Range};
+use self::bounds_exclusions::BoundsExclusions;
+use super::flatten::{self, Flat, Range};
 use super::gear_key_trace::GearKeyTrace;
 use super::mesh_node_input::{MeshNodeCapture, MeshNodeInputs, MeshNodeTrace};
 use super::pieces::pieces_of;
-use super::surface::{SceneSurfaces, surfaces_of};
-use super::{
-    AssemblyScene, Left, MAX_VIEW_TEXTURE_BYTES, MAX_VIEW_TRIANGLES, MAX_VIEW_VERTICES,
-    MaterialSuppression, VIEW_TEXTURE_MIP, ViewTexture, chain,
-};
+use super::surface;
+use super::{AssemblyScene, Left, MAX_VIEW_TRIANGLES, MAX_VIEW_VERTICES, MaterialSuppression};
 use crate::scene::{Bounds, next_serial};
 
+mod bounds_exclusions;
+
 const WAVE: usize = 64;
-const TEXTURE_WAVE: usize = 16;
-const MAX_TEXTURE_SIDE: u32 = 4096;
 
 /// Why an Assembly cannot be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -85,6 +82,17 @@ pub(super) struct SharedMesh {
 struct DistinctModel<'a> {
     model: &'a Model,
     gear: Option<GearPoseInput<'a>>,
+    exclusions: BoundsExclusions<'a>,
+}
+
+impl DistinctModel<'_> {
+    fn flatten(&self, lod: u32, capture: MeshNodeCapture) -> Option<Flat> {
+        let gear = match capture {
+            MeshNodeCapture::Enabled => self.gear,
+            MeshNodeCapture::Disabled => None,
+        };
+        flatten::flatten(self.model, lod, capture, gear, self.exclusions.ordinals())
+    }
 }
 
 fn address<T>(value: &T) -> usize {
@@ -112,6 +120,27 @@ fn observed_bounds(inputs: &mut MeshNodeInputs, meshes: Vec<Option<SharedMesh>>)
 }
 
 impl AssemblyScene {
+    fn empty(material_suppressions: Option<Vec<MaterialSuppression>>) -> Self {
+        Self {
+            vertices: Vec::new(),
+            vertex_tints: None,
+            indices: Vec::new(),
+            groups: Vec::new(),
+            items: Vec::new(),
+            draws: Vec::new(),
+            parts: Vec::new(),
+            mesh_node_inputs: material_suppressions
+                .as_ref()
+                .map(|_| MeshNodeInputs::default()),
+            material_suppressions,
+            textures: Vec::new(),
+            meshes: 0,
+            bounds: Bounds::EMPTY,
+            left: Left::default(),
+            serial: next_serial(),
+        }
+    }
+
     /// Flattens `assembly`: each distinct model once, in parallel, then the parts as instances
     /// of those meshes with the surface each material range resolves to.
     ///
@@ -152,38 +181,46 @@ impl AssemblyScene {
             .iter()
             .map(|piece| {
                 piece.model.map(|model| {
-                    *ids.entry(address(model)).or_insert_with(|| {
+                    let ordinal = *ids.entry(address(model)).or_insert(distinct.len());
+                    if let Some(input) = distinct.get_mut(ordinal) {
+                        input.exclusions.retain_shared(piece.materials);
+                    } else {
                         distinct.push(DistinctModel {
                             model,
                             gear: piece.gear_pose,
+                            exclusions: BoundsExclusions::new(
+                                model,
+                                assembly.lod(),
+                                piece.materials,
+                            ),
                         });
-                        distinct.len() - 1
-                    })
+                    }
+                    ordinal
                 })
             })
             .collect();
-        let mut scene = Self {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            groups: Vec::new(),
-            items: Vec::new(),
-            draws: Vec::new(),
-            parts: Vec::new(),
-            mesh_node_inputs: material_suppressions
-                .as_ref()
-                .map(|_| MeshNodeInputs::default()),
-            material_suppressions,
-            textures: Vec::new(),
-            meshes: 0,
-            bounds: Bounds::EMPTY,
-            left: Left::default(),
-            serial: next_serial(),
-        };
+        let mut scene = Self::empty(material_suppressions);
         let meshes = scene.merge_meshes(&distinct, assembly.lod(), hooks)?;
         scene.meshes = meshes.iter().flatten().count();
-        let wanted = surfaces_of(&pieces, &model_of, &meshes, options.materials);
-        let textures = scene.read_textures(&wanted, options, hooks)?;
-        scene.place(&pieces, (&model_of, &meshes), (&wanted.surfaces, &textures));
+        let mut wanted = surface::surfaces_of(&pieces, &model_of, &meshes, options, assembly);
+        if wanted.surfaces.values().any(|resolved| {
+            resolved
+                .surface
+                .as_ref()
+                .is_some_and(|s| s.pass == super::SurfacePass::Tinted)
+        }) {
+            let levels = distinct.iter().zip(&meshes).filter_map(|(input, mesh)| {
+                mesh.as_ref()?;
+                input.model.nearest_lod(assembly.lod())
+            });
+            scene.vertex_tints = Some(super::vertex_tint::stream(levels, scene.vertices.len()));
+        }
+        let mut textures = scene.read_textures(&mut wanted, options, hooks)?;
+        scene.place(
+            &pieces,
+            (&model_of, &meshes),
+            (&wanted.surfaces, &mut textures),
+        );
         if let Some(inputs) = scene.mesh_node_inputs.as_mut() {
             observed_bounds(inputs, meshes);
         }
@@ -193,12 +230,30 @@ impl AssemblyScene {
         Ok(scene)
     }
 
+    fn reserve_geometry(&mut self, distinct: &[DistinctModel<'_>], lod: u32) {
+        let levels = distinct
+            .iter()
+            .filter_map(|input| input.model.nearest_lod(lod));
+        let (mut vertices, mut triangles) = (0_usize, 0_usize);
+        for level in levels {
+            vertices = vertices.saturating_add(level.vertex_count());
+            triangles = triangles.saturating_add(level.triangle_count());
+        }
+        self.vertices.reserve_exact(vertices.min(MAX_VIEW_VERTICES));
+        self.indices
+            .reserve_exact(3 * triangles.min(MAX_VIEW_TRIANGLES));
+    }
+
     fn merge_meshes(
         &mut self,
         distinct: &[DistinctModel<'_>],
         lod: u32,
         hooks: &Hooks<'_>,
     ) -> Result<Vec<Option<SharedMesh>>, BuildError> {
+        if (hooks.cancelled)() {
+            return Err(BuildError::Cancelled);
+        }
+        self.reserve_geometry(distinct, lod);
         let capture = if self.mesh_node_inputs.is_some() {
             MeshNodeCapture::Enabled
         } else {
@@ -211,13 +266,7 @@ impl AssemblyScene {
             }
             let flats: Vec<_> = wave
                 .par_iter()
-                .map(|input| {
-                    let gear = match capture {
-                        MeshNodeCapture::Enabled => input.gear,
-                        MeshNodeCapture::Disabled => None,
-                    };
-                    flatten::flatten(input.model, lod, capture, gear)
-                })
+                .map(|input| input.flatten(lod, capture))
                 .collect();
             for flat in flats {
                 let mesh = flat.and_then(|flat| {
@@ -256,95 +305,4 @@ impl AssemblyScene {
         }
         Ok(meshes)
     }
-
-    fn read_textures(
-        &mut self,
-        SceneSurfaces {
-            wanted, layered, ..
-        }: &SceneSurfaces,
-        options: &BuildOptions<'_>,
-        hooks: &Hooks<'_>,
-    ) -> Result<HashMap<String, u32>, BuildError> {
-        let mut kept = HashMap::new();
-        let Some(loader) = options.textures.filter(|_| !wanted.is_empty()) else {
-            self.left.textures = wanted.len();
-            return Ok(kept);
-        };
-        let mut bytes = 0_usize;
-        for (done, wave) in wanted.chunks(TEXTURE_WAVE).enumerate() {
-            if (hooks.cancelled)() {
-                return Err(BuildError::Cancelled);
-            }
-            let images = load_wave(wave, layered, loader);
-            for (path, texture) in wave.iter().zip(images) {
-                let image = texture.map(|texture| texture.image).filter(|image| {
-                    image.width() > 0
-                        && image.height() > 0
-                        && image.width() <= MAX_TEXTURE_SIDE
-                        && image.height() <= MAX_TEXTURE_SIDE
-                });
-                let Some(image) = image else {
-                    self.left.textures += 1;
-                    continue;
-                };
-                let size = image.pixels().len();
-                if bytes.saturating_add(size) > MAX_VIEW_TEXTURE_BYTES {
-                    self.left.textures += 1;
-                    continue;
-                }
-                bytes += size;
-                kept.insert(
-                    path.clone(),
-                    u32::try_from(self.textures.len()).unwrap_or(0),
-                );
-                let mips = chain(image.width(), image.height(), image.pixels());
-                self.textures.push(ViewTexture::new(
-                    image.width(),
-                    image.height(),
-                    image.into_pixels(),
-                    mips,
-                ));
-            }
-            (hooks.progress)(Progress::Textures {
-                done: ((done + 1) * TEXTURE_WAVE).min(wanted.len()),
-                total: wanted.len(),
-            });
-        }
-        Ok(kept)
-    }
-}
-
-/// Loads the textures of `wave`, a few of the layered materials' images blended together under one
-/// decode budget and the others in parallel; an entry is `None` when its texture cannot be made.
-fn load_wave(
-    wave: &[String],
-    layered: &HashMap<String, Material>,
-    loader: &dyn TextureLoader,
-) -> Vec<Option<LoadedTexture>> {
-    let mut images: Vec<Option<LoadedTexture>> = wave
-        .par_iter()
-        .map(|path| {
-            if layered.contains_key(path) {
-                None
-            } else {
-                loader.load(path, VIEW_TEXTURE_MIP).ok()
-            }
-        })
-        .collect();
-    let blended: Vec<(usize, &Material)> = wave
-        .iter()
-        .enumerate()
-        .filter_map(|(at, path)| Some((at, layered.get(path)?)))
-        .collect();
-    let materials: Vec<&Material> = blended.iter().map(|(_, material)| *material).collect();
-    for ((at, _), texture) in
-        blended
-            .iter()
-            .zip(layered_base_textures(&materials, loader, VIEW_TEXTURE_MIP))
-    {
-        if let Some(slot) = images.get_mut(*at) {
-            *slot = texture;
-        }
-    }
-    images
 }

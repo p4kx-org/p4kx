@@ -26,8 +26,7 @@ struct VertexOutput {
     @location(3) colour: vec4<f32>,
 }
 
-@vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
+fn place(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     let local = vec4<f32>(input.position, 1.0);
     let world = vec3<f32>(dot(input.row0, local), dot(input.row1, local), dot(input.row2, local));
@@ -49,8 +48,27 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return output;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+    return place(input);
+}
+
+@vertex
+fn vs_tinted(input: VertexInput, @location(7) tint: vec4<f32>) -> VertexOutput {
+    var output = place(input);
+    output.colour = vec4<f32>(input.colour.rgb * tint.rgb, input.colour.a);
+    return output;
+}
+
+fn reflection(direction: vec3<f32>) -> f32 {
+    const roughness = 0.5;
+    const exponent = 2.0 / (roughness * roughness) - 2.0;
+    let key = max(dot(direction, frame.key_light.xyz), 0.0);
+    let sky = mix(0.18, 0.42, 0.5 + 0.5 * direction.z);
+    return sky + 0.50 * pow(key, exponent);
+}
+
+fn shade(input: VertexOutput, metal: bool, cutout: bool, coated: bool) -> vec4<f32> {
     let texel = textureSample(base_texture, base_sampler, input.uv);
     let slope = cross(dpdx(input.world), dpdy(input.world));
     let flat_normal = slope / max(length(slope), 1.0e-20);
@@ -61,9 +79,44 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         normal = -normal;
     }
     let head = max(dot(normal, to_eye), 0.0);
+    let direction = reflect(-to_eye, normal);
     let key = max(dot(normal, frame.key_light.xyz), 0.0);
     let sky = mix(0.18, 0.42, 0.5 + 0.5 * normal.z);
-    let light = (sky + 0.30 * head + 0.50 * key) / 1.22;
-    let colour = input.colour.rgb * texel.rgb * light;
-    return vec4<f32>(clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0)), input.colour.a);
+    let light = sky + 0.30 * head + 0.50 * key;
+    let base = input.colour.rgb * texel.rgb;
+    var colour = base * light;
+    if metal {
+        colour = base * reflection(direction);
+    }
+    if coated {
+        // Opaque paint stores normal-incidence reflectance in the unused alpha channel.
+        let weight = input.colour.a;
+        colour = mix(colour, vec3<f32>(reflection(direction)), weight);
+    }
+    colour /= 1.22;
+    if cutout && texel.a < input.colour.a {
+        discard;
+    }
+    let opacity = select(input.colour.a, 1.0, cutout || coated);
+    return vec4<f32>(clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return shade(input, false, false, false);
+}
+
+@fragment
+fn fs_metal(input: VertexOutput) -> @location(0) vec4<f32> {
+    return shade(input, true, false, false);
+}
+
+@fragment
+fn fs_coated(input: VertexOutput) -> @location(0) vec4<f32> {
+    return shade(input, false, false, true);
+}
+
+@fragment
+fn fs_cutout(input: VertexOutput) -> @location(0) vec4<f32> {
+    return shade(input, false, true, false);
 }

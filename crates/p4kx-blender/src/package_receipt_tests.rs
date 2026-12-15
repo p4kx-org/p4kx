@@ -13,6 +13,19 @@ use crate::{MANIFEST_FILE, PackageError, PackageWriteContext};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn the_scene_manifest_uses_the_importers_byte_budget_for_data() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let observed = AtomicBool::new(false);
+    let context = PackageWriteContext::standalone(&|| false, &observed);
+    let scene = manifest(Vec::new());
+    let mut expected = serde_json::to_vec(&scene)?;
+    expected.push(b'\n');
+    write_metadata(folder.path(), &scene, Vec::new(), &context)?;
+    assert_eq!(fs::read(folder.path().join(MANIFEST_FILE))?, expected);
+    Ok(())
+}
+
+#[test]
 fn cancellation_before_receipt_creation_preserves_the_previous_package() -> TestResult {
     let folder = tempfile::tempdir()?;
     let destination = folder.path().join("package");

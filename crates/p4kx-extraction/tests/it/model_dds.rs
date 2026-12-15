@@ -5,7 +5,7 @@ use std::error::Error;
 use std::path::Path;
 
 use p4kx_extraction::texture_preview::ModelDdsRefusal;
-use p4kx_extraction::{Archive, ArchiveTextures, PathIndex, SourceUses};
+use p4kx_extraction::{Archive, ArchiveTextures, PathIndex, SourceUses, probe_saturation};
 use p4kx_testkit::{ArchiveBuilder, SplitDds, TestEntry, TestTextureFormat};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -33,6 +33,29 @@ fn archive(
         &path,
         Some(p4kx_testkit::test_key()),
     )?)
+}
+
+#[test]
+fn engine_assets_share_the_split_dds_for_packages_previews_and_colour_probes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let source = split();
+    let entries = source.entries(r"Engine\EngineAssets\Textures\Pixel.dds");
+    let archive = archive(dir.path(), entries)?;
+    let index = PathIndex::new(&archive);
+    let loader = ArchiveTextures::new(&index);
+    for file in [
+        "EngineAssets/Textures/Pixel.tif",
+        r"engine\engineassets\textures\pixel.tif",
+    ] {
+        let request = p4kx_gltf::texture_path(file).ok_or("invalid texture reference")?;
+        let raw = loader.load_dds(&request, 0)?;
+        assert_eq!(raw.read.mip.data(), source.mip(0));
+        assert_eq!(raw.read.payload.part_index(), Some(2));
+        let preview = loader.load_observed(&request, 0)?;
+        assert_eq!(preview.decoded.image().width(), 7);
+        assert!(probe_saturation(&index, file).is_some());
+    }
+    Ok(())
 }
 
 #[test]

@@ -9,8 +9,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from .graph_spec import Ref
-from .material_model import Colour, MaterialDesc, Palette
+from .graph_spec import GraphBuilder, Ref
+from .material_model import WHITE, Colour, MaterialDesc, Palette, TextureSlot
 
 SURFACE_SHADERS = frozenset({"hardsurface", "illum", "layerblend", "layerblend_v2", "layer", "simple"})
 GLASS_SHADERS = frozenset({"glasspbr"})
@@ -83,6 +83,36 @@ def metal_share(specular: Colour) -> float:
     return min(max((luminance(specular) - METAL_FROM) / (METAL_TO - METAL_FROM), 0.0), 1.0)
 
 
+def unmasked_layer(parent: MaterialDesc, layer: MaterialDesc) -> bool:
+    """Returns whether the layer uses the unmasked HardSurface paint projection."""
+    return (
+        parent.shader.casefold() == "hardsurface"
+        and layer.shader.casefold() == "layer"
+        and not parent.slot("blend")
+        and not parent.slot("mask")
+    )
+
+
+def _chromatic(colour: Colour) -> bool:
+    """Uses the glTF baker's single-precision tolerance for neutral colours."""
+    return max(colour) - min(colour) > 2**-23
+
+
+def surface_metal_share(parent: MaterialDesc, layer: MaterialDesc, tint: Colour | None, specular: Colour) -> float:
+    """Preserves coloured paint over a white layer with neutral metallic reflectance."""
+    share = metal_share(specular)
+    if (
+        tint is not None
+        and share == 1.0
+        and _chromatic(tint)
+        and not _chromatic(specular)
+        and min(layer.diffuse) >= 1.0
+        and unmasked_layer(parent, layer)
+    ):
+        return 0.0
+    return share
+
+
 def family_of(shader: str) -> str:
     """Returns ``surface``, ``glass``, ``decal``, ``hologram``, ``nodraw`` or ``unknown``."""
     name = shader.strip().lower()
@@ -113,6 +143,58 @@ def reads_vertex_colours(desc: MaterialDesc) -> bool:
     if family == "glass":
         return PER_VERTEX_TINT in desc.gen_mask
     return family == "surface" and not (desc.slot("blend") or desc.slot("mask"))
+
+
+def vertex_tint(builder: GraphBuilder, colour: Ref | Colour) -> tuple[Ref, Ref]:
+    """Returns the material tinted by COLOR_0 and the attribute's separate alpha."""
+    node = builder.add("ShaderNodeVertexColor", props={"layer_name": GLTF_COLOUR_ATTRIBUTE})
+    vertex = Ref(node, "Color")
+    tinted = vertex if colour == WHITE else builder.mix(vertex, colour, 1.0, blend="MULTIPLY")
+    return tinted, Ref(node, "Alpha")
+
+
+def has_monitor_picture(desc: MaterialDesc) -> bool:
+    """Recognizes a static Monitor with a single colour image."""
+    if desc.shader.casefold() != "monitor" or desc.layers or desc.palette or len(desc.textures) != 1:
+        return False
+    image = desc.slot("diffuse")
+    return (
+        image is not None
+        and image.slot.casefold() == "texslot1"
+        and bool(image.file.strip())
+        and not image.file.lstrip().startswith("$")
+    )
+
+
+class DisplayInputs(NamedTuple):
+    """The background of a display and its optional static emission map."""
+
+    background: Colour
+    emission_map: TextureSlot | None = None
+
+
+def display_inputs(desc: MaterialDesc) -> DisplayInputs | None:
+    """Resolves an unpainted display before unavailable images are filtered out."""
+    if desc.shader.casefold() != "displayscreen" or desc.layers or desc.palette or desc.diffuse != WHITE:
+        return None
+    background = desc.colour_parameter("BackColour")
+    if background is None:
+        return None
+    seen_display_slot = False
+    motif = None
+    for slot in desc.textures:
+        static = slot.file.strip().casefold() not in ("", "$rendertotexture")
+        if static and slot.usage == "diffuse":
+            return None
+        if slot.slot.casefold() == "texslot9":
+            if seen_display_slot:
+                return None
+            seen_display_slot = True
+            if static:
+                motif = slot
+    if motif is not None and (motif.file.lstrip().startswith("$") or "EMISSIVE_MAP" not in desc.gen_mask):
+        return None
+    return DisplayInputs(background, motif)
 
 
 def multiply(a: Colour, b: Colour) -> Colour:

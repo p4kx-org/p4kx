@@ -60,10 +60,16 @@ impl Request {
             ModelMaterials::Colours => MaterialMode::Colours,
             ModelMaterials::Textures => MaterialMode::Textures,
         };
-        let options = GlbOptions::default()
+        let mut options = GlbOptions::default()
             .with_lod(self.lod)
             .with_materials(mode)
             .with_texture_mip(self.texture_mip);
+        if self.form == AssemblyExportForm::Glb
+            && mode == MaterialMode::Colours
+            && matches!(self.subject, Subject::Entity { .. })
+        {
+            options = options.with_colour_samples();
+        }
         if self.vertex_colours {
             options
         } else {

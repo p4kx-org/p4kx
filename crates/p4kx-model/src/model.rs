@@ -168,8 +168,9 @@ pub struct Mesh {
     pub uvs: Vec<[f32; 2]>,
     /// The second texture coordinates, one per vertex, or `None` when the mesh stores none.
     pub second_uvs: Option<Vec<[f32; 2]>>,
-    /// The number of vertices with a texture coordinate, of either set, that was not a finite
-    /// number in the file and reads as 0.
+    /// The number of vertices with a non-finite UV component read as zero in the first set.
+    pub non_finite_primary_uvs: usize,
+    /// The number of vertices with a non-finite UV component read as zero in either set.
     pub non_finite_uvs: usize,
     /// The triangle list: three vertex indices per triangle, every one below the vertex count.
     pub indices: Vec<u32>,

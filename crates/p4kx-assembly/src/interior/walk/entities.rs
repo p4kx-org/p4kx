@@ -7,7 +7,7 @@ use p4kx_dataforge::Guid;
 use p4kx_extraction::{ArchiveMaterialRead, EntryOrigin};
 use p4kx_model::{MaterialStatus, SocEntities, SocPalette, Transform};
 
-use super::{Placement, Todo, Walker};
+use super::{LibraryChoice, Placement, Todo, Walker};
 use crate::interior::files::stem;
 use crate::interior::light::scene_light;
 use crate::interior::tile_light::TileLightPlacement;
@@ -20,7 +20,7 @@ pub(super) struct Placed<'a> {
     pub(super) kind: InteriorPartKind,
     pub(super) path: Option<&'a str>,
     pub(super) transform: Transform,
-    pub(super) material: Option<&'a str>,
+    pub(super) material: Option<LibraryChoice>,
     pub(super) palette: Option<PaletteRef>,
 }
 
@@ -60,7 +60,7 @@ impl Walker<'_> {
                 part: self.parts.len(),
                 chain: Arc::clone(&todo.chain),
                 container: Arc::clone(&todo.path),
-                library: placed.material.map(str::to_owned),
+                library: placed.material,
                 palette: placed.palette,
             });
         }
@@ -104,7 +104,7 @@ impl Walker<'_> {
                 Some(&prop.model),
                 prop.transform,
             );
-            placed.material = prop.material.as_deref();
+            placed.material = prop.material.clone().map(LibraryChoice::Entity);
             placed.palette = prop
                 .palette
                 .as_ref()
@@ -160,7 +160,11 @@ impl Walker<'_> {
                 Some(geometry.path()),
                 transform,
             );
-            placed.material = entity.material.as_deref().or_else(|| geometry.material());
+            placed.material = entity
+                .material
+                .as_deref()
+                .or_else(|| geometry.material())
+                .map(|name| LibraryChoice::Entity(name.to_owned()));
             placed.palette = entity.palette.as_ref().map_or_else(
                 || geometry.palette().cloned(),
                 |own| self.entity_palette(todo, file, own),

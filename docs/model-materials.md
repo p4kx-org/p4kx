@@ -96,6 +96,36 @@ The shared layer cache retains its separate relative layer-path contract.
 Synthetic and optional local consumer verification is documented in
 [material-reference-verification.md](material-reference-verification.md).
 
+## Static previews of unresolved ship surfaces
+
+A missing slot still appears as a missing slot in the material report. Three cases
+have enough independent evidence for a static preview. The check requires the
+expected library, one unresolved range, no empty referenced slots and an exact
+match of the indexed positions and first UV set. A supplied material takes
+precedence. Changing the geometry or UVs disables the inference.
+
+- The Hammerhead GS and Tiburon share a lift. At detail levels 0 and 1 its screen
+  matches a render-to-texture projection with zero static opacity in the library
+  that supplies slot 39. The viewer omits the projection. The GLB preserves the
+  triangles with zero coverage. The frame remains visible.
+- The four San’tok.yāi landing gear rings at level 0 lack slot 96. Corresponding
+  panels and adjacent rings share a base colour across the other detail levels.
+  The preview uses that linear colour only if all four opaque finishes agree in
+  the loaded library. It does not infer a source slot, texture or gloss value.
+
+- The Caterpillar's camera inserts at levels 0 through 3 lack slot 54. On the
+  matching geometry, four active glow materials use two maps with the same RGB
+  values in the insert's UV region. When images are available, the preview
+  averages linear RGB across the texels touched by the bilinear filter. Each
+  texel must agree on both maps. The viewer reads mip 2 and the sampled GLB,
+  textured GLB and package read the requested mip. Missing or substituted
+  images, a transformed map, mip levels beyond 5 or any colour mismatch leave
+  the archive default in place. The preview does not infer opacity or emission.
+  A plain colour GLB keeps the archive default without reading images.
+
+These previews skip the default image in the GLB. The package keeps the
+archive reference and [marks the preview](blender-package.md) separately.
+
 ## Entity tint palettes
 
 The selected Entity geometry component can name a tint palette on its Material node or
@@ -216,10 +246,68 @@ normal map of the shader families that use layers), so the role comes from the s
 | specular | `TexSlot4` | `_spec` | 18,499 `Illum`, 997 `LayerBlend_V2` |
 | explicit gloss | authored gloss role | `_gloss` on unlayered `HardSurface` | |
 
-A textured HardSurface material with the authored `USE_SPECULAR_MAPS` flag can use `TexSlot6`
-`_spec` from its resolved unpainted Layer materials with diffuse maps. The shared layer bake
-uses the sampled RGB reflectance for base colour and GLB metalness. Palette finish and
-LayerBlend_V2 follow their existing texture selection.
+A textured HardSurface material with `USE_SPECULAR_MAPS` can use a static `TexSlot6`
+reflection tile ending in `_spec`, `_specular` or `_spec_colored` on an unpainted Layer.
+The shared layer bake uses sampled RGB reflectance for base colour and GLB metalness.
+Palette finish and LayerBlend_V2 keep their own texture selection.
+
+The textured viewer and GLB preserve the primary diffuse tile's opacity for a
+`HardSurface` with a positive alpha test, one `Primary` layer and no parent diffuse,
+mask, stencil or blend map. The alpha samples use the same tiling as RGB, with linear
+filtering. A texture without opacity stays opaque. The two colour-only GLB modes
+cannot reproduce a per-pixel mask.
+
+For a single unpainted metal layer with a dark diffuse colour, diffuse and reflection
+tiles and a white specular multiplier, the plain GLB uses the tinted diffuse colour.
+It keeps the material's metalness and roughness. The default library options and CLI
+`--materials colours` require no image reads.
+
+The Entities viewer's Colours export and `entity glb --materials sampled` can derive
+a flat base colour from DDS images. They average RGB in linear light at mip 8 for
+ordinary maps. Sampling requires UVs and preserves metalness and roughness. If a
+sample is unavailable, the material keeps its plain colour. The GLB contains no images.
+
+For `HardSurface` materials the exporter uses the viewer's layer bake. It skips
+masked blends and handles atlas tiles separately. Each active layer needs a usable colour map. A reflection
+tile needs a unit specular factor. A diffuse tile on its own qualifies with unit diffuse
+and a dielectric finish or a neutral palette. Palette entries with both tint and specular
+set to white pass the map colours through. A coloured entry protects the material's paint.
+The bake retains the diffuse tint. A bare metal can qualify without a diffuse map.
+
+For unpainted `Illum` without layers, the preview must select the `TexSlot1`
+`_diff` map and a white base colour factor. On metal this factor can come from the
+reflectance even when the diffuse tint is coloured. A dielectric can qualify without
+a specular map. A `TexSlot4` `_spec` map requires `%SPECULAR_MAP`. A non-white specular
+factor with luminance at least 0.5 protects the metal colour. A lower reflectance
+can leave the diffuse map in control. The Glaive and Scythe use the dark colour of
+`vs_panels_b_blend_diff.dds` for their `vs_panels_b` hull panels.
+
+The viewer and exporter recognise the separate word `atlas` in an opaque diffuse path.
+This applies to `Illum` and to a `HardSurface` whose only active layer is an untinted
+`Primary` with unit UV scale, a white base and no selected reflection map. A separate
+map on the parent, a stencil or a blend mask prevents direct access to the layer atlas.
+An inactive wear layer does not affect the selection.
+
+The exporter requests mip 4 and computes one colour per glTF primitive. It reads the nearest texel
+at each triangle's UV centroid with repeating coordinates and weights the linear RGB
+by model-space triangle area. Primitives sharing one material slot can therefore show
+different colours. Several UV islands within one primitive still share a flat colour.
+A mesh with missing or repaired primary UVs keeps the plain colour. Secondary UVs
+cannot select an atlas region.
+
+For an alpha-tested surface the exporter requests mip 4 and averages only texels
+whose opacity meets or exceeds the cutoff. Each passing texel contributes equally.
+A cutoff of 1 accepts only fully opaque texels. Two materials using the same map
+can therefore have different flat colours at different cutoffs.
+
+This requires full material opacity, a cutoff above 0 and at most 1, and a declared
+opacity channel on the selected diffuse map. The map can belong to unlayered `Illum`
+or to a single `Primary` layer on `HardSurface` as described above. For a cutout with
+unit diffuse and specular multipliers and no matching reflection map, the baked diffuse
+image supplies the colour. The viewer applies the same cutoff to primary layer images.
+Transparent effects, alpha-tested atlases and maps without passing texels keep the plain
+colour in the export.
+The sample changes the base colour only. A textured GLB is needed to show the holes.
 
 For unlayered `HardSurface` materials, smoothness comes from usable `_ddna` alpha, then
 from the first readable authored `_gloss` texture. The explicit map uses Linear Rec.709
@@ -238,6 +326,35 @@ The layers of `HardSurface` and `LayerBlend_V2` are drawn from the `TexSlot1` di
 normal maps of their layer files, blended by the `_blend` map of the material (`TexSlot12`), with
 the tiling of `UVTiling` and `TexMod` baked into the image; a material without layer maps keeps the
 flat colour of its layers (ADR-0097, ADR-0147). `KHR_texture_transform` is not written.
+For `LayerBlend_V2` with `BLEND_MAP` and `BaseLayer1` through `BaseLayer4` in the first
+four positions, `TexSlot12` also accepts `_blendmap` and `_blendmap_diff`. Red, green,
+blue and the remaining coverage select those four layers in order.
+
+For opaque `HardSurface` materials with `MACRO_AO_MAP` and a resolved layer colour
+or metal reflection map,
+the textured GLB multiplies the blended paint by the parent map in linear colour space.
+`MacroTiling` controls the repetition of this map. The exported colour image includes both
+contributions, with the original layer and texture references in the read report. If the
+parent map cannot be read or would exceed the joint decode limit, the export retains
+the plate colour and reports the skipped map. A layer's colour and reflectance maps
+take priority over macro occlusion. The interactive preview samples the layered paint.
+For a flat layer colour with only the parent map, the GLB retains the material factor
+and bakes the UV repeats at the map's own resolution. The Blender material graph
+applies the parent image with its `MacroTiling` factor.
+
+A white layer diffuse and a neutral full-strength specular multiplier can scale maps.
+In the GLB colour mode a resolved layer with a diffuse map keeps its authored tint.
+For a palette entry with a chromatic tint, that tint supplies the paint colour.
+
+In the Blender add-on, a white tint preserves the dark diffuse colour of an unmasked
+`HardSurface` layer without a palette, diffuse map or specular map. This applies when
+linear diffuse luminance is above zero and below 0.2 and specular luminance is at most
+0.15. Other tints on these layers supply the colour directly.
+
+A luminous `MeshDecal` with `PARALLAX_OCCLUSION_MAPPING`, a positive alpha test, a
+diffuse map and a single `TexSlot6` mask uses linear RGB luminance from that mask as
+coverage. The GLB uses alpha blending. Without the mask image the decal has zero
+coverage. Stencil decals follow their own coverage rule.
 
 For Corbel's `LayerBlend_V2` shell, v0.5.0 approximates both child `TintMode` values
 (`1` and `2`) with the tint and specular colour of the selected palette entry.
@@ -329,15 +446,22 @@ The PNGs are embedded in the binary chunk of the GLB, one buffer view per image,
 one piece; writing them next to it would break a GLB moved on its own. An image is identified by
 what it is made of (its source files, with the colours that go into it): materials that share it
 share it in the file, and the summary counts it once. The most common sharing is the normal map
-across the materials of one ship. At most 256 images and 2^29 pixels (a 4k texture is 2^24) are
+across the materials of one ship. At most 512 images and 2^29 pixels (a 4k texture is 2^24) are
 embedded; the images beyond are listed as over budget and their materials keep their colours. A
-single texture of more than 2^26 pixels is refused. They are decoded a few at a time and encoded
+single texture of more than 2^26 pixels is refused. Base colours take priority over detail
+maps. Textures are decoded a few at a time and encoded
 in parallel. `--texture-mip n` selects mip `n`, 0 the largest; a texture with fewer mips gives its
 last. The Gladius interior (17 images) takes 6.1 s and 19.2 MB at mip 0 and 0.64 s and 4.4 MB at
 mip 2.
 
-Not examined: emissive and occlusion maps (`TexSlot9` `_diff` of `Illum` with `%BLENDLAYER` is the
-second layer, not emission), the PBR extensions for glass (#127) and `KHR_texture_transform`.
+A `DisplayScreen` without its own diffuse map can supply a `BackColour` background.
+For a white, untinted display with no layers and the `EMISSIVE_MAP` flag, a single static
+`TexSlot9` image supplies the sRGB emission pattern. The textured GLB uses
+`emissiveTexture` with the authored light strength. Runtime targets have no static image.
+On `Illum` with `%BLENDLAYER`, the `TexSlot9` diffuse image belongs to the second layer.
+
+Other emission and occlusion mappings, the PBR extensions for glass (#127) and
+`KHR_texture_transform` remain outside this mapping.
 
 ## Texture transfer in GLB
 

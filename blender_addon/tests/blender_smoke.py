@@ -303,6 +303,7 @@ def main() -> None:
         check_invalid_package_mesh(Path(folder) / "invalid_mesh")
         check_layered_material(Path(folder) / "layered")
         check_glass_tint()
+        check_tinted_film()
 
     print("smoke test passed")
 
@@ -405,6 +406,24 @@ def check_glass_tint() -> None:
     tint_colour = tuple(round(v, 4) for v in tint_in.default_value[:3])
     check(not tint_in.is_linked and tint_colour == (0.5, 0.25, 1.0), f"plain transparent tint {tint_colour}")
     check(all(link.is_valid for link in plain.node_tree.links), "the plain glass has no invalid link")
+
+
+def check_tinted_film() -> None:
+    """Checks the glass tint and coverage when the mesh lacks a colour attribute."""
+    loaded = package.parse_manifest(synthetic_materials.manifest_11(), Path("."))
+    descriptions = material_model.parse_materials([synthetic_materials.thin_film()], [])
+    context = material_graph.BuildContext(descriptions, loaded.palettes["p0001"], {})
+    spec = material_graph.build_graph(descriptions["x0001"], context)
+    film = bpy.data.materials.new("film")
+    materials.build_tree(film, spec, materials.ImageCache(loaded))
+    bsdf = next(n for n in film.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    alpha = bsdf.inputs["Alpha"].links[0].from_node
+    check(alpha.inputs[0].links[0].from_socket.name == "Alpha", "film reads vertex alpha")
+    glass_tint.drop_tint_without_colours([film], [])
+    check(not alpha.inputs[0].is_linked and alpha.inputs[0].default_value == 1.0, "neutral vertex alpha")
+    check(abs(alpha.inputs[1].default_value - 0.3) < 1e-6, "film retains its coverage")
+    colour = tuple(round(v, 4) for v in bsdf.inputs["Base Color"].default_value[:3])
+    check(colour == (0.2, 0.3, 0.4), "film retains its glass palette tint")
 
 
 def check_layered_material(folder: Path) -> None:

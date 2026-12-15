@@ -81,18 +81,25 @@ impl ModelArchiveSource {
                 .iter()
                 .any(|chunk| chunk.file == self.file && chunk.usage == ChunkUsage::Read)
         };
+        let used_by_mesh = || {
+            model
+                .lods
+                .iter()
+                .flat_map(|lod| &lod.meshes)
+                .any(|mesh| mesh.origin().is_some_and(|origin| origin.file == self.file))
+        };
         match self.file {
             ModelFile::Model => true,
             ModelFile::Geometry => {
-                decoded()
-                    && model.lods.iter().any(|lod| {
-                        lod.level == 0 || model.issues.iter().any(|issue| {
-                    matches!(issue, ModelIssue::LodFallback { level, .. } if *level == lod.level)
-                })
+                let from_base = |lod: &p4kx_model::Lod| {
+                    lod.level == 0 || model.issues.iter().any(|issue| {
+                        matches!(issue, ModelIssue::LodFallback { level, .. } if *level == lod.level)
                     })
+                };
+                decoded() && (model.lods.iter().any(from_base) || used_by_mesh())
             }
             ModelFile::LodGeometry(level) => {
-                model.lods.iter().any(|lod| lod.level == level) && decoded()
+                decoded() && (model.lods.iter().any(|lod| lod.level == level) || used_by_mesh())
             }
             ModelFile::LodModel(level) => model
                 .lods

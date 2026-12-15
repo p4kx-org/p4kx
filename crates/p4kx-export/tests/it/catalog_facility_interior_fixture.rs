@@ -39,6 +39,7 @@ pub(super) enum Case {
     ShipFrame,
     HelperFrame,
     HelperAtOrigin,
+    HelperRepeatsRotation,
     MissingHelper,
     AmbiguousHelper,
     AmbiguousModel,
@@ -319,6 +320,7 @@ fn ship(case: Case) -> TestRecord {
             .record();
     }
     let (bone, position, rotation) = match case {
+        Case::HelperRepeatsRotation => ("fixture_room_bone", [0.0; 3], [-108.387, 0.0, 0.0]),
         Case::ShipFrame => ("", [10.0, 20.0, 30.0], [0.0, 0.0, 90.0]),
         Case::InvalidOffset => ("", [f32::INFINITY, 20.0, 30.0], [0.0; 3]),
         Case::MissingOffset => ("", [10.0, 20.0, 30.0], [0.0; 3]),

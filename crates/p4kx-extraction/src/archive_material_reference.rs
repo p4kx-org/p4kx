@@ -72,7 +72,7 @@ pub(crate) fn target(
     {
         return Ok(entry.path().to_owned());
     }
-    let target = data_root(request);
+    let target = library_path(request.path());
     Ok(unique_entry(index, &target)?.map_or(target, |entry| entry.path().to_owned()))
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn target(
 pub struct ArchiveMaterialPaths {
     /// Candidate beside the model, when the request allows sibling lookup.
     pub sibling: Option<String>,
-    /// Candidate under the Data root, used only after complete sibling absence.
+    /// Archive-rooted candidate, used only after complete sibling absence.
     pub data_root: String,
 }
 
@@ -94,7 +94,7 @@ impl ArchiveMaterialPaths {
         let (folder, _) = crate::model_source::split_entry_path(model_path);
         Ok(Self {
             sibling: sibling(&request, folder),
-            data_root: data_root(&request),
+            data_root: library_path(request.path()),
         })
     }
 }
@@ -110,8 +110,28 @@ fn sibling(request: &MaterialRequest, folder: &str) -> Option<String> {
     })
 }
 
-fn data_root(request: &MaterialRequest) -> String {
-    format!("Data/{}.mtl", request.path())
+pub(crate) fn library_path(path: &str) -> String {
+    let mut entry = asset_path(path);
+    entry.push_str(".mtl");
+    entry
+}
+
+/// Maps a material or texture reference to its archive mount.
+pub(crate) fn asset_path(path: &str) -> String {
+    let mut components = path.split(['/', '\\']);
+    let first = components.next().unwrap_or_default();
+    if first.eq_ignore_ascii_case("EngineAssets") && components.next().is_some() {
+        format!("Engine/{path}")
+    } else if first.eq_ignore_ascii_case("Engine")
+        && components
+            .next()
+            .is_some_and(|s| s.eq_ignore_ascii_case("EngineAssets"))
+        && components.next().is_some()
+    {
+        path.to_owned()
+    } else {
+        format!("Data/{path}")
+    }
 }
 
 pub(crate) fn unique_entry<'a>(

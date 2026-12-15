@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use p4kx_gltf::GlbSummary;
+use p4kx_testkit::{TestMtl, TestMtlMaterial};
+
+use super::{DIFFUSE, DIFFUSE_PIXEL, NAME, cube_materials, parent};
+use crate::layer_textures::{base_of, export, uniform};
+use crate::scene_support::TestResult;
+use crate::textures::support::{Stub, near};
+
+const AO: &str = "objects/test/macro_diff.dds";
+const MACRO: &str = "%MACRO_AO_MAP%VERTCOLORS";
+
+#[test]
+fn plain_paint_repeats_its_macro_map_independently_of_material_order() -> TestResult {
+    let black = [0, 0, 0, 255];
+    let white = [255; 4];
+    let pattern = super::image([black, white, black, white])?;
+    let loader = Stub::default().sized().with(AO, &pattern);
+    let coat = TestMtlMaterial::new("paint")
+        .shader("Layer")
+        .diffuse([0.3; 3])
+        .specular([0.04; 3]);
+    let panel = |name, tiling| {
+        TestMtlMaterial::new(name)
+            .shader("HardSurface")
+            .string_gen_mask(MACRO)
+            .texture("TexSlot1", AO)
+            .public_param("MacroTiling", tiling)
+            .layer_with(&[("Name", "Primary"), ("Path", "layers/primary.mtl")])
+    };
+    let mut hull = [super::unused(), panel("once", "1"), panel("twice", "2")];
+    for _ in 0..2 {
+        let files = vec![("layers/primary", TestMtl::single(&coat).cryxml())];
+        let (glb, summary) = export(&hull, files, &loader)?;
+        assert_eq!(
+            summary.texture_fallbacks,
+            [] as [p4kx_gltf::TextureFallback; 0]
+        );
+        assert_eq!(base_of(&glb, "once")?.pixel(0, 0), Some(black));
+        let twice = base_of(&glb, "twice")?;
+        for x in 0..2 {
+            assert!(
+                near(twice.pixel(x, 0), [188, 188, 188, 255]),
+                "averaged in linear light"
+            );
+        }
+        hull.swap(1, 2);
+    }
+    Ok(())
+}
+
+fn tiles() -> Vec<(&'static str, Vec<u8>)> {
+    let child = TestMtlMaterial::new("tile")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([0.04; 3])
+        .texture("TexSlot1", DIFFUSE);
+    vec![("layers/primary", TestMtl::single(&child).cryxml())]
+}
+
+#[test]
+fn the_colour_factor_uses_paint_when_the_reflection_map_has_a_unit_multiplier() -> TestResult {
+    let hull = TestMtlMaterial::new(NAME)
+        .shader("HardSurface")
+        .string_gen_mask(MACRO)
+        .texture("TexSlot1", AO)
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/primary.mtl"),
+            ("TintColor", "0.025,0.025,0.025"),
+        ]);
+    let status = crate::layer_textures::status(
+        &[hull],
+        super::files("Layer", "TexSlot6", super::ORIGINAL_SPECULAR),
+    );
+    let plate = status
+        .library()
+        .and_then(|library| library.materials.first())
+        .ok_or("plate")?;
+    assert_eq!(p4kx_gltf::base_colour_factor(plate), [0.025; 3]);
+    assert!(!p4kx_gltf::shading(plate).metal);
+    Ok(())
+}
+
+#[test]
+fn macro_occlusion_modulates_the_paint_and_an_ordinary_diffuse_map_replaces_it() -> TestResult {
+    let filter = [0, 255, 255, 255];
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)
+        .with(AO, &uniform(filter)?);
+    let [_, green, blue, alpha] = DIFFUSE_PIXEL;
+    for (flags, expected) in [(MACRO, [0, green, blue, alpha]), ("", filter)] {
+        let hull = parent("HardSurface", flags).texture("TexSlot1", AO);
+        let (glb, summary) = export(&cube_materials(hull), tiles(), &loader)?;
+        let base = base_of(&glb, NAME)?;
+        assert!(
+            near(base.pixel(0, 0), expected),
+            "{flags} {:?}",
+            base.pixel(0, 0)
+        );
+        assert_eq!(summary.texture_fallbacks.len(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn absent_macro_map_keeps_the_paint_and_reports_the_path() -> TestResult {
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?);
+    let hull = parent("HardSurface", MACRO).texture("TexSlot1", AO);
+    let (glb, summary) = export(&cube_materials(hull), tiles(), &loader)?;
+    let base = base_of(&glb, NAME)?;
+    assert!(near(base.pixel(0, 0), DIFFUSE_PIXEL));
+    assert_eq!(summary.texture_fallbacks.len(), 1);
+    assert_eq!(
+        summary
+            .texture_fallbacks
+            .first()
+            .ok_or("missing warning")?
+            .file,
+        AO
+    );
+    Ok(())
+}
+
+fn check_skipped_macro(summary: &GlbSummary, loader: &Stub) -> TestResult {
+    let [warning] = summary.texture_fallbacks.as_slice() else {
+        return Err("expected only the macro map to be omitted".into());
+    };
+    assert_eq!(warning.file, AO, "the omitted map must be the macro map");
+    assert!(
+        loader.calls().iter().all(|(path, _)| path != AO),
+        "the omitted macro map must not be decoded"
+    );
+    Ok(())
+}
+
+#[test]
+fn unknown_dimensions_keep_the_paint_without_decoding_the_macro_map() -> TestResult {
+    let loader = Stub::default()
+        .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)
+        .with(AO, &uniform([0, 255, 255, 255])?);
+    let hull = parent("HardSurface", MACRO).texture("TexSlot1", AO);
+    let (glb, summary) = export(&cube_materials(hull), tiles(), &loader)?;
+    let base = base_of(&glb, NAME)?;
+    assert!(
+        near(base.pixel(0, 0), DIFFUSE_PIXEL),
+        "the primary tile must survive without header dimensions"
+    );
+    check_skipped_macro(&summary, &loader)
+}
+
+#[test]
+fn the_only_reflection_tile_takes_priority_over_macro_occlusion() -> TestResult {
+    let metal = TestMtlMaterial::new("sheet")
+        .shader("Layer")
+        .diffuse([0.0; 3])
+        .specular([1.0; 3])
+        .texture("TexSlot6", super::SPECULAR);
+    let hull = parent("HardSurface", "%MACRO_AO_MAP%USE_SPECULAR_MAPS").texture("TexSlot1", AO);
+    let materials = cube_materials(hull);
+    let reflected = uniform(super::REFLECTED_PIXEL)?;
+    let macro_map = uniform([0, 255, 255, 255])?;
+    let loader = || {
+        Stub::default()
+            .sized()
+            .with(super::SPECULAR, &reflected)
+            .with(AO, &macro_map)
+    };
+    let [_, green, blue, alpha] = super::REFLECTED_PIXEL;
+    let constrained = loader().sized_as(AO, (super::LAYER_DECODE_PIXELS - 1, 1));
+    let full = loader();
+    for (source, expected) in [
+        (&full, [0, green, blue, alpha]),
+        (&constrained, super::REFLECTED_PIXEL),
+    ] {
+        let files = vec![("layers/primary", TestMtl::single(&metal).cryxml())];
+        let (glb, summary) = export(&materials, files, source)?;
+        let base = base_of(&glb, NAME)?;
+        assert!(
+            near(base.pixel(0, 0), expected),
+            "the macro map must modulate the reflection only when both maps fit"
+        );
+        if expected == super::REFLECTED_PIXEL {
+            check_skipped_macro(&summary, source)?;
+        } else {
+            assert!(summary.texture_fallbacks.is_empty(), "both maps fit");
+        }
+    }
+    Ok(())
+}

@@ -116,7 +116,7 @@ pub fn drawn_materials_with_fallback(
     let Some(lod) = model.nearest_lod(level) else {
         return Vec::new();
     };
-    let plan = MaterialPlan::with_fallback(materials.library(), lod, fallback);
+    let plan = MaterialPlan::with_fallback(materials.library(), lod, fallback, None);
     plan.drawn_slots()
         .into_iter()
         .map(|(slot, source_material_ids)| {

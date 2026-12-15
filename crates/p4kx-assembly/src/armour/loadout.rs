@@ -174,6 +174,7 @@ impl<'f> LoadoutResolver<'f> {
             outfit: None,
             geometry: None,
             variants: Vec::new(),
+            appearance_only: Vec::new(),
             vehicle: None,
             docked_vehicle: false,
 

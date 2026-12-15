@@ -24,6 +24,7 @@ pub use p4kx_model::is_external_child_value;
 mod layers;
 mod light;
 mod models;
+pub(crate) use models::RoomHull;
 mod scan;
 pub(crate) mod tile_light;
 mod unresolved;

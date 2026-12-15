@@ -8,6 +8,23 @@ use super::lookup::near;
 use crate::placement::offset_transform;
 use crate::{ContainerSource, IssueKind, ObjectContainerRef, RoomModelHelper};
 
+// Allow for the precision of the SOC's decimal transform.
+pub(super) const FRAME_EPSILON: f32 = 1.0e-5;
+
+pub(super) fn same_frame(a: &Transform, b: &Transform) -> bool {
+    a.rows
+        .iter()
+        .flatten()
+        .zip(b.rows.iter().flatten())
+        .all(|(x, y)| (x - y).abs() <= FRAME_EPSILON)
+}
+
+pub(super) fn basis(frame: &Transform) -> Transform {
+    Transform {
+        rows: frame.rows.map(|[x, y, z, _]| [x, y, z, 0.0]),
+    }
+}
+
 pub(super) struct ContainerPlacement {
     pub(super) transform: Transform,
     pub(super) tile_owner: Option<Transform>,
@@ -61,16 +78,14 @@ impl EntityInterior {
             .filter(|node| node.name.eq_ignore_ascii_case(bone))
             .nth(1)
             .is_none();
-        let anchor = helper.transform();
-        if helper.uses_offset() {
-            return ContainerPlacement::new(
-                anchor.then(&moved),
-                proven && unique,
-                Some(helper.node()),
-            );
+        if !helper.uses_offset() {
+            self.check_position_offset(at, reference, helper.transform(), finite);
         }
-        self.check_position_offset(at, reference, anchor, finite);
-        ContainerPlacement::new(anchor, proven && unique, Some(helper.node()))
+        ContainerPlacement::new(
+            helper.place_offset(moved),
+            proven && unique,
+            Some(helper.node()),
+        )
     }
     fn check_position_offset(
         &mut self,

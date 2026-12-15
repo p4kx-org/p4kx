@@ -105,6 +105,40 @@ def test_only_the_red_channel_of_a_packed_detail_map_overlays_the_colour() -> No
     assert graph.node(detail.key).kind == "ShaderNodeSeparateColor"
 
 
+def test_cloth_without_diffuse_detail_preserves_base_colour_and_normal() -> None:
+    base = [0.12, 0.22, 0.33]
+    graph = single([
+        description(
+            "x0001",
+            "Cloth",
+            diffuse=base,
+            gen_mask=["NORMAL_MAP", "DETAIL_MAPPING"],
+            textures=[slot("TexSlot2", "normal", "t0001"), slot("TexSlot6", "detail", "t0002")],
+            parameters=[{"name": "DetailDiffuseScale", "value": "0"}],
+        )
+    ])
+    assert graph.linked("bsdf", "Base Color") is None
+    assert graph.node("bsdf").inputs["Base Color"] == pytest.approx(tuple(base))
+    assert graph.linked("bsdf", "Normal") is not None
+    assert [node.texture for node in graph.nodes if node.texture] == ["t0001"]
+
+
+@pytest.mark.parametrize(
+    ("shader", "scale"),
+    [("Cloth", None), ("Cloth", "invalid"), ("Cloth", "0.01"), ("Illum", "0")],
+)
+def test_detail_overlay_outside_explicit_zero_cloth_scale(shader: str, scale: str | None) -> None:
+    params = [] if scale is None else [{"name": "DetailDiffuseScale", "value": scale}]
+    graph = single([
+        description("x0001", shader, textures=[slot("TexSlot6", "detail", "t0001")], parameters=params)
+    ])
+    colour = graph.linked("bsdf", "Base Color")
+    assert colour is not None
+    overlay = graph.node(colour.key)
+    assert overlay.props["blend_type"] == "OVERLAY"
+    assert overlay.inputs["Factor"] == 0.5
+
+
 def test_vertex_red_is_pristine_paint_and_wear_blend_base_scales_the_wear() -> None:
     raw = [
         description(

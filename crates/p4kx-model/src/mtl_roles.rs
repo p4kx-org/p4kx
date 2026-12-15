@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::Material;
-use crate::mtl_texture::texture_suffix_lowercase as suffix;
+use crate::mtl_texture;
 use crate::{mtl_observe_ignore, mtl_role_read, mtl_stencil_read};
 
 /// What a texture of a material is used for.
@@ -17,7 +17,7 @@ pub enum TextureRole {
     Specular,
     /// A mask or opacity map (`_mask`, `_opac`).
     Mask,
-    /// A blend map between layers (`_blend`).
+    /// A blend map between layers, including declared four-way masks.
     Blend,
     /// A detail map (`_detail`).
     Detail,
@@ -53,20 +53,43 @@ pub fn is_diffuse_map(slot: &str, file: &str) -> bool {
 }
 
 impl Material {
-    /// Returns what the texture `file` in the slot `slot` of the material is used for like
-    /// [`TextureRole::of`]; the `_scalp` map of a hair cap is its density mask and the map in the
-    /// stencil slot of a [stencil decal](Material::stencil_texture) is its stencil.
+    /// Resolves the texture role using the shader's mask, stencil and layer bindings.
     #[must_use]
     pub fn texture_role(&self, slot: &str, file: &str) -> TextureRole {
-        if self.is_hair_cap() && suffix(file) == "scalp" {
+        if self.is_hair_cap() && mtl_texture::texture_suffix(file).eq_ignore_ascii_case("scalp") {
             TextureRole::Mask
         } else if self.stencil_texture().is_some_and(|texture| {
             texture.map.eq_ignore_ascii_case(slot) && texture.file.trim() == file.trim()
         }) {
             TextureRole::Stencil
+        } else if self.is_declared_blend_map(slot, file.trim()) {
+            TextureRole::Blend
         } else {
             TextureRole::of(slot, file)
         }
+    }
+
+    fn is_declared_blend_map(&self, slot: &str, file: &str) -> bool {
+        const BASES: [&str; 4] = ["BaseLayer1", "BaseLayer2", "BaseLayer3", "BaseLayer4"];
+        if !slot.eq_ignore_ascii_case("TexSlot12")
+            || !self.shader.eq_ignore_ascii_case("LayerBlend_V2")
+            || !self
+                .string_gen_mask
+                .split('%')
+                .any(|flag| flag == "BLEND_MAP")
+            || !mtl_texture::is_blend_map_file(file)
+        {
+            return false;
+        }
+        // A shorter base set can assign one of the four positions to wear.
+        let Some(layers) = self.layers.get(..BASES.len()) else {
+            return false;
+        };
+        layers.iter().zip(BASES).all(|(layer, expected)| {
+            layer
+                .attribute("Name")
+                .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+        })
     }
 
     /// Returns whether a texture slot holds a diffuse map: a file, not an engine placeholder, whose

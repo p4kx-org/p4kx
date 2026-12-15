@@ -141,7 +141,7 @@ fn groups(first_sphere: u32, sphere_indices: u32) -> Vec<Group> {
             first_index,
             index_count,
             texture: None,
-            translucent: false,
+            pass: super::SurfacePass::Opaque,
         })
         .to_vec()
 }
@@ -195,6 +195,7 @@ pub(crate) fn ship() -> AssemblyScene {
     }
     AssemblyScene {
         vertices,
+        vertex_tints: None,
         indices,
         groups: groups(first_sphere, sphere_indices),
         items,

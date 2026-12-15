@@ -215,9 +215,7 @@ fn write_scene_files(
         options,
         &staging.join(MESHES_FOLDER),
         context,
-        fallback
-            .as_deref()
-            .and_then(ArchiveDefaultMaterial::material),
+        meshes::MeshMaterials::new(fallback.as_deref(), textures),
     )?;
     context.check()?;
     let mut authored_files = collected.library_sources.write_authored(staging, context)?;

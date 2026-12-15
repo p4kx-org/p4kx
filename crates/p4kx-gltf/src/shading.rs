@@ -6,6 +6,8 @@ use p4kx_model::{LayerSurface, Material, MaterialLayer};
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_pixels::metal_share;
 
+pub(crate) mod preview;
+
 const METAL_SPECULAR: f32 = 0.5;
 const DARK_DIFFUSE: f32 = 0.2;
 const TEXTURE_GLOSS_ROUGHNESS: f32 = 0.5;
@@ -13,11 +15,7 @@ const MAX_SHININESS: f32 = 255.0;
 
 const TEXTURE_GLOSS_SHADERS: [&str; 3] = ["HardSurface", "LayerBlend_V2", "Layer"];
 
-/// How a material is shaded without textures: the colours, whether it is a metal and how rough it
-/// is.
-///
-/// The GLB writer and the viewers take their plain colours from here, so that what is seen is
-/// what is exported.
+/// The base colours, metal classification and roughness of a material without textures.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shading {
@@ -47,7 +45,38 @@ pub struct Shading {
 /// layers.
 #[must_use]
 pub fn shading(material: &Material) -> Shading {
-    layered(material).unwrap_or_else(|| plain(material))
+    shaded_layers(material).map_or_else(|| plain(material), mix_layers)
+}
+
+impl Shading {
+    /// Returns the untextured colour of a single mapped metal without sampling its images.
+    pub(crate) fn flat_colour(&self, material: &Material) -> [f32; 3] {
+        let [layer] = material.layers.as_slice() else {
+            return self.colour;
+        };
+        if !self.metal
+            || !preview::white(self.specular)
+            || preview::black(self.diffuse)
+            || layer.palette_entry.is_some()
+            || !layer
+                .surface
+                .as_ref()
+                .is_some_and(|s| luminance(s.diffuse) < DARK_DIFFUSE)
+        {
+            return self.colour;
+        }
+        let source = crate::texture_roles::sources_of(&material.textures, false).diffuse;
+        let mapped =
+            crate::layer_plan::export_layers(material, source.as_ref()).is_some_and(|plan| {
+                plan.mask.is_none()
+                    && plan
+                        .layers
+                        .first()
+                        .is_some_and(|tile| tile.diffuse.is_some() && tile.specular_map.is_some())
+            });
+        // Unit reflectance scales the map. Only the tinted diffuse carries a flat colour.
+        if mapped { self.diffuse } else { self.colour }
+    }
 }
 
 fn plain(material: &Material) -> Shading {
@@ -55,7 +84,9 @@ fn plain(material: &Material) -> Shading {
     let colour = if metal {
         material.specular
     } else {
-        stencil_colour(material).unwrap_or(material.diffuse)
+        stencil_colour(material)
+            .or_else(|| display_colour(material))
+            .unwrap_or(material.diffuse)
     };
     Shading {
         colour: colour.map(|channel| channel.clamp(0.0, 1.0)),
@@ -63,6 +94,14 @@ fn plain(material: &Material) -> Shading {
         roughness: plain_roughness(material),
         diffuse: material.diffuse,
         specular: material.specular,
+    }
+}
+
+fn display_colour(material: &Material) -> Option<[f32; 3]> {
+    if material.layers.is_empty() && !material.tinted && preview::white(material.diffuse) {
+        material.display_background()
+    } else {
+        None
     }
 }
 
@@ -99,6 +138,10 @@ fn luminance([red, green, blue]: [f32; 3]) -> f32 {
 pub(crate) fn is_metal(material: &Material) -> bool {
     luminance(material.specular) >= METAL_SPECULAR
         && (is_named_metal(material) || luminance(material.diffuse) < DARK_DIFFUSE)
+}
+
+pub(crate) fn is_dark_metal(material: &Material) -> bool {
+    luminance(unit(material.diffuse)) < DARK_DIFFUSE && is_metal(material)
 }
 
 fn is_named_metal(material: &Material) -> bool {
@@ -191,8 +234,8 @@ fn mix(into: &mut [f32; 3], from: [f32; 3], share: f32) {
 /// `None` when the material is shaded by its own colours.
 pub(crate) fn shaded_layers(material: &Material) -> Option<Vec<Shaded>> {
     let layers = &material.layers;
-    let sampled_finish = material.shader.eq_ignore_ascii_case("HardSurface")
-        && layers.iter().any(|layer| layer.palette_entry.is_some());
+    let hard_surface = material.shader.eq_ignore_ascii_case("HardSurface");
+    let sampled_finish = hard_surface && layers.iter().any(|layer| layer.palette_entry.is_some());
     let shares =
         material.layer_shares(|at| layers.get(at).is_some_and(|layer| layer.surface.is_some()))?;
     Some(
@@ -201,18 +244,22 @@ pub(crate) fn shaded_layers(material: &Material) -> Option<Vec<Shaded>> {
             .zip(shares)
             .enumerate()
             .filter_map(|(at, (layer, share))| {
+                let mut shaded = shade(layer, layer.surface.as_ref()?, sampled_finish);
+                if hard_surface && preview::uses_diffuse_fallback(layer, &shaded) {
+                    shaded.metal = 0.0;
+                    shaded.colour = shaded.diffuse;
+                }
                 Some(Shaded {
                     at,
                     share,
-                    layer: shade(layer, layer.surface.as_ref()?, sampled_finish),
+                    layer: shaded,
                 })
             })
             .collect(),
     )
 }
 
-fn layered(material: &Material) -> Option<Shading> {
-    let shaded = shaded_layers(material)?;
+fn mix_layers(shaded: Vec<Shaded>) -> Shading {
     let mut mixed = Shading {
         colour: [0.0; 3],
         metal: false,
@@ -233,7 +280,7 @@ fn layered(material: &Material) -> Option<Shading> {
     }
     mixed.colour = mixed.colour.map(|channel| channel.clamp(0.0, 1.0));
     mixed.metal = metal_total >= 0.5;
-    Some(mixed)
+    mixed
 }
 
 #[cfg(test)]

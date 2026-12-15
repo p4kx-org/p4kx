@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::io::Write;
 
 use p4kx_model::{Animation, Bone, Material, MaterialStatus, Model, TintPalette, Transform};
 use serde_json::Value;
 
+use self::instances::instances_of;
 use crate::GltfError;
 use crate::glb::{GlbOptions, GlbSummary, MaterialMode, write_instances};
-use crate::instance::{Content, Instance, Wrapper};
-use crate::materials::MaterialPlan;
+use crate::instance::{Content, Wrapper};
 use crate::scene_glb_observer::OutputVisitor;
 use crate::scene_light::{LIGHT_FRAME, SceneLight};
 use crate::scene_rig::SceneRig;
 use crate::texture_loader::{NoTextures, TextureLoader};
 
-type SharingKey = (usize, usize, usize, usize, usize);
+mod instances;
 
 /// A model placed in a [`Scene`] with the material library its material IDs index.
 ///
@@ -36,6 +34,7 @@ pub struct ScenePart<'m> {
     pub palette: Option<&'m TintPalette>,
     /// Optional resolved source fallback for missing or empty authored slots.
     pub fallback: Option<&'m Material>,
+    placeholder_box: bool,
 }
 
 impl<'m> ScenePart<'m> {
@@ -47,7 +46,15 @@ impl<'m> ScenePart<'m> {
             materials,
             palette: None,
             fallback: None,
+            placeholder_box: false,
         }
+    }
+
+    /// Retains a placeholder box's mesh with transparent materials in the static scene.
+    #[must_use]
+    pub const fn with_placeholder_box(mut self, placeholder: bool) -> Self {
+        self.placeholder_box = placeholder;
+        self
     }
 
     /// Sets the physical fallback material for this part's missing assignments.
@@ -217,7 +224,7 @@ impl<'m> Scene<'m> {
 /// Each model is drawn at the level of detail `options` asks for, or, when it lacks that level,
 /// at the nearest lower one, or the lowest it has; [`GlbSummary::lod_fallbacks`] counts those.
 /// Equal materials are written once, and so are the meshes of nodes that hold the same model
-/// (the same reference) at the same level with the same material library and the same palette:
+/// at the same level with the same material library, palette, fallback and placeholder status:
 /// their glTF nodes reference one glTF mesh, counted in [`GlbSummary::shared_meshes`].
 ///
 /// # Errors
@@ -311,7 +318,7 @@ pub(crate) fn write_scene(
                 light: node.light.as_ref(),
             }),
     );
-    let (instances, fallbacks) = instances_of(scene, options);
+    let (instances, fallbacks) = instances_of(scene, options, textures);
     let rig = scene
         .skeleton()
         .and_then(|skeleton| SceneRig::new(skeleton, &instances));
@@ -339,56 +346,4 @@ fn light_splits(nodes: &[SceneNode<'_>]) -> Vec<bool> {
         .zip(&has_children)
         .map(|(node, &children)| node.light.is_some() && (children || node.part.is_some()))
         .collect()
-}
-
-/// Returns the model instances of the nodes that hold a model, and how many are drawn at another
-/// level than asked for. An instance whose model, level, library and palette an earlier one has
-/// is its twin.
-fn instances_of<'m>(scene: &Scene<'m>, options: &GlbOptions) -> (Vec<Instance<'m>>, usize) {
-    let mut fallbacks = 0;
-    let mut first_of: HashMap<SharingKey, usize> = HashMap::new();
-    let mut instances: Vec<Instance<'m>> = Vec::new();
-    for (position, node) in scene.nodes().iter().enumerate() {
-        let Some(part) = node.part else {
-            continue;
-        };
-        let lod = part.model.nearest_lod(options.lod);
-        if lod.is_some_and(|lod| lod.level != options.lod) {
-            fallbacks += 1;
-        }
-        let twin = lod.and_then(|lod| {
-            let key = (
-                std::ptr::from_ref(part.model).addr(),
-                std::ptr::from_ref(lod).addr(),
-                std::ptr::from_ref(part.materials).addr(),
-                part.palette
-                    .map_or(0, |palette| std::ptr::from_ref(palette).addr()),
-                part.fallback
-                    .map_or(0, |material| std::ptr::from_ref(material).addr()),
-            );
-            match first_of.entry(key) {
-                Entry::Occupied(first) => Some(*first.get()),
-                Entry::Vacant(slot) => {
-                    slot.insert(instances.len());
-                    None
-                }
-            }
-        });
-        let plan = lod.map_or_else(MaterialPlan::empty, |lod| {
-            let plan = MaterialPlan::with_fallback(part.materials.library(), lod, part.fallback);
-            if twin.is_some() {
-                plan
-            } else {
-                plan.tinted_by(part.palette)
-            }
-        });
-        instances.push(Instance {
-            model: part.model,
-            lod,
-            wrapper: Some(position),
-            plan,
-            twin,
-        });
-    }
-    (instances, fallbacks)
 }

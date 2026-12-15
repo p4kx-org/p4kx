@@ -18,6 +18,7 @@ impl Collected {
         drawn: Option<&DrawnMaterial>,
         emission: Option<&crate::PackageMaterialEmission>,
     ) -> Vec<Option<usize>> {
+        let display = material.display_emission_map();
         material
             .textures
             .iter()
@@ -31,13 +32,25 @@ impl Collected {
                     }
                     return None;
                 };
-                if emission
-                    .and_then(|source| source.preview.as_ref())
-                    .is_some_and(|source| source.matches(&slot.map, &slot.file))
+                if display.is_some_and(|texture| std::ptr::eq(texture, slot))
+                    || emission
+                        .and_then(|source| source.preview.as_ref())
+                        .is_some_and(|source| source.matches(&slot.map, &slot.file))
                 {
                     return Some(self.want(&path, &slot.file, TextureMode::Colour, &material.name));
                 }
                 let role = classify_in(material, &slot.map, &slot.file);
+                if role == TextureUse::Other
+                    && material.shader.eq_ignore_ascii_case("Layer")
+                    && slot.is_layer_reflectance(false)
+                {
+                    return Some(self.want(
+                        &path,
+                        &slot.file,
+                        TextureMode::Specular,
+                        &material.name,
+                    ));
+                }
                 let mode = drawn
                     .and_then(|drawn| drawn_mode(drawn, &path, role))
                     .unwrap_or_else(|| TextureMode::of(role, has_smoothness(&slot.file)));
@@ -106,5 +119,36 @@ fn drawn_mode(drawn: &DrawnMaterial, path: &str, role: TextureUse) -> Option<Tex
             .as_ref()
             .and_then(|file| role_for(file, TextureUse::Specular)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Collected, TextureMode};
+    use p4kx_model::MaterialLibrary;
+
+    #[test]
+    fn reflection_tiles_retain_their_declared_transfer_only_on_layer_slots()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (shader, slot, suffix, expected) in [
+            ("Layer", "TexSlot6", "SPEC_COLORED", TextureMode::Specular),
+            ("Layer", "TexSlot6", "specular", TextureMode::Specular),
+            ("Layer", "TexSlot7", "spec_colored", TextureMode::Data),
+            ("Layer", "TexSlot6", "mask_colored", TextureMode::Data),
+            ("Illum", "TexSlot6", "spec_colored", TextureMode::Data),
+        ] {
+            let xml = format!(
+                r#"<Material Shader="{shader}"><Textures>
+                <Texture Map="{slot}" File="objects/trim_{suffix}.tif"/>
+                </Textures></Material>"#
+            );
+            let library = MaterialLibrary::parse("layer", xml.as_bytes())?;
+            let material = library.materials.first().ok_or("tile")?;
+            let mut collected = Collected::default();
+            let positions = collected.want_textures(material, None, None);
+            assert_eq!(positions, [Some(0)]);
+            assert_eq!(collected.wanted.first().ok_or("image")?.mode, expected);
+        }
+        Ok(())
     }
 }

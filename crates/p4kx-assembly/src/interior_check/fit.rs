@@ -4,7 +4,7 @@
 use p4kx_model::Transform;
 
 use super::Hardpoint;
-use super::bounds::WorldBox;
+use crate::WorldBox;
 use crate::{EntityContainer, InteriorPartKind};
 
 /// The file extension of animated geometry in the engine; a static model is a `.cgf`.

@@ -6,6 +6,7 @@ use std::error::Error;
 use p4kx_gltf::{LoadedTexture, TextureLoadError, TextureLoader};
 use p4kx_texture::{DdsPngEncoding, DdsTransfer, DxgiFormat, TextureFormat};
 
+use crate::archive_material_reference::asset_path as archive_path;
 use crate::path_index::PathIndex;
 use crate::texture_preview::ObservedPreviewImage;
 use crate::{ConversionError, DdsSourceInfo, Texture};
@@ -186,10 +187,6 @@ fn loaded_texture(
     } else {
         Ok(loaded)
     }
-}
-
-fn archive_path(path: &str) -> String {
-    format!("Data\\{}", path.replace('/', "\\"))
 }
 
 /// Returns whether pixels of `format` have an alpha channel that holds data.

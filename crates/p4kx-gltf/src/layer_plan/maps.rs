@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::fmt::Write as _;
+use p4kx_model::{LayerSurface, Material, MaterialLayer, TextureSlot};
 
-use p4kx_model::{
-    LayerSurface, Material, MaterialLayer, TextureRole as MaterialTextureRole, TextureSlot,
-};
-
-use super::{LayerMaps, LayerPlan, Layered};
+use super::{LayerMaps, LayerPlan, LayerTarget, Layered};
+use crate::shading::preview;
 use crate::texture_report::TextureRole;
 use crate::texture_roles::{Source, canonical};
 
 const MAX_TILING: f32 = 4096.0;
 const TEXTURE_MODIFIER: &str = "TexMod";
-const LAYER_SPECULAR_SLOT: &str = "TexSlot6";
 const SPECULAR_MAPS_FLAG: &str = "USE_SPECULAR_MAPS";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,50 +37,45 @@ impl LayerMap {
     }
 }
 
-impl LayerPlan {
-    pub(super) fn append_specular_fingerprint(&self, key: &mut String) {
-        if let Some((source, repeats)) = &self.specular_map {
-            let _ = write!(
-                key,
-                "|specular={}:{:x?}:{:x?}",
-                source.identity(),
-                repeats.map(f32::to_bits),
-                self.specular.map(f32::to_bits),
-            );
-        }
-    }
-}
-
 impl Layered {
     pub(crate) fn required_paths(&self, maps: LayerMaps) -> impl Iterator<Item = &str> {
         self.size_sources(maps)
             .filter(|(role, _)| *role != TextureRole::Specular)
             .map(|(_, source)| source.path.as_str())
     }
-
-    pub(super) fn append_decode_dependencies(&self, key: &mut String) {
-        append_exact_paths(
-            key,
-            "decode-diffuse",
-            self.required_paths(LayerMaps::Diffuse),
-        );
-        append_exact_paths(key, "decode-finish", self.required_paths(LayerMaps::Finish));
-        append_exact_paths(
-            key,
-            "decode-specular",
-            self.specular_sources().map(|source| source.path.as_str()),
-        );
-    }
 }
 
-fn append_exact_paths<'path>(
-    key: &mut String,
-    label: &str,
-    paths: impl Iterator<Item = &'path str>,
-) {
-    for path in paths {
-        let _ = write!(key, "|{label}={}:{}", path.len(), path);
+pub(super) fn uses_macro_ao(material: &Material) -> bool {
+    material.shader.eq_ignore_ascii_case("HardSurface")
+        && material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "MACRO_AO_MAP")
+}
+
+/// Returns the UV scale of an opaque macro map, including the default single repeat.
+pub(crate) fn macro_scale(material: &Material, diffuse: &Source) -> Option<f32> {
+    if diffuse.opacity || !uses_macro_ao(material) || crate::material_alpha::uses_alpha(material) {
+        return None;
     }
+    let scale = material
+        .public_params
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("MacroTiling"))
+        .and_then(|(_, value)| number(value))
+        .unwrap_or(1.0);
+    Some(scale)
+}
+
+/// A macro map modulates the resolved paint without replacing its colour tiles.
+pub(crate) fn export_layers(material: &Material, diffuse: Option<&Source>) -> Option<Layered> {
+    let Some(own) = diffuse else {
+        return super::layered_of(material);
+    };
+    let repeats = macro_scale(material, own)?;
+    let mut plan = super::layered_of(material).filter(Layered::has_colour_map)?;
+    plan.macro_ao = Some((own.clone(), [repeats; 2]));
+    Some(plan)
 }
 
 fn number(value: &str) -> Option<f32> {
@@ -126,24 +117,39 @@ pub(super) fn selected_specular(
     material: &Material,
     layer: &MaterialLayer,
     surface: &LayerSurface,
+    target: LayerTarget,
     refused: &mut Vec<(TextureRole, String)>,
 ) -> Option<(Source, [f32; 2])> {
+    let painted = preview::has_paint(layer);
+    let enabled = material
+        .string_gen_mask
+        .split('%')
+        .skip(1)
+        .any(|flag| flag == SPECULAR_MAPS_FLAG);
+    // Bare metal can have only a reflectance map, without a diffuse lobe to blend.
+    let bare = (preview::black(surface.diffuse)
+        || (preview::white(surface.diffuse) && preview::white(surface.specular)))
+        && !surface
+            .textures
+            .iter()
+            .any(|slot| slot.map == p4kx_model::DIFFUSE_SLOT);
     if !material.shader.eq_ignore_ascii_case("HardSurface")
         || !surface.is_layer_shader()
-        || layer.palette_entry.is_some()
-        || !material
-            .string_gen_mask
-            .split('%')
-            .skip(1)
-            .any(|flag| flag == SPECULAR_MAPS_FLAG)
+        || painted
+        || !(enabled || bare)
     {
         return None;
     }
-    let slot = surface.textures.iter().find(|slot| {
-        slot.map == LAYER_SPECULAR_SLOT
-            && !slot.file.trim_start().starts_with('$')
-            && MaterialTextureRole::of(&slot.map, &slot.file) == MaterialTextureRole::Specular
-    })?;
+    // A metal with no diffuse lobe can reuse a colour tile as its explicit reflection map.
+    let reflectance_tile = target == LayerTarget::Export
+        && enabled
+        && bare
+        && preview::black(surface.diffuse)
+        && preview::white(surface.specular);
+    let slot = surface
+        .textures
+        .iter()
+        .find(|slot| slot.is_layer_reflectance(reflectance_tile))?;
     let Some(path) = canonical(&slot.file) else {
         refused.push((TextureRole::Specular, slot.file.clone()));
         return None;

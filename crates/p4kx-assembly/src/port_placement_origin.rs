@@ -9,9 +9,9 @@ use crate::{PortDefinitionPosition, PortNode, PortSource, PortTransform};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PortPlacementField {
-    /// The attachment type selected the skin placement.
+    /// The attachment type selected the placement.
     AttachmentType,
-    /// The port name selected a parent model node.
+    /// The port name selected a model node.
     PortName,
     /// The authored helper name selected the anchor.
     Helper,
@@ -107,20 +107,25 @@ impl PortPlacementSource {
         port: &PortNode,
         placement: &crate::Placement,
         transform: Option<&PortTransform>,
-        offset_helper: bool,
+        offset_node: bool,
     ) -> Option<Self> {
         let source = port.definition()?.position();
+        let docked = offset_node && transform.is_some_and(|t| t.offset_helper().is_empty());
         let helper = matches!(placement, crate::Placement::Helper(_))
             && transform.is_some_and(|transform| !transform.helper().is_empty());
-        let port_name = matches!(placement, crate::Placement::PortNode)
+        let port_name = (matches!(placement, crate::Placement::PortNode) || docked)
             && port.source() == PortSource::PortDefault;
         let [position, rotation] = transform.map_or([false; 2], PortTransform::offset_fields);
         let fields = [
-            helper.then_some(PortPlacementField::Helper),
+            if docked {
+                Some(PortPlacementField::AttachmentType)
+            } else {
+                helper.then_some(PortPlacementField::Helper)
+            },
             port_name.then_some(PortPlacementField::PortName),
             position.then_some(PortPlacementField::Position),
             rotation.then_some(PortPlacementField::Rotation),
-            offset_helper.then_some(PortPlacementField::ItemOffsetHelper),
+            (offset_node && !docked).then_some(PortPlacementField::ItemOffsetHelper),
         ];
         fields.iter().any(Option::is_some).then_some(Self {
             port: source,

@@ -106,7 +106,7 @@ impl ModelSource {
     /// exist or cannot be read is a status, not a failure.
     ///
     /// The layer files come from `cache` and stay there, so that the libraries of one ship fetch
-    /// and parse each shared layer file once; likewise `verdicts` for the colour of the textures.
+    /// and parse each shared layer file once. The texture colour checks share `verdicts`.
     #[must_use]
     pub fn material_library(
         index: &PathIndex<'_>,

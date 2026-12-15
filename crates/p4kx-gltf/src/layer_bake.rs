@@ -22,6 +22,7 @@ const HALF_BYTE: f32 = 127.5;
 #[derive(Default)]
 pub(crate) struct Maps<'a> {
     tiles: Vec<Option<Tile<'a>>>,
+    coverage: Option<[f32; 2]>,
 }
 
 fn byte(value: u8) -> f32 {
@@ -37,6 +38,7 @@ impl<'a> Maps<'a> {
         size: (usize, usize),
         kind: LayerMap,
     ) -> Result<Self, TextureError> {
+        let mut coverage = None;
         let tiles = layered
             .layers
             .iter()
@@ -49,13 +51,32 @@ impl<'a> Maps<'a> {
                     } else {
                         Cow::Borrowed(&image.image)
                     };
-                    layer_sampling::tile_of(pixels, *repeats, size, colour, TileChannels::Rgb)
-                        .map(Some)
+                    let channels =
+                        if kind == LayerMap::Diffuse && layer.cutout && image.uses_opacity() {
+                            coverage = Some(*repeats);
+                            TileChannels::Rgba
+                        } else {
+                            TileChannels::Rgb
+                        };
+                    layer_sampling::tile_of(pixels, *repeats, size, colour, channels).map(Some)
                 }
                 _ => Ok(None),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { tiles })
+        Ok(Self { tiles, coverage })
+    }
+
+    pub(crate) const fn has_opacity(&self) -> bool {
+        self.coverage.is_some()
+    }
+
+    fn alpha(&self, uv: (f32, f32)) -> u8 {
+        let Some(repeats) = self.coverage else {
+            return OPAQUE;
+        };
+        self.tile(0).map_or(OPAQUE, |tile| {
+            round_byte(layer_sampling::sample_alpha(tile.image(), repeats, uv) * f32::from(OPAQUE))
+        })
     }
 
     fn tile(&self, index: usize) -> Option<&Tile<'_>> {
@@ -73,7 +94,11 @@ impl<'a> Maps<'a> {
         let colour = tinted_tile(tile, *repeats, uv, layer.specular);
         Some(Reflectance {
             colour,
-            metallic: metal_share(colour),
+            metallic: if layer.forces_metallic_reflectance() {
+                1.0
+            } else {
+                metal_share(colour)
+            },
         })
     }
 
@@ -133,16 +158,52 @@ pub(crate) struct LayerPixels {
     pub(crate) used_layers: usize,
 }
 
+fn macro_tile(
+    texture: &LoadedTexture,
+    repeats: [f32; 2],
+    size: (usize, usize),
+) -> Result<Tile<'_>, TextureError> {
+    layer_sampling::tile_of(
+        texture.colour_image()?,
+        repeats,
+        size,
+        Some(texture.decoded_transfer()),
+        TileChannels::Rgb,
+    )
+}
+
+/// Bakes a repeated macro map over a flat colour supplied by the material factor.
+pub(crate) fn flat_macro(texture: &LoadedTexture, scale: f32) -> Result<RgbaImage, TextureError> {
+    let (width, height) = (texture.image.width(), texture.image.height());
+    let size = (width as usize, height as usize);
+    let repeats = [scale; 2];
+    let tile = macro_tile(texture, repeats, size)?;
+    fill(width, height, |y, out| {
+        for (x, target) in out.as_chunks_mut::<RGBA>().0.iter_mut().enumerate() {
+            let uv = (centre(x, size.0), centre(y, size.1));
+            let [r, g, b] = tinted_tile(&tile, repeats, uv, [1.0; 3]);
+            *target = [encode(r), encode(g), encode(b), OPAQUE];
+        }
+    })
+}
+
 /// Blends tiled diffuse and specular colour at the layers' masked or positional shares.
 pub(crate) fn base_colour(
     layered: &Layered,
     maps: &Maps<'_>,
     specular: &Maps<'_>,
+    ao: Option<&LoadedTexture>,
     mask: Option<&RgbaImage>,
     (width, height): (u32, u32),
 ) -> Result<LayerPixels, TextureError> {
     let size = (width as usize, height as usize);
     let sampled_maps = AtomicUsize::new(0);
+    let macro_map = ao
+        .zip(layered.macro_ao.as_ref())
+        .map(|(texture, (_, repeats))| {
+            macro_tile(texture, *repeats, size).map(|tile| (tile, *repeats))
+        })
+        .transpose()?;
     let sampled_specular = AtomicUsize::new(0);
     let used_layers = AtomicUsize::new(0);
     let image = fill(width, height, |y, out| {
@@ -177,8 +238,11 @@ pub(crate) fn base_colour(
                     *total = value.mul_add(share, *total);
                 }
             }
+            if let Some((tile, repeats)) = &macro_map {
+                sum = tinted_tile(tile, *repeats, uv, sum);
+            }
             let [red, green, blue] = sum;
-            *target = [encode(red), encode(green), encode(blue), OPAQUE];
+            *target = [encode(red), encode(green), encode(blue), maps.alpha(uv)];
         }
         sampled_maps.fetch_or(sampled_row, Ordering::Relaxed);
         sampled_specular.fetch_or(specular_row, Ordering::Relaxed);

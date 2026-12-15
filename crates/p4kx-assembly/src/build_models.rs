@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+pub(crate) mod gear_uv;
+
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::sync::Arc;
@@ -248,16 +250,15 @@ fn read_files(
     Ok(())
 }
 
-/// Picks the model of each part in order, within the vertex budget, and records why a part has
-/// none.
+/// Selects models in placement order and returns the unused vertex budget.
 pub(crate) fn choose_models<'m>(
     drafts: &[Draft<'_>],
     models: &'m Models,
     max_vertices: usize,
     issues: &mut Vec<Issue>,
-) -> Vec<Option<&'m Loaded>> {
-    let mut total = 0_usize;
-    drafts
+) -> (Vec<Option<&'m Loaded>>, usize) {
+    let mut spare = max_vertices;
+    let chosen = drafts
         .iter()
         .map(|draft| {
             if draft.hidden {
@@ -277,12 +278,12 @@ pub(crate) fn choose_models<'m>(
             match draft.model_key().and_then(|key| models.get(&key)) {
                 Some(Outcome::Loaded(loaded)) => {
                     let count = loaded.vertices();
-                    if total.saturating_add(count) > max_vertices {
+                    if count > spare {
                         let limit = max_vertices;
                         issues.push(issue(draft, IssueKind::TooManyVertices { limit }));
                         None
                     } else {
-                        total += count;
+                        spare -= count;
                         Some(loaded)
                     }
                 }
@@ -309,5 +310,6 @@ pub(crate) fn choose_models<'m>(
                 }
             }
         })
-        .collect()
+        .collect();
+    (chosen, spare)
 }

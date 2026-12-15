@@ -9,6 +9,7 @@ use p4kx_model::{
 use crate::material_alpha::is_hair_cards;
 use crate::texture_report::TextureRole;
 
+pub(crate) const REFUSED: &str = "the path is not a safe texture path";
 const DATA_PREFIX: &str = "data/";
 const SOURCE_EXTENSIONS: [&str; 7] = ["tif", "tiff", "tga", "png", "bmp", "jpg", "dds"];
 const NORMAL_SLOTS: [&str; 2] = ["TexSlot2", "TexSlot3"];
@@ -30,7 +31,7 @@ pub(crate) struct Sources {
 }
 
 /// One texture file of a material.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Source {
     /// The path as the loader takes it: below `Data`, `/` as separator, `.dds`.
     pub(crate) path: String,
@@ -197,6 +198,69 @@ pub(crate) fn layer_gloss_sources(
             })
         })
         .collect()
+}
+
+pub(crate) fn plain_illum(material: &Material) -> bool {
+    material.shader.eq_ignore_ascii_case("Illum")
+        && !material.tinted
+        && material.palette.is_none()
+        && !material.is_glass()
+}
+
+pub(crate) fn illum_reflectance(material: &Material) -> bool {
+    plain_illum(material)
+        && material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "SPECULAR_MAP")
+}
+
+pub(crate) fn reflects_without_diffuse(material: &Material) -> bool {
+    illum_reflectance(material)
+        && !material
+            .textures
+            .iter()
+            .any(|slot| slot.map == DIFFUSE_SLOT)
+}
+
+/// Uses the primary metal map even when a secondary blend supplies its own diffuse texture.
+pub(crate) fn bare_metal_specular(material: &Material) -> Option<String> {
+    if !reflects_without_diffuse(material) {
+        return None;
+    }
+    Some(sources(material).specular?.path)
+}
+
+/// A masked metal blend can share its reflectance map across distinct diffuse maps.
+pub(crate) fn shared_blend_specular(material: &Material, metal: bool) -> Option<String> {
+    if !illum_reflectance(material)
+        || !material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "BLENDLAYER")
+    {
+        return None;
+    }
+    let file = |slot: &str| {
+        material
+            .textures
+            .iter()
+            .find(|texture| texture.map == slot)
+            .map(|texture| texture.file.as_str())
+    };
+    let maps = sources(material);
+    let diffuse = maps.diffuse?;
+    let specular = maps.specular?;
+    if !file("TexSlot10")?.eq_ignore_ascii_case(&specular.file) {
+        return None;
+    }
+    let secondary = file("TexSlot9")?;
+    (secondary.eq_ignore_ascii_case(&diffuse.file)
+        || (metal
+            && is_diffuse_map(DIFFUSE_SLOT, secondary)
+            && canonical(secondary).is_some()
+            && canonical(file("TexSlot12")?).is_some()))
+    .then_some(specular.path)
 }
 
 /// Returns the path of the diffuse map of `material` as a [`TextureLoader`](crate::TextureLoader)

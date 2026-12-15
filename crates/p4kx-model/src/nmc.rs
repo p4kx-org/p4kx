@@ -20,7 +20,8 @@ const EPSILON: f32 = 1e-5;
 
 /// The contents of a `NodeMeshCombo` chunk the model reads.
 #[derive(Debug)]
-pub(crate) struct Nmc {
+pub(crate) struct Nmc<'a> {
+    pub(crate) frames: Option<NmcFrames<'a>>,
     pub(crate) nodes: Vec<Node>,
     pub(crate) material_indices: Vec<u16>,
 }
@@ -30,11 +31,11 @@ pub(crate) struct NodeDecodeError {
     pub(crate) source: CorruptChunk,
 }
 
-pub(crate) fn read_file_nodes<B: AsRef<[u8]>>(
-    file: &ChunkFile<B>,
+pub(crate) fn read_file_nodes<'a, B: AsRef<[u8]>>(
+    file: &'a ChunkFile<B>,
     read: &mut Vec<(ModelFile, usize)>,
     mut sources: Option<&mut ModelNodeSources>,
-) -> Result<Option<Nmc>, NodeDecodeError> {
+) -> Result<Option<Nmc<'a>>, NodeDecodeError> {
     let selected = file.chunks_of(ivo::NODE_MESH_COMBO).next();
     if let Some(sources) = sources.as_mut() {
         sources.set_selection(ModelNodeSelection::ivo(
@@ -48,12 +49,17 @@ pub(crate) fn read_file_nodes<B: AsRef<[u8]>>(
     read.push((ModelFile::Model, index));
     let data = file.chunk_data(index).unwrap_or_default();
     let sources = sources.map(|nodes| NodeMeshSources::new(nodes, index, chunk.offset()));
-    let nodes = read_nodes(data, sources).map_err(|source| NodeDecodeError { index, source })?;
+    let nodes = read_nodes(data, sources, NmcFrames::supports(chunk))
+        .map_err(|source| NodeDecodeError { index, source })?;
     Ok((!nodes.nodes.is_empty()).then_some(nodes))
 }
 
 /// Reads the NMC node hierarchy and its material, name and property tables.
-fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<Nmc, CorruptChunk> {
+fn read_nodes<'a>(
+    data: &'a [u8],
+    mut sources: Option<NodeMeshSources<'_>>,
+    measured_layout: bool,
+) -> Result<Nmc<'a>, CorruptChunk> {
     let layout = NmcLayout::read(data)?;
     let material_indices = layout
         .material_bytes
@@ -71,6 +77,7 @@ fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<N
         return Err(CorruptChunk::ParentCycle(node));
     }
     Ok(Nmc {
+        frames: measured_layout.then_some(layout.frames),
         nodes,
         material_indices,
     })

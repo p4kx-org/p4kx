@@ -102,7 +102,10 @@ fn a_piece_of_the_interior_lies_where_the_glb_node_of_its_part_lies() {
         .map(|container| container.interior().parts().len())
         .collect();
     let mut compared = 0;
-    let mut start = pieces.iter().filter(|piece| !piece.interior).count();
+    let mut start = pieces
+        .iter()
+        .filter(|piece| piece.interior_anchor.is_none())
+        .count();
     for (at, size) in sizes.iter().enumerate().take(2) {
         let slice = &pieces[start..start + size];
         start += size;
@@ -125,7 +128,7 @@ fn a_piece_of_the_interior_lies_where_the_glb_node_of_its_part_lies() {
     assert!(
         pieces
             .iter()
-            .any(|piece| piece.interior && piece.world[1][3].abs() > 1.0),
+            .any(|piece| piece.interior_anchor.is_some() && piece.world[1][3].abs() > 1.0),
         "a placement that moves the rooms away from the hull's origin"
     );
 }
@@ -179,7 +182,7 @@ fn the_pieces_and_the_picture_of_the_interior_take_the_palette_of_their_part() {
     assert!(
         pieces_of(&plain)
             .iter()
-            .all(|piece| !piece.interior || piece.palette.is_none())
+            .all(|piece| piece.interior_anchor.is_none() || piece.palette.is_none())
     );
     let red = |scene: &AssemblyScene| {
         scene.items().iter().any(|item| {
@@ -258,4 +261,23 @@ fn a_landing_gear_is_a_piece_below_its_entity_at_the_world_of_its_bone() {
     assert_eq!(gear.parent, Some(0));
     assert!(gear.model.is_some(), "the gear is drawn");
     assert_eq!(gear.world[0][3], 5.0, "at the bone of the ship's model");
+}
+
+#[test]
+fn repeated_containers_share_the_same_archive_mesh_at_distinct_placements() {
+    let assembly = sample();
+    let pieces = pieces_of(&assembly);
+    let mut rooms = pieces
+        .iter()
+        .filter(|piece| piece.name == "Interior/lodded");
+    let first = rooms.next().expect("a model in the first room");
+    let second = rooms.next().expect("a model in the second room");
+    assert_ne!(first.world, second.world);
+    assert!(
+        std::ptr::eq(
+            first.model.expect("first room model"),
+            second.model.expect("second room model"),
+        ),
+        "one shared upload for the same archive entry"
+    );
 }

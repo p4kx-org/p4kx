@@ -233,6 +233,7 @@ fn bare_mesh(
         influences: None,
         uvs: Vec::new(),
         second_uvs: None,
+        non_finite_primary_uvs: 0,
         non_finite_uvs: 0,
         indices,
     }

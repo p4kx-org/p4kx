@@ -109,24 +109,32 @@ def _import_meshes(
     result: ImportResult,
     paths: dict[str, Path],
 ) -> dict[str, bpy.types.Collection]:
-    holder = bpy.data.collections.new(blender_name(f"{package.entity_name} meshes"))
-    root.children.link(holder)
-    holder_layer = _layer_collection(context.view_layer.layer_collection, holder)
     images = ImageCache(package)
+    holder = bpy.data.collections.new(blender_name(f"{package.entity_name} meshes"))
     templates: dict[str, bpy.types.Collection] = {}
-    for mesh_id, path in paths.items():
-        mesh = package.meshes[mesh_id]
-        if mesh.rig is not None:
-            continue
-        template = bpy.data.collections.new(mesh_id)
-        holder.children.link(template)
-        if _import_glb(context, package, mesh, path, template, images):
-            templates[mesh_id] = template
-            result.meshes += 1
-        else:
-            package.warnings.append(f"Mesh {mesh_id} could not be imported.")
-    if holder_layer is not None:
-        holder_layer.exclude = True
+    try:
+        for mesh_id, path in paths.items():
+            mesh = package.meshes[mesh_id]
+            if mesh.rig is not None:
+                continue
+            template = bpy.data.collections.new(mesh_id)
+            holder.children.link(template)
+            # Blender needs an active layer for glTF, but evaluating every earlier mesh is costly.
+            root.children.link(template)
+            try:
+                imported = _import_glb(context, package, mesh, path, template, images)
+            finally:
+                root.children.unlink(template)
+            if imported:
+                templates[mesh_id] = template
+                result.meshes += 1
+            else:
+                package.warnings.append(f"Mesh {mesh_id} could not be imported.")
+    finally:
+        root.children.link(holder)
+        holder_layer = _layer_collection(context.view_layer.layer_collection, holder)
+        if holder_layer is not None:
+            holder_layer.exclude = True
     return templates
 
 

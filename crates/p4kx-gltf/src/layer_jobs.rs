@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use p4kx_model::Material;
 
-use crate::layer_plan::{Layered, layered_of};
+use crate::layer_plan::{Layered, export_layers};
 use crate::texture_assemble::Wish;
 use crate::texture_pixels::Tints;
 use crate::texture_plan::{Job, Key};
@@ -14,11 +14,17 @@ use crate::texture_roles::{Source, Sources};
 
 type Numbered = (usize, Job);
 
-/// Puts the normal images of layered materials after every other job, and after them the plain
-/// normal images only a fallback uses, so that when the budget of images runs out, every
-/// material has its colours before a layered one has its normals; returns the jobs with the
-/// numbers in `wanted` following them.
-pub(crate) fn layer_normals_last(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Job>, Vec<usize>) {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Priority {
+    BaseColour,
+    Surface,
+    LayerNormal,
+    FallbackNormal,
+    FactorySpecular,
+}
+
+/// Reserves the image budget for base colours and their masks first, remapping material requests.
+pub(crate) fn base_colours_first(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Job>, Vec<usize>) {
     let primary: HashSet<usize> = wanted
         .iter()
         .flat_map(|wish| wish.jobs.into_iter().flatten().chain(wish.specular_colour))
@@ -29,11 +35,13 @@ pub(crate) fn layer_normals_last(jobs: Vec<Job>, wanted: &mut [Wish]) -> (Vec<Jo
         .filter(|job| !primary.contains(job))
         .collect();
     let rank = |at: usize, job: &Job| match job.key {
-        Key::FactoryBowSpecularColour { .. } => 3,
-        Key::LayerNormal { .. } => 1,
-        _ => u8::from(fallbacks.contains(&at)) * 2,
+        Key::Base { .. } | Key::LayerBase { .. } | Key::MetalBase { .. } => Priority::BaseColour,
+        Key::FactoryBowSpecularColour { .. } => Priority::FactorySpecular,
+        Key::LayerNormal { .. } => Priority::LayerNormal,
+        _ if fallbacks.contains(&at) => Priority::FallbackNormal,
+        _ => Priority::Surface,
     };
-    let mut numbered: Vec<(u8, Numbered)> = jobs
+    let mut numbered: Vec<(Priority, Numbered)> = jobs
         .into_iter()
         .enumerate()
         .map(|(at, job)| (rank(at, &job), (at, job)))
@@ -72,7 +80,7 @@ pub(crate) fn fallback_guards(wanted: &[Wish], len: usize) -> Vec<Vec<usize>> {
         .collect();
     let mut guards = vec![Vec::new(); len];
     for wish in wanted {
-        let [_, Some(layered), _] = wish.jobs else {
+        let [_, Some(layered), _, _] = wish.jobs else {
             continue;
         };
         if let Some(fallback) = wish.fallback.filter(|job| !primary.contains(job))
@@ -123,24 +131,20 @@ pub(crate) type LayerJobs = (
     Vec<(TextureRole, String)>,
 );
 
-/// Plans the base colour, normal and packed finish images for a material without its own diffuse map.
+/// Plans layered colour, normal and finish images.
 pub(crate) fn layer_jobs(material: &Material, found: &Sources, tints: Tints) -> LayerJobs {
-    let Some(layered) = found
-        .diffuse
-        .is_none()
-        .then(|| layered_of(material))
-        .flatten()
-    else {
+    let Some(layered) = export_layers(material, found.diffuse.as_ref()) else {
         return (None, None, None, Vec::new());
     };
     (
         layered
-            .has_diffuse()
+            .has_colour_map()
             .then(|| layer_job(&layered, false, None, tints)),
-        layered
-            .has_normal()
+        (layered.macro_ao.is_none() && layered.has_normal())
             .then(|| layer_job(&layered, true, found.normal.as_ref(), tints)),
-        (layered.has_sampled_finish() || layered.has_specular_map()).then(|| Job {
+        (layered.macro_ao.is_none()
+            && (layered.has_sampled_finish() || layered.has_specular_map()))
+        .then(|| Job {
             key: Key::LayerFinish {
                 blend: layered.finish_fingerprint(),
             },

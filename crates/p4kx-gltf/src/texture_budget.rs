@@ -178,14 +178,13 @@ impl Tally {
 
 /// The source whose size the job's image has, when that is known before anything is loaded.
 fn sized_by(job: &Job) -> Option<(TextureRole, &Source)> {
-    let diffuse = job.diffuse.as_ref().map(|s| (TextureRole::Diffuse, s));
     let normal = job.normal.as_ref().map(|s| (TextureRole::Normal, s));
     let specular = job.specular.as_ref().map(|s| (TextureRole::Specular, s));
     match &job.key {
         Key::LayerBase { .. } | Key::LayerNormal { .. } | Key::LayerFinish { .. } => None,
-        Key::Base { .. } => diffuse,
+        Key::Base { .. } | Key::Emissive { .. } => job.primary(),
         Key::Normal { .. } => normal,
-        Key::FactoryBowSpecularColour { .. } => specular,
+        Key::MetalBase { .. } | Key::FactoryBowSpecularColour { .. } => specular,
         Key::MetallicRoughness { .. } => {
             let mut candidates = normal.into_iter().chain(specular).chain(
                 job.explicit_gloss

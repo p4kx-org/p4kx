@@ -5,22 +5,28 @@
 //! the placed parts as instances of those meshes, and the culling that picks the instances a
 //! frame draws.
 
+mod atlas_samples;
 mod build;
 mod build_place;
+#[cfg(test)]
+mod colour_samples;
 mod draw;
 mod flatten;
 mod frustum;
 mod gear_key_trace;
+mod interior_bounds;
 mod material_suppression;
 mod mesh_node_input;
 mod mips;
 mod pieces;
+mod scene_textures;
 mod source_inputs;
 mod surface;
 #[cfg(test)]
 pub(crate) mod synthetic;
 #[cfg(test)]
 mod tests;
+mod vertex_tint;
 mod visibility;
 
 use std::ops::Range;
@@ -37,12 +43,11 @@ pub(crate) use mips::{Level, chain, level_count};
 pub use source_inputs::{AssemblyPieceSource, PlacedPieceInput};
 pub use visibility::hidden_mask;
 
-/// The most vertices the shared meshes of a [`AssemblyScene`] hold; models that would pass it are
-/// left out.
-pub const MAX_VIEW_VERTICES: usize = 4_000_000;
+/// The shared vertex budget for an assembly with its interior.
+pub const MAX_VIEW_VERTICES: usize = 2 * crate::MAX_SCENE_VERTICES;
 
-/// The most triangles the shared meshes of a [`AssemblyScene`] hold.
-pub const MAX_VIEW_TRIANGLES: usize = 8_000_000;
+/// The shared triangle budget for an assembly with its interior.
+pub const MAX_VIEW_TRIANGLES: usize = 2 * crate::MAX_SCENE_TRIANGLES;
 
 /// The most draw items, one per part and material, an [`AssemblyScene`] holds; further parts are
 /// left out.
@@ -58,13 +63,24 @@ pub const VIEW_TEXTURE_MIP: u32 = 2;
 /// The projected radius, in pixels, below which a part is not drawn.
 pub const MIN_PART_PIXELS: f32 = 0.75;
 
+/// Selects the lighting and depth state shared by a draw group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SurfacePass {
+    Opaque,
+    Metal,
+    Coated,
+    Tinted,
+    Cutout,
+    Translucent,
+}
+
 /// Where a draw group's triangles are in the shared index buffer and how they are shaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Group {
     pub(crate) first_index: u32,
     pub(crate) index_count: u32,
     pub(crate) texture: Option<u32>,
-    pub(crate) translucent: bool,
+    pub(crate) pass: SurfacePass,
 }
 
 /// One material range of a part: the group that holds its triangles and the colour it is drawn in.
@@ -175,6 +191,7 @@ pub struct Left {
 #[derive(Debug)]
 pub struct AssemblyScene {
     vertices: Vec<Vertex>,
+    vertex_tints: Option<Vec<[u8; 4]>>,
     indices: Vec<u32>,
     groups: Vec<Group>,
     items: Vec<Item>,
@@ -190,6 +207,10 @@ pub struct AssemblyScene {
 }
 
 impl AssemblyScene {
+    pub(crate) fn vertex_tints(&self) -> Option<&[[u8; 4]]> {
+        self.vertex_tints.as_deref()
+    }
+
     /// Returns the vertices of the shared meshes.
     #[must_use]
     pub fn vertices(&self) -> &[Vertex] {
@@ -209,7 +230,7 @@ impl AssemblyScene {
     pub(crate) fn is_translucent(&self, group: u32) -> bool {
         self.groups
             .get(group as usize)
-            .is_some_and(|group| group.translucent)
+            .is_some_and(|group| group.pass == SurfacePass::Translucent)
     }
 
     pub(crate) fn items(&self) -> &[Item] {

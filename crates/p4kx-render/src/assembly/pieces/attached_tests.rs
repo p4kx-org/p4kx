@@ -40,7 +40,7 @@ fn a_bone_attachment_is_a_piece_below_its_part_at_the_part_world_times_its_local
     assert_eq!(housing.name, format!("{BONE_THRUSTER}/Housing"));
     assert_eq!(housing.path, "Housing");
     assert_eq!(housing.parent, Some(0));
-    assert!(housing.model.is_some() && !housing.interior);
+    assert!(housing.model.is_some() && housing.interior_anchor.is_none());
     let part = assembly.root().expect("the part");
     let attached = part.attachments().first().expect("the attachment");
     assert_eq!(housing.world, part.world().then(attached.local()).rows);

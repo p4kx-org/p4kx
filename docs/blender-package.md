@@ -102,6 +102,13 @@ every texture and `--no-vertex-colours` leaves the vertex colours out of the mes
 `--interior` adds the Entity's Interior as for `entity glb --interior` (ADR-0086), see
 [Interiors and lights](#interiors-and-lights).
 
+For a rigid hull, the Assembly can use finer geometry from the same model
+where simplification exposes the lining through the paint. Both layers
+can belong to one mesh or to a panel and its insert. In a vertex map,
+`selectedLod` identifies the model level. Use `geometryLod` and `geometryChunk`
+together with the source references to locate the mesh in the Archive. A chunk
+number alone can refer to different data at different levels.
+
 A creature Entity whose skeleton the Archive holds is written as one skinned rig mesh, see
 [Creatures](#creatures); without its skeleton it is written as static meshes, without bones or
 weights. The package holds no animations; `entity glb --animations` writes them (ADR-0307).
@@ -410,6 +417,15 @@ file's `materials` array, the `index` of the matching entry in the manifest's `m
 the mesh. Blender can create separate materials for primitives with and without vertex colours
 that use the same glTF slot. The add-on applies the slot's description to every material with
 the matching index. `p4kx entity glb` files omit this package property.
+Mesh materials can also carry `extras.p4kx_static_overlay` set to `true`. This marks a
+surface with zero static coverage, such as a runtime projection or a temporary camera
+helper. The add-on keeps the primitive and gives it a transparent material even if the
+slot has no material description.
+A material with `extras.p4kx_inferred_colour` set to `true` uses its glTF base
+colour for a [verified surface with a missing slot](model-materials.md#static-previews-of-unresolved-ship-surfaces).
+The importer retains that graph and records the original description ID in
+`p4kx_material` when available. Both flags leave the source material IDs and
+fallback cause intact. Without either flag the ordinary slot mapping applies.
 The package preflight rejects a static mesh whose explicit slot tag differs from its GLB
 material array index. Older meshes with missing tags can still use the name fallback.
 
@@ -517,6 +533,11 @@ uses the regular PNG decoder, with its normal texture selection and source recei
 [DDS alpha semantics investigation](https://github.com/p4kx-org/p4kx/issues/1137) covers legacy
 premultiplied formats and alpha projection across consumers.
 
+For a masked `HardSurface` without its own diffuse, mask, stencil or blend map, the
+importer can take opacity from a single `Primary` layer. Its unique `TexSlot1` diffuse
+image must declare `alpha` as `opacity`. The shader uses the colour tile's UV transform
+and retains pixels at or above the material's alpha threshold.
+
 The optional texture container does not change texture ids, reuse of material inputs, or the
 selected mip policy. The standalone texture tools can export arrays, cubes and volumes. The
 Blender material slot uses a single 2D image. Older add-ons can read PNG packages and warn on
@@ -543,7 +564,7 @@ shader still has every value the file holds.
 | `diffuse`, `specular`, `emissive` | Linear colours. `emissive` counts times `glow`. |
 | `shininess`, `opacity`, `alpha_test`, `glow` | Scalars of the file (`shininess` from 0 to 255). |
 | `alpha_mode` | `opaque`, `mask` (`alpha_test` above 0) or `blend` (`opacity` below 1, or a glass or decal shader): derived from the fields above. |
-| `reads_vertex_colours` | (1.4) `true` when the material reads the vertex colours of its mesh: `GlassPBR` with `PER_VERTEX_TINT`, or a layered surface without a blend map (`_blend`, `_mask`, `_opac`) that has a layer to blend over its base ([ADR-0253](adr/0253-glass-with-per-vertex-tint-takes-its-colour-from-the-vertex-colours.md)). The GLB meshes of the package carry `COLOR_0` on the primitives of such materials only ([ADR-0318](adr/0318-the-glb-writes-vertex-colours-for-tinted-glass-only-and-the-package-also-for-layer-shares.md)); a plain GLB carries it for tinted glass only. Absent in 1.3 and older; the add-on then applies the rule it had before. |
+| `reads_vertex_colours` | (1.4) `true` when the material reads the vertex colours of its mesh: `GlassPBR` with `PER_VERTEX_TINT`, or a layered surface without a blend or opacity mask that has a layer to blend over its base ([ADR-0253](adr/0253-glass-with-per-vertex-tint-takes-its-colour-from-the-vertex-colours.md)). The GLB meshes of the package carry `COLOR_0` on the primitives of such materials only ([ADR-0318](adr/0318-the-glb-writes-vertex-colours-for-tinted-glass-only-and-the-package-also-for-layer-shares.md)); a plain GLB carries it for tinted glass only. Absent in 1.3 and older; the add-on then applies the rule it had before. |
 | `layer_shares` | (1.5) One number per entry of `layers`: the share the layer has without a blend map or vertex colours, by position and `WearBlendBase` (the rule the GLB shades by, [ADR-0097](adr/0097-layered-materials-are-drawn-as-the-blend-of-their-layer-files.md)). The first layer weighs `1 - WearBlendBase`, the others `WearBlendBase` between them; a layer without a `material` has 0 and the rest are renormalised. When nothing has weight, the first layer takes everything if it has a `material`, else all shares are 0 and the material keeps its own colours. Absent without layers and in 1.4 and older; the add-on then applies the same rule itself. |
 | `stencil` | (1.6) How a stencil decal, a `MeshDecal` with `STENCIL_MAP` in its `gen_mask`, is drawn: `drawn`, `colour` and `opacity`. The motif is the texture with the usage `stencil`, which exists only when no diffuse map is there. `drawn` is `false` when the decal has nothing to draw: its motif is a livery's emblem the game fills in at run time (`$TintPaletteDecal`), or its stencil and diffuse maps were not written; the GLB leaves the first kind out and the add-on draws nothing for both. `colour` (`StencilDiffuseColor`, linear; absent when the file gives none, and `diffuse` counts) and `opacity` (`StencilOpacity` from 0 to 1, 1 when absent), which multiplies the material's `opacity`, are stated for a decal drawn by its stencil map only; one with a diffuse map is drawn by that map, as any decal. Absent for any other material and in 1.5 and older, which draw a decal by its diffuse colour and map only. See [ADR-0100](adr/0100-the-add-on-builds-material-node-trees-from-the-package-descriptions-by-a-pure-mapping.md) and ADR-0298. |
 | `palette` | `primary`, `secondary` or `tertiary` for the first layer with a `PaletteTint` from 1 to 3, or `glass` for tint-palette glass. For a file-backed stencil motif, `StencilTintOverride` strictly between 1.5 and 2.5 selects `decal` (1.7). All other positive values select `primary`. The field is absent when the material selects no palette entry. |
@@ -559,7 +580,8 @@ placeholder such as `$TintPaletteDecal` or `$RenderToTexture`, which has no file
 `texture`, the id in `textures`, absent for a placeholder and for a texture that could not be
 written. `usage` is derived from the suffix of the file name, the last `_` part that is not a plain
 number (`aegs_ext_detail_01.tif` has `detail`, ADR-0222): `_ddna` and `_ddn` normal, `_spec`
-specular, `_mask`/`_opac` mask, `_blend` blend, `_detail` detail, `_wear` wear, `_ao` occlusion,
+specular, `_mask`/`_opac` mask, `_blend` blend (also `_blendmap` and `_blendmap_diff` for
+[declared four-way masks](model-materials.md) on `LayerBlend_V2` in `TexSlot12`), `_detail` detail, `_wear` wear, `_ao` occlusion,
 `_displ`/`_disp` displacement, `_gloss` gloss; `_id`, `_scalp`, `_dir`, `_dirm` and `_hal` are
 `other`, even in `TexSlot1`, except that the `_scalp` map of a hair cap, a `HairPBR` material with
 `HAIR_CAP` in its `gen_mask`, is a `mask`; its `file` is the map of the body folder of its library,
@@ -584,6 +606,25 @@ refer to each other's descriptions. A layer whose file is missing, unreadable (a
 `Data` included) or lacks the named sub-material has no `material` and is listed in `issues`.
 Layers are followed through 8 files; the layers of the eighth stay without a `material` and one
 issue says so.
+
+For an unpainted Layer on a HardSurface with `USE_SPECULAR_MAPS`, the add-on can use
+one unambiguous `TexSlot6` tile ending in `_spec_colored` or `_specular` for reflection
+when no explicit specular binding exists. The slot keeps its original `other` usage.
+Its specular rendition preserves the DDS transfer through `encoding`. The add-on resolves
+the tile per binding so a painted use of the same layer keeps its own palette.
+
+On a two-layer surface with solid nonmetallic paint, a neutral wear layer can depend
+on both a diffuse and a specular image. If the source names both images and neither
+can be read, the importer keeps the primary finish. A mask, an explicit secondary
+palette tint or either available image preserves the usual blend.
+
+A `HardSurface` primitive with `STENCIL_MAP`, a positive `UseUV2ForStencil` and a file
+in `TexSlot7` can carry `TEXCOORD_1` in the packaged GLB. The writer requires complete
+UV streams without repaired coordinates and a second set that varies over the primitive's
+indices. Check the primitive's attributes when several materials share a mesh.
+These coordinates let artists inspect the stencil placement in Blender. The importer
+keeps the underlying paint because the mask's colour mixing rules are unknown.
+This stencil is separate from the stencil decals described below.
 
 For Corbel's `LayerBlend_V2` shell, follow `material` to the child description.
 Its `parameters` retain the raw `TintMode` tokens in order, including repeats.

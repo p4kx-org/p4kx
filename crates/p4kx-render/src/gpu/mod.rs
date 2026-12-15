@@ -5,6 +5,7 @@
 //! its surface, or reads back.
 
 mod assembly;
+mod assembly_pipelines;
 mod device;
 mod frame;
 mod hologram;

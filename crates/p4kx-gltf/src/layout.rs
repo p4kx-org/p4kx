@@ -8,7 +8,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::axes::to_y_up;
 use crate::block_data::BlockData;
-use crate::glb_options::VertexColours;
+use crate::glb_options::GlbOptions;
 use crate::materials::MaterialPlan;
 use crate::morphs::{MorphLayout, MorphTarget};
 use crate::skin::SET_LEN;
@@ -35,8 +35,24 @@ pub(crate) struct PrimitiveLayout {
     pub(crate) indices: usize,
     pub(crate) material_id: u16,
     pub(crate) model_submesh: usize,
+    pub(crate) atlas_colour: Option<AtlasColour>,
     /// Whether the primitive carries the mesh's vertex colours as `COLOR_0`.
     pub(crate) colours: bool,
+    pub(crate) stencil_uvs: bool,
+}
+
+/// Exact linear RGB bits distinguish primitives that sample different regions of one atlas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct AtlasColour([u32; 3]);
+
+impl AtlasColour {
+    pub(crate) fn new(rgb: [f32; 3]) -> Self {
+        Self(rgb.map(f32::to_bits))
+    }
+
+    pub(crate) fn rgb(self) -> [f32; 3] {
+        self.0.map(f32::from_bits)
+    }
 }
 
 /// The material of a primitive and the UV binding available to its textures.
@@ -44,6 +60,7 @@ pub(crate) struct PrimitiveLayout {
 pub(crate) struct MaterialUse {
     pub(crate) id: u16,
     pub(crate) has_uvs: bool,
+    pub(crate) atlas_colour: Option<AtlasColour>,
 }
 
 /// The blocks of one mesh and the bounds of its converted positions.
@@ -55,6 +72,7 @@ pub(crate) struct MeshLayout {
     pub(crate) positions: usize,
     pub(crate) normals: Option<usize>,
     pub(crate) uvs: Option<usize>,
+    pub(crate) stencil_uvs: Option<usize>,
     pub(crate) tangents: Option<usize>,
     pub(crate) colours: Option<usize>,
     pub(crate) joints: Vec<usize>,
@@ -70,6 +88,7 @@ impl MeshLayout {
         MaterialUse {
             id: primitive.material_id,
             has_uvs: self.uvs.is_some(),
+            atlas_colour: primitive.atlas_colour,
         }
     }
 }
@@ -125,16 +144,13 @@ impl<'m> Layout<'m> {
         self
     }
 
-    /// Plans the blocks of every mesh of `lod`, a level of the model instance `part`, that has
-    /// vertices and triangles, leaving out the submeshes whose material draws nothing. The
-    /// primitives that `colours` admits carry the vertex colours. A skinned mesh gets its bone
-    /// weights when the inverse bind matrices of `rigging` are given; its influences, when it has
-    /// any, replace those of the meshes.
+    /// Plans the drawable meshes of `lod` with the vertex attributes selected by `options`.
+    /// Skinned meshes use the inverse bind matrices and optional remapped weights of `rigging`.
     pub(crate) fn add_part(
         &mut self,
         part: usize,
         lod: &'m Lod,
-        colours: VertexColours,
+        options: &GlbOptions,
         materials: &MaterialPlan<'_>,
         rigging: Rigging<'m>,
     ) {
@@ -148,7 +164,7 @@ impl<'m> Layout<'m> {
                 part,
                 position,
                 mesh,
-                colours,
+                options,
                 materials,
                 (rigging.binds, own),
             );
@@ -196,12 +212,12 @@ impl<'m> Layout<'m> {
         part: usize,
         model_mesh: usize,
         mesh: &'m Mesh,
-        colours: VertexColours,
+        options: &GlbOptions,
         materials: &MaterialPlan<'_>,
         skin: SkinSource<'m>,
     ) {
         let (binds, remapped) = skin;
-        let primitives = self.drawable_submeshes(mesh, materials);
+        let primitives = self.drawable_submeshes(mesh, materials, options);
         if primitives.is_empty() {
             return;
         }
@@ -219,18 +235,19 @@ impl<'m> Layout<'m> {
             .as_ref()
             .filter(|tangents| tangents.len() == mesh.positions.len())
             .map(|tangents| self.push(BlockData::Tangents(tangents)));
-        let reading: Vec<bool> = primitives
-            .iter()
-            .map(|drawn| materials.writes_vertex_colours(drawn.source.material_id, colours))
-            .collect();
+        let stencil_uvs = mesh
+            .second_uvs
+            .as_deref()
+            .filter(|_| primitives.iter().any(|drawn| drawn.stencil_uvs))
+            .map(|coords| self.push(BlockData::Uvs(coords)));
         let colour_block = mesh
             .colours
             .as_ref()
             .filter(|colours| colours.len() == mesh.positions.len())
-            .filter(|_| reading.contains(&true))
+            .filter(|_| primitives.iter().any(|drawn| drawn.colours))
             .map(|colours| self.push(BlockData::Colours(colours)));
         let (joints, weights) = self.plan_skin(mesh, binds, remapped);
-        let primitives = self.plan_primitives(&primitives, &reading, mesh.positions.len());
+        let primitives = self.plan_primitives(&primitives, mesh.positions.len());
         self.meshes.push(MeshLayout {
             part,
             node: mesh.node,
@@ -238,6 +255,7 @@ impl<'m> Layout<'m> {
             positions,
             normals,
             uvs,
+            stencil_uvs,
             tangents,
             colours: colour_block,
             joints,
