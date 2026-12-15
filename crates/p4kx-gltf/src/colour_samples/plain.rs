@@ -3,12 +3,12 @@
 
 //! Selects a single image and its linear colour multiplier.
 
-use p4kx_model::Material;
+use p4kx_model::{DIFFUSE_SLOT, Material};
 
 use super::is_colour_atlas;
 use crate::layer_plan::primary;
-use crate::shading::preview;
-use crate::texture_roles;
+use crate::shading::{self, preview};
+use crate::texture_roles::{self, Sources};
 
 pub(super) fn unmasked_diffuse(path: &str) -> bool {
     p4kx_model::texture_suffix(path).eq_ignore_ascii_case("diff-no-mask")
@@ -37,12 +37,65 @@ fn unlayered_macro(material: &Material) -> Option<(String, [f32; 3])> {
     .then_some((source.path, factor))
 }
 
-fn diffuse_image(material: &Material, name: &str) -> bool {
+fn unique_file<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
     let mut slots = material.textures.iter().filter(|slot| slot.map == name);
-    slots.next().is_some_and(|slot| {
-        p4kx_model::texture_suffix(&slot.file).eq_ignore_ascii_case("diff")
-            && texture_roles::canonical(&slot.file).is_some()
-    }) && slots.next().is_none()
+    let slot = slots.next()?;
+    slots.next().is_none().then_some(&slot.file)
+}
+
+fn diffuse_image(material: &Material, name: &str) -> bool {
+    unique_file(material, name).is_some_and(|file| {
+        p4kx_model::texture_suffix(file).eq_ignore_ascii_case("diff")
+            && texture_roles::canonical(file).is_some()
+    })
+}
+
+fn chromatic_image(material: &Material, maps: &Sources, selected: &str) -> bool {
+    let has = |name| material.string_gen_mask.split('%').any(|flag| flag == name);
+    if !preview::chromatic(material.specular)
+        || preview::chromatic(material.diffuse)
+        || crate::material_alpha::uses_alpha(material)
+        || has("STENCIL_MAP")
+        || !diffuse_image(material, DIFFUSE_SLOT)
+    {
+        return false;
+    }
+    let Some(diffuse) = &maps.diffuse else {
+        return false;
+    };
+    if is_colour_atlas(&diffuse.path) {
+        return false;
+    }
+    let blend = has("BLENDLAYER");
+    let Some(specular) = &maps.specular else {
+        return !blend
+            && has("NORMAL_MAP")
+            && !texture_roles::illum_reflectance(material)
+            && !shading::is_metal(material)
+            && material.textures.len() == 2
+            && maps.normal.is_some()
+            && unique_file(material, "TexSlot2").is_some()
+            && selected == diffuse.path;
+    };
+    // A shared reflection can be the only colour image common to both finishes.
+    blend
+        && texture_roles::illum_reflectance(material)
+        && !is_colour_atlas(&specular.path)
+        && unique_file(material, "TexSlot4").is_some()
+        && unique_file(material, "TexSlot10")
+            .is_some_and(|file| file.eq_ignore_ascii_case(&specular.file))
+        && material
+            .textures
+            .iter()
+            .filter(|slot| slot.map == "TexSlot12")
+            .count()
+            <= 1
+        && unique_file(material, "TexSlot9").is_some_and(|file| {
+            p4kx_model::texture_suffix(file).eq_ignore_ascii_case("diff")
+                && !is_colour_atlas(file)
+                && (selected == specular.path
+                    || (selected == diffuse.path && file.eq_ignore_ascii_case(&diffuse.file)))
+        })
 }
 
 fn tinted_blend(material: &Material, path: &str) -> bool {
@@ -55,12 +108,7 @@ fn tinted_blend(material: &Material, path: &str) -> bool {
             .string_gen_mask
             .split('%')
             .any(|flag| flag == "BLENDLAYER")
-        && material
-            .textures
-            .iter()
-            .filter(|slot| slot.map == p4kx_model::DIFFUSE_SLOT)
-            .count()
-            == 1
+        && unique_file(material, DIFFUSE_SLOT).is_some()
         && diffuse_image(material, "TexSlot9")
 }
 
@@ -81,13 +129,18 @@ pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
     if !maps.refused.is_empty() {
         return None;
     }
+    if let Some(selected) = path.as_deref()
+        && chromatic_image(material, &maps, selected)
+    {
+        return path.map(|image| (image, factor));
+    }
     let Some(diffuse) = maps.diffuse else {
         // A bare metal's reflectance carries no cutout coverage.
         let specular = maps.specular?;
         return (material.alpha_test == 0.0
             && preview::white(factor)
             && texture_roles::reflects_without_diffuse(material)
-            && crate::shading::is_dark_metal(material)
+            && shading::is_dark_metal(material)
             && !is_colour_atlas(&specular.path)
             && path.as_ref() == Some(&specular.path))
         .then_some((specular.path, factor));

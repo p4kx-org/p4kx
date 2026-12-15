@@ -21,6 +21,15 @@ fn illum_pair_rejects_tints_transparency_and_ambiguous_maps() -> TestResult {
             .texture("TexSlot4", "ship_atlas_spec.tif"),
         panel("objects/test/layer_mask.dds"),
         panel(DIFFUSE).opacity(0.5),
+        coated_paint().alpha_test(0.5),
+        coated_paint().texture("TexSlot1", "another_diff.tif"),
+        metal_pair(DIFFUSE).texture("TexSlot10", "other_spec.tif"),
+        metal_pair(DIFFUSE).texture("TexSlot4", "other_spec.tif"),
+        metal_pair(DIFFUSE).opacity(0.5),
+        metal_pair(DIFFUSE)
+            .texture("TexSlot12", "first_mix.tif")
+            .texture("TexSlot12", "second_mix.tif"),
+        metal_pair("objects/test/other_diff.dds"),
         panel(DIFFUSE).diffuse([0.6, 0.2, 0.1]),
         panel(DIFFUSE).specular([0.7, 0.8, 0.9]),
         panel(DIFFUSE).string_gen_mask(""),
@@ -38,6 +47,57 @@ fn illum_pair_rejects_tints_transparency_and_ambiguous_maps() -> TestResult {
         );
         assert_eq!(
             scene_support::base_colours(&sampled),
+            scene_support::base_colours(&original)
+        );
+    }
+    Ok(())
+}
+
+fn coated_paint() -> TestMtlMaterial {
+    illum()
+        .surface_type("metal_dense")
+        .diffuse([0.061; 3])
+        .specular([0.591, 0.275, 0.051])
+        .string_gen_mask("%NORMAL_MAP%USE_DAMAGE_MAP%VERTCOLORS")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/paint_ddna.dds")
+}
+
+fn metal_pair(second: &str) -> TestMtlMaterial {
+    panel(DIFFUSE)
+        .surface_type("metal_dense")
+        .diffuse([0.016; 3])
+        .specular([0.28, 0.25, 0.23])
+        .string_gen_mask("%NORMAL_MAP%SPECULAR_MAP%BLENDLAYER%USE_DAMAGE_MAP%VERTCOLORS")
+        .texture("TexSlot9", second)
+        .texture("TexSlot10", SPECULAR)
+}
+
+#[test]
+fn coloured_reflections_follow_the_previews_choice_of_image() -> TestResult {
+    let mixed = metal_pair("objects/test/paint_diff.dds")
+        .texture("TexSlot12", "objects/test/paint_mix.dds");
+    let pair = metal_pair(DIFFUSE);
+    let muted = pair
+        .clone()
+        .diffuse([0.13; 3])
+        .specular([0.05, 0.042, 0.041]);
+    for (paint, image, expected) in [
+        (coated_paint(), DIFFUSE, [0.061, 0.0, 0.0]),
+        (muted, DIFFUSE, [0.13, 0.0, 0.0]),
+        (pair, SPECULAR, [0.0, 0.0625, 0.0575]),
+        (mixed, SPECULAR, [0.0, 0.0625, 0.0575]),
+    ] {
+        let model = unlayered(paint)?;
+        let loader = maps(SPECULAR)?;
+        let options = GlbOptions::default();
+        let original = colours(&model, &options, &loader)?;
+        let sampled = colours(&model, &options.with_colour_samples(), &loader)?;
+        assert_eq!(loader.calls(), [(image.to_owned(), 8)]);
+        check_sample(&original, &sampled, expected)?;
+        let missing = colours(&model, &options.with_colour_samples(), &Stub::default())?;
+        assert_eq!(
+            scene_support::base_colours(&missing),
             scene_support::base_colours(&original)
         );
     }
