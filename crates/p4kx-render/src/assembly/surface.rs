@@ -4,11 +4,10 @@
 use std::collections::{HashMap, HashSet};
 
 use p4kx_assembly::Assembly;
-use p4kx_extraction::ArchiveDefaultMaterial;
-use p4kx_extraction::model::{Material, PaletteSlot};
+use p4kx_extraction::model::Material;
 use p4kx_extraction::{
-    MissingSlotPreview, PreviewLighting, VertexWear, layered_base_key, preview_base,
-    preview_lighting, preview_needs_sample,
+    ArchiveDefaultMaterial, MissingSlotPreview, VertexWear, layered_base_key, preview_base,
+    preview_needs_sample,
 };
 use p4kx_settings::ModelMaterials;
 
@@ -16,6 +15,8 @@ use super::build::{BuildOptions, SharedMesh};
 use super::flatten::Range;
 use super::pieces::Piece;
 use super::{MaterialSuppressionReason, SurfacePass};
+
+mod pass;
 
 /// The start of the key a layered material's blended image has in place of a texture path.
 pub(super) const LAYERED_PREFIX: &str = "layered:";
@@ -198,7 +199,7 @@ fn resolve(
     let tinted = part.palette.and_then(|palette| palette.apply(found));
     let material = tinted.as_ref().unwrap_or(found);
     if let Some([r, g, b]) = wear.intact_colour(material) {
-        let (pass, parameter) = surface_pass(material, mode);
+        let (pass, parameter) = pass::for_material(material, mode);
         return ResolvedSurface {
             surface: Some(Surface {
                 colour: [r, g, b, parameter],
@@ -258,86 +259,9 @@ impl Surface {
     }
 }
 
-fn is_masked_mesh_decal(material: &Material) -> bool {
-    const FLAGS: [&str; 3] = ["DIFFUSE_MAP", "VERTDATA", "USE_DAMAGE_MAP"];
-    let mut flags = material
-        .string_gen_mask
-        .split('%')
-        .filter(|flag| !flag.is_empty());
-    material.shader.eq_ignore_ascii_case("MeshDecal")
-        && material.alpha_test > 0.0
-        && material.glow == 0.0
-        && material.layers.is_empty()
-        && FLAGS
-            .iter()
-            .all(|required| flags.clone().any(|flag| flag == *required))
-        && flags.all(|flag| FLAGS.contains(&flag))
-        && material.has_diffuse_map()
-        && material
-            .public_param("DecalDiffuseOpacity")
-            .is_none_or(|value| value[0] > 0.0)
-}
-
-fn surface_pass(material: &Material, mode: ModelMaterials) -> (SurfacePass, f32) {
-    let opacity = material.opacity.clamp(0.0, 1.0);
-    let masked = material.alpha_test > 0.0 && !material.is_transparent_effect();
-    let alpha = if material.is_glass() {
-        material.glass_opacity(opacity)
-    } else if masked {
-        1.0
-    } else {
-        opacity
-    };
-    if is_palette_film(material) {
-        (SurfacePass::GlassFilm, alpha)
-    } else if material.is_clear_refractive_pane() {
-        (SurfacePass::RefractivePane, alpha)
-    } else if alpha < 1.0 {
-        let mapped = mode == ModelMaterials::Textures
-            && (material.is_transparent_effect() || material.shader.eq_ignore_ascii_case("UIMesh"))
-            && material.alpha_test == 0.0
-            && material.layers.is_empty()
-            && material.has_diffuse_map();
-        if mapped {
-            (SurfacePass::BlendedTexture, alpha)
-        } else {
-            (SurfacePass::Translucent, alpha)
-        }
-    } else if material.uses_wear_vertex_colours() {
-        (SurfacePass::Tinted, alpha)
-    } else {
-        match preview_lighting(material) {
-            PreviewLighting::Diffuse => (SurfacePass::Opaque, alpha),
-            PreviewLighting::Metal => (SurfacePass::Metal, alpha),
-            PreviewLighting::Coated(reflectance) => (SurfacePass::Coated, reflectance),
-        }
-    }
-}
-
-fn is_palette_film(material: &Material) -> bool {
-    let mut flags = material.string_gen_mask.split('%');
-    material.is_glass()
-        && material.palette == Some(PaletteSlot::Glass)
-        && material.tinted
-        && material.diffuse.iter().any(|&value| value < 1.0)
-        && material.tints_by_vertex_colours()
-        && flags.clone().any(|flag| flag == "THIN_FILM")
-        && flags.clone().any(|flag| flag == "USE_TINT_PALETTE")
-        && !flags.any(|flag| flag == "REFRACTION")
-        && material.alpha_test == 0.0
-        && material.opacity >= 1.0
-        && !material.has_diffuse_map()
-        && material
-            .public_param("ThinFilmStrength")
-            .is_some_and(|value| value[0] > 0.0)
-        && material
-            .public_param("GlassTintStrength")
-            .is_none_or(|value| value[0] >= 1.0)
-}
-
 /// Resolves the plain colour and the image that can supply colour or texture detail.
 pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Surface> {
-    if material.is_masked_illum_decal() || is_masked_mesh_decal(material) {
+    if material.is_masked_illum_decal() || pass::is_masked_mesh_decal(material) {
         if mode == ModelMaterials::Colours {
             return None;
         }
@@ -366,7 +290,7 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
     if is_one_of(&material.shader, &DECAL_SHADERS) {
         return None;
     }
-    let (pass, parameter) = surface_pass(material, mode);
+    let (pass, parameter) = pass::for_material(material, mode);
     let use_image = mode == ModelMaterials::Textures || preview_needs_sample(material);
     let atlas = (use_image && mode == ModelMaterials::Colours)
         .then(|| p4kx_extraction::primary_colour_atlas(material))

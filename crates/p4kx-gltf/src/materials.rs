@@ -6,12 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gltf_json as json;
 use json::Index;
-use json::extensions::material::{
-    EmissiveStrength, EmissiveStrengthFactor, Specular, Transmission, TransmissionFactor,
-};
-use json::material::{
-    AlphaCutoff, EmissiveFactor, PbrBaseColorFactor, PbrMetallicRoughness, StrengthFactor,
-};
+use json::material::{AlphaCutoff, PbrBaseColorFactor, PbrMetallicRoughness, StrengthFactor};
 use json::validation::Checked::Valid;
 use p4kx_model::{Lod, Material, MaterialLibrary, TintPalette};
 
@@ -23,6 +18,7 @@ use crate::missing_slot_preview::PreviewImages;
 use crate::shading::shading;
 use crate::texture_roles::sources_with;
 
+mod extensions;
 mod projection;
 
 pub(crate) const DECAL_SHADERS: [&str; 2] = ["MeshDecal", "Decal"];
@@ -291,7 +287,7 @@ pub(crate) fn build_material(
     let colour = textures.base_colour(material, &shade);
     let (mode, alpha, cutoff) = coverage(material, textures, static_overlay);
     let decal = is_one_of(&material.shader, &DECAL_SHADERS);
-    let (emissive_factor, extensions) = material_extensions(material, textures);
+    let (emissive_factor, extensions) = extensions::build(material, textures);
     json::Material {
         name: Some(if material.name.is_empty() {
             fallback_name.to_owned()
@@ -342,36 +338,6 @@ fn texture_info(index: Index<json::Texture>) -> json::texture::Info {
     }
 }
 
-fn material_extensions(
-    material: &Material,
-    textures: &MaterialTextures,
-) -> (EmissiveFactor, Option<json::extensions::material::Material>) {
-    let (emissive_factor, mut extensions) =
-        if textures.emissive.is_none() && material.display_emission_map().is_some() {
-            (EmissiveFactor([0.0; 3]), None)
-        } else {
-            emissive(material)
-        };
-    if let Some(texture) = textures.specular_colour {
-        extensions.get_or_insert_default().specular = Some(Specular {
-            specular_color_texture: Some(texture_info(texture)),
-            ..Specular::default()
-        });
-    } else if let Some(specular_factor) = projection::specular_factor(material) {
-        extensions.get_or_insert_default().specular = Some(Specular {
-            specular_factor,
-            ..Specular::default()
-        });
-    }
-    if material.is_clear_refractive_pane() {
-        extensions.get_or_insert_default().transmission = Some(Transmission {
-            transmission_factor: TransmissionFactor(1.0),
-            ..Transmission::default()
-        });
-    }
-    (emissive_factor, extensions)
-}
-
 pub(crate) fn is_one_of(shader: &str, names: &[&str]) -> bool {
     names.iter().any(|name| shader.eq_ignore_ascii_case(name))
 }
@@ -380,35 +346,6 @@ pub(crate) fn is_one_of(shader: &str, names: &[&str]) -> bool {
 #[must_use]
 pub fn base_colour_factor(material: &Material) -> [f32; 3] {
     shading(material).flat_colour(material)
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "GLB material scalars are f32 and both values are bounded before conversion"
-)]
-fn emissive(material: &Material) -> (EmissiveFactor, Option<json::extensions::material::Material>) {
-    let glow = emission_input(material.glow);
-    let scaled = material
-        .emissive
-        .map(|channel| emission_input(channel) * glow);
-    let brightest = scaled.into_iter().fold(1.0, f64::max);
-    let factor = EmissiveFactor(scaled.map(|channel| (channel / brightest) as f32));
-    let mut extensions: Option<json::extensions::material::Material> = None;
-    if brightest > 1.0 {
-        let strength = brightest.min(f64::from(f32::MAX)) as f32;
-        extensions.get_or_insert_default().emissive_strength = Some(EmissiveStrength {
-            emissive_strength: EmissiveStrengthFactor(strength),
-        });
-    }
-    (factor, extensions)
-}
-
-fn emission_input(value: f32) -> f64 {
-    if value.is_finite() {
-        f64::from(value.max(0.0))
-    } else {
-        0.0
-    }
 }
 
 #[cfg(test)]
