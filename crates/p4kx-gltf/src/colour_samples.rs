@@ -104,6 +104,16 @@ fn neutral_wear(material: &Material, tile: &LayerPlan) -> bool {
         && tile.metal == 0.0
 }
 
+fn resolved_paint(material: &Material, layers: &[LayerPlan]) -> bool {
+    primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
+        || primary::polished(material, layers)
+        || primary::tinted_panel(material)
+        || primary::blended_panel(material, layers)
+        || primary::composite(material, layers)
+        || primary::weathered_panel(material)
+        || primary::macro_map(material).is_some()
+}
+
 fn layer_key(material: &Material) -> Option<String> {
     if !material.shader.eq_ignore_ascii_case("HardSurface") || material.layers.is_empty() {
         return None;
@@ -112,13 +122,7 @@ fn layer_key(material: &Material) -> Option<String> {
     if plan.mask.is_some() || !plan.refused.is_empty() {
         return None;
     }
-    if primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
-        || primary::polished(material, &plan.layers)
-        || primary::tinted_panel(material)
-        || primary::blended_panel(material, &plan.layers)
-        || primary::weathered_panel(material)
-        || primary::macro_map(material).is_some()
-    {
+    if resolved_paint(material, &plan.layers) {
         return Some(plan.fingerprint(false));
     }
     for tile in &plan.layers {

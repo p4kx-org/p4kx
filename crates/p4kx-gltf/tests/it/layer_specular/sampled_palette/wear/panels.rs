@@ -71,10 +71,6 @@ fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus
 
 #[test]
 fn an_unbound_overlay_keeps_its_share_over_tiled_and_solid_paint() -> TestResult {
-    let model = scene_support::read_cube()?;
-    let palette = palette();
-    let red = layer_textures::uniform([255, 0, 0, 255])?;
-    let blue = layer_textures::uniform([0, 0, 255, 255])?;
     for (name, weight, slot, mapped, expected) in [
         ("Secondary", "0.25", "0", true, Some([0.1875, 0.0, 0.25])),
         (
@@ -89,29 +85,71 @@ fn an_unbound_overlay_keeps_its_share_over_tiled_and_solid_paint() -> TestResult
         ("Secondary", "0.25", "2", true, None),
     ] {
         let status = overlay(name, weight, slot, mapped);
-        let part = ScenePart::new(&model, &status).with_palette(&palette);
-        let mut scene = Scene::new();
-        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
-        let loader = Stub::default()
-            .sized()
-            .with(DIFFUSE, &red)
-            .with(OTHER, &blue);
-        let options = GlbOptions::default().with_colour_samples();
-        let (glb, summary) = scene_support::write(&scene, &options, &loader)?;
-        assert_eq!(summary.textures, 0);
-        if let Some(expected) = expected {
-            let actual = colour(&glb, NAME)?;
-            assert!(
-                actual
-                    .into_iter()
-                    .zip(expected)
-                    .all(|(a, b)| (a - b).abs() < 0.005),
-                "{name} {mapped}: {actual:?}"
-            );
-            assert_eq!(loader.calls().len(), 1 + usize::from(mapped));
-        } else {
-            assert!(loader.calls().is_empty(), "{weight} {slot}");
-        }
+        check_overlay(&status, mapped, expected)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn active_colour_tiles_keep_their_shares_under_a_local_finish() -> TestResult {
+    let macro_pair = top_coat("Wear", "0.5", "0")
+        .string_gen_mask("%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER")
+        .texture("TexSlot1", "objects/test/shading_diff.tif")
+        .texture("TexSlot3", "objects/test/parent_ddna.tif");
+    let three = |slot| {
+        top_coat("Secondary", "0.5", slot)
+            .string_gen_mask(
+                "%VERTCOLORS%USE_DAMAGE_MAP%SECONDARY_LAYER%WEAR_LAYER%USE_DETAIL_MAPS",
+            )
+            .layer_with(&[
+                ("Name", "Wear"),
+                ("Path", "layers/weathering.mtl"),
+                ("PaletteTint", "0"),
+            ])
+    };
+    for (panel, expected) in [
+        (macro_pair.clone(), Some([0.125, 0.0, 0.5])),
+        (macro_pair.alpha_test(0.5), None),
+        (three("1"), Some([0.125, 0.0, 0.4375])),
+        (three("2"), None),
+    ] {
+        let status = panel_status(panel, &tile(DIFFUSE), &tile(OTHER));
+        check_overlay(&status, true, expected)?;
+    }
+    Ok(())
+}
+
+fn check_overlay(status: &MaterialStatus, mapped: bool, expected: Option<[f32; 3]>) -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = palette();
+    let red = layer_textures::uniform([255, 0, 0, 255])?;
+    let blue = layer_textures::uniform([0, 0, 255, 255])?;
+    let part = ScenePart::new(&model, status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &red)
+        .with(OTHER, &blue);
+    let options = GlbOptions::default().with_colour_samples();
+    let (glb, summary) = scene_support::write(&scene, &options, &loader)?;
+    assert_eq!(summary.textures, 0, "colour export");
+    if let Some(expected) = expected {
+        let actual = colour(&glb, NAME)?;
+        assert!(
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.005),
+            "{mapped}: {actual:?}"
+        );
+        assert_eq!(
+            loader.calls().len(),
+            1 + usize::from(mapped),
+            "unique images"
+        );
+    } else {
+        assert!(loader.calls().is_empty(), "ambiguous overlay");
     }
     Ok(())
 }
@@ -122,6 +160,13 @@ fn palette() -> TintPalette {
         ..PAINT
     };
     TintPalette::new("paint", [PAINT, PAINT, dark], [1.0; 3])
+}
+
+fn shaded_stencil() -> TestMtlMaterial {
+    stencil("1,1,1")
+        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%SECONDARY_LAYER%STENCIL_MAP%IRIDESCENCE%MACRO_AO_MAP%MACRO_NORMAL_MAP")
+        .texture("TexSlot1", "objects/test/shading_diff.tif")
+        .texture("TexSlot3", "objects/test/shading_ddna.tif")
 }
 
 fn stencil(colour: &str) -> TestMtlMaterial {
@@ -162,13 +207,15 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         (macro_panel("1"), true),
         (macro_panel("2"), false),
         (stencil("1,1,1"), true),
+        (shaded_stencil(), true),
         (stencil("1,0,0"), false),
         (
             stencil("1,1,1").texture("TexSlot7", "other_diff.tif"),
             false,
         ),
     ] {
-        let status = panel_status(parent, &tile(DIFFUSE), &tile(OTHER));
+        let wear = tile(OTHER).diffuse([0.75; 3]);
+        let status = panel_status(parent, &tile(DIFFUSE), &wear);
         let part = ScenePart::new(&model, &status).with_palette(&palette);
         let mut scene = Scene::new();
         scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;

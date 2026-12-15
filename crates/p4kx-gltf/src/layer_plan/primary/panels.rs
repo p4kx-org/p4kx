@@ -211,7 +211,8 @@ fn painted_tile(layer: &MaterialLayer) -> bool {
     preview::has_paint(layer)
         && layer.surface.as_ref().is_some_and(|surface| {
             surface.is_layer_shader()
-                && preview::white(surface.diffuse)
+                && !preview::black(surface.diffuse)
+                && !preview::chromatic(surface.diffuse)
                 && surface.textures.iter().any(|slot| {
                     slot.map.eq_ignore_ascii_case(NORMAL.0)
                         && TextureRole::of(&slot.map, &slot.file) == NORMAL.1
@@ -220,37 +221,15 @@ fn painted_tile(layer: &MaterialLayer) -> bool {
         })
 }
 
-fn reflection_maps(material: &Material) -> bool {
-    const TINTS: [&str; 3] = [
-        "StencilDiffuseColor",
-        "StencilDiffuseColor2",
-        "StencilDiffuseColor3",
-    ];
-    if !super::flag(material, "STENCIL_MAP") {
-        return material.textures.is_empty() || super::macro_source(material).is_some();
-    }
-    if !super::flag(material, "IRIDESCENCE")
-        || super::flag(material, "STENCIL_AS_STICKER")
-        || !TINTS
-            .iter()
-            .all(|key| material.public_colour(key).is_some_and(preview::white))
-    {
-        return false;
-    }
-    let [stencil] = material.textures.as_slice() else {
-        return false;
-    };
-    stencil.map.eq_ignore_ascii_case("TexSlot7")
-        && p4kx_model::is_diffuse_map(DIFFUSE_SLOT, &stencil.file)
-        && crate::texture_roles::canonical(&stencil.file).is_some()
-}
-
 /// Checks that every contributing layer uses the same palette reflection.
 pub(crate) fn shared_reflection(material: &Material) -> bool {
     let Some((base, top, weight)) = panel_pair(material) else {
         return false;
     };
-    if base.palette_slot().is_none() || !painted_tile(base) || !reflection_maps(material) {
+    if base.palette_slot().is_none()
+        || !painted_tile(base)
+        || !super::finishes::reflection_maps(material)
+    {
         return false;
     }
     let same_paint = base.palette_slot() == top.palette_slot() && preview::has_paint(top);

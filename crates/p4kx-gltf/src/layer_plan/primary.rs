@@ -10,7 +10,9 @@ use crate::shading::preview;
 use crate::texture_pixels;
 use crate::texture_roles::{self, Source};
 
+mod finishes;
 mod panels;
+pub(crate) use finishes::composite;
 pub(crate) use panels::{blended_panel, shared_reflection, tinted_panel, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {

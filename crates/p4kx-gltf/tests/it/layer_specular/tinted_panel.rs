@@ -170,6 +170,26 @@ fn only_the_local_colour_tile_contributes_when_wear_is_off() -> TestResult {
     ])
 }
 
+#[test]
+fn the_base_tile_keeps_its_tint_under_a_separate_sticker() -> TestResult {
+    const FLAGS: &str = "%PARALLAX_OCCLUSION_MAPPING%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%STENCIL_AS_STICKER%IRIDESCENCE";
+    let tile = paint_tile().texture("TexSlot8", "objects/test/panel_diff.tif");
+    let plain = panel(Some("0"), "0")
+        .string_gen_mask(FLAGS)
+        .texture("TexSlot10", "objects/test/iridescence_diff.tif");
+    let sticker = plain
+        .clone()
+        .string_gen_mask(&format!("{FLAGS}%STENCIL_MAP"))
+        .texture("TexSlot7", "objects/test/camo_breakup.tif")
+        .texture("TexSlot8", "objects/test/camo_breakup.tif");
+    check_panels([
+        (plain.clone(), &tile, true),
+        (sticker.clone(), &tile, true),
+        (plain.texture("TexSlot1", DIFFUSE), &tile, false),
+        (sticker.alpha_test(0.25), &tile, false),
+    ])
+}
+
 fn check_panels<'a>(
     cases: impl IntoIterator<Item = (TestMtlMaterial, &'a TestMtlMaterial, bool)>,
 ) -> TestResult {
