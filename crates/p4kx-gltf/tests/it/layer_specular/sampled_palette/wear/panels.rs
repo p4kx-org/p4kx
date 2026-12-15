@@ -40,9 +40,9 @@ fn inactive(slot: &str, weight: &str) -> MaterialStatus {
     panel_status(parent, &tile(DIFFUSE), &wear)
 }
 
-fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus {
+fn top_coat(name: &str, weight: &str, slot: &str) -> TestMtlMaterial {
     let flag = name.to_ascii_uppercase();
-    let panel = crate::layer_specular::preview::painted_hull()
+    crate::layer_specular::preview::painted_hull()
         .string_gen_mask(&format!(
             "%VERTCOLORS%USE_DAMAGE_MAP%{flag}_LAYER%USE_DETAIL_MAPS"
         ))
@@ -51,7 +51,11 @@ fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus
             ("Name", name),
             ("Path", "layers/weathering.mtl"),
             ("PaletteTint", slot),
-        ]);
+        ])
+}
+
+fn overlay(name: &str, weight: &str, slot: &str, mapped: bool) -> MaterialStatus {
+    let panel = top_coat(name, weight, slot);
     let coat = |name| {
         dielectric_layer(name)
             .texture("TexSlot2", "objects/test/coat_ddna.dds")
@@ -129,17 +133,27 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         ..PAINT
     };
     let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
-    for (binding, weight, reflected) in [
-        ("1", "0.18", true),
-        ("1", "0", true),
-        ("1", "bad", false),
-        ("2", "0.18", false),
+    let macro_panel = |slot| {
+        shared_tile_panel(slot, "0.25")
+            .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP")
+            .texture("TexSlot1", "objects/test/shading_diff.tif")
+    };
+    let plain = top_coat("Secondary", "0", "2");
+    for (parent, reflected) in [
+        (shared_tile_panel("1", "0.18"), true),
+        (shared_tile_panel("1", "0"), true),
+        (shared_tile_panel("1", "bad"), false),
+        (shared_tile_panel("2", "0.18"), false),
+        (plain.clone(), true),
+        (top_coat("Wear", "0", "0"), true),
+        (top_coat("Secondary", "invalid", "2"), false),
+        (top_coat("Wear", "0", "invalid"), false),
+        (plain.clone().opacity(0.5), false),
+        (plain.texture("TexSlot1", "unrelated_diff.dds"), false),
+        (macro_panel("1"), true),
+        (macro_panel("2"), false),
     ] {
-        let status = panel_status(
-            shared_tile_panel(binding, weight),
-            &tile(DIFFUSE),
-            &tile(OTHER),
-        );
+        let status = panel_status(parent, &tile(DIFFUSE), &tile(OTHER));
         let part = ScenePart::new(&model, &status).with_palette(&palette);
         let mut scene = Scene::new();
         scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
@@ -155,7 +169,7 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         let actual = colour(&sampled, NAME)?;
         assert!(
             scene_support::close(actual, expected),
-            "{binding} {weight}: {actual:?}"
+            "reflection {reflected}: {actual:?}"
         );
         assert!(loader.calls().is_empty(), "constant palette reflection");
     }

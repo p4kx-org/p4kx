@@ -117,14 +117,19 @@ pub(super) fn inactive_weathering(
 }
 
 fn panel_pair(material: &Material) -> Option<(&MaterialLayer, &MaterialLayer, f32)> {
-    let [base, wear] = material.layers.as_slice() else {
+    let [base, top] = material.layers.as_slice() else {
         return None;
     };
-    let weight = super::wear_weight(material, wear)?;
-    (opaque_surface(material)
-        && material.textures.is_empty()
-        && base.attribute("Name")?.eq_ignore_ascii_case("Primary"))
-    .then_some((base, wear, weight))
+    let secondary = super::flag(material, "SECONDARY_LAYER");
+    let name = if secondary { "Secondary" } else { "Wear" };
+    if secondary == super::flag(material, "WEAR_LAYER")
+        || !base.attribute("Name")?.eq_ignore_ascii_case("Primary")
+        || !top.attribute("Name")?.eq_ignore_ascii_case(name)
+        || !opaque_surface(material)
+    {
+        return None;
+    }
+    Some((base, top, super::blend_weight(material, top)?))
 }
 
 fn overlay_base(surface: &LayerSurface) -> bool {
@@ -139,30 +144,20 @@ fn overlay_base(surface: &LayerSurface) -> bool {
 }
 
 fn local_overlay(material: &Material) -> bool {
-    let [base, top] = material.layers.as_slice() else {
+    let Some((base, top, weight)) = panel_pair(material) else {
         return false;
     };
-    let secondary = super::flag(material, "SECONDARY_LAYER");
-    let name = if secondary { "Secondary" } else { "Wear" };
-    secondary != super::flag(material, "WEAR_LAYER")
+    weight > 0.0
+        && weight < 1.0
         && material
             .string_gen_mask
             .split('%')
             .all(|flag| super::panel_flag(flag) || flag == "SECONDARY_LAYER")
         && super::flag(material, "VERTCOLORS")
-        && opaque_surface(material)
-        && material.textures.is_empty()
-        && base
-            .attribute("Name")
-            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
         && preview::has_paint(base)
         && base.surface.as_ref().is_some_and(overlay_base)
-        && top
-            .attribute("Name")
-            .is_some_and(|s| s.eq_ignore_ascii_case(name))
         && top.attribute("PaletteTint") == Some("0")
         && top.palette_entry.is_none()
-        && super::blend_weight(material, top).is_some_and(|w| w > 0.0 && w < 1.0)
         && top.surface.as_ref().is_some_and(|surface| {
             preview::white(surface.diffuse)
                 && has_slots(surface, COMPACT)
@@ -198,7 +193,8 @@ fn tiled_wear(material: &Material) -> bool {
 
 /// Matches an active secondary finish or wear over solid or textured paint.
 pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
-    tiles.len() == 2
+    material.textures.is_empty()
+        && tiles.len() == 2
         && tiles
             .iter()
             .all(|tile| !tile.cutout && tile.normal.is_some() && tile.specular_map.is_none())
@@ -210,25 +206,37 @@ pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
         && preview::preview_needs_sample(material)
 }
 
-/// Checks that both tiled coats use the same reflection throughout their blend.
-pub(crate) fn shared_reflection(material: &Material) -> bool {
-    let Some((base, wear, weight)) = panel_pair(material) else {
-        return false;
-    };
-    base.palette_slot().is_some()
-        && base.palette_slot() == wear.palette_slot()
-        && material.layers.iter().enumerate().all(|(index, layer)| {
-            preview::has_paint(layer)
-                && layer.surface.as_ref().is_some_and(|surface| {
-                    surface.is_layer_shader()
-                        && ((index == 1 && weight == 0.0) || preview::white(surface.diffuse))
-                        && surface.textures.iter().any(|slot| {
-                            slot.map.eq_ignore_ascii_case(NORMAL.0)
-                                && TextureRole::of(&slot.map, &slot.file) == NORMAL.1
-                                && crate::texture_roles::canonical(&slot.file).is_some()
-                        })
+fn painted_tile(layer: &MaterialLayer) -> bool {
+    preview::has_paint(layer)
+        && layer.surface.as_ref().is_some_and(|surface| {
+            surface.is_layer_shader()
+                && preview::white(surface.diffuse)
+                && surface.textures.iter().any(|slot| {
+                    slot.map.eq_ignore_ascii_case(NORMAL.0)
+                        && TextureRole::of(&slot.map, &slot.file) == NORMAL.1
+                        && crate::texture_roles::canonical(&slot.file).is_some()
                 })
         })
+}
+
+/// Checks that every contributing layer uses the same palette reflection.
+pub(crate) fn shared_reflection(material: &Material) -> bool {
+    let Some((base, top, weight)) = panel_pair(material) else {
+        return false;
+    };
+    if base.palette_slot().is_none()
+        || !painted_tile(base)
+        || (!material.textures.is_empty() && super::macro_source(material).is_none())
+    {
+        return false;
+    }
+    let same_paint = base.palette_slot() == top.palette_slot() && preview::has_paint(top);
+    if weight == 0.0 {
+        return same_paint
+            || (super::flag(material, "USE_DAMAGE_MAP")
+                && (top.attribute("PaletteTint") == Some("0") || top.palette_entry.is_some()));
+    }
+    same_paint && painted_tile(top)
 }
 
 fn macro_normal(material: &Material) -> bool {
