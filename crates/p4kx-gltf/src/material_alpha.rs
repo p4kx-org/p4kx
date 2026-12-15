@@ -5,7 +5,7 @@
 
 use gltf_json as json;
 use json::material::AlphaMode;
-use p4kx_model::Material;
+use p4kx_model::{Material, TextureRole};
 
 use crate::material_textures::MaterialTextures;
 use crate::materials::{DECAL_SHADERS, is_one_of};
@@ -92,6 +92,27 @@ pub(crate) fn decal_mask(material: &Material) -> Option<&str> {
     masks.next().is_none().then_some(mask.file.as_str())
 }
 
+/// A normal map cannot supply a missing decal's colour or coverage.
+fn needs_decal_motif(material: &Material) -> bool {
+    material.shader.eq_ignore_ascii_case("MeshDecal")
+        && material.alpha_test == 0.0
+        && material.layers.is_empty()
+        && material.palette.is_none()
+        && !material.tinted
+        && !material.is_stencil_decal()
+        && crate::shading::preview::white(material.diffuse)
+        && crate::texture_pixels::metal_share(material.specular) == 0.0
+        && (material.glow <= 0.0 || crate::shading::preview::black(material.emissive))
+        && material.has_diffuse_map()
+        && material.textures.iter().all(|slot| {
+            !slot.file.trim_start().starts_with('$')
+                && matches!(
+                    material.texture_role(&slot.map, &slot.file),
+                    TextureRole::Diffuse | TextureRole::Normal
+                )
+        })
+}
+
 /// Static overlays and decals without their required mask retain their geometry at zero coverage.
 pub(crate) fn coverage(
     material: &Material,
@@ -112,7 +133,10 @@ pub(crate) fn coverage(
     let (mode, alpha, cutoff) = alpha_of(material);
     let masked_decal = mode == AlphaMode::Mask && material.shader.eq_ignore_ascii_case("MeshDecal");
     let missing_image = textures.base.is_none()
-        && (masked_decal || material.is_hair_cap() || material.is_stencil_decal());
+        && (masked_decal
+            || material.is_hair_cap()
+            || material.is_stencil_decal()
+            || needs_decal_motif(material));
     let missing_mask = material.is_masked_illum_decal()
         && (textures.base.is_none()
             || textures.minimum_alpha.is_none_or(|minimum| {

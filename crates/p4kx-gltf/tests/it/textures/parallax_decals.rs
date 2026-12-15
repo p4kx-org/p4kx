@@ -35,6 +35,66 @@ fn diffuse_only() -> Result<Stub, Box<dyn Error>> {
         .with(DIFFUSE, &support::texture(PIXEL, true)?))
 }
 
+fn hull_motif(name: &str) -> TestMtlMaterial {
+    TestMtlMaterial::new(name)
+        .shader("MeshDecal")
+        .diffuse([1.0; 3])
+        .specular([0.04; 3])
+        .texture("TexSlot1", DIFFUSE)
+}
+
+#[test]
+fn unmasked_motif_needs_its_image_even_with_a_normal_map() -> TestResult {
+    const NORMAL: &str = "objects/test/hull_ddna.dds";
+    let source = [
+        support::plain("unused"),
+        hull_motif("letters"),
+        hull_motif("stripe").texture("TexSlot2", NORMAL),
+    ];
+    let normal = support::texture([128, 128, 255, 255], false)?;
+    let loader = Stub::default().sized().with(NORMAL, &normal);
+    for options in [
+        GlbOptions::default(),
+        GlbOptions::default().with_colour_samples(),
+        support::textured(),
+    ] {
+        let (glb, _) = support::export(&source, &loader, &options)?;
+        for name in ["letters", "stripe"] {
+            let slot = support::material(&glb, name)?;
+            assert_eq!(slot.alpha_mode(), AlphaMode::Blend);
+            let pbr = slot.pbr_metallic_roughness();
+            assert!(pbr.base_color_texture().is_none());
+            assert!(pbr.base_color_factor()[3].abs() < f32::EPSILON, "{name}");
+        }
+    }
+    let loader = diffuse_only()?.with(NORMAL, &normal);
+    let (glb, _) = support::export(&source, &loader, &support::textured())?;
+    for name in ["letters", "stripe"] {
+        let slot = support::material(&glb, name)?;
+        let pbr = slot.pbr_metallic_roughness();
+        assert!(pbr.base_color_texture().is_some());
+        assert_eq!(pbr.base_color_factor()[3].to_bits(), 1.0_f32.to_bits());
+    }
+    Ok(())
+}
+
+#[test]
+fn unmasked_motif_preserves_other_sources_of_colour_and_coverage() -> TestResult {
+    for control in [
+        hull_motif("control").diffuse([0.2, 0.4, 0.6]),
+        hull_motif("control").specular([0.6, 0.7, 0.8]),
+        hull_motif("control").emissive([1.0; 3]).glow(2.0),
+        hull_motif("control").texture("TexSlot7", "objects/test/hull_mask.dds"),
+        hull_motif("control").texture("TexSlot6", "$TintPaletteDecal"),
+    ] {
+        let source = [support::plain("unused"), control, support::plain("trim")];
+        let (glb, _) = support::export(&source, &Stub::default(), &GlbOptions::default())?;
+        let pbr = support::material(&glb, "control")?.pbr_metallic_roughness();
+        assert_eq!(pbr.base_color_factor()[3].to_bits(), 1.0_f32.to_bits());
+    }
+    Ok(())
+}
+
 #[test]
 fn shared_diffuse_uses_each_masks_luminance_at_the_diffuse_size() -> TestResult {
     let source = [
