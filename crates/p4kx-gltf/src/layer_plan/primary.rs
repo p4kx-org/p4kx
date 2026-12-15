@@ -95,7 +95,7 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
         }
     }
     let source = texture_roles::sources(material).diffuse?;
-    if source.file != diffuse?.trim() || crate::is_colour_atlas(&source.path) {
+    if source.file != diffuse?.as_str() || crate::is_colour_atlas(&source.path) {
         return None;
     }
     let scale = maps::macro_scale(material, &source)?;

@@ -58,13 +58,13 @@ fn flat_coats(blue: &str, grey: &str) -> MaterialStatus {
         .diffuse([1.0; 3])
         .specular([0.04; 3])
         .texture("TexSlot2", "objects/test/coat_ddna.tif");
-    let panel = |name, palette, scale| {
+    let panel = |name, palette, scale, path: &str| {
         TestMtlMaterial::new(name)
             .shader("HardSurface")
             .string_gen_mask("%MACRO_AO_MAP%WEAR_LAYER")
             .public_param("WearBlendBase", "0")
             .public_param("MacroTiling", scale)
-            .texture("TexSlot1", AO)
+            .texture("TexSlot1", path)
             .layer_with(&[
                 ("Name", "Primary"),
                 ("Path", "layers/primary.mtl"),
@@ -74,8 +74,8 @@ fn flat_coats(blue: &str, grey: &str) -> MaterialStatus {
     };
     let slots = [
         super::unused(),
-        panel("blue", "1", blue),
-        panel("grey", "2", grey),
+        panel("blue", "1", blue, AO),
+        panel("grey", "2", grey, &format!(" {AO} ")),
     ];
     let files = vec![
         ("layers/primary", TestMtl::single(&coat).cryxml()),
