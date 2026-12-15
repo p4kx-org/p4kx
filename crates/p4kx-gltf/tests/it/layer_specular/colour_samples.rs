@@ -14,6 +14,7 @@ use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
+mod plain;
 const COLOURED: &str = "objects/test/trim_spec_colored.dds";
 const SPECULAR: &str = "objects/test/trim_specular.dds";
 const CYAN: [u8; 4] = [0, 255, 255, 255];
@@ -178,38 +179,6 @@ fn an_opaque_illum_pair_uses_the_linear_mean_of_the_diffuse_image() -> TestResul
     check_sample(&original, &fallback, [1.0; 3])?;
     let mean = [0.75 * p4kx_model::srgb8_to_linear(128), 0.25, 0.25];
     check_sample(&original, &sampled, mean)
-}
-
-#[test]
-fn illum_pair_rejects_tints_transparency_and_ambiguous_maps() -> TestResult {
-    let options = GlbOptions::default();
-    for material in [
-        illum()
-            .texture("TexSlot1", DIFFUSE)
-            .texture("TexSlot4", "ship_atlas_spec.tif"),
-        panel("objects/test/layer_mask.dds"),
-        panel(DIFFUSE).opacity(0.5),
-        panel(DIFFUSE).diffuse([0.6, 0.2, 0.1]),
-        panel(DIFFUSE).specular([0.7, 0.8, 0.9]),
-        panel(DIFFUSE).string_gen_mask(""),
-        illum().texture("TexSlot1", DIFFUSE),
-        illum().texture("TexSlot4", super::SPECULAR),
-    ] {
-        let model = unlayered(material)?;
-        let loader = maps(super::SPECULAR)?;
-        let original = colours(&model, &options, &loader)?;
-        let sampled = colours(&model, &options.with_colour_samples(), &loader)?;
-        assert!(
-            loader.calls().is_empty(),
-            "unexpected reads: {:?}",
-            loader.calls()
-        );
-        assert_eq!(
-            scene_support::base_colours(&sampled),
-            scene_support::base_colours(&original)
-        );
-    }
-    Ok(())
 }
 
 #[test]

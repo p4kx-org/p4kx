@@ -20,6 +20,7 @@ use crate::texture_roles;
 use gltf_json::material::AlphaMode;
 
 mod atlas;
+mod plain;
 pub use atlas::{is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas};
 
 /// A 4096-pixel map supplies 16 pixels per side for the flat colour.
@@ -182,56 +183,6 @@ fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
     preview::chromatic(colour).then_some(colour)
 }
 
-fn unmasked_diffuse(path: &str) -> bool {
-    p4kx_model::texture_suffix(path).eq_ignore_ascii_case("diff-no-mask")
-}
-
-fn plain_sample(material: &Material) -> Option<(String, [f32; 3])> {
-    if !material.layers.is_empty() {
-        let (source, scale) = primary::macro_map(material)?;
-        return (scale.to_bits() == 1.0_f32.to_bits())
-            .then(|| (source.path, preview::preview_base(material, false).0));
-    }
-    if !texture_roles::plain_illum(material) || material.stencil_motif().is_some() {
-        return None;
-    }
-    let maps = texture_roles::sources(material);
-    let (factor, path) = preview::preview_base(material, true);
-    if !maps.refused.is_empty() || !preview::white(factor) {
-        return None;
-    }
-    let Some(diffuse) = maps.diffuse else {
-        // A bare metal's reflectance carries no cutout coverage.
-        let specular = maps.specular?;
-        return (material.alpha_test == 0.0
-            && texture_roles::reflects_without_diffuse(material)
-            && crate::shading::is_dark_metal(material)
-            && !is_colour_atlas(&specular.path)
-            && path.as_ref() == Some(&specular.path))
-        .then_some((specular.path, factor));
-    };
-    if !(p4kx_model::texture_suffix(&diffuse.file).eq_ignore_ascii_case("diff")
-        || unmasked_diffuse(&diffuse.file))
-        || path.as_ref() != Some(&diffuse.path)
-    {
-        return None;
-    }
-    if let Some(specular) = maps.specular {
-        if !texture_roles::illum_reflectance(material)
-            || (!preview::white(material.specular)
-                && crate::texture_pixels::metal_share(material.specular) >= 1.0)
-            || (is_colour_atlas(&specular.path) && !is_colour_atlas(&diffuse.path))
-        {
-            return None;
-        }
-    } else if crate::texture_pixels::metal_share(material.specular) > 0.0
-        || texture_roles::illum_reflectance(material)
-    {
-        return None;
-    }
-    Some((diffuse.path, factor))
-}
-
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {
     try_load_colour(loader, path, mip).ok().flatten()
 }
@@ -252,7 +203,7 @@ fn try_load_colour(
 
 fn plain_colour(loader: &dyn TextureLoader, path: &str, cutoff: f32) -> Option<[f32; 3]> {
     let image = load_colour(loader, path, sample_mip(cutoff))?;
-    if !image.has_alpha || (!image.uses_opacity() && unmasked_diffuse(path)) {
+    if !image.has_alpha || (!image.uses_opacity() && plain::unmasked_diffuse(path)) {
         image.mean_colour()
     } else {
         image.mean_at_cutoff(cutoff)
@@ -287,7 +238,7 @@ pub(crate) fn sample(
                 continue;
             };
             let id = (request.part, slot);
-            if let Some((path, [red, green, blue])) = plain_sample(material) {
+            if let Some((path, [red, green, blue])) = plain::sample(material) {
                 if is_colour_atlas(&path) {
                     if cutoff == 0.0 {
                         atlases.insert(id, (atlas::Source::Direct(path), material));
