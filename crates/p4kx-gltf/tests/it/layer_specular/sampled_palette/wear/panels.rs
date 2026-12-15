@@ -32,7 +32,7 @@ fn layered(slot: &str, image: &str) -> MaterialStatus {
     panel_status(parent, &tile(DIFFUSE), &tile(image))
 }
 
-fn inactive(slot: &str, weight: &str) -> MaterialStatus {
+fn weathering(slot: &str, weight: &str) -> MaterialStatus {
     let parent = shared_tile_panel(slot, weight).string_gen_mask(PARALLAX);
     let wear = dielectric_layer("weathering")
         .texture("TexSlot1", OTHER)
@@ -168,7 +168,8 @@ fn two_palette_coats_keep_the_reflection_and_the_surface_opacity() -> TestResult
 }
 
 #[test]
-fn active_colour_tiles_keep_their_shares_under_a_local_finish() -> TestResult {
+fn matched_and_local_finishes_keep_both_colour_tiles() -> TestResult {
+    check_overlay(&weathering("2", "0.5"), true, Some([0.125, 0.0, 0.375]))?;
     let macro_pair = macro_panel("1", "0", "0.5");
     let three = |slot| {
         top_coat("Secondary", "0.5", slot)
@@ -351,7 +352,7 @@ fn identical_active_colours_or_zero_wear_need_one_diffuse_image() -> TestResult 
     let model = scene_support::read_cube()?;
     let palette = palette();
     let red = layer_textures::uniform([255, 0, 0, 255])?;
-    for status in [layered("1", DIFFUSE), inactive("3", "0")] {
+    for status in [layered("1", DIFFUSE), weathering("3", "0")] {
         let base = status
             .library()
             .and_then(|lib| lib.material(1))
@@ -380,9 +381,9 @@ fn active_conflicting_bindings_and_malformed_weights_are_not_flattened() -> Test
     for status in [
         layered("2", DIFFUSE),
         layered("1", OTHER),
-        inactive("3", "0.1"),
-        inactive("3", "invalid"),
-        inactive("0", "0"),
+        weathering("3", "0.1"),
+        weathering("3", "invalid"),
+        weathering("0", "0"),
     ] {
         let base = status
             .library()

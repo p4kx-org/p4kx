@@ -234,10 +234,15 @@ pub(super) fn tiled_palette(material: &Material) -> bool {
         && palette_maps(material, wear, weight)
         && base.palette_slot().is_some()
         && painted_tile(base)
-        && palette_tiles(base, wear, weight)
+        && palette_tiles(material, base, wear, weight)
 }
 
-fn palette_tiles(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> bool {
+fn palette_tiles(
+    material: &Material,
+    base: &MaterialLayer,
+    wear: &MaterialLayer,
+    weight: f32,
+) -> bool {
     if weight == 0.0 {
         return colour_tile(base);
     }
@@ -247,8 +252,10 @@ fn palette_tiles(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> boo
     if !colour_tile(base) {
         return super::finishes::wear_over_solid(base, wear);
     }
-    base.palette_slot() == wear.palette_slot()
-        && ((painted_tile(wear) && colour_tile(wear)) || super::finishes::dark_wear(wear))
+    // Without a parent map, the resolved paint alone modulates both colour tiles.
+    let same_paint = base.palette_slot() == wear.palette_slot()
+        || (material.textures.is_empty() && base.palette_entry == wear.palette_entry);
+    same_paint && ((painted_tile(wear) && colour_tile(wear)) || super::finishes::dark_wear(wear))
 }
 
 /// Matches an active secondary finish or wear over solid or textured paint.
