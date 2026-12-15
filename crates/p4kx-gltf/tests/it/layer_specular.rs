@@ -23,6 +23,7 @@ mod reflection;
 mod sampled_atlas;
 mod sampled_cutout;
 mod sampled_palette;
+mod tinted_panel;
 
 const NAME: &str = "FixtureLayered";
 const DIFFUSE: &str = "objects/test/layer_diff.dds";

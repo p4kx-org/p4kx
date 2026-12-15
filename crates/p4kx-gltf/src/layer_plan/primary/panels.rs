@@ -16,6 +16,39 @@ const PANEL: &[(&str, TextureRole)] = &[
     ("TexSlot8", TextureRole::Blend),
 ];
 
+/// Matches a single colour tile scaled by a local tint with no palette binding.
+pub(crate) fn tinted_panel(material: &Material) -> bool {
+    const SLOTS: &[(&str, TextureRole)] = &[
+        COLOUR,
+        NORMAL,
+        ("TexSlot7", TextureRole::Other),
+        ("TexSlot8", TextureRole::Blend),
+    ];
+    let primary = match material.layers.as_slice() {
+        [primary] if !super::flag(material, "WEAR_LAYER") => primary,
+        [primary, wear] if super::disabled_wear(material, wear) => primary,
+        _ => return false,
+    };
+    opaque_surface(material)
+        && material.textures.is_empty()
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && super::flag(material, "VERTCOLORS")
+        && super::panel_flags(material)
+        && primary
+            .attribute("Name")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
+        && primary.attribute("PaletteTint") == Some("0")
+        && primary.palette_entry.is_none()
+        && primary.surface.as_ref().is_some_and(|surface| {
+            surface.is_layer_shader()
+                && preview::white(surface.diffuse)
+                && texture_pixels::metal_share(surface.specular) == 0.0
+                && has_slots(surface, SLOTS)
+                && diffuse_tile(surface).is_some()
+        })
+}
+
 pub(super) fn inactive_weathering(
     material: &Material,
     paint: &LayerSurface,

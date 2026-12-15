@@ -11,7 +11,7 @@ use crate::texture_pixels;
 use crate::texture_roles::{self, Source};
 
 mod panels;
-pub(crate) use panels::weathered_panel;
+pub(crate) use panels::{tinted_panel, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {
     material
@@ -192,6 +192,15 @@ fn shared_image(primary: &LayerSurface, wear: &LayerSurface, name: &str) -> Opti
     Some(path(primary, name)?.eq_ignore_ascii_case(&path(wear, name)?))
 }
 
+fn panel_flags(material: &Material) -> bool {
+    material.string_gen_mask.split('%').all(|value| {
+        matches!(
+            value,
+            "" | "VERTCOLORS" | "WEAR_LAYER" | "USE_DAMAGE_MAP" | "USE_DETAIL_MAPS"
+        )
+    })
+}
+
 fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
     const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
     const PRIMARY: &[(&str, TextureRole)] =
@@ -200,12 +209,7 @@ fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSur
 
     // These inactive, unbound wear layers supply no competing base colour.
     preview::black(wear.diffuse)
-        && material.string_gen_mask.split('%').all(|value| {
-            matches!(
-                value,
-                "" | "VERTCOLORS" | "WEAR_LAYER" | "USE_DAMAGE_MAP" | "USE_DETAIL_MAPS"
-            )
-        })
+        && panel_flags(material)
         && has_slots(primary, PRIMARY)
         && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
 }
