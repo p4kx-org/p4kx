@@ -170,22 +170,39 @@ def test_metal_cutout_requires_unmodified_paint_and_matching_map_coverage(fields
     assert grille(**fields) is None
 
 
-def test_unbound_paint_samples_the_explicit_primary_tile_and_detail():
+@pytest.mark.parametrize(("binding", "parameter", "flags", "overlay"), [
+    ("secondary", None, [], True),
+    ("secondary", "0.44", [], False),
+    ("secondary", "0.44", ["USE_DETAIL_MAPS"], True),
+    (None, "0.44", [], True),
+])
+def test_unbound_paint_samples_only_the_detail_enabled_in_the_graph(binding, parameter, flags, overlay):
     paint = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
-        layers=[layer("Primary", "x0002", palette="secondary"), layer("Wear", "x0003")],
-        layer_shares=[1.0, 0.0], gen_mask=["VERTCOLORS", "WEAR_LAYER"],
+        layers=[layer("Primary", "x0002", palette=binding), layer("Wear", "x0003")],
+        layer_shares=[1.0, 0.0], gen_mask=["VERTCOLORS", "WEAR_LAYER", *flags],
+        parameters=[{"name": "WearBlendBase", "value": "0"}],
     )
-    primary = description("x0002", "Layer", specular=[0.04] * 3, textures=[
-        slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot7", "detail", "t0002"),
-    ])
+    primary = description(
+        "x0002", "Layer", textures=[DIFFUSE, DETAIL],
+        parameters=[{"name": "DetailDiffuse", "value": parameter}] if parameter is not None else [],
+    )
     materials = parse_materials([paint, primary, description("x0003", "Layer")], [])
     desc = materials["x0001"]
     context = BuildContext(materials, None, {"t0001": "none"})
-    surface = base_coat(desc, context)
-    samples = {"t0001": image(RED), "t0002": image((0.25, 0.0, 0.0))}
-    assert surface.average([(0, 0)], samples.get) == pytest.approx((0.5, 0.03, 0.0375))
-    assert base_coat(replace(desc, layer_shares=(0.9, 0.1)), context) is None
+    graph = build_graph(desc, context)
+    blend = graph.linked("bsdf", "Base Color")
+    base = graph.node(graph.linked(blend.key, "Colour A").key)
+    assert (base.props.get("blend_type") == "OVERLAY") is overlay
+    surface = viewport_paint(viewport_material(WHITE), desc, context, graph, ViewportFactor(WHITE, "opaque", 1.0))
+    assert isinstance(surface, BaseCoat)
+    samples = {"t0001": image(RED)}
+    if overlay:
+        assert surface.average([(0, 0)], samples.get) is None
+        samples["t0002"] = image((0.25, 0.0, 0.0))
+    assert surface.average([(0, 0)], samples.get) == pytest.approx((0.5, 0.03, 0.0375) if overlay else RED)
+    if binding:
+        assert base_coat(replace(desc, layer_shares=(0.9, 0.1)), context) is None
 
 
 def test_wear_tint_is_verified_against_both_layer_shares():

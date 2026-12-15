@@ -38,7 +38,8 @@ def _palette_coat(
             or source.slot("specular") or metal_share(source.specular) != 0
         ):
             return None
-        return BaseCoat(tint, diffuse, source.specular, None, layer.uv_tiling or 1.0, detail=source.slot("detail"))
+        detail = layer_maps(desc, layer, source).slot("detail")
+        return BaseCoat(tint, diffuse, source.specular, None, layer.uv_tiling or 1.0, detail=detail)
     if reads_vertex_colours(desc):
         # A dielectric palette uses reflection maps for specular intensity only.
         if metal_share(entry.specular) != 0.0:
@@ -409,9 +410,10 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
         return None
     if not (diffuse or reflection or macro):
         return None
+    detail = source.slot("detail") if shader == "hardsurface" and source.shader.casefold() == "layer" else None
     return BaseCoat(
         tint, diffuse, source.specular, reflection, repeat, macro, macro_tiling(desc) if macro else 1.0,
-        cutoff=cutoff, weight=weight,
+        detail=detail, cutoff=cutoff, weight=weight,
     )
 
 
