@@ -257,7 +257,7 @@ DETAIL = slot("TexSlot7", "detail", "t0002")
 def hull_paint(
     *, factor=HULL.specular, primary=HULL, binding="primary", child=(), alpha="none",
     loadable=None, current=None, base=WHITE, wear_maps=None, child_params=(), secondary=HULL,
-    check_graph=None, wear_diffuse=WHITE, **fields,
+    check_graph=None, wear_diffuse=WHITE, wear_alpha="none", **fields,
 ):
     parent = description(
         "x0001", "HardSurface", reads_vertex_colours=True,
@@ -276,7 +276,7 @@ def hull_paint(
     ], [])
     desc = materials["x0001"]
     palette = Palette("p0001", "test", primary, secondary, HULL, WHITE)
-    context = BuildContext(materials, palette, {"t0001": alpha}, loadable)
+    context = BuildContext(materials, palette, {"t0001": alpha, "t0004": wear_alpha}, loadable)
     spec = build_graph(desc, context)
     material = viewport_material(current)
     paint = viewport_paint(material, desc, context, spec, ViewportFactor(factor, "opaque", 1.0))
@@ -413,6 +413,74 @@ RED_COAT = PaletteColours((0.36, 0.04, 0.04), (0.42, 0.03, 0.03), 170.0)
 RED_METAL = PaletteColours((0.12, 0.01, 0.02), (0.29, 0.04, 0.02), 170.0)
 PANEL_NORMAL = slot("TexSlot2", "normal", "t0005")
 WEAR_SPECULAR = slot("TexSlot6", "specular", "t0006")
+PARALLAX_FLAGS = ["PARALLAX_OCCLUSION_MAPPING", "USE_DAMAGE_MAP", "WEAR_LAYER", "USE_DETAIL_MAPS"]
+HEIGHT = slot("TexSlot3", "displacement", "t0007")
+PARALLAX_BASE = [DIFFUSE, PANEL_NORMAL, HEIGHT, WEAR_SPECULAR, slot("TexSlot8", "blend", "t0008")]
+PARALLAX_WEAR = [dict(DIFFUSE, texture="t0004"), PANEL_NORMAL, HEIGHT, WEAR_SPECULAR]
+
+
+def parallax_paint(**fields):
+    options = dict(gen_mask=PARALLAX_FLAGS, child=PARALLAX_BASE, wear_maps=PARALLAX_WEAR)
+    options.update(fields)
+    return tiled_paint(**options)
+
+
+@pytest.mark.parametrize("flags", [PARALLAX_FLAGS, [*PARALLAX_FLAGS, "VERTCOLORS"]])
+def test_parallax_paint_samples_only_the_tinted_primary_diffuse(flags):
+    material, paint = parallax_paint(gen_mask=flags)
+    assert material.diffuse_color == (*RED, 1.0)
+    assert paint is not None
+    samples = {"t0001": image((0.5,) * 3)}
+    assert paint.average([(0, 0)], samples.get) == pytest.approx(tuple(c / 2 for c in RED))
+    assert paint.average([(0, 0)], {}.get) is None
+
+
+@pytest.mark.parametrize("options", [
+    {"current": BLUE},
+    {"factor": BLUE},
+    {"palette": "secondary"},
+    {"layers": [layer("Primary", "x0002", palette="primary"), WEAR]},
+    {"layers": [layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="secondary")]},
+    {"primary": RED_COAT, "factor": RED_COAT.tint},
+    {"primary": HULL, "factor": HULL.specular},
+    {"gen_mask": PARALLAX_FLAGS[1:]},
+    {"gen_mask": [*PARALLAX_FLAGS, "USE_SPECULAR_MAPS"]},
+    {"gen_mask": [*PARALLAX_FLAGS, "VERTCOLORS"], "reads_vertex_colours": False},
+    {"reads_vertex_colours": False},
+    {"reads_vertex_colours": None},
+    {"parameters": []},
+    {"parameters": [{"name": "WearBlendBase", "value": "0.5"}]},
+    {"layer_shares": [0.8, 0.2]},
+    {"textures": [PANEL_NORMAL]},
+    {"wear_diffuse": BLACK},
+    {"alpha": "opacity"},
+    {"wear_alpha": "opacity"},
+    {"child": PARALLAX_BASE[:-1]},
+    {"child": [*PARALLAX_BASE, DETAIL]},
+    {"child": [*PARALLAX_BASE, HEIGHT]},
+    {"child": [dict(DIFFUSE, file="paint/Atlas/trim_diff.tif"), *PARALLAX_BASE[1:]]},
+    {"child": [*PARALLAX_BASE[:2], dict(HEIGHT, texture=None), *PARALLAX_BASE[3:]]},
+    {"wear_maps": PARALLAX_WEAR[:-1]},
+    {"wear_maps": [*PARALLAX_WEAR[:2], dict(HEIGHT, texture="t0009"), WEAR_SPECULAR]},
+    {"wear_maps": [DIFFUSE, *PARALLAX_WEAR[1:]]},
+    {"loadable": lambda key: key != "t0006"},
+])
+def test_parallax_paint_requires_matching_bindings_and_shared_displacement(options):
+    _, paint = parallax_paint(**options)
+    assert paint is None
+
+
+def test_parallax_paint_rejects_an_active_graph_wear_input(monkeypatch):
+    math = GraphBuilder.math
+
+    def active_wear(builder, operation, a, b=None, **options):
+        if operation == "MULTIPLY" and b == 0.0:
+            b = 0.5
+        return math(builder, operation, a, b, **options)
+
+    monkeypatch.setattr(GraphBuilder, "math", active_wear)
+    _, paint = parallax_paint()
+    assert paint is None
 
 
 def black_wear_panel(**fields):
@@ -425,24 +493,19 @@ def black_wear_panel(**fields):
     return panel_paint(**options)
 
 
-def test_black_wear_bound_to_the_same_palette_keeps_the_primary_image():
-    _, paint = black_wear_panel(
-        layers=[layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="primary")],
-    )
-    assert paint is not None
-    expected = tuple(0.5 * channel for channel in RED)
-    assert paint.average([(0, 0)], {"t0001": image((0.5,) * 3)}.get) == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(("detail", "wear_maps"), [
-    (False, [PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX]),
-    (True, [PANEL_NORMAL]),
+@pytest.mark.parametrize(("detail", "binding", "wear_maps"), [
+    (False, None, [PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX]),
+    (True, None, [PANEL_NORMAL]),
+    (False, "primary", [PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX]),
+    (True, "primary", [PANEL_NORMAL, WEAR_SPECULAR, PANEL_AUX]),
 ])
-def test_inactive_black_wear_keeps_only_the_primary_shader_inputs(detail, wear_maps):
+def test_inactive_black_wear_keeps_only_the_primary_shader_inputs(detail, binding, wear_maps):
     flags = ["VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP"]
     if detail:
         flags.append("USE_DETAIL_MAPS")
-    material, paint = black_wear_panel(gen_mask=flags, wear_maps=wear_maps)
+    layers = [layer("Primary", "x0002", palette="primary", uv_tiling=2.0), dict(WEAR, palette=binding)]
+    options = dict(gen_mask=flags, wear_maps=wear_maps, layers=layers)
+    material, paint = black_wear_panel(**options)
     assert material.diffuse_color == (*RED, 1.0)
     assert paint is not None
     samples = {"t0001": image(WHITE, (0.5,) * 3)}
@@ -451,9 +514,26 @@ def test_inactive_black_wear_keeps_only_the_primary_shader_inputs(detail, wear_m
         samples["t0002"] = image((1.0, 0.0, 0.0))
     expected = tuple((0.75 if detail else 0.5) * c for c in RED)
     assert paint.average([(0.3, 0)], samples.get) == pytest.approx(expected)
-    custom, paint = black_wear_panel(gen_mask=flags, wear_maps=wear_maps, current=BLUE)
+    custom, paint = black_wear_panel(**options, current=BLUE)
     assert paint is None
     assert custom.diffuse_color == (*BLUE, 1.0)
+
+
+@pytest.mark.parametrize("options", [
+    {"palette": "secondary"},
+    {"wear_maps": [PANEL_NORMAL]},
+    {"wear_diffuse": WHITE},
+    {"child_params": []},
+    {"loadable": lambda key: key != "t0002"},
+    {"loadable": lambda key: key != "t0006"},
+])
+def test_bound_black_wear_detail_requires_the_matching_palette_and_all_maps(options):
+    _, paint = black_wear_panel(
+        gen_mask=["VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
+        layers=[layer("Primary", "x0002", palette="primary"), dict(WEAR, palette="primary")],
+        **options,
+    )
+    assert paint is None
 
 
 @pytest.mark.parametrize("options", [

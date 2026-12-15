@@ -15,7 +15,7 @@ from .material_coverage import primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    coloured_panel, coloured_reflection, inactive_wear, matches_panel_wear, opaque_diffuse, palette_base,
+    coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, MetalWear
@@ -179,6 +179,18 @@ def _detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> Nod
     return spec.node(base.key)
 
 
+def _zero_wear(spec: GraphSpec, blend: NodeSpec) -> bool:
+    """Checks that the graph scales the vertex wear channel by a constant zero."""
+    factor = spec.linked(blend.key, "Factor")
+    if not factor or factor.socket != 0:
+        return False
+    scale = spec.node(factor.key)
+    return (
+        scale.kind == "ShaderNodeMath" and scale.props.get("operation") == "MULTIPLY"
+        and scale.inputs.get(1) == 0.0 and not spec.linked(scale.key, 1)
+    )
+
+
 def _tiled_primary(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, blend: NodeSpec, factor: Colour,
 ) -> BaseCoat | None:
@@ -193,17 +205,19 @@ def _tiled_primary(
         ):
             return BaseCoat(panel.specular, None, BLACK, None, 1.0)
         return None
-    if blend.inputs.get("Metallic A") != 0.0:
+    if (
+        blend.inputs.get("Metallic A") != 0.0 or spec.linked(blend.key, "Metallic A")
+        or not _zero_wear(spec, blend)
+    ):
         return None
-    unbound = desc.layers[1].palette is None
     primary = spec.linked(blend.key, "Colour A")
     binding = desc.layers[0]
     source = layer_maps(desc, binding, context.materials[binding.material])
-    detail = source.slot("detail") if unbound else None
-    tile = opaque_diffuse(source, context, shared=unbound, detail=detail)
-    if not primary or primary.socket != "Result" or source.diffuse != WHITE or not tile:
+    if not primary or primary.socket != "Result" or source.diffuse != WHITE:
         return None
-    if not matches_panel_wear(desc, context, tile):
+    detail = source.slot("detail")
+    tile = panel_tile(desc, context, source, detail)
+    if not tile:
         return None
     mix = spec.node(primary.key)
     if detail:

@@ -12,6 +12,13 @@ from .material_model import BLACK, WHITE, MaterialDesc, PaletteColours, TextureS
 from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
 
 
+def _opaque_layer(source: MaterialDesc) -> bool:
+    return (
+        source.shader.casefold() == "layer" and not source.palette and not source.layers and not source.stencil
+        and source.alpha_mode == "opaque" and not source.alpha_test and source.opacity == 1.0
+    )
+
+
 def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
     """Returns the opaque primary layer of an unmasked palette finish."""
     if (
@@ -25,8 +32,7 @@ def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | No
     source = context.materials.get(layer.material)
     if (
         layer.name.casefold() != "primary" or not context.palette.entry(layer.palette)
-        or not source or source.shader.casefold() != "layer" or source.palette or source.layers
-        or source.stencil or source.alpha_mode != "opaque" or source.alpha_test or source.opacity != 1.0
+        or not source or not _opaque_layer(source)
     ):
         return None
     return source
@@ -55,11 +61,12 @@ def opaque_diffuse(
         if not shared:
             auxiliary.update({("texslot7", "other"), ("texslot8", "blend")})
         maps = [slot for slot in maps if (slot.slot.casefold(), slot.usage) not in auxiliary]
-    if len(maps) != 1:
-        return None
-    tile = maps[0]
+    return _opaque_tile(maps[0], context) if len(maps) == 1 else None
+
+
+def _opaque_tile(tile: TextureSlot | None, context: BuildContext) -> TextureSlot | None:
     if (
-        tile.usage != "diffuse" or tile.slot.casefold() != "texslot1" or not tile.texture
+        not tile or tile.usage != "diffuse" or tile.slot.casefold() != "texslot1" or not tile.texture
         or context.texture_alpha.get(tile.texture) != "none" or tile.u_oscillator
         or "atlas" in re.split(r"[/\\_.-]", tile.file.casefold())
     ):
@@ -75,8 +82,7 @@ def _panel_wear(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | Non
     if (
         not required <= desc.gen_mask <= required | {"USE_DAMAGE_MAP", "USE_DETAIL_MAPS"}
         or desc.palette != desc.layers[0].palette or binding.palette not in (None, desc.palette)
-        or wear.palette or wear.layers or wear.stencil
-        or wear.alpha_mode != "opaque" or wear.alpha_test or wear.opacity != 1.0
+        or not _opaque_layer(wear)
     ):
         return None
     return wear
@@ -104,25 +110,67 @@ def _panel_slots(
     )
 
 
-def matches_panel_wear(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
-    """Checks the inactive paint binding or the unbound black layer without diffuse input."""
-    binding = desc.layers[1]
-    if binding.palette:
-        return binding.palette == desc.layers[0].palette
-    wear = context.materials[binding.material]
-    if wear.diffuse != BLACK or wear.slot("diffuse"):
-        return shared_wear_tile(desc, context, tile)
-    if not _panel_wear(desc, context):
+def _parallax_tile(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> TextureSlot | None:
+    """Selects the primary image of two opaque paints sharing a displacement map."""
+    wear = context.materials[desc.layers[1].material]
+    flags = {"PARALLAX_OCCLUSION_MAPPING", "USE_DAMAGE_MAP", "WEAR_LAYER", "USE_DETAIL_MAPS"}
+    common = {
+        ("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot3", "displacement"), ("texslot6", "specular"),
+    }
+    height, worn_height = primary.slot("displacement"), wear.slot("displacement")
+    if (
+        not flags <= desc.gen_mask <= flags | {"VERTCOLORS"} or desc.stated_vertex_colours is not True
+        or any(layer.palette != desc.palette for layer in desc.layers)
+        or not _opaque_layer(wear) or wear.diffuse != WHITE
+        or not _panel_slots(primary, context, common | {("texslot8", "blend")})
+        or not _panel_slots(wear, context, common)
+        or not height or not worn_height or height.texture != worn_height.texture
+    ):
+        return None
+    tile = _opaque_tile(primary.slot("diffuse"), context)
+    other = _opaque_tile(wear.slot("diffuse"), context)
+    return tile if tile and other and tile.texture != other.texture else None
+
+
+def _black_wear(desc: MaterialDesc, context: BuildContext) -> bool:
+    wear = _panel_wear(desc, context)
+    if not wear or wear.diffuse != BLACK:
         return False
     primary = context.materials[desc.layers[0].material]
     normal = {("texslot2", "normal")}
+    full = normal | {("texslot6", "specular"), ("texslot8", "other")}
+    layouts = (full,) if desc.layers[1].palette else (normal, full)
     return (
         primary.number("DetailDiffuse") is not None
-        and _panel_slots(wear, context, normal, normal | {("texslot6", "specular"), ("texslot8", "other")})
+        and _panel_slots(wear, context, *layouts)
         and _panel_slots(primary, context, normal | {
             ("texslot1", "diffuse"), ("texslot7", "detail"), ("texslot8", "other"),
         })
     )
+
+
+def panel_tile(
+    desc: MaterialDesc, context: BuildContext, primary: MaterialDesc, detail: TextureSlot | None,
+) -> TextureSlot | None:
+    """Checks the primary colour input against the inactive wear binding."""
+    binding = desc.layers[1]
+    if "PARALLAX_OCCLUSION_MAPPING" in desc.gen_mask:
+        return _parallax_tile(desc, context, primary)
+    tile = opaque_diffuse(primary, context, shared=binding.palette is None, detail=detail)
+    if not tile:
+        return None
+    if binding.palette:
+        if binding.palette != desc.layers[0].palette:
+            return None
+        if not detail:
+            return tile
+        if "USE_DETAIL_MAPS" not in desc.gen_mask:
+            return None
+    else:
+        wear = context.materials[binding.material]
+        if wear.diffuse != BLACK or wear.slot("diffuse"):
+            return tile if shared_wear_tile(desc, context, tile) else None
+    return tile if _black_wear(desc, context) else None
 
 
 def coloured_panel(desc: MaterialDesc, context: BuildContext) -> PaletteColours | None:
