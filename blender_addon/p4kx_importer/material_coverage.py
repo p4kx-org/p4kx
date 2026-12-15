@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .graph_spec import GraphBuilder, Ref
 from .material_model import BLACK, WHITE, MaterialDesc, TextureSlot
-from .material_surface import BuildContext
+from .material_surface import BuildContext, metal_share
 
 
 def _unmasked_parent(desc: MaterialDesc, context: BuildContext) -> bool:
@@ -73,6 +73,23 @@ def primary_cutout(desc: MaterialDesc, context: BuildContext) -> TextureSlot | N
     ):
         return None
     return slot
+
+
+def _missing_decal_motif(desc: MaterialDesc, context: BuildContext) -> bool:
+    """Identifies a missing colour image whose remaining normal cannot supply coverage."""
+    if (
+        desc.alpha_mode == "mask" or desc.alpha_test != 0.0
+        or desc.stencil or desc.layers or desc.palette or desc.emission
+        or (desc.glow > 0.0 and desc.emissive != BLACK)
+        or desc.diffuse != WHITE or metal_share(desc.specular) > 0.0
+        or any(slot.texture and slot.usage != "normal" for slot in desc.textures)
+    ):
+        return False
+    authored = context.materials.get(desc.id, desc).textures
+    return (
+        any(slot.usage == "diffuse" and slot.file.strip() for slot in authored)
+        and not any(slot.file.lstrip().startswith("$") for slot in authored)
+    )
 
 
 def _decal_opacity(desc: MaterialDesc) -> float | None:
@@ -150,7 +167,7 @@ class Coverage:
         """Returns whether a decal lacks a static motif or only contributes surface relief."""
         desc = self.desc
         if self.family == "decal":
-            if not desc.textures:
+            if not desc.textures or _missing_decal_motif(desc, self.context):
                 return True
             if desc.alpha_test > 0.0 and not (
                 desc.slot("diffuse") or desc.slot("mask") or desc.slot("stencil")
