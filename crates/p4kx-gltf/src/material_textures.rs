@@ -27,6 +27,13 @@ pub(crate) struct MaterialTextures {
 }
 
 impl MaterialTextures {
+    pub(crate) fn base_source(&self) -> Option<BaseColour> {
+        self.base.map(|(_, colour)| colour).or_else(|| {
+            (self.normal.is_some() || self.metallic_roughness.is_some())
+                .then_some(BaseColour::Material)
+        })
+    }
+
     pub(crate) fn base_colour(&self, material: &Material, shade: &crate::Shading) -> [f32; 3] {
         match self.base {
             Some((_, BaseColour::Baked | BaseColour::Layered)) => [1.0; 3],

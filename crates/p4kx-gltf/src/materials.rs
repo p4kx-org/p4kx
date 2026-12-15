@@ -277,12 +277,10 @@ pub(crate) fn build_material(
         .map_or((false, false), |(_, roughness, metallic)| {
             (roughness, metallic)
         });
-    let base = textures
-        .base
-        .map_or(BaseColour::Material, |(_, colour)| colour);
-    let shade = material_shading(material, base == BaseColour::Layered);
-    let plain_metal = base == BaseColour::Reflection
-        || (shade.metal && base != BaseColour::Baked && textures.intact_base.is_none());
+    let base = textures.base_source();
+    let shade = material_shading(material, base);
+    let plain_metal = base == Some(BaseColour::Reflection)
+        || (shade.metal && base != Some(BaseColour::Baked) && textures.intact_base.is_none());
     let colour = textures.base_colour(material, &shade);
     let (mode, alpha, cutoff) = coverage(material, textures, static_overlay);
     let decal = is_one_of(&material.shader, &DECAL_SHADERS);
@@ -341,12 +339,17 @@ pub(crate) fn is_one_of(shader: &str, names: &[&str]) -> bool {
     names.iter().any(|name| shader.eq_ignore_ascii_case(name))
 }
 
-fn material_shading(material: &Material, layered: bool) -> crate::Shading {
+fn material_shading(material: &Material, base: Option<BaseColour>) -> crate::Shading {
     // A solid coat can carry its hue in the reflection even when only the parent maps occlusion.
     if material.shader.eq_ignore_ascii_case("HardSurface")
-        && (layered || crate::layer_plan::primary::macro_map(material).is_some())
+        && (base == Some(BaseColour::Layered)
+            || crate::layer_plan::primary::macro_map(material).is_some())
     {
         crate::shading::preview::painted_shading(material)
+    } else if base == Some(BaseColour::Material)
+        && let Some(paint) = crate::shading::preview::reflected_black_paint(material)
+    {
+        paint
     } else {
         shading(material)
     }
@@ -355,7 +358,7 @@ fn material_shading(material: &Material, layered: bool) -> crate::Shading {
 /// Returns the GLB base colour factor for `material` in colours mode.
 #[must_use]
 pub fn base_colour_factor(material: &Material) -> [f32; 3] {
-    material_shading(material, false).flat_colour(material)
+    material_shading(material, None).flat_colour(material)
 }
 
 #[cfg(test)]

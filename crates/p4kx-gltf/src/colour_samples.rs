@@ -176,19 +176,13 @@ fn layer_key(material: &Material) -> Option<String> {
 
 fn reflected_paint(material: &Material) -> Option<[f32; 3]> {
     let paint = material.layers.first()?.palette_entry?;
-    if preview::preview_lighting(material) != PreviewLighting::Metal {
-        return None;
+    if preview::black(paint.tint) {
+        return preview::reflected_black_paint(material).map(|shade| shade.colour);
     }
-    if !preview::black(paint.tint) {
-        return (primary::tile_colour(material) == Some(primary::TileColour::Reflection)
-            || (primary::shared_reflection(material) && !preview::preview_needs_sample(material)))
-        .then(|| preview::painted_shading(material).colour);
-    }
-    if preview::preview_needs_sample(material) {
-        return None;
-    }
-    let colour = preview::painted_shading(material).colour;
-    preview::chromatic(colour).then_some(colour)
+    (preview::preview_lighting(material) == PreviewLighting::Metal
+        && (primary::tile_colour(material) == Some(primary::TileColour::Reflection)
+            || (primary::shared_reflection(material) && !preview::preview_needs_sample(material))))
+    .then(|| preview::painted_shading(material).colour)
 }
 
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {

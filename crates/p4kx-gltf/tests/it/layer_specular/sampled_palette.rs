@@ -103,6 +103,63 @@ fn only_opaque_black_paint_can_take_its_colour_from_a_chromatic_reflection() -> 
 }
 
 #[test]
+fn textured_black_paint_uses_its_chromatic_reflection_for_unbaked_images() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let normal = "objects/test/metal_ddna.dds";
+    let tile = TestMtlMaterial::new("tile")
+        .shader("Layer")
+        .texture("TexSlot2", normal);
+    let loader = Stub::default()
+        .sized()
+        .with(normal, &layer_textures::uniform([128, 128, 255, 255])?)
+        .with(DIFFUSE, &layer_textures::uniform([196, 196, 196, 255])?);
+    let bronze = [0.082, 0.058, 0.025];
+    let black = [0.0; 3];
+    for (parent_map, specular, cutoff, expected) in [
+        (false, bronze, 0.0, bronze),
+        (true, bronze, 0.0, bronze),
+        (false, [0.04; 3], 0.0, black),
+        (true, bronze, 0.5, black),
+    ] {
+        let mut panel = super::preview::painted_hull().alpha_test(cutoff);
+        if parent_map {
+            panel = panel.texture("TexSlot1", DIFFUSE);
+        }
+        let status = layer_textures::status(
+            &super::cube_materials(panel),
+            vec![("layers/primary", TestMtl::single(&tile).cryxml())],
+        );
+        let paint = TintEntry {
+            tint: black,
+            specular,
+            glossiness: 160.0,
+        };
+        let palette = TintPalette::new("finish", [paint; 3], [1.0; 3]);
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let (glb, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+        let pbr = support::material(&glb, NAME)?.pbr_metallic_roughness();
+        assert_eq!(pbr.base_color_texture().is_some(), parent_map);
+        assert_eq!(
+            colour(&glb, NAME)?,
+            expected,
+            "paint {paint:?} with cutoff {cutoff}"
+        );
+        assert_eq!(
+            pbr.metallic_factor().to_bits(),
+            (if expected.map(f32::to_bits) == bronze.map(f32::to_bits) {
+                1.0_f32
+            } else {
+                0.0_f32
+            })
+            .to_bits()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn black_paint_keeps_the_full_hue_of_a_partial_metal_reflection() -> TestResult {
     let model = scene_support::read_cube()?;
     let status = layer_textures::status(
