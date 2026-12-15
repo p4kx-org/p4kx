@@ -90,6 +90,10 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     {
         return None;
     }
+    macro_source(material)
+}
+
+fn macro_source(material: &Material) -> Option<(Source, f32)> {
     let mut diffuse = None;
     for slot in &material.textures {
         match material.texture_role(&slot.map, &slot.file) {
@@ -222,13 +226,14 @@ fn exactly_flags(material: &Material, flags: &[&str]) -> bool {
             .all(|value| value.is_empty() || flags.contains(&value))
 }
 
+const AUXILIARY_PANEL: &[(&str, TextureRole)] = &[
+    COLOUR,
+    NORMAL,
+    ("TexSlot7", TextureRole::Other),
+    ("TexSlot8", TextureRole::Other),
+];
+
 fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
-    const SLOTS: &[(&str, TextureRole)] = &[
-        COLOUR,
-        NORMAL,
-        ("TexSlot7", TextureRole::Other),
-        ("TexSlot8", TextureRole::Other),
-    ];
     // These auxiliary slots contribute neither base colour nor per-vertex coverage.
     !material.reads_vertex_colours()
         && material.glow == 0.0
@@ -237,7 +242,7 @@ fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
             material,
             &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
         )
-        && has_slots(primary, SLOTS)
+        && has_slots(primary, AUXILIARY_PANEL)
         && diffuse_tile(primary).is_some()
 }
 

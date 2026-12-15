@@ -39,6 +39,38 @@ fn local_tile(material: &Material, surface: &LayerSurface) -> bool {
             && diffuse_tile(surface).is_some())
 }
 
+fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
+    const TERRAIN: &[&str] = &[
+        "PARALLAX_OCCLUSION_MAPPING",
+        "USE_DAMAGE_MAP",
+        "WEAR_LAYER",
+        "TERRAIN_BLENDING",
+    ];
+    if material.textures.is_empty() {
+        if exactly_flags(material, TERRAIN) {
+            return has_slots(surface, PANEL) && diffuse_tile(surface).is_some();
+        }
+        return super::flag(material, "VERTCOLORS")
+            && material.string_gen_mask.split('%').all(super::panel_flag)
+            && local_tile(material, surface);
+    }
+    // A macro shading map does not replace the tiled colour of the active coat.
+    let normal = super::flag(material, "MACRO_NORMAL_MAP");
+    super::flag(material, "WEAR_LAYER")
+        && material.string_gen_mask.split('%').all(|value| {
+            super::panel_flag(value)
+                || matches!(
+                    value,
+                    "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
+                )
+        })
+        && material.textures.len() == 1 + usize::from(normal)
+        && normal == macro_normal(material)
+        && super::macro_source(material).is_some()
+        && (local_tile(material, surface)
+            || (has_slots(surface, super::AUXILIARY_PANEL) && diffuse_tile(surface).is_some()))
+}
+
 /// Matches a single colour tile scaled by a local tint with no palette binding.
 pub(crate) fn tinted_panel(material: &Material) -> bool {
     let primary = match material.layers.as_slice() {
@@ -47,11 +79,8 @@ pub(crate) fn tinted_panel(material: &Material) -> bool {
         _ => return false,
     };
     opaque_surface(material)
-        && material.textures.is_empty()
         && material.glow == 0.0
         && preview::black(material.emissive)
-        && super::flag(material, "VERTCOLORS")
-        && material.string_gen_mask.split('%').all(super::panel_flag)
         && primary
             .attribute("Name")
             .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
@@ -61,7 +90,7 @@ pub(crate) fn tinted_panel(material: &Material) -> bool {
             surface.is_layer_shader()
                 && preview::white(surface.diffuse)
                 && texture_pixels::metal_share(surface.specular) == 0.0
-                && local_tile(material, surface)
+                && local_colour(material, surface)
         })
 }
 

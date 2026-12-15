@@ -84,7 +84,6 @@ fn active_local_wear_preserves_both_tile_tints_and_their_weight() -> TestResult 
 
 #[test]
 fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
-    let mut model = scene_support::read_cube()?;
     let tile = paint_tile();
     let compact = tile
         .clone()
@@ -107,11 +106,9 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
     let masked_aux = masked
         .clone()
         .texture("TexSlot7", "objects/test/detail_b.tif");
-    let image = layer_textures::uniform([0, 255, 0, 255])?;
-    let options = GlbOptions::default().with_colour_samples();
     let aux_panel =
         || panel(None, "0").string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%USE_DETAIL_MAPS");
-    for (parent, layer, sampled) in [
+    check_panels([
         (panel(None, "0"), &detailed, true),
         (panel(Some("0"), "0"), &matte, true),
         (panel(Some("0"), "0"), &chipped, true),
@@ -125,7 +122,61 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
         (panel(Some("0.5"), "0"), &detailed, false),
         (panel(None, "1"), &detailed, false),
         (panel(None, "0").alpha_test(0.5), &detailed, false),
-    ] {
+    ])
+}
+
+#[test]
+fn only_the_local_colour_tile_contributes_when_wear_is_off() -> TestResult {
+    const FLAGS: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP";
+    const PARALLAX: &str = "%PARALLAX_OCCLUSION_MAPPING%USE_DAMAGE_MAP%WEAR_LAYER%TERRAIN_BLENDING";
+    let compact = paint_tile().texture("TexSlot8", "dust_blend.tif");
+    let chipped = compact.clone().texture("TexSlot7", "paint_detail.tif");
+    let auxiliary = paint_tile()
+        .texture("TexSlot7", "detail_b.tif")
+        .texture("TexSlot8", "grime_b.tif");
+    let macro_panel = |weight| {
+        panel(Some(weight), "0")
+            .string_gen_mask(FLAGS)
+            .texture("TexSlot1", "objects/test/shading_diff.tif")
+    };
+    let shaded = macro_panel("0")
+        .string_gen_mask(&format!("{FLAGS}%MACRO_NORMAL_MAP%USE_SPECULAR_MAPS"))
+        .texture("TexSlot3", "objects/test/panel_ddna.tif");
+    let terrain = panel(Some("0"), "0").string_gen_mask(PARALLAX);
+    check_panels([
+        (macro_panel("0"), &compact, true),
+        (macro_panel("0"), &auxiliary, true),
+        (
+            macro_panel("0").string_gen_mask("%MACRO_AO_MAP%WEAR_LAYER%USE_SPECULAR_MAPS"),
+            &compact,
+            true,
+        ),
+        (shaded, &compact, true),
+        (terrain.clone(), &chipped, true),
+        (terrain, &compact, false),
+        (macro_panel("0.3"), &compact, false),
+        (macro_panel("bad"), &compact, false),
+        (
+            macro_panel("0").texture("TexSlot1", "extra_diff.tif"),
+            &compact,
+            false,
+        ),
+        (
+            macro_panel("0").texture("TexSlot3", "extra_ddna.tif"),
+            &compact,
+            false,
+        ),
+        (macro_panel("0").alpha_test(0.25), &compact, false),
+    ])
+}
+
+fn check_panels<'a>(
+    cases: impl IntoIterator<Item = (TestMtlMaterial, &'a TestMtlMaterial, bool)>,
+) -> TestResult {
+    let mut model = scene_support::read_cube()?;
+    let image = layer_textures::uniform([0, 255, 0, 255])?;
+    let options = GlbOptions::default().with_colour_samples();
+    for (parent, layer, sampled) in cases {
         model.materials = layer_textures::status(
             &super::cube_materials(parent),
             vec![("layers/primary", TestMtl::single(layer).cryxml())],
@@ -134,13 +185,23 @@ fn the_unbound_panel_multiplies_its_tile_by_the_authored_tint() -> TestResult {
         let glb = colours(&model, &options, &loader)?;
         let slot = support::material(&glb, NAME)?;
         let [red, green, blue, _] = slot.pbr_metallic_roughness().base_color_factor();
-        assert_eq!(!loader.calls().is_empty(), sampled);
         if sampled {
-            assert!(red == 0.0 && blue == 0.0);
-            assert!((green - 0.375).abs() < 0.003);
+            assert_eq!(
+                loader.calls(),
+                [(DIFFUSE.to_owned(), 8)],
+                "primary tile only"
+            );
+            assert!(red == 0.0 && blue == 0.0, "green tile");
+            assert!((green - 0.375).abs() < 0.003, "local tint applied once");
             let missing = colours(&model, &options, &Stub::default())?;
             let plain = support::material(&missing, NAME)?.pbr_metallic_roughness();
-            assert_eq!(plain.base_color_factor()[..3], [0.375; 3]);
+            assert_eq!(
+                plain.base_color_factor()[..3],
+                [0.375; 3],
+                "authored tint on read failure"
+            );
+        } else {
+            assert!(loader.calls().is_empty(), "ambiguous panel");
         }
     }
     Ok(())
