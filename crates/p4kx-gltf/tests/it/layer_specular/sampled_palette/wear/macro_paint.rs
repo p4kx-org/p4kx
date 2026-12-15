@@ -17,11 +17,15 @@ const FLAGS: &str =
     "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
 
 fn status(binding: &str, weight: &str, flags: &str) -> MaterialStatus {
-    let material = shared_tile_panel(binding, weight)
-        .string_gen_mask(flags)
-        .texture("TexSlot1", MACRO)
-        .texture("TexSlot3", "objects/test/macro_ddn.dds")
-        .public_param("MacroTiling", "0.5");
+    let mut material = shared_tile_panel(binding, weight).string_gen_mask(flags);
+    if flags.contains("%MACRO_AO_MAP") {
+        material = material
+            .texture("TexSlot1", MACRO)
+            .public_param("MacroTiling", "0.5");
+    }
+    if flags.contains("%MACRO_NORMAL_MAP") {
+        material = material.texture("TexSlot3", "objects/test/macro_ddn.dds");
+    }
     let primary = dielectric_layer("base")
         .texture("TexSlot1", DIFFUSE)
         .texture("TexSlot2", "objects/test/base_ddna.dds")
@@ -58,8 +62,39 @@ fn check_macro_paint(
     [red, blue]: [f32; 2],
     calls: usize,
 ) -> TestResult {
+    check_tiles(
+        &status(binding, weight, FLAGS),
+        entry,
+        [red, 0.0, blue],
+        calls,
+    )
+}
+
+#[test]
+fn a_palette_scales_the_active_tiles_with_or_without_parent_maps() -> TestResult {
+    const LOCAL: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER";
+    check_tiles(
+        &status("1", "0.25", LOCAL),
+        PAINT,
+        [0.1875, 0.4375, 0.09375],
+        2,
+    )?;
+    check_tiles(&status("2", "0", LOCAL), PAINT, [0.25, 0.5, 0.0], 1)?;
+    check_tiles(
+        &status("0", "0", "%MACRO_AO_MAP%WEAR_LAYER"),
+        PAINT,
+        [0.25, 0.0, 0.0],
+        2,
+    )
+}
+
+fn check_tiles(
+    status: &MaterialStatus,
+    entry: TintEntry,
+    expected: [f32; 3],
+    calls: usize,
+) -> TestResult {
     let model = scene_support::read_cube()?;
-    let status = status(binding, weight, FLAGS);
     let material = status
         .library()
         .and_then(|lib| lib.material(1))
@@ -71,9 +106,9 @@ fn check_macro_paint(
     let paint = palette.apply(material).ok_or("palette")?;
     assert!(
         p4kx_gltf::preview_needs_sample(&paint),
-        "macro shading requires a sample"
+        "active tiles require a sample"
     );
-    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let part = ScenePart::new(&model, status).with_palette(&palette);
     let mut scene = Scene::new();
     scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
     let loader = Stub::default()
@@ -85,7 +120,10 @@ fn check_macro_paint(
     let (sampled, _) = scene_support::write(&scene, &options, &loader)?;
     let value = colour(&sampled, NAME)?;
     assert!(
-        (value[0] - red).abs() < 0.005 && value[1] == 0.0 && (value[2] - blue).abs() < 0.005,
+        value
+            .into_iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 0.005),
         "{entry:?} {value:?}"
     );
     assert_eq!(

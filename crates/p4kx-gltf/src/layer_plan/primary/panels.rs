@@ -198,8 +198,50 @@ pub(super) fn colour_tile(layer: &MaterialLayer) -> bool {
         })
 }
 
-pub(super) fn shaded_palette(material: &Material) -> bool {
-    if !super::flag(material, "MACRO_AO_MAP") {
+fn palette_maps(material: &Material, wear: &MaterialLayer, weight: f32) -> bool {
+    if super::flag(material, "MACRO_AO_MAP") {
+        return (weight == 0.0 || super::flag(material, "USE_DAMAGE_MAP"))
+            && macro_layout(
+                material,
+                &["USE_UV2_FOR_MACRO_MAPS", "PARALLAX_OCCLUSION_MAPPING"],
+            );
+    }
+    // A displaced base with inactive wear needs the dedicated height and palette checks.
+    if weight == 0.0
+        && material.layers.iter().any(|layer| {
+            layer.surface.as_ref().is_some_and(|s| {
+                s.textures
+                    .iter()
+                    .any(|slot| TextureRole::of(&slot.map, &slot.file) == TextureRole::Displacement)
+            })
+        })
+    {
+        return false;
+    }
+    // A uniform metallic reflection has no diffuse contribution to sample.
+    material.textures.is_empty()
+        && super::flag(material, "USE_DAMAGE_MAP")
+        && preview::preview_lighting(material) != preview::PreviewLighting::Metal
+        && material.string_gen_mask.split('%').all(|value| {
+            super::panel_flag(value)
+                || matches!(
+                    value,
+                    "USE_SPECULAR_MAPS" | "PARALLAX_OCCLUSION_MAPPING" | "TERRAIN_BLENDING"
+                )
+        })
+        && (wear.palette_entry.is_some()
+            || (weight == 0.0
+                && wear.attribute("PaletteTint") == Some("0")
+                && wear.surface.as_ref().is_some_and(|surface| {
+                    !surface
+                        .textures
+                        .iter()
+                        .any(|slot| slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT))
+                })))
+}
+
+pub(super) fn tiled_palette(material: &Material) -> bool {
+    if !super::flag(material, "WEAR_LAYER") {
         return false;
     }
     let Some((base, wear, weight)) = panel_pair(material) else {
@@ -207,11 +249,7 @@ pub(super) fn shaded_palette(material: &Material) -> bool {
     };
     material.glow == 0.0
         && preview::black(material.emissive)
-        && super::flag(material, "USE_DAMAGE_MAP")
-        && macro_layout(
-            material,
-            &["USE_UV2_FOR_MACRO_MAPS", "PARALLAX_OCCLUSION_MAPPING"],
-        )
+        && palette_maps(material, wear, weight)
         && base.palette_slot().is_some()
         && painted_tile(base)
         && colour_tile(base)
@@ -279,9 +317,9 @@ fn macro_normal(material: &Material) -> bool {
     })
 }
 
-/// Matches a paint and wear pair whose active tiles share macro shading.
+/// Matches layered paint whose contributing tiles have unambiguous colour sources.
 pub(crate) fn weathered_panel(material: &Material) -> bool {
-    shaded_palette(material) || macro_normal_pair(material)
+    tiled_palette(material) || macro_normal_pair(material)
 }
 
 fn macro_normal_pair(material: &Material) -> bool {

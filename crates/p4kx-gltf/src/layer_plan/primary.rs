@@ -102,7 +102,7 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     }
     let reflective = preview::preview_lighting(material) == preview::PreviewLighting::Metal;
     // Identical metallic paint on every active tile leaves only the parent's occlusion.
-    if reflective && panels::shaded_palette(material) {
+    if reflective && panels::tiled_palette(material) {
         return macro_source(material);
     }
     let Coat { paint, surface } = coat(material)?;
