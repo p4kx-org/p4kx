@@ -15,6 +15,9 @@ use crate::catalog_v3::ammo_definition::{self, AmmoDefinition, AmmoSelection};
 use crate::catalog_v3::catalog_item_components::{self, WeaponSource};
 use crate::record_observation::RecordObservation;
 
+#[path = "equipment_weapon_attachments.rs"]
+mod attachments;
+
 pub(super) struct AmmoDefinitions;
 pub(super) struct WeaponSources;
 pub(super) struct ProjectileAmmo;
@@ -101,14 +104,27 @@ impl Projector for WeaponSources {
     const FAMILY: Family = Family::WeaponSources;
 
     fn read<'source>(
-        _: &'source DataForge<'source>,
+        forge: &'source DataForge<'source>,
         tree: &RecordTree<'source>,
         projection: &CatalogProjection<'_, 'source>,
         admission: &RecordObservation<'_, 'source>,
-        _: &ReadOptions<'_>,
+        options: &ReadOptions<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<ScopedSourceRead<Vec<Self::Row<'source>>>, CatalogError> {
-        catalog_item_components::read_weapon_source(tree, projection, admission, cancel)
+        let mut source =
+            catalog_item_components::read_weapon_source(tree, projection, admission, cancel)?;
+        if crate::loadout::carries_ports(tree) {
+            for row in &mut source.value {
+                attachments::project(
+                    forge,
+                    &options.loadouts,
+                    projection,
+                    admission,
+                    &mut row.ammo_bindings,
+                )?;
+            }
+        }
+        Ok(source)
     }
 }
 

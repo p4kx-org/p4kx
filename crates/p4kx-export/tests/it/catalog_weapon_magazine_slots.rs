@@ -13,6 +13,8 @@ use crate::health_reference_origins as origins;
 
 #[path = "catalog_weapon_action_selectors.rs"]
 mod action_selectors;
+#[path = "catalog_weapon_attachment_report.rs"]
+mod attachment_report;
 #[path = "catalog_weapon_magazine_condition_assertions.rs"]
 mod condition;
 #[path = "catalog_weapon_linked_ammo.rs"]

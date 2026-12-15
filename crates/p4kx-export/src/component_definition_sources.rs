@@ -3,6 +3,10 @@
 
 use p4kx_extraction::{CancelToken, DataForge, RecordTree};
 
+use super::catalog_independent_configurations::actor_environment::{
+    self, ActorForceReactions, ActorMovementModifiers, ActorStatusEffects,
+};
+use super::catalog_independent_configurations::canvas_styles::{self, CanvasStyles};
 use super::catalog_independent_configurations::electrical_behavior::{
     ElectricalBehavior, SOURCE_TYPE as ELECTRICAL_BEHAVIOR,
 };
@@ -76,6 +80,30 @@ macro_rules! direct_definition {
     };
 }
 
+direct_definition!(
+    ActorForceReactionsRecords,
+    ActorForceReactions,
+    &[actor_environment::FORCE_REACTIONS],
+    ActorForceReactions
+);
+direct_definition!(
+    ActorMovementModifiersRecords,
+    ActorMovementModifiers,
+    &[actor_environment::MOVEMENT_MODIFIERS],
+    ActorMovementModifiers
+);
+direct_definition!(
+    ActorStatusEffectsRecords,
+    ActorStatusEffects,
+    &[actor_environment::STATUS_EFFECTS],
+    ActorStatusEffects
+);
+direct_definition!(
+    CanvasStyleRecords,
+    CanvasStyles,
+    &[canvas_styles::SOURCE_TYPE],
+    CanvasStyles
+);
 direct_definition!(
     ElectricalBehaviors,
     ElectricalBehavior,

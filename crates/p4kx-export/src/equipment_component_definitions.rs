@@ -152,6 +152,9 @@ definition_query!(
     with_consumable_subtypes_from, languages; languages
 );
 
+/// Selective reads of actor environment and user interface configuration.
+#[path = "environment_query.rs"]
+pub mod environment;
 #[path = "equipment_game_mode_query.rs"]
 pub(in crate::build::catalog_queries) mod game_modes;
 #[path = "weather_query.rs"]

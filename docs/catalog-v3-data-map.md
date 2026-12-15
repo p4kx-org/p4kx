@@ -104,6 +104,10 @@ the scope of the work and does not indicate whether the issue is open.
 | Store pledges | `/shipStorePledges` | Curated pledge identities and store metadata. |
 | Client profiles | `/configurations/clientProfileSettings` | General and VR settings documents. |
 | Electrical behavior | `/configurations/electricalBehaviors` | Component declarations by physical owner. |
+| Water interactions | `/configurations/waterWakes`, `/configurations/thrusterWaterEffects` | Physical slots in the owner's ordered static data. |
+| Actor wind response | `/configurations/actorForceReactions`, `/configurations/actorMovementModifiers` | Sustained forces, impulses and movement thresholds. |
+| Actor status effects | `/configurations/actorStatusEffects` | Ordered stats, statuses, triggers and damage values. |
+| Canvas styles | `/configurations/canvasStyles` | Scene widgets and ordered style tag references, including null slots. |
 | Animation controllers | `/configurations/entityAnimationControllers` | Controller declarations on their source entities. |
 | Component health | `/configurations/turretHealth`, `/definitions/turretHealthModifiers` | Component settings and shared modifiers. |
 | Shared radar settings | `/definitions/radarSystemSharedParams` | Shared definitions with their original physical identities. |

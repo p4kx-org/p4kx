@@ -15,6 +15,9 @@ use super::TestResult;
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_queries::equipment::LoadoutOwnerSelection;
 
+#[path = "../../tests/real_archive/tool_attachment_expectations.rs"]
+mod expectations;
+
 const TOOL_ACTIONS: [&str; 3] = [
     "SWeaponActionMiningParams",
     "SWeaponActionGatheringBeamParams",
@@ -97,12 +100,27 @@ pub(super) fn check_default_attachments(row: &Json, selection: &Json) -> TestRes
         .get("defaultAttachmentsComplete")
         .and_then(Json::as_bool)
         .ok_or("default coverage")?;
+    let unplaced = selection
+        .get("unplacedAttachments")
+        .and_then(Json::as_array)
+        .ok_or("unplaced defaults")?;
+    assert_eq!(complete, unplaced.is_empty(), "default coverage mismatch");
+    for entry in unplaced {
+        assert!(
+            entry
+                .get("reasons")
+                .and_then(Json::as_array)
+                .is_some_and(|reasons| !reasons.is_empty()),
+            "unplaced entry without reasons"
+        );
+    }
     for attachment in defaults {
         assert_eq!(
             attachment.pointer("/port/ownerRecordIndex"),
             row.pointer("/ownerRecordIndex/value")
         );
         for field in [
+            "/declaredContainer/type",
             "/magazineRecordIndex/value",
             "/ammoRecordIndex/value",
             "/attachmentGuid/value",
@@ -120,7 +138,7 @@ pub(super) fn check_live_default_reference(
     parsed: &ParsedCatalogQueries<'_>,
     routes: &[Json],
 ) -> TestResult {
-    let (index, guid) = incomplete_default_owner(routes)?;
+    let (index, guid) = check_tool_defaults(routes)?;
     let summary = parsed.visit_loadout_owners(
         LoadoutOwnerSelection::RecordIndices(&[index]),
         None,
@@ -155,42 +173,47 @@ pub(super) fn check_live_default_reference(
     Ok(())
 }
 
-fn incomplete_default_owner(routes: &[Json]) -> TestResult<(u32, Guid)> {
+fn check_tool_defaults(routes: &[Json]) -> TestResult<(u32, Guid)> {
     let mut defaults = 0_usize;
     let mut incomplete = None;
+    let mut salvage = None;
     for row in routes {
-        if row
-            .pointer("/selection/value/reason")
-            .and_then(Json::as_str)
-            != Some("attachmentMagazine")
-        {
+        let selection = row.pointer("/selection/value").ok_or("selection")?;
+        if selection.get("reason").and_then(Json::as_str) != Some("attachmentMagazine") {
             continue;
         }
         defaults += 1;
-        let complete = row
-            .pointer("/selection/value/defaultAttachmentsComplete")
+        if row
+            .pointer("/ownerRecordIndex/value")
+            .and_then(Json::as_u64)
+            == Some(u64::from(expectations::SALVAGE_REPAIR))
+        {
+            assert!(
+                salvage.replace(selection).is_none(),
+                "multiple salvage repair declarations"
+            );
+        }
+        let complete = selection
+            .get("defaultAttachmentsComplete")
             .and_then(Json::as_bool)
             .ok_or("default attachment coverage")?;
         if !complete {
             assert!(
-                incomplete.replace(row).is_none(),
+                incomplete.replace((row, selection)).is_none(),
                 "multiple incomplete declarations"
             );
         }
     }
     assert_eq!(defaults, 27, "all affected declarations");
-    let row = incomplete.ok_or("one incomplete declaration")?;
-    let empty = row
-        .pointer("/selection/value/defaultAttachments")
-        .and_then(Json::as_array)
-        .ok_or("default attachments")?;
-    assert!(empty.is_empty(), "no substitute for the missing target");
+    let (row, grapple) = incomplete.ok_or("one incomplete declaration")?;
+    expectations::check_salvage_repair(salvage.ok_or("salvage repair declaration")?)?;
+    expectations::check_grapple(grapple)?;
     let index = u32::try_from(
         row.pointer("/ownerRecordIndex/value")
             .and_then(Json::as_u64)
             .ok_or("physical owner")?,
     )?;
-    assert_eq!(index, 111_099, "the nominated LIVE owner");
+    assert_eq!(index, expectations::GRAPPLE, "the nominated LIVE owner");
     let guid = row
         .pointer("/ownerGuid/value")
         .and_then(Json::as_str)

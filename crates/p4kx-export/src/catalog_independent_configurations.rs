@@ -29,6 +29,10 @@ use crate::{CatalogError, CatalogOptions};
 use entity_animation_controller::{EntityAnimationController, KIND as ANIMATION_CONTROLLERS};
 use loot_generation_component::{KIND as LOOT_GENERATION, LootGenerationComponent};
 
+#[path = "actor_environment.rs"]
+pub(crate) mod actor_environment;
+#[path = "canvas_styles.rs"]
+pub(crate) mod canvas_styles;
 #[path = "independent_component_table.rs"]
 mod component_table;
 #[path = "consumable_tables.rs"]
@@ -57,6 +61,8 @@ pub(crate) mod mining_configurations;
 pub(super) mod ordered_curve;
 #[path = "turret_health.rs"]
 pub(crate) mod turret_health;
+#[path = "water_interactions.rs"]
+pub(crate) mod water;
 #[path = "worn_gear_tables.rs"]
 pub(crate) mod worn_gear;
 use consumables::{ConsumableConfigurations, ConsumableTables};
@@ -98,6 +104,11 @@ pub(crate) struct IndependentConfigurationTables<'source> {
     resource_network_parameters: CatalogTable<ResourceNetworkConfiguration<'source>>,
     radar_options: CatalogTable<RadarOptionsConfiguration<'source>>,
     electrical_behaviors: CatalogTable<ElectricalBehavior<'source>>,
+    canvas_styles: CatalogTable<canvas_styles::CanvasStyles<'source>>,
+    #[serde(flatten)]
+    water: water::WaterTables<'source>,
+    #[serde(flatten)]
+    actor_environment: actor_environment::ActorEnvironmentTables<'source>,
     mission_boards: CatalogTable<MissionBoard<'source>>,
     entity_animation_controllers: CatalogTable<EntityAnimationController<'source>>,
     loot_generation: CatalogTable<LootGenerationComponent<'source>>,
@@ -140,15 +151,9 @@ pub(crate) fn read<'source>(
     jump_owners: &HashSet<u32>,
 ) -> Result<IndependentConfigurations<'source>, CatalogError> {
     let (recovery, recovery_numbers) = read_recovery(forge, projection, options, collected)?;
-    let (game_mode, mut configuration_numbers) =
-        read_game_mode(forge, projection, options, collected)?;
-    let mut components = PhysicalComponents {
-        forge,
-        projection,
-        options,
-        collected,
-        numbers: &mut configuration_numbers,
-    };
+    let (game_mode, mut numbers) = read_game_mode(forge, projection, options, collected)?;
+    let mut components =
+        PhysicalComponents::new(forge, projection, options, collected, &mut numbers);
     let electrical_behaviors = components.electrical_behaviors()?;
     let jump_drive_definitions = components.jump_definitions()?;
     let flight = FlightConfigurationTables::read(&mut components)?;
@@ -176,6 +181,9 @@ pub(crate) fn read<'source>(
             resource_network_parameters: game_mode.resource_network_parameters,
             radar_options: game_mode.radar_options,
             electrical_behaviors,
+            canvas_styles: components.canvas_styles()?,
+            water: water::WaterTables::read(&mut components)?,
+            actor_environment: actor_environment::ActorEnvironmentTables::read(&mut components)?,
             mission_boards,
             entity_animation_controllers,
             loot_generation,
@@ -197,7 +205,7 @@ pub(crate) fn read<'source>(
         mining_laser_globals,
         weapon_procedural,
         recovery_numbers,
-        configuration_numbers,
+        configuration_numbers: numbers,
     })
 }
 

@@ -26,6 +26,9 @@ use crate::mission_entry_source::origins::IDENTITY_AND_STANDING;
 use crate::mission_standing::requirement_paths;
 use crate::resource_integer::ResourceInt64;
 
+#[cfg(test)]
+#[path = "contract_template_witness.rs"]
+mod template_witness;
 #[path = "contract_terms.rs"]
 mod terms;
 
@@ -173,11 +176,7 @@ impl<'read, 'source> Contract<'read, 'source> {
             min_standing_guid: row.min_standing_guid,
             max_standing_guid: row.max_standing_guid,
             standing_requirements: &row.standing_requirements,
-            terms: Terms::read(
-                &row.cooldown,
-                &row.facts,
-                titles.missing_template_target.as_ref(),
-            )?,
+            terms: Terms::read(row, titles)?,
             handler_not_for_release: row.handler_not_for_release,
             handler_work_in_progress: row.handler_work_in_progress,
             not_for_release: row.not_for_release,

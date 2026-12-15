@@ -207,7 +207,7 @@ impl<'query> Query<'query> {
         }
     }
 
-    pub(super) fn resolve(
+    pub(in crate::build::catalog_queries::equipment) fn resolve(
         &self,
         origins: &CatalogOrigins,
         wanted: Vec<Wanted>,

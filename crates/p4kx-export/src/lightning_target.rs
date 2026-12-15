@@ -199,7 +199,7 @@ impl<'source> LightningRange<'source> {
         &self.source
     }
 
-    fn read(
+    pub(in crate::catalog_v3) fn read(
         fields: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {

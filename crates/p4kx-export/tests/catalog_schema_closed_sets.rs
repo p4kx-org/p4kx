@@ -94,6 +94,7 @@ const CONTROL_TYPES: &[&str] = &[
     "TemplateTagInterpretation",
     "TemplateValueStatus",
     "TerrainGuidLinkState",
+    "UnplacedAttachmentReason",
 ];
 const OPEN_TYPES: &[&str] = &[
     "ArchiveKeyState",

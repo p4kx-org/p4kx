@@ -257,6 +257,12 @@ the shared provenance tables and references into them.
 | `definitions.flareLibraries` | Physical lens flare libraries, ordered effect elements, typed parameters and directory-only texture links with per-value provenance ([contract](catalog-flare-libraries.md)) |
 | `configurations.radarAudio` | Authored radar audio XML with physical identity, typed fields and original sound event tokens. [Radar audio](catalog-radar-audio.md) |
 | `configurations.electricalBehaviors` | Original electrical behaviour Records with ordered lightning effects and target modes. [Weather configurations](catalog-weather.md) |
+| `configurations.waterWakes` | Physical wake slots, speed, foam and hit depth ranges, noise, width and simulation size. [Water interactions](catalog-sdk.md#water-interactions) |
+| `configurations.thrusterWaterEffects` | Water interaction cutoff speed on the original thruster item. |
+| `configurations.actorForceReactions` | Sustained wind, lean and impulse settings. [Actor and canvas queries](catalog-sdk.md#actor-and-canvas-queries) |
+| `configurations.actorMovementModifiers` | Wind thresholds for movement slowdown and sprinting. |
+| `configurations.actorStatusEffects` | Ordered stats, status effects, triggers and damage values. |
+| `configurations.canvasStyles` | Scene widgets with their ordered, nullable style tag references. |
 | `definitions.manufacturers` | Source-family availability and directly sourced Manufacturer rows in GUID order, including typed Localization and canonical text references ([contract](catalog-manufacturer-types.md)) |
 | `items` | The items, ordered by GUID |
 | `ships` | The ships and ground vehicles, ordered by GUID |

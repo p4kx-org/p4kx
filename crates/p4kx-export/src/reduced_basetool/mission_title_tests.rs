@@ -14,6 +14,8 @@ use crate::catalog_queries::CatalogRecordSelection;
 
 #[path = "mission_title_assertions.rs"]
 mod assertions;
+#[path = "contract_choice_tests.rs"]
+mod choices;
 #[path = "mission_title_fixture.rs"]
 mod fixture;
 
@@ -274,14 +276,7 @@ fn keeps_a_title_with_one_verified_missing_template() -> TestResult {
             let title_rows = array(&titles, "rows")?;
             assert_eq!(rows.len(), 3);
             assert_eq!(title_rows.len(), 3);
-            let diagnostic = json!({
-                "kind": "verifiedMissingTemplateTarget",
-                "targetGuid": {
-                    "state": "present",
-                    "value": "11111111-1111-1111-1111-111111111111",
-                    "containsEncryptedSource": true
-                }
-            });
+            let diagnostic = assertions::missing_template_diagnostic();
             for ((contract, title), canonical) in
                 rows.iter().zip(title_rows).zip(&input.mission_titles)
             {

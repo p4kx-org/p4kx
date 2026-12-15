@@ -451,6 +451,50 @@ Record index. The query shares the catalog's source projection for lightning eff
 their ordered target modes. Reuse a parsed session or an already decoded DataForge Entry
 for repeated lookups. [Weather configurations](catalog-weather.md)
 
+## Water interactions
+
+Use `catalog_queries::equipment::water::with_water_wakes` and
+`with_thruster_water_effects` for `configurations.waterWakes` and
+`configurations.thrusterWaterEffects`. Both accept `CatalogRecordSelection`.
+For an interactive inspection, keep a parsed session and call its methods of the same name.
+
+```powershell
+p4kx catalog $archive --filter argo_atls_geo_ikti_ntls --provenance full --out wakes.json
+p4kx catalog $archive --filter aegs_avenger_thruster --out thruster.json
+```
+
+Each row identifies its owner by GUID, record path and physical record index.
+`componentOrdinal` indexes the full `StaticEntityClassData` array from zero.
+Several wake entries can share one owner. A thruster's `cutoffSpeed` belongs to the
+thruster item. Select that item's path or GUID when querying its water effect.
+
+`speedRange`, `foamRange` and `hitDepthRange` keep their authored minimum and maximum.
+`foamNoiseStrength`, `foamWidthExponent` and `waterSimSize` are individual numbers.
+Read each source state before using its value. An older archive can contain a wake or
+thruster entry with absent fields. A present zero retains its floating-point bits.
+
+## Actor and canvas queries
+
+The following session methods also have free functions in
+`catalog_queries::equipment::component_definitions::environment`.
+Each accepts the same record selection as the water queries.
+
+| Method | Configuration | Data |
+| --- | --- | --- |
+| `with_actor_force_reactions` | `actorForceReactions` | Sustained wind-to-lean range and wind impulse settings |
+| `with_actor_movement_modifiers` | `actorMovementModifiers` | Smoothing, angles, force thresholds and slowdown multiplier |
+| `with_actor_status_effects` | `actorStatusEffects` | Stats, effect setups, statuses and ordered triggers |
+| `with_canvas_styles` | `canvasStyles` | Ordered scene slots, widget names and style tag references |
+
+Follow `actorStats[i].effectSetup.actorStatuses[j].statusEffectTriggers[k].value`
+through the sourced values to inspect `baseDamage`, `minDamage` and `damageFalloff`.
+The trigger type and the concrete value type describe how the source stores the effect.
+The catalog reports authored values. Applying them to a player requires runtime context.
+
+For a canvas, preserve the indices in `scene[i].styleTags[j]` while reading each slot's
+state. An explicit `null` occupies a slot. Filtering it out changes the position of
+subsequent tags. Use a present reference's GUID to compare targets across builds.
+
 ## Particle libraries
 
 Use `catalog_queries::particle_libraries::read_particle_libraries` to select the
@@ -3448,6 +3492,10 @@ Use `equipment::with_weapon_sources`, its decoded-Entry form or the correspondin
 methods with one physical Item Record index. The snapshot contains the authored rows of
 `configurations.weaponActions`, `configurations.ammoContainers` and `declarations.ammoBindings`
 for that Item, with the same values, states and encryption markers as the Catalog.
+For weapon components with ports the query also resolves the immediate loadout
+and reads the mounted container declarations. Consult the
+[default attachment evidence](catalog-basetool-scope.md#default-attachment-evidence)
+on each `weaponMagazineSlots` value to check placement coverage.
 
 Use `equipment::visit_weapon_sources` and its decoded-Entry, session or parsed forms for a
 full or GUID-scoped scan. It calls the visitor in physical Record order with one owner index

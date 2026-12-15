@@ -82,6 +82,9 @@ mod canonical_ship;
 #[path = "real_archive_canonical_item_variant_sdk.rs"]
 mod canonical_item;
 
+#[path = "real_archive_tool_attachments.rs"]
+mod tool_attachments;
+
 #[path = "real_archive_variant_parity.rs"]
 mod variant_parity;
 

@@ -188,3 +188,51 @@ fn requires_template_diagnostics_for_unreadable_contract_value_and_layer_pairs()
     );
     Ok(())
 }
+
+#[test]
+fn template_diagnostics_cover_each_affected_default_with_a_present_title()
+-> Result<(), Box<dyn std::error::Error>> {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let path = "/catalog/projections/contracts/rows";
+    let mut check = |row: &Value, valid: bool| -> Result<(), Box<dyn std::error::Error>> {
+        *document.pointer_mut(path).ok_or("contract rows")? = json!([row]);
+        assert_eq!(validator.is_valid(&document), valid, "{row}");
+        Ok(())
+    };
+    let diagnosed = diagnosed_row(false);
+    let cell = &diagnosed["title"];
+    let diagnostic = &diagnosed["titleDiagnostic"];
+    let choice = json!({"value": cell, "layer": cell, "diagnostic": diagnostic});
+    let row = json!({
+        "fieldOrigins": contract_origins(), "templateGuid": null, "canBeShared": choice,
+        "title": {"state": "present", "value": "fixture_title", "containsEncryptedSource": true}
+    });
+    check(&row, true)?;
+    let mut both = row.clone();
+    both["illegal"] = choice;
+    check(&both, true)?;
+    both.as_object_mut().ok_or("row")?.remove("canBeShared");
+    check(&both, true)?;
+    for (field, invalid) in [
+        ("titleDiagnostic", diagnostic.clone()),
+        ("title", Value::Null),
+        ("templateGuid", diagnostic["targetGuid"]["value"].clone()),
+    ] {
+        let mut bad = row.clone();
+        bad[field] = invalid;
+        check(&bad, false)?;
+    }
+    for (pointer, invalid) in [
+        ("/title/state", json!("absent")),
+        ("/title/value", Value::Null),
+        ("/canBeShared/diagnostic/targetGuid/value", json!("invalid")),
+        ("/canBeShared/layer/containsEncryptedSource", json!(false)),
+        ("/canBeShared/value/state", json!("present")),
+    ] {
+        let mut bad = row.clone();
+        *bad.pointer_mut(pointer).ok_or("fixture member")? = invalid;
+        check(&bad, false)?;
+    }
+    Ok(())
+}

@@ -52,6 +52,8 @@ pub(super) mod crafters;
 pub(super) mod dismantle;
 #[path = "sdk_entity_animation_route.rs"]
 pub(super) mod entity_animation;
+#[path = "sdk_environment_routes.rs"]
+mod environment;
 #[path = "sdk_facility_route.rs"]
 mod facilities;
 #[path = "sdk_facility_interior_coverage_route.rs"]
@@ -224,6 +226,7 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
         loadout_assortments::read()?,
     ];
     routes.extend(container_placements::read(&archive, fixtures::ROOT)?);
+    routes.extend(environment::read()?);
     routes.push(starmap_object_placement::read()?);
     routes.push(archive_entries::read_physical_shop()?);
     routes.push(loot_container::read()?);

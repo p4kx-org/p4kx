@@ -103,11 +103,12 @@ pub(crate) struct Wanted {
     pub(crate) kind: EntityKind,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct SelectedSources<'rows, 'source> {
     pub(crate) ledger: &'rows ExportLedger,
     pub(crate) alignment: &'rows ItemAlignmentRows<'source>,
     pub(crate) has_selected_items: bool,
+    pub(crate) ammo_bindings:
+        &'rows mut [crate::catalog_v3::catalog_ammo_bindings::AmmoBinding<'source>],
 }
 
 /// Shared origin seed and physical configuration reader for a resolved Loadout scan.

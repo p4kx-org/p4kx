@@ -7,6 +7,7 @@ use std::sync::Arc;
 use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{CancelToken, Guid, ProvenanceMode};
 
+use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments::AttachmentIndex;
 use crate::catalog_v3::catalog_item_alignment::AlignmentIndex;
 use crate::contract_loadout::{EntityKind, Loadout, LoadoutPort};
 use crate::{CatalogError, CatalogReadFailure, LoadoutSummary};
@@ -61,7 +62,7 @@ pub(crate) fn loadouts<'f>(
     entities: &Arc<Entities<'f>>,
     wanted: impl Iterator<Item = Wanted>,
     known: &HashSet<Guid>,
-    sources: SelectedSources<'_, 'f>,
+    sources: &mut SelectedSources<'_, 'f>,
     input: &crate::build::original_input::OriginalCatalogInput<'_, 'f>,
     cancel: Option<&CancelToken>,
 ) -> Result<Loadouts<'f>, CatalogError> {
@@ -71,6 +72,7 @@ pub(crate) fn loadouts<'f>(
     let mut summary = LoadoutSummary::default();
     let mut outside = HashSet::new();
     let mut alignment = AlignmentIndex::new(sources.alignment)?;
+    let mut attachments = AttachmentIndex::new(sources.ammo_bindings, cancel)?;
     let evidence = resolution::ResolverEvidence {
         mount_flags: if sources.has_selected_items {
             ledger::MountFlagCapture::OriginalAndNormalized
@@ -97,6 +99,7 @@ pub(crate) fn loadouts<'f>(
         summary.add_entry(&entry, known, &mut outside);
         if sources.has_selected_items {
             mounts.observe(&entry)?;
+            attachments.observe(&entry, known)?;
         }
         entries.append(entry)?;
         Ok(())

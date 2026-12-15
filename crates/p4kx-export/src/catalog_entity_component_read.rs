@@ -31,7 +31,7 @@ mod prepared;
 pub(super) use prepared::PreparedComponent;
 
 const ENTITY: &str = "EntityClassDefinition";
-const COMPONENTS: &str = "Components";
+const STATIC_DATA: &str = "StaticEntityClassData";
 const DEPENDENCY: ExportSourceRole = ExportSourceRole::Dependency;
 
 pub(super) struct ComponentRead<'source, Row> {
@@ -45,6 +45,17 @@ pub(super) struct ComponentRead<'source, Row> {
 pub(super) struct ComponentKind {
     pub(super) source_type: &'static str,
     pub(super) inspection: ConfigurationInspection,
+}
+
+impl ComponentKind {
+    const fn array_field(self) -> &'static str {
+        match self.inspection {
+            ConfigurationInspection::WaterWake | ConfigurationInspection::ThrusterWater => {
+                STATIC_DATA
+            }
+            _ => "Components",
+        }
+    }
 }
 
 pub(super) type Projection<'source, Row> = fn(
@@ -268,7 +279,7 @@ impl<'source, Row> ComponentRead<'source, Row> {
         kind: &ComponentKind,
         project: Projection<'source, Row>,
     ) -> Result<(), CatalogError> {
-        let Some(Value::Array(components)) = tree.field(COMPONENTS) else {
+        let Some(Value::Array(components)) = tree.field(kind.array_field()) else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
         let scope = input.record_scope(admission.record(), tree)?;

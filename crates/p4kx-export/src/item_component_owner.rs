@@ -90,7 +90,7 @@ impl ComponentOwner {
         &self.owner_guid
     }
 
-    /// Borrows the original Components array position.
+    /// Borrows the physical position in the component or static data array.
     #[must_use]
     pub const fn component_ordinal(&self) -> &SourcedValue<u32> {
         &self.component_ordinal

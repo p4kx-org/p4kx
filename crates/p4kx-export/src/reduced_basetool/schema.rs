@@ -68,9 +68,9 @@ pub fn basetool_catalog_schema() -> Value {
     let guid = generator.subschema_for::<CatalogGuid>();
     let counts = generator.subschema_for::<MountCounts>();
     let vehicle = generator.subschema_for::<VehicleMountCounts>();
-    let projections = weapon_fields::definitions(&mut generator, &state, &guid);
+    let weapon_definitions = weapon_fields::definitions(&mut generator, &state, &guid);
     let mut definitions = generator.definitions().clone();
-    definitions.extend(projections);
+    definitions.extend(weapon_definitions);
     definitions.insert(
         MOUNT_EDITABILITY.to_owned(),
         mount_editability(&counts, &vehicle),
@@ -178,6 +178,7 @@ fn table_for(path: &str) -> Value {
         super::shops::RESOLUTIONS => shop_diagnostics::resolutions(),
         mission_titles::PATH => template_diagnostics::projected_titles(),
         contracts::PATH => template_diagnostics::contracts(),
+        super::weapon_actions::PATH => weapon_fields::actions(),
         super::weapon_combat_bases::PATH => weapon_fields::modes(),
         super::weapon_projectile_ammo_selections::PATH => weapon_fields::selections(),
         _ => json!({"$ref": TABLE}),

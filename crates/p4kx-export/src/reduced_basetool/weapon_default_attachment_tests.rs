@@ -48,6 +48,25 @@ fn ignored_primary_keeps_the_physical_default_as_separate_evidence() -> TestResu
         );
         assert_eq!(attachment.get("magazineRecordIndex"), Some(&cell(mounted)));
         assert_eq!(attachment.get("ammoRecordIndex"), Some(&cell(other)));
+        assert_eq!(
+            attachment.get("declaredContainer"),
+            Some(&json!({"type": "none"}))
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn ignored_primary_still_matches_the_mounted_record() -> TestResult {
+    super::with_queries(|parsed, forge, scratch| {
+        let targets = Selected::read(parsed, None, None)?;
+        let owner = super::record_index(forge, fixture::PRIMARY_TOOL)?;
+        let row = project(parsed, scratch, owner, &targets)?;
+        let route = declaration(&row, "attachmentMagazine")?;
+        assert_eq!(
+            route.pointer("/defaultAttachments/0/declaredContainer"),
+            Some(&json!({"type": "primary"}))
+        );
         Ok(())
     })
 }
@@ -81,6 +100,10 @@ fn conditional_slots_retain_order_repeats_and_unevaluated_conditions() -> TestRe
             slot(alternate, "null"),
         ]));
         assert_eq!(route.get("secondaryMagazines"), Some(&expected));
+        assert_eq!(
+            route.pointer("/defaultAttachments/0/declaredContainer"),
+            Some(&json!({"type": "secondary", "slotIndex": 1}))
+        );
         Ok(())
     })
 }
@@ -110,6 +133,22 @@ fn ambiguous_and_missing_targets_do_not_create_a_default_binding() -> TestResult
             );
             assert_eq!(route.get("defaultAttachments"), Some(&json!([])));
             assert_eq!(route.get("defaultAttachmentsComplete"), Some(&json!(false)));
+            let [entry] = route["unplacedAttachments"]
+                .as_array()
+                .ok_or("unplaced")?
+                .as_slice()
+            else {
+                return Err("only the occupied port is unplaced".into());
+            };
+            assert_eq!(entry.get("portName"), Some(&cell("module")));
+            assert!(entry["entityClassReference"]["value"].is_string());
+            assert_eq!(entry.get("entityClassName"), Some(&Value::Null));
+            let reason = if target.is_some() {
+                "ambiguousContainer"
+            } else {
+                "unknownEntity"
+            };
+            assert_eq!(entry.get("reasons"), Some(&json!([reason])));
         }
         Ok(())
     })
@@ -122,6 +161,8 @@ fn competing_declarations_and_action_candidates_keep_distinct_reasons() -> TestR
         let owner = super::record_index(forge, fixture::COMPETING_TOOL)?;
         let row = project(parsed, scratch, owner, &targets)?;
         let route = declaration(&row, "competingDeclarations")?;
+        assert_eq!(route.get("defaultAttachmentsComplete"), Some(&json!(true)));
+        assert_eq!(route.get("unplacedAttachments"), Some(&json!([])));
         let direct = super::record_index(forge, fixture::PRIMARY)?;
         let linked = super::record_index(forge, fixture::SECONDARY)?;
         assert_eq!(route.get("directAmmoRecordIndex"), Some(&cell(direct)));

@@ -5,12 +5,26 @@ use p4kx_extraction::{SourceUseRole, SourceUses, SourceValue, SourcedValue, Valu
 
 use super::Observed;
 use crate::catalog_read::original::OriginalValuePart;
+use crate::record_header_field::RecordHeaderField;
 use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError};
 
 impl<'source> Observed<'_, '_, '_, 'source> {
     pub(in crate::catalog_v3) const fn sources(&self) -> &SourceUses {
         self.originals.sources()
+    }
+
+    pub(in crate::catalog_v3) fn owner_record_path(
+        &self,
+    ) -> Result<SourcedValue<&'source str>, CatalogError> {
+        let tree = self.originals.scope().tree();
+        self.input
+            .origins()
+            .record(tree.record_index())
+            .header_conversion(
+                RecordHeaderField::FileName,
+                SourceValue::Present(tree.record_path()),
+            )
     }
 
     /// Binds a selected component to its original Components prefix.

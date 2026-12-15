@@ -151,13 +151,13 @@ pub enum DpsUnit {
     DamagePointsPerSecond,
 }
 
-/// Unit of nominal distance unit.
+/// Unit for distances in the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("x-p4kx-vocabularyClass" = "control"))]
 #[non_exhaustive]
 pub enum DistanceUnit {
-    /// Metres of nominal projectile travel.
+    /// Distance in metres.
     Metres,
 }
 

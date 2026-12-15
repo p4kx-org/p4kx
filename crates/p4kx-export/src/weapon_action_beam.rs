@@ -103,6 +103,14 @@ impl<'source> BeamAction<'source> {
         &self.damage_per_second
     }
 
+    pub(crate) const fn full_damage_range(&self) -> &SourcedValue<ResourceFloat32> {
+        &self.full_damage_range
+    }
+
+    pub(crate) const fn zero_damage_range(&self) -> &SourcedValue<ResourceFloat32> {
+        &self.zero_damage_range
+    }
+
     pub(crate) const fn hit_type(&self) -> &SourcedValue<&'source str> {
         &self.hit_type
     }

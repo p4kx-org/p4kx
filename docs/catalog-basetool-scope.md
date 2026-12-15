@@ -324,10 +324,56 @@ Older documents can omit this field. Resolve `magazineRecordIndex` against
 - `defaultAttachments[]` lists resolved direct mounts with a unique container
   and a verified target. Each carries its physical `port`, `portName`,
   `attachmentGuid`, `magazineRecordIndex` and `ammoRecordIndex`. These indexes
-  describe the default module. They do not prove which action runs. A false
-  `defaultAttachmentsComplete` indicates incomplete coverage, including
-  unresolved or ambiguous attachments. Keep any observed entries. An empty
-  list alone says nothing about runtime selection.
+  describe the default module. They do not prove which action runs.
+
+### Default attachment evidence
+
+Each mount's `declaredContainer.type` compares its magazine **Record index**
+with the declarations of this physical weapon component.
+
+| Type | Meaning |
+| --- | --- |
+| `primary` | Matches `ammoContainerRecord`. On an `attachmentMagazine` row the mount stands in for the ignored primary container. |
+| `secondary` | Matches a secondary declaration. `declaredContainer.slotIndex` is the zero-based position in the original array, including empty and conditional slots. |
+| `none` | No resolved declaration names this Record. |
+
+The primary match takes precedence. For repeated secondary matches the first
+position wins. The full ordered list remains in `secondaryMagazines`. Neither
+a similar class name nor shared ammunition establishes a match. On LIVE
+change 13220821 the salvage repair tool mounts Record 81934 on
+`magazine_attach` (`primary`) and Record 81928 on `canister_attach` (`none`).
+The latter's `_filled` variant has a different Record index.
+
+Keep the observed mounts even when `defaultAttachmentsComplete` is false.
+In that case `unplacedAttachments[]` contains at least one entry. Each has
+the available `portName` cell, the authored `entityClassName` or
+`entityClassReference` cell and a nonempty `reasons` array. Unavailable
+selectors are JSON null. Empty ports and resolved items without a container
+do not by themselves create a gap. Complete coverage has an empty list.
+
+| Reason | Interpretation |
+| --- | --- |
+| `undeclaredPort` | The source loadout names a port absent from the item's declarations. |
+| `unknownEntity` | The authored class or Reference has no matching Entity in this Build. |
+| `ambiguousEntity` | The authored selector matches multiple physical Records. |
+| `ambiguousContainer` | The target declares multiple container components. |
+| `unresolvedAmmo` | The container's primary ammunition link has no resolved target. |
+| `outsideScope` | The export does not include the mounted target's component data. |
+| `unreadable` | The exporter lacks readable evidence for the entry or its placement. If the owner inventory itself is incomplete and no entry can be identified, all three identity fields are null. |
+
+The first five reasons describe source data. The last two describe export
+coverage. Reasons can coexist. For example, on LIVE change 13220821
+`grin_multitool_01_default_grapple` names `grapple_attach` and
+`grin_multitool_01_grapple`. The same entry carries both `undeclaredPort`
+and `unknownEntity`. Its three empty neighbours add no diagnostics.
+
+The full Catalog carries the same evidence in the `value` of each
+`weaponMagazineSlots` row of `declarations.ammoBindings`, using sourced
+cells. The reduced Catalog uses its compact cells. Older documents can
+omit `declaredContainer` and `unplacedAttachments`. Treat a missing field
+as unknown.
+
+### Weapon combat bases
 
 `projections.weaponCombatBases` keeps each root mode and the projectable
 children under its `modeIndex`. Join the component and the
@@ -662,21 +708,34 @@ source references and fields outside the selected contract.
 
 ## Mission title diagnostics
 
-A scalar authored `template` reference with no matching Record in the
-same DataForge retains the contract and title rows under
-`projections.contracts` and `projections.missionTitles`. Both have the same
-optional `titleDiagnostic.kind = "verifiedMissingTemplateTarget"` and
-`titleDiagnostic.targetGuid` cell with the authored GUID and its encryption
-marker. The title keeps its canonical `unreadable` state and null value,
-with no translations or protected text references. The diagnostic applies
-when the missing Template is the sole failed title selector and no usable
-title was selected. The same verified template can be the sole failed
-default selector for the contract's `canBeShared` or `illegal` choice.
-Each affected choice gets a `diagnostic` equal to its row's
-`titleDiagnostic` and preserves its own unreadable value and layer cells,
-including their independent encryption markers. Other incomplete fields
-prevent complete publication. These diagnostics are additive in reduced
-format version 1.
+The producer verifies a missing template by checking the authored scalar
+`template` reference against the same DataForge. It retains the contract
+and title rows under `projections.contracts` and `projections.missionTitles`.
+Each diagnostic has `kind = "verifiedMissingTemplateTarget"` and a
+`targetGuid` cell with the authored GUID and its encryption marker.
+
+When the contract supplies a readable title, both rows keep the selected
+title key and omit `titleDiagnostic`. The mission title keeps its translations
+and protected text references. The missing template can be the sole failed
+selector for `canBeShared`, `illegal`, or both. Each affected choice carries
+its own `diagnostic`. A choice with a usable override keeps its selected
+value and layer and has no diagnostic. The contract's `templateGuid` is null.
+
+When the missing template is the sole failed title selector and no usable
+title was selected, both rows carry the same `titleDiagnostic`. The title
+keeps its canonical `unreadable` state and null value, with no translations
+or protected text references. If that same template is the only failed
+default selector for `canBeShared` or `illegal`, each affected choice
+carries a `diagnostic` equal to its row's `titleDiagnostic`.
+
+Each diagnosed choice keeps its `value` and `layer` cells in the
+`unreadable` state with null values and independent encryption markers.
+The structural schema validates each diagnostic and its associated cells.
+The producer verifies that all diagnostics for a contract refer to the
+same authored target.
+Other incomplete fields prevent publication. The reduced format stays at
+version 1 with catalog schema version 3. Regenerate the structural schema
+to validate a choice diagnostic independently of a title diagnostic.
 
 ## Internal reputation and mission-board producer slice
 

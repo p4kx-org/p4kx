@@ -19,6 +19,9 @@ use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::source_value_catalog::SourceRecordReference;
 
+#[path = "weapon_attachments.rs"]
+pub(crate) mod weapon_attachments;
+
 /// The original ammunition links authored on a physical Item component.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]

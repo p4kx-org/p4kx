@@ -290,6 +290,12 @@ impl<'query> Query<'query> {
         item_filter: Option<&'options Filter>,
     ) -> Result<ReadOptions<'options>, CatalogError> {
         Ok(ReadOptions {
+            loadouts: super::loadout_query::read::Query {
+                archive: self.archive,
+                entry: self.entry,
+                forge: self.forge,
+                cancel: self.cancel,
+            },
             alignment: if matches!(
                 family,
                 Family::Attachments | Family::ItemPorts | Family::DeclaredEquipment

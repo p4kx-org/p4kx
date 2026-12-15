@@ -45,6 +45,10 @@ mod loadout_query;
 #[path = "equipment_flight_query.rs"]
 pub mod flight;
 
+/// Water interaction parameters from physical static entity data.
+#[path = "water_query.rs"]
+pub mod water;
+
 /// Selective reads of original EMP, ordnance, missile and explosion data.
 #[path = "equipment_ordnance_query.rs"]
 pub mod ordnance;

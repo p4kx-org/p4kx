@@ -374,6 +374,134 @@
       ],
       "type": "object"
     },
+    "ActorEffectSetup": {
+      "description": "One concrete setup with the statuses it owns directly.",
+      "properties": {
+        "actorStatuses": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfActorStatus",
+          "description": "Original slots, absent on a preset selector."
+        },
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "actorStatuses",
+        "additionalFields",
+        "sourceType"
+      ],
+      "type": "object"
+    },
+    "ActorEffectTrigger": {
+      "description": "An effect declaration with its trigger interval and original value.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "statusEffectType": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original effect label."
+        },
+        "triggerMaxThreshold": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Upper bound of the trigger interval."
+        },
+        "triggerMinThreshold": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Lower bound of the trigger interval."
+        },
+        "value": {
+          "$ref": "#/$defs/SourcedValueOfActorEffectValue",
+          "description": "Effect value in the original pointer family."
+        }
+      },
+      "required": [
+        "additionalFields",
+        "sourceType",
+        "statusEffectType",
+        "triggerMaxThreshold",
+        "triggerMinThreshold",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ActorEffectValue": {
+      "description": "Authored damage coefficients when supplied by the concrete effect value.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "baseDamage": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Base damage coefficient."
+        },
+        "damageFalloff": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Original falloff coefficient."
+        },
+        "minDamage": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Minimum damage coefficient."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "baseDamage",
+        "damageFalloff",
+        "minDamage",
+        "sourceType"
+      ],
+      "type": "object"
+    },
+    "ActorForceReactions": {
+      "description": "Physical force reaction Record with its sustained wind response.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        },
+        "sustainedForceConfig": {
+          "$ref": "#/$defs/SourcedValueOfSustainedForceConfig"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "source",
+        "sustainedForceConfig"
+      ],
+      "type": "object"
+    },
+    "ActorMovementModifiers": {
+      "description": "Physical movement Record with modifiers applied by external forces.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "externalForceModifiers": {
+          "$ref": "#/$defs/SourcedValueOfExternalForceModifiers"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "externalForceModifiers",
+        "source"
+      ],
+      "type": "object"
+    },
     "ActorProceduralRecoilConfig": {
       "description": "Ordered recoil setups belonging to one physical actor recoil configuration.",
       "properties": {
@@ -415,6 +543,32 @@
         "additionalFields",
         "filter",
         "sourceType"
+      ],
+      "type": "object"
+    },
+    "ActorStat": {
+      "description": "One named statistic and its original status setup.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "effectSetup": {
+          "$ref": "#/$defs/SourcedValueOfActorEffectSetup",
+          "description": "Owned effect configuration or preset selector."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "statType": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original statistic label."
+        }
+      },
+      "required": [
+        "additionalFields",
+        "effectSetup",
+        "sourceType",
+        "statType"
       ],
       "type": "object"
     },
@@ -493,6 +647,52 @@
         "filterByStanceState",
         "filterByState",
         "filterName"
+      ],
+      "type": "object"
+    },
+    "ActorStatus": {
+      "description": "One named status and the effect triggers attached to it.",
+      "properties": {
+        "actorStatusType": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original status label."
+        },
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "statusEffectTriggers": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfActorEffectTrigger",
+          "description": "Trigger slots including null pointers."
+        }
+      },
+      "required": [
+        "actorStatusType",
+        "additionalFields",
+        "sourceType",
+        "statusEffectTriggers"
+      ],
+      "type": "object"
+    },
+    "ActorStatusEffects": {
+      "description": "Physical status component with its ordered actor statistics.",
+      "properties": {
+        "actorStats": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfActorStat"
+        },
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        }
+      },
+      "required": [
+        "actorStats",
+        "additionalFields",
+        "source"
       ],
       "type": "object"
     },
@@ -4899,6 +5099,38 @@
       ],
       "type": "object"
     },
+    "CanvasStyles": {
+      "description": "A canvas with its scene slots in authored order.",
+      "properties": {
+        "scene": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfCanvasWidgetStyles"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        }
+      },
+      "required": [
+        "scene",
+        "source"
+      ],
+      "type": "object"
+    },
+    "CanvasWidgetStyles": {
+      "description": "A scene widget's name and ordered Tag references, including explicit null slots.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "styleTags": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfSourceRecordReference"
+        }
+      },
+      "required": [
+        "name",
+        "styleTags"
+      ],
+      "type": "object"
+    },
     "CapacityStatus": {
       "description": "Outcome of the original Cargo Grid capacity projection.",
       "oneOf": [
@@ -5521,6 +5753,15 @@
     "CatalogConfigurations": {
       "description": "Contextual configurations referring to their physical owners.",
       "properties": {
+        "actorForceReactions": {
+          "$ref": "#/$defs/CatalogTableOfActorForceReactions"
+        },
+        "actorMovementModifiers": {
+          "$ref": "#/$defs/CatalogTableOfActorMovementModifiers"
+        },
+        "actorStatusEffects": {
+          "$ref": "#/$defs/CatalogTableOfActorStatusEffects"
+        },
         "ammoContainers": {
           "$ref": "#/$defs/CatalogTableOfAmmoContainer"
         },
@@ -5529,6 +5770,9 @@
         },
         "blueprintTiers": {
           "$ref": "#/$defs/CatalogTableOfBlueprintTier"
+        },
+        "canvasStyles": {
+          "$ref": "#/$defs/CatalogTableOfCanvasStyles"
         },
         "cargoLoadingGlobals": {
           "$ref": "#/$defs/CatalogTableOfCargoLoadingGlobal"
@@ -5698,6 +5942,9 @@
         "suitArmor": {
           "$ref": "#/$defs/CatalogTableOfSuitArmor"
         },
+        "thrusterWaterEffects": {
+          "$ref": "#/$defs/CatalogTableOfThrusterWater"
+        },
         "thrusters": {
           "$ref": "#/$defs/CatalogTableOfThruster"
         },
@@ -5707,14 +5954,21 @@
         "vehicleArmor": {
           "$ref": "#/$defs/CatalogTableOfVehicleArmor"
         },
+        "waterWakes": {
+          "$ref": "#/$defs/CatalogTableOfWaterWake"
+        },
         "weaponActions": {
           "$ref": "#/$defs/CatalogTableOfWeaponActions"
         }
       },
       "required": [
+        "actorForceReactions",
+        "actorMovementModifiers",
+        "actorStatusEffects",
         "ammoContainers",
         "attachableModifiers",
         "blueprintTiers",
+        "canvasStyles",
         "cargoLoadingGlobals",
         "clientProfileSettings",
         "clothing",
@@ -5771,9 +6025,11 @@
         "shieldGenerators",
         "shopCommodityGlobals",
         "suitArmor",
+        "thrusterWaterEffects",
         "thrusters",
         "turretHealth",
         "vehicleArmor",
+        "waterWakes",
         "weaponActions"
       ],
       "type": "object"
@@ -6511,6 +6767,44 @@
       ],
       "type": "object"
     },
+    "CatalogTableOfActorForceReactions": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ActorForceReactions"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfActorMovementModifiers": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ActorMovementModifiers"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
     "CatalogTableOfActorProceduralRecoilConfig": {
       "description": "One named typed dataset with its measured source-family availability.",
       "properties": {
@@ -6520,6 +6814,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/ActorProceduralRecoilConfig"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfActorStatusEffects": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ActorStatusEffects"
           },
           "type": "array"
         }
@@ -6843,6 +7156,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/BrokerProjection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfCanvasStyles": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/CanvasStyles"
           },
           "type": "array"
         }
@@ -9779,6 +10111,25 @@
       ],
       "type": "object"
     },
+    "CatalogTableOfThrusterWater": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ThrusterWater"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
     "CatalogTableOfTurretHealth": {
       "description": "One named typed dataset with its measured source-family availability.",
       "properties": {
@@ -9845,6 +10196,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/VehicleArmor"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfWaterWake": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/WaterWake"
           },
           "type": "array"
         }
@@ -15020,6 +15390,56 @@
       ],
       "required": []
     },
+    "DeclaredContainer": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "primary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "slotIndex": {
+              "format": "uint32",
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "secondary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "slotIndex"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DefaultMountEditability": {
       "description": "Original default vehicle mount occurrences for one physical Item.",
       "properties": {
@@ -15913,11 +16333,11 @@
       "type": "object"
     },
     "DistanceUnit": {
-      "description": "Unit of nominal distance unit.",
+      "description": "Unit for distances in the catalog.",
       "oneOf": [
         {
           "const": "metres",
-          "description": "Metres of nominal projectile travel.",
+          "description": "Distance in metres.",
           "type": "string"
         }
       ],
@@ -18299,6 +18719,27 @@
         "targetRecordIndex",
         "targetRecordPath",
         "targetType"
+      ],
+      "type": "object"
+    },
+    "ExternalForceModifiers": {
+      "description": "External inputs to an actor's movement configuration.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "wind": {
+          "$ref": "#/$defs/SourcedValueOfWindMovementModifiers",
+          "description": "Original movement modifiers specific to wind."
+        }
+      },
+      "required": [
+        "additionalFields",
+        "sourceType",
+        "wind"
       ],
       "type": "object"
     },
@@ -50672,6 +51113,34 @@
       ],
       "x-p4kx-vocabularyClass": "control"
     },
+    "SourceRecordReference": {
+      "description": "A stored Reference whose retained target text borrows the original admitted input.",
+      "properties": {
+        "guid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "recordPath": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "status": {
+          "$ref": "#/$defs/DefinitionStatus"
+        },
+        "targetRecordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "targetType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "guid",
+        "recordPath",
+        "status",
+        "targetRecordIndex",
+        "targetType"
+      ],
+      "type": "object"
+    },
     "SourceTagList": {
       "description": "An authored `TagList`, retaining nullable target identities in source order.",
       "properties": {
@@ -51338,6 +51807,396 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfActorEffectSetup": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ActorEffectSetup"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfActorEffectTrigger": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ActorEffectTrigger"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfActorEffectValue": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ActorEffectValue"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfActorProceduralRecoilSetup": {
       "allOf": [
         {
@@ -51432,6 +52291,266 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/ActorProceduralRecoilSetup"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfActorStat": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ActorStat"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfActorStatus": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ActorStatus"
               }
             }
           }
@@ -56598,6 +57717,139 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfArray_of_SourcedValueOfActorEffectTrigger": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfActorEffectTrigger"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfArray_of_SourcedValueOfActorProceduralRecoilSetup": {
       "allOf": [
         {
@@ -56693,6 +57945,272 @@
               "value": {
                 "items": {
                   "$ref": "#/$defs/SourcedValueOfActorProceduralRecoilSetup"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_SourcedValueOfActorStat": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfActorStat"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_SourcedValueOfActorStatus": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfActorStatus"
                 },
                 "type": "array"
               }
@@ -57624,6 +59142,139 @@
               "value": {
                 "items": {
                   "$ref": "#/$defs/SourcedValueOfBlueprintPoolEntry"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_SourcedValueOfCanvasWidgetStyles": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfCanvasWidgetStyles"
                 },
                 "type": "array"
               }
@@ -74819,6 +76470,139 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfArray_of_SourcedValueOfSourceRecordReference": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfSourceRecordReference"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfArray_of_SourcedValueOfSourceWeakReference": {
       "allOf": [
         {
@@ -80845,6 +82629,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/BulletPierceability"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfCanvasWidgetStyles": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/CanvasWidgetStyles"
               }
             }
           }
@@ -91505,6 +93419,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/ExplosiveConfiguration"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfExternalForceModifiers": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ExternalForceModifiers"
               }
             }
           }
@@ -139218,6 +141262,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfSourceRecordReference": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/SourceRecordReference"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfSourceText": {
       "allOf": [
         {
@@ -141392,6 +143566,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/SunShadowMode"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfSustainedForceConfig": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/SustainedForceConfig"
               }
             }
           }
@@ -143862,6 +146166,266 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/WeaponProceduralClipSetup"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfWindImpulseConfig": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/WindImpulseConfig"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfWindMovementModifiers": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/WindMovementModifiers"
               }
             }
           }
@@ -147318,6 +149882,32 @@
         }
       ]
     },
+    "SustainedForceConfig": {
+      "description": "Authored wind response within the sustained-force configuration.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "windImpulseConfig": {
+          "$ref": "#/$defs/SourcedValueOfWindImpulseConfig",
+          "description": "Wind-specific impulse settings."
+        },
+        "windToLeanForceRange": {
+          "$ref": "#/$defs/SourcedValueOfLightningRange",
+          "description": "Original wind range used for leaning."
+        }
+      },
+      "required": [
+        "additionalFields",
+        "sourceType",
+        "windImpulseConfig",
+        "windToLeanForceRange"
+      ],
+      "type": "object"
+    },
     "TachyonProjectile": {
       "description": "Authored Tachyon damage, ranges and hit parameters.",
       "properties": {
@@ -149343,6 +151933,44 @@
       ],
       "type": "object"
     },
+    "ThrusterWater": {
+      "description": "Water interaction of one physical thruster item.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "componentOrdinal": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "cutoffSpeed": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Speed above which the thruster ceases to disturb water."
+        },
+        "ownerGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "ownerRecordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "ownerRecordPath": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original path of the entity or thruster item."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "componentOrdinal",
+        "cutoffSpeed",
+        "ownerGuid",
+        "ownerRecordIndex",
+        "ownerRecordPath",
+        "sourceType"
+      ],
+      "type": "object"
+    },
     "TimeTrialSplit": {
       "description": "One authored `TimeTrialSplit`, without computing a race result.",
       "properties": {
@@ -149631,6 +152259,68 @@
       "required": [
         "additionalFields",
         "sourceType"
+      ],
+      "type": "object"
+    },
+    "UnplacedAttachmentReason": {
+      "enum": [
+        "undeclaredPort",
+        "unknownEntity",
+        "ambiguousEntity",
+        "ambiguousContainer",
+        "unresolvedAmmo",
+        "outsideScope",
+        "unreadable"
+      ],
+      "type": "string",
+      "x-p4kx-vocabularyClass": "control"
+    },
+    "UnplacedWeaponAttachment": {
+      "properties": {
+        "entityClassName": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfstring"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entityClassReference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfGuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "portName": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfstring"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/UnplacedAttachmentReason"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "entityClassName",
+        "entityClassReference",
+        "portName",
+        "reasons"
       ],
       "type": "object"
     },
@@ -150223,6 +152913,69 @@
       ],
       "type": "object"
     },
+    "WaterWake": {
+      "description": "Authored wake parameters of one entity.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "componentOrdinal": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "foamNoiseStrength": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Foam noise strength."
+        },
+        "foamRange": {
+          "$ref": "#/$defs/SourcedValueOfLightningRange",
+          "description": "Authored foam interval."
+        },
+        "foamWidthExponent": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Exponent of the foam width response."
+        },
+        "hitDepthRange": {
+          "$ref": "#/$defs/SourcedValueOfLightningRange",
+          "description": "Depth interval of wake hits."
+        },
+        "ownerGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "ownerRecordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "ownerRecordPath": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original path of the entity or thruster item."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "speedRange": {
+          "$ref": "#/$defs/SourcedValueOfLightningRange",
+          "description": "Speed interval for wake formation."
+        },
+        "waterSimSize": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Size of the water simulation."
+        }
+      },
+      "required": [
+        "additionalFields",
+        "componentOrdinal",
+        "foamNoiseStrength",
+        "foamRange",
+        "foamWidthExponent",
+        "hitDepthRange",
+        "ownerGuid",
+        "ownerRecordIndex",
+        "ownerRecordPath",
+        "sourceType",
+        "speedRange",
+        "waterSimSize"
+      ],
+      "type": "object"
+    },
     "WeaponAction": {
       "description": "An action node and its stable original occurrence within the physical Record.",
       "properties": {
@@ -150808,6 +153561,37 @@
       ],
       "type": "object"
     },
+    "WeaponDefaultAttachment": {
+      "properties": {
+        "ammoRecordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "attachmentGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "declaredContainer": {
+          "$ref": "#/$defs/DeclaredContainer"
+        },
+        "magazineRecordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "port": {
+          "$ref": "#/$defs/PhysicalPort"
+        },
+        "portName": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "ammoRecordIndex",
+        "attachmentGuid",
+        "declaredContainer",
+        "magazineRecordIndex",
+        "port",
+        "portName"
+      ],
+      "type": "object"
+    },
     "WeaponEffect": {
       "description": "An authored attachable weapon effect and its fire-action slot.",
       "properties": {
@@ -151046,6 +153830,34 @@
       "type": "object"
     },
     "WeaponMagazineSlots": {
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "unplacedAttachments": {
+                "maxItems": 0
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "defaultAttachmentsComplete": {
+                "const": false
+              }
+            },
+            "required": [
+              "defaultAttachmentsComplete"
+            ]
+          },
+          "then": {
+            "properties": {
+              "unplacedAttachments": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
       "description": "The authored primary and ordered secondary magazine slots of one physical weapon component.",
       "properties": {
         "ammoContainerRecord": {
@@ -151053,6 +153865,15 @@
         },
         "componentOrdinal": {
           "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "defaultAttachments": {
+          "items": {
+            "$ref": "#/$defs/WeaponDefaultAttachment"
+          },
+          "type": "array"
+        },
+        "defaultAttachmentsComplete": {
+          "type": "boolean"
         },
         "ownerGuid": {
           "$ref": "#/$defs/SourcedValueOfGuid"
@@ -151065,15 +153886,24 @@
         },
         "shouldIgnorePrimaryAmmoContainer": {
           "$ref": "#/$defs/SourcedValueOfboolean"
+        },
+        "unplacedAttachments": {
+          "items": {
+            "$ref": "#/$defs/UnplacedWeaponAttachment"
+          },
+          "type": "array"
         }
       },
       "required": [
         "ammoContainerRecord",
         "componentOrdinal",
+        "defaultAttachments",
+        "defaultAttachmentsComplete",
         "ownerGuid",
         "ownerRecordIndex",
         "secondaryAmmoContainers",
-        "shouldIgnorePrimaryAmmoContainer"
+        "shouldIgnorePrimaryAmmoContainer",
+        "unplacedAttachments"
       ],
       "type": "object"
     },
@@ -151498,6 +154328,93 @@
           "description": "Torque scale."
         }
       },
+      "type": "object"
+    },
+    "WindImpulseConfig": {
+      "description": "The wind contribution to a sustained impulse.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "enabled": {
+          "$ref": "#/$defs/SourcedValueOfboolean",
+          "description": "Whether this impulse is enabled in the Record."
+        },
+        "forceSmoothingDuration": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Authored smoothing duration before impulse evaluation."
+        },
+        "minForceToTriggerImpulse": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Authored minimum force for triggering an impulse."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "enabled",
+        "forceSmoothingDuration",
+        "minForceToTriggerImpulse",
+        "sourceType"
+      ],
+      "type": "object"
+    },
+    "WindMovementModifiers": {
+      "description": "Authored slowdown and sprint thresholds for wind.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "forceSlowdownSpeedMultiplier": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Speed multiplier applied to movement during slowdown."
+        },
+        "forceSmoothDuration": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Wind smoothing duration for movement."
+        },
+        "maxAngleForSlowdown": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Maximum angle of the slowdown interval."
+        },
+        "maxAngleToDisableSprint": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Maximum angle for disabling sprint."
+        },
+        "maxMagnitudeForSlowdown": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Maximum force magnitude of the slowdown interval."
+        },
+        "minAngleForSlowdown": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Minimum angle of the slowdown interval."
+        },
+        "minMagnitudeForSlowdown": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Minimum force magnitude of the slowdown interval."
+        },
+        "minMagnitudeToDisableSprint": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Minimum magnitude for disabling sprint."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "forceSlowdownSpeedMultiplier",
+        "forceSmoothDuration",
+        "maxAngleForSlowdown",
+        "maxAngleToDisableSprint",
+        "maxMagnitudeForSlowdown",
+        "minAngleForSlowdown",
+        "minMagnitudeForSlowdown",
+        "minMagnitudeToDisableSprint",
+        "sourceType"
+      ],
       "type": "object"
     }
   },

@@ -11,9 +11,9 @@ use super::super::number::Float;
 use super::PATH;
 use super::mission_titles::{TemplateDiagnostic, unreadable_template_cell};
 use crate::catalog_queries::{
-    ContractCooldown, ContractFacts, CooldownLayers, FactLayer, LayeredFacts, Stated,
+    ContractBase, ContractCooldown, CooldownLayers, FactLayer, LayeredFacts, MissionTitles, Stated,
 };
-use crate::contract_facts::MissingTemplateTarget;
+use crate::contract_facts::{MissingTemplateDefaults, MissingTemplateTarget};
 use crate::resource_integer::ResourceInt64;
 
 #[derive(Serialize)]
@@ -29,16 +29,26 @@ pub(super) struct Terms<'read> {
 
 impl<'read> Terms<'read> {
     pub(super) fn read(
-        cooldown: &'read ContractCooldown,
-        facts: &'read ContractFacts,
-        title_target: Option<&MissingTemplateTarget>,
+        row: &'read ContractBase<'_>,
+        titles: &MissionTitles<'_>,
     ) -> Result<Self, ReducedError> {
+        let facts = &row.facts;
+        let proof = facts.layered.missing_template_defaults.as_deref();
+        if let Some(proof) = proof {
+            let verified = titles.missing_template_target.as_ref().map_or_else(
+                || titles.title.key.value().is_some() && row.template_guid.is_none(),
+                |target| target == &proof.target,
+            );
+            if !verified {
+                return Err(ReducedError::IncompleteScope(PATH));
+            }
+        }
         Ok(Self {
-            cooldown: Cooldown::read(cooldown)?,
+            cooldown: Cooldown::read(&row.cooldown)?,
             time_to_complete: duration(&facts.time_to_complete)?,
             buy_in_amount: completeness::cell(PATH, &facts.buy_in_amount)?
                 .map(|value| ResourceInt64::new(*value)),
-            layered: Layered::read(&facts.layered, title_target)?,
+            layered: Layered::read(&facts.layered, proof)?,
         })
     }
 }
@@ -116,12 +126,8 @@ struct Layered<'read> {
 impl<'read> Layered<'read> {
     fn read(
         value: &'read LayeredFacts,
-        title_target: Option<&MissingTemplateTarget>,
+        proof: Option<&MissingTemplateDefaults>,
     ) -> Result<Self, ReducedError> {
-        let proof = value
-            .missing_template_defaults
-            .as_deref()
-            .filter(|proof| Some(&proof.target) == title_target);
         Ok(Self {
             can_be_shared: Choice::read_template(
                 &value.can_be_shared,

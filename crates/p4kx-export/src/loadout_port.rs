@@ -161,6 +161,7 @@ impl<'rows> PortReader<'rows> {
             source,
             visibility,
             source_constraints,
+            authored_target: capture.authored_target(port.attachment())?,
             ..shape
         };
         self.read_attachment(port, &mut shape, capture, target)?;

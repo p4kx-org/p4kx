@@ -22,6 +22,7 @@ pub(super) const MISSING_TARGET: u128 = 0x0117_7c10;
 pub(super) const AMBIGUOUS_TARGET: u128 = 0x0117_7c11;
 pub(super) const MULTIPLE_CONTAINERS: u128 = 0x0117_7c12;
 pub(super) const COMPETING_TOOL: u128 = 0x0117_7c13;
+pub(super) const PRIMARY_TOOL: u128 = 0x0117_7c14;
 const PORTS: &str = "SItemPortContainerComponentParams";
 const PORT: &str = "SItemPortDef";
 const DEFAULT_ITEM: &str = "SItemPortDefaultItemDef";
@@ -78,6 +79,7 @@ pub(super) fn database() -> Vec<u8> {
         MULTIPLE_CONTAINERS,
     ))
     .record(conditional_tool())
+    .record(tool(PRIMARY_TOOL, "primary_tool", MAGAZINE, MAGAZINE))
     .record(owner(
         COMPETING_TOOL,
         "competing",
@@ -288,6 +290,18 @@ fn declaration(
 }
 
 fn tool(guid: u128, name: &str, ignored: u128, mounted: u128) -> TestRecord {
+    entity(
+        guid,
+        name,
+        vec![
+            attachable(),
+            declaration(Vec::new(), Some(ignored), Vec::new(), true),
+            ports(mounted),
+        ],
+    )
+}
+
+fn ports(mounted: u128) -> TestValue {
     let empty = TestInstance::new(PORT).value("Name", TestValue::text("unused"));
     let default =
         TestInstance::new(DEFAULT_ITEM).value("entityClass", TestValue::Reference(mounted));
@@ -298,15 +312,7 @@ fn tool(guid: u128, name: &str, ignored: u128, mounted: u128) -> TestRecord {
         "Ports",
         TestValue::Array(vec![TestValue::Struct(empty), TestValue::Struct(occupied)]),
     );
-    entity(
-        guid,
-        name,
-        vec![
-            attachable(),
-            declaration(Vec::new(), Some(ignored), Vec::new(), true),
-            TestValue::Struct(ports),
-        ],
-    )
+    TestValue::Struct(ports)
 }
 
 fn conditional_tool() -> TestRecord {
@@ -329,6 +335,7 @@ fn conditional_tool() -> TestRecord {
         vec![
             attachable(),
             declaration(Vec::new(), None, secondary, false),
+            ports(MAGAZINE),
         ],
     )
 }
