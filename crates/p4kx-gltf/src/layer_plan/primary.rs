@@ -112,6 +112,45 @@ fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
     crate::texture_roles::canonical(&slot.file)
 }
 
+fn has_slots(surface: &LayerSurface, layout: &[(&str, TextureRole)]) -> bool {
+    surface.textures.len() == layout.len()
+        && layout.iter().all(|(name, role)| {
+            surface.textures.iter().any(|slot| {
+                slot.map.eq_ignore_ascii_case(name)
+                    && !slot.file.trim().is_empty()
+                    && !slot.file.trim_start().starts_with('$')
+                    && match role {
+                        TextureRole::Specular => slot.is_layer_reflectance(false),
+                        _ => TextureRole::of(&slot.map, &slot.file) == *role,
+                    }
+            })
+        })
+}
+
+fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
+    const NORMAL: (&str, TextureRole) = ("TexSlot2", TextureRole::Normal);
+    const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
+    const PRIMARY: &[(&str, TextureRole)] = &[
+        (DIFFUSE_SLOT, TextureRole::Diffuse),
+        NORMAL,
+        ("TexSlot7", TextureRole::Detail),
+        AUXILIARY,
+    ];
+    const WEATHERING: &[(&str, TextureRole)] =
+        &[NORMAL, ("TexSlot6", TextureRole::Specular), AUXILIARY];
+
+    // These inactive, unbound wear layers supply no competing base colour.
+    preview::black(wear.diffuse)
+        && material.string_gen_mask.split('%').all(|value| {
+            matches!(
+                value,
+                "" | "VERTCOLORS" | "WEAR_LAYER" | "USE_DAMAGE_MAP" | "USE_DETAIL_MAPS"
+            )
+        })
+        && has_slots(primary, PRIMARY)
+        && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
+}
+
 /// Identifies the colour source of a tiled primary coat with zero wear.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TileColour {
@@ -142,12 +181,11 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     {
         return None;
     }
-    // A coloured reflection or an unbound wear layer needs independent image agreement.
-    if !same_slot || preview::chromatic(paint.specular) {
-        let other = diffuse_tile(wear.surface.as_ref()?)?;
-        if !other.eq_ignore_ascii_case(&tile) {
-            return None;
-        }
+    let wear_surface = wear.surface.as_ref()?;
+    let needs_match = preview::chromatic(paint.specular)
+        || (!same_slot && !black_panel_wear(material, surface, wear_surface));
+    if needs_match && !diffuse_tile(wear_surface)?.eq_ignore_ascii_case(&tile) {
+        return None;
     }
     if preview::preview_lighting(material) == preview::PreviewLighting::Metal {
         Some(TileColour::Reflection)
