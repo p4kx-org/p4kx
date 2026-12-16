@@ -17,9 +17,9 @@ const FLAP_LIBRARIES: [&str; 3] = [
     "objects/spaceships/ships/anvl/terrapin/anvl_terrapin_medic_wikelo_a.mtl",
 ];
 
-pub(super) struct Panels {
-    nodes: [usize; 2],
-    outside: Outside,
+pub(super) enum Panels {
+    Flaps([usize; 2]),
+    Wings([usize; 2]),
 }
 
 pub(super) fn section<'a>(
@@ -58,13 +58,10 @@ impl Panels {
             return None;
         }
         let tail = hierarchy::child(model, hierarchy::unique(model, "body")?, "tail")?;
-        Some(Self {
-            nodes: [
-                hierarchy::child(model, tail, "Flap_Top_left")?,
-                hierarchy::child(model, tail, "Flap_Top_right")?,
-            ],
-            outside: Outside::Upper,
-        })
+        Some(Self::Flaps([
+            hierarchy::child(model, tail, "Flap_Top_left")?,
+            hierarchy::child(model, tail, "Flap_Top_right")?,
+        ]))
     }
 
     pub(super) fn wings(model: &Model) -> Option<Self> {
@@ -72,26 +69,23 @@ impl Panels {
             let pivot = hierarchy::unique(model, &format!("anim_wing_rotate_{side}"))?;
             hierarchy::child(model, pivot, &format!("wing_{side}"))
         };
-        Some(Self {
-            nodes: [wing("left")?, wing("right")?],
-            outside: Outside::Lower,
-        })
+        Some(Self::Wings([wing("left")?, wing("right")?]))
     }
 
     fn paint(&self, lib: &MaterialLibrary, id: u16) -> bool {
-        match self.outside {
-            Outside::Upper => {
+        match self {
+            Self::Flaps(_) => {
                 pair::two_sided(lib, id, "Panel_LF_Metal_A")
                     || pair::two_sided(lib, id, "Panel_LF_Paint_Tertiary_A")
             }
-            Outside::Lower => pair::opaque(lib, id) == Some("metal_tilable_black_matte_camo"),
+            Self::Wings(_) => pair::opaque(lib, id) == Some("metal_tilable_black_matte_camo"),
         }
     }
 
     fn backing(&self, lib: &MaterialLibrary, id: u16) -> bool {
-        match self.outside {
-            Outside::Upper => pair::opaque(lib, id) == Some("Panel_LF_Metal_Paint_B"),
-            Outside::Lower => {
+        match self {
+            Self::Flaps(_) => pair::opaque(lib, id) == Some("Panel_LF_Metal_Paint_B"),
+            Self::Wings(_) => {
                 pair::two_sided(lib, id, "Panel_LF_Metal_A")
                     || lib
                         .material(id)
@@ -107,7 +101,11 @@ impl Panels {
         fine: &Lod,
         library: &MaterialLibrary,
     ) -> Option<BTreeSet<usize>> {
-        for node in self.nodes {
+        let (nodes, face) = match &self {
+            Self::Flaps(nodes) => (*nodes, Outside::Upper),
+            Self::Wings(nodes) => (*nodes, Outside::Lower),
+        };
+        for node in nodes {
             let part = model.nodes.get(node)?;
             if part.property("class") != Some("AnimatedJoint")
                 || part.property("detach") != Some("True")
@@ -119,11 +117,11 @@ impl Panels {
                 &[panel],
                 |id| self.paint(library, id),
                 |id| self.backing(library, id),
-                self.outside,
+                face,
             )? {
                 return None;
             }
         }
-        Some(self.nodes.into())
+        Some(nodes.into())
     }
 }

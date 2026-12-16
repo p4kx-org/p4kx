@@ -202,7 +202,18 @@ fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
 
 pub(super) const STINGRAY: &[&str] = &["body", "wing_left", "wing_right"];
 
-const FLAPS: &[&str] = &["Flap_Top_left", "Flap_Top_right"];
+pub(super) const TERRAPIN: &[&str] = &[
+    "Flap_Top_left",
+    "Flap_Top_right",
+    "terrapin_thruster_main_front_left",
+    "dmg_terrapin_thruster_main_front_left",
+    "terrapin_thruster_main_front_right",
+    "dmg_terrapin_thruster_main_front_right",
+    "terrapin_thruster_main_rear_left",
+    "dmg_terrapin_thruster_main_rear_left",
+    "terrapin_thruster_main_rear_right",
+    "dmg_terrapin_thruster_main_rear_right",
+];
 const ECLIPSE: &[&str] = &[
     "body",
     "wing_left_broken",
@@ -253,9 +264,9 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
         ("MISC_Starfarer", STARFARER_SHELL),
         ("AEGS_Eclipse", ECLIPSE),
         ("AEGS_Eclipse_BIS2950", ECLIPSE),
-        ("ANVL_Terrapin_Medic", FLAPS),
-        ("ANVL_Terrapin_Medic_Collector_Medic", FLAPS),
-        ("ANVL_Terrapin", FLAPS),
+        ("ANVL_Terrapin_Medic", TERRAPIN),
+        ("ANVL_Terrapin_Medic_Collector_Medic", TERRAPIN),
+        ("ANVL_Terrapin", TERRAPIN),
         ("KRIG_S65_Stingray", STINGRAY),
         ("KRIG_S65_Stingray_BALLISTIC", STINGRAY),
         (

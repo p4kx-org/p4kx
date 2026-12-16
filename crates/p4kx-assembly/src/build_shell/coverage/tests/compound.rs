@@ -146,3 +146,20 @@ fn outward_checks_the_requested_face_and_rejects_displaced_skin() -> Result<(), 
     assert_eq!(check(&high, &low, Upper, 2.), Some(false));
     Ok(())
 }
+
+#[test]
+fn outboard_face_tracks_the_side_of_a_vertical_panel() -> Result<(), Box<dyn Error>> {
+    use compound::Outside::{Left, Right};
+
+    let shell = panel(0., 1., 0)?;
+    let high = panel(0.03, 1.03, 1)?;
+    let low = panel(-0.02, 0.98, 1)?;
+    let mut parts = [section(&shell, &shell, 0.), section(&high, &low, 0.)];
+    for part in &mut parts {
+        part.frame.rows.rotate_right(1);
+    }
+    let check = |face| compound::outward(&parts, |id| id == 0, |id| id == 1, face);
+    assert_eq!(check(Right), Some(true));
+    assert_eq!(check(Left), Some(false));
+    Ok(())
+}

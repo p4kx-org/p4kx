@@ -16,6 +16,7 @@ mod freelancer;
 mod hierarchy;
 mod lining;
 mod markers;
+mod nacelles;
 mod nose;
 mod pair;
 mod panels;

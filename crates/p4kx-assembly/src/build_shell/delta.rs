@@ -85,12 +85,7 @@ impl Delta {
         // Only the left wing stores its backing on a child node.
         let mut panel = |node| {
             let section = panels::section(model, node, coarse, fine, library)?;
-            let extra = section
-                .fine
-                .positions
-                .len()
-                .checked_sub(section.coarse.positions.len())?;
-            spare = spare.checked_sub(extra)?;
+            spare = spare.checked_sub(section.extra_vertices()?)?;
             selected.insert(node).then_some(section)
         };
         let covered = |parts: &[_], side| {

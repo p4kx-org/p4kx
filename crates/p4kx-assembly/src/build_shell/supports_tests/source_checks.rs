@@ -57,6 +57,16 @@ fn added_vertices(lod: &Lod, selected: &Lod, fine: &Lod) -> Result<usize, Box<dy
     Ok(added)
 }
 
+fn required_nodes(raw: &Model, names: &[&str]) -> Result<BTreeSet<usize>, Box<dyn Error>> {
+    names
+        .iter()
+        .map(|name| {
+            hierarchy::unique(raw, name)
+                .ok_or_else(|| format!("missing or ambiguous node {name}").into())
+        })
+        .collect()
+}
+
 pub(super) fn budget(
     raw: &Model,
     finer: &Model,
@@ -81,18 +91,13 @@ pub(super) fn budget(
     let complete = select(added);
     assert_eq!(complete.len(), names.len(), "{names:?}");
     let expected = if names.contains(&"Front_Top") {
-        super::MOUNTS
-            .iter()
-            .map(|name| hierarchy::unique(raw, name))
-            .collect::<Option<BTreeSet<_>>>()
-            .ok_or("mounts")?
+        required_nodes(raw, super::MOUNTS)?
     } else if names.contains(&"spoiler_mid") {
-        BTreeSet::from([
-            hierarchy::unique(raw, "spoiler_mid").ok_or("spoiler")?,
-            hierarchy::unique(raw, "spoiler_mid_guts").ok_or("lining")?,
-        ])
+        required_nodes(raw, &["spoiler_mid", "spoiler_mid_guts"])?
+    } else if names == super::joints::TERRAPIN {
+        required_nodes(raw, &["Flap_Top_left", "Flap_Top_right"])?
     } else if names == super::joints::STINGRAY {
-        BTreeSet::from([hierarchy::unique(raw, "body").ok_or("upper hull")?])
+        required_nodes(raw, &["body"])?
     } else if names.contains(&"Wing_Right") {
         let mut wings = complete;
         for part in ["Nose", "Body", "Tail"] {
@@ -102,10 +107,7 @@ pub(super) fn budget(
         let cost = supports::cost(&wings, raw, selected, fine, lib).ok_or("wings cost")?;
         assert_eq!(select(cost), wings);
         partial = select(cost.checked_sub(1).ok_or("wings")?);
-        BTreeSet::from([
-            hierarchy::unique(raw, "WingFlap_Right").ok_or("right flap")?,
-            hierarchy::unique(raw, "Wingflap_Left").ok_or("left flap")?,
-        ])
+        required_nodes(raw, &["WingFlap_Right", "Wingflap_Left"])?
     } else if names == super::WINGS {
         let body = hierarchy::unique(raw, "body").ok_or("body")?;
         assert!(complete.contains(&body));

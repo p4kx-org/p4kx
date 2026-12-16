@@ -13,6 +13,15 @@ pub(in crate::build_shell) struct Section<'a> {
     pub(in crate::build_shell) frame: Transform,
 }
 
+impl Section<'_> {
+    pub(in crate::build_shell) const fn extra_vertices(&self) -> Option<usize> {
+        self.fine
+            .positions
+            .len()
+            .checked_sub(self.coarse.positions.len())
+    }
+}
+
 struct Layers {
     grid: Grid,
     before: Coverage,
@@ -166,6 +175,25 @@ pub(in crate::build_shell) fn restored(
 pub(in crate::build_shell) enum Outside {
     Upper,
     Lower,
+    Left,
+    Right,
+}
+
+impl Outside {
+    fn plane(self, coverage: &Coverage) -> &[super::Depth] {
+        let [xy, yz, _] = &coverage.planes;
+        match self {
+            Self::Upper | Self::Lower => xy,
+            Self::Left | Self::Right => yz,
+        }
+    }
+
+    const fn depth(self, [positive, negative]: super::Depth) -> f64 {
+        match self {
+            Self::Upper | Self::Right => positive,
+            Self::Lower | Self::Left => negative,
+        }
+    }
 }
 
 /// Tests only the exposed side of a rigid skin whose reverse faces the hull.
@@ -182,16 +210,13 @@ pub(in crate::build_shell) fn outward(
         after,
         reference,
     } = capture(panels, paint, lining, Faces::Both)?;
-    let shell = before.planes.first()?.iter().zip(after.planes.first()?);
-    let backing = inner.planes.first()?.iter().zip(reference.planes.first()?);
+    let shell = outside.plane(&before).iter().zip(outside.plane(&after));
+    let backing = outside.plane(&inner).iter().zip(outside.plane(&reference));
     let mut footprint = super::Footprint::default();
     let mut recovery = Recovery::default();
     let mut reversed = 0;
     for ((a, b), (c, d)) in shell.zip(backing) {
-        let [old, new, base, target] = [a, b, c, d].map(|&[top, bottom]| match outside {
-            Outside::Upper => top,
-            Outside::Lower => bottom,
-        });
+        let [old, new, base, target] = [a, b, c, d].map(|&pair| outside.depth(pair));
         let moved = (old - new).abs() > 2.0 * grid.separation;
         footprint.observe(old, new, moved);
         recovery.observe(old, new, base, target, &grid);

@@ -152,7 +152,7 @@ pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
-    Panels(Panels),
+    Terrapin(Panels),
     Deck(Deck),
     Delta(Delta),
     Nose(Nose),
@@ -190,7 +190,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         return Some(Group::Delta(delta));
     }
     if let Some(flaps) = Panels::flaps(model, library) {
-        return Some(Group::Panels(flaps));
+        return Some(Group::Terrapin(flaps));
     }
     if let Some(dorsal) = Dorsal::find(model, coarse, library) {
         return Some(Group::Dorsal(dorsal));
@@ -299,7 +299,9 @@ impl Group {
             }
             Self::Delta(delta) => return delta.replacements(model, coarse, fine, library, spare),
             Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
-            Self::Panels(panels) => include(panels.restored(model, coarse, fine, library)?),
+            Self::Terrapin(flaps) => {
+                return super::nacelles::replacements(flaps, model, coarse, fine, library, spare);
+            }
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
             Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
