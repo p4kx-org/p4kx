@@ -51,13 +51,31 @@ def test_a_dark_layer_tints_its_diffuse_before_macro_occlusion():
 
 
 @pytest.mark.parametrize("diffuse", [(0.0, 0.0, 0.0), (0.01033,) * 3])
-def test_unit_tint_preserves_dark_diffuse_under_a_metal_reflection_map(diffuse):
+def test_bare_metal_keeps_even_the_dark_texels_of_its_reflection_map(diffuse):
     graph = panel_graph(diffuse=diffuse, tint=(1.0,) * 3, reflectance=1.0)
     ao = graph.node(graph.linked("bsdf", "Base Color").key)
+    assert graph.node(graph.linked(ao.key, "A").key).texture == "t0001"
+    assert graph.node("bsdf").inputs["Metallic"] == 1.0
+
+
+@pytest.mark.parametrize("tint", [(1.0,) * 3, TINT])
+def test_black_metal_scales_its_only_colour_map_before_macro_occlusion(tint):
+    graph = panel_graph(diffuse=(0.0,) * 3, tint=tint, reflectance=0.35, enabled=False)
+    ao = graph.node(graph.linked("bsdf", "Base Color").key)
+    reflection = graph.node(graph.linked(ao.key, "A").key)
+    assert reflection.props["blend_type"] == "MULTIPLY"
+    assert graph.node(graph.linked(reflection.key, "A").key).texture == "t0001"
+    assert reflection.inputs["B"] == pytest.approx((0.35,) * 3)
+    assert graph.node("bsdf").inputs["Metallic"] == 1.0
+
+
+@pytest.mark.parametrize("fields", [{"albedo": True}, {"palette": "primary"}, {"shader": "Simple"}])
+def test_other_bindings_keep_the_texel_dependent_reflection_share(fields):
+    graph = panel_graph(diffuse=(0.0,) * 3, tint=(1.0,) * 3, reflectance=1.0, **fields)
+    ao = graph.node(graph.linked("bsdf", "Base Color").key)
     mix = graph.node(graph.linked(ao.key, "A").key)
-    assert mix.inputs["A"] == pytest.approx(diffuse)
-    assert graph.node(graph.linked(mix.key, "B").key).texture == "t0001"
     assert graph.linked("bsdf", "Metallic") == graph.linked(mix.key, "Factor")
+    assert graph.linked("bsdf", "Metallic")
 
 
 def test_a_layer_with_its_own_albedo_keeps_the_texture_tint():
@@ -73,7 +91,6 @@ def test_a_layer_with_its_own_albedo_keeps_the_texture_tint():
     ("fields", "expected"),
     [
         ({"tint": None}, PANEL),
-        ({"diffuse": (0.0,) * 3}, TINT),
         ({"diffuse": (0.5,) * 3}, TINT),
         ({"shader": "Simple"}, TINT),
         ({"palette": "primary"}, TINT),

@@ -19,7 +19,7 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import reflected_layer, shared_metal_tile
+from .material_panel import bare_metal_tile, reflected_layer, shared_metal_tile
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .package import BLENDER_NAME_BYTES
@@ -346,8 +346,14 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         gloss = 1.0 if layer.gloss_mult is None else layer.gloss_mult
         repeat = layer.uv_tiling or 1.0
         if entry and reflected_layer(self.desc, desc, entry):
-            roughness, normal = self._finish(desc, smooth, gloss, repeat, True)
-            return Surface(entry.specular, roughness, normal, 1.0)
+            colour = entry.specular
+        elif tile := bare_metal_tile(self.desc, layer, desc, self.context):
+            colour = self._tinted_image(tile, desc.specular, repeat)
+        else:
+            colour = None
+        if colour is not None:
+            roughness, normal = self._finish(desc, smooth, gloss, repeat, entry is not None)
+            return Surface(colour, roughness, normal, 1.0)
         factor = layer_factor(self.desc, layer, desc, entry)
         specular = entry.specular if entry else desc.specular
         return self._surface(desc, factor, smooth, specular, gloss, repeat, entry is not None)

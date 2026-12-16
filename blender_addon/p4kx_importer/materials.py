@@ -22,6 +22,7 @@ from .material_graph import BuildContext, build_graph, transparent_surface
 from .material_basic import basic_description
 from .material_model import Palette
 from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
+from .material_panel import opaque_macro_maps
 from .package import Mesh, Package, PackageError, Texture, resolve_file
 from .package_digests import file_sha256
 from .viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
@@ -43,6 +44,7 @@ class ImageCache:
 
     def __init__(self, package: Package) -> None:
         self._package = package
+        self._macro_maps = opaque_macro_maps(package.material_descriptions.values())
         self._images: dict[str, bpy.types.Image | None] = {}
         self._minimum_alpha: dict[str, float | None] = {}
 
@@ -80,7 +82,9 @@ class ImageCache:
             self._package.warnings.append(f"Texture {texture.id} could not be loaded.")
             return None
         image.colorspace_settings.name = _COLOUR_SPACE_NAMES[texture.encoding or texture.colour_space]
-        image.alpha_mode = _ALPHA_MODES[texture.alpha]
+        # Cycles otherwise multiplies RGB by the unused alpha of a straight image.
+        packed = texture.alpha == "opacity" and texture.id in self._macro_maps
+        image.alpha_mode = "CHANNEL_PACKED" if packed else _ALPHA_MODES[texture.alpha]
         return image
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from p4kx_importer.material_graph import BuildContext, build_graph
 from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, parse_materials
+from p4kx_importer.material_panel import opaque_macro_maps
 from p4kx_importer.material_surface import metal_share
 from synthetic_materials import description, layer, slot
 
@@ -32,6 +33,25 @@ def paint(*, tint=BLACK, reflection=COPPER, wear=False, shader="HardSurface", **
     )
     materials = parse_materials([panel, source], [])
     return build_graph(materials["x0001"], BuildContext(materials, palette, {"t0001": "smoothness"}))
+
+
+def test_only_dedicated_opaque_macro_maps_ignore_opacity():
+    macro = slot("TexSlot1", "diffuse", "t0001")
+    panel = description(
+        "x0001", "HardSurface", layers=[layer("Primary", "x0002")],
+        gen_mask=["MACRO_AO_MAP"], textures=[macro, slot("TexSlot3", "normal", "t0002")],
+    )
+    source = description("x0002", "Layer")
+    parsed = parse_materials([panel, source], [])
+    assert opaque_macro_maps(parsed.values()) == {"t0001"}
+    for other in [
+        dict(source, textures=[macro]),
+        dict(panel, id="x0002", alpha_test=0.5),
+        dict(panel, id="x0002", alpha_mode="blend"),
+        dict(panel, id="x0002", gen_mask=[]),
+    ]:
+        parsed = parse_materials([panel, other], [])
+        assert not opaque_macro_maps(parsed.values())
 
 
 def test_dark_paint_keeps_the_reflected_hue_and_surface_finish():

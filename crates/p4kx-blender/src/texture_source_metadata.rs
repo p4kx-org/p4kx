@@ -59,9 +59,10 @@ pub(crate) fn load(
     context: &PackageWriteContext<'_>,
 ) -> PackageResult<Result<Loaded, TextureLoadError>> {
     let Some(source) = context.texture_source else {
-        return Ok(loader
-            .load(path, mip)
-            .map(|image| (image, None, DdsTransfer::Unknown)));
+        return Ok(loader.load(path, mip).map(|image| {
+            let transfer = image.decoded_transfer();
+            (image, None, transfer)
+        }));
     };
     context.check()?;
     let observed = match source.load_observed(path, mip) {
@@ -146,4 +147,62 @@ pub(crate) fn read_field_origins<'de, D: serde::Deserializer<'de>>(
         reference_bytes: 64,
     })
     .deserialize(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use p4kx_gltf::{LoadedTexture, TextureLoadError, TextureLoader};
+    use p4kx_texture::{DdsPngEncoding, DdsTransfer, DxgiFormat, RgbaImage, TextureFormat};
+
+    use crate::texture_encoding::TextureMode;
+    use crate::{PackageWriteContext, TextureEncoding};
+
+    const RGBA16_FLOAT: TextureFormat = TextureFormat::Dxgi(DxgiFormat(10));
+
+    struct Swatch(Option<TextureFormat>);
+
+    impl TextureLoader for Swatch {
+        fn load(&self, _path: &str, _mip: u32) -> Result<LoadedTexture, TextureLoadError> {
+            let image = RgbaImage::new(1, 1, vec![128, 64, 16, 255])
+                .map_err(|error| TextureLoadError::Unreadable(error.to_string()))?;
+            let texture = LoadedTexture::new(image, false);
+            let Some(format) = self.0 else {
+                return Ok(texture);
+            };
+            let decoded = DdsPngEncoding::of(format, DdsTransfer::Linear);
+            Ok(texture.with_dds_transfer(DdsTransfer::Linear, decoded))
+        }
+    }
+
+    #[test]
+    fn standalone_png_uses_decoded_transfer_only_for_colour_roles()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let observed = AtomicBool::new(false);
+        let context = PackageWriteContext::standalone(&|| false, &observed);
+        let linear = Swatch(Some(TextureFormat::Bgr8));
+        let hdr = Swatch(Some(RGBA16_FLOAT));
+        let unmarked = Swatch(None);
+        let colour = (DdsTransfer::Linear, TextureEncoding::LinearColour);
+        let srgb = (DdsTransfer::Srgb, TextureEncoding::Srgb);
+        let data = (DdsTransfer::Unknown, TextureEncoding::Data);
+        for (loader, mode, expected) in [
+            (&linear, TextureMode::Colour, colour),
+            (&linear, TextureMode::Specular, colour),
+            (&hdr, TextureMode::Specular, srgb),
+            (&hdr, TextureMode::Normal { gloss: false }, data),
+            (&hdr, TextureMode::Data, data),
+            (&unmarked, TextureMode::Specular, data),
+        ] {
+            let (_, metadata, transfer) = super::load(loader, "panel.dds", 0, mode, &context)??;
+            assert!(
+                metadata.is_none(),
+                "standalone load has no archive evidence"
+            );
+            let actual = (mode.tag(transfer), mode.encoding(transfer));
+            assert_eq!(actual, expected, "{mode:?} PNG tag and importer encoding");
+        }
+        Ok(())
+    }
 }

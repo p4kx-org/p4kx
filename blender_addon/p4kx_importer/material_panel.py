@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from .material_layers import layer_maps
-from .material_model import BLACK, WHITE, MaterialDesc, PaletteColours, TextureSlot
+from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import DARK_DIFFUSE, BuildContext, chromatic, luminance, metal_share, reads_vertex_colours
 
 
@@ -27,9 +28,43 @@ def _opaque_panel(desc: MaterialDesc) -> bool:
     )
 
 
+def opaque_macro_maps(materials: Iterable[MaterialDesc]) -> set[str]:
+    """Finds images used exclusively as RGB occlusion on opaque layered paint."""
+    macro = set()
+    shared = set()
+    for desc in materials:
+        masked = desc.layers and _opaque_panel(desc) and "MACRO_AO_MAP" in desc.gen_mask
+        diffuse = desc.slot("diffuse") if masked else None
+        for slot in desc.textures:
+            if slot.texture:
+                target = macro if slot is diffuse else shared
+                target.add(slot.texture)
+    return macro - shared
+
+
 def reflected_layer(parent: MaterialDesc, source: MaterialDesc, paint: PaletteColours) -> bool:
     """Matches opaque layers whose metallic hue comes from the palette reflection."""
     return _opaque_panel(parent) and _opaque_layer(source) and coloured_reflection(paint)
+
+
+def bare_metal_tile(
+    parent: MaterialDesc, layer: Layer, source: MaterialDesc, context: BuildContext,
+) -> TextureSlot | None:
+    """Returns the sole colour source of an unpainted metal layer."""
+    if (
+        layer.palette or not _opaque_panel(parent) or not _opaque_layer(source)
+        or any(slot.usage == "diffuse" for slot in context.materials[source.id].textures)
+        or parent.slot("mask") or parent.slot("blend")
+    ):
+        return None
+    tile = source.slot("specular")
+    if not tile or tile.slot.casefold() != "texslot6" or not tile.texture:
+        return None
+    if source.diffuse == BLACK:
+        return tile
+    if layer.tint_colour not in (None, WHITE) or "USE_SPECULAR_MAPS" not in parent.gen_mask:
+        return None
+    return tile if metal_share(source.specular) == 1.0 else None
 
 
 def _opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
