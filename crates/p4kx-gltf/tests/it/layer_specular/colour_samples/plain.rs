@@ -26,6 +26,14 @@ fn illum_pair_rejects_tints_transparency_and_ambiguous_maps() -> TestResult {
         metal_pair(DIFFUSE).texture("TexSlot10", "other_spec.tif"),
         metal_pair(DIFFUSE).texture("TexSlot4", "other_spec.tif"),
         metal_pair(DIFFUSE).opacity(0.5),
+        metal_finish("objects/test/other_diff.dds"),
+        metal_finish(DIFFUSE).texture("TexSlot9", DIFFUSE),
+        metal_finish(DIFFUSE).texture("TexSlot10", SPECULAR),
+        metal_finish(DIFFUSE).alpha_test(0.5),
+        metal_finish(DIFFUSE).opacity(0.5),
+        metal_finish(DIFFUSE).specular([0.3; 3]),
+        metal_finish(DIFFUSE).specular([0.75, 0.62, 0.50]),
+        metal_finish(DIFFUSE).string_gen_mask("%NORMAL_MAP%BLENDLAYER%STENCIL_MAP"),
         metal_pair(DIFFUSE)
             .texture("TexSlot12", "first_mix.tif")
             .texture("TexSlot12", "second_mix.tif"),
@@ -179,6 +187,37 @@ fn coloured_reflections_follow_the_previews_choice_of_image() -> TestResult {
             scene_support::base_colours(&original)
         );
     }
+    Ok(())
+}
+
+fn metal_finish(second: &str) -> TestMtlMaterial {
+    let normal = "objects/test/panel_ddna.dds";
+    illum()
+        .surface_type("metal_dense")
+        .diffuse([0.0; 3])
+        .specular([0.55; 3])
+        .string_gen_mask("%NORMAL_MAP%BLENDLAYER%USE_DAMAGE_MAP%VERTCOLORS")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", normal)
+        .texture("TexSlot3", normal)
+        .texture("TexSlot9", second)
+        .texture("TexSlot12", "objects/test/panel_blnd.dds")
+}
+
+#[test]
+fn metal_finishes_sample_the_common_diffuse_tile_once() -> TestResult {
+    let model = unlayered(metal_finish(DIFFUSE))?;
+    let loader = maps(SPECULAR)?;
+    let options = GlbOptions::default();
+    let original = colours(&model, &options, &loader)?;
+    let sampled = colours(&model, &options.with_colour_samples(), &loader)?;
+    assert_eq!(loader.calls(), [(DIFFUSE.to_owned(), 8)]);
+    check_sample(&original, &sampled, [0.55, 0.0, 0.0])?;
+    let missing = colours(&model, &options.with_colour_samples(), &Stub::default())?;
+    assert_eq!(
+        scene_support::base_colours(&missing),
+        scene_support::base_colours(&original)
+    );
     Ok(())
 }
 

@@ -94,6 +94,37 @@ pub(crate) fn shared_metal(material: &Material, maps: &Sources) -> bool {
             .is_some_and(|map| chromatic_image(material, maps, &map.path))
 }
 
+/// Both opaque metal finishes modulate the same tile with a neutral reflection.
+fn shared_metal_tile(material: &Material, maps: &Sources) -> bool {
+    let Some(diffuse) = &maps.diffuse else {
+        return false;
+    };
+    let has = |name| material.string_gen_mask.split('%').any(|flag| flag == name);
+    has("BLENDLAYER")
+        && has("NORMAL_MAP")
+        && !has("STENCIL_MAP")
+        && !texture_roles::illum_reflectance(material)
+        && material.stencil().is_none()
+        && !crate::material_alpha::uses_alpha(material)
+        && shading::is_dark_metal(material)
+        && !preview::chromatic(material.specular)
+        && crate::texture_pixels::metal_share(material.specular) >= 1.0
+        && maps.specular.is_none()
+        && maps.normal.is_some()
+        && !is_colour_atlas(&diffuse.path)
+        && diffuse_image(material, DIFFUSE_SLOT)
+        && unique_file(material, "TexSlot9")
+            .is_some_and(|file| file.eq_ignore_ascii_case(&diffuse.file))
+        && unique_file(material, "TexSlot2").is_some_and(|file| {
+            unique_file(material, "TexSlot3").is_some_and(|other| other.eq_ignore_ascii_case(file))
+        })
+        && unique_file(material, "TexSlot12").is_some_and(|file| {
+            p4kx_model::texture_suffix(file).eq_ignore_ascii_case("blnd")
+                && texture_roles::canonical(file).is_some()
+        })
+        && material.textures.len() == 5
+}
+
 fn tinted_diffuse(material: &Material, maps: &Sources) -> bool {
     let Some(base) = unique_file(material, DIFFUSE_SLOT) else {
         return false;
@@ -157,6 +188,9 @@ pub(super) fn sample(material: &Material) -> Option<(String, [f32; 3])> {
             && path.as_ref() == Some(&specular.path))
         .then_some((specular.path, factor));
     };
+    if path.as_ref() == Some(&diffuse.path) && shared_metal_tile(material, &maps) {
+        return path.map(|image| (image, factor));
+    }
     let tinted = !preview::white(factor) && tinted_diffuse(material, &maps);
     if !(p4kx_model::texture_suffix(&diffuse.file).eq_ignore_ascii_case("diff")
         || unmasked_diffuse(&diffuse.file))
