@@ -134,7 +134,7 @@ fn separate_pattern(material: &Material) -> bool {
     role == TextureRole::Mask && requests_stencil_uvs(material)
 }
 
-fn mapped_as(material: &Material, name: &str, role: TextureRole) -> bool {
+pub(super) fn mapped_as(material: &Material, name: &str, role: TextureRole) -> bool {
     image(material, name).is_some_and(|path| TextureRole::of(name, path) == role)
 }
 

@@ -13,7 +13,7 @@ use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::TestMtlMaterial;
 
 pub(super) const MACRO: &str = "objects/test/macro_diff.dds";
-const OCCLUSION: &str = "objects/test/panel_ao.dds";
+pub(super) const OCCLUSION: &str = "objects/test/panel_ao.dds";
 pub(super) const WORN: &str = "objects/test/wear_diff.dds";
 const FLAGS: &str =
     "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
@@ -159,7 +159,7 @@ fn a_single_colour_image_on_wear_keeps_the_solid_paint_underneath() -> TestResul
     )
 }
 
-fn check_tiles(
+pub(super) fn check_tiles(
     status: &MaterialStatus,
     entry: TintEntry,
     expected: [f32; 3],

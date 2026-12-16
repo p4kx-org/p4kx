@@ -16,6 +16,7 @@ use crate::textures::support::{self, Stub};
 mod bindings;
 mod coats;
 mod macro_paint;
+mod mixed;
 mod panels;
 mod parallax;
 mod reflected_wear;

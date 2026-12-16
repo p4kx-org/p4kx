@@ -40,16 +40,22 @@ pub(super) fn panel_diffuse(surface: &LayerSurface) -> bool {
         && diffuse_tile(surface).is_some()
 }
 
-fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
+pub(super) fn macro_layout(material: &Material, extra_flags: &[&str]) -> bool {
     let normal = super::flag(material, "MACRO_NORMAL_MAP");
+    let height = super::flag(material, "MACRO_HEIGHT_MAP");
+    if height
+        && !(normal && super::inputs::mapped_as(material, "TexSlot6", TextureRole::Displacement))
+    {
+        return false;
+    }
     material.string_gen_mask.split('%').all(|value| {
         super::panel_flag(value)
             || extra_flags.contains(&value)
             || matches!(
                 value,
-                "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS"
+                "MACRO_AO_MAP" | "MACRO_NORMAL_MAP" | "USE_SPECULAR_MAPS" | "MACRO_HEIGHT_MAP"
             )
-    }) && material.textures.len() == 1 + usize::from(normal)
+    }) && material.textures.len() == 1 + usize::from(normal) + usize::from(height)
         && normal == macro_normal(material)
         && (super::macro_source(material).is_some()
             || super::maps::dedicated_ao(material).is_some())
@@ -325,7 +331,7 @@ pub(crate) fn weathered_panel(material: &Material) -> bool {
         || macro_normal_pair(material)
         || super::finishes::tiled_overlay(material)
         || super::inputs::decorated_panel(material)
-        || super::coats::active_pair(material)
+        || super::coats::mixed_panel(material)
 }
 
 fn macro_normal_pair(material: &Material) -> bool {

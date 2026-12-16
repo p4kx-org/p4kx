@@ -86,10 +86,100 @@ fn shaded_pair(material: &Material, base: &MaterialLayer, wear: &MaterialLayer) 
         })
 }
 
-pub(super) fn active_pair(material: &Material) -> bool {
+const AUX: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
+const WITH_AUX: &[(&str, TextureRole)] = &[super::COLOUR, super::NORMAL, AUX];
+const REFLECTIVE: &[(&str, TextureRole)] = &[super::COLOUR, super::NORMAL, super::REFLECTION, AUX];
+
+fn secondary(material: &Material, base: &MaterialLayer, top: &MaterialLayer) -> bool {
+    let (Some(a), Some(b)) = (&base.surface, &top.surface) else {
+        return false;
+    };
+    if !panels::painted_tile(base)
+        || !panels::colour_tile(base)
+        || !panels::colour_tile(top)
+        || !has_slots(b, panels::COMPACT)
+    {
+        return false;
+    }
+    if flag(material, "MACRO_AO_MAP") {
+        return panels::macro_layout(material, &["SECONDARY_LAYER"])
+            && base.palette_slot() == top.palette_slot()
+            && panels::painted_tile(top);
+    }
+    if !material.textures.is_empty()
+        || !material
+            .string_gen_mask
+            .split('%')
+            .all(|flag| super::panel_flag(flag) || flag == "SECONDARY_LAYER")
+    {
+        return false;
+    }
+    if top.attribute("PaletteTint") == Some("0") && top.palette_entry.is_none() {
+        return has_slots(a, panels::COMPACT) && shared_image(a, b, AUX.0) == Some(true);
+    }
+    has_slots(a, WITH_AUX) && panels::painted_tile(top)
+}
+
+fn fixed_coat(surface: &LayerSurface) -> bool {
+    surface.is_layer_shader()
+        && preview::white(surface.diffuse)
+        && has_slots(
+            surface,
+            &[
+                super::NORMAL,
+                ("TexSlot7", TextureRole::Detail),
+                ("TexSlot8", TextureRole::Blend),
+            ],
+        )
+}
+
+fn plain_pair(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> bool {
+    let (Some(a), Some(b)) = (&base.surface, &wear.surface) else {
+        return false;
+    };
+    if !panels::painted_tile(base) {
+        return false;
+    }
+    if weight == 0.0 {
+        return wear.attribute("PaletteTint") == Some("0")
+            && wear.palette_entry.is_none()
+            && has_slots(b, WITH_AUX)
+            && panels::colour_tile(wear)
+            && panels::panel_diffuse(a);
+    }
+    if !preview::has_paint(wear) {
+        return false;
+    }
+    let same_paint = base.palette_slot() == wear.palette_slot();
+    if has_slots(a, REFLECTIVE) && panels::colour_tile(base) {
+        if fixed_coat(b) {
+            return same_paint;
+        }
+        // A shared auxiliary image and normal identify the same surface on both coats.
+        return has_slots(b, WITH_AUX)
+            && panels::colour_tile(wear)
+            && [super::NORMAL.0, AUX.0]
+                .iter()
+                .all(|slot| shared_image(a, b, slot) == Some(true));
+    }
+    same_paint
+        && has_slots(a, super::AUXILIARY_METAL)
+        && has_slots(
+            b,
+            &[
+                super::COLOUR,
+                super::NORMAL,
+                super::REFLECTION,
+                ("TexSlot8", TextureRole::Blend),
+            ],
+        )
+        && panels::painted_tile(wear)
+        && panels::colour_tile(wear)
+}
+
+pub(super) fn mixed_panel(material: &Material) -> bool {
     if !flag(material, "USE_DAMAGE_MAP")
         || !flag(material, "VERTCOLORS")
-        || !flag(material, "WEAR_LAYER")
         || material.glow != 0.0
         || !preview::black(material.emissive)
     {
@@ -98,7 +188,14 @@ pub(super) fn active_pair(material: &Material) -> bool {
     let Some((base, wear, weight)) = panels::panel_pair(material) else {
         return false;
     };
-    weight > 0.0
-        && weight < 1.0
-        && (shaded_pair(material, base, wear) || displaced_pair(material, base, wear))
+    if weight >= 1.0 {
+        return false;
+    }
+    if flag(material, "SECONDARY_LAYER") {
+        return weight > 0.0 && secondary(material, base, wear);
+    }
+    if material.textures.is_empty() && material.string_gen_mask.split('%').all(super::panel_flag) {
+        return plain_pair(base, wear, weight);
+    }
+    weight > 0.0 && (shaded_pair(material, base, wear) || displaced_pair(material, base, wear))
 }
