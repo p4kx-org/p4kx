@@ -3,11 +3,12 @@
 
 pub use p4kx_gltf::{
     ATLAS_MIP, AnimationSummary, COLOUR_SAMPLE_MIP, CUTOUT_MIP, GlbOptions, GlbSummary, GltfError,
-    LoadedTexture, MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS, MaterialMode, MissingSlotPreview,
-    PreviewLighting, TextureFallback, TextureLoadError, TextureLoader, TextureRole, VertexWear,
-    atlas_colour, base_colour_factor, diffuse_texture_path, display_material_id,
-    display_needs_geometry, draws_layer_diffuse, empty_decal_slot, is_colour_atlas,
-    layered_base_key, layered_base_texture, layered_base_textures, preview_base, preview_lighting,
+    LayerSample, LoadedTexture, MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS, MaterialMode,
+    MissingSlotPreview, PreviewLighting, TextureFallback, TextureLoadError, TextureLoader,
+    TextureRole, VertexWear, atlas_colour, base_colour_factor, diffuse_texture_path,
+    display_material_id, display_needs_geometry, draws_layer_diffuse, empty_decal_slot,
+    is_colour_atlas, layered_base_key, layered_base_samples, layered_base_texture,
+    layered_base_textures, layered_sample_key, preview_base, preview_lighting,
     preview_needs_sample, primary_colour_atlas, texture_path, uses_layer_cutout,
     uses_layered_colour_atlas,
 };

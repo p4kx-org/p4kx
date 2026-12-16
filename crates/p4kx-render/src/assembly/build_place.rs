@@ -232,8 +232,10 @@ impl AssemblyScene {
                 let mut colour = placement.textures.draw_colour(
                     surface,
                     source.texture,
-                    range.has_primary_uvs.then_some(group),
+                    group,
                     self,
+                    range,
+                    (part.model, mesh.lod),
                 );
                 if let Some(alpha_test) = cutoff {
                     colour[3] = alpha_test;

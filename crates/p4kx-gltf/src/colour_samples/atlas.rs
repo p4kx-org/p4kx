@@ -101,38 +101,15 @@ pub(super) fn sample(
         return;
     }
     let mut groups = BTreeMap::new();
-    for mesh in &mut layout.meshes {
-        let Some(instance) = instances.get(mesh.part) else {
-            continue;
-        };
-        let Some(source) = instance.lod.and_then(|lod| lod.meshes.get(mesh.model_mesh)) else {
-            continue;
-        };
-        for primitive in mesh
-            .primitives
-            .iter_mut()
-            .filter(|primitive| primitive.primary_uvs)
-        {
-            let Some(slot) = instance.plan.slot(primitive.material_id) else {
-                continue;
-            };
-            let Some((path, material)) = paths.get(&(mesh.part, slot)) else {
-                continue;
-            };
-            let Some(indices) = source
-                .submeshes
-                .get(primitive.model_submesh)
-                .and_then(|submesh| source.submesh_indices(submesh))
-            else {
-                continue;
-            };
+    super::visit_ranges(layout, instances, |id, mesh, indices, primitive| {
+        if let Some((path, material)) = paths.get(&id) {
             groups
                 .entry(path)
                 .or_insert_with(|| (*material, Vec::new()))
                 .1
-                .push((source, indices, primitive));
+                .push((mesh, indices, primitive));
         }
-    }
+    });
     for (path, (material, regions)) in groups {
         let image = match path {
             Source::Direct(path) => super::load_colour(loader, path, crate::ATLAS_MIP),
@@ -147,7 +124,7 @@ pub(super) fn sample(
                 Some((*mesh.positions.get(v)?, *mesh.uvs.get(v)?))
             })
             .map_or(PrimitiveColour::Material, |rgb| {
-                PrimitiveColour::Atlas(rgb.map(f32::to_bits))
+                PrimitiveColour::Sampled(rgb.map(f32::to_bits))
             });
         }
     }

@@ -20,6 +20,7 @@ mod mixed;
 mod panels;
 mod parallax;
 mod reflected_wear;
+mod vertex_weights;
 
 fn dielectric_layer(name: &str) -> TestMtlMaterial {
     TestMtlMaterial::new(name)

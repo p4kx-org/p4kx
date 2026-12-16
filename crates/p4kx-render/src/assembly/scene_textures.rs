@@ -3,16 +3,18 @@
 
 use std::collections::{HashMap, HashSet};
 
+use p4kx_extraction::model::{Material, Model};
 use p4kx_extraction::texture_codec::DdsTransfer;
 use p4kx_extraction::{
-    COLOUR_SAMPLE_MIP, CUTOUT_MIP, LoadedTexture, TextureLoader, is_colour_atlas,
+    COLOUR_SAMPLE_MIP, CUTOUT_MIP, LayerSample, LoadedTexture, TextureLoader, is_colour_atlas,
 };
 use p4kx_settings::ModelMaterials;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 use super::atlas_samples::{self, AtlasSamples};
 use super::build::{BuildError, BuildOptions, Hooks, Progress};
-use super::surface::{SceneSurfaces, Surface};
+use super::flatten::Range;
+use super::surface::{ResolvedSurface, SceneSurfaces, Surface};
 use super::{AssemblyScene, MAX_VIEW_TEXTURE_BYTES, VIEW_TEXTURE_MIP, ViewTexture};
 
 const TEXTURE_WAVE: usize = 16;
@@ -23,12 +25,25 @@ struct Coverage {
     opacity: bool,
 }
 
+enum RangeSamples {
+    Atlas(AtlasSamples),
+    Wear {
+        sample: LayerSample,
+        colours: HashMap<(u32, u32), Option<[f32; 3]>>,
+    },
+}
+
+enum Preview {
+    Texture(LoadedTexture),
+    Sample(LayerSample),
+}
+
 #[derive(Default)]
 pub(super) struct SceneTextures {
     pub(super) indices: HashMap<String, u32>,
     coverage: Vec<Coverage>,
     bytes: usize,
-    atlases: HashMap<String, AtlasSamples>,
+    range_samples: HashMap<String, RangeSamples>,
 }
 
 impl SceneTextures {
@@ -36,17 +51,33 @@ impl SceneTextures {
         &mut self,
         surface: &Surface,
         texture: Option<u32>,
-        group: Option<u32>,
+        group: u32,
         scene: &AssemblyScene,
+        range: &Range,
+        (model, lod): (Option<&Model>, u32),
     ) -> [f32; 4] {
-        if let Some(group) = group
-            && let Some(path) = surface.texture.as_ref()
-            && let Some(atlas) = self.atlases.get_mut(path)
-            && let Some(sample) = atlas.colour(scene, group)
-        {
-            return surface.sampled_colour(sample);
-        }
-        surface.draw_colour(texture)
+        let Some(samples) = surface
+            .texture
+            .as_ref()
+            .filter(|_| range.has_primary_uvs)
+            .and_then(|path| self.range_samples.get_mut(path))
+        else {
+            return surface.draw_colour(texture);
+        };
+        let colour = match samples {
+            RangeSamples::Atlas(atlas) => atlas.colour(scene, group),
+            RangeSamples::Wear { sample, colours } => {
+                let key = (range.first_index, range.index_count);
+                *colours.entry(key).or_insert_with(|| {
+                    let (mesh, indices) = range.source(model?, lod)?;
+                    sample.for_range(mesh, indices)
+                })
+            }
+        };
+        colour.map_or_else(
+            || surface.draw_colour(texture),
+            |rgb| surface.sampled_colour(rgb),
+        )
     }
 
     pub(super) fn clips(&self, index: u32, cutoff: f32) -> bool {
@@ -65,6 +96,16 @@ impl SceneTextures {
         let material = &surface.layered.as_ref()?.material;
         (self.clips(texture?, material.alpha_test) && p4kx_extraction::uses_layer_cutout(material))
             .then_some(material.alpha_test)
+    }
+
+    fn keep_wear(&mut self, path: &str, sample: LayerSample) {
+        if sample.uses_vertex_wear() {
+            let wear = RangeSamples::Wear {
+                sample,
+                colours: HashMap::new(),
+            };
+            self.range_samples.insert(path.to_owned(), wear);
+        }
     }
 
     fn reserve(&mut self, texture: &LoadedTexture) -> bool {
@@ -199,30 +240,38 @@ impl AssemblyScene {
                 return Err(BuildError::Cancelled);
             }
             let images = load_wave(wave, sources, loader, options.materials, &cutoffs);
-            for (path, texture) in wave.iter().zip(images) {
-                if options.materials == ModelMaterials::Colours {
-                    let Some(texture) = texture else {
-                        continue;
-                    };
-                    if sample_by_uv(sources, path) {
-                        if kept.reserve(&texture) {
-                            kept.atlases
-                                .insert(path.clone(), AtlasSamples::new(texture));
+            for (path, preview) in wave.iter().zip(images) {
+                match preview {
+                    Some(Preview::Sample(sample)) => {
+                        samples.insert((path.as_str(), 0), sample.colour);
+                        kept.keep_wear(path, sample);
+                    }
+                    Some(Preview::Texture(texture))
+                        if options.materials == ModelMaterials::Textures =>
+                    {
+                        let cutoff = sources.decal_image(path).map(|decal| decal.cutoff);
+                        if let Some(index) = kept.keep_texture(texture, &mut self.textures, cutoff)
+                        {
+                            kept.indices.insert(path.clone(), index);
                         } else {
                             self.left.textures += 1;
                         }
-                    } else {
+                    }
+                    Some(Preview::Texture(texture)) if sample_by_uv(sources, path) => {
+                        if kept.reserve(&texture) {
+                            let atlas = RangeSamples::Atlas(AtlasSamples::new(texture));
+                            kept.range_samples.insert(path.clone(), atlas);
+                        } else {
+                            self.left.textures += 1;
+                        }
+                    }
+                    Some(Preview::Texture(texture)) => {
                         collect_samples(path, &texture, &cutoffs, &mut samples);
                     }
-                    continue;
-                }
-                let cutoff = sources.decal_image(path).map(|decal| decal.cutoff);
-                if let Some(index) =
-                    texture.and_then(|image| kept.keep_texture(image, &mut self.textures, cutoff))
-                {
-                    kept.indices.insert(path.clone(), index);
-                } else {
-                    self.left.textures += 1;
+                    None if options.materials == ModelMaterials::Textures => {
+                        self.left.textures += 1;
+                    }
+                    None => {}
                 }
             }
             (hooks.progress)(Progress::Textures {
@@ -230,36 +279,42 @@ impl AssemblyScene {
                 total: wanted.len(),
             });
         }
-        if !samples.is_empty() {
-            for resolved in sources.surfaces.values_mut() {
-                if let Some(surface) = &mut resolved.surface
-                    && let Some((path, bits)) = sample_key(surface)
-                    && let Some(&sample) = samples
-                        .get(&(path, bits))
-                        .or_else(|| samples.get(&(path, 0)))
-                {
-                    surface.colour = surface.sampled_colour(sample);
-                }
-            }
-        }
+        apply_samples(sources.surfaces.values_mut(), &samples);
         Ok(kept)
     }
 }
 
-/// Loads the textures of `wave`, a few of the layered materials' images blended together under one
-/// decode budget and the others in parallel; an entry is `None` when its texture cannot be made.
+fn apply_samples<'a>(
+    surfaces: impl Iterator<Item = &'a mut ResolvedSurface>,
+    samples: &HashMap<(&str, u32), [f32; 3]>,
+) {
+    if samples.is_empty() {
+        return;
+    }
+    for surface in surfaces.filter_map(|entry| entry.surface.as_mut()) {
+        if let Some((path, bits)) = sample_key(surface)
+            && let Some(&sample) = samples
+                .get(&(path, bits))
+                .or_else(|| samples.get(&(path, 0)))
+        {
+            surface.colour = surface.sampled_colour(sample);
+        }
+    }
+}
+
+/// Loads each preview once, sharing the decode budget within each layered batch.
 fn load_wave(
     wave: &[String],
     sources: &SceneSurfaces,
     loader: &dyn TextureLoader,
     mode: ModelMaterials,
     cutoffs: &LayerCutoffs<'_>,
-) -> Vec<Option<LoadedTexture>> {
+) -> Vec<Option<Preview>> {
     let mip = match mode {
         ModelMaterials::Colours => COLOUR_SAMPLE_MIP,
         ModelMaterials::Textures => VIEW_TEXTURE_MIP,
     };
-    let mut images: Vec<Option<LoadedTexture>> = wave
+    let mut images: Vec<_> = wave
         .par_iter()
         .map(|path| {
             if sources.layer_image(path).is_some() {
@@ -273,7 +328,7 @@ fn load_wave(
                 let source = sources
                     .decal_image(path)
                     .map_or(path.as_str(), |decal| &decal.path);
-                loader.load(source, level).ok()
+                loader.load(source, level).ok().map(Preview::Texture)
             }
         })
         .collect();
@@ -291,96 +346,44 @@ fn load_wave(
             }
         }
     }
-    for (batch, level) in [
-        (regular, mip),
-        (masked, CUTOUT_MIP),
-        (atlases, atlas_samples::ATLAS_MIP),
+    // Cutoff and atlas sampling need individual texels even for flat colours.
+    for (batch, level, output) in [
+        (regular, mip, mode),
+        (masked, CUTOUT_MIP, ModelMaterials::Textures),
+        (atlases, atlas_samples::ATLAS_MIP, ModelMaterials::Textures),
     ] {
-        if batch.is_empty() {
-            continue;
-        }
-        let materials: Vec<_> = batch.iter().map(|(_, material)| *material).collect();
-        let textures = p4kx_extraction::layered_base_textures(&materials, loader, level);
-        for ((at, _), texture) in batch.into_iter().zip(textures) {
-            if let Some(slot) = images.get_mut(at) {
-                *slot = texture;
+        match output {
+            ModelMaterials::Colours => {
+                load_layers(&mut images, batch, Preview::Sample, |materials| {
+                    p4kx_extraction::layered_base_samples(materials, loader, level)
+                });
+            }
+            ModelMaterials::Textures => {
+                load_layers(&mut images, batch, Preview::Texture, |materials| {
+                    p4kx_extraction::layered_base_textures(materials, loader, level)
+                });
             }
         }
     }
     images
 }
 
-#[cfg(test)]
-mod tests {
-    use std::error::Error;
-
-    use p4kx_extraction::texture_codec::{DdsPngEncoding, DdsTransfer, DxgiFormat, TextureFormat};
-    use p4kx_extraction::{LoadedTexture, RgbaImage};
-
-    use super::SceneTextures;
-
-    #[test]
-    fn base_texture_upload_encodes_linear_rgb_before_mip_generation() -> Result<(), Box<dyn Error>>
-    {
-        const RGBA8_UNORM: TextureFormat = TextureFormat::Dxgi(DxgiFormat(28));
-        let linear = [128, 64, 16, 255, 16, 128, 64, 81];
-        let srgb = [188, 137, 71, 255, 71, 188, 137, 81];
-        for (transfer, pixels) in [
-            (DdsTransfer::Linear, linear),
-            (DdsTransfer::Srgb, srgb),
-            (DdsTransfer::Unknown, srgb),
-        ] {
-            let image = RgbaImage::new(2, 1, pixels.to_vec())?;
-            let encoding = DdsPngEncoding::of(RGBA8_UNORM, transfer);
-            let texture = LoadedTexture::new(image, true).with_dds_transfer(transfer, encoding);
-            let mut textures = Vec::new();
-            SceneTextures::default()
-                .keep_texture(texture, &mut textures, None)
-                .ok_or("rejected base texture")?;
-            let (base, mips) = textures.first().ok_or("missing upload")?.take_pixels();
-            assert_eq!(base, srgb, "sRGB upload for {transfer:?}");
-            let mip = mips.first().ok_or("missing mip")?;
-            assert_eq!(
-                mip.rgba,
-                [145, 165, 110, 168],
-                "linear mean for {transfer:?}"
-            );
-        }
-        Ok(())
+fn load_layers<T>(
+    images: &mut [Option<Preview>],
+    batch: Vec<(usize, &Material)>,
+    preview: fn(T) -> Preview,
+    load: impl FnOnce(&[&Material]) -> Vec<Option<T>>,
+) {
+    if batch.is_empty() {
+        return;
     }
-
-    #[test]
-    fn a_mask_must_clip_at_the_material_cutoff() -> Result<(), Box<dyn Error>> {
-        let mut textures = Vec::new();
-        let mut kept = SceneTextures::default();
-        for (has_alpha, opacity, masked) in [
-            (true, u8::MAX, false),
-            (false, 0, false),
-            (true, 0, true),
-            (true, 127, true),
-            (true, 128, true),
-            (true, 254, true),
-        ] {
-            let rgba = vec![0, 0, 0, 255, 0, 0, 0, opacity];
-            let texture = LoadedTexture::new(RgbaImage::new(2, 1, rgba)?, has_alpha);
-            let index = kept
-                .keep_texture(texture, &mut textures, None)
-                .ok_or("missing test texture")?;
-            assert_eq!(
-                kept.clips(index, 1.0),
-                masked,
-                "alpha flag {has_alpha}, opacity {opacity}"
-            );
-            assert_eq!(
-                kept.clips(index, 0.5),
-                has_alpha && opacity < 128,
-                "cutoff 0.5"
-            );
+    let materials: Vec<_> = batch.iter().map(|(_, material)| *material).collect();
+    for ((at, _), value) in batch.into_iter().zip(load(&materials)) {
+        if let Some(slot) = images.get_mut(at) {
+            *slot = value.map(preview);
         }
-        assert!(
-            !kept.clips(u32::MAX, 1.0),
-            "unknown texture cannot clip decals"
-        );
-        Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

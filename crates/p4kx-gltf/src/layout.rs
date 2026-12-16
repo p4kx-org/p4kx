@@ -46,7 +46,7 @@ pub(crate) struct PrimitiveLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PrimitiveColour {
     Material,
-    Atlas([u32; 3]),
+    Sampled([u32; 3]),
     Intact {
         colour: [u32; 3],
         roughness: u32,

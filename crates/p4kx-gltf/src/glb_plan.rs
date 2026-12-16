@@ -169,7 +169,13 @@ pub(crate) fn texture_set(
         })
         .collect();
     match options.materials {
-        MaterialMode::Colours => crate::colour_samples::sample(&parts, textures, layout, instances),
+        MaterialMode::Colours => crate::colour_samples::sample(
+            &parts,
+            textures,
+            layout,
+            instances,
+            options.vertex_colours,
+        ),
         MaterialMode::Textures => TextureSet::build(&parts, options.texture_mip, textures),
     }
 }

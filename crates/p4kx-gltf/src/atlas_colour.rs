@@ -48,7 +48,7 @@ pub fn atlas_colour(
     Some(mean)
 }
 
-fn double_area(origin: [f32; 3], second: [f32; 3], third: [f32; 3]) -> f32 {
+pub(crate) fn double_area(origin: [f32; 3], second: [f32; 3], third: [f32; 3]) -> f32 {
     let edge = |point: [f32; 3]| {
         [
             point[0] - origin[0],

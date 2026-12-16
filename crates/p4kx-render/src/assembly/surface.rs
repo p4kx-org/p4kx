@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use p4kx_assembly::Assembly;
 use p4kx_extraction::model::Material;
 use p4kx_extraction::{
-    ArchiveDefaultMaterial, MissingSlotPreview, VertexWear, layered_base_key, preview_base,
-    preview_needs_sample,
+    ArchiveDefaultMaterial, MissingSlotPreview, VertexWear, layered_base_key, layered_sample_key,
+    preview_base, preview_needs_sample,
 };
 use p4kx_settings::ModelMaterials;
 
@@ -300,7 +300,10 @@ fn surface_of(material: &Material, mode: ModelMaterials, has_primary_uvs: bool) 
         .then(|| p4kx_extraction::primary_colour_atlas(material))
         .flatten();
     let blend = (use_image && atlas.is_none())
-        .then(|| layered_base_key(material))
+        .then(|| match mode {
+            ModelMaterials::Colours => layered_sample_key(material),
+            ModelMaterials::Textures => layered_base_key(material),
+        })
         .flatten();
     let ([red, green, blue], plain) = preview_base(material, use_image && blend.is_none());
     let mut surface = Surface {

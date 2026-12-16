@@ -54,6 +54,7 @@ mod layer_finish;
 mod layer_jobs;
 mod layer_make;
 mod layer_plan;
+mod layer_sample;
 mod layer_sampling;
 mod layer_smoothness;
 mod layer_view;
@@ -110,7 +111,11 @@ pub use glb::{
 };
 pub use layer_fallback::VertexWear;
 pub use layer_plan::{draws_layer_diffuse, uses_layer_cutout};
-pub use layer_view::{layered_base_key, layered_base_texture, layered_base_textures};
+pub use layer_sample::LayerSample;
+pub use layer_view::{
+    layered_base_key, layered_base_samples, layered_base_texture, layered_base_textures,
+    layered_sample_key,
+};
 pub use materials::base_colour_factor;
 pub use mesh_primitive_map::{MeshPrimitiveMap, PrimitiveMaterialSource};
 pub use mesh_vertex_map::{MeshVertexMap, write_scene_glb_observed};

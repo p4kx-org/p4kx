@@ -75,7 +75,7 @@ fn images_for_use(
             images
         }
         PrimitiveColour::Unworn | PrimitiveColour::Material => SlotImages::default(),
-        PrimitiveColour::Atlas(bits) => SlotImages {
+        PrimitiveColour::Sampled(bits) => SlotImages {
             sampled_colour: Some(bits.map(f32::from_bits)),
             ..SlotImages::default()
         },

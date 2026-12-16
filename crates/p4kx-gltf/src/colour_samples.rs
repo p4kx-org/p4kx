@@ -3,13 +3,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use p4kx_model::Material;
+use p4kx_model::{Material, Mesh};
 
+use crate::glb_options::VertexColours;
 use crate::instance::Instance;
 use crate::layer_fallback;
-use crate::layer_plan::{LayerMaps, LayerPlan, Layered, preview_layers, primary};
+use crate::layer_plan::{LayerMaps, primary};
+use crate::layer_sample::{self, LayerSample};
 use crate::layer_view;
-use crate::layout::Layout;
+use crate::layout::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::material_alpha::alpha_of;
 use crate::materials::Slot;
 use crate::shading::preview;
@@ -21,8 +23,11 @@ use crate::viewport_tiles::ViewportTiles;
 use gltf_json::material::AlphaMode;
 
 mod atlas;
+mod layers;
 mod plain;
 pub use atlas::{is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas};
+pub(crate) use layers::accepts_layers;
+use layers::sample_layers;
 pub(crate) use plain::{partial_metal_share, shared_metal, shared_metal_tile};
 
 /// A 4096-pixel map supplies 16 pixels per side for the flat colour.
@@ -55,78 +60,12 @@ fn sample_cutoff(material: &Material) -> Option<f32> {
     }
 }
 
-fn bare_reflection(material: &Material, tile: &LayerPlan) -> bool {
-    let [source] = material.layers.as_slice() else {
-        return false;
-    };
-    source
-        .attribute("Name")
-        .is_some_and(|name| name.eq_ignore_ascii_case("Primary"))
-        && source.surface.as_ref().is_some_and(|surface| {
-            preview::black(surface.diffuse)
-                && !surface
-                    .textures
-                    .iter()
-                    .any(|slot| slot.map == p4kx_model::DIFFUSE_SLOT)
-        })
-        && material.textures.is_empty()
-        && material.stencil().is_none()
-        && !material
-            .string_gen_mask
-            .split('%')
-            .any(|flag| flag == "STENCIL_MAP")
-        && tile.diffuse.is_none()
-        && tile.specular_map.is_some()
-}
-
-fn mapped_wear_over_paint(material: &Material, layers: &[LayerPlan]) -> bool {
-    let [base, wear] = layers else {
-        return false;
-    };
-    base.at == 0
-        && base.metal == 0.0
-        && base.specular_map.is_none()
-        && !base.cutout
-        && wear.share > 0.0
-        && wear.diffuse.is_some()
-        && !wear.cutout
-        && neutral_wear(material, wear)
-}
-
-fn neutral_wear(material: &Material, tile: &LayerPlan) -> bool {
-    tile.at > 0
-        && material.alpha_test == 0.0
-        && material
-            .layers
-            .get(tile.at)
-            .and_then(|layer| layer.attribute("Name"))
-            .is_some_and(|name| name.eq_ignore_ascii_case("Wear"))
-        && preview::white(tile.colour)
-        && !preview::chromatic(tile.specular)
-        && tile.metal == 0.0
-}
-
-fn resolved_paint(material: &Material, layers: &[LayerPlan]) -> bool {
-    primary::tile_colour(material) == Some(primary::TileColour::Diffuse)
-        || primary::polished(material, layers)
-        || primary::blended_panel(material, layers)
-        || primary::composite(material, layers)
-        || primary::weathered_panel(material)
-        || primary::reflected_wear(material)
-        || primary::macro_map(material).is_some()
-}
-
 /// Uses the flat export's colour sources only when every required image is in the package.
 pub(crate) fn viewport_colour(material: &Material, tiles: &ViewportTiles) -> Option<[f32; 3]> {
     if sample_cutoff(material) != Some(0.0)
         || !preview::preview_needs_sample(material)
         || material.stencil().is_some()
-        || (material
-            .string_gen_mask
-            .split('%')
-            .any(|name| name == "STENCIL_MAP")
-            && !(material.layers.len() == 2
-                && (primary::weathered_panel(material) || primary::reflected_wear(material))))
+        || primary::competing_stencil(material)
         || material.glow > 0.0
         || !preview::black(material.emissive)
     {
@@ -154,67 +93,8 @@ pub(crate) fn viewport_colour(material: &Material, tiles: &ViewportTiles) -> Opt
     layer_view::layered_base_texture(material, tiles, COLOUR_SAMPLE_MIP)?.mean_colour()
 }
 
-fn layer_key(material: &Material) -> Option<String> {
-    Some(sample_layers(material)?.fingerprint(false))
-}
-
-fn sample_layers(material: &Material) -> Option<Layered> {
-    if !material.shader.eq_ignore_ascii_case("HardSurface") || material.layers.is_empty() {
-        return None;
-    }
-    let plan = preview_layers(material)?;
-    if plan.mask.is_some() || !plan.refused.is_empty() {
-        return None;
-    }
-    if resolved_paint(material, &plan.layers) {
-        return Some(plan);
-    }
-    for tile in &plan.layers {
-        let source = material.layers.get(tile.at)?;
-        let neutral_wear = neutral_wear(material, tile);
-        // The baked wear colour already includes the primary paint in its unweathered fraction.
-        if tile.at == 0
-            && mapped_wear_over_paint(material, &plan.layers)
-            && tile
-                .diffuse
-                .as_ref()
-                .is_none_or(|(image, _)| !is_colour_atlas(&image.path))
-        {
-            continue;
-        }
-        // A constant wear layer still contributes its weight to the primary image.
-        if neutral_wear && tile.diffuse.is_none() && tile.specular_map.is_none() {
-            continue;
-        }
-        if !preview::allows_colour_sample(source)
-            || (material.alpha_test > 0.0 && !tile.cutout && !bare_reflection(material, tile))
-            || tile
-                .diffuse
-                .as_ref()
-                .is_some_and(|(image, _)| is_colour_atlas(&image.path))
-        {
-            return None;
-        }
-        if let Some((reflection, _)) = &tile.specular_map {
-            let neutral_cutout = tile.cutout
-                && tile.diffuse.is_some()
-                && preview::white(tile.colour)
-                && !preview::chromatic(tile.specular);
-            if (!preview::white(tile.specular) && !neutral_cutout && !neutral_wear)
-                || is_colour_atlas(&reflection.path)
-            {
-                return None;
-            }
-        } else if tile.diffuse.is_none()
-            || !preview::white(tile.colour)
-            || (source.palette_entry.is_none()
-                && tile.metal > 0.0
-                && !(tile.cutout && preview::white(tile.specular)))
-        {
-            return None;
-        }
-    }
-    Some(plan)
+fn layer_key(material: &Material, mode: VertexColours) -> Option<String> {
+    Some(layer_sample::key(material, &sample_layers(material)?, mode))
 }
 
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {
@@ -262,6 +142,7 @@ pub(crate) fn sample(
     loader: &dyn TextureLoader,
     layout: &mut Layout<'_>,
     instances: &[Instance<'_>],
+    vertex_colours: VertexColours,
 ) -> TextureSet {
     let mut atlases = BTreeMap::new();
     let mut result = TextureSet::default();
@@ -293,7 +174,7 @@ pub(crate) fn sample(
                 }
             } else if let Some(source) = atlas::primary(material) {
                 atlases.insert(id, (source, material));
-            } else if let Some(key) = layer_key(material) {
+            } else if let Some(key) = layer_key(material, vertex_colours) {
                 let group = if cutoff > 0.0 {
                     &mut masked
                 } else {
@@ -314,9 +195,59 @@ pub(crate) fn sample(
     }
 
     atlas::sample(&atlases, loader, layout, instances);
-    unmasked.apply(loader, COLOUR_SAMPLE_MIP, &mut result);
-    masked.apply(loader, CUTOUT_MIP, &mut result);
+    let wear = unmasked.apply(loader, COLOUR_SAMPLE_MIP, &mut result, vertex_colours);
+    masked.apply(loader, CUTOUT_MIP, &mut result, VertexColours::Off);
+    if !wear.is_empty() {
+        apply_wear(&wear, layout, instances);
+    }
     result
+}
+
+fn apply_wear(
+    wear: &BTreeMap<(usize, Slot), LayerSample>,
+    layout: &mut Layout<'_>,
+    instances: &[Instance<'_>],
+) {
+    visit_ranges(layout, instances, |id, mesh, indices, primitive| {
+        if primitive.flat_colour == PrimitiveColour::Material
+            && let Some(sample) = wear.get(&id)
+            && let Some(rgb) = sample.for_range(mesh, indices)
+        {
+            primitive.flat_colour = PrimitiveColour::Sampled(rgb.map(f32::to_bits));
+        }
+    });
+}
+
+fn visit_ranges<'mesh, 'layout>(
+    layout: &'layout mut Layout<'_>,
+    instances: &[Instance<'mesh>],
+    mut visit: impl FnMut((usize, Slot), &'mesh Mesh, &'mesh [u32], &'layout mut PrimitiveLayout),
+) {
+    for mesh in &mut layout.meshes {
+        let Some(instance) = instances.get(mesh.part) else {
+            continue;
+        };
+        let Some(source) = instance.lod.and_then(|lod| lod.meshes.get(mesh.model_mesh)) else {
+            continue;
+        };
+        for primitive in mesh
+            .primitives
+            .iter_mut()
+            .filter(|primitive| primitive.primary_uvs)
+        {
+            let Some(slot) = instance.plan.slot(primitive.material_id) else {
+                continue;
+            };
+            let Some(indices) = source
+                .submeshes
+                .get(primitive.model_submesh)
+                .and_then(|submesh| source.submesh_indices(submesh))
+            else {
+                continue;
+            };
+            visit((mesh.part, slot), source, indices, primitive);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -347,7 +278,7 @@ impl<'a> LayerSamples<'a> {
             return;
         }
         if primary::translucent_tile(material)
-            && let Some(key) = layer_key(material)
+            && let Some(key) = layer_key(material, VertexColours::Off)
         {
             self.add(id, material, key, 0.0);
         } else if preview::preview_needs_sample(material) {
@@ -357,15 +288,26 @@ impl<'a> LayerSamples<'a> {
             Some(preview::painted_shading(material).colour);
     }
 
-    fn apply(self, loader: &dyn TextureLoader, mip: u32, result: &mut TextureSet) {
+    fn apply(
+        self,
+        loader: &dyn TextureLoader,
+        mip: u32,
+        result: &mut TextureSet,
+        mode: VertexColours,
+    ) -> BTreeMap<(usize, Slot), LayerSample> {
+        let mut wear = BTreeMap::new();
         let mut colours = Vec::with_capacity(self.materials.len());
         for batch in self.materials.chunks(layer_view::PARALLEL_IMAGES) {
-            colours.extend(layer_view::layered_base_samples(batch, loader, mip));
+            colours.extend(layer_view::sample_colours(batch, loader, mip, mode));
         }
         for (slot, position) in self.uses {
-            if let Some(&Some(colour)) = colours.get(position) {
-                result.slots.entry(slot).or_default().sampled_colour = Some(colour);
+            if let Some(&Some(sample)) = colours.get(position) {
+                result.slots.entry(slot).or_default().sampled_colour = Some(sample.colour);
+                if sample.uses_vertex_wear() {
+                    wear.insert(slot, sample);
+                }
             }
         }
+        wear
     }
 }

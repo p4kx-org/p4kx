@@ -72,6 +72,7 @@ pub struct Hooks<'a> {
 }
 
 pub(super) struct SharedMesh {
+    pub(super) lod: u32,
     pub(super) ranges: Vec<Range>,
     pub(super) bounds: Bounds,
     pub(super) triangles: usize,
@@ -269,7 +270,7 @@ impl AssemblyScene {
                 .map(|input| input.flatten(lod, capture))
                 .collect();
             for flat in flats {
-                let mesh = flat.and_then(|flat| {
+                let mesh = flat.and_then(|mut flat| {
                     let vertices = self.vertices.len().checked_add(flat.vertices.len())?;
                     let triangles = (self.indices.len() + flat.indices.len()) / 3;
                     if vertices > MAX_VIEW_VERTICES || triangles > MAX_VIEW_TRIANGLES {
@@ -281,15 +282,12 @@ impl AssemblyScene {
                     self.indices
                         .extend(flat.indices.iter().map(|index| index.saturating_add(base)));
                     self.vertices.extend(flat.vertices);
+                    for range in &mut flat.ranges {
+                        range.first_index += first;
+                    }
                     Some(SharedMesh {
-                        ranges: flat
-                            .ranges
-                            .into_iter()
-                            .map(|range| Range {
-                                first_index: range.first_index + first,
-                                ..range
-                            })
-                            .collect(),
+                        lod,
+                        ranges: flat.ranges,
                         bounds: flat.bounds,
                         triangles: count,
                         mesh_node_trace: flat.mesh_node_trace,

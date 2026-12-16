@@ -25,6 +25,22 @@ pub(super) fn flag(material: &Material, name: &str) -> bool {
         .any(|value| value == name)
 }
 
+/// Checks the authored wear pair independently of the images selected for the bake.
+pub(crate) fn vertex_wear(material: &Material) -> bool {
+    flag(material, "VERTCOLORS")
+        && flag(material, "WEAR_LAYER")
+        && material.shares_layers_by_vertex_colours()
+        && panels::panel_pair(material).is_some_and(|(_, _, weight)| weight > 0.0 && weight < 1.0)
+        && !competing_stencil(material)
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+}
+
+pub(crate) fn competing_stencil(material: &Material) -> bool {
+    flag(material, "STENCIL_MAP")
+        && !(material.layers.len() == 2 && (weathered_panel(material) || reflected_wear(material)))
+}
+
 fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
     if !flag(material, "WEAR_LAYER") || !wear.attribute("Name")?.eq_ignore_ascii_case("Wear") {
         return None;

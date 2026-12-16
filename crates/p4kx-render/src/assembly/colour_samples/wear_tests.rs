@@ -9,6 +9,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry, TestModel, TestMtl, TestMtlMateria
 
 use super::TestResult;
 
+mod mapped;
+
 const PANEL_SLOT: u16 = 3;
 const PAINT: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
 const PRISTINE: [u8; 4] = [255, 0, 0, 255];
@@ -46,28 +48,10 @@ fn panels(hull: TestMtlMaterial, worn: Option<usize>) -> ArchiveBuilder {
 }
 
 fn panels_on(model: TestModel, hull: TestMtlMaterial, worn: Option<(usize, u8)>) -> ArchiveBuilder {
-    let model = model.with_material_library("objects/test/ship");
     let mut colours = vec![PRISTINE; model.vertices().len()];
     if let Some((vertex, red)) = worn {
         colours[vertex][0] = red;
     }
-    let panel = |first_index, index_count, first_vertex, vertex_count| TestSubmesh {
-        material_id: PANEL_SLOT,
-        node: 1,
-        first_index,
-        index_count,
-        first_vertex,
-        vertex_count,
-    };
-    let model = model
-        .with_colours(colours)
-        .with_submeshes(vec![panel(0, 12, 0, 8), panel(12, 24, 8, 16)]);
-    let library = TestMtl::multi(&[
-        TestMtlMaterial::new("unused"),
-        TestMtlMaterial::new("caps"),
-        TestMtlMaterial::new("sides"),
-        hull,
-    ]);
     let base = TestMtlMaterial::new("base")
         .shader("Layer")
         .diffuse([1.0; 3])
@@ -78,14 +62,40 @@ fn panels_on(model: TestModel, hull: TestMtlMaterial, worn: Option<(usize, u8)>)
         .specular([1.0; 3])
         .texture("TexSlot1", "objects/test/wear_diff.dds")
         .texture("TexSlot6", "objects/test/wear_spec.dds");
+    panel_archive(model.with_colours(colours), hull, &base, &trim)
+}
+
+fn panel_archive(
+    model: TestModel,
+    hull: TestMtlMaterial,
+    base: &TestMtlMaterial,
+    trim: &TestMtlMaterial,
+) -> ArchiveBuilder {
+    let panel = |first_index, index_count, first_vertex, vertex_count| TestSubmesh {
+        material_id: PANEL_SLOT,
+        node: 1,
+        first_index,
+        index_count,
+        first_vertex,
+        vertex_count,
+    };
+    let model = model
+        .with_material_library("objects/test/ship")
+        .with_submeshes(vec![panel(0, 12, 0, 8), panel(12, 24, 8, 16)]);
+    let library = TestMtl::multi(&[
+        TestMtlMaterial::new("unused"),
+        TestMtlMaterial::new("caps"),
+        TestMtlMaterial::new("sides"),
+        hull,
+    ]);
     super::with_model(&model, &library)
         .entry(TestEntry::stored(
             r"Data\layers\base.mtl",
-            TestMtl::single(&base).cryxml(),
+            TestMtl::single(base).cryxml(),
         ))
         .entry(TestEntry::stored(
             r"Data\layers\trim.mtl",
-            TestMtl::single(&trim).cryxml(),
+            TestMtl::single(trim).cryxml(),
         ))
 }
 

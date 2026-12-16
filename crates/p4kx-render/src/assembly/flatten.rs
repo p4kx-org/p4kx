@@ -18,6 +18,18 @@ pub(super) struct Range {
     pub(super) material: u16,
     pub(super) wear: VertexWear,
     pub(super) has_primary_uvs: bool,
+    mesh: usize,
+    local_start: u32,
+}
+
+impl Range {
+    /// Returns mesh-local indices before node transforms and scene buffer offsets.
+    pub(super) fn source<'a>(&self, model: &'a Model, lod: u32) -> Option<(&'a Mesh, &'a [u32])> {
+        let mesh = model.nearest_lod(lod)?.meshes.get(self.mesh)?;
+        let start = self.local_start as usize;
+        let end = start.checked_add(self.index_count as usize)?;
+        Some((mesh, mesh.indices.get(start..end)?))
+    }
 }
 
 /// A model at one level of detail as one triangle list in model space, node transforms applied.
@@ -79,7 +91,7 @@ pub(super) fn flatten(
         if excluded_from_bounds.binary_search(&ordinal).is_err() {
             flat.include_bounds(&part, node, pose);
         }
-        flat.append_mesh(mesh, part, node, pose)?;
+        flat.append_mesh(ordinal, mesh, part, node, pose)?;
     }
     (!flat.indices.is_empty() && flat.bounds.is_valid()).then_some(flat)
 }
@@ -87,6 +99,7 @@ pub(super) fn flatten(
 impl Flat {
     fn append_mesh(
         &mut self,
+        ordinal: usize,
         mesh: &Mesh,
         part: Part,
         node: Option<MeshNodeInput>,
@@ -106,6 +119,8 @@ impl Flat {
                     material: 0,
                     wear: VertexWear::from_indices(mesh, &part.indices),
                     has_primary_uvs: mesh.has_intact_primary_uvs(&part.indices),
+                    mesh: ordinal,
+                    local_start: 0,
                 },
                 node,
                 pose,
@@ -126,6 +141,8 @@ impl Flat {
                         material: submesh.material_id,
                         wear: VertexWear::from_indices(mesh, indices),
                         has_primary_uvs: mesh.has_intact_primary_uvs(indices),
+                        mesh: ordinal,
+                        local_start: start,
                     },
                     node,
                     pose,

@@ -6,10 +6,12 @@ use p4kx_texture::RgbaImage;
 use rayon::prelude::*;
 
 use crate::display_emission;
+use crate::glb_options::VertexColours;
 use crate::layer_fallback::IntactBase;
 use crate::layer_jobs::layer_job;
 use crate::layer_make::bake_base;
 use crate::layer_plan;
+use crate::layer_sample::{self, LayerSample};
 use crate::texture_cache::{
     Decoded, MAX_DECODE_PIXELS, MAX_HELD_PIXELS, PreparedTextureJob, SourceStore, paths,
 };
@@ -62,11 +64,21 @@ fn preview(
 /// Returns a cache key for the viewer's layered colour image, if one can be planned.
 #[must_use]
 pub fn layered_base_key(material: &Material) -> Option<String> {
+    preview_key(material, VertexColours::Off)
+}
+
+/// Returns the cache key for a sampled colour including its vertex wear policy.
+#[must_use]
+pub fn layered_sample_key(material: &Material) -> Option<String> {
+    preview_key(material, VertexColours::Tints)
+}
+
+fn preview_key(material: &Material, mode: VertexColours) -> Option<String> {
     if let Some(key) = display_emission::preview_key(material) {
         return Some(key);
     }
     let plan = layer_plan::preview_layers(material)?;
-    let mut key = plan.fingerprint(false);
+    let mut key = layer_sample::key(material, &plan, mode);
     if IntactBase::of(&plan).is_some() && IntactBase::unpainted_trim(material) {
         key.push_str("|intact-base");
     }
@@ -109,34 +121,63 @@ pub fn layered_base_textures(
     map_previews(materials, loader, mip, |_, _, _, image| Some(image))
 }
 
-pub(crate) fn layered_base_samples(
+/// Samples each layered material in linear RGB, retaining the primary colour for vertex wear.
+///
+/// A missing or over-budget source disables the optional endpoint for the affected material.
+#[must_use]
+pub fn layered_base_samples(
     materials: &[&Material],
     loader: &dyn TextureLoader,
     mip: u32,
-) -> Vec<Option<[f32; 3]>> {
-    map_previews(materials, loader, mip, |material, job, decoded, image| {
-        let Some(plan) = job.layered.as_ref().filter(|plan| plan.cutout()) else {
-            return image.mean_colour();
-        };
-        if image.uses_opacity() {
-            return image.mean_at_cutoff(material.alpha_test);
-        }
-        // Only a loaded RGB tile proves that the entire primary layer contributes.
-        let primary = plan.layers.first()?;
-        let (source, _) = primary.diffuse.as_ref()?;
-        let tile = decoded.get(&source.path)?.as_ref().ok()?;
-        if tile.has_alpha || tile.image.pixels().is_empty() {
-            return None;
-        }
-        image.mean_colour()
-    })
+) -> Vec<Option<LayerSample>> {
+    sample_colours(materials, loader, mip, VertexColours::Tints)
+}
+
+pub(crate) fn sample_colours(
+    materials: &[&Material],
+    loader: &dyn TextureLoader,
+    mip: u32,
+    mode: VertexColours,
+) -> Vec<Option<LayerSample>> {
+    map_previews(
+        materials,
+        loader,
+        mip,
+        |material, prepared, decoded, image| {
+            let job = prepared.job();
+            let Some(plan) = job.layered.as_ref().filter(|plan| plan.cutout()) else {
+                let colour = image.mean_colour()?;
+                drop(image);
+                let primary = if mode == VertexColours::Tints && prepared.failures.is_empty() {
+                    layer_sample::primary(material, job, decoded)
+                } else {
+                    None
+                };
+                return Some(LayerSample::new(colour, primary));
+            };
+            if image.uses_opacity() {
+                return Some(LayerSample::new(
+                    image.mean_at_cutoff(material.alpha_test)?,
+                    None,
+                ));
+            }
+            // Only a loaded RGB tile proves that the entire primary layer contributes.
+            let primary = plan.layers.first()?;
+            let (source, _) = primary.diffuse.as_ref()?;
+            let tile = decoded.get(&source.path)?.as_ref().ok()?;
+            if tile.has_alpha || tile.image.pixels().is_empty() {
+                return None;
+            }
+            Some(LayerSample::new(image.mean_colour()?, None))
+        },
+    )
 }
 
 fn map_previews<T: Send>(
     materials: &[&Material],
     loader: &dyn TextureLoader,
     mip: u32,
-    finish: impl Fn(&Material, &Job, &Decoded, LoadedTexture) -> Option<T> + Sync,
+    finish: impl Fn(&Material, &PreparedTextureJob<'_>, &Decoded, LoadedTexture) -> Option<T> + Sync,
 ) -> Vec<Option<T>> {
     let mut results: Vec<Option<T>> = materials.iter().map(|_| None).collect();
     let (positions, planned): (Vec<usize>, Vec<Job>) = materials
@@ -176,7 +217,7 @@ fn map_previews<T: Send>(
                 let at = done + offset;
                 let material = materials.get(*positions.get(at)?)?;
                 let image = preview(material, job.job(), planned.get(at)?, &decoded, &store)?;
-                finish(material, job.job(), &decoded, image)
+                finish(material, job, &decoded, image)
             })
             .collect();
         store.keep(decoded, next.iter().map(PreparedTextureJob::job));

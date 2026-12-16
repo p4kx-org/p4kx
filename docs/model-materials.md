@@ -387,6 +387,19 @@ Ranges that share one material slot can have different wear weights. A mixed
 range retains the blended finish. Missing vertex colours or a parent diffuse
 map, including macro occlusion, prevent the solid-paint shortcut.
 
+The viewer's Colours mode and `--materials sampled` also use vertex red on
+eligible opaque `Primary` and `Wear` pairs with intact UVs. They sample two
+colours from the same decoded tiles, one with the authored wear blend and one
+with only the primary coat. Each draw range gets a single linear RGB value.
+The red channel selects the primary coat with a weight equal to the mean of
+the triangle corner values, weighted by triangle area in mesh space. A red
+value of zero keeps the authored blend. Missing colours, an unusable range or
+an incomplete image set leave the ordinary sample in place.
+
+This approximation cannot show wear varying inside one primitive. A textured
+GLB keeps its baked maps. The Blender package retains the raw layer shares
+for interpolation on the surface.
+
 On the 890 Jump airlock, the LOD1 surround uses an empty white trim.
 Its indexed positions and UVs identify the panel that covers the same area
 at LOD0. Display and export use the panel from the same material library.
