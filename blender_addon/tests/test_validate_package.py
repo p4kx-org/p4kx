@@ -38,6 +38,38 @@ def test_report_is_equal_for_identical_packages_in_two_folders(tmp_path: Path) -
     assert first_result["digests"] == {"status": "absent"}
 
 
+def test_texture_export_issues_are_visible_even_without_external_maps(tmp_path: Path) -> None:
+    data = manifest()
+    data["textures"] = []
+    data["meshes"][0]["materials"][0]["textures"] = {}
+    failed = {"origin": "texture", "kind": "texture", "path": "untrusted.dds", "reason": "untrusted"}
+    data["issues"] = [failed, {"origin": "assembly"}, failed, {"origin": "texture", "kind": "texture_path"}]
+    report = validate_package(write_package(tmp_path, data))
+    assert report["structure"]["status"] == "partial"
+    assert report["structure"]["manifest_warnings"] == [
+        "The exporter reported 3 texture issues. See issues in scene.json for details."
+    ]
+    assert report["digests"] == {"status": "absent"}
+
+
+@pytest.mark.parametrize("issues", [[], [{"origin": "assembly"}], [None, "texture", {}]])
+def test_only_explicit_texture_issues_trigger_the_warning(tmp_path: Path, issues: list) -> None:
+    report = validate_package(write_package(tmp_path, manifest(issues=issues)))
+    assert report["structure"]["status"] == "valid"
+    assert report["structure"]["manifest_warnings"] == []
+
+
+def test_invalid_diagnostic_container_is_rejected(tmp_path: Path) -> None:
+    report = validate_package(write_package(tmp_path, manifest(issues={"origin": "texture"})))
+    assert report["structure"]["status"] == "failed"
+
+
+def test_packages_without_export_diagnostics_remain_valid(tmp_path: Path) -> None:
+    data = manifest()
+    del data["issues"]
+    assert validate_package(write_package(tmp_path, data))["structure"]["status"] == "valid"
+
+
 def test_old_package_without_geometry_counts_is_partial(tmp_path: Path) -> None:
     data = manifest(version="1.0")
     del data["meshes"][0]["vertices"]

@@ -37,6 +37,15 @@ def read_array(value: object, where: str) -> list[Any]:
     return value
 
 
+def report_texture_issues(manifest: dict[str, Any], warnings: list[str]) -> None:
+    """Summarizes texture diagnostics without displaying untrusted paths or messages."""
+    issues = read_array(manifest.get("issues", []), "issues")
+    count = sum(1 for issue in issues if isinstance(issue, dict) and issue.get("origin") == "texture")
+    if count:
+        noun = "issue" if count == 1 else "issues"
+        warnings.append(f"The exporter reported {count} texture {noun}. See issues in scene.json for details.")
+
+
 def read_text(entry: dict[str, Any], key: str, where: str) -> str:
     """Returns the string ``entry[key]``, else raises ``PackageError``."""
     value = entry.get(key)

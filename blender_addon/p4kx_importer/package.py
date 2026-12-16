@@ -29,6 +29,7 @@ from .manifest_fields import (
     read_array,
     read_object,
     read_text,
+    report_texture_issues,
 )
 from .material_model import MaterialDesc, Palette, parse_materials, parse_palettes
 from .node_model import Node, parse_nodes
@@ -155,6 +156,7 @@ def parse_manifest(data: object, root: Path) -> Package:
     )
     palette_provenance.validate(manifest.get("palette_provenance"), manifest)
     scene_provenance.validate(manifest)
+    report_texture_issues(manifest, warnings)
     return Package(
         root=root,
         version=version,
