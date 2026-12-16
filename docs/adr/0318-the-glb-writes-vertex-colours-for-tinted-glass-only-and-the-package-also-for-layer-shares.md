@@ -35,7 +35,9 @@ GLB cannot be right.
   range per primitive because a slot can span worn and intact areas.
   In a textured GLB, a primitive without intact primary UVs uses the same
   solid paint and roughness. Neighbouring primitives with intact UVs can
-  still use the textures of that slot.
+  still use the textures of that slot. If the vertex colours leave wear
+  active but the range lacks usable primary UVs, both viewer modes use
+  the same flat layer mix as the GLB for this paint.
   In sampled mode, two failed map reads also leave the base intact.
   A size limit cannot establish a missing map.
 - **Package.** The package writers (entity, interior, character and creature meshes) set that option, so

@@ -17,6 +17,11 @@ const PRISTINE: [u8; 4] = [255, 0, 0, 255];
 struct MissingWear(AtomicBool);
 
 impl TextureLoader for MissingWear {
+    fn dimensions(&self, _: &str, _: u32) -> Result<Option<(u32, u32)>, TextureLoadError> {
+        self.0.store(true, Ordering::Relaxed);
+        Err(TextureLoadError::NotFound)
+    }
+
     fn load(&self, _: &str, _: u32) -> Result<LoadedTexture, TextureLoadError> {
         self.0.store(true, Ordering::Relaxed);
         Err(TextureLoadError::NotFound)
@@ -37,10 +42,14 @@ fn panel() -> TestMtlMaterial {
 }
 
 fn panels(hull: TestMtlMaterial, worn: Option<usize>) -> ArchiveBuilder {
-    let model = TestModel::cube().with_material_library("objects/test/ship");
+    panels_on(TestModel::cube(), hull, worn.map(|vertex| (vertex, 0)))
+}
+
+fn panels_on(model: TestModel, hull: TestMtlMaterial, worn: Option<(usize, u8)>) -> ArchiveBuilder {
+    let model = model.with_material_library("objects/test/ship");
     let mut colours = vec![PRISTINE; model.vertices().len()];
-    if let Some(vertex) = worn {
-        colours[vertex][0] = 0;
+    if let Some((vertex, red)) = worn {
+        colours[vertex][0] = red;
     }
     let panel = |first_index, index_count, first_vertex, vertex_count| TestSubmesh {
         material_id: PANEL_SLOT,
@@ -94,6 +103,33 @@ fn unworn_ranges_do_not_request_the_wear_images() -> TestResult {
             assert_eq!(item.colour, PAINT);
             assert!(scene.groups[item.group as usize].texture.is_none());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn repaired_wear_ranges_use_the_same_flat_mix_in_both_modes() -> TestResult {
+    const SIDE: usize = 8;
+    let model = TestModel::cube().with_uv(SIDE, [f32::NAN, 0.0]);
+    let archive = panels_on(model, panel(), Some((SIDE, u8::MAX - 1)));
+    // WearBlendBase mixes 62% white trim into the primary paint.
+    let expected = [0.715, 0.81, 0.905, 1.0];
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        let loader = MissingWear::default();
+        let scene = super::build(&archive, mode, &loader)?;
+        let [caps, sides, ..] = scene.items.as_slice() else {
+            return Err("missing panels".into());
+        };
+        assert_eq!(caps.colour, PAINT);
+        assert_eq!(caps.library_slot, sides.library_slot);
+        assert!(scene.groups[sides.group as usize].texture.is_none());
+        for (actual, target) in sides.colour.into_iter().zip(expected) {
+            assert!(
+                (actual - target).abs() < 1e-6,
+                "{mode:?}: {actual} vs {target}"
+            );
+        }
+        assert!(!loader.0.load(Ordering::Relaxed), "{mode:?}");
     }
     Ok(())
 }

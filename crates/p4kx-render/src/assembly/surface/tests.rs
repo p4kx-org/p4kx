@@ -68,6 +68,10 @@ fn only_a_shared_illum_blend_with_reflective_metal_uses_the_specular_pair() {
     let piece = piece(&library);
     let mut key = super::surface_key(&piece, 0);
     key.has_primary_uvs = false;
+    let sample = super::resolve(&piece, key, ModelMaterials::Colours, None)
+        .surface
+        .expect("unmapped colour sample");
+    assert_eq!(sample.texture.as_deref(), Some("plate_spec.dds"));
     let plate = super::resolve(&piece, key, ModelMaterials::Textures, None)
         .surface
         .expect("unmapped plate");

@@ -199,7 +199,7 @@ fn resolve(
     }
     let tinted = part.palette.and_then(|palette| palette.apply(found));
     let material = tinted.as_ref().unwrap_or(found);
-    if let Some([r, g, b]) = key.wear.intact_colour(material) {
+    if let Some([r, g, b]) = key.wear.flat_colour(material, key.has_primary_uvs) {
         let (pass, parameter) = pass::for_material(material, mode);
         return ResolvedSurface {
             surface: Some(Surface {

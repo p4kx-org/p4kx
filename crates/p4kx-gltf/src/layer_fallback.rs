@@ -34,6 +34,17 @@ impl VertexWear {
         self.paint(material).map(|paint| paint.colour)
     }
 
+    /// Returns the flat finish for solid paint whose wear maps cannot contribute.
+    #[must_use]
+    pub fn flat_colour(self, material: &Material, has_primary_uvs: bool) -> Option<[f32; 3]> {
+        if self.unworn || has_primary_uvs {
+            return self.intact_colour(material);
+        }
+        // Without coordinates the viewer and GLB use the authored layer blend.
+        paint_if(material, |_| true)?;
+        Some(preview::preview_base(material, false).0)
+    }
+
     pub(crate) fn paint(self, material: &Material) -> Option<PrimaryPaint> {
         if self.unworn {
             paint_if(material, |_| true)
