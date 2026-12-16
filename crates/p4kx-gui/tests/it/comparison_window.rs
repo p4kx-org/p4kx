@@ -3,6 +3,9 @@
 
 //! The Comparison tab drawn and driven headless over a pair of synthetic Archives.
 
+#[path = "comparison_hotfix.rs"]
+mod hotfix;
+
 use crate::comparing;
 use crate::waiting::{RunQuiet, wait_for};
 
@@ -123,13 +126,19 @@ fn a_picker_offers_the_channels_the_recent_archives_and_a_file() -> TestResult {
     harness.get_by_label("Old Archive").click();
     harness.run_quiet();
     let offered = (
-        harness.query_by_label("LIVE · Build 4.3.1.10203").is_some(),
-        harness.query_by_label("PTU · Build 4.3.2.10400").is_some(),
+        harness
+            .query_by_label("LIVE · Build 4.3.1.10203 [2026]")
+            .is_some(),
+        harness
+            .query_by_label("PTU · Build 4.3.2.10400 [2026]")
+            .is_some(),
         harness
             .query_by_label(&pair.new.display().to_string())
             .is_some(),
     );
-    harness.get_by_label("LIVE · Build 4.3.1.10203").click();
+    harness
+        .get_by_label("LIVE · Build 4.3.1.10203 [2026]")
+        .click();
     harness.run_quiet();
     harness.get_by_label("New Archive").click();
     harness.run_quiet();
@@ -164,7 +173,9 @@ fn a_finished_comparison_shows_both_builds_the_counts_and_the_changes() -> TestR
 
     assert!(
         harness
-            .query_by_label("Old LIVE · Build 4.3.1.10203 New PTU · Build 4.3.2.10400")
+            .query_by_label(
+                "Old LIVE · Build 4.3.1.10203 [2026] New PTU · Build 4.3.2.10400 [2026]"
+            )
             .is_some(),
         "both sides with Channel and Build, old first"
     );

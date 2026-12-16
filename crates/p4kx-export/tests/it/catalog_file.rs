@@ -11,7 +11,8 @@ use std::path::Path;
 
 use p4kx_export::{
     CancelToken, CatalogError, CatalogFile, CatalogOptions, CatalogStage, Compression,
-    write_catalog_file_from, write_catalog_file_with_phases, write_catalog_from,
+    build_catalog, build_catalog_from, write_catalog, write_catalog_file_from,
+    write_catalog_file_with_phases, write_catalog_from,
 };
 use p4kx_extraction::{
     Archive, ArchiveWatch, ArchiveWriteProtection, DataForgeEntry, DataForgeLoadError,
@@ -96,17 +97,65 @@ fn a_committed_file_replaces_the_old_one_and_leaves_no_temporary_file() -> TestR
 }
 
 #[test]
+fn manifest_hotfix_rejects_stale_full_catalog_inputs() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let write = |id| write_build_manifest(dir.path(), "test-main", "5.0.0", "101", id);
+    write("first")?;
+    let archive = archive(dir.path())?;
+    let entry = DataForgeEntry::read(&archive)?;
+    write("second")?;
+    assert!(
+        matches!(
+            build_catalog(&archive, &options()),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "read rejects a stale handle"
+    );
+    assert!(
+        matches!(
+            build_catalog_from(&archive, &entry, &options()),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "reuse of the decoded DataForge checks the manifest"
+    );
+    let unexpected = || Err::<Vec<u8>, _>(std::io::Error::other("stale writer opened"));
+    assert!(
+        matches!(
+            write_catalog(&archive, &options(), Compression::None, unexpected),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "streaming rejects the input before creating a writer"
+    );
+    assert!(
+        matches!(
+            write_catalog_from(&archive, &entry, &options(), Compression::None, unexpected),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "streaming a decoded entry rejects stale input before creating a writer"
+    );
+    let reopened = Archive::open(archive.path())?;
+    let built = build_catalog(&reopened, &options())?;
+    let catalog: serde_json::Value = serde_json::from_slice(built.json())?;
+    assert_eq!(
+        catalog
+            .pointer("/catalog/source/build/buildId")
+            .and_then(serde_json::Value::as_str),
+        Some("second"),
+        "the reopened input reports its new build"
+    );
+    Ok(())
+}
+
+#[test]
 fn archive_change_while_writing_prevents_publication() -> TestResult {
     let dir = tempfile::tempdir()?;
     write_build_manifest(dir.path(), "test-main", "5.0.0", "101", "fixture")?;
     let archive = archive(dir.path())?;
-    let watch = ArchiveWatch::new(&archive);
-    watch.check()?;
     let out = dir.path().join("catalog.json");
     fs::write(&out, b"prior")?;
 
     let changed = RefCell::new(None);
-    let (_, file) = write_catalog_file_with_phases(
+    let result = write_catalog_file_with_phases(
         &archive,
         &options(),
         Compression::None,
@@ -116,20 +165,20 @@ fn archive_change_while_writing_prevents_publication() -> TestResult {
                     dir.path(),
                     "test-main",
                     "5.0.0",
-                    "102",
-                    "fixture",
+                    "101",
+                    "hotfix",
                 ));
             }
         },
         || CatalogFile::create(&out),
-    )?;
+    );
     changed
         .into_inner()
         .ok_or("the catalog reached writing")??;
-    assert!(matches!(
-        file.commit_if_current(&watch),
-        Err(CatalogError::ArchiveChanged(_))
-    ));
+    assert!(
+        matches!(result, Err(CatalogError::ArchiveChanged(_))),
+        "a hotfix during serialization invalidates staged output"
+    );
     assert_eq!(fs::read(&out)?, b"prior");
     assert_eq!(
         fs::read_dir(dir.path())?.count(),
@@ -143,7 +192,21 @@ fn archive_change_while_writing_prevents_publication() -> TestResult {
         write_catalog_file_with_phases(&reopened, &options(), Compression::None, &|_| {}, || {
             CatalogFile::create(&out)
         })?;
-    file.commit_if_current(&new_watch)?;
+    write_build_manifest(dir.path(), "test-main", "5.0.0", "101", "later")?;
+    assert!(
+        matches!(
+            file.commit_if_current(&new_watch),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "the final check covers the gap between staging and committing"
+    );
+    assert_eq!(fs::read(&out)?, b"prior", "change after staging");
+    let current = Archive::open(archive.path())?;
+    let (_, file) =
+        write_catalog_file_with_phases(&current, &options(), Compression::None, &|_| {}, || {
+            CatalogFile::create(&out)
+        })?;
+    file.commit_if_current(&ArchiveWatch::new(&current))?;
     assert_ne!(fs::read(&out)?, b"prior", "the current build publishes");
     assert_eq!(fs::read_dir(dir.path())?.count(), 3);
     Ok(())

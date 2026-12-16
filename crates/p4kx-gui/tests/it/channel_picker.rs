@@ -104,7 +104,9 @@ fn the_detected_channels_are_listed_with_their_build() -> TestResult {
     assert!(harness.query_by_label("LIVE").is_some(), "LIVE is listed");
     assert!(harness.query_by_label("PTU").is_some(), "PTU is listed");
     assert!(
-        harness.query_by_label("Build 4.3.1-live.9876543").is_some(),
+        harness
+            .query_by_label("Build 4.3.1-live.9876543 [123]")
+            .is_some(),
         "the Build of LIVE"
     );
     assert!(

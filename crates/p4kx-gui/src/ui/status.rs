@@ -118,14 +118,17 @@ fn selected_label(
     }
 }
 
-/// Returns `build` as "Build <version>", or that the Build is unknown.
+/// Formats the version and short manifest ID, or the unknown build label.
 pub(super) fn build_label(texts: &Texts, build: Option<&Build>) -> String {
     build.map_or_else(
         || texts.get(Text::StatusBuildUnknown),
         |build| {
             texts.format(
                 Text::StatusBuild,
-                &[("build", build.version().to_owned().into())],
+                &[(
+                    "build",
+                    format!("{} [{}]", build.version(), build.short_build_id()).into(),
+                )],
             )
         },
     )

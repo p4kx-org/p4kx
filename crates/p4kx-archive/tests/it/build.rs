@@ -39,6 +39,7 @@ fn an_archive_reads_its_build_from_the_manifest_next_to_it() -> TestResult {
     assert_eq!(build.version(), "4.10.197.2878", "version");
     assert_eq!(build.change_number(), "12913470", "change number");
     assert_eq!(build.build_id(), BUILD_ID, "BuildId");
+    assert_eq!(build.short_build_id(), "2cae0dfc", "display prefix");
     Ok(())
 }
 
