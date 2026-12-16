@@ -227,6 +227,45 @@ def test_the_layers_after_the_base_layers_take_their_share_by_position() -> None
     assert top.inputs["Factor"] == pytest.approx(0.1)
 
 
+def missing_base_layers() -> list[dict]:
+    return [layer(f"BaseLayer{i}", "x9999") for i in range(1, 5)]
+
+
+@pytest.mark.parametrize("shader", ["LayerBlend_V2", "HardSurface"])
+def test_a_mask_without_base_layers_uses_remaining_paint_by_position(shader: str) -> None:
+    layers = [
+        *missing_base_layers(),
+        layer("WearLayer1", "x0002", tint_colour=[0.25, 0.1, 0.05]),
+        layer("WearLayer2", "x0003", tint_colour=[0.6] * 3),
+    ]
+    parent = description(
+        "x0001", shader, layers=layers, textures=[slot("TexSlot12", "blend", "t0001")],
+        layer_shares=[0.0, 0.0, 0.0, 0.0, 0.7, 0.3],
+    )
+    paint = description("x0002", "Layer", textures=[slot("TexSlot1", "diffuse", "t0002")])
+    graph = single([parent, paint, description("x0003", "Layer")])
+    colour = graph.linked("bsdf", "Base Color")
+    assert colour is not None
+    blend = graph.node(colour.key)
+    assert blend.group == LAYER_BLEND
+    assert blend.inputs["Factor"] == pytest.approx(0.3)
+    assert blend.inputs["Colour B"] == pytest.approx((0.6, 0.6, 0.6))
+    tinted = graph.node(graph.linked(blend.key, "Colour A").key)
+    assert tinted.inputs["B"] == pytest.approx((0.25, 0.1, 0.05))
+    assert graph.node(graph.linked(tinted.key, "A").key).texture == "t0002"
+    assert all(n.texture != "t0001" for n in graph.nodes)
+
+
+def test_a_mask_without_base_layers_or_remaining_weight_keeps_the_parent_colour() -> None:
+    parent = description(
+        "x0001", "LayerBlend_V2", diffuse=DARK, textures=[slot("TexSlot12", "blend", "t0001")],
+        layers=[*missing_base_layers(), layer("WearLayer1", "x0002")],
+        layer_shares=[0.0] * 5,
+    )
+    graph = single([parent, description("x0002", "Layer")])
+    assert graph.node("bsdf").inputs["Base Color"] == pytest.approx(DARK)
+
+
 def test_the_specular_level_comes_from_the_first_layer() -> None:
     first = description("x0002", "Layer", textures=[slot("TexSlot1", "specular", "t0002")])
     raw = [

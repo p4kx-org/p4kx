@@ -180,7 +180,7 @@ class LayerBlending:
         desc = self.desc
         base = [item for item in resolved if item[0] < MASKED_LAYERS]
         if not base:
-            return None
+            return self._by_position(resolved)
         wear = self._wear_for([layer for _, layer, _ in resolved])
         surfaces = [self._worn_surface(layer, layer_desc, wear) for _, layer, layer_desc in base]
         current = surfaces[-1]
