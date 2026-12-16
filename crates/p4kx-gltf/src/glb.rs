@@ -237,6 +237,7 @@ fn write_model(
         rig: None,
         animations: &animations,
         asset_extras: None,
+        viewport_tiles: None,
     };
     write_instances(
         &content,

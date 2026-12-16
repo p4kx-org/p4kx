@@ -14,7 +14,7 @@ from .material_coverage import masked_primary_tile, primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
+    bare_metal_tile, coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
     single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
@@ -415,8 +415,11 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
         ):
             return None
         source = layer_maps(desc, layer, source)
-        tint = layer_factor(desc, layer, source, None)
         repeat = layer.uv_tiling or 1.0
+        if not vertex and (tile := bare_metal_tile(desc, layer, source, context)):
+            # The shader uses the tinted reflection directly as the entire base colour.
+            return BaseCoat(source.specular, tile, BLACK, None, repeat)
+        tint = layer_factor(desc, layer, source, None)
     else:
         return None
     diffuse, reflection = source.slot("diffuse"), source.slot("specular")

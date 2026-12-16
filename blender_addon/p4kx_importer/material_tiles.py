@@ -22,7 +22,8 @@ class IllumTile:
     textured: TileTint
 
 
-def _is_atlas(tile: TextureSlot) -> bool:
+def is_atlas(tile: TextureSlot) -> bool:
+    """Checks for an atlas token in the texture path."""
     return "atlas" in re.split(r"[/\\_.-]", tile.file.casefold())
 
 
@@ -31,7 +32,7 @@ def opaque_tile(tile: TextureSlot | None, context: BuildContext) -> TextureSlot 
     if (
         not tile or tile.usage != "diffuse" or tile.slot.casefold() != "texslot1" or not tile.texture
         or context.texture_alpha.get(tile.texture) != "none" or tile.u_oscillator
-        or _is_atlas(tile)
+        or is_atlas(tile)
     ):
         return None
     return tile
@@ -132,7 +133,7 @@ def _shared_reflection(
         or not first.texture or context.texture_alpha.get(first.texture) != "none"
         or not has_suffix(first, "spec") or not has_suffix(slots["texslot9"], "diff")
         or not has_suffix(slots["texslot12"], "mix")
-        or _is_atlas(first)
+        or is_atlas(first)
     ):
         return None
     return first

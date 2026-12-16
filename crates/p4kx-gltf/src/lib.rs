@@ -93,6 +93,8 @@ mod texture_pixels;
 mod texture_plan;
 mod texture_report;
 mod texture_roles;
+mod viewport_colours;
+mod viewport_tiles;
 
 pub use animations::AnimationSummary;
 pub use atlas_colour::{ATLAS_MIP, atlas_colour};
@@ -143,3 +145,4 @@ pub use texture_origins::{
 pub use texture_plan::{MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS};
 pub use texture_report::{TextureFallback, TextureRole};
 pub use texture_roles::diffuse_texture_path;
+pub use viewport_tiles::{ViewportTile, ViewportTiles};

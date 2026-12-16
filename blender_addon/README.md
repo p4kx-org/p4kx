@@ -29,6 +29,10 @@ importer that ships with Blender must be enabled. Optional DDS textures written 
   slot and combines diffuse colour, reflection and supported detail or
   macro shading in linear light. Fully transparent cutout samples do not
   contribute. A constant metal base can also use its vertex wear weights.
+  For other opaque paints, the importer can use a linear colour sampled
+  from the package images and stored in the indexed GLB material's
+  `p4kx_solid` extras. This requires matching paint factors, available
+  images and primary UVs on every primitive using the slot.
   Glass uses the area-weighted vertex tint and the GLB alpha factor.
   Active thin films also use the vertex alpha. These solid-view settings
   leave the shader inputs unchanged.

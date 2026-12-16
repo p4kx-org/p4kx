@@ -701,6 +701,27 @@ image. On the Mk II, the reflection equals or exceeds the tint in all
 three channels. The shader and Solid view use this reflection colour
 directly. The shader retains the layer's normal and roughness.
 
+A new PNG package can carry an optional `extras.p4kx_solid` object on
+an indexed mesh material. Its `colour` is a linear RGB sample for Solid
+view. The original `factor` (linear RGB) and `metallic` value must match
+the material before the add-on can use the sample. Editing those values
+or the viewport colour disables the substitution. Existing face sampling
+takes precedence for finishes with known UV or vertex inputs.
+
+The exporter samples decoded images while writing PNGs. It keeps up to
+1,024 tiles of at most 128 by 128 RGBA pixels per package (64 MiB).
+Straight colour takes precedence over packed channels for a shared path.
+Direct DDS output does not supply a tile. The importer requires an opaque
+image-driven surface, matching material indices and complete UVs without
+vertex colours. Missing samples leave the usual paint rules in effect.
+Shader factors and texture files are independent of this extra colour.
+
+On unlayered opaque metal, a single macro image can carry the base colour
+when both tint and reflection are white. The shader keeps that image
+connected at full metallic strength. For bare metal whose base colour comes
+from a tinted reflection map, Solid samples the reflection directly at the
+face centres.
+
 The GLB writer checks primary texture coordinates per primitive. If a
 referenced vertex needed a repair, the primitive keeps its triangles and
 omits `TEXCOORD_0`. Other primitives in the same mesh can still use their

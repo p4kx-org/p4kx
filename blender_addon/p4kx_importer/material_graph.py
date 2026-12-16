@@ -19,7 +19,7 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import bare_metal_tile, reflected_layer, reflection_panel
+from .material_panel import bare_metal_tile, has_unit_macro, reflected_layer, reflection_panel
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .material_tiles import illum_tile
@@ -81,6 +81,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
     def __init__(self, desc: MaterialDesc, context: BuildContext) -> None:
         self.tile = illum_tile(desc, context)
         self.reflection_panel = reflection_panel(desc, context)
+        self.unit_macro = has_unit_macro(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
@@ -312,6 +313,8 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         if self.static_picture or self.static_ping or missing_primary_maps(self.desc, desc, self.context):
             return diffuse, 0.0, None
         share = surface_metal_share(self.desc, desc, tint, specular)
+        if self.unit_macro:
+            return diffuse, share, None
         if slot := desc.slot("specular"):
             texture = Ref(self._image(slot, tiling), "Color")
             if tint is not None:

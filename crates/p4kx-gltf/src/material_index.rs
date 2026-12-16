@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gltf_json::Root;
 use serde_json::{Map, value::to_raw_value};
@@ -10,6 +10,7 @@ use serde_json::{Map, value::to_raw_value};
 #[derive(Default)]
 pub(crate) struct MaterialIndex {
     pub(crate) shared: usize,
+    pub(crate) swatches: BTreeMap<usize, [f32; 3]>,
     pub(crate) static_overlays: BTreeSet<usize>,
     pub(crate) inferred_colours: BTreeSet<usize>,
 }
@@ -24,6 +25,17 @@ impl MaterialIndex {
             }
             if self.inferred_colours.contains(&index) {
                 extras.insert("p4kx_inferred_colour".to_owned(), true.into());
+            }
+            if let Some(colour) = self.swatches.get(&index) {
+                let pbr = &material.pbr_metallic_roughness;
+                extras.insert(
+                    "p4kx_solid".to_owned(),
+                    serde_json::json!({
+                        "colour": colour,
+                        "factor": &pbr.base_color_factor.0[..3],
+                        "metallic": pbr.metallic_factor.0,
+                    }),
+                );
             }
             material.extras = Some(to_raw_value(&extras)?);
         }

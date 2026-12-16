@@ -14,6 +14,7 @@ use crate::scene_glb_observer::OutputVisitor;
 use crate::scene_light::{LIGHT_FRAME, SceneLight};
 use crate::scene_rig::SceneRig;
 use crate::texture_loader::{NoTextures, TextureLoader};
+use crate::viewport_tiles::ViewportTiles;
 
 mod instances;
 
@@ -133,6 +134,7 @@ pub struct Scene<'m> {
     skeleton: Option<&'m [Bone]>,
     animations: Vec<&'m Animation>,
     asset_extras: Option<&'m Value>,
+    viewport_tiles: Option<&'m ViewportTiles>,
 }
 
 impl<'m> Scene<'m> {
@@ -144,7 +146,15 @@ impl<'m> Scene<'m> {
             skeleton: None,
             animations: Vec::new(),
             asset_extras: None,
+            viewport_tiles: None,
         }
+    }
+
+    /// Supplies decoded samples for solid swatches on single-part indexed package meshes.
+    #[must_use]
+    pub const fn with_viewport_tiles(mut self, tiles: &'m ViewportTiles) -> Self {
+        self.viewport_tiles = Some(tiles);
+        self
     }
 
     /// Adds application metadata to the glTF asset.
@@ -328,6 +338,7 @@ pub(crate) fn write_scene(
         rig: rig.as_ref(),
         animations: &scene.animations,
         asset_extras: scene.asset_extras,
+        viewport_tiles: scene.viewport_tiles.filter(|_| options.package_previews()),
     };
     write_instances(&content, options, textures, fallbacks, out, visitor)
 }

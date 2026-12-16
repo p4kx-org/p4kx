@@ -7,8 +7,8 @@ use std::path::Path;
 use p4kx_extraction::{ArchiveDefaultMaterial, OriginDigestWriter, SourceUse, SourceUses};
 
 use p4kx_gltf::{
-    GlbOptions, GlbSummary, GltfError, Scene, SceneNode, ScenePart, TextureLoader, write_scene_glb,
-    write_scene_glb_observed,
+    GlbOptions, GlbSummary, GltfError, Scene, SceneNode, ScenePart, TextureLoader, ViewportTiles,
+    write_scene_glb, write_scene_glb_observed,
 };
 use p4kx_model::{Material, Transform};
 use rayon::prelude::*;
@@ -28,16 +28,19 @@ use crate::{PackageError, PackageResult, PackageWriteContext};
 pub(crate) struct MeshMaterials<'a> {
     fallback: Option<&'a Material>,
     textures: &'a dyn TextureLoader,
+    viewport_tiles: &'a ViewportTiles,
 }
 
 impl<'a> MeshMaterials<'a> {
     pub(crate) fn new(
         fallback: Option<&'a ArchiveDefaultMaterial>,
         textures: &'a dyn TextureLoader,
+        viewport_tiles: &'a ViewportTiles,
     ) -> Self {
         Self {
             fallback: fallback.and_then(ArchiveDefaultMaterial::material),
             textures,
+            viewport_tiles,
         }
     }
 }
@@ -78,7 +81,7 @@ fn write_one(
 ) -> PackageResult<WrittenMesh> {
     let id = mesh_id(index);
     let first = first_drawn(items, plan, index);
-    let mut scene = Scene::new();
+    let mut scene = Scene::new().with_viewport_tiles(materials.viewport_tiles);
     let mut name = String::new();
     if let Some(first) = first {
         first.label.clone_into(&mut name);

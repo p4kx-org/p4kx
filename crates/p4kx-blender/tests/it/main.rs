@@ -35,6 +35,7 @@ mod package_palette_provenance;
 mod package_placeholder;
 mod package_primitive_map;
 mod package_safety;
+mod package_solid;
 mod package_stencil_palette;
 mod package_stencil_uvs;
 mod package_vertex_colours;

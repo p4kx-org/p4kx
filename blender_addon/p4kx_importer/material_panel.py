@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .material_layers import layer_maps
+from .material_layers import layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
 from .material_tiles import has_suffix, opaque_tile
@@ -29,6 +29,16 @@ def _opaque_coat(desc: MaterialDesc) -> bool:
         desc.shader.casefold() == "hardsurface" and not desc.stencil
         and desc.alpha_mode == "opaque" and not desc.alpha_test and desc.opacity == 1.0
         and not desc.emission and not desc.glow and desc.emissive == BLACK
+    )
+
+
+def has_unit_macro(desc: MaterialDesc, context: BuildContext) -> bool:
+    """Checks for one colour image shared by unit diffuse and metallic factors."""
+    return (
+        _opaque_panel(desc) and not desc.layers and not desc.palette and not reads_vertex_colours(desc)
+        and desc.diffuse == desc.specular == WHITE and len(desc.textures) == 1
+        and "MACRO_AO_MAP" in desc.gen_mask and macro_tiling(desc) == 1.0
+        and opaque_tile(desc.textures[0], context) is not None
     )
 
 

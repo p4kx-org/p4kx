@@ -7,7 +7,7 @@ use p4kx_model::Material;
 
 use crate::instance::Instance;
 use crate::layer_fallback;
-use crate::layer_plan::{LayerPlan, preview_layers, primary};
+use crate::layer_plan::{LayerMaps, LayerPlan, Layered, preview_layers, primary};
 use crate::layer_view;
 use crate::layout::Layout;
 use crate::material_alpha::alpha_of;
@@ -17,6 +17,7 @@ use crate::texture_cache::MAX_DECODE_PIXELS;
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_plan::{PartSlots, TextureSet};
 use crate::texture_roles;
+use crate::viewport_tiles::ViewportTiles;
 use gltf_json::material::AlphaMode;
 
 mod atlas;
@@ -115,7 +116,47 @@ fn resolved_paint(material: &Material, layers: &[LayerPlan]) -> bool {
         || primary::macro_map(material).is_some()
 }
 
+/// Uses the flat export's colour sources only when every required image is in the package.
+pub(crate) fn viewport_colour(material: &Material, tiles: &ViewportTiles) -> Option<[f32; 3]> {
+    if sample_cutoff(material) != Some(0.0)
+        || !preview::preview_needs_sample(material)
+        || material.stencil().is_some()
+        || material
+            .string_gen_mask
+            .split('%')
+            .any(|name| name == "STENCIL_MAP")
+        || material.glow > 0.0
+        || !preview::black(material.emissive)
+    {
+        return None;
+    }
+    if let Some((path, [red, green, blue])) = plain::sample(material) {
+        if is_colour_atlas(&path) {
+            return None;
+        }
+        let [r, g, b] = plain_colour(tiles, &path, 0.0)?;
+        return Some([red * r, green * g, blue * b]);
+    }
+    let plan = sample_layers(material)?;
+    let available = |path: &str| !is_colour_atlas(path) && tiles.contains(path);
+    if !plan
+        .size_sources(LayerMaps::Diffuse)
+        .all(|(_, source)| available(&source.path))
+        || plan
+            .macro_ao
+            .as_ref()
+            .is_some_and(|(source, _)| !available(&source.path))
+    {
+        return None;
+    }
+    layer_view::layered_base_texture(material, tiles, COLOUR_SAMPLE_MIP)?.mean_colour()
+}
+
 fn layer_key(material: &Material) -> Option<String> {
+    Some(sample_layers(material)?.fingerprint(false))
+}
+
+fn sample_layers(material: &Material) -> Option<Layered> {
     if !material.shader.eq_ignore_ascii_case("HardSurface") || material.layers.is_empty() {
         return None;
     }
@@ -124,7 +165,7 @@ fn layer_key(material: &Material) -> Option<String> {
         return None;
     }
     if resolved_paint(material, &plan.layers) {
-        return Some(plan.fingerprint(false));
+        return Some(plan);
     }
     for tile in &plan.layers {
         let source = material.layers.get(tile.at)?;
@@ -171,7 +212,7 @@ fn layer_key(material: &Material) -> Option<String> {
             return None;
         }
     }
-    Some(plan.fingerprint(false))
+    Some(plan)
 }
 
 fn load_colour(loader: &dyn TextureLoader, path: &str, mip: u32) -> Option<LoadedTexture> {

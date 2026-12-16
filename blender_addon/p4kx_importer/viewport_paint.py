@@ -23,6 +23,7 @@ from .viewport_colour import (
     base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_tile_paint,
 )
 from .viewport_samples import BaseCoat, VertexWear
+from .viewport_solid import accepts_solid_colour
 from .viewport_weathering import vertex_wear, weathered_paint
 
 if TYPE_CHECKING:
@@ -85,12 +86,25 @@ def _mask_colour(desc: MaterialDesc, context: BuildContext, spec: GraphSpec, fac
     return context.texture_alpha.get(tile.texture) == "opacity"
 
 
+def _matches_factor(material: bpy.types.Material, factor: ViewportFactor) -> bool:
+    """Compares the imported swatch at Blender's single precision."""
+    return array("f", material.diffuse_color) == array("f", (*factor.colour, factor.alpha))
+
+
 def viewport_paint(
     material: bpy.types.Material, desc: MaterialDesc, context: BuildContext, spec: GraphSpec,
     factor: ViewportFactor,
 ) -> BaseCoat | VertexWear | TintedGlass | None:
     """Applies constant colours and returns finishes that need mesh samples."""
-    paint = _resolve_paint(material, desc, context, spec, factor)
+    paint = None
+    # Without vertex attributes only white multipliers and verified tiles drive native sampling.
+    if factor.solid_colour is None or factor.colour == WHITE:
+        paint = _resolve_paint(material, desc, context, spec, factor)
+    if (
+        paint is None and factor.solid_colour is not None and _matches_factor(material, factor)
+        and accepts_solid_colour(desc, context, spec)
+    ):
+        material.diffuse_color = (*factor.solid_colour, 1.0)
     # Blender fills missing UVs with the texture origin when another primitive supplies a UV layer.
     if not factor.complete_uv and isinstance(paint, (BaseCoat, VertexWear)) and paint.needs_uv:
         material.diffuse_color = (*factor.colour, factor.alpha)
@@ -104,10 +118,9 @@ def _resolve_paint(
 ) -> BaseCoat | VertexWear | TintedGlass | None:
     """Matches the shader and current swatch to the indexed package finish."""
     if factor.verified_tile:
-        # Blender stores the imported GLB swatch as single-precision channels.
         if (
             factor.alpha_mode != "opaque" or factor.alpha != 1.0 or factor.uv_cutoff is not None
-            or array("f", material.diffuse_color) != array("f", (*factor.colour, factor.alpha))
+            or not _matches_factor(material, factor)
         ):
             return None
         return single_tile_paint(desc, context, spec, factor.colour)
@@ -115,7 +128,7 @@ def _resolve_paint(
     if (
         factor.alpha_mode == desc.alpha_mode == "opaque" and factor.alpha == 1.0 and factor.uv_cutoff is None
         and len(desc.layers) == 2 and spec.family == "surface" and spec.alpha_mode == "opaque"
-        and (default or array("f", material.diffuse_color) == array("f", (*factor.colour, factor.alpha)))
+        and (default or _matches_factor(material, factor))
     ):
         if "MACRO_NORMAL_MAP" in desc.gen_mask:
             if mapped := weathered_paint(desc, context, spec, factor.colour):

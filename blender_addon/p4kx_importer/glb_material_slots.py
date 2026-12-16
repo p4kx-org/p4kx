@@ -3,6 +3,7 @@
 
 """Verifies GLB material ordinals and retains factors for the solid viewport."""
 
+from array import array
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -30,6 +31,7 @@ class ViewportFactor:
     uv_cutoff: float | None = None
     verified_tile: bool = False
     complete_uv: bool = True
+    solid_colour: Colour | None = None
 
 
 def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
@@ -44,10 +46,43 @@ def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
     return None
 
 
+def _unit(value: object) -> bool:
+    return type(value) in (float, int) and 0 <= value <= 1
+
+
+def _rgb(value: object) -> bool:
+    return isinstance(value, list) and len(value) == 3 and all(_unit(channel) for channel in value)
+
+
+def _solid_colour(material: dict[str, Any], colour: Colour) -> Colour | None:
+    """Checks the package sample against the mesh's untextured, single-precision finish."""
+    extras = material["extras"]
+    sample = extras.get("p4kx_solid")
+    if not isinstance(sample, dict):
+        return None
+    pbr = material["pbrMetallicRoughness"]
+    metallic = pbr.get("metallicFactor")
+    emission = material.get("emissiveFactor")
+    if (
+        extras.get("p4kx_static_overlay", False) is not False
+        or extras.get("p4kx_inferred_colour", False) is not False
+        or "metallicRoughnessTexture" in pbr
+        or any(key in material for key in ("alphaCutoff", "normalTexture", "emissiveTexture", "occlusionTexture"))
+        or material.get("extensions") or pbr.get("extensions")
+        or ("emissiveFactor" in material and (not _rgb(emission) or any(emission)))
+        or not _unit(metallic) or not _unit(sample.get("metallic"))
+        or not _rgb(sample.get("factor")) or not _rgb(sample.get("colour"))
+    ):
+        return None
+    if array("f", (*colour, metallic)) != array("f", (*sample["factor"], sample["metallic"])):
+        return None
+    return tuple(sample["colour"])
+
+
 def collect_viewport_colours(
     colours: dict[int, ViewportFactor], document: dict[str, Any], *, tile_tints: Mapping[int, TileTint] | None = None,
 ) -> None:
-    """Collects vertex tints, mapped white multipliers and verified plain tile tints."""
+    """Collects viewport factors for tagged material slots used by mesh primitives."""
     masked, mapped, unmapped = set(), set(), set()
     for mesh in document.get("meshes", []):
         for row in mesh["primitives"]:
@@ -62,7 +97,10 @@ def collect_viewport_colours(
     for index in masked | mapped:
         material = document["materials"][index]
         extras = material.get("extras")
-        if not isinstance(extras, dict) or extras.get(INDEX_PROPERTY) != index:
+        if (
+            not isinstance(extras, dict) or type(extras.get(INDEX_PROPERTY)) is not int
+            or extras[INDEX_PROPERTY] != index
+        ):
             continue
         pbr = material.get("pbrMetallicRoughness")
         if not isinstance(pbr, dict) or "baseColorTexture" in pbr:
@@ -78,15 +116,15 @@ def collect_viewport_colours(
         if (
             isinstance(factor, list)
             and len(factor) == 4
-            and all(type(value) in (float, int) and 0 <= value <= 1 for value in factor)
+            and all(_unit(value) for value in factor)
             and (0 < factor[3] < 1 if mode == "BLEND" else factor[3] == 1)
         ):
             colour = tuple(factor[:3])
             tile = tile_tints.get(index) if tile_tints else None
-            if tile or (index not in masked and colour != WHITE):
+            if tile:
                 metallic = pbr.get("metallicFactor")
                 if (
-                    tile and index not in masked and mode == "OPAQUE" and tile.colour == colour
+                    index not in masked and mode == "OPAQUE" and tile.colour == colour
                     and type(metallic) in (float, int) and metallic == tile.metallic
                     and "metallicRoughnessTexture" not in pbr
                 ):
@@ -94,7 +132,13 @@ def collect_viewport_colours(
                         colour, "opaque", factor[3], verified_tile=True, complete_uv=index not in unmapped,
                     )
                 continue
+            solid = None
+            if index not in masked:
+                if index not in unmapped and mode == "OPAQUE":
+                    solid = _solid_colour(material, colour)
+                if colour != WHITE and solid is None:
+                    continue
             uv_cutoff = cutoff if mode == "MASK" and index not in masked else None
             colours[index] = ViewportFactor(
-                colour, mode.lower(), factor[3], uv_cutoff, complete_uv=index not in unmapped,
+                colour, mode.lower(), factor[3], uv_cutoff, complete_uv=index not in unmapped, solid_colour=solid,
             )

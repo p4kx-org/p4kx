@@ -17,6 +17,7 @@ use crate::materials::{MaterialPlan, Slot, build_material, display_name};
 use crate::scene_light::SceneLight;
 use crate::scene_rig::SceneRig;
 use crate::texture_plan::{SlotImages, TextureSet};
+use crate::viewport_tiles::ViewportTiles;
 
 /// A glTF node of the scene that holds no model of its own.
 pub(crate) struct Wrapper<'m> {
@@ -46,6 +47,7 @@ pub(crate) struct Content<'a, 'm> {
     pub(crate) rig: Option<&'a SceneRig<'m>>,
     pub(crate) animations: &'a [&'m Animation],
     pub(crate) asset_extras: Option<&'a Value>,
+    pub(crate) viewport_tiles: Option<&'a ViewportTiles>,
 }
 
 pub(crate) type MaterialIds = BTreeMap<MaterialUse, Index<json::Material>>;

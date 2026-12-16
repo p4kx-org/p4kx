@@ -22,6 +22,7 @@ use crate::scene_nodes::{SceneSkin, push_scene_nodes};
 use crate::scene_rig::SceneRig;
 use crate::texture_make::image_transfer_extras;
 use crate::texture_plan::TextureSet;
+use crate::viewport_colours;
 
 pub(crate) const GENERATOR: &str = concat!("P4KX ", env!("CARGO_PKG_VERSION"));
 const PNG_MIME: &str = "image/png";
@@ -63,7 +64,7 @@ pub(crate) fn document(
     });
     let image_textures =
         buffer.map_or_default(|buffer| push_images(&mut root, buffer, layout, textures));
-    let (materials, material_index) =
+    let (materials, mut material_index) =
         materials(&mut root, layout, instances, textures, &image_textures);
     let (node_meshes, skinned) = buffer.map_or_else(
         || empty_nodes(instances),
@@ -90,6 +91,7 @@ pub(crate) fn document(
             push_animations(&mut root, buffer, layout, animations);
         }
     }
+    viewport_colours::collect(&root, &mut material_index, content, &materials);
     (root, material_index)
 }
 

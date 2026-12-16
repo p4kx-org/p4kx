@@ -106,6 +106,12 @@ impl GlbOptions {
         }
     }
 
+    pub(crate) fn package_previews(&self) -> bool {
+        self.sampling == ColourSampling::MissingSlots
+            && self.materials == MaterialMode::Colours
+            && self.material_indices
+    }
+
     /// Uses plain indexed materials with image reads limited to verified missing-slot previews.
     #[must_use]
     pub const fn with_package_previews(mut self) -> Self {
