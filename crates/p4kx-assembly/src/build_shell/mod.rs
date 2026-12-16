@@ -7,7 +7,9 @@ mod arms;
 mod contact;
 mod coverage;
 mod covers;
+mod dorsal;
 mod flap;
+mod foredeck;
 mod hierarchy;
 mod lining;
 mod markers;
@@ -17,6 +19,7 @@ mod rails;
 mod shoulder;
 mod split_panel;
 mod steps;
+mod stern;
 mod supports;
 #[cfg(test)]
 mod supports_tests;
@@ -159,7 +162,9 @@ fn replacements(
         nodes.insert(node);
     }
     if let Some(group) = candidates.supports {
-        nodes = group.select(model, coarse, fine, library, spare);
+        nodes = group
+            .select(model, coarse, fine, library, spare)
+            .unwrap_or_default();
     }
     for &node in &nodes {
         let Some(origin) = pair::mesh(fine, node).and_then(p4kx_model::Mesh::origin) else {

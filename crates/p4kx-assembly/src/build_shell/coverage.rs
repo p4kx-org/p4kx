@@ -3,12 +3,15 @@
 
 //! Compares the visible depth of an inner surface against its shell at two detail levels.
 
-use std::ops::Range;
+use self::raster::rasterize;
 
 use p4kx_model::{Mesh, Transform};
 
 use crate::world_box::{self, WorldBox};
 
+pub(super) mod backing;
+pub(super) mod compound;
+mod raster;
 pub(super) mod side;
 #[cfg(test)]
 mod tests;
@@ -99,6 +102,27 @@ impl Grid {
         }
     }
 
+    fn compare_depths(
+        &self,
+        outer: &Coverage,
+        inner: &Coverage,
+        reference: &Coverage,
+        lining: &Coverage,
+        mut sample: impl FnMut(usize, f64, f64, bool),
+    ) -> (Comparison, Footprint) {
+        let shell = outer.depths().zip(reference.depths());
+        let rays = outer.gaps(inner).zip(reference.gaps(lining));
+        let mut comparison = Comparison::default();
+        let mut footprint = Footprint::default();
+        for (index, ((before, after), (a, b))) in rays.zip(shell).enumerate() {
+            let moved = (a - b).abs() > 2.0 * self.separation;
+            footprint.observe(a, b, moved);
+            comparison.observe(before, after, self, moved);
+            sample(index, before, after, moved);
+        }
+        (comparison, footprint)
+    }
+
     fn compare<'a>(
         &self,
         coarse: [&Mesh; 2],
@@ -125,15 +149,8 @@ impl Grid {
         let Some((reference, lining)) = capture(fine) else {
             return false;
         };
-        let shell = outer.depths().zip(reference.depths());
-        let rays = outer.gaps(&inner).zip(reference.gaps(&lining));
-        let mut comparison = Comparison::default();
-        let mut footprint = Footprint::default();
-        for ((before, after), (a, b)) in rays.zip(shell) {
-            let moved = (a - b).abs() > 2.0 * self.separation;
-            footprint.observe(a, b, moved);
-            comparison.observe(before, after, self, moved);
-        }
+        let (comparison, footprint) =
+            self.compare_depths(&outer, &inner, &reference, &lining, |_, _, _, _| {});
         if self.layout == Layout::Pair {
             return comparison.restored(self.layout);
         }
@@ -272,9 +289,12 @@ impl Comparison {
             Layout::Pair => PAIR_FRACTION,
             Layout::Combined | Layout::Lined => COMBINED_FRACTION,
         };
+        self.coarse * coarse_fraction >= self.rays && self.improved()
+    }
+
+    const fn improved(&self) -> bool {
         self.exposed_after < self.exposed_before
             && self.rays >= MIN_COMPARISONS
-            && self.coarse * coarse_fraction >= self.rays
             && self.fine * FINE_FRACTION <= self.rays
             && self.fine * REQUIRED_REDUCTION <= self.coarse
     }
@@ -288,30 +308,42 @@ impl Coverage {
         faces: Faces,
         include: &impl Fn(u16) -> bool,
     ) -> Option<Self> {
-        let vertex = |index: u32| {
-            let &point = mesh.positions.get(index as usize)?;
-            let placed = transform.map_or(point, |frame| world_box::transform_point(frame, point));
-            placed
-                .iter()
-                .all(|v| v.is_finite())
-                .then_some(placed.map(f64::from))
-        };
+        Self::of_many([(mesh, transform)], grid, faces, include)
+    }
+
+    fn of_many<'a>(
+        meshes: impl IntoIterator<Item = (&'a Mesh, Option<&'a Transform>)>,
+        grid: &Grid,
+        faces: Faces,
+        include: &impl Fn(u16) -> bool,
+    ) -> Option<Self> {
         let [x, y, z] = &grid.axes;
         let mut planes = std::array::from_fn(|_| vec![[f64::NEG_INFINITY; 2]; x.len() * y.len()]);
         let [xy, yz, zx] = &mut planes;
-        for submesh in &mesh.submeshes {
-            if !include(submesh.material_id) {
-                continue;
-            }
-            let (triangles, trailing) = mesh.submesh_indices(submesh)?.as_chunks::<3>();
-            if !trailing.is_empty() {
-                return None;
-            }
-            for &[first, second, third] in triangles {
-                let points = [vertex(first)?, vertex(second)?, vertex(third)?];
-                rasterize(faces, xy, x, y, points);
-                rasterize(faces, yz, y, z, points.map(|[x, y, z]| [y, z, x]));
-                rasterize(faces, zx, z, x, points.map(|[x, y, z]| [z, x, y]));
+        for (mesh, transform) in meshes {
+            let vertex = |index: u32| {
+                let &point = mesh.positions.get(index as usize)?;
+                let placed =
+                    transform.map_or(point, |frame| world_box::transform_point(frame, point));
+                placed
+                    .iter()
+                    .all(|v| v.is_finite())
+                    .then_some(placed.map(f64::from))
+            };
+            for submesh in &mesh.submeshes {
+                if !include(submesh.material_id) {
+                    continue;
+                }
+                let (triangles, trailing) = mesh.submesh_indices(submesh)?.as_chunks::<3>();
+                if !trailing.is_empty() {
+                    return None;
+                }
+                for &[first, second, third] in triangles {
+                    let points = [vertex(first)?, vertex(second)?, vertex(third)?];
+                    rasterize(faces, xy, x, y, points);
+                    rasterize(faces, yz, y, z, points.map(|[x, y, z]| [y, z, x]));
+                    rasterize(faces, zx, z, x, points.map(|[x, y, z]| [z, x, y]));
+                }
             }
         }
         Some(Self { planes })
@@ -338,55 +370,5 @@ impl Coverage {
         self.depths()
             .zip(inner.depths())
             .map(|(shell, lining)| lining - shell)
-    }
-}
-
-fn extent(line: &[f64], [a, b, c]: Point) -> Range<usize> {
-    let low = a.min(b).min(c);
-    let high = a.max(b).max(c);
-    line.partition_point(|&p| p < low)..line.partition_point(|&p| p <= high)
-}
-
-fn rasterize(
-    faces: Faces,
-    plane: &mut [Depth],
-    x: &[f64],
-    y: &[f64],
-    [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]: [Point; 3],
-) {
-    let (ux, uy) = (bx - ax, by - ay);
-    let (vx, vy) = (cx - ax, cy - ay);
-    let area = ux.mul_add(vy, -uy * vx);
-    if area.abs() <= f64::EPSILON * ux.abs().mul_add(vy.abs(), uy.abs() * vx.abs()) {
-        return;
-    }
-    let columns = extent(x, [ax, bx, cx]);
-    if columns.is_empty() {
-        return;
-    }
-    let rows = extent(y, [ay, by, cy]);
-    let samples = y
-        .iter()
-        .zip(plane.chunks_exact_mut(x.len()))
-        .skip(rows.start)
-        .take(rows.len());
-    for (&py, row) in samples {
-        let dy = py - ay;
-        let pixels = x.iter().zip(row).skip(columns.start).take(columns.len());
-        for (&px, [front, back]) in pixels {
-            let dx = px - ax;
-            let u = dx.mul_add(vy, -dy * vx) / area;
-            let v = ux.mul_add(dy, -uy * dx) / area;
-            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
-                let depth = u.mul_add(bz - az, v.mul_add(cz - az, az));
-                // The cyclic projections preserve winding. A positive area faces the high end of the axis.
-                if faces == Faces::Both || area > 0.0 {
-                    *front = front.max(depth);
-                }
-                if faces == Faces::Both || area < 0.0 {
-                    *back = back.max(-depth);
-                }
-            }
-        }
     }
 }

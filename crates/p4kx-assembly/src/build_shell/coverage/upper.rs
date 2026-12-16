@@ -22,6 +22,18 @@ pub(in crate::build_shell) fn restored(
     let Some(bounds) = WorldBox::around(points) else {
         return false;
     };
+    restored_in(bounds, coarse, fine, frames, panel, skin)
+}
+
+/// Compares the same upper panel within a shared hull-space footprint.
+pub(in crate::build_shell) fn restored_in(
+    bounds: WorldBox,
+    coarse: [&Mesh; 2],
+    fine: [&Mesh; 2],
+    frames: [&Transform; 2],
+    panel: impl Fn(u16) -> bool,
+    skin: impl Fn(u16) -> bool,
+) -> bool {
     let grid = Grid::new(bounds, Layout::Lined);
     let capture = |[top, base]: [&Mesh; 2]| {
         let outer = Coverage::of(top, &grid, Some(frames[0]), Faces::Both, &panel)?;

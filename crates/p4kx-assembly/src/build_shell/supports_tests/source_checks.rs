@@ -73,36 +73,33 @@ pub(super) fn budget(
         )
     };
     let partial = select(added.checked_sub(1).ok_or("empty group")?);
-    if names.contains(&"Wing_Right") {
-        let flaps = raw
-            .nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(id, node)| {
-                matches!(node.name.as_str(), "WingFlap_Right" | "Wingflap_Left").then_some(id)
-            })
-            .collect::<BTreeSet<_>>();
-        assert_eq!(partial, flaps, "{names:?} only the flap pair fits");
-        let flap_cost = supports::cost(&flaps, raw, selected, fine, lib).ok_or("flap cost")?;
-        assert_eq!(select(flap_cost), flaps, "{names:?} exact flap budget");
-        assert!(
-            select(flap_cost.checked_sub(1).ok_or("flap group")?).is_empty(),
-            "{names:?} both flaps required"
-        );
-    } else if names.contains(&"body") {
+    let complete = select(added);
+    assert_eq!(complete.len(), names.len(), "{names:?}");
+    let expected = if names.contains(&"spoiler_mid") {
+        BTreeSet::from([
+            hierarchy::unique(raw, "spoiler_mid").ok_or("spoiler")?,
+            hierarchy::unique(raw, "spoiler_mid_guts").ok_or("lining")?,
+        ])
+    } else if names.contains(&"Wing_Right") {
+        BTreeSet::from([
+            hierarchy::unique(raw, "WingFlap_Right").ok_or("right flap")?,
+            hierarchy::unique(raw, "Wingflap_Left").ok_or("left flap")?,
+        ])
+    } else if names.len() > 1 && names.contains(&"body") {
         let body = hierarchy::unique(raw, "body").ok_or("body")?;
-        let panels = select(added)
-            .into_iter()
-            .filter(|&id| id != body)
-            .collect::<BTreeSet<_>>();
-        assert_eq!(panels.len() + 1, names.len(), "{names:?}");
-        assert_eq!(partial, panels, "{names:?} only the wing shells fit");
-        let cost = supports::cost(&panels, raw, selected, fine, lib).ok_or("panel cost")?;
-        assert_eq!(select(cost), panels);
-        assert!(select(cost.checked_sub(1).ok_or("panel group")?).is_empty());
+        assert!(complete.contains(&body));
+        complete.into_iter().filter(|&id| id != body).collect()
     } else {
-        assert!(partial.is_empty(), "{names:?} entire group required");
+        BTreeSet::new()
+    };
+    assert_eq!(partial, expected, "{names:?} partial group");
+    if !expected.is_empty() {
+        let cost = supports::cost(&expected, raw, selected, fine, lib).ok_or("partial cost")?;
+        assert_eq!(select(cost), expected, "{names:?} exact partial budget");
+        assert!(
+            select(cost.checked_sub(1).ok_or("partial group")?).is_empty(),
+            "{names:?} entire group required"
+        );
     }
-    assert_eq!(select(added).len(), names.len(), "{names:?}");
     Ok(())
 }

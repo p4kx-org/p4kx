@@ -9,9 +9,12 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
 use super::covers::Covers;
+use super::dorsal::Dorsal;
+use super::foredeck::Foredeck;
 use super::nose::Nose;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
+use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
 use super::{flap, hierarchy, lining, pair, split_panel, steps, windscreen, wing};
 
@@ -144,7 +147,10 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
+    Dorsal(Dorsal),
     Nose(Nose),
+    Foredeck(Foredeck),
+    Stern(Stern),
     Covers(Covers),
     Rails(Rails),
     Supports(BTreeSet<usize>),
@@ -196,6 +202,15 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     }
     if coarse.level != 3 {
         return None;
+    }
+    if let Some(dorsal) = Dorsal::find(model, coarse, library) {
+        return Some(Group::Dorsal(dorsal));
+    }
+    if let Some(decks) = Foredeck::find(model, coarse, library) {
+        return Some(Group::Foredeck(decks));
+    }
+    if let Some(stern) = Stern::find(model, coarse, library) {
+        return Some(Group::Stern(stern));
     }
     if let Some(nose) = Nose::find(model, coarse, library) {
         return Some(Group::Nose(nose));
@@ -266,7 +281,7 @@ impl Group {
         fine: &Lod,
         library: &MaterialLibrary,
         mut spare: usize,
-    ) -> BTreeSet<usize> {
+    ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
         let mut include = |mut nodes: BTreeSet<usize>| {
             if !nodes.is_empty()
@@ -288,20 +303,16 @@ impl Group {
             }
             Self::Arms(arms) => include(arms.restored(model, fine, library).unwrap_or_default()),
             Self::Covers(covers) => {
-                return covers
-                    .replacements(model, coarse, fine, library, spare)
-                    .unwrap_or_default();
+                return covers.replacements(model, coarse, fine, library, spare);
             }
-            Self::Rails(rails) => {
-                return rails
-                    .replacements(model, coarse, fine, library, spare)
-                    .unwrap_or_default();
-            }
+            Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
+            Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
+            Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
+            Self::Foredeck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::Shoulder(panel) => {
                 return panel
                     .replacement(coarse, fine, library, spare)
-                    .into_iter()
-                    .collect();
+                    .map(|id| BTreeSet::from([id]));
             }
             Self::Insert { node, accepts } => {
                 if pair::mesh(fine, node).is_some_and(|mesh| accepts(mesh, library)) {
@@ -325,7 +336,7 @@ impl Group {
                 }
             }
         }
-        selected
+        (!selected.is_empty()).then_some(selected)
     }
 }
 

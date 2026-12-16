@@ -9,6 +9,7 @@ use p4kx_testkit::TestModel;
 
 use super::Comparison;
 
+mod compound;
 mod side;
 mod upper;
 

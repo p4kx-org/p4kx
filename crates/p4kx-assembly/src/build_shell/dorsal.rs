@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Checks the painted aft panels on both sides of the Stingray's upper hull.
+
+use std::collections::BTreeSet;
+
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
+
+use super::{coverage, hierarchy, pair};
+use crate::world_box::{self, WorldBox};
+
+#[cfg(test)]
+mod tests;
+
+const EXTERIOR: &str = "objects/spaceships/ships/krig/s65_stingray/krig_s65_stingray.mtl";
+
+pub(super) struct Dorsal {
+    node: usize,
+    paint: u16,
+    lining: [u16; 2],
+}
+
+fn surface(mesh: &Mesh, library: &MaterialLibrary, role: &str) -> Option<u16> {
+    let mut ids = mesh.submeshes.iter().filter_map(|range| {
+        let id = range.material_id;
+        (range.index_count > 0 && pair::two_sided(library, id, role)).then_some(id)
+    });
+    let id = ids.next()?;
+    (ids.all(|other| other == id)
+        && library
+            .material(id)?
+            .shader
+            .eq_ignore_ascii_case("HardSurface"))
+    .then_some(id)
+}
+
+impl Dorsal {
+    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
+        if coarse.level != 3
+            || !model.name.eq_ignore_ascii_case("krig_s65_stingray.cga")
+            || !library.path.eq_ignore_ascii_case(EXTERIOR)
+        {
+            return None;
+        }
+        let node = hierarchy::unique(model, "body")?;
+        let body = model.nodes.get(node)?;
+        let mesh = pair::mesh(coarse, node)?;
+        if body.is_helper()
+            || body.property("class") != Some("AnimatedJoint")
+            || body.property("detach") != Some("True")
+            || mesh.origin()?.lod != coarse.level
+            || !pair::usable(mesh, library)
+        {
+            return None;
+        }
+        Some(Self {
+            node,
+            paint: surface(mesh, library, "Panel_LF_Paint_Secondary_A")?,
+            lining: [
+                surface(mesh, library, "Panel_LF_Metal_A")?,
+                surface(mesh, library, "Damage_Internal_Tile")?,
+            ],
+        })
+    }
+
+    pub(super) fn replacements(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        let current = pair::mesh(coarse, self.node)?;
+        let reference = pair::mesh(fine, self.node)?;
+        let extra = reference
+            .positions
+            .len()
+            .checked_sub(current.positions.len())?;
+        if fine.level != 2
+            || reference.origin()?.lod != fine.level
+            || extra > spare
+            || !pair::intact(current, reference, library)
+        {
+            return None;
+        }
+
+        let frame = world_box::node_chain(model, self.node)?;
+        let points = current
+            .positions
+            .iter()
+            .chain(&reference.positions)
+            .map(|&point| world_box::transform_point(&frame, point));
+        let hull = WorldBox::around(points)?;
+        let [left, aft, bottom] = hull.min();
+        let [right, fore, top] = hull.max();
+        let center = left.midpoint(right);
+        // The outboard quarters aft of midships exclude the exposed metal on the centerline.
+        for edge in [left, right] {
+            let bounds = WorldBox::around([
+                [edge, aft, bottom],
+                [edge.midpoint(center), aft.midpoint(fore), top],
+            ])?;
+            if !coverage::upper::restored_in(
+                bounds,
+                [current; 2],
+                [reference; 2],
+                [&frame; 2],
+                |id| id == self.paint,
+                |id| self.lining.contains(&id),
+            ) {
+                return None;
+            }
+        }
+        Some(BTreeSet::from([self.node]))
+    }
+}
