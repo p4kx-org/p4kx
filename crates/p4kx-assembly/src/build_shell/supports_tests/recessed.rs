@@ -50,7 +50,12 @@ fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Err
     let mut verify = |ship: &str, level, reference, names: &[&str]| {
         check(&mut resolver, &models, ship, level, reference, names)
     };
+    verify("BANU_Defender", 3, 2, &["Pod", "Pod_damage"])?;
     verify("DRAK_Cutlass_Red", 3, 2, &["Body"])?;
+    let gondolas = ["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"];
+    for ship in ["DRAK_Ironclad", "DRAK_Ironclad_Assault"] {
+        verify(ship, 3, 2, &gondolas)?;
+    }
     for ship in ["MRAI_Pulse", "MRAI_Pulse_LX", "MRAI_Pulse_Collector_Civ"] {
         verify(ship, 3, 2, &["nose", "dmg_body_front"])?;
         verify(ship, 2, 1, &["body", "dmg_body"])?;

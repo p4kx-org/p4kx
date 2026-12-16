@@ -10,6 +10,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 use super::coverage::compound::{self, Outside, Section};
 use super::{coverage, hierarchy, pair, panels};
 
+const DEFENDER: [&str; 1] = ["objects/spaceships/ships/banu/defender/banu_defender"];
 const PULSE: [&str; 3] = [
     "objects/spaceships/ships/mrai/pulse/mrai_pulse_a.mtl",
     "objects/spaceships/ships/mrai/pulse/mrai_pulse_b.mtl",
@@ -26,6 +27,7 @@ const CUTLASS: [&str; 2] = [
 
 pub(super) enum Recess {
     Underside(pair::Pair),
+    Pod(pair::Pair),
     Fairings([usize; 2]),
     Outlets([usize; 2]),
 }
@@ -89,6 +91,8 @@ impl Recess {
                 pair::Pair::named(model, "body", "dmg_body")?
             };
             Self::Underside(pair)
+        } else if coarse.level == 3 && matches("BANU_Defender.cga", &DEFENDER) {
+            Self::Pod(pair::Pair::named(model, "Pod", "Pod_damage")?)
         } else if matches("crus_spirit.cga", &SPIRIT) {
             let body = hierarchy::unique(model, "body")?;
             Self::Outlets([
@@ -114,7 +118,7 @@ impl Recess {
 
     const fn nodes(&self) -> [usize; 2] {
         match self {
-            Self::Underside(pair) => pair.nodes(),
+            Self::Underside(pair) | Self::Pod(pair) => pair.nodes(),
             Self::Fairings(nodes) | Self::Outlets(nodes) => *nodes,
         }
     }
@@ -158,6 +162,12 @@ impl Recess {
                         ) && pair::masked(m)
                     })
                 },
+                Outside::Lower,
+            )?,
+            Self::Pod(_) => compound::outward(
+                &parts,
+                |id| pair::two_sided(library, id, "Poly_SemiGloss"),
+                |id| pair::opaque(library, id) == Some("Internal_Pom"),
                 Outside::Lower,
             )?,
             Self::Fairings(_) => parts.iter().all(|s| fairing(s, library)),
