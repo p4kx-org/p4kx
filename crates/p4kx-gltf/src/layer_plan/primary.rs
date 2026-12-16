@@ -10,6 +10,7 @@ use crate::shading::preview;
 use crate::texture_pixels;
 use crate::texture_roles::{self, Source};
 
+mod coats;
 mod finishes;
 mod inputs;
 mod panels;

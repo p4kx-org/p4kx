@@ -12,9 +12,9 @@ use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::TestMtlMaterial;
 
-const MACRO: &str = "objects/test/macro_diff.dds";
+pub(super) const MACRO: &str = "objects/test/macro_diff.dds";
 const OCCLUSION: &str = "objects/test/panel_ao.dds";
-const WORN: &str = "objects/test/wear_diff.dds";
+pub(super) const WORN: &str = "objects/test/wear_diff.dds";
 const FLAGS: &str =
     "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
 
@@ -165,6 +165,16 @@ fn check_tiles(
     expected: [f32; 3],
     calls: usize,
 ) -> TestResult {
+    let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
+    check_palette(status, &palette, expected, calls)
+}
+
+pub(super) fn check_palette(
+    status: &MaterialStatus,
+    palette: &TintPalette,
+    expected: [f32; 3],
+    calls: usize,
+) -> TestResult {
     let model = scene_support::read_cube()?;
     let material = status
         .library()
@@ -173,13 +183,12 @@ fn check_tiles(
     let macro_image = layer_textures::uniform([255, 0, 255, 255])?;
     let tile = layer_textures::uniform([255, 255, 0, 255])?;
     let wear = layer_textures::uniform([0, 255, 255, 255])?;
-    let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
     let paint = palette.apply(material).ok_or("palette")?;
     assert!(
         p4kx_gltf::preview_needs_sample(&paint),
         "active tiles require a sample"
     );
-    let part = ScenePart::new(&model, status).with_palette(&palette);
+    let part = ScenePart::new(&model, status).with_palette(palette);
     let mut scene = Scene::new();
     scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
     let loader = Stub::default()
@@ -196,7 +205,7 @@ fn check_tiles(
             .into_iter()
             .zip(expected)
             .all(|(a, b)| (a - b).abs() < 0.005),
-        "{entry:?} {value:?}"
+        "{expected:?} {value:?}"
     );
     assert_eq!(
         loader.calls().len(),

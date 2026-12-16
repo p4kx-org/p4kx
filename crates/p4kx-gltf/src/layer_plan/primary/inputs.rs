@@ -37,10 +37,14 @@ fn separate_pattern(material: &Material) -> bool {
     role == TextureRole::Mask && requests_stencil_uvs(material)
 }
 
-fn finish_maps(material: &Material) -> bool {
+fn mapped_as(material: &Material, name: &str, role: TextureRole) -> bool {
+    image(material, name).is_some_and(|path| TextureRole::of(name, path) == role)
+}
+
+pub(super) fn finish_maps(material: &Material) -> bool {
     let stencil = flag(material, "STENCIL_MAP");
     let iridescent = flag(material, "IRIDESCENCE");
-    if stencil == iridescent || (!stencil && flag(material, "STENCIL_AS_STICKER")) {
+    if (stencil && iridescent) || (!stencil && flag(material, "STENCIL_AS_STICKER")) {
         return false;
     }
     if stencil && !separate_pattern(material) {
@@ -52,13 +56,19 @@ fn finish_maps(material: &Material) -> bool {
             .textures
             .iter()
             .any(|slot| slot.map.eq_ignore_ascii_case("TexSlot10"));
-    if gradient
-        && !image(material, "TexSlot10")
-            .is_some_and(|file| TextureRole::of("TexSlot10", file) == TextureRole::Other)
+    let normal = flag(material, "MACRO_NORMAL_MAP");
+    let height = flag(material, "MACRO_HEIGHT_MAP");
+    if (gradient && !mapped_as(material, "TexSlot10", TextureRole::Other))
+        || (normal && !mapped_as(material, "TexSlot3", TextureRole::Normal))
+        || height != flag(material, "PARALLAX_OCCLUSION_MAPPING")
+        || (height && !mapped_as(material, "TexSlot6", TextureRole::Displacement))
     {
         return false;
     }
-    let expected = usize::from(stencil) + usize::from(gradient) + usize::from(macro_map);
+    let expected = [stencil, gradient, macro_map, normal, height]
+        .into_iter()
+        .filter(|&active| active)
+        .count();
     material.textures.len() == expected
         && (!macro_map
             || image(material, DIFFUSE_SLOT).is_some_and(|file| {

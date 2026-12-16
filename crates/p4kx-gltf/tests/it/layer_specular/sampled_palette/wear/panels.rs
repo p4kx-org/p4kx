@@ -95,7 +95,7 @@ fn overlays_keep_their_share_over_tiled_and_solid_paint() -> TestResult {
 const MACRO_FLAGS: &str =
     "%MACRO_NORMAL_MAP%MACRO_AO_MAP%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_DETAIL_MAPS";
 
-fn macro_panel(base: &str, wear: &str, weight: &str) -> TestMtlMaterial {
+pub(super) fn macro_panel(base: &str, wear: &str, weight: &str) -> TestMtlMaterial {
     TestMtlMaterial::new(NAME)
         .shader("HardSurface")
         .string_gen_mask(MACRO_FLAGS)

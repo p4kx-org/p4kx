@@ -324,6 +324,7 @@ pub(crate) fn weathered_panel(material: &Material) -> bool {
         || macro_normal_pair(material)
         || super::finishes::tiled_overlay(material)
         || super::inputs::decorated_panel(material)
+        || super::coats::active_pair(material)
 }
 
 fn macro_normal_pair(material: &Material) -> bool {
