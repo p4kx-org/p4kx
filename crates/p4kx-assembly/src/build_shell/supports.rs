@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
+use super::rails::Rails;
 use super::shoulder::Shoulder;
 use super::{flap, hierarchy, pair, split_panel, steps, windscreen, wing};
 
@@ -139,6 +140,7 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 
 pub(super) enum Group {
     Arms(Arms),
+    Rails(Rails),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
     Cabin(usize),
@@ -174,6 +176,9 @@ fn freelancer(model: &Model, coarse: &Lod) -> Option<Group> {
 }
 
 pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
+    if let Some(rails) = Rails::find(model, coarse, library) {
+        return Some(Group::Rails(rails));
+    }
     if coarse.level == 2 {
         return Shoulder::find(model, coarse, library).map(Group::Shoulder);
     }
@@ -219,6 +224,13 @@ pub(super) fn additional(
 }
 
 impl Group {
+    pub(super) const fn reference(&self, level: u32) -> u32 {
+        match self {
+            Self::Rails(_) => 1,
+            _ => level.saturating_sub(1),
+        }
+    }
+
     pub(super) fn select(
         self,
         model: &Model,
@@ -245,6 +257,11 @@ impl Group {
                 if let Some(nodes) = arms.restored(model, fine, library) {
                     include(nodes);
                 }
+            }
+            Self::Rails(rails) => {
+                return rails
+                    .replacements(model, coarse, fine, library, spare)
+                    .unwrap_or_default();
             }
             Self::Shoulder(panel) => {
                 return panel

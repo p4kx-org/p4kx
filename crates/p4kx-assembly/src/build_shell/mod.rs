@@ -10,6 +10,7 @@ mod flap;
 mod hierarchy;
 mod markers;
 mod pair;
+mod rails;
 mod shoulder;
 mod split_panel;
 mod steps;
@@ -262,8 +263,8 @@ pub(crate) fn restore(
     };
     let markers = markers::find(model, level, library);
     let surfaces = candidates(model, library);
-    let reference = if surfaces.supports.is_some() {
-        Some(level.level.saturating_sub(1))
+    let reference = if let Some(group) = &surfaces.supports {
+        Some(group.reference(level.level))
     } else if surfaces.cargo_step.is_some() {
         Some(0)
     } else if !surfaces.pairs.is_empty() || !surfaces.combined.is_empty() {

@@ -76,3 +76,39 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
+    use std::collections::BTreeMap;
+
+    use super::source_checks;
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let names = ["wing_left", "wing_right"];
+    for lod in [3, 2, 1, 0] {
+        let assembly = hull(&mut resolver, &models, "RSI_Mantis", lod)?;
+        let root = assembly.root().ok_or("root")?;
+        let path = root.geometry().ok_or("path")?;
+        let raw = models.model(path, lod)?;
+        let original = models.model(path, 1)?;
+        let source = raw.model.lods.first().ok_or("source")?;
+        let fine = original.model.lods.first().ok_or("reference")?;
+        let model = root.model().ok_or("model")?;
+        if lod < 2 {
+            assert_eq!(model, &raw.model);
+            continue;
+        }
+        let expected = BTreeMap::from(names.map(|name| (name, fine)));
+        source_checks::provenance(root, model, source, &expected)?;
+        let library = root.materials().library().ok_or("library")?;
+        let level = model.lods.first().ok_or("level")?;
+        source_checks::budget(&raw.model, &original.model, level, library, &names)?;
+        assert!(crate::build_shell::supports::find(model, level, library).is_none());
+    }
+    Ok(())
+}
