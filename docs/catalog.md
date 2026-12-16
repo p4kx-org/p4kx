@@ -480,31 +480,21 @@ Both schemas reject false for that state. Full additionally requires
 (`RequestedP4ChangeNum` of the build manifest). It is a decimal integer written as a string; a
 consumer compares it as a number, never as text.
 
-- **Within a Channel it is monotonic.** Every Build a Channel published has a higher change number
-  than the one before, so a consumer may refuse a catalog whose `changeNumber` is lower than that of
-  the last applied catalog of the same Channel. The same number means the same Build; re-applying it
-  is safe.
-- **HOTFIX** is a Channel of its own and monotonic too. A HOTFIX Build later becomes the LIVE Build
-  unchanged, so HOTFIX and LIVE then share one change number, one `buildId` and one `version`. A
-  HOTFIX Build lies between the LIVE Builds around it, and the LIVE Build that replaces it is the
-  same or higher, so ordering a HOTFIX catalog against a LIVE one by `changeNumber` is also sound
-  as long as equal numbers count as the same Build.
-- **Across Channels it orders the code, not the time of publication.** PTU, EPTU and TECH-PREVIEW
-  Builds come from other branches: a LIVE Build with a lower change number can be published after a
-  PTU Build with a higher one. A consumer keeps one last-applied `changeNumber` per
-  `source.channel` and does not compare numbers of different Channels. A Build promoted to another
-  Channel keeps its number, so it is never rejected there.
-- **`buildId` does not order.** It is a random version-4 UUID. It identifies a Build for equality
-  only.
-- **`version` does not order well.** The first three parts follow the Builds, but the fourth is a
-  counter of the build farm, so a later Build can carry a lower fourth part than an earlier one.
-  Use it for display, not for order.
+- **Cache identity.** Keep a separate cache per `source.channel`. Compare all four manifest
+  fields (`branch`, `version`, `changeNumber` and the full `buildId`) before reusing a catalog.
+  A hotfix can keep the version and change number while changing the Build ID and game data.
+  If either manifest is missing, these fields cannot establish equality. See the
+  [SDK guide](catalog-sdk.md) for archive checks and standalone DataForge checksums.
+- **Ordering within a Channel.** A lower change number can flag an older catalog or a rollback.
+  A tie gives no publication order. When IDs differ at the same change number, check the installed
+  manifest to choose the current Build and refresh the cache if its identity changed.
+- **Ordering across Channels.** Publication times differ across branches. Track each Channel
+  separately, including HOTFIX and LIVE. A Build promoted unchanged can appear on both.
+- **Display.** The version's final component is a build farm counter that can decrease.
+  The Build ID is a UUID with no chronological order. Its short prefix is for display only.
 
-Evidence for the rule is in the pull request that closed p4kx-org/p4kx#402: launcher log lines
-(`SC <CHANNEL> <version>-<tag>.<change>`, the same lines as for `source.build.publicPatch`) with no
-inversion in any Channel, and the installed manifests. The logs rotate, so the claim covers the
-Builds the log kept; a rollback of a Channel to an older change would break it and would show as a
-lower number than the last applied one.
+The retained launcher logs and installed manifests show no decrease within a Channel.
+Log rotation limits that observation to the Builds in those logs.
 
 ### Entities
 
