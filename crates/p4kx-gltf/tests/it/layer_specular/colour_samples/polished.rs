@@ -123,6 +123,48 @@ fn polished_metal_samples_the_tinted_reflection_under_macro_shading() -> TestRes
 }
 
 #[test]
+fn opaque_detail_metal_samples_its_only_colour_image() -> TestResult {
+    let base = TestMtlMaterial::new(NAME)
+        .shader("HardSurface")
+        .string_gen_mask("%USE_DETAIL_MAPS")
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/primary.mtl"),
+            ("PaletteTint", "0"),
+        ]);
+    let tint = p4kx_model::srgb8_to_linear(160);
+    let finish = polished_base()
+        .specular([tint; 3])
+        .texture("TexSlot8", "objects/test/grime_a.dds");
+    check_reflection(base.clone().opacity(0.5), &finish, None)?;
+    check_reflection(base.clone().texture("TexSlot1", SHADING), &finish, None)?;
+    check_reflection(
+        base.clone(),
+        &finish.clone().texture("TexSlot6", "extra_spec.dds"),
+        None,
+    )?;
+    let mut model = scene_support::read_cube()?;
+    model.materials = layer_textures::status(
+        &cube_materials(base),
+        vec![("layers/primary", TestMtl::single(&finish).cryxml())],
+    );
+    let loader = Stub::default()
+        .sized()
+        .with(COLOURED, &layer_textures::uniform(CYAN)?);
+    let options = GlbOptions::default();
+    let original = colours(&model, &options, &loader)?;
+    let sampled = colours(&model, &options.with_colour_samples(), &loader)?;
+    let paint = model
+        .materials
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("metal")?;
+    assert!(p4kx_gltf::preview_needs_sample(paint));
+    assert_eq!(loader.calls(), [(COLOURED.to_owned(), 8)]);
+    super::check_sample(&original, &sampled, [0.0, tint, tint])
+}
+
+#[test]
 fn polished_metal_ignores_only_explicitly_inactive_wear() -> TestResult {
     let finish = polished_base()
         .specular([0.35; 3])

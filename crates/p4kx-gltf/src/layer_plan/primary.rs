@@ -154,8 +154,11 @@ pub(crate) fn polished_panel(material: &Material) -> bool {
         && coat.palette_entry.is_none()
         && surface.is_layer_shader()
         && preview::black(surface.diffuse)
-        && finishes::reflection_layout(material, surface)
-        && macro_source(material).is_some()
+        && ((finishes::reflection_layout(material, surface) && macro_source(material).is_some())
+            || (material.layers.len() == 1
+                && material.textures.is_empty()
+                && exactly_flags(material, &["USE_DETAIL_MAPS"])
+                && has_slots(surface, AUXILIARY_METAL)))
 }
 
 pub(crate) fn polished(material: &Material, layers: &[super::LayerPlan]) -> bool {
