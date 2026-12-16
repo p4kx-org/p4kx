@@ -3,7 +3,9 @@
 
 //! Static appearance for verified geometry whose library has no matching slot.
 
-use p4kx_model::{Lod, MaterialLibrary, Mesh};
+use p4kx_model::{Lod, Material, MaterialLibrary, Mesh};
+
+use crate::texture_plan::{BaseColour, SlotImages};
 
 use crate::{TextureLoader, indexed_surface, materials};
 
@@ -86,6 +88,40 @@ impl MissingSlotPreview {
         )
     }
 
+    fn panel_finishes(self, library: &MaterialLibrary) -> Option<[u16; PANEL_FINISHES.len()]> {
+        let Self::Colour(colour) = self else {
+            return None;
+        };
+        let path = p4kx_model::material_library_path(&library.path)?;
+        (path.eq_ignore_ascii_case(GEAR_LIBRARY)
+            && !library.single
+            && library.material(GEAR_RING).is_none()
+            && shared_colour(library)?.map(f32::to_bits) == colour.map(f32::to_bits))
+        .then_some(PANEL_FINISHES)
+    }
+
+    /// Returns a representative for the shared base image and its viewer cache key.
+    #[must_use]
+    pub fn shared_base_layer(self, library: &MaterialLibrary) -> Option<(&Material, String)> {
+        let [first, rest @ ..] = self.panel_finishes(library)?;
+        let material = library.material(first)?;
+        let key = crate::layered_base_key(material)?;
+        for id in rest {
+            if crate::layered_base_key(library.material(id)?)? != key {
+                return None;
+            }
+        }
+        Some((material, key))
+    }
+
+    pub(crate) fn images(
+        self,
+        library: &MaterialLibrary,
+        lookup: impl Fn(u16) -> SlotImages,
+    ) -> Option<SlotImages> {
+        shared_maps(&self.panel_finishes(library)?.map(lookup))
+    }
+
     pub(crate) fn resolve(
         library: &MaterialLibrary,
         lod: &Lod,
@@ -114,6 +150,26 @@ impl MissingSlotPreview {
             _ => None,
         }
     }
+}
+
+// Image indices identify the complete bake, including its inputs and UV transforms.
+fn shared_maps(group: &[SlotImages; PANEL_FINISHES.len()]) -> Option<SlotImages> {
+    let [first, rest @ ..] = group;
+    let base = first.base?;
+    if base.colour != BaseColour::Layered
+        || base.minimum_alpha.is_some_and(|alpha| alpha < u8::MAX)
+        || rest.iter().any(|slot| slot.base != Some(base))
+    {
+        return None;
+    }
+    let normal = first
+        .normal
+        .filter(|&image| rest.iter().all(|slot| slot.normal == Some(image)));
+    Some(SlotImages {
+        base: Some(base),
+        normal,
+        ..SlotImages::default()
+    })
 }
 
 fn unresolved<'a>(library: &MaterialLibrary, lod: &'a Lod) -> Option<(&'a Mesh, &'a [u32], u16)> {

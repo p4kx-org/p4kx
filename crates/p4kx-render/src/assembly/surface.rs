@@ -17,6 +17,7 @@ use super::pieces::Piece;
 use super::{MaterialSuppressionReason, SurfacePass};
 
 mod pass;
+mod preview;
 
 /// The start of the key a layered material's blended image has in place of a texture path.
 pub(super) const LAYERED_PREFIX: &str = "layered:";
@@ -145,22 +146,8 @@ fn resolve_at(
             .textures
             .map(|loader| (loader, super::VIEW_TEXTURE_MIP)),
     ) {
-        let surface = match preview {
-            MissingSlotPreview::Projection => None,
-            MissingSlotPreview::Colour([r, g, b]) => Some(Surface {
-                colour: [r, g, b, 1.0],
-                pass: SurfacePass::Opaque,
-                library_slot: None,
-                texture: None,
-                decal: None,
-                layered: None,
-            }),
-            _ => return resolve_slot(key.id),
-        };
-        return ResolvedSurface {
-            surface,
-            suppression: None,
-        };
+        return preview::resolve(preview, library, options.materials, key.has_primary_uvs)
+            .unwrap_or_else(|| resolve_slot(key.id));
     }
     resolve_slot(key.id)
 }

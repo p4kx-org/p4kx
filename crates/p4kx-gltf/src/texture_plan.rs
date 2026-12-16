@@ -195,7 +195,7 @@ pub(crate) enum BaseColour {
 }
 
 /// The base colour image of a material.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BaseImage {
     pub(crate) image: usize,
     pub(crate) minimum_alpha: Option<u8>,

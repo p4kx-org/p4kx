@@ -15,7 +15,7 @@ use crate::material_alpha::coverage;
 use crate::material_textures::MaterialTextures;
 use crate::missing_slot_preview::PreviewImages;
 use crate::shading::shading;
-use crate::texture_plan::BaseColour;
+use crate::texture_plan::{BaseColour, SlotImages, TextureSet};
 use crate::texture_roles::sources_with;
 use crate::{DisplayRanges, MissingSlotPreview};
 
@@ -160,6 +160,17 @@ impl<'m> MaterialPlan<'m> {
 
     pub(crate) fn approximates_factory_bow(&self, slot: Slot) -> bool {
         self.factory_bow && slot == Slot::Library(factory_bow_reflectance::SLOT)
+    }
+
+    pub(crate) fn images(&self, textures: &TextureSet, part: usize, slot: Slot) -> SlotImages {
+        if let (Some(preview), Some(library)) = (self.preview(slot), self.library) {
+            return preview
+                .images(library, |id| {
+                    textures.of(part, Slot::Library(usize::from(id)))
+                })
+                .unwrap_or_default();
+        }
+        textures.of(part, slot)
     }
 
     pub(crate) const fn preview(&self, slot: Slot) -> Option<MissingSlotPreview> {

@@ -61,13 +61,14 @@ struct SharedMaterial {
 }
 
 fn images_for_use(
+    plan: &MaterialPlan<'_>,
     textures: &TextureSet,
     part: usize,
     slot: Slot,
     usage: MaterialUse,
 ) -> SlotImages {
     match usage.flat_colour {
-        PrimitiveColour::Material if usage.has_uvs => textures.of(part, slot),
+        PrimitiveColour::Material if usage.has_uvs => plan.images(textures, part, slot),
         PrimitiveColour::Material => SlotImages::default(),
         PrimitiveColour::Sampled(bits) => SlotImages {
             sampled_colour: Some(bits.map(f32::from_bits)),
@@ -129,7 +130,7 @@ pub(crate) fn materials(
                 let Some(slot) = instance.plan.slot(usage.id) else {
                     continue;
                 };
-                let images = images_for_use(textures, part, slot, usage);
+                let images = images_for_use(&instance.plan, textures, part, slot, usage);
                 let key = material_key(slot, usage.flat_colour, &images);
                 let index = if let Some(&index) = pushed.get(&key) {
                     index
@@ -210,7 +211,9 @@ fn apply_preview(material: &mut json::Material, preview: Option<MissingSlotPrevi
         return false;
     };
     let pbr = &mut material.pbr_metallic_roughness;
-    pbr.base_color_factor.0[..3].copy_from_slice(&colour);
+    if pbr.base_color_texture.is_none() {
+        pbr.base_color_factor.0[..3].copy_from_slice(&colour);
+    }
     true
 }
 
