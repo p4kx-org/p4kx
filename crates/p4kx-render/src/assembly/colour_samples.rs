@@ -254,6 +254,29 @@ fn overlay_pass(
 }
 
 #[test]
+fn continuous_illum_decal_uses_translucent_coverage_without_a_cutoff() -> TestResult {
+    let label = effect("Illum", 0.8)
+        .string_gen_mask("%USE_DAMAGE_MAP%VERTCOLORS%DECAL%DECAL_OPACITY_MAP")
+        .public_param("DecalDiffuseOpacity", "0.5");
+    let mask = Some(([23, 194], true));
+    let mode = ModelMaterials::Textures;
+    assert_eq!(
+        overlay_pass(label.clone(), mode, mask)?,
+        Some((SurfacePass::BlendedTexture, 0.4)),
+        "partial texels require blending"
+    );
+    let scene = overlay_scene(label.clone(), mode, mask)?;
+    let image = scene.textures.first().ok_or("missing decal image")?;
+    let (pixels, _) = image.take_pixels();
+    assert_eq!([pixels[3], pixels[7]], [23, 194]);
+    for unavailable in [None, Some(([0, 255], false)), Some(([255; 2], true))] {
+        assert_eq!(overlay_pass(label.clone(), mode, unavailable)?, None);
+    }
+    assert_eq!(overlay_pass(label, ModelMaterials::Colours, mask)?, None);
+    Ok(())
+}
+
+#[test]
 fn masked_illum_lettering_preserves_partial_coverage() -> TestResult {
     let base = effect("Illum", 0.8)
         .alpha_test(0.25)

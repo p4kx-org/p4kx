@@ -132,6 +132,7 @@ fn alpha_mode(material: &Material) -> AlphaMode {
         || named(&DECAL_SHADERS)
         || material.is_hair_cap()
         || material.opacity < 1.0
+        || material.blended_decal_opacity().is_some()
     {
         AlphaMode::Blend
     } else {
@@ -202,8 +203,8 @@ fn colour(value: &str) -> Option<[f32; 3]> {
 mod tests {
     use p4kx_model::MaterialLibrary;
 
-    use super::{colour, describe, library_path, number, settle_stencil};
-    use crate::manifest_materials::{MaterialStencil, PaletteEntry, TextureUse};
+    use super::{colour, library_path, number, settle_stencil};
+    use crate::manifest_materials::{AlphaMode, MaterialStencil, PaletteEntry, TextureUse};
 
     type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -216,13 +217,66 @@ mod tests {
         );
         let library = MaterialLibrary::parse("a", xml.as_bytes())?;
         let material = library.materials.first().ok_or("a material")?;
-        Ok(describe("x0001".to_owned(), "a", Some(0), material, None))
+        Ok(super::describe(
+            "x0001".to_owned(),
+            "a",
+            Some(0),
+            material,
+            None,
+        ))
     }
 
     fn written(description: &mut crate::MaterialDescription) {
         for (at, slot) in description.textures.iter_mut().enumerate() {
             slot.texture = Some(format!("t{:04}", at + 1));
         }
+    }
+
+    #[test]
+    fn illum_decal_distinguishes_continuous_coverage_from_a_cutout() -> Result {
+        for (threshold, factor, mode) in [
+            ("0", "0.5", AlphaMode::Blend),
+            ("0", "1", AlphaMode::Blend),
+            ("0.1", "0.5", AlphaMode::Mask),
+            ("0", "1.1", AlphaMode::Opaque),
+        ] {
+            let xml = format!(
+                r#"<Material Shader="Illum" AlphaTest="{threshold}" Opacity="1"
+                StringGenMask="%USE_DAMAGE_MAP%VERTCOLORS%DECAL%DECAL_OPACITY_MAP">
+                <Textures><Texture Map="TexSlot1" File="panel_diff.tif"/></Textures>
+                <PublicParams DecalDiffuseOpacity="{factor}" DecalAlphaMult="0.5"/></Material>"#
+            );
+            let library = MaterialLibrary::parse("panel", xml.as_bytes())?;
+            let material = library.materials.first().ok_or("panel material")?;
+            let panel = super::describe("x0001".to_owned(), "panel", None, material, None);
+            assert_eq!(
+                panel.alpha_mode, mode,
+                "threshold={threshold}, factor={factor}"
+            );
+            assert_eq!(panel.opacity.to_bits(), 1.0_f32.to_bits(), "raw opacity");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn paired_illum_panel_blends_but_emission_keeps_its_coverage() -> Result {
+        let xml = br#"<Material><SubMaterials>
+            <Material Shader="Illum" StringGenMask="%NORMAL_MAP%DECAL%DECAL_OPACITY_MAP">
+              <Textures><Texture Map="TexSlot1" File="panel_diff.tif"/>
+                <Texture Map="TexSlot2" File="panel_ddna.tif"/></Textures>
+              <PublicParams DecalDiffuseOpacity="0.5"/>
+            </Material>
+            <Material Shader="Illum" Glow="1" StringGenMask="%DECAL%DECAL_OPACITY_MAP">
+              <Textures><Texture Map="TexSlot1" File="light_diff.tif"/></Textures>
+              <PublicParams DecalDiffuseOpacity="0.5"/>
+            </Material>
+        </SubMaterials></Material>"#;
+        let library = MaterialLibrary::parse("panels", xml)?;
+        let panel = library.material(0).ok_or("panel")?;
+        let light = library.material(1).ok_or("light")?;
+        assert_eq!(super::alpha_mode(panel), AlphaMode::Blend, "matching pair");
+        assert_eq!(super::alpha_mode(light), AlphaMode::Opaque, "light strip");
+        Ok(())
     }
 
     #[test]

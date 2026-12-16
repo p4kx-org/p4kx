@@ -83,6 +83,7 @@ mod model_node_selection;
 mod model_node_sources;
 mod model_options;
 mod mtl;
+mod mtl_decal_map;
 mod mtl_direct_read;
 mod mtl_error;
 mod mtl_layer_cache;

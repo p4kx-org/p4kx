@@ -182,6 +182,40 @@ fn decal_loader(samples: [u8; 4]) -> Result<Stub, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn continuous_illum_decal_requires_coverage_and_retains_every_sample() -> TestResult {
+    use crate::textures::support;
+
+    let source = [
+        plain("unused"),
+        lettering().alpha_test(0.0),
+        lettering().attribute("Name", "cut"),
+    ];
+    let loader = decal_loader([0, 23, 193, 255])?;
+    let (glb, _) = export(&source, &loader, &textured())?;
+    for (name, expected) in [("decal", [0, 23, 193, 255]), ("cut", [0, 0, 193, 255])] {
+        let slot = material(&glb, name)?;
+        assert_eq!(slot.alpha_mode(), AlphaMode::Blend, "{name}");
+        assert_eq!(slot.alpha_cutoff(), None, "{name}");
+        let pbr = slot.pbr_metallic_roughness();
+        assert_eq!(pbr.base_color_factor()[3].to_bits(), 0.25_f32.to_bits());
+        let image = support::image_of(&glb, pbr.base_color_texture().map(|info| info.texture()))?;
+        for (texel, alpha) in image.rgba.as_chunks::<4>().0.iter().zip(expected) {
+            assert_eq!(texel[3], alpha, "{name}");
+        }
+    }
+    for (loader, options) in [
+        (Stub::default(), textured()),
+        (decal_loader([255; 4])?, textured()),
+        (loader, GlbOptions::default().with_colour_samples()),
+    ] {
+        let (glb, _) = export(&source, &loader, &options)?;
+        let pbr = material(&glb, "decal")?.pbr_metallic_roughness();
+        assert_eq!(pbr.base_color_factor()[3].to_bits(), 0, "missing coverage");
+    }
+    Ok(())
+}
+
+#[test]
 fn masked_illum_decals_test_a_shared_image_against_each_cutoff() -> TestResult {
     let stripe = decal().attribute("Name", "stripe").alpha_test(0.6);
     let source = [plain("unused"), decal(), stripe];

@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
+from functools import cached_property
+
 from .graph_spec import GraphBuilder, Ref
+from .material_decal import illum_decal_opacity
 from .material_model import BLACK, WHITE, MaterialDesc, TextureSlot
 from .material_surface import BuildContext, metal_share
 
@@ -97,21 +100,6 @@ def _missing_decal_motif(desc: MaterialDesc, context: BuildContext) -> bool:
     )
 
 
-def _decal_opacity(desc: MaterialDesc) -> float | None:
-    """Returns the opacity scale of a plain Illum decal with fractional coverage."""
-    required = {"DECAL", "DECAL_OPACITY_MAP"}
-    if (
-        desc.shader.casefold() != "illum" or not 0.0 < desc.alpha_test <= 1.0
-        or not required <= desc.gen_mask <= required | {"VERTCOLORS", "USE_DAMAGE_MAP"}
-        or desc.layers or len(desc.textures) != 1
-    ):
-        return None
-    scale = desc.first_component("DecalDiffuseOpacity")
-    if scale is None or not 0.0 < scale <= 1.0:
-        return None
-    return scale * min(max(desc.opacity, 0.0), 1.0)
-
-
 def _cutout(builder: GraphBuilder, alpha: Ref, threshold: float) -> Ref:
     """Keeps texels at the cutoff, including fully opaque texels at a threshold of one."""
     return builder.math("SUBTRACT", 1.0, builder.math("LESS_THAN", alpha, threshold))
@@ -137,7 +125,7 @@ class Coverage:
             return True
         if shader == "vfx_transparent" and desc.opacity < min(1.0, desc.alpha_test):
             return True
-        if (
+        masked = (
             shader == "illum"
             and desc.alpha_test > 0.0
             and "DECAL" in desc.gen_mask
@@ -146,15 +134,25 @@ class Coverage:
                 or self._parallax_overlay()
             )
             and not (desc.slot("mask") or desc.slot("stencil"))
-        ):
+        )
+        blended = desc.alpha_mode == "blend" and self._decal_scale is not None
+        if masked or blended:
             image = desc.slot("diffuse")
             if not image or not image.texture or self.context.texture_alpha.get(image.texture) != "opacity":
                 return True
             if self.context.minimum_alpha is not None:
                 minimum = self.context.minimum_alpha(image.texture)
-                if minimum is None or minimum >= min(1.0, desc.alpha_test):
+                threshold = 1.0 if blended else min(1.0, desc.alpha_test)
+                if minimum is None or not 0.0 <= minimum < threshold:
                     return True
+            elif blended:
+                return True
         return self._colourless_decal()
+
+    @cached_property
+    def _decal_scale(self) -> float | None:
+        """Uses the authored texture set even when a package image did not load."""
+        return illum_decal_opacity(self.context.materials.get(self.desc.id, self.desc))
 
     def _parallax_overlay(self) -> bool:
         """Recognizes blended relief from the declared maps even if an image failed to load."""
@@ -212,12 +210,12 @@ class Coverage:
             and self.context.texture_alpha.get(slot.texture) == "opacity"
         ):
             source = Ref(self._image(slot, 1.0), "Alpha")
-            if mode == "mask":
-                scale = _decal_opacity(self.context.materials.get(desc.id, desc))
-                if scale is not None:
-                    b.spec.alpha_mode = "blend"
-                    coverage = b.math("MULTIPLY", source, _cutout(b, source, desc.alpha_test))
-                    return b.math("MULTIPLY", coverage, scale)
+            scale = self._decal_scale
+            if scale is not None:
+                b.spec.alpha_mode = "blend"
+                if mode == "mask":
+                    source = b.math("MULTIPLY", source, _cutout(b, source, desc.alpha_test))
+                return b.math("MULTIPLY", source, scale)
         if mode == "mask":
             if source is None and (tile := primary_cutout(desc, self.context)):
                 primary = Ref(self._image(tile, desc.layers[0].uv_tiling or 1.0), "Alpha")

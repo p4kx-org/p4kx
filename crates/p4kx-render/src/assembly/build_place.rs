@@ -74,7 +74,13 @@ impl<'a> Placement<'a> {
             },
             |decal| {
                 !texture.is_some_and(|index| {
-                    self.textures.uses_opacity(index) && self.textures.clips(index, decal.cutoff)
+                    // Continuous coverage needs a non-opaque texel, with no clipping of soft edges.
+                    let limit = if decal.cutoff > 0.0 {
+                        decal.cutoff
+                    } else {
+                        1.0
+                    };
+                    self.textures.uses_opacity(index) && self.textures.clips(index, limit)
                 })
             },
         );

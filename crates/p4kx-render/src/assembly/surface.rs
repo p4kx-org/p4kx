@@ -262,13 +262,14 @@ impl Surface {
 
 /// Resolves the plain colour and the image that can supply colour or texture detail.
 fn surface_of(material: &Material, mode: ModelMaterials, has_primary_uvs: bool) -> Option<Surface> {
-    if material.is_masked_illum_decal() || pass::is_masked_mesh_decal(material) {
+    let blend = material.blended_decal_opacity();
+    if blend.is_some() || material.is_masked_illum_decal() || pass::is_masked_mesh_decal(material) {
         if mode == ModelMaterials::Colours || !has_primary_uvs {
             return None;
         }
         let ([red, green, blue], texture) = preview_base(material, true);
         let path = texture?;
-        if let Some(opacity) = material.masked_decal_opacity() {
+        if let Some(opacity) = blend.or_else(|| material.masked_decal_opacity()) {
             let cutoff = material.alpha_test;
             return Some(Surface {
                 colour: [red, green, blue, opacity],

@@ -84,22 +84,53 @@ impl Material {
     /// Returns the authored opacity multiplier of a diffuse-only Illum decal.
     #[must_use]
     pub fn masked_decal_opacity(&self) -> Option<f32> {
-        if self.textures.len() != 1
-            || !self.layers.is_empty()
-            || !self.is_masked_illum_decal()
-            || self.alpha_test > 1.0
-            || !self.has_diffuse_map()
+        if !self.is_masked_illum_decal() || self.alpha_test > 1.0 {
+            return None;
+        }
+        self.diffuse_decal_opacity()
+    }
+
+    /// Returns the opacity factor of an Illum decal with continuous image coverage.
+    #[must_use]
+    pub fn blended_decal_opacity(&self) -> Option<f32> {
+        if self.alpha_test != 0.0
+            || !self.shader.eq_ignore_ascii_case("Illum")
+            || self.glow != 0.0
+            || self.emissive.iter().any(|&channel| channel != 0.0)
         {
             return None;
         }
+        if self.uses_illum_decal_map() {
+            return Some(self.opacity);
+        }
+        let mut flags = self.string_gen_mask.split('%');
+        if !flags.clone().any(|flag| flag == "DECAL")
+            || !flags.any(|flag| flag == "DECAL_OPACITY_MAP")
+        {
+            return None;
+        }
+        self.diffuse_decal_opacity()
+    }
+
+    fn diffuse_decal_opacity(&self) -> Option<f32> {
+        if !self.layers.is_empty() || !self.has_diffuse_map() {
+            return None;
+        }
         let [factor, ..] = self.public_param("DecalDiffuseOpacity")?;
-        let plain = self.string_gen_mask.split('%').all(|flag| {
-            matches!(
-                flag,
-                "" | "DECAL" | "DECAL_OPACITY_MAP" | "VERTCOLORS" | "USE_DAMAGE_MAP"
-            )
-        });
-        (plain && factor > 0.0 && factor <= 1.0).then(|| factor * self.opacity.clamp(0.0, 1.0))
+        let mut normal_map = false;
+        for flag in self.string_gen_mask.split('%') {
+            match flag {
+                "" | "DECAL" | "DECAL_OPACITY_MAP" | "VERTCOLORS" | "USE_DAMAGE_MAP" => {}
+                "NORMAL_MAP" if self.alpha_test == 0.0 => normal_map = true,
+                _ => return None,
+            }
+        }
+        let supported = if normal_map {
+            self.has_paired_decal_maps()
+        } else {
+            self.textures.len() == 1
+        };
+        (supported && factor > 0.0 && factor <= 1.0).then(|| factor * self.opacity.clamp(0.0, 1.0))
     }
 
     /// Returns whether the effect clips the product of texture alpha and material opacity.
