@@ -57,6 +57,7 @@ class BuildContext:
     loadable: Callable[[str], bool] | None = None
     ddna_pairs: Mapping[str, str] = field(default_factory=dict)
     minimum_alpha: Callable[[str], float | None] | None = None
+    unused_detail_red: Callable[[str], bool] | None = None
 
     def usable(self, desc: MaterialDesc) -> MaterialDesc:
         """Returns ``desc`` without the texture slots that cannot be loaded."""

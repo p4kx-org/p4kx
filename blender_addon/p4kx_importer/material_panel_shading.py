@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .material_model import MaterialDesc, TextureSlot
-from .material_panel import inactive_wear, opaque_primary, paired_palette, panel_slots
+from .material_panel import inactive_wear, intact_panel_primary, opaque_primary, paired_palette, panel_slots
 from .material_surface import BuildContext, DEFAULT_DETAIL_STRENGTH, metal_share
 from .material_tiles import is_atlas
 
@@ -24,6 +24,25 @@ class PanelShading:
 _PLAIN = PanelShading()
 _MACRO = {("texslot1", "occlusion"), ("texslot3", "normal")}
 _PAINT = {("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot6", "specular"), ("texslot7", "detail")}
+_PACKED_BASE = {("texslot1", "diffuse"), ("texslot2", "normal"), ("texslot7", "detail")}
+_PACKED_LAYOUTS = tuple(_PACKED_BASE | {("texslot8", usage)} for usage in ("other", "blend"))
+
+
+def _unused_colour_detail(desc: MaterialDesc, context: BuildContext) -> bool:
+    if not context.unused_detail_red or desc.gen_mask != {
+        "VERTCOLORS", "USE_DAMAGE_MAP", "WEAR_LAYER", "USE_DETAIL_MAPS",
+    }:
+        return False
+    source = intact_panel_primary(desc, context)
+    if not source or not panel_slots(source, context, *_PACKED_LAYOUTS):
+        return False
+    diffuse, detail = source.slot("diffuse"), source.slot("detail")
+    return (
+        diffuse is not None and detail is not None and context.texture_alpha.get(diffuse.texture) == "none"
+        and context.texture_alpha.get(detail.texture) == "opacity"
+        and all((source.number(key) or 0) > 0 for key in ("DetailDiffuse", "DetailBump", "DetailGloss"))
+        and context.unused_detail_red(detail.texture)
+    )
 
 
 def _single_paint(desc: MaterialDesc, context: BuildContext, source: MaterialDesc) -> bool:
@@ -45,6 +64,8 @@ def _single_paint(desc: MaterialDesc, context: BuildContext, source: MaterialDes
 
 def panel_shading(desc: MaterialDesc, context: BuildContext) -> PanelShading:
     """Checks the complete authored panel before unavailable inputs are filtered out."""
+    if _unused_colour_detail(desc, context):
+        return PanelShading(detail_strength=0.0)
     if not {"MACRO_AO_MAP", "MACRO_NORMAL_MAP"} <= desc.gen_mask:
         return _PLAIN
     ao = desc.slot("occlusion")

@@ -696,6 +696,16 @@ dielectric palette coat with active detail, Solid samples the red overlay
 using the layer's UV scale and each image's transform. Missing active colour inputs or conflicting
 maps leave the GLB colour in place. Custom swatches are preserved.
 
+Some intact hard-surface panels, including the Apollo's, have an opaque
+colour tile and a packed detail image. Using a saturated red channel
+as an overlay brightens the entire panel. For dielectric vertex paint with
+no parent maps, zero wear and no second detail map, the importer checks
+the primary tile's data image. If red reaches 255 and never falls below
+254, while green and alpha both vary across their midpoint, the shader
+and Solid view omit just the colour overlay. The paint can use a palette
+entry or an explicit tint. A white colour tile, an ordinary white detail
+image or a detail image with a red pattern retains its usual treatment.
+
 For a coloured reflection below the metalness ramp, the importer checks
 that both layers share one opaque diffuse image and that wear and detail
 are inactive. On the Heartseeker Mk I, the red panel uses its tinted

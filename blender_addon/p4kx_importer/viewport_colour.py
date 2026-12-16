@@ -293,6 +293,8 @@ def _tiled_primary(
     if not tile:
         return None
     mix = spec.node(primary.key)
+    if detail and not panel_shading(desc, context).detail_strength:
+        detail = None
     if detail:
         mix = detail_base(spec, mix, detail)
     if not mix or not tinted_image(spec, mix, tile, factor):
@@ -438,7 +440,10 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
         return None
     if not (diffuse or reflection or macro):
         return None
-    detail = source.slot("detail") if shader == "hardsurface" and source.shader.casefold() == "layer" else None
+    detail = None
+    if shader == "hardsurface" and source.shader.casefold() == "layer":
+        if panel_shading(desc, context).detail_strength:
+            detail = source.slot("detail")
     return BaseCoat(
         tint, diffuse, source.specular, reflection, repeat, macro, macro_tiling(desc) if macro else 1.0,
         detail=detail, cutoff=cutoff, weight=weight,

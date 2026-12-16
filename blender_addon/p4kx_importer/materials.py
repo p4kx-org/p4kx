@@ -17,7 +17,7 @@ import bpy
 from .glb_material_slots import ViewportFactor
 from .graph_groups import group_spec
 from .graph_spec import GraphSpec, Socket
-from .image_pixels import minimum_alpha
+from .image_pixels import has_unused_detail_red, minimum_alpha
 from .material_graph import BuildContext, build_graph, transparent_surface
 from .material_basic import basic_description
 from .material_model import Palette
@@ -47,6 +47,7 @@ class ImageCache:
         self._macro_maps = opaque_macro_maps(package.material_descriptions.values())
         self._images: dict[str, bpy.types.Image | None] = {}
         self._minimum_alpha: dict[str, float | None] = {}
+        self._unused_detail_red: dict[str, bool] = {}
 
     def get(self, texture_id: str) -> bpy.types.Image | None:
         """Returns the image of a texture, or ``None`` when its file cannot be loaded."""
@@ -65,6 +66,14 @@ class ImageCache:
             image = self.get(texture_id)
             self._minimum_alpha[texture_id] = minimum_alpha(image) if image is not None else None
         return self._minimum_alpha[texture_id]
+
+    def unused_detail_red(self, texture_id: str) -> bool:
+        """Checks a packed data map once across all paint bindings in the package."""
+        if texture_id not in self._unused_detail_red:
+            texture = self._package.textures.get(texture_id)
+            image = self.get(texture_id) if texture and texture.encoding == "data" else None
+            self._unused_detail_red[texture_id] = image is not None and has_unused_detail_red(image)
+        return self._unused_detail_red[texture_id]
 
     def _load(self, texture: Texture) -> bpy.types.Image | None:
         try:
@@ -252,4 +261,5 @@ def _context(package: Package, images: ImageCache, palette: Palette | None = Non
             if texture.ddna is not None
         },
         images.lowest_opacity,
+        images.unused_detail_red,
     )

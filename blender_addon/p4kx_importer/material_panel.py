@@ -211,6 +211,24 @@ def _panel_wear(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | Non
     return wear
 
 
+def intact_panel_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
+    """Returns the sole detailed coat of an intact vertex-blended paint panel."""
+    if desc.textures or not _opaque_panel(desc) or not reads_vertex_colours(desc) or not inactive_wear(desc, context):
+        return None
+    wear = _panel_wear(desc, context)
+    binding = desc.layers[0]
+    source = context.materials.get(binding.material)
+    if (
+        not wear or wear.slot("detail") or binding.name.casefold() != "primary"
+        or not source or not _opaque_layer(source) or source.diffuse != WHITE
+    ):
+        return None
+    if binding.palette:
+        entry = context.palette.entry(binding.palette) if context.palette else None
+        return source if entry and metal_share(entry.specular) == 0 else None
+    return source if binding.tint_colour and metal_share(source.specular) == 0 else None
+
+
 def shared_wear_tile(desc: MaterialDesc, context: BuildContext, tile: TextureSlot) -> bool:
     """Checks the inactive wear layer against the primary panel image."""
     wear = _panel_wear(desc, context)
