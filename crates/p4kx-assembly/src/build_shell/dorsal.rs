@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::{coverage, hierarchy, pair};
+use super::panels::Panels;
+use super::{coverage, hierarchy, pair, supports};
 use crate::world_box::{self, WorldBox};
 
 #[cfg(test)]
@@ -113,6 +114,14 @@ impl Dorsal {
                 return None;
             }
         }
-        Some(BTreeSet::from([self.node]))
+        let mut selected = BTreeSet::from([self.node]);
+        if let Some(wings) =
+            Panels::wings(model).and_then(|pair| pair.restored(model, coarse, fine, library))
+            && let Some(cost) = supports::cost(&wings, model, coarse, fine, library)
+            && cost <= spare - extra
+        {
+            selected.extend(wings);
+        }
+        Some(selected)
     }
 }

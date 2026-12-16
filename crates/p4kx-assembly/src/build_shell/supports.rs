@@ -10,10 +10,12 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 use super::arms::Arms;
 use super::covers::Covers;
 use super::deck::{self, Deck};
+use super::delta::Delta;
 use super::dorsal::Dorsal;
 use super::foredeck::Foredeck;
 use super::freelancer::{self, Freelancer};
 use super::nose::Nose;
+use super::panels::Panels;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
 use super::stern::Stern;
@@ -150,7 +152,9 @@ pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
+    Panels(Panels),
     Deck(Deck),
+    Delta(Delta),
     Nose(Nose),
     Foredeck(Foredeck),
     Stern(Stern),
@@ -181,6 +185,12 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     }
     if coarse.level != 3 {
         return None;
+    }
+    if let Some(delta) = Delta::find(model, library) {
+        return Some(Group::Delta(delta));
+    }
+    if let Some(flaps) = Panels::flaps(model, library) {
+        return Some(Group::Panels(flaps));
     }
     if let Some(dorsal) = Dorsal::find(model, coarse, library) {
         return Some(Group::Dorsal(dorsal));
@@ -287,7 +297,9 @@ impl Group {
             Self::Covers(covers) => {
                 return covers.replacements(model, coarse, fine, library, spare);
             }
+            Self::Delta(delta) => return delta.replacements(model, coarse, fine, library, spare),
             Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
+            Self::Panels(panels) => include(panels.restored(model, coarse, fine, library)?),
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
             Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),

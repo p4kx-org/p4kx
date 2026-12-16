@@ -91,6 +91,8 @@ pub(super) fn budget(
             hierarchy::unique(raw, "spoiler_mid").ok_or("spoiler")?,
             hierarchy::unique(raw, "spoiler_mid_guts").ok_or("lining")?,
         ])
+    } else if names == super::joints::STINGRAY {
+        BTreeSet::from([hierarchy::unique(raw, "body").ok_or("upper hull")?])
     } else if names.contains(&"Wing_Right") {
         let mut wings = complete;
         for part in ["Nose", "Body", "Tail"] {
@@ -104,7 +106,7 @@ pub(super) fn budget(
             hierarchy::unique(raw, "WingFlap_Right").ok_or("right flap")?,
             hierarchy::unique(raw, "Wingflap_Left").ok_or("left flap")?,
         ])
-    } else if names.len() > 1 && names.contains(&"body") {
+    } else if names == super::WINGS {
         let body = hierarchy::unique(raw, "body").ok_or("body")?;
         assert!(complete.contains(&body));
         complete.into_iter().filter(|&id| id != body).collect()

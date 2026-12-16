@@ -161,3 +161,57 @@ pub(in crate::build_shell) fn restored(
             && views.iter().any(|v| v.restored(grid.layout)),
     )
 }
+
+#[derive(Clone, Copy)]
+pub(in crate::build_shell) enum Outside {
+    Upper,
+    Lower,
+}
+
+/// Tests only the exposed side of a rigid skin whose reverse faces the hull.
+pub(in crate::build_shell) fn outward(
+    panels: &[Section<'_>],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    outside: Outside,
+) -> Option<bool> {
+    let Layers {
+        grid,
+        before,
+        inner,
+        after,
+        reference,
+    } = capture(panels, paint, lining, Faces::Both)?;
+    let shell = before.planes.first()?.iter().zip(after.planes.first()?);
+    let backing = inner.planes.first()?.iter().zip(reference.planes.first()?);
+    let mut footprint = super::Footprint::default();
+    let mut recovery = Recovery::default();
+    let mut reversed = 0;
+    for ((a, b), (c, d)) in shell.zip(backing) {
+        let [old, new, base, target] = [a, b, c, d].map(|&[top, bottom]| match outside {
+            Outside::Upper => top,
+            Outside::Lower => bottom,
+        });
+        let moved = (old - new).abs() > 2.0 * grid.separation;
+        footprint.observe(old, new, moved);
+        recovery.observe(old, new, base, target, &grid);
+        // A folding cover can also recover by recessing the backing beneath a stationary skin.
+        let was = base - old;
+        let now = new - target;
+        if !moved
+            && was > grid.tolerance
+            && now > grid.tolerance
+            && was <= grid.separation
+            && now <= grid.separation
+        {
+            reversed += 1;
+        }
+    }
+    let healed = recovery.covered.max(reversed);
+    Some(
+        footprint.aligned()
+            && recovery.exposed_after < recovery.exposed_before
+            && healed >= super::MIN_COMPARISONS
+            && recovery.opened * super::MIN_OVERLAP_DENOMINATOR <= healed,
+    )
+}

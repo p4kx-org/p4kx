@@ -127,3 +127,22 @@ fn moving_the_lining_alone_cannot_restore_a_deck() -> Result<(), Box<dyn Error>>
     );
     Ok(())
 }
+
+#[test]
+fn outward_checks_the_requested_face_and_rejects_displaced_skin() -> Result<(), Box<dyn Error>> {
+    use compound::Outside::{Lower, Upper};
+
+    let shell = panel(0., 1., 0)?;
+    let high = panel(0.03, 1.03, 1)?;
+    let low = panel(-0.02, 0.98, 1)?;
+    let check = |inside, outside, face, shift| {
+        let panels = [section(&shell, &shell, 0.), section(inside, outside, shift)];
+        compound::outward(&panels, |id| id == 0, |id| id == 1, face)
+    };
+    assert_eq!(check(&high, &low, Upper, 0.), Some(true));
+    assert_eq!(check(&high, &low, Lower, 0.), Some(false));
+    assert_eq!(check(&low, &high, Lower, 0.), Some(true));
+    assert_eq!(check(&high, &high, Upper, 0.), Some(false));
+    assert_eq!(check(&high, &low, Upper, 2.), Some(false));
+    Ok(())
+}

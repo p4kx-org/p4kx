@@ -200,6 +200,25 @@ fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+pub(super) const STINGRAY: &[&str] = &["body", "wing_left", "wing_right"];
+
+const FLAPS: &[&str] = &["Flap_Top_left", "Flap_Top_right"];
+const ECLIPSE: &[&str] = &[
+    "body",
+    "wing_left_broken",
+    "wing_right_broken",
+    "ladder_door",
+    "helper_nose_00",
+    "fins_tail",
+    "wing_left",
+    "wing_left_2D_dmg",
+    "wing_right",
+    "tail",
+    "nose",
+    "front_gearbay_door_left",
+    "front_gearbay_door_right",
+];
+
 const STARFARER_SHELL: &[&str] = &[
     "body",
     "body_guts",
@@ -224,8 +243,6 @@ const STARFARER_SHELL: &[&str] = &[
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Error>> {
-    use std::collections::BTreeMap;
-
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
@@ -234,7 +251,13 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
     let models = ArchiveModels::new(&archive);
     for (name, nodes) in [
         ("MISC_Starfarer", STARFARER_SHELL),
-        ("KRIG_S65_Stingray", &["body"][..]),
+        ("AEGS_Eclipse", ECLIPSE),
+        ("AEGS_Eclipse_BIS2950", ECLIPSE),
+        ("ANVL_Terrapin_Medic", FLAPS),
+        ("ANVL_Terrapin_Medic_Collector_Medic", FLAPS),
+        ("ANVL_Terrapin", FLAPS),
+        ("KRIG_S65_Stingray", STINGRAY),
+        ("KRIG_S65_Stingray_BALLISTIC", STINGRAY),
         (
             "ORIG_890Jump",
             &[
@@ -247,26 +270,7 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
             ][..],
         ),
     ] {
-        let assembly = hull(&mut resolver, &models, name, 3)?;
-        let part = assembly.root().ok_or("hull")?;
-        let path = part.geometry().ok_or("geometry")?;
-        let raw = models.model(path, 3)?;
-        let fine = models.model(path, 2)?;
-        let source = raw.model.lods.first().ok_or("source")?;
-        let reference = fine.model.lods.first().ok_or("reference")?;
-        let model = part.model().ok_or("model")?;
-        assert_eq!(model.nodes, raw.model.nodes);
-        let expected = nodes
-            .iter()
-            .map(|&n| (n, reference))
-            .collect::<BTreeMap<_, _>>();
-        super::source_checks::provenance(part, model, source, &expected)?;
-        let library = part.materials().library().ok_or("library")?;
-        let level = model.lods.first().ok_or("level")?;
-        super::source_checks::budget(&raw.model, &fine.model, level, library, nodes)?;
-        let control = hull(&mut resolver, &models, name, 2)?;
-        let root = control.root().ok_or("control")?;
-        assert!(root.model() == Some(&fine.model), "{name} LOD2");
+        matched_sources(&mut resolver, &models, name, nodes)?;
     }
     let mole = super::mole_shell();
     for name in ["ARGO_MOLE", "ARGO_MOLE_BTALA", "ARGO_MOLE_Teach"] {
@@ -283,6 +287,37 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
         let assembly = hull(&mut resolver, &models, name, 3)?;
         deck_sources(assembly.root().ok_or("hull")?, &models, panels)?;
     }
+    Ok(())
+}
+
+fn matched_sources(
+    resolver: &mut LoadoutResolver<'_>,
+    models: &ArchiveModels<'_>,
+    name: &str,
+    nodes: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    use std::collections::BTreeMap;
+
+    let assembly = hull(resolver, models, name, 3)?;
+    let part = assembly.root().ok_or("hull")?;
+    let path = part.geometry().ok_or("geometry")?;
+    let raw = models.model(path, 3)?;
+    let fine = models.model(path, 2)?;
+    let source = raw.model.lods.first().ok_or("source")?;
+    let reference = fine.model.lods.first().ok_or("reference")?;
+    let model = part.model().ok_or("model")?;
+    assert_eq!(model.nodes, raw.model.nodes);
+    let expected = nodes
+        .iter()
+        .map(|&n| (n, reference))
+        .collect::<BTreeMap<_, _>>();
+    super::source_checks::provenance(part, model, source, &expected)?;
+    let library = part.materials().library().ok_or("library")?;
+    let level = model.lods.first().ok_or("level")?;
+    super::source_checks::budget(&raw.model, &fine.model, level, library, nodes)?;
+    let control = hull(resolver, models, name, 2)?;
+    let root = control.root().ok_or("control")?;
+    assert!(root.model() == Some(&fine.model), "{name} LOD2");
     Ok(())
 }
 
