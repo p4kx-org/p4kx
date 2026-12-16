@@ -3,6 +3,8 @@
 
 //! Checks palette interactions between tiled hull paint and weathering.
 
+mod iridescent;
+
 use super::{PAINT, check_diffuse_read, colour, dielectric_layer, panel_status, shared_tile_panel};
 use crate::layer_specular::{DIFFUSE, NAME};
 use crate::layer_textures;
@@ -251,12 +253,7 @@ fn shaded_stencil() -> TestMtlMaterial {
 }
 
 fn stencil(colour: &str) -> TestMtlMaterial {
-    top_coat("Secondary", "0", "2")
-        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%SECONDARY_LAYER%STENCIL_MAP%IRIDESCENCE")
-        .texture("TexSlot7", "objects/test/finish_diff.dds")
-        .public_param("StencilDiffuseColor", "1,1,1")
-        .public_param("StencilDiffuseColor2", colour)
-        .public_param("StencilDiffuseColor3", "1,1,1")
+    iridescent::panel("1,1,1", colour)
 }
 
 const REFLECTIVE: TintEntry = TintEntry {

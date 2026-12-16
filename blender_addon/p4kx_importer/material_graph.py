@@ -19,7 +19,7 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import bare_metal_tile, reflected_layer
+from .material_panel import bare_metal_tile, reflected_layer, reflection_panel
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .material_tiles import illum_tile
@@ -80,6 +80,7 @@ def transparent_surface(builder: GraphBuilder | None = None) -> GraphSpec:
 class _Maker(LayerBlending, GlassSurface, Coverage):
     def __init__(self, desc: MaterialDesc, context: BuildContext) -> None:
         self.tile = illum_tile(desc, context)
+        self.reflection_panel = reflection_panel(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
@@ -346,7 +347,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         smooth = entry.glossiness / 255.0 if entry else NEUTRAL_SMOOTHNESS
         gloss = 1.0 if layer.gloss_mult is None else layer.gloss_mult
         repeat = layer.uv_tiling or 1.0
-        if entry and reflected_layer(self.desc, desc, entry):
+        if self.reflection_panel and entry and reflected_layer(desc, entry):
             colour = entry.specular
         elif tile := bare_metal_tile(self.desc, layer, desc, self.context):
             colour = self._tinted_image(tile, desc.specular, repeat)

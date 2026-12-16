@@ -344,7 +344,8 @@ fn material_shading(material: &Material, base: Option<BaseColour>) -> crate::Sha
     // A solid coat can carry its hue in the reflection even when only the parent maps occlusion.
     if material.shader.eq_ignore_ascii_case("HardSurface")
         && (base == Some(BaseColour::Layered)
-            || crate::layer_plan::primary::macro_map(material).is_some())
+            || crate::layer_plan::primary::macro_map(material).is_some()
+            || (base.is_none() && crate::layer_plan::primary::iridescent_reflection(material)))
     {
         crate::shading::preview::painted_shading(material)
     } else if base == Some(BaseColour::Material)

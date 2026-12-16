@@ -83,7 +83,7 @@ def _coating(
         return None
     tile = opaque_tile(slots["texslot1"], context)
     normal = slots["texslot2"]
-    if not tile or not _has_suffix(tile, "diff") or normal.usage != "normal" or not normal.texture:
+    if not tile or not has_suffix(tile, "diff") or normal.usage != "normal" or not normal.texture:
         return None
     return tile
 
@@ -104,7 +104,7 @@ def _shared_metal(
     normal, second = slots["texslot2"], slots["texslot3"]
     mask = slots["texslot12"]
     if (
-        not tile or not _has_suffix(tile, "diff") or other.usage != "other" or not other.texture
+        not tile or not has_suffix(tile, "diff") or other.usage != "other" or not other.texture
         or normal.usage != "normal" or second.usage != "normal" or not normal.texture or not second.texture
         or mask.usage != "other" or not mask.texture
     ):
@@ -112,7 +112,7 @@ def _shared_metal(
     if "texslot4" in slots:
         return _shared_reflection(desc, context, slots)
     if (
-        chromatic(desc.specular) or metal_share(desc.specular) < 1 or not _has_suffix(mask, "blnd")
+        chromatic(desc.specular) or metal_share(desc.specular) < 1 or not has_suffix(mask, "blnd")
         or not _same_sample(tile, other) or not _same_sample(normal, second)
     ):
         return None
@@ -130,15 +130,15 @@ def _shared_reflection(
         or any(s <= d for s, d in zip(desc.specular, desc.diffuse))
         or first.usage != "specular" or second.usage != "specular" or not _same_sample(first, second)
         or not first.texture or context.texture_alpha.get(first.texture) != "none"
-        or not _has_suffix(first, "spec") or not _has_suffix(slots["texslot9"], "diff")
-        or not _has_suffix(slots["texslot12"], "mix")
+        or not has_suffix(first, "spec") or not has_suffix(slots["texslot9"], "diff")
+        or not has_suffix(slots["texslot12"], "mix")
         or _is_atlas(first)
     ):
         return None
     return first
 
 
-def _has_suffix(slot: TextureSlot, suffix: str) -> bool:
+def has_suffix(slot: TextureSlot, suffix: str) -> bool:
     """Matches the final nonnumeric suffix of a texture stem."""
     stem = slot.file.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
     return re.search(rf"_{suffix}(?:_[0-9]+)*$", stem.casefold()) is not None

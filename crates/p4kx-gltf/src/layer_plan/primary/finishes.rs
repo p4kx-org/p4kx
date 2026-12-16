@@ -29,13 +29,14 @@ fn shaded(material: &Material) -> bool {
             .is_some_and(|file| TextureRole::of("TexSlot3", file) == TextureRole::Normal)
 }
 
+const STENCIL_TINTS: [&str; 3] = [
+    "StencilDiffuseColor",
+    "StencilDiffuseColor2",
+    "StencilDiffuseColor3",
+];
+
 pub(super) fn neutral_stencil(material: &Material) -> bool {
-    const TINTS: [&str; 3] = [
-        "StencilDiffuseColor",
-        "StencilDiffuseColor2",
-        "StencilDiffuseColor3",
-    ];
-    TINTS
+    STENCIL_TINTS
         .iter()
         .all(|key| material.public_colour(key).is_some_and(preview::white))
 }
@@ -111,13 +112,35 @@ pub(super) fn reflection_layout(material: &Material, primary: &LayerSurface) -> 
         && super::shared_image(primary, wear, "TexSlot8") == Some(true)
 }
 
+fn uniform_grey_over_black(material: &Material) -> bool {
+    let Some(paint) = material
+        .layers
+        .first()
+        .and_then(|layer| layer.palette_entry)
+    else {
+        return false;
+    };
+    let Some([level, ..]) = material.public_colour(STENCIL_TINTS[0]) else {
+        return false;
+    };
+    // A uniform grey mask on black paint contributes no separate hue.
+    material.textures.len() == 1
+        && preview::black(paint.tint)
+        && (0.0..1.0).contains(&level)
+        && STENCIL_TINTS.iter().all(|key| {
+            material
+                .public_colour(key)
+                .is_some_and(|rgb| rgb.into_iter().all(|c| (c - level).abs() <= f32::EPSILON))
+        })
+}
+
 pub(super) fn reflection_maps(material: &Material) -> bool {
     if !flag(material, "STENCIL_MAP") {
         return material.textures.is_empty() || super::macro_source(material).is_some();
     }
     if !flag(material, "IRIDESCENCE")
         || flag(material, "STENCIL_AS_STICKER")
-        || !neutral_stencil(material)
+        || !(neutral_stencil(material) || uniform_grey_over_black(material))
         || flag(material, "MACRO_HEIGHT_MAP")
         || !image(material, "TexSlot7")
             .is_some_and(|file| p4kx_model::is_diffuse_map(DIFFUSE_SLOT, file))

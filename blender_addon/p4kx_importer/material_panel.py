@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from .material_layers import layer_maps
 from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
-from .material_tiles import opaque_tile
+from .material_tiles import has_suffix, opaque_tile
 
 
 def _opaque_layer(source: MaterialDesc) -> bool:
@@ -21,8 +21,12 @@ def _opaque_layer(source: MaterialDesc) -> bool:
 
 
 def _opaque_panel(desc: MaterialDesc) -> bool:
+    return _opaque_coat(desc) and "STENCIL_MAP" not in desc.gen_mask
+
+
+def _opaque_coat(desc: MaterialDesc) -> bool:
     return (
-        desc.shader.casefold() == "hardsurface" and not desc.stencil and "STENCIL_MAP" not in desc.gen_mask
+        desc.shader.casefold() == "hardsurface" and not desc.stencil
         and desc.alpha_mode == "opaque" and not desc.alpha_test and desc.opacity == 1.0
         and not desc.emission and not desc.glow and desc.emissive == BLACK
     )
@@ -42,9 +46,80 @@ def opaque_macro_maps(materials: Iterable[MaterialDesc]) -> set[str]:
     return macro - shared
 
 
-def reflected_layer(parent: MaterialDesc, source: MaterialDesc, paint: PaletteColours) -> bool:
+def _stencil_images(desc: MaterialDesc, context: BuildContext, paint: PaletteColours) -> bool:
+    slots = {slot.slot.casefold(): slot for slot in context.usable(desc).textures}
+    if len(slots) != len(desc.textures):
+        return False
+    pattern = slots.get("texslot7")
+    if (
+        not pattern or not pattern.texture or pattern.usage != "other" or pattern.u_oscillator
+        or not has_suffix(pattern, "diff")
+    ):
+        return False
+    tints = tuple(desc.colour_parameter("StencilDiffuseColor" + index) for index in ("", "2", "3"))
+    if tints != (WHITE,) * 3:
+        # A uniform grey mask cannot add a second hue to black paint.
+        grey = tints[0]
+        if (
+            len(slots) != 1 or paint.tint != BLACK or not grey or not 0 <= grey[0] < 1
+            or tints != ((grey[0],) * 3,) * 3
+        ):
+            return False
+    macro = {"MACRO_AO_MAP", "MACRO_NORMAL_MAP"}
+    if len(slots) == 1:
+        return not macro.intersection(desc.gen_mask)
+    if (
+        slots.keys() != {"texslot1", "texslot3", "texslot7"} or not macro <= desc.gen_mask
+        or "PARALLAX_OCCLUSION_MAPPING" in desc.gen_mask or not opaque_tile(slots["texslot1"], context)
+    ):
+        return False
+    normal = slots["texslot3"]
+    return normal.usage == "normal" and normal.texture is not None and not normal.u_oscillator
+
+
+def _painted_tile(source: MaterialDesc, context: BuildContext) -> bool:
+    if not _opaque_layer(source) or source.diffuse == BLACK or chromatic(source.diffuse):
+        return False
+    normal = context.usable(source).slot("normal")
+    return normal is not None and normal.slot.casefold() == "texslot2"
+
+
+def reflection_panel(desc: MaterialDesc, context: BuildContext) -> bool:
+    """Checks the original panel bindings before stencil inputs are removed."""
+    if not _opaque_coat(desc):
+        return False
+    if "STENCIL_MAP" not in desc.gen_mask:
+        return True
+    if (
+        not context.palette or "IRIDESCENCE" not in desc.gen_mask
+        or {"STENCIL_AS_STICKER", "MACRO_HEIGHT_MAP"}.intersection(desc.gen_mask)
+        or len(desc.layers) != 2
+    ):
+        return False
+    base, top = desc.layers
+    secondary = "SECONDARY_LAYER" in desc.gen_mask
+    if (
+        secondary == ("WEAR_LAYER" in desc.gen_mask)
+        or base.name.casefold() != "primary" or top.name.casefold() != ("secondary" if secondary else "wear")
+        or base.material not in context.materials or top.material not in context.materials
+    ):
+        return False
+    paint = context.palette.entry(base.palette)
+    weight = desc.number("WearBlendBase")
+    if (
+        weight is None or not 0 <= weight <= 1 or not paint or not coloured_reflection(paint)
+        or not _stencil_images(desc, context, paint) or not _painted_tile(context.materials[base.material], context)
+    ):
+        return False
+    overlay = context.materials[top.material]
+    if weight == 0:
+        return _opaque_layer(overlay) and (base.palette == top.palette or "USE_DAMAGE_MAP" in desc.gen_mask)
+    return base.palette == top.palette and _painted_tile(overlay, context)
+
+
+def reflected_layer(source: MaterialDesc, paint: PaletteColours) -> bool:
     """Matches opaque layers whose metallic hue comes from the palette reflection."""
-    return _opaque_panel(parent) and _opaque_layer(source) and coloured_reflection(paint)
+    return _opaque_layer(source) and coloured_reflection(paint)
 
 
 def bare_metal_tile(

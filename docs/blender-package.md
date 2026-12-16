@@ -753,6 +753,15 @@ These coordinates let artists inspect the stencil placement in Blender. The impo
 keeps the underlying paint because the mask's colour mixing rules are unknown.
 This stencil is separate from the stencil decals described below.
 
+For opaque iridescent paint, the plain mesh and the shader can use the
+same coloured palette reflection as the textured preview. This requires
+a primary coat and a wear or secondary coat with a known weight. Both
+contributing coats must use the same paint. A layer with zero weight can
+use a different binding when the damage map is enabled. The three stencil
+colours must be white, or one uniform grey over black paint with only
+the stencil image. A separate macro map can shade the reflected colour.
+Stickers and multicoloured stencils retain their own material rules.
+
 For Corbel's `LayerBlend_V2` shell, follow `material` to the child description.
 Its `parameters` retain the raw `TintMode` tokens in order, including repeats.
 The v0.5.0 importer uses the selected palette tint and specular colour for both

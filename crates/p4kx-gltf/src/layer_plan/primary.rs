@@ -25,6 +25,14 @@ pub(super) fn flag(material: &Material, name: &str) -> bool {
         .any(|value| value == name)
 }
 
+/// Checks whether every visible coat under the stencil has one metallic hue.
+pub(crate) fn iridescent_reflection(material: &Material) -> bool {
+    flag(material, "STENCIL_MAP")
+        && flag(material, "IRIDESCENCE")
+        && preview::primary_lighting(material) == preview::PreviewLighting::Metal
+        && shared_reflection(material)
+}
+
 fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {
     if !flag(material, "WEAR_LAYER") || !wear.attribute("Name")?.eq_ignore_ascii_case("Wear") {
         return None;
