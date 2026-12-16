@@ -867,6 +867,36 @@ def test_vertex_wear_samples_the_correct_tile_before_mixing():
     assert wear.colour(uvs, [1.0, 1.0], {}.get) == WHITE
 
 
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
+def test_bad_uv_discards_only_its_face_and_corresponding_wear_weight(invalid):
+    class Material:
+        diffuse_color = None
+
+    painted, other, flat = Material(), Material(), Material()
+    coordinates = [(invalid, 0), (0, 0), (0, 0)] + [(0.75, 0)] * 3 + [(0, 0)] * 3 + [(invalid, 0)] * 3
+    uv = [SimpleNamespace(uv=point) for point in coordinates]
+    colours = [SimpleNamespace(color=(red, 0, 0, 1)) for red in [1.0] * 3 + [0.0] * 6]
+    attribute = SimpleNamespace(domain="CORNER", data=colours)
+    mesh = SimpleNamespace(
+        uv_layers=SimpleNamespace(active=SimpleNamespace(data=uv)),
+        color_attributes=SimpleNamespace(active_color=attribute),
+        materials=[painted, other, flat],
+        polygons=Faces([
+            SimpleNamespace(material_index=0, loop_indices=range(3)),
+            SimpleNamespace(material_index=0, loop_indices=range(3, 6)),
+            SimpleNamespace(material_index=1, loop_indices=range(6, 9)),
+            SimpleNamespace(material_index=2, loop_indices=range(9, 12)),
+        ]),
+    )
+    tile = coat(reflection=False)
+    images = {"t0001": image(RED, BLUE)}
+    coats = {painted: VertexWear(WHITE, tile, 1.0), other: tile, flat: BaseCoat(BLACK, None, BLACK, None, 1.0)}
+    fill_viewport_colours([SimpleNamespace(type="MESH", data=mesh)], coats, images.get)
+    assert painted.diffuse_color == pytest.approx((*BLUE, 1.0))
+    assert other.diffuse_color == pytest.approx((*RED, 1.0))
+    assert flat.diffuse_color == (*BLACK, 1.0)
+
+
 def test_centre_samples_stay_in_the_matching_material_slot():
     class Material:
         diffuse_color = None

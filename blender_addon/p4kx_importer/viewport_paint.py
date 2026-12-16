@@ -90,6 +90,19 @@ def viewport_paint(
     factor: ViewportFactor,
 ) -> BaseCoat | VertexWear | TintedGlass | None:
     """Applies constant colours and returns finishes that need mesh samples."""
+    paint = _resolve_paint(material, desc, context, spec, factor)
+    # Blender fills missing UVs with the texture origin when another primitive supplies a UV layer.
+    if not factor.complete_uv and isinstance(paint, (BaseCoat, VertexWear)) and paint.needs_uv:
+        material.diffuse_color = (*factor.colour, factor.alpha)
+        return None
+    return paint
+
+
+def _resolve_paint(
+    material: bpy.types.Material, desc: MaterialDesc, context: BuildContext, spec: GraphSpec,
+    factor: ViewportFactor,
+) -> BaseCoat | VertexWear | TintedGlass | None:
+    """Matches the shader and current swatch to the indexed package finish."""
     if factor.palette_tile:
         # Blender stores the imported GLB swatch as single-precision channels.
         if (

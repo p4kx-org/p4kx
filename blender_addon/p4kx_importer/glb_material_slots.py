@@ -21,6 +21,7 @@ class ViewportFactor:
     alpha: float
     uv_cutoff: float | None = None
     palette_tile: bool = False
+    complete_uv: bool = True
 
 
 def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
@@ -39,7 +40,7 @@ def collect_viewport_colours(
     colours: dict[int, ViewportFactor], document: dict[str, Any], *, palette_tints: Mapping[int, Colour] | None = None,
 ) -> None:
     """Collects vertex tints, mapped white multipliers and verified plain palette tints."""
-    masked, mapped = set(), set()
+    masked, mapped, unmapped = set(), set(), set()
     for mesh in document.get("meshes", []):
         for row in mesh["primitives"]:
             if "material" not in row:
@@ -48,6 +49,8 @@ def collect_viewport_colours(
                 masked.add(row["material"])
             if "TEXCOORD_0" in row["attributes"]:
                 mapped.add(row["material"])
+            else:
+                unmapped.add(row["material"])
     for index in masked | mapped:
         material = document["materials"][index]
         extras = material.get("extras")
@@ -77,7 +80,11 @@ def collect_viewport_colours(
                     mode == "OPAQUE" and type(metallic) in (float, int) and metallic == 0
                     and "metallicRoughnessTexture" not in pbr and palette_tints and palette_tints.get(index) == colour
                 ):
-                    colours[index] = ViewportFactor(colour, "opaque", factor[3], palette_tile=True)
+                    colours[index] = ViewportFactor(
+                        colour, "opaque", factor[3], palette_tile=True, complete_uv=index not in unmapped,
+                    )
                 continue
             uv_cutoff = cutoff if mode == "MASK" and index not in masked else None
-            colours[index] = ViewportFactor(colour, mode.lower(), factor[3], uv_cutoff)
+            colours[index] = ViewportFactor(
+                colour, mode.lower(), factor[3], uv_cutoff, complete_uv=index not in unmapped,
+            )

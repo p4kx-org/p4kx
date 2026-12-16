@@ -88,6 +88,11 @@ class BaseCoat:
     cutoff: float = 0.0
     weight: float = 1.0
 
+    @property
+    def needs_uv(self) -> bool:
+        """Checks whether any texture contributes to the sampled finish."""
+        return any((self.diffuse, self.reflection, self.macro, self.detail))
+
     def samples(self, uvs: list[UV], lookup: ImageLookup) -> list[Colour | None] | None:
         """Combines albedo, detail and reflectance in linear light at matching UVs."""
         if not uvs:
@@ -128,6 +133,11 @@ class VertexWear:
     layer: BaseCoat | None
     strength: float
     fallback: BaseCoat | None = None
+
+    @property
+    def needs_uv(self) -> bool:
+        """Checks whether a coat can read a texture while resolving wear."""
+        return any(isinstance(coat, BaseCoat) and coat.needs_uv for coat in (self.base, self.layer, self.fallback))
 
     def colour(self, uvs: list[UV], red: list[float], lookup: ImageLookup) -> Colour | None:
         """Blends the layers at each face centre using the shader's coverage."""
@@ -188,8 +198,10 @@ def fill_viewport_colours(
             continue
         for slot, uv, face in _face_centres(mesh, wanted):
             material = mesh.materials[slot]
-            samples.setdefault(material, []).append(uv)
             coat = coats[material]
+            if not all(map(isfinite, uv)) and coat.needs_uv:
+                continue
+            samples.setdefault(material, []).append(uv)
             if isinstance(coat, VertexWear) and coat.strength:
                 attr = mesh.color_attributes.active_color
                 if attr and attr.domain in {"POINT", "CORNER"}:

@@ -8,14 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from p4kx_importer.glb_material_slots import ViewportFactor
+from p4kx_importer.glb_material_slots import ViewportFactor, collect_viewport_colours
 from p4kx_importer.material_graph import BuildContext, build_graph
 from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, TextureSlot, parse_materials
 from p4kx_importer.viewport_colour import base_coat, metal_wear
 from p4kx_importer.viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
 from p4kx_importer.viewport_samples import fill_viewport_colours
 from synthetic_materials import description, layer, slot
-from test_viewport_colour import Faces, image, viewport_material
+from test_viewport_colour import BLUE, RED, Faces, image, viewport_material
 
 
 def surface(mode, wear, *, macro=False):
@@ -36,6 +36,57 @@ def surface(mode, wear, *, macro=False):
     palette = Palette("p0001", "test", paint, paint, paint, WHITE)
     alpha = {"t0001": "opacity" if mode == "mask" else "none", "t0002": "opacity"}
     return materials["x0001"], BuildContext(materials, palette, alpha)
+
+
+def slot_factors(*, shared=False, vertex=True, tint=WHITE):
+    """Reads two indexed slots, one without primary UVs and one with them."""
+    attrs = {"POSITION": 0, **({"COLOR_0": 1} if vertex else {})}
+    rows = [
+        {"material": 0, "attributes": attrs},
+        {"material": 1, "attributes": {**attrs, "TEXCOORD_0": 2}},
+    ]
+    if shared:
+        rows.append(dict(rows[1], material=0))
+    materials = [
+        {"extras": {"p4kx_index": i}, "pbrMetallicRoughness": {"baseColorFactor": [*tint, 1.0]}}
+        for i in range(2)
+    ]
+    factors = {}
+    collect_viewport_colours(factors, {"meshes": [{"primitives": rows}], "materials": materials})
+    return factors
+
+
+@pytest.mark.parametrize(("shared", "vertex"), [(False, True), (True, True), (True, False)])
+def test_missing_primary_uv_blocks_only_the_affected_slot_texture(shared, vertex):
+    factors = slot_factors(shared=shared, vertex=vertex)
+    raw = description("x0001", "Illum", textures=[slot("TexSlot1", "diffuse", "t0001")])
+    materials = parse_materials([raw], [])
+    desc, context = materials["x0001"], BuildContext(materials, None, {})
+    graph = build_graph(desc, context)
+    untouched = viewport_material()
+    assert viewport_paint(untouched, desc, context, graph, factors[0]) is None
+    assert untouched.diffuse_color == (*WHITE, 1.0)
+    mapped = viewport_paint(viewport_material(), desc, context, graph, factors[1])
+    assert mapped.average([(0, 0)], {"t0001": image(RED)}.get) == pytest.approx(RED)
+
+
+def test_missing_primary_uv_keeps_the_nonwhite_glb_mixture_for_mapped_wear():
+    desc, context = surface("opaque", 0.25, macro=True)
+    material = viewport_material()
+    factor = slot_factors(tint=(0.75,) * 3)[0]
+    assert viewport_paint(material, desc, context, build_graph(desc, context), factor) is None
+    assert material.diffuse_color == (0.75, 0.75, 0.75, 1.0)
+
+
+def test_missing_primary_uv_keeps_the_shader_constant_and_user_edits():
+    materials = parse_materials([description("x0001", "Illum", diffuse=list(RED))], [])
+    desc, context = materials["x0001"], BuildContext(materials, None, {})
+    graph = build_graph(desc, context)
+    factor = slot_factors()[0]
+    for current, expected in [(None, RED), (BLUE, BLUE)]:
+        material = viewport_material(current)
+        assert viewport_paint(material, desc, context, graph, factor) is None
+        assert material.diffuse_color == (*expected, 1.0)
 
 
 def metal_surface(specular=WHITE):

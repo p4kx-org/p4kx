@@ -691,6 +691,23 @@ image. On the Mk II, the reflection equals or exceeds the tint in all
 three channels. The shader and Solid view use this reflection colour
 directly. The shader retains the layer's normal and roughness.
 
+The GLB writer checks primary texture coordinates per primitive. If a
+referenced vertex needed a repair, the primitive keeps its triangles and
+omits `TEXCOORD_0`. Other primitives in the same mesh can still use their
+own coordinates. A finite pair of zeros is valid.
+
+Blender can fill missing coordinates when another primitive supplies a UV
+layer. The importer checks the GLB bindings before sampling a Solid swatch.
+If any primitive sharing a material slot lacks `TEXCOORD_0`, a finish that
+requires an image keeps its GLB colour. A nonfinite face centre contributes
+neither its texture sample nor its wear weight. Constant paint and other
+material slots remain independent.
+
+For black wear over a macro-shaded coat and wear over constant white metal,
+Solid view follows the shader's inverse red vertex mask when the node graph
+confirms the channel and strength. Missing vertex colours retain the
+material's baseline.
+
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
 64 face centres per mesh and material slot. Only samples whose diffuse alpha
