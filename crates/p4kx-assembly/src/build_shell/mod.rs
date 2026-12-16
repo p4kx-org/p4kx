@@ -8,6 +8,7 @@ mod contact;
 mod coverage;
 mod flap;
 mod hierarchy;
+mod lining;
 mod markers;
 mod pair;
 mod rails;

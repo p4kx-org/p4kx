@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod joints;
+mod lining;
 mod source_checks;
 
 const GUARDS: &[&str] = &[

@@ -10,7 +10,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 use super::arms::Arms;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
-use super::{flap, hierarchy, pair, split_panel, steps, windscreen, wing};
+use super::{flap, hierarchy, lining, pair, split_panel, steps, windscreen, wing};
 
 fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
     let shin = hierarchy::unique(model, "anim_foot_shin002")?;
@@ -143,7 +143,10 @@ pub(super) enum Group {
     Rails(Rails),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
-    Cabin(usize),
+    Insert {
+        node: usize,
+        accepts: fn(&Mesh, &MaterialLibrary) -> bool,
+    },
     Railen {
         panels: BTreeSet<usize>,
         body: usize,
@@ -185,6 +188,12 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if coarse.level != 3 {
         return None;
     }
+    if let Some(node) = lining::missing(model, coarse, library) {
+        return Some(Group::Insert {
+            node,
+            accepts: lining::complete,
+        });
+    }
     if let Some(arms) = Arms::detached(model, coarse, library) {
         return Some(Group::Arms(arms));
     }
@@ -218,7 +227,11 @@ pub(super) fn additional(
         return None;
     }
     if let Some(node) = steps::cabin(model, level, library) {
-        return Some((Group::Cabin(node), 2));
+        let cabin = Group::Insert {
+            node,
+            accepts: steps::supported,
+        };
+        return Some((cabin, 2));
     }
     Shoulder::find(model, level, library).map(|panel| (Group::Shoulder(panel), 1))
 }
@@ -269,8 +282,8 @@ impl Group {
                     .into_iter()
                     .collect();
             }
-            Self::Cabin(node) => {
-                if pair::mesh(fine, node).is_some_and(|mesh| steps::supported(mesh, library)) {
+            Self::Insert { node, accepts } => {
+                if pair::mesh(fine, node).is_some_and(|mesh| accepts(mesh, library)) {
                     include(BTreeSet::from([node]));
                 }
             }

@@ -30,6 +30,7 @@ mod real_chf_names;
 mod real_chf_tail;
 mod real_child_containers;
 mod real_clothing_hidden;
+mod real_cockpit_lining;
 mod real_container_census;
 mod real_creature_animations;
 mod real_creature_census;

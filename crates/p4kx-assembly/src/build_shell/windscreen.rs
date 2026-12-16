@@ -36,10 +36,14 @@ pub(super) fn missing(model: &Model, coarse: &Lod, library: &MaterialLibrary) ->
 }
 
 pub(super) fn glazed(shell: &Mesh, library: &MaterialLibrary) -> bool {
+    has_pane(shell, library, GLASS)
+}
+
+pub(super) fn has_pane(shell: &Mesh, library: &MaterialLibrary, name: &str) -> bool {
     shell.submeshes.iter().any(|range| {
         range.index_count > 0
             && library.material(range.material_id).is_some_and(|material| {
-                material.name.eq_ignore_ascii_case(GLASS)
+                material.name.eq_ignore_ascii_case(name)
                     && material.is_glass()
                     && !material.hidden()
                     && material.opacity > 0.0
