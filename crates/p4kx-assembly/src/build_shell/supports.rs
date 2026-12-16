@@ -12,12 +12,13 @@ use super::covers::Covers;
 use super::deck::{self, Deck};
 use super::dorsal::Dorsal;
 use super::foredeck::Foredeck;
+use super::freelancer::{self, Freelancer};
 use super::nose::Nose;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
-use super::{flap, hierarchy, lining, pair, split_panel, steps, windscreen, wing};
+use super::{hierarchy, lining, pair, split_panel, steps, windscreen};
 
 fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
     let shin = hierarchy::unique(model, "anim_foot_shin002")?;
@@ -165,31 +166,7 @@ pub(super) enum Group {
         panels: BTreeSet<usize>,
         body: usize,
     },
-    Freelancer {
-        flaps: [usize; 2],
-        wings: [usize; 2],
-    },
-}
-
-fn freelancer(model: &Model, coarse: &Lod) -> Option<Group> {
-    if !model.name.eq_ignore_ascii_case("MISC_Freelancer.cga") {
-        return None;
-    }
-    let right = hierarchy::unique(model, "Wing_Right")?;
-    let left = hierarchy::unique(model, "Wing_Left")?;
-    let flaps = [
-        hierarchy::child(model, right, "WingFlap_Right")?,
-        hierarchy::child(model, left, "Wingflap_Left")?,
-    ];
-    let wings = [right, left];
-    for node in flaps.into_iter().chain(wings) {
-        if model.nodes.get(node)?.is_helper()
-            || pair::mesh(coarse, node)?.origin()?.lod != coarse.level
-        {
-            return None;
-        }
-    }
-    Some(Group::Freelancer { flaps, wings })
+    Freelancer(Freelancer),
 }
 
 pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
@@ -229,8 +206,8 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if let Some(arms) = Arms::detached(model, coarse, library) {
         return Some(Group::Arms(arms));
     }
-    if let Some(group) = freelancer(model, coarse) {
-        return Some(group);
+    if let Some(group) = Freelancer::find(model, coarse) {
+        return Some(Group::Freelancer(group));
     }
     if let Some(body) = windscreen::missing(model, coarse, library) {
         let panels = wing_shells(model, coarse).unwrap_or_default();
@@ -336,12 +313,10 @@ impl Group {
                     include(BTreeSet::from([body]));
                 }
             }
-            Self::Freelancer { flaps, wings } => {
-                if flap::restored(flaps, coarse, fine, library) {
-                    include(flaps.into());
-                }
-                if wing::restored(wings, coarse, fine, library) {
-                    include(wings.into());
+            Self::Freelancer(parts) => {
+                parts.restore_wings(coarse, fine, library, include);
+                if let Some(hull) = freelancer::hull(model, coarse, fine, library, spare) {
+                    selected.extend(hull);
                 }
             }
         }

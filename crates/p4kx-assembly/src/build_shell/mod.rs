@@ -11,6 +11,7 @@ mod deck;
 mod dorsal;
 mod flap;
 mod foredeck;
+mod freelancer;
 mod hierarchy;
 mod lining;
 mod markers;

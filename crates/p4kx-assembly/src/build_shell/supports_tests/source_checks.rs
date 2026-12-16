@@ -42,15 +42,7 @@ pub(super) fn provenance(
     Ok(())
 }
 
-pub(super) fn budget(
-    raw: &Model,
-    finer: &Model,
-    lod: &Lod,
-    lib: &MaterialLibrary,
-    names: &[&str],
-) -> Result<(), Box<dyn Error>> {
-    let selected = raw.lods.first().ok_or("source level")?;
-    let fine = finer.lods.first().ok_or("finer level")?;
+fn added_vertices(lod: &Lod, selected: &Lod, fine: &Lod) -> Result<usize, Box<dyn Error>> {
     let mut added = 0;
     for mesh in &lod.meshes {
         if mesh.origin().ok_or("mesh source")?.lod == fine.level {
@@ -62,6 +54,19 @@ pub(super) fn budget(
                 .ok_or("extra vertices")?;
         }
     }
+    Ok(added)
+}
+
+pub(super) fn budget(
+    raw: &Model,
+    finer: &Model,
+    lod: &Lod,
+    lib: &MaterialLibrary,
+    names: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    let selected = raw.lods.first().ok_or("source level")?;
+    let fine = finer.lods.first().ok_or("finer level")?;
+    let added = added_vertices(lod, selected, fine)?;
     let select = |budget| {
         build_shell::replacements(
             build_shell::candidates(raw, lib),
@@ -72,7 +77,7 @@ pub(super) fn budget(
             budget,
         )
     };
-    let partial = select(added.checked_sub(1).ok_or("empty group")?);
+    let mut partial = select(added.checked_sub(1).ok_or("empty group")?);
     let complete = select(added);
     assert_eq!(complete.len(), names.len(), "{names:?}");
     let expected = if names.contains(&"Front_Top") {
@@ -87,6 +92,14 @@ pub(super) fn budget(
             hierarchy::unique(raw, "spoiler_mid_guts").ok_or("lining")?,
         ])
     } else if names.contains(&"Wing_Right") {
+        let mut wings = complete;
+        for part in ["Nose", "Body", "Tail"] {
+            assert!(wings.remove(&hierarchy::unique(raw, part).ok_or("hull section")?));
+        }
+        assert_eq!(partial, wings);
+        let cost = supports::cost(&wings, raw, selected, fine, lib).ok_or("wings cost")?;
+        assert_eq!(select(cost), wings);
+        partial = select(cost.checked_sub(1).ok_or("wings")?);
         BTreeSet::from([
             hierarchy::unique(raw, "WingFlap_Right").ok_or("right flap")?,
             hierarchy::unique(raw, "Wingflap_Left").ok_or("left flap")?,

@@ -15,6 +15,7 @@ use crate::{
     ArchiveFiles, ArchiveModels, Assembly, AssemblyOptions, LoadoutResolver, ModelProvider, Part,
 };
 
+mod freelancer;
 mod joints;
 mod lining;
 mod source_checks;
@@ -67,11 +68,6 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
     let models = ArchiveModels::new(&archive);
     let mole = mole_shell();
     for (entity, level, names) in [
-        (
-            "MISC_Freelancer",
-            3,
-            &["WingFlap_Right", "Wingflap_Left", "Wing_Right", "Wing_Left"][..],
-        ),
         ("GAMA_Hyun", 3, GUARDS),
         ("GAMA_Railen", 3, WINGS),
         ("GLSN_Shiv", 2, &["dbr_Body_Right_addon"][..]),
