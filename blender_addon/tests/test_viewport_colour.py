@@ -303,6 +303,28 @@ def hull_paint(
     return material, paint
 
 
+@pytest.mark.parametrize(("flags", "available", "expected"), [
+    ([], True, RED),
+    (["USE_DETAIL_MAPS"], True, (0.5, 0.03, 0.0375)),
+    (["USE_DETAIL_MAPS"], False, RED),
+])
+def test_dielectric_palette_samples_only_active_detail(flags, available, expected):
+    def check_graph(graph):
+        blend = graph.linked("bsdf", "Base Color")
+        base = graph.node(graph.linked(blend.key, "Colour A").key)
+        assert (base.props.get("blend_type") == "OVERLAY") is (bool(flags) and available)
+
+    _, surface = hull_paint(
+        current=WHITE, factor=WHITE, primary=PaletteColours(RED, (0.04,) * 3, 190.0),
+        child=[DIFFUSE, DETAIL], child_params=[{"name": "DetailDiffuse", "value": "0.44"}],
+        textures=[], gen_mask=["VERTCOLORS", "WEAR_LAYER", *flags],
+        wear_maps=[], check_graph=check_graph, loadable=lambda key: available or key != "t0002",
+    )
+    assert isinstance(surface, BaseCoat)
+    samples = {"t0001": image(WHITE), "t0002": image((0.25, 0.0, 0.0))}
+    assert surface.average([(0, 0)], samples.get) == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("binding", ["primary", "secondary", "tertiary"])
 def test_flat_metallic_paint_samples_only_the_parent_macro_when_wear_is_disabled(binding):
     child = [DETAIL, slot("TexSlot8", "blend", "t0005"), slot("TexSlot2", "normal", "t0006")]

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from array import array
-from dataclasses import replace
 from math import inf, isclose, nextafter
 
 from .graph_groups import LAYER_BLEND, WEAR
@@ -33,6 +32,10 @@ def _palette_coat(
         return None
     tint = layer_factor(desc, layer, source, entry)
     diffuse = source.slot("diffuse")
+    # Overlay leaves constant zero and unit channels unchanged.
+    detail = None
+    if diffuse or any(channel not in (0.0, 1.0) for channel in tint):
+        detail = context.usable(layer_maps(desc, layer, source)).slot("detail")
     if entry is None:
         if (
             context.palette or not reads_vertex_colours(desc) or desc.layer_shares != (1.0, 0.0)
@@ -40,7 +43,6 @@ def _palette_coat(
             or source.slot("specular") or metal_share(source.specular) != 0
         ):
             return None
-        detail = layer_maps(desc, layer, source).slot("detail")
         return BaseCoat(tint, diffuse, source.specular, None, layer.uv_tiling or 1.0, detail=detail)
     if reads_vertex_colours(desc):
         # A dielectric palette uses reflection maps for specular intensity only.
@@ -62,7 +64,7 @@ def _palette_coat(
             or any(source.slot(role) for role in ("blend", "mask", "detail", "occlusion"))
         ):
             return None
-    return BaseCoat(tint, diffuse, entry.specular, reflection, layer.uv_tiling or 1.0)
+    return BaseCoat(tint, diffuse, entry.specular, reflection, layer.uv_tiling or 1.0, detail=detail)
 
 
 def _matches_masked_tint(desc: MaterialDesc, context: BuildContext, factor: Colour) -> bool:
@@ -287,9 +289,9 @@ def _tiled_primary(
     if not mix or not tinted_image(spec, mix, tile, factor):
         return None
     coat = base_coat(desc, context, factor)
-    if not coat or (chromatic(coat.specular) and not panel):
+    if not coat or coat.detail != detail or (chromatic(coat.specular) and not panel):
         return None
-    return replace(coat, detail=detail) if detail else coat
+    return coat
 
 
 def palette_paint(
