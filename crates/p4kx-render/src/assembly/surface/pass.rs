@@ -5,7 +5,41 @@ use p4kx_extraction::PreviewLighting;
 use p4kx_extraction::model::{Material, PaletteSlot};
 use p4kx_settings::ModelMaterials;
 
-use crate::assembly::SurfacePass;
+/// Selects the lighting and depth state shared by a draw group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SurfacePass {
+    Opaque,
+    Metal,
+    Coated,
+    Tinted,
+    Cutout,
+    Translucent,
+    BlendedTexture,
+    RefractivePane,
+    TintedPane,
+    GlassFilm,
+}
+
+impl SurfacePass {
+    pub(crate) const fn is_translucent(self) -> bool {
+        matches!(
+            self,
+            Self::Translucent
+                | Self::BlendedTexture
+                | Self::RefractivePane
+                | Self::TintedPane
+                | Self::GlassFilm
+        )
+    }
+
+    pub(crate) const fn requires_texture(self) -> bool {
+        matches!(self, Self::Cutout | Self::BlendedTexture)
+    }
+
+    pub(crate) const fn uses_vertex_tints(self) -> bool {
+        matches!(self, Self::Tinted | Self::GlassFilm)
+    }
+}
 
 pub(super) fn is_masked_mesh_decal(material: &Material) -> bool {
     const FLAGS: [&str; 3] = ["DIFFUSE_MAP", "VERTDATA", "USE_DAMAGE_MAP"];

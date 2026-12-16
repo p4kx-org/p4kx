@@ -41,6 +41,7 @@ pub use material_suppression::{
 pub use mesh_node_input::MeshNodeInput;
 pub(crate) use mips::{Level, chain, level_count};
 pub use source_inputs::{AssemblyPieceSource, PlacedPieceInput};
+pub(crate) use surface::SurfacePass;
 pub use visibility::hidden_mask;
 
 /// The shared vertex budget for an assembly with its interior.
@@ -62,42 +63,6 @@ pub const VIEW_TEXTURE_MIP: u32 = 2;
 
 /// The projected radius, in pixels, below which a part is not drawn.
 pub const MIN_PART_PIXELS: f32 = 0.75;
-
-/// Selects the lighting and depth state shared by a draw group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum SurfacePass {
-    Opaque,
-    Metal,
-    Coated,
-    Tinted,
-    Cutout,
-    Translucent,
-    BlendedTexture,
-    RefractivePane,
-    TintedPane,
-    GlassFilm,
-}
-
-impl SurfacePass {
-    pub(crate) const fn is_translucent(self) -> bool {
-        matches!(
-            self,
-            Self::Translucent
-                | Self::BlendedTexture
-                | Self::RefractivePane
-                | Self::TintedPane
-                | Self::GlassFilm
-        )
-    }
-
-    pub(crate) const fn requires_texture(self) -> bool {
-        matches!(self, Self::Cutout | Self::BlendedTexture)
-    }
-
-    pub(crate) const fn uses_vertex_tints(self) -> bool {
-        matches!(self, Self::Tinted | Self::GlassFilm)
-    }
-}
 
 /// Where a draw group's triangles are in the shared index buffer and how they are shaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

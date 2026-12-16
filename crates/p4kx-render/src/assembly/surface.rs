@@ -11,10 +11,11 @@ use p4kx_extraction::{
 };
 use p4kx_settings::ModelMaterials;
 
+use super::MaterialSuppressionReason;
 use super::build::{BuildOptions, SharedMesh};
 use super::flatten::Range;
 use super::pieces::Piece;
-use super::{MaterialSuppressionReason, SurfacePass};
+pub(crate) use pass::SurfacePass;
 
 mod pass;
 mod preview;
