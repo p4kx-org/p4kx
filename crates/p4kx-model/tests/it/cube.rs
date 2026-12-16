@@ -122,6 +122,33 @@ fn cube_lod0_has_positions_normals_uvs_indices_and_submeshes() -> TestResult {
 }
 
 #[test]
+fn primary_uv_repairs_follow_shared_vertices_after_remapping() -> TestResult {
+    const SHARED: usize = 8;
+    let cube = TestModel::cube()
+        .with_index(0, u32::try_from(SHARED)?)
+        .with_uv(SHARED, [0.0, f32::NAN]);
+    let model = read(&cube)?;
+    let mesh = model
+        .lods
+        .first()
+        .and_then(|lod| lod.meshes.first())
+        .ok_or("missing mesh")?;
+    assert_eq!(mesh.non_finite_primary_uvs, 1, "one shared vertex");
+    let [caps, sides] = mesh.submeshes.as_slice() else {
+        return Err("missing cube ranges".into());
+    };
+    for range in [caps, sides] {
+        let indices = mesh.submesh_indices(range).ok_or("missing triangles")?;
+        assert!(!mesh.has_intact_primary_uvs(indices), "shared repair");
+    }
+    let [_, intact, ..] = mesh.indices.as_chunks::<3>().0 else {
+        return Err("missing second triangle".into());
+    };
+    assert!(mesh.has_intact_primary_uvs(intact), "authored zero UVs");
+    Ok(())
+}
+
+#[test]
 fn every_vertex_and_normal_layout_decodes_to_the_same_cube() -> TestResult {
     let reference = read(&TestModel::cube())?;
     for variant in [

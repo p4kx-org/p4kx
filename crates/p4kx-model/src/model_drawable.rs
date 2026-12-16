@@ -32,6 +32,22 @@ impl Mesh {
         self.origin
     }
 
+    /// Checks primary UVs for a nonempty slice of this mesh's triangle indices.
+    /// Pass mesh-local indices before applying any vertex offset.
+    #[must_use]
+    pub fn has_intact_primary_uvs(&self, indices: &[u32]) -> bool {
+        if indices.is_empty()
+            || self.uvs.len() != self.positions.len()
+            || self.non_finite_primary_uvs != self.repaired_primary_uvs.len()
+        {
+            return false;
+        }
+        self.repaired_primary_uvs.is_empty()
+            || indices
+                .iter()
+                .all(|index| self.repaired_primary_uvs.binary_search(index).is_err())
+    }
+
     /// Returns the nonempty index range of this submesh when the mesh carries geometry.
     #[must_use]
     pub fn submesh_indices(&self, submesh: &Submesh) -> Option<&[u32]> {

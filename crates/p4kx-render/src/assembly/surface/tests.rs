@@ -5,11 +5,15 @@ use p4kx_extraction::model::{Material, MaterialLibrary, MaterialStatus};
 use p4kx_settings::ModelMaterials;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
-use super::{MaterialSuppressionReason, Piece, SurfacePass, surface_of};
+use super::{MaterialSuppressionReason, Piece, Surface, SurfacePass};
 use crate::assembly::AssemblyPieceSource;
 
 fn resolve(part: &Piece<'_>, id: u16, mode: ModelMaterials) -> super::ResolvedSurface {
-    super::resolve(part, id, mode, None, super::VertexWear::default())
+    super::resolve(part, super::surface_key(part, id), mode, None)
+}
+
+fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Surface> {
+    super::surface_of(material, mode, true)
 }
 
 fn plain(diffuse: [f32; 3], specular: [f32; 3], surface: &str) -> Material {
@@ -61,6 +65,14 @@ fn only_a_shared_illum_blend_with_reflective_metal_uses_the_specular_pair() {
             assert_eq!(surface(id).texture.as_deref(), Some("plate_diff.dds"));
         }
     }
+    let piece = piece(&library);
+    let mut key = super::surface_key(&piece, 0);
+    key.has_primary_uvs = false;
+    let plate = super::resolve(&piece, key, ModelMaterials::Textures, None)
+        .surface
+        .expect("unmapped plate");
+    assert_eq!(plate.texture, None);
+    assert_eq!(plate.colour, [0.01, 0.01, 0.01, 1.0], "plain diffuse");
 }
 
 #[test]

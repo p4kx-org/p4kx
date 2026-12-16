@@ -31,6 +31,7 @@ pub(super) struct SurfaceKey {
     id: u16,
     geometry: Option<usize>,
     wear: VertexWear,
+    has_primary_uvs: bool,
 }
 
 /// One baked image and its sampling policy for the selected preview mode.
@@ -101,12 +102,14 @@ pub(super) fn surface_key(part: &Piece<'_>, id: u16) -> SurfaceKey {
         id,
         geometry,
         wear: VertexWear::default(),
+        has_primary_uvs: true,
     }
 }
 
 pub(super) fn range_key(part: &Piece<'_>, range: &Range) -> SurfaceKey {
     SurfaceKey {
         wear: range.wear,
+        has_primary_uvs: range.has_primary_uvs,
         ..surface_key(part, range.material)
     }
 }
@@ -118,7 +121,7 @@ fn resolve_at(
     fallback: Option<&Material>,
     lod: u32,
 ) -> ResolvedSurface {
-    let resolve_slot = |id| resolve(part, id, options.materials, fallback, key.wear);
+    let resolve_slot = |id| resolve(part, SurfaceKey { id, ..key }, options.materials, fallback);
     let Some((library, level)) = key
         .geometry
         .and_then(|_| Some((part.materials.library()?, part.model?.nearest_lod(lod)?)))
@@ -164,11 +167,12 @@ fn resolve_at(
 
 fn resolve(
     part: &Piece<'_>,
-    id: u16,
+    key: SurfaceKey,
     mode: ModelMaterials,
     fallback: Option<&Material>,
-    wear: VertexWear,
 ) -> ResolvedSurface {
+    let id = key.id;
+    let preview = |material: &Material| surface_of(material, mode, key.has_primary_uvs);
     let selected = part.materials.library().and_then(|library| {
         if fallback.is_some() && library.is_empty_slot(id) {
             return None;
@@ -178,10 +182,7 @@ fn resolve(
     });
     let Some((slot, found, path)) = selected else {
         return ResolvedSurface {
-            surface: fallback.map_or_else(
-                || surface_of(&Material::engine_default(), mode),
-                |material| surface_of(material, mode),
-            ),
+            surface: fallback.map_or_else(|| preview(&Material::engine_default()), preview),
             suppression: None,
         };
     };
@@ -198,7 +199,7 @@ fn resolve(
     }
     let tinted = part.palette.and_then(|palette| palette.apply(found));
     let material = tinted.as_ref().unwrap_or(found);
-    if let Some([r, g, b]) = wear.intact_colour(material) {
+    if let Some([r, g, b]) = key.wear.intact_colour(material) {
         let (pass, parameter) = pass::for_material(material, mode);
         return ResolvedSurface {
             surface: Some(Surface {
@@ -212,7 +213,7 @@ fn resolve(
             suppression: None,
         };
     }
-    let Some(mut surface) = surface_of(material, mode) else {
+    let Some(mut surface) = preview(material) else {
         return ResolvedSurface::suppressed(slot, MaterialSuppressionReason::Decal);
     };
     surface.library_slot = Some(slot);
@@ -260,9 +261,9 @@ impl Surface {
 }
 
 /// Resolves the plain colour and the image that can supply colour or texture detail.
-pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Surface> {
+fn surface_of(material: &Material, mode: ModelMaterials, has_primary_uvs: bool) -> Option<Surface> {
     if material.is_masked_illum_decal() || pass::is_masked_mesh_decal(material) {
-        if mode == ModelMaterials::Colours {
+        if mode == ModelMaterials::Colours || !has_primary_uvs {
             return None;
         }
         let ([red, green, blue], texture) = preview_base(material, true);
@@ -291,7 +292,10 @@ pub(super) fn surface_of(material: &Material, mode: ModelMaterials) -> Option<Su
         return None;
     }
     let (pass, parameter) = pass::for_material(material, mode);
-    let use_image = mode == ModelMaterials::Textures || preview_needs_sample(material);
+    let use_image = match mode {
+        ModelMaterials::Colours => preview_needs_sample(material),
+        ModelMaterials::Textures => has_primary_uvs,
+    };
     let atlas = (use_image && mode == ModelMaterials::Colours)
         .then(|| p4kx_extraction::primary_colour_atlas(material))
         .flatten();
@@ -335,8 +339,7 @@ impl SceneSurfaces {
     }
 }
 
-/// Resolves the surface of every material range the parts use, once per library, palette and
-/// material ID, and lists the distinct texture keys they want.
+/// Resolves each distinct surface and lists its requested images in first-use order.
 pub(super) fn surfaces_of(
     pieces: &[Piece<'_>],
     model_of: &[Option<usize>],

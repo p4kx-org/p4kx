@@ -198,6 +198,7 @@ fn a_non_finite_second_set_leaves_the_primary_count_at_zero() -> TestResult {
     let mesh = mesh(&model)?;
     assert_eq!(mesh.non_finite_primary_uvs, 0);
     assert_eq!(mesh.non_finite_uvs, mesh.positions.len());
+    assert!(mesh.has_intact_primary_uvs(&mesh.indices));
     Ok(())
 }
 

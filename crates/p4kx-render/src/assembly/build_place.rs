@@ -23,13 +23,7 @@ fn draw_group(
     textures: &SceneTextures,
 ) -> (Group, Option<f32>) {
     // A layer provides the body itself. Only a usable mask may clip its triangles.
-    let mapped = texture.filter(|_| range.has_primary_uvs);
-    let cutoff = textures.layer_cutoff(surface, mapped);
-    let texture = if surface.pass == SurfacePass::BlendedTexture {
-        mapped
-    } else {
-        texture
-    };
+    let cutoff = textures.layer_cutoff(surface, texture);
     let source = Group {
         first_index: range.first_index,
         index_count: range.index_count,
@@ -37,7 +31,7 @@ fn draw_group(
         pass: if cutoff.is_some() {
             SurfacePass::Cutout
         } else if surface.pass == SurfacePass::BlendedTexture
-            && !mapped.is_some_and(|index| textures.uses_opacity(index))
+            && !texture.is_some_and(|index| textures.uses_opacity(index))
         {
             SurfacePass::Translucent
         } else {
@@ -56,11 +50,7 @@ struct Placement<'a> {
 }
 
 impl<'a> Placement<'a> {
-    fn drawable(
-        &mut self,
-        key: SurfaceKey,
-        range: &super::flatten::Range,
-    ) -> Option<(&'a Surface, Option<u32>)> {
+    fn drawable(&mut self, key: SurfaceKey) -> Option<(&'a Surface, Option<u32>)> {
         let resolved = self.surfaces.get(&key)?;
         let Some(surface) = resolved.surface.as_ref() else {
             if let (Some(suppressed), Some(suppression)) =
@@ -83,11 +73,9 @@ impl<'a> Placement<'a> {
                     && !texture.is_some_and(|index| self.textures.clips(index, surface.colour[3]))
             },
             |decal| {
-                !range.has_primary_uvs
-                    || !texture.is_some_and(|index| {
-                        self.textures.uses_opacity(index)
-                            && self.textures.clips(index, decal.cutoff)
-                    })
+                !texture.is_some_and(|index| {
+                    self.textures.uses_opacity(index) && self.textures.clips(index, decal.cutoff)
+                })
             },
         );
         if missing_mask {
@@ -225,7 +213,7 @@ impl AssemblyScene {
         }
         let mut pending = Vec::new();
         for (position, range) in mesh.ranges.iter().enumerate() {
-            let Some((surface, texture)) = placement.drawable(range_key(part, range), range) else {
+            let Some((surface, texture)) = placement.drawable(range_key(part, range)) else {
                 continue;
             };
             let (source, cutoff) = draw_group(range, surface, texture, placement.textures);

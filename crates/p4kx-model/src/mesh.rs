@@ -125,6 +125,7 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
                 uvs: Vec::new(),
                 second_uvs: skin.streams.second_uvs.map(|_| Vec::new()),
                 non_finite_primary_uvs: 0,
+                repaired_primary_uvs: Vec::new(),
                 non_finite_uvs: 0,
                 indices: Vec::with_capacity(indices),
                 submeshes: Vec::with_capacity(group.len()),
@@ -181,7 +182,9 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
             .source
             .push(u32::try_from(vertex).unwrap_or(UNUSED));
         self.mesh.uvs.push(uv);
-        self.mesh.non_finite_primary_uvs += usize::from(repaired);
+        if repaired {
+            self.mesh.repaired_primary_uvs.push(local);
+        }
         if let (Some(stream), Some(normals)) = (&self.skin.streams.normals, &mut self.mesh.normals)
         {
             normals.push(stream.normal(vertex)?);
@@ -212,6 +215,7 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
     }
 
     fn finish(mut self, remap: &mut [u32]) -> Mesh {
+        self.mesh.non_finite_primary_uvs = self.mesh.repaired_primary_uvs.len();
         if self.mesh.normals.is_none() && !self.mesh.indices.is_empty() {
             self.mesh.normals = Some(smooth_normals(&self.mesh.positions, &self.mesh.indices));
             self.mesh.normals_computed = true;

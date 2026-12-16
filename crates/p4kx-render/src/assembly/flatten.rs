@@ -95,8 +95,6 @@ impl Flat {
         let base = u32::try_from(self.vertices.len()).ok()?;
         let first = u32::try_from(self.indices.len()).ok()?;
         let count = u32::try_from(part.indices.len()).ok()?;
-        let has_primary_uvs =
-            mesh.uvs.len() == mesh.positions.len() && mesh.non_finite_primary_uvs == 0;
         self.indices
             .extend(part.indices.iter().map(|index| index.saturating_add(base)));
         self.vertices.extend(part.vertices);
@@ -107,7 +105,7 @@ impl Flat {
                     index_count: count - count % 3,
                     material: 0,
                     wear: VertexWear::from_indices(mesh, &part.indices),
-                    has_primary_uvs,
+                    has_primary_uvs: mesh.has_intact_primary_uvs(&part.indices),
                 },
                 node,
                 pose,
@@ -120,16 +118,14 @@ impl Flat {
             let end = start.saturating_add(length).min(count);
             let length = end.saturating_sub(start);
             if length >= 3 {
+                let indices = mesh.submesh_indices(submesh).unwrap_or_default();
                 self.range(
                     Range {
                         first_index: first.checked_add(start)?,
                         index_count: length - length % 3,
                         material: submesh.material_id,
-                        wear: VertexWear::from_indices(
-                            mesh,
-                            mesh.submesh_indices(submesh).unwrap_or_default(),
-                        ),
-                        has_primary_uvs,
+                        wear: VertexWear::from_indices(mesh, indices),
+                        has_primary_uvs: mesh.has_intact_primary_uvs(indices),
                     },
                     node,
                     pose,

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_settings::ModelMaterials;
-use p4kx_testkit::{ArchiveBuilder, TestMtl, TestMtlMaterial};
+use p4kx_testkit::{ArchiveBuilder, TestEntry, TestModel, TestMtl, TestMtlMaterial};
 
 use super::{Coverage, TRIM, TestResult};
 use crate::assembly::{SurfacePass, VIEW_TEXTURE_MIP};
@@ -14,20 +14,23 @@ fn panel(name: &str, cutoff: f32) -> TestMtlMaterial {
         .layer_with(&[("Name", "Primary"), ("Path", "layers/paint.mtl")])
 }
 
+fn trim_layer() -> TestMtl {
+    TestMtl::single(
+        &TestMtlMaterial::new("trim")
+            .shader("Layer")
+            .diffuse([1.0; 3])
+            .specular([0.04; 3])
+            .texture("TexSlot1", TRIM),
+    )
+}
+
 fn trim_ship(cutoff: f32, second: TestMtlMaterial) -> ArchiveBuilder {
     let library = TestMtl::multi(&[
         TestMtlMaterial::new("unused"),
         panel("panel", cutoff),
         second,
     ]);
-    let layer = TestMtl::single(
-        &TestMtlMaterial::new("trim")
-            .shader("Layer")
-            .diffuse([1.0; 3])
-            .specular([0.04; 3])
-            .texture("TexSlot1", TRIM),
-    );
-    super::with_layer(&library, &layer)
+    super::with_layer(&library, &trim_layer())
 }
 
 #[test]
@@ -114,6 +117,72 @@ fn primary_layer_only_clips_with_usable_opacity_and_keeps_the_body_otherwise() -
         } else {
             assert_eq!(panel.colour[3], 1.0);
             assert_eq!(items.len(), 1, "an unmasked decal must stay hidden");
+        }
+    }
+    Ok(())
+}
+
+fn masked_cube(repaired: &[usize]) -> ArchiveBuilder {
+    let paint = TestMtlMaterial::new("paint")
+        .shader("HardSurface")
+        .alpha_test(0.5)
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/paint.mtl"),
+            ("TintColor", "0.5,0.25,0.125"),
+        ]);
+    let label = super::effect("Illum", 1.0)
+        .alpha_test(0.5)
+        .string_gen_mask("%DECAL%DECAL_OPACITY_MAP");
+    let library = TestMtl::multi(&[TestMtlMaterial::new("unused"), paint, label]);
+    let mut model = TestModel::cube().with_material_library("objects/test/ship");
+    for &vertex in repaired {
+        model = model.with_uv(vertex, [f32::NAN, 0.0]);
+    }
+    super::with_model(&model, &library).entry(TestEntry::stored(
+        r"Data\layers\paint.mtl",
+        trim_layer().cryxml(),
+    ))
+}
+
+#[test]
+fn repaired_primary_uvs_affect_only_the_paint_or_decal_using_them() -> TestResult {
+    const CAP: usize = 0;
+    const SIDE: usize = 8;
+    let coverage = Coverage {
+        opacity: Some(([0, 255], true)),
+        expected_mip: VIEW_TEXTURE_MIP,
+    };
+    for repaired in [&[CAP][..], &[SIDE], &[CAP, SIDE]] {
+        let scene = super::build(&masked_cube(repaired), ModelMaterials::Textures, &coverage)?;
+        let draw = scene.draws.first().ok_or("missing cube")?;
+        let items = &scene.items[draw.items.start as usize..draw.items.end as usize];
+        let panel = items.first().ok_or("missing panel")?;
+        let group = &scene.groups[panel.group as usize];
+        if repaired.contains(&CAP) {
+            assert_eq!(group.texture, None, "no sample at a repaired coordinate");
+            assert_eq!(panel.colour, [0.5, 0.25, 0.125, 1.0]);
+            assert_eq!(group.pass, SurfacePass::Opaque);
+        } else {
+            assert!(group.texture.is_some(), "the caps keep their paint");
+            assert_eq!(group.pass, SurfacePass::Cutout);
+        }
+        if repaired.contains(&SIDE) {
+            assert_eq!(items.len(), 1, "an unmapped decal has no coverage");
+        } else {
+            let label = items.get(1).ok_or("missing decal on intact sides")?;
+            assert_eq!(scene.groups[label.group as usize].pass, SurfacePass::Cutout);
+        }
+        let other = scene.draws.get(1).ok_or("missing mapped cube")?;
+        let [mapped, label] = &scene.items[other.items.start as usize..other.items.end as usize]
+        else {
+            return Err("missing mapped panel and decal".into());
+        };
+        assert_eq!(mapped.library_slot, panel.library_slot, "shared paint");
+        for item in [mapped, label] {
+            let group = &scene.groups[item.group as usize];
+            assert_eq!(group.pass, SurfacePass::Cutout);
+            assert!(group.texture.is_some(), "usable primary coordinates");
         }
     }
     Ok(())

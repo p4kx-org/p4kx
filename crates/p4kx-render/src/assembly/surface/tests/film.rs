@@ -10,7 +10,7 @@ use p4kx_extraction::model::{Material, PaletteSlot, TintEntry, TintPalette};
 use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_settings::ModelMaterials;
 
-use crate::assembly::{AssemblyScene, BuildOptions, Hooks, SurfacePass, surface};
+use crate::assembly::{AssemblyScene, BuildOptions, Hooks, SurfacePass};
 
 const TINT: [f32; 3] = [0.02, 0.086, 0.021];
 
@@ -31,7 +31,7 @@ fn wing() -> Material {
 fn the_palette_film_blends_vertex_rgba_over_the_base_tint() {
     let [red, green, blue] = TINT;
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        let surface = surface::surface_of(&wing(), mode).expect("visible film");
+        let surface = super::surface_of(&wing(), mode).expect("visible film");
         assert_eq!(surface.colour, [red, green, blue, 0.3]);
         assert_eq!(surface.pass, SurfacePass::GlassFilm);
         assert!(surface.pass.uses_vertex_tints());
@@ -48,12 +48,12 @@ fn only_clear_one_sided_panes_reject_back_faces() {
     glass.string_gen_mask = "%NORMAL_MAP%REFRACTION%THIN_FILM".to_owned();
     glass.public_params = vec![("RefractionGloss".to_owned(), "1".to_owned())];
     for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        let surface = surface::surface_of(&glass, mode).expect("one-sided pane");
+        let surface = super::surface_of(&glass, mode).expect("one-sided pane");
         assert_eq!(surface.pass, SurfacePass::RefractivePane);
         assert!(surface.pass.is_translucent());
     }
     glass.flags.0 |= TWO_SIDED;
-    let both = surface::surface_of(&glass, ModelMaterials::Colours).expect("two-sided pane");
+    let both = super::surface_of(&glass, ModelMaterials::Colours).expect("two-sided pane");
     assert_eq!(both.pass, SurfacePass::Translucent);
 }
 
@@ -61,7 +61,7 @@ fn only_clear_one_sided_panes_reject_back_faces() {
 fn ordinary_glass_ignores_vertex_masks() {
     let mut glass = wing();
     let ordinary = |glass: &Material| {
-        let surface = surface::surface_of(glass, ModelMaterials::Colours).expect("glass");
+        let surface = super::surface_of(glass, ModelMaterials::Colours).expect("glass");
         assert_eq!(surface.pass, SurfacePass::Translucent);
     };
     glass.string_gen_mask.push_str("%REFRACTION");

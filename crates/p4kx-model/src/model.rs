@@ -170,6 +170,8 @@ pub struct Mesh {
     pub second_uvs: Option<Vec<[f32; 2]>>,
     /// The number of vertices with a non-finite UV component read as zero in the first set.
     pub non_finite_primary_uvs: usize,
+    // Mesh-local vertex indices in strictly increasing order.
+    pub(crate) repaired_primary_uvs: Vec<u32>,
     /// The number of vertices with a non-finite UV component read as zero in either set.
     pub non_finite_uvs: usize,
     /// The triangle list: three vertex indices per triangle, every one below the vertex count.

@@ -7,7 +7,7 @@ use p4kx_extraction::model::{
 use p4kx_settings::ModelMaterials;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
-use crate::assembly::surface::{self, LAYERED_PREFIX};
+use crate::assembly::surface::LAYERED_PREFIX;
 
 fn layered_hull(hull: TestMtlMaterial, layer: Vec<u8>) -> MaterialStatus {
     let mut library = Some(TestMtl::multi(&[hull]).cryxml());
@@ -60,14 +60,14 @@ fn flat_palette_coats_use_only_an_opaque_macro_map() {
             .and_then(|lib| lib.material(0))
             .expect("hull");
         let paint = palette.apply(material).expect("palette entry");
-        let colours = surface::surface_of(&paint, ModelMaterials::Colours).expect("coat");
+        let colours = super::surface_of(&paint, ModelMaterials::Colours).expect("coat");
         assert_eq!(
             colours.texture.as_deref(),
             expected,
             "{flags} {file} {cutoff}"
         );
         if expected.is_some() {
-            let textured = surface::surface_of(&paint, ModelMaterials::Textures).expect("texture");
+            let textured = super::surface_of(&paint, ModelMaterials::Textures).expect("texture");
             assert_eq!(textured.texture, colours.texture);
             assert_eq!(
                 colours.sampled_colour([0.25; 3]),
@@ -100,8 +100,8 @@ fn a_layered_material_in_the_textures_mode_is_drawn_with_its_blended_image() {
         .and_then(|library| library.materials.first())
         .expect("the hull");
 
-    let colours = surface::surface_of(material, ModelMaterials::Colours).expect("a surface");
-    let textures = surface::surface_of(material, ModelMaterials::Textures).expect("a surface");
+    let colours = super::surface_of(material, ModelMaterials::Colours).expect("a surface");
+    let textures = super::surface_of(material, ModelMaterials::Textures).expect("a surface");
 
     assert_eq!(colours.texture, textures.texture);
     assert!(colours.layered.is_some());
