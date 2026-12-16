@@ -12,11 +12,13 @@ use super::covers::Covers;
 use super::deck::{self, Deck};
 use super::delta::Delta;
 use super::dorsal::Dorsal;
+use super::fan::Fairing;
 use super::foredeck::Foredeck;
 use super::freelancer::{self, Freelancer};
 use super::nose::Nose;
 use super::panels::Panels;
 use super::rails::Rails;
+use super::recess::Recess;
 use super::shoulder::Shoulder;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
@@ -160,6 +162,8 @@ pub(super) enum Group {
     Stern(Stern),
     Covers(Covers),
     Rails(Rails),
+    Recess(Recess),
+    Fairing(Fairing),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
     Insert {
@@ -174,6 +178,9 @@ pub(super) enum Group {
 }
 
 pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
+    if let Some(group) = Recess::find(model, coarse, library) {
+        return Some(Group::Recess(group));
+    }
     if let Some(rails) = Rails::find(model, coarse, library) {
         return Some(Group::Rails(rails));
     }
@@ -186,23 +193,16 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if coarse.level != 3 {
         return None;
     }
-    if let Some(delta) = Delta::find(model, library) {
-        return Some(Group::Delta(delta));
-    }
-    if let Some(flaps) = Panels::flaps(model, library) {
-        return Some(Group::Terrapin(flaps));
-    }
-    if let Some(dorsal) = Dorsal::find(model, coarse, library) {
-        return Some(Group::Dorsal(dorsal));
-    }
-    if let Some(decks) = Foredeck::find(model, coarse, library) {
-        return Some(Group::Foredeck(decks));
-    }
-    if let Some(stern) = Stern::find(model, coarse, library) {
-        return Some(Group::Stern(stern));
-    }
-    if let Some(nose) = Nose::find(model, coarse, library) {
-        return Some(Group::Nose(nose));
+    if let Some(group) = Fairing::find(model, coarse, library)
+        .map(Group::Fairing)
+        .or_else(|| Delta::find(model, library).map(Group::Delta))
+        .or_else(|| Panels::flaps(model, library).map(Group::Terrapin))
+        .or_else(|| Dorsal::find(model, coarse, library).map(Group::Dorsal))
+        .or_else(|| Foredeck::find(model, coarse, library).map(Group::Foredeck))
+        .or_else(|| Stern::find(model, coarse, library).map(Group::Stern))
+        .or_else(|| Nose::find(model, coarse, library).map(Group::Nose))
+    {
+        return Some(group);
     }
     if let Some(node) = lining::missing(model, coarse, library) {
         return Some(Group::Insert {
@@ -262,6 +262,7 @@ impl Group {
     pub(super) const fn reference(&self, level: u32) -> u32 {
         match self {
             Self::Rails(_) => 1,
+            Self::Recess(group) => group.reference(level),
             _ => level.saturating_sub(1),
         }
     }
@@ -287,12 +288,11 @@ impl Group {
         match self {
             Self::Nose(nose) => include(nose.restored(coarse, fine, library).into_iter().collect()),
             Self::UpperFlaps(flaps) => {
-                include(
-                    flaps
-                        .restored(model, coarse, fine, library)
-                        .unwrap_or_default(),
-                );
+                if let Some(parts) = flaps.restored(model, coarse, fine, library) {
+                    include(parts);
+                }
             }
+            Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
             Self::Arms(arms) => include(arms.restored(model, fine, library).unwrap_or_default()),
             Self::Covers(covers) => {
                 return covers.replacements(model, coarse, fine, library, spare);
@@ -303,6 +303,7 @@ impl Group {
                 return super::nacelles::replacements(flaps, model, coarse, fine, library, spare);
             }
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
+            Self::Recess(group) => return group.replacements(model, coarse, fine, library, spare),
             Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
             Self::Foredeck(deck) => return deck.replacements(model, coarse, fine, library, spare),

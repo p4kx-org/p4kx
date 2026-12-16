@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Retains paired recesses and underside panels in rigid hulls.
+
+use std::collections::BTreeSet;
+
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
+
+use super::coverage::compound::{self, Outside, Section};
+use super::{coverage, hierarchy, pair, panels};
+
+const PULSE: [&str; 3] = [
+    "objects/spaceships/ships/mrai/pulse/mrai_pulse_a.mtl",
+    "objects/spaceships/ships/mrai/pulse/mrai_pulse_b.mtl",
+    "objects/spaceships/ships/mrai/pulse/mrai_pulse_wikelo_a.mtl",
+];
+const SPIRIT: [&str; 2] = [
+    "objects/spaceships/ships/crus/spirit/exterior/crus_spirit_ext",
+    "objects/spaceships/ships/crus/spirit/exterior/crus_spirit_wikelo_a.mtl",
+];
+const CUTLASS: [&str; 2] = [
+    "objects/spaceships/ships/drak/cutlass/cutlass_black/drak_cutlass_black",
+    "objects/spaceships/ships/drak/cutlass/cutlass_black/drak_cutlass_black_camo_digi.mtl",
+];
+
+pub(super) enum Recess {
+    Underside(pair::Pair),
+    Fairings([usize; 2]),
+    Outlets([usize; 2]),
+}
+
+fn present(mesh: &Mesh, library: &MaterialLibrary, name: &str) -> bool {
+    mesh.submeshes.iter().any(|range| {
+        range.index_count > 0
+            && library
+                .material(range.material_id)
+                .is_some_and(|mat| mat.name == name)
+    })
+}
+
+fn fairing(section: &Section<'_>, library: &MaterialLibrary) -> bool {
+    ["engine", "glow"].into_iter().all(|role| {
+        !present(section.coarse, library, role)
+            && section.fine.submeshes.iter().any(|range| {
+                let id = range.material_id;
+                range.index_count > 0
+                    && pair::opaque(library, id) == Some(role)
+                    && library
+                        .material(id)
+                        .is_some_and(|m| m.shader == "Illum" && !m.flags.two_sided())
+            })
+    })
+}
+
+fn outlet(section: &Section<'_>, library: &MaterialLibrary) -> bool {
+    let rim = "Alpha_Trim_Engine";
+    !present(section.coarse, library, rim)
+        && coverage::recess::open(
+            section,
+            |id| {
+                library
+                    .material(id)
+                    .is_some_and(|m| m.name == rim && pair::masked(m))
+            },
+            |id| {
+                matches!(
+                    pair::opaque(library, id),
+                    Some("HS_Panel_LF_Metal_B" | "HS_Panel_LF_Paint_Dark_A")
+                )
+            },
+            |id| pair::two_sided(library, id, "HS_Panel_MF_Paint_Dark_A"),
+        ) == Some(true)
+}
+
+impl Recess {
+    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
+        if !matches!(coarse.level, 2 | 3) {
+            return None;
+        }
+        let matches = |name: &str, paths: &[&str]| {
+            model.name.eq_ignore_ascii_case(name)
+                && paths.iter().any(|p| library.path.eq_ignore_ascii_case(p))
+        };
+        let group = if matches("mrai_pulse.cga", &PULSE) {
+            let pair = if coarse.level == 3 {
+                pair::Pair::named(model, "nose", "dmg_body_front")?
+            } else {
+                pair::Pair::named(model, "body", "dmg_body")?
+            };
+            Self::Underside(pair)
+        } else if matches("crus_spirit.cga", &SPIRIT) {
+            let body = hierarchy::unique(model, "body")?;
+            Self::Outlets([
+                hierarchy::child(model, body, "wing_base_left")?,
+                hierarchy::child(model, body, "wing_base_right")?,
+            ])
+        } else if coarse.level == 3 && matches("DRAK_Cutlass_Black.cga", &CUTLASS) {
+            let housing = |side: &str| {
+                let base = hierarchy::unique(model, &format!("Thruster_Main_Base_{side}"))?;
+                hierarchy::child(model, base, &format!("Thruster_Main_{side}"))
+            };
+            Self::Fairings([housing("Left")?, housing("Right")?])
+        } else {
+            return None;
+        };
+        for id in group.nodes() {
+            if pair::mesh(coarse, id)?.origin()?.lod != coarse.level {
+                return None;
+            }
+        }
+        Some(group)
+    }
+
+    const fn nodes(&self) -> [usize; 2] {
+        match self {
+            Self::Underside(pair) => pair.nodes(),
+            Self::Fairings(nodes) | Self::Outlets(nodes) => *nodes,
+        }
+    }
+
+    pub(super) const fn reference(&self, level: u32) -> u32 {
+        match self {
+            Self::Outlets(_) => 1,
+            _ => level.saturating_sub(1),
+        }
+    }
+
+    pub(super) fn replacements(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        if fine.level != self.reference(coarse.level) {
+            return None;
+        }
+        let nodes = self.nodes();
+        let [a, b] = nodes.map(|node| panels::rigid(model, node, coarse, fine, library));
+        let parts = [a?, b?];
+        let cost = parts
+            .iter()
+            .try_fold(0_usize, |n, s| n.checked_add(s.extra_vertices()?))?;
+        if cost > spare {
+            return None;
+        }
+        let restored = match self {
+            Self::Underside(_) => compound::outward(
+                &parts,
+                |id| pair::opaque(library, id) == Some("Panel_Tile_Paint_Dark_A"),
+                |id| {
+                    library.material(id).is_some_and(|m| {
+                        matches!(
+                            m.name.as_str(),
+                            "Damage_Internal_Structure_Alpha" | "Damage_Internal_Tile_Alpha"
+                        ) && pair::masked(m)
+                    })
+                },
+                Outside::Lower,
+            )?,
+            Self::Fairings(_) => parts.iter().all(|s| fairing(s, library)),
+            Self::Outlets(_) => parts.iter().all(|s| outlet(s, library)),
+        };
+        restored.then(|| nodes.into())
+    }
+}

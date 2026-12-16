@@ -29,10 +29,22 @@ pub(super) fn section<'a>(
     fine: &'a Lod,
     library: &MaterialLibrary,
 ) -> Option<Section<'a>> {
+    if coarse.level != 3 || fine.level != 2 {
+        return None;
+    }
+    rigid(model, node, coarse, fine, library)
+}
+
+pub(super) fn rigid<'a>(
+    model: &Model,
+    node: usize,
+    coarse: &'a Lod,
+    fine: &'a Lod,
+    library: &MaterialLibrary,
+) -> Option<Section<'a>> {
     let current = pair::mesh(coarse, node)?;
     let reference = pair::mesh(fine, node)?;
-    if coarse.level != 3
-        || fine.level != 2
+    if fine.level >= coarse.level
         || model.nodes.get(node)?.is_helper()
         || current.origin()?.lod != coarse.level
         || reference.origin()?.lod != fine.level

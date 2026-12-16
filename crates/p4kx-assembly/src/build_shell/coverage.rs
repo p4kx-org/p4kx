@@ -12,6 +12,7 @@ use crate::world_box::{self, WorldBox};
 pub(super) mod backing;
 pub(super) mod compound;
 mod raster;
+pub(super) mod recess;
 pub(super) mod side;
 #[cfg(test)]
 mod tests;

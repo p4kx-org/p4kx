@@ -18,6 +18,7 @@ use crate::{
 mod freelancer;
 mod joints;
 mod lining;
+mod recessed;
 mod source_checks;
 
 const GUARDS: &[&str] = &[

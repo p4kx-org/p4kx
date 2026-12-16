@@ -47,15 +47,24 @@ fn triangles(mesh: &Mesh, library: &MaterialLibrary, name: &str) -> Option<BTree
     (!result.is_empty()).then_some(result)
 }
 
-fn coincident(mesh: &Mesh, library: &MaterialLibrary) -> Option<bool> {
-    let paint = triangles(mesh, library, PAINT)?;
-    let lining = triangles(mesh, library, LINING)?;
-    Some(!paint.is_disjoint(&lining))
+pub(super) fn separates(
+    coarse: &Mesh,
+    fine: &Mesh,
+    library: &MaterialLibrary,
+    [paint, backing]: [&str; 2],
+) -> bool {
+    let coincident = |mesh: &Mesh| {
+        let outer = triangles(mesh, library, paint)?;
+        let inner = triangles(mesh, library, backing)?;
+        Some(!outer.is_disjoint(&inner))
+    };
+    coincident(coarse) == Some(true) && coincident(fine) == Some(false)
 }
 
 pub(super) fn separated(coarse: &Mesh, fine: &Mesh, library: &MaterialLibrary) -> bool {
-    coincident(coarse, library) == Some(true) && coincident(fine, library) == Some(false)
+    separates(coarse, fine, library, [PAINT, LINING])
 }
+
 /// A border can move between the two mirrored meshes when their surfaces are simplified.
 pub(super) fn cost(
     nodes: &BTreeSet<usize>,

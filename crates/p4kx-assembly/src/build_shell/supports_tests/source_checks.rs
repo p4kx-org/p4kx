@@ -106,6 +106,10 @@ pub(super) fn budget(
         assert_eq!(select(limit), cover);
         partial = select(limit.checked_sub(1).ok_or("cover budget")?);
         required_nodes(raw, &["body"])?
+    } else if names.iter().any(|n| n.starts_with("mesh_door_fan_")) {
+        let mut doors = complete;
+        assert!(doors.remove(&hierarchy::unique(raw, "Nose").ok_or("nose")?));
+        doors
     } else if names.contains(&"Wing_Right") {
         let mut wings = complete;
         for part in ["Nose", "Body", "Tail"] {
@@ -125,12 +129,24 @@ pub(super) fn budget(
     };
     assert_eq!(partial, expected, "{names:?} partial group");
     if !expected.is_empty() {
-        let cost = supports::cost(&expected, raw, selected, fine, lib).ok_or("partial cost")?;
-        assert_eq!(select(cost), expected, "{names:?} exact partial budget");
-        assert!(
-            select(cost.checked_sub(1).ok_or("partial group")?).is_empty(),
-            "{names:?} entire group required"
-        );
+        check_partial(raw, selected, fine, lib, &expected, select)?;
     }
+    Ok(())
+}
+
+fn check_partial(
+    raw: &Model,
+    selected: &Lod,
+    fine: &Lod,
+    lib: &MaterialLibrary,
+    expected: &BTreeSet<usize>,
+    select: impl Fn(usize) -> BTreeSet<usize>,
+) -> Result<(), Box<dyn Error>> {
+    let cost = supports::cost(expected, raw, selected, fine, lib).ok_or("partial cost")?;
+    assert_eq!(&select(cost), expected, "exact partial budget");
+    assert!(
+        select(cost.checked_sub(1).ok_or("partial group")?).is_empty(),
+        "entire group required"
+    );
     Ok(())
 }

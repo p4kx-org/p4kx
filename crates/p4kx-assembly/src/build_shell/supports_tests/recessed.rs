@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::collections::BTreeMap;
+use std::error::Error;
+
+use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_testkit::{real_archive_key, real_archive_path};
+
+use super::{joints::hull, source_checks};
+use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
+
+fn check(
+    resolver: &mut LoadoutResolver<'_>,
+    models: &ArchiveModels<'_>,
+    ship: &str,
+    level: u32,
+    reference: u32,
+    names: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    let assembly = hull(resolver, models, ship, level)?;
+    let part = assembly.root().ok_or("root")?;
+    let path = part.geometry().ok_or("geometry")?;
+    let raw = models.model(path, level)?;
+    let finer = models.model(path, reference)?;
+    let model = part.model().ok_or("model")?;
+    assert_eq!(model.nodes, raw.model.nodes);
+    let source = raw.model.lods.first().ok_or("source")?;
+    let fine = finer.model.lods.first().ok_or("reference")?;
+    let expected = names
+        .iter()
+        .map(|&name| (name, fine))
+        .collect::<BTreeMap<_, _>>();
+    source_checks::provenance(part, model, source, &expected)?;
+    let lib = part.materials().library().ok_or("library")?;
+    let lod = model.lods.first().ok_or("assembled hull")?;
+    source_checks::budget(&raw.model, &finer.model, lod, lib, names)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let mut verify = |ship: &str, level, reference, names: &[&str]| {
+        check(&mut resolver, &models, ship, level, reference, names)
+    };
+    for ship in ["MRAI_Pulse", "MRAI_Pulse_LX", "MRAI_Pulse_Collector_Civ"] {
+        verify(ship, 3, 2, &["nose", "dmg_body_front"])?;
+        verify(ship, 2, 1, &["body", "dmg_body"])?;
+    }
+    verify(
+        "DRAK_Cutlass_Black",
+        3,
+        2,
+        &["Thruster_Main_Left", "Thruster_Main_Right"],
+    )?;
+    for ship in [
+        "CRUS_Spirit_C1",
+        "CRUS_Spirit_C1_Civilian",
+        "CRUS_Spirit_A1",
+    ] {
+        for level in [2, 3] {
+            verify(ship, level, 1, &["wing_base_left", "wing_base_right"])?;
+        }
+    }
+    let doors = ["left", "right"]
+        .into_iter()
+        .flat_map(|side| {
+            [
+                "front_01_b",
+                "front_02_b",
+                "front_03_b",
+                "rear_01_b",
+                "rear_02",
+                "rear_03_b",
+                "rear_04_b",
+            ]
+            .map(|part| format!("mesh_door_fan_{side}_{part}"))
+        })
+        .collect::<Vec<_>>();
+    let mut nodes = vec!["Nose"];
+    nodes.extend(doors.iter().map(String::as_str));
+    for variant in ["CL", "ES", "LN", "LX", "MR", "SE"] {
+        verify(&format!("RSI_Aurora_GS_{variant}"), 3, 2, &nodes)?;
+    }
+    Ok(())
+}
