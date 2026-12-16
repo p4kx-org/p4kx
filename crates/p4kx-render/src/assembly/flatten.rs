@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::GearPoseInput;
-use p4kx_extraction::VertexWear;
 use p4kx_extraction::model::{Mesh, Model};
+use p4kx_extraction::{DisplayRanges, VertexWear};
 
 use super::super::scene::{Bounds, IDENTITY, Part, Vertex, rigid_lod};
 use super::super::skeleton::Skeleton;
@@ -51,6 +51,7 @@ pub(super) fn flatten(
     capture: MeshNodeCapture,
     gear: Option<GearPoseInput<'_>>,
     excluded_from_bounds: &[usize],
+    ranges: DisplayRanges<'_>,
 ) -> Option<Flat> {
     let lod = model.nearest_lod(wanted)?;
     let gear = gear.and_then(|pose| {
@@ -91,7 +92,7 @@ pub(super) fn flatten(
         if excluded_from_bounds.binary_search(&ordinal).is_err() {
             flat.include_bounds(&part, node, pose);
         }
-        flat.append_mesh(ordinal, mesh, part, node, pose)?;
+        flat.append_mesh(ordinal, mesh, part, node, pose, ranges)?;
     }
     (!flat.indices.is_empty() && flat.bounds.is_valid()).then_some(flat)
 }
@@ -104,6 +105,7 @@ impl Flat {
         part: Part,
         node: Option<MeshNodeInput>,
         pose: Option<GearMeshInput<'_>>,
+        ranges: DisplayRanges<'_>,
     ) -> Option<()> {
         let base = u32::try_from(self.vertices.len()).ok()?;
         let first = u32::try_from(self.indices.len()).ok()?;
@@ -127,13 +129,13 @@ impl Flat {
                 (first, &part.indices),
             );
         }
-        for submesh in &mesh.submeshes {
+        for (_, submesh) in ranges.for_mesh(mesh) {
             let start = u32::try_from(submesh.first_index).ok()?;
             let length = u32::try_from(submesh.index_count).ok()?;
             let end = start.saturating_add(length).min(count);
             let length = end.saturating_sub(start);
             if length >= 3 {
-                let indices = mesh.submesh_indices(submesh).unwrap_or_default();
+                let indices = mesh.submesh_indices(&submesh).unwrap_or_default();
                 self.range(
                     Range {
                         first_index: first.checked_add(start)?,

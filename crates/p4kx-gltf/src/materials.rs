@@ -10,7 +10,6 @@ use json::material::{AlphaCutoff, PbrBaseColorFactor, PbrMetallicRoughness, Stre
 use json::validation::Checked::Valid;
 use p4kx_model::{Lod, Material, MaterialLibrary, TintPalette};
 
-use crate::MissingSlotPreview;
 use crate::factory_bow_reflectance;
 use crate::material_alpha::coverage;
 use crate::material_textures::MaterialTextures;
@@ -18,6 +17,7 @@ use crate::missing_slot_preview::PreviewImages;
 use crate::shading::shading;
 use crate::texture_plan::BaseColour;
 use crate::texture_roles::sources_with;
+use crate::{DisplayRanges, MissingSlotPreview};
 
 mod extensions;
 mod projection;
@@ -41,6 +41,7 @@ pub(crate) struct MaterialPlan<'m> {
     overrides: BTreeMap<usize, Material>,
     factory_bow: bool,
     pub(crate) placeholder_box: bool,
+    pub(crate) ranges: DisplayRanges<'m>,
     preview: Option<MissingSlotPreview>,
     empty_decal: Option<usize>,
 }
@@ -48,7 +49,7 @@ pub(crate) struct MaterialPlan<'m> {
 impl<'m> MaterialPlan<'m> {
     pub(crate) fn with_fallback(
         library: Option<&'m MaterialLibrary>,
-        lod: &Lod,
+        lod: &'m Lod,
         fallback: Option<&'m Material>,
         images: Option<PreviewImages<'_>>,
     ) -> Self {
@@ -90,6 +91,7 @@ impl<'m> MaterialPlan<'m> {
             slots,
             default: fallback.map_or_else(|| Cow::Owned(Material::engine_default()), Cow::Borrowed),
             overrides,
+            ranges: DisplayRanges::new(library, lod),
             factory_bow: false,
             placeholder_box: false,
         }
@@ -145,6 +147,7 @@ impl<'m> MaterialPlan<'m> {
             slots: BTreeMap::new(),
             default: Cow::Owned(Material::engine_default()),
             overrides: BTreeMap::new(),
+            ranges: DisplayRanges::default(),
             factory_bow: false,
             placeholder_box: false,
         }
@@ -194,6 +197,13 @@ impl<'m> MaterialPlan<'m> {
                     })
                     .push(id);
             }
+        }
+        if let Some((source, target)) = self.ranges.shared_material()
+            && let Some(slot) = self.slot(target)
+            && let Some(ids) = by_slot.get_mut(&slot)
+            && let Err(position) = ids.binary_search(&source)
+        {
+            ids.insert(position, source);
         }
         order
             .into_iter()

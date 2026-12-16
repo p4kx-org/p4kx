@@ -3,7 +3,7 @@
 
 use std::cell::LazyCell;
 
-use p4kx_model::{Material, Mesh, Submesh};
+use p4kx_model::{Material, Mesh};
 
 use super::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::block_data::BlockData;
@@ -14,7 +14,7 @@ use crate::materials::MaterialPlan;
 
 pub(super) struct DrawableSubmesh<'m> {
     ordinal: usize,
-    source: &'m Submesh,
+    material_id: u16,
     indices: &'m [u32],
     flat_colour: PrimitiveColour,
     pub(super) colours: bool,
@@ -72,8 +72,8 @@ impl<'m> Layout<'m> {
     ) -> Vec<DrawableSubmesh<'m>> {
         let mut drawn = Vec::new();
         let second = LazyCell::new(|| stencil_coordinates(mesh));
-        for (ordinal, submesh) in mesh.submeshes.iter().enumerate() {
-            let Some(indices) = mesh.submesh_indices(submesh) else {
+        for (ordinal, submesh) in materials.ranges.for_mesh(mesh) {
+            let Some(indices) = mesh.submesh_indices(&submesh) else {
                 continue;
             };
             let Some(slot) = materials.slot(submesh.material_id) else {
@@ -84,7 +84,7 @@ impl<'m> Layout<'m> {
             let primary_uvs = mesh.has_intact_primary_uvs(indices);
             drawn.push(DrawableSubmesh {
                 ordinal,
-                source: submesh,
+                material_id: submesh.material_id,
                 indices,
                 flat_colour: flat_colour(material, mesh, indices, options),
                 colours: options.vertex_colours.admits(material),
@@ -113,7 +113,7 @@ impl<'m> Layout<'m> {
                 } else {
                     BlockData::Wide(drawn.indices)
                 }),
-                material_id: drawn.source.material_id,
+                material_id: drawn.material_id,
                 model_submesh: drawn.ordinal,
                 flat_colour: drawn.flat_colour,
                 colours: drawn.colours,

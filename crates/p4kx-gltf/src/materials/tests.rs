@@ -45,6 +45,7 @@ fn a_palette_tint_keeps_the_scalp_map_of_the_body() -> Result<(), Box<dyn std::e
         overrides: BTreeMap::new(),
         factory_bow: false,
         placeholder_box: false,
+        ranges: crate::DisplayRanges::default(),
         preview: None,
         empty_decal: None,
     };

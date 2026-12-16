@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use p4kx_model::{Material, Mesh};
 
+use crate::block_data::BlockData;
 use crate::glb_options::VertexColours;
 use crate::instance::Instance;
 use crate::layer_fallback;
@@ -221,7 +222,7 @@ fn apply_wear(
 fn visit_ranges<'mesh, 'layout>(
     layout: &'layout mut Layout<'_>,
     instances: &[Instance<'mesh>],
-    mut visit: impl FnMut((usize, Slot), &'mesh Mesh, &'mesh [u32], &'layout mut PrimitiveLayout),
+    mut visit: impl FnMut((usize, Slot), &'mesh Mesh, &'layout [u32], &'layout mut PrimitiveLayout),
 ) {
     for mesh in &mut layout.meshes {
         let Some(instance) = instances.get(mesh.part) else {
@@ -238,10 +239,8 @@ fn visit_ranges<'mesh, 'layout>(
             let Some(slot) = instance.plan.slot(primitive.material_id) else {
                 continue;
             };
-            let Some(indices) = source
-                .submeshes
-                .get(primitive.model_submesh)
-                .and_then(|submesh| source.submesh_indices(submesh))
+            let Some(BlockData::Short(indices) | BlockData::Wide(indices)) =
+                layout.blocks.get(primitive.indices).map(|block| block.data)
             else {
                 continue;
             };

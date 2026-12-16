@@ -38,6 +38,7 @@ mod block_data;
 mod colour_samples;
 mod display_emission;
 mod display_material;
+mod display_ranges;
 mod document;
 mod empty_decal;
 mod error;
@@ -103,6 +104,7 @@ pub use colour_samples::{
     COLOUR_SAMPLE_MIP, CUTOUT_MIP, is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas,
 };
 pub use display_material::{display_material_id, display_needs_geometry};
+pub use display_ranges::DisplayRanges;
 pub use empty_decal::empty_decal_slot;
 pub use error::GltfError;
 pub use glb::{

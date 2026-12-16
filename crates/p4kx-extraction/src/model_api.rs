@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 pub use p4kx_gltf::{
-    ATLAS_MIP, AnimationSummary, COLOUR_SAMPLE_MIP, CUTOUT_MIP, GlbOptions, GlbSummary, GltfError,
-    LayerSample, LoadedTexture, MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS, MaterialMode,
-    MissingSlotPreview, PreviewLighting, TextureFallback, TextureLoadError, TextureLoader,
-    TextureRole, VertexWear, atlas_colour, base_colour_factor, diffuse_texture_path,
+    ATLAS_MIP, AnimationSummary, COLOUR_SAMPLE_MIP, CUTOUT_MIP, DisplayRanges, GlbOptions,
+    GlbSummary, GltfError, LayerSample, LoadedTexture, MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS,
+    MaterialMode, MissingSlotPreview, PreviewLighting, TextureFallback, TextureLoadError,
+    TextureLoader, TextureRole, VertexWear, atlas_colour, base_colour_factor, diffuse_texture_path,
     display_material_id, display_needs_geometry, draws_layer_diffuse, empty_decal_slot,
     is_colour_atlas, layered_base_key, layered_base_samples, layered_base_texture,
     layered_base_textures, layered_sample_key, preview_base, preview_lighting,

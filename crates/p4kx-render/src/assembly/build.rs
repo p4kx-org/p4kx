@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use p4kx_assembly::{Assembly, GearPoseInput};
-use p4kx_extraction::TextureLoader;
 use p4kx_extraction::model::Model;
+use p4kx_extraction::{DisplayRanges, TextureLoader};
 use p4kx_settings::ModelMaterials;
 use rayon::prelude::*;
 use thiserror::Error;
@@ -14,7 +14,7 @@ use self::bounds_exclusions::BoundsExclusions;
 use super::flatten::{self, Flat, Range};
 use super::gear_key_trace::GearKeyTrace;
 use super::mesh_node_input::{MeshNodeCapture, MeshNodeInputs, MeshNodeTrace};
-use super::pieces::pieces_of;
+use super::pieces::{Piece, pieces_of};
 use super::surface;
 use super::{AssemblyScene, Left, MAX_VIEW_TRIANGLES, MAX_VIEW_VERTICES, MaterialSuppression};
 use crate::scene::{Bounds, next_serial};
@@ -84,6 +84,7 @@ struct DistinctModel<'a> {
     model: &'a Model,
     gear: Option<GearPoseInput<'a>>,
     exclusions: BoundsExclusions<'a>,
+    ranges: DisplayRanges<'a>,
 }
 
 impl DistinctModel<'_> {
@@ -92,12 +93,54 @@ impl DistinctModel<'_> {
             MeshNodeCapture::Enabled => self.gear,
             MeshNodeCapture::Disabled => None,
         };
-        flatten::flatten(self.model, lod, capture, gear, self.exclusions.ordinals())
+        flatten::flatten(
+            self.model,
+            lod,
+            capture,
+            gear,
+            self.exclusions.ordinals(),
+            self.ranges,
+        )
     }
 }
 
 fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value) as usize
+}
+
+fn distinct_models<'a>(
+    pieces: &[Piece<'a>],
+    lod: u32,
+) -> (Vec<DistinctModel<'a>>, Vec<Option<usize>>) {
+    let mut ids = HashMap::new();
+    let mut distinct: Vec<DistinctModel> = Vec::new();
+    let model_of: Vec<Option<usize>> = pieces
+        .iter()
+        .map(|piece| {
+            piece.model.map(|model| {
+                let ranges = model
+                    .nearest_lod(lod)
+                    .map_or_else(DisplayRanges::default, |level| {
+                        DisplayRanges::new(piece.materials.library(), level)
+                    });
+                let ordinal = *ids
+                    .entry((address(model), ranges.shared_material()))
+                    .or_insert(distinct.len());
+                if let Some(input) = distinct.get_mut(ordinal) {
+                    input.exclusions.retain_shared(piece.materials);
+                } else {
+                    distinct.push(DistinctModel {
+                        model,
+                        gear: piece.gear_pose,
+                        ranges,
+                        exclusions: BoundsExclusions::new(model, lod, piece.materials),
+                    });
+                }
+                ordinal
+            })
+        })
+        .collect();
+    (distinct, model_of)
 }
 
 fn observed_bounds(inputs: &mut MeshNodeInputs, meshes: Vec<Option<SharedMesh>>) {
@@ -176,30 +219,7 @@ impl AssemblyScene {
         material_suppressions: Option<Vec<MaterialSuppression>>,
     ) -> Result<Self, BuildError> {
         let pieces = pieces_of(assembly);
-        let mut ids: HashMap<usize, usize> = HashMap::new();
-        let mut distinct: Vec<DistinctModel> = Vec::new();
-        let model_of: Vec<Option<usize>> = pieces
-            .iter()
-            .map(|piece| {
-                piece.model.map(|model| {
-                    let ordinal = *ids.entry(address(model)).or_insert(distinct.len());
-                    if let Some(input) = distinct.get_mut(ordinal) {
-                        input.exclusions.retain_shared(piece.materials);
-                    } else {
-                        distinct.push(DistinctModel {
-                            model,
-                            gear: piece.gear_pose,
-                            exclusions: BoundsExclusions::new(
-                                model,
-                                assembly.lod(),
-                                piece.materials,
-                            ),
-                        });
-                    }
-                    ordinal
-                })
-            })
-            .collect();
+        let (distinct, model_of) = distinct_models(&pieces, assembly.lod());
         let mut scene = Self::empty(material_suppressions);
         let meshes = scene.merge_meshes(&distinct, assembly.lod(), hooks)?;
         scene.meshes = meshes.iter().flatten().count();
