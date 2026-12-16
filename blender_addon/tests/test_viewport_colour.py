@@ -696,14 +696,23 @@ def test_reflected_panel_keeps_the_normal_and_roughness_under_a_custom_swatch():
     assert material.diffuse_color == (*BLUE, 1.0)
 
 
-@pytest.mark.parametrize("tint", [BLACK, WHITE])
-def test_panel_reflection_excludes_black_and_white_tints(tint):
+def test_black_paint_uses_the_coloured_reflection_over_a_shared_tile():
+    def check_graph(spec):
+        blend = spec.node(spec.linked("bsdf", "Base Color").key)
+        assert blend.inputs["Metallic A"] == 1.0
+        assert blend.inputs["Colour A"] == RED_METAL.specular
+        assert not spec.linked(blend.key, "Colour A")
+
+    red_panel(replace(RED_METAL, tint=BLACK), check_graph=check_graph)
+
+
+def test_white_paint_keeps_the_shared_tile():
     def check_graph(spec):
         blend = spec.node(spec.linked("bsdf", "Base Color").key)
         assert blend.inputs["Metallic A"] == 0.0
         assert spec.linked(blend.key, "Colour A")
 
-    red_panel(replace(RED_METAL, tint=tint), check_graph=check_graph)
+    red_panel(replace(RED_METAL, tint=WHITE), check_graph=check_graph)
 
 
 @pytest.mark.parametrize("entry", [RED_COAT, RED_METAL])

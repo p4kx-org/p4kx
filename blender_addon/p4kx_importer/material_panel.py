@@ -19,13 +19,21 @@ def _opaque_layer(source: MaterialDesc) -> bool:
     )
 
 
+def _opaque_panel(desc: MaterialDesc) -> bool:
+    return (
+        desc.shader.casefold() == "hardsurface" and not desc.stencil and "STENCIL_MAP" not in desc.gen_mask
+        and desc.alpha_mode == "opaque" and not desc.alpha_test and desc.opacity == 1.0
+        and not desc.emission and not desc.glow and desc.emissive == BLACK
+    )
+
+
+def reflected_layer(parent: MaterialDesc, source: MaterialDesc, paint: PaletteColours) -> bool:
+    """Matches opaque layers whose metallic hue comes from the palette reflection."""
+    return _opaque_panel(parent) and _opaque_layer(source) and coloured_reflection(paint)
+
+
 def _opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
-    if (
-        desc.shader.casefold() != "hardsurface" or not desc.layers or not context.palette
-        or desc.stencil or "STENCIL_MAP" in desc.gen_mask
-        or desc.alpha_mode != "opaque" or desc.alpha_test or desc.opacity != 1.0
-        or desc.emission or desc.glow or desc.emissive != BLACK
-    ):
+    if not desc.layers or not context.palette or not _opaque_panel(desc):
         return None
     layer = desc.layers[0]
     source = context.materials.get(layer.material)
@@ -297,4 +305,4 @@ def coloured_panel(desc: MaterialDesc, context: BuildContext) -> PaletteColours 
 
 def coloured_reflection(paint: PaletteColours) -> bool:
     """Matches the textured preview's channel comparison for coloured metal."""
-    return all(s >= d for s, d in zip(paint.specular, paint.tint))
+    return chromatic(paint.specular) and all(s >= d for s, d in zip(paint.specular, paint.tint))
