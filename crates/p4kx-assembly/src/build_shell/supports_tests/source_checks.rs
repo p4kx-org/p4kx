@@ -97,6 +97,14 @@ pub(super) fn budget(
     } else if names == super::joints::TERRAPIN {
         required_nodes(raw, &["Flap_Top_left", "Flap_Top_right"])?
     } else if names == super::joints::STINGRAY {
+        let wings = required_nodes(raw, &["body", "wing_left", "wing_right"])?;
+        assert_eq!(partial, wings);
+        let cost = supports::cost(&wings, raw, selected, fine, lib).ok_or("wing set")?;
+        assert_eq!(select(cost), wings);
+        let cover = required_nodes(raw, &["body", "flap_component_bay"])?;
+        let limit = supports::cost(&cover, raw, selected, fine, lib).ok_or("cover")?;
+        assert_eq!(select(limit), cover);
+        partial = select(limit.checked_sub(1).ok_or("cover budget")?);
         required_nodes(raw, &["body"])?
     } else if names.contains(&"Wing_Right") {
         let mut wings = complete;

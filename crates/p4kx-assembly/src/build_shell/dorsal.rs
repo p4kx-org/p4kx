@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::panels::Panels;
+use super::coverage::compound::{self, Outside};
+use super::panels::{self, Panels};
 use super::{coverage, hierarchy, pair, supports};
 use crate::world_box::{self, WorldBox};
 
@@ -34,6 +35,30 @@ fn surface(mesh: &Mesh, library: &MaterialLibrary, role: &str) -> Option<u16> {
             .shader
             .eq_ignore_ascii_case("HardSurface"))
     .then_some(id)
+}
+
+fn bay_cover(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    spare: usize,
+) -> Option<usize> {
+    let pivot = hierarchy::unique(model, "anim_flap_component_bay")?;
+    let node = hierarchy::child(model, pivot, "flap_component_bay")?;
+    let cover = panels::section(model, node, coarse, fine, library)?;
+    if cover.extra_vertices()? > spare {
+        return None;
+    }
+    let paint = surface(cover.coarse, library, "Panel_LF_Paint_Secondary_A")?;
+    let underside = surface(cover.coarse, library, "metal_tilable_brown_matte")?;
+    compound::outward(
+        &[cover],
+        |id| id == paint,
+        |id| id == underside,
+        Outside::Upper,
+    )?
+    .then_some(node)
 }
 
 impl Dorsal {
@@ -73,21 +98,9 @@ impl Dorsal {
         library: &MaterialLibrary,
         spare: usize,
     ) -> Option<BTreeSet<usize>> {
-        let current = pair::mesh(coarse, self.node)?;
-        let reference = pair::mesh(fine, self.node)?;
-        let extra = reference
-            .positions
-            .len()
-            .checked_sub(current.positions.len())?;
-        if fine.level != 2
-            || reference.origin()?.lod != fine.level
-            || extra > spare
-            || !pair::intact(current, reference, library)
-        {
-            return None;
-        }
-
-        let frame = world_box::node_chain(model, self.node)?;
+        let body = panels::section(model, self.node, coarse, fine, library)?;
+        let mut remaining = spare.checked_sub(body.extra_vertices()?)?;
+        let (current, reference, frame) = (body.coarse, body.fine, body.frame);
         let points = current
             .positions
             .iter()
@@ -118,10 +131,12 @@ impl Dorsal {
         if let Some(wings) =
             Panels::wings(model).and_then(|pair| pair.restored(model, coarse, fine, library))
             && let Some(cost) = supports::cost(&wings, model, coarse, fine, library)
-            && cost <= spare - extra
+            && cost <= remaining
         {
+            remaining -= cost;
             selected.extend(wings);
         }
+        selected.extend(bay_cover(model, coarse, fine, library, remaining));
         Some(selected)
     }
 }

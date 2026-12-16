@@ -200,7 +200,7 @@ fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-pub(super) const STINGRAY: &[&str] = &["body", "wing_left", "wing_right"];
+pub(super) const STINGRAY: &[&str] = &["body", "wing_left", "wing_right", "flap_component_bay"];
 
 pub(super) const TERRAPIN: &[&str] = &[
     "Flap_Top_left",

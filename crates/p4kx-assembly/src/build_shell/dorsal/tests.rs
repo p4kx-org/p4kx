@@ -123,6 +123,33 @@ fn panels(mesh: &mut Mesh, [left, right]: [f32; 2], center: bool) -> Result<(), 
 }
 
 #[test]
+fn bay_cover_requires_a_recessed_lining_and_the_original_pivot() -> Result<(), Box<dyn Error>> {
+    let mut hull = Hull::new()?;
+    let pivot = hull.model.nodes.len();
+    let cover = hull.model.nodes.get_mut(hull.body).ok_or("cover")?;
+    let mut joint = cover.clone();
+    joint.name = "anim_flap_component_bay".into();
+    cover.parent = Some(pivot);
+    cover.name = "flap_component_bay".into();
+    hull.model.nodes.push(joint);
+    hull.library.materials.get_mut(1).ok_or("lining")?.name = "metal_tilable_brown_matte".into();
+    let select =
+        |h: &Hull, budget| super::bay_cover(&h.model, &h.coarse, &h.fine, &h.library, budget);
+    assert_eq!(select(&hull, 0), None);
+    assert_eq!(select(&hull, 1), Some(hull.body));
+    panels(hull.fine.meshes.first_mut().ok_or("skin")?, [0.02; 2], true)?;
+    assert_eq!(select(&hull, 1), None);
+    panels(
+        hull.fine.meshes.first_mut().ok_or("skin")?,
+        [-0.02; 2],
+        true,
+    )?;
+    hull.model.nodes.get_mut(hull.body).ok_or("cover")?.parent = None;
+    assert_eq!(select(&hull, 1), None);
+    Ok(())
+}
+
+#[test]
 fn restores_only_the_body_within_budget() -> Result<(), Box<dyn Error>> {
     let hull = Hull::new()?;
     assert_eq!(hull.select(0), None, "one extra vertex required");
