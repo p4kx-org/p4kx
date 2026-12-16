@@ -210,3 +210,39 @@ fn recess_requires_a_visible_back_wall_behind_the_rim() -> Result<(), Box<dyn Er
     assert_eq!(test(&shallow, &inset), Some(false));
     Ok(())
 }
+
+#[test]
+fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box<dyn Error>> {
+    let coat = |slot| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = panel(0., 1., slot)?;
+        for p in &mut mesh.positions {
+            p[0] -= 0.5;
+        }
+        Ok(mesh)
+    };
+    let original = coat(0)?;
+    let matched = |candidate: &Mesh| {
+        crate::build_shell::coverage::finish::mirrored(
+            &section(&original, candidate, 0.),
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    assert_eq!(matched(&coat(1)?), Some(true));
+    assert_eq!(matched(&original), Some(false));
+    let mut shifted = coat(1)?;
+    for point in &mut shifted.positions {
+        point[2] += 0.1;
+    }
+    assert_eq!(matched(&shifted), Some(false));
+    let mut half = coat(1)?;
+    for position in half.positions.iter_mut().take(4) {
+        position[0] = position[0].max(0.);
+    }
+    assert_eq!(matched(&half), Some(false));
+    let mut behind = coat(1)?;
+    behind.submeshes.first_mut().ok_or("bottom")?.material_id = 2;
+    assert_eq!(matched(&behind), Some(false));
+    Ok(())
+}

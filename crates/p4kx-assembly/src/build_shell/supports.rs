@@ -16,7 +16,7 @@ use super::fan::Fairing;
 use super::foredeck::Foredeck;
 use super::freelancer::{self, Freelancer};
 use super::nose::Nose;
-use super::panels::Panels;
+use super::panels::{self, Panels};
 use super::rails::Rails;
 use super::recess::Recess;
 use super::shoulder::Shoulder;
@@ -165,6 +165,7 @@ pub(super) enum Group {
     Recess(Recess),
     Fairing(Fairing),
     OpenSkin(usize),
+    Finish(usize),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
     Insert {
@@ -179,6 +180,9 @@ pub(super) enum Group {
 }
 
 pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
+    if coarse.level == 1 {
+        return panels::racer(model, library).map(Group::Finish);
+    }
     if let Some(group) = Recess::find(model, coarse, library) {
         return Some(Group::Recess(group));
     }
@@ -279,9 +283,7 @@ impl Group {
     ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
         let mut include = |mut nodes: BTreeSet<usize>| {
-            if !nodes.is_empty()
-                && let Some(extra) = cost(&nodes, model, coarse, fine, library)
-                && extra <= spare
+            if let Some(extra) = cost(&nodes, model, coarse, fine, library).filter(|n| *n <= spare)
             {
                 selected.append(&mut nodes);
                 spare -= extra;
@@ -290,6 +292,7 @@ impl Group {
         match self {
             Self::Nose(nose) => include(nose.restored(coarse, fine, library).into_iter().collect()),
             Self::UpperFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
+            Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
             Self::OpenSkin(node) => {
                 let body = hole::restored(model, node, coarse, fine, library)?;
                 include([body].into());

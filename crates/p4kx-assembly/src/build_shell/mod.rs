@@ -50,6 +50,14 @@ fn source(files: &[ModelArchiveSource], input: ModelFile) -> Option<&ModelArchiv
     (matching.next().is_none() && first.origin().is_some()).then_some(first)
 }
 
+const fn geometry(level: u32) -> ModelFile {
+    if level == 0 {
+        ModelFile::Geometry
+    } else {
+        ModelFile::LodGeometry(level)
+    }
+}
+
 fn compatible<'a>(part: &Part, candidate: &'a ProvidedModel) -> Option<&'a ModelArchiveSource> {
     let model = part.model()?;
     let base = &candidate.model;
@@ -72,11 +80,7 @@ fn compatible<'a>(part: &Part, candidate: &'a ProvidedModel) -> Option<&'a Model
     {
         return None;
     }
-    let input = if fine.level == 0 {
-        ModelFile::Geometry
-    } else {
-        ModelFile::LodGeometry(fine.level)
-    };
+    let input = geometry(fine.level);
     if selected.iter().any(|original| original.file() == input) {
         return None;
     }

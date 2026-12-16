@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
-use p4kx_model::{Lod, MaterialLibrary, Model, ModelFile};
+use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use crate::Part;
 use crate::build_shell::{self, hierarchy, pair, supports};
@@ -83,7 +83,7 @@ pub(super) fn budget(
             raw,
             finer,
             lib,
-            ModelFile::LodGeometry(fine.level),
+            build_shell::geometry(fine.level),
             budget,
         )
     };

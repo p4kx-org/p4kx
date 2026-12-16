@@ -60,6 +60,42 @@ pub(super) fn rigid<'a>(
     })
 }
 
+pub(super) fn racer(model: &Model, library: &MaterialLibrary) -> Option<usize> {
+    if !model.name.eq_ignore_ascii_case("ORIG_M50.cga")
+        || !library
+            .path
+            .eq_ignore_ascii_case("objects/spaceships/ships/orig/m50/orig_m50")
+    {
+        return None;
+    }
+    let root = hierarchy::unique(model, "ORIG_M50")?;
+    hierarchy::child(model, root, "Body")
+}
+
+pub(super) fn finish(
+    model: &Model,
+    node: usize,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    spare: usize,
+) -> Option<BTreeSet<usize>> {
+    let body = rigid(model, node, coarse, fine, library)?;
+    if (coarse.level, fine.level) != (1, 0)
+        || body.extra_vertices()? > spare
+        || !pair::intact(body.fine, body.coarse, library)
+    {
+        return None;
+    }
+    let changed = super::coverage::finish::mirrored(
+        &body,
+        |id| pair::two_sided(library, id, "metal_c"),
+        |id| pair::two_sided(library, id, "metal_a"),
+        |id| pair::opaque(library, id).is_some(),
+    )?;
+    changed.then_some([node].into())
+}
+
 impl Panels {
     pub(super) fn flaps(model: &Model, library: &MaterialLibrary) -> Option<Self> {
         if !model.name.eq_ignore_ascii_case("anvl_terrapin.cga")
