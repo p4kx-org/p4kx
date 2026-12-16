@@ -441,6 +441,7 @@ def metal_wear(desc: MaterialDesc, context: BuildContext, spec: GraphSpec) -> Ve
     source = context.materials.get(wear.material)
     if not source or wear.palette or source.shader.casefold() != "layer":
         return None
+    source = context.usable(layer_maps(desc, wear, source))
     if source.slot("specular") or source.slot("detail") or source.slot("occlusion"):
         return None
     if source.specular == WHITE:

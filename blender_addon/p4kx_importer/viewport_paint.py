@@ -23,7 +23,7 @@ from .viewport_colour import (
     base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_palette_paint,
 )
 from .viewport_samples import BaseCoat, VertexWear
-from .viewport_weathering import weathered_paint
+from .viewport_weathering import vertex_wear, weathered_paint
 
 if TYPE_CHECKING:
     import bpy
@@ -144,7 +144,7 @@ def viewport_paint(
     if spec.linked("bsdf", "Base Color") and (colour == WHITE or "MACRO_AO_MAP" in desc.gen_mask):
         if coat := base_coat(desc, context, factor.colour):
             if colour == WHITE or coat.weight < 1:
-                return coat
+                return vertex_wear(desc, context, spec, coat)
         if colour == WHITE:
             return metal_wear(desc, context, spec)
     if colour != WHITE and all(0 <= channel <= 1 for channel in colour):

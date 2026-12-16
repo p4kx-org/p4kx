@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from math import isclose
 
 from .graph_groups import LAYER_BLEND, WEAR
@@ -13,7 +14,7 @@ from .material_layers import WEIGHT_EPSILON, macro_tiling
 from .material_model import BLACK, WHITE, Colour, MaterialDesc, TextureSlot
 from .material_panel import opaque_diffuse, palette_base, panel_slots
 from .material_surface import BuildContext, chromatic, metal_share
-from .viewport_colour import detail_base, image_input, multiplies_image, tinted_image
+from .viewport_colour import detail_base, image_input, metal_wear, multiplies_image, tinted_image
 from .viewport_samples import BaseCoat, VertexWear
 
 _NORMAL = {"MACRO_NORMAL_MAP", "WEAR_LAYER", "USE_DAMAGE_MAP"}
@@ -50,7 +51,7 @@ def _vertex_weight(spec: GraphSpec, blend: NodeSpec, strength: float) -> bool:
     )
 
 
-def _input_blend(spec: GraphSpec, macro: TextureSlot | None, strength: float) -> tuple[NodeSpec, NodeSpec] | None:
+def _vertex_blend(spec: GraphSpec, macro: TextureSlot | None, strength: float) -> NodeSpec | None:
     link = spec.linked("bsdf", "Base Color")
     if macro:
         if not link or link.socket != "Result" or not multiplies_image(spec, spec.node(link.key), "B", macro):
@@ -59,7 +60,32 @@ def _input_blend(spec: GraphSpec, macro: TextureSlot | None, strength: float) ->
     if not link or link.socket != "Colour":
         return None
     blend = spec.node(link.key)
-    if blend.group != LAYER_BLEND or not _vertex_weight(spec, blend, strength):
+    return blend if blend.group == LAYER_BLEND and _vertex_weight(spec, blend, strength) else None
+
+
+def vertex_wear(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, coat: BaseCoat,
+) -> BaseCoat | VertexWear:
+    """Uses a verified vertex mask for black wear or a constant metal base."""
+    strength = desc.number("WearBlendBase")
+    if (
+        desc.alpha_mode != "opaque" or desc.stated_vertex_colours is not True
+        or desc.shader.casefold() != "hardsurface" or len(desc.layers) != 2
+        or strength is None or not 0 < strength <= 1 or not _vertex_blend(spec, coat.macro, strength)
+    ):
+        return coat
+    if coat.weight < 1:
+        if not isclose(strength, 1.0 - coat.weight, abs_tol=WEIGHT_EPSILON):
+            return coat
+        black = BaseCoat(BLACK, None, BLACK, None, 1.0)
+        return VertexWear(replace(coat, weight=1.0), black, strength, fallback=coat)
+    wear = metal_wear(desc, context, spec)
+    return replace(wear, fallback=coat) if wear else coat
+
+
+def _input_blend(spec: GraphSpec, macro: TextureSlot | None, strength: float) -> tuple[NodeSpec, NodeSpec] | None:
+    blend = _vertex_blend(spec, macro, strength)
+    if not blend:
         return None
     worn = spec.linked(blend.key, "Colour B")
     if not worn or worn.socket != "Colour":

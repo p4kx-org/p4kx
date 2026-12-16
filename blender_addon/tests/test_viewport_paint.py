@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-"""Checks slot, attribute domain and area weighting of tinted glass in solid view."""
+"""Checks solid-view colour sampling for layered paint and tinted glass."""
 
 from dataclasses import replace
 from types import SimpleNamespace
@@ -10,10 +10,12 @@ import pytest
 
 from p4kx_importer.glb_material_slots import ViewportFactor
 from p4kx_importer.material_graph import BuildContext, build_graph
-from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, parse_materials
+from p4kx_importer.material_model import BLACK, WHITE, Palette, PaletteColours, TextureSlot, parse_materials
 from p4kx_importer.viewport_colour import base_coat, metal_wear
 from p4kx_importer.viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
+from p4kx_importer.viewport_samples import fill_viewport_colours
 from synthetic_materials import description, layer, slot
+from test_viewport_colour import Faces, image, viewport_material
 
 
 def surface(mode, wear, *, macro=False):
@@ -36,19 +38,94 @@ def surface(mode, wear, *, macro=False):
     return materials["x0001"], BuildContext(materials, palette, alpha)
 
 
-def test_metal_wear_requires_a_constant_metallic_base_and_neutral_wear_tint():
+def metal_surface(specular=WHITE):
+    """Builds a two-layer finish with a mapped wear layer over a constant metal."""
     desc, context = surface("opaque", 0.3)
     base, wear = desc.layers
     desc = replace(desc, layers=(base, replace(wear, palette=None)))
-    assert metal_wear(desc, context, build_graph(desc, context)) is None
     materials = dict(context.materials)
-    materials["x0002"] = replace(materials["x0002"], specular=WHITE)
-    context = replace(context, materials=materials)
+    materials["x0002"] = replace(materials["x0002"], specular=specular)
+    return desc, replace(context, materials=materials)
+
+
+def test_metal_wear_requires_a_constant_metallic_base_and_neutral_wear_tint():
+    desc, context = metal_surface(specular=(0.04,) * 3)
+    assert metal_wear(desc, context, build_graph(desc, context)) is None
+    desc, context = metal_surface()
+    base, wear = desc.layers
     finish = metal_wear(desc, context, build_graph(desc, context))
     assert finish.strength == 0.3
     assert finish.layer.diffuse.texture == "t0002"
     tinted = replace(desc, layers=(base, replace(wear, wear_tint=BLACK)))
     assert metal_wear(tinted, context, build_graph(tinted, context)) is None
+
+
+def sampled_colour(desc, context, factor, images, *, red, domain, spec=None):
+    """Samples one mesh face through the solid-view material selection."""
+    spec = spec or build_graph(desc, context)
+    material = type("Material", (), vars(viewport_material()))()
+    coat = viewport_paint(material, desc, context, spec, factor)
+    indices = range(3)
+    face = SimpleNamespace(material_index=0, vertices=indices, loop_indices=indices)
+    attribute = SimpleNamespace(domain=domain, data=[SimpleNamespace(color=(red, 0, 0, 1))] * 3)
+    mesh = SimpleNamespace(
+        materials=[material], polygons=Faces([face]),
+        uv_layers=SimpleNamespace(active=SimpleNamespace(data=[SimpleNamespace(uv=(0.5, 0.5))] * 3)),
+        color_attributes=SimpleNamespace(active_color=attribute if domain else None),
+    )
+    fill_viewport_colours([SimpleNamespace(type="MESH", data=mesh)], {material: coat}, images.get)
+    return material.diffuse_color
+
+
+@pytest.mark.parametrize(("domain", "red", "expected"), [
+    ("POINT", 1.0, 1.0), ("CORNER", 0.5, 0.875), ("POINT", 0.0, 0.75), (None, None, 0.75),
+])
+def test_black_wear_uses_vertex_red_under_the_macro_map(domain, red, expected):
+    desc, context = surface("opaque", 0.25, macro=True)
+    factor = ViewportFactor((0.75,) * 3, "opaque", 1.0)
+    images = {"t0001": image((1.0, 0.5, 0.25)), "t0002": image((0.5, 1.0, 1.0))}
+    colour = sampled_colour(desc, context, factor, images, red=red, domain=domain)
+    assert colour == pytest.approx((0.5 * expected, 0.5 * expected, 0.25 * expected, 1.0))
+
+
+@pytest.mark.parametrize(("domain", "red", "expected"), [
+    ("CORNER", 0.0, 0.7), ("POINT", 0.5, 0.85), ("CORNER", 1.0, 1.0), (None, None, 1.0),
+])
+def test_constant_metal_blends_wear_despite_an_unused_diffuse_map(domain, red, expected):
+    desc, context = metal_surface()
+    factor = ViewportFactor(WHITE, "opaque", 1.0)
+    images = {"t0002": image(BLACK)}
+    colour = sampled_colour(desc, context, factor, images, red=red, domain=domain)
+    assert colour == pytest.approx((expected, expected, expected, 1.0))
+
+
+@pytest.mark.parametrize("role", ["unavailable", "reflection"])
+def test_unresolved_wear_maps_preserve_the_metal_base(role):
+    desc, context = metal_surface()
+    materials = dict(context.materials)
+    source = materials["x0003"]
+    if role == "reflection":
+        tile = TextureSlot("TexSlot6", "panel_specular.dds", "other", "t0003")
+        materials["x0003"] = replace(source, textures=(*source.textures, tile), specular=(0.5,) * 3)
+    else:
+        materials["x0003"] = replace(source, textures=(replace(source.textures[0], texture="t0003"),))
+    context = replace(context, materials=materials, loadable=lambda key: role == "reflection" or key != "t0003")
+    factor = ViewportFactor(WHITE, "opaque", 1.0)
+    images = {"t0002": image(BLACK)}
+    if role == "reflection":
+        images["t0003"] = image(BLACK)
+    assert sampled_colour(desc, context, factor, images, red=0.0, domain="POINT") == (*WHITE, 1.0)
+
+
+def test_black_wear_keeps_the_package_share_for_a_different_shader_channel():
+    desc, context = surface("opaque", 0.25, macro=True)
+    spec = build_graph(desc, context)
+    red = next(link for link in spec.links if link.source.socket == "Red")
+    spec.links[spec.links.index(red)] = replace(red, source=red.source._replace(socket="Green"))
+    factor = ViewportFactor((0.75,) * 3, "opaque", 1.0)
+    images = {"t0001": image(WHITE), "t0002": image(WHITE)}
+    colour = sampled_colour(desc, context, factor, images, red=1.0, domain="POINT", spec=spec)
+    assert colour == (*factor.colour, 1.0)
 
 
 def test_dark_wear_scales_macro_occlusion_only_when_the_factor_matches():

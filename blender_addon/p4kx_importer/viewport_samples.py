@@ -127,11 +127,12 @@ class VertexWear:
     base: Colour | BaseCoat
     layer: BaseCoat | None
     strength: float
+    fallback: BaseCoat | None = None
 
     def colour(self, uvs: list[UV], red: list[float], lookup: ImageLookup) -> Colour | None:
         """Blends the layers at each face centre using the shader's coverage."""
         if self.strength and (not red or len(red) != len(uvs)):
-            return None
+            return self.fallback.average(uvs, lookup) if self.fallback else None
         weights = [max(0.0, min(1.0, (1.0 - value) * self.strength)) for value in red]
         if not any(weights):
             return self.base.average(uvs, lookup) if isinstance(self.base, BaseCoat) else self.base
