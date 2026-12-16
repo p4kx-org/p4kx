@@ -178,6 +178,28 @@ fn plain_pair(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> bool {
         && panels::colour_tile(wear)
 }
 
+// A neutral pattern on UV2 leaves vertex red available to mix the two painted tiles.
+fn patterned_pair(material: &Material, base: &MaterialLayer, wear: &MaterialLayer) -> bool {
+    const DETAIL: (&str, TextureRole) = ("TexSlot7", TextureRole::Detail);
+    let Some((paint, worn)) = base.surface.as_ref().zip(wear.surface.as_ref()) else {
+        return false;
+    };
+    inputs::requests_stencil_uvs(material)
+        && material.string_gen_mask.split('%').all(|value| {
+            super::panel_flag(value) || matches!(value, "STENCIL_MAP" | "USE_SPECULAR_MAPS")
+        })
+        && super::finishes::neutral_overlay(material, TextureRole::Other)
+        && has_slots(paint, panels::PANEL)
+        && has_slots(
+            worn,
+            &[super::COLOUR, super::NORMAL, super::REFLECTION, DETAIL],
+        )
+        && shared_image(paint, worn, DETAIL.0) == Some(true)
+        && [base, wear]
+            .iter()
+            .all(|coat| panels::painted_tile(coat) && panels::colour_tile(coat))
+}
+
 fn stencil_coat(
     material: &Material,
     base: &MaterialLayer,
@@ -250,5 +272,7 @@ pub(super) fn mixed_panel(material: &Material) -> bool {
     }
     stencil_coat(material, base, wear, weight)
         || (weight > 0.0
-            && (shaded_pair(material, base, wear) || displaced_pair(material, base, wear)))
+            && (patterned_pair(material, base, wear)
+                || shaded_pair(material, base, wear)
+                || displaced_pair(material, base, wear)))
 }

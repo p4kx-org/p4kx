@@ -56,6 +56,29 @@ def opaque_macro_maps(materials: Iterable[MaterialDesc]) -> set[str]:
     return macro - shared
 
 
+def neutral_stencil_tints(desc: MaterialDesc) -> bool:
+    """Checks for an explicit unit override on all three stencil colours."""
+    tints = ("StencilDiffuseColor", "StencilDiffuseColor2", "StencilDiffuseColor3")
+    return desc.number("StencilTintOverride") == 1 and all(desc.colour_parameter(k) == WHITE for k in tints)
+
+
+def patterned_coats(desc: MaterialDesc, context: BuildContext) -> tuple[MaterialDesc, MaterialDesc] | None:
+    """Returns the two opaque layers beneath a separate neutral UV2 pattern."""
+    if (
+        not _opaque_coat(desc) or desc.no_draw or len(desc.layers) != 2
+        or desc.layers[0].name.casefold() != "primary" or desc.layers[1].name.casefold() != "wear"
+        or not neutral_stencil_tints(desc) or (desc.number("UseUV2ForStencil") or 0) <= 0
+        or not panel_slots(desc, context, {("texslot7", "other")})
+    ):
+        return None
+    base, worn = (context.materials.get(layer.material) for layer in desc.layers)
+    if not base or not worn or not all(_opaque_layer(m) and m.diffuse == WHITE for m in (base, worn)):
+        return None
+    detail = base.slot("detail")
+    other = worn.slot("detail")
+    return (base, worn) if detail and other and detail.texture == other.texture else None
+
+
 def _stencil_images(desc: MaterialDesc, context: BuildContext, paint: PaletteColours) -> bool:
     slots = {slot.slot.casefold(): slot for slot in context.usable(desc).textures}
     if len(slots) != len(desc.textures):

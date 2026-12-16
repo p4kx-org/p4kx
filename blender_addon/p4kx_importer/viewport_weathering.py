@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-"""Resolves colour tiles blended by inverse vertex red beneath a shared macro image."""
+"""Resolves colour tiles blended by inverse vertex red on opaque paint."""
 
 from __future__ import annotations
 
@@ -11,14 +11,17 @@ from math import isclose
 from .graph_groups import LAYER_BLEND, WEAR
 from .graph_spec import GraphSpec, NodeSpec
 from .material_layers import WEIGHT_EPSILON, macro_tiling
-from .material_model import BLACK, WHITE, Colour, MaterialDesc, TextureSlot
-from .material_panel import opaque_diffuse, palette_base, panel_slots
+from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
+from .material_panel import opaque_diffuse, palette_base, panel_slots, patterned_coats
 from .material_surface import BuildContext, chromatic, metal_share
+from .material_tiles import is_atlas
 from .viewport_colour import detail_base, image_input, metal_wear, multiplies_image, tinted_image
 from .viewport_samples import BaseCoat, VertexWear
 
 _NORMAL = {"MACRO_NORMAL_MAP", "WEAR_LAYER", "USE_DAMAGE_MAP"}
 _SHADED = _NORMAL | {"MACRO_AO_MAP", "VERTCOLORS", "USE_DETAIL_MAPS"}
+_PATTERN = {"VERTCOLORS", "USE_DAMAGE_MAP", "WEAR_LAYER", "STENCIL_MAP"}
+_PATTERN_SPECULAR = _PATTERN | {"USE_SPECULAR_MAPS"}
 _COLOUR = {("texslot1", "diffuse"), ("texslot2", "normal")}
 _PANEL = _COLOUR | {("texslot7", "detail"), ("texslot8", "blend")}
 
@@ -132,7 +135,7 @@ def _matches_factor(
 
 def _wear_strength(desc: MaterialDesc, spec: GraphSpec) -> float | None:
     if (
-        len(desc.layers) != 2 or desc.gen_mask not in (_NORMAL, _SHADED)
+        len(desc.layers) != 2 or desc.gen_mask not in (_NORMAL, _SHADED, _PATTERN, _PATTERN_SPECULAR)
         or desc.stated_vertex_colours is not True or desc.layers[1].name.casefold() != "wear"
         or desc.layers[1].wear_tint != WHITE or desc.layers[0].palette != desc.palette
         or spec.family != "surface" or spec.alpha_mode != "opaque" or spec.linked("bsdf", "Alpha")
@@ -150,6 +153,39 @@ def _wear_strength(desc: MaterialDesc, spec: GraphSpec) -> float | None:
     return weight
 
 
+def _tinted_coat(
+    spec: GraphSpec, context: BuildContext, binding: Layer, source: MaterialDesc, node: NodeSpec, socket: str,
+) -> BaseCoat | None:
+    # The opaque blend uses only RGB, even when the diffuse tile also carries alpha.
+    tile = source.slot("diffuse")
+    entry = context.palette.entry(binding.palette) if context.palette else None
+    link = spec.linked(node.key, socket)
+    if (
+        not tile or is_atlas(tile) or context.texture_alpha.get(tile.texture) not in {"none", "opacity"}
+        or not entry or metal_share(entry.specular) or not link or link.socket != "Result"
+        or not tinted_image(spec, spec.node(link.key), tile, entry.tint)
+    ):
+        return None
+    return BaseCoat(entry.tint, tile, entry.specular, None, binding.uv_tiling or 1.0)
+
+
+def _pattern_paint(
+    desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour, weight: float,
+) -> VertexWear | None:
+    pair = patterned_coats(desc, context)
+    nodes = _input_blend(spec, None, weight)
+    if (
+        not pair or not nodes or not panel_slots(pair[0], context, _PANEL)
+        or not panel_slots(pair[1], context, _COLOUR | {("texslot6", "specular"), ("texslot7", "detail")})
+    ):
+        return None
+    base = _tinted_coat(spec, context, desc.layers[0], pair[0], nodes[0], "Colour A")
+    worn = _tinted_coat(spec, context, desc.layers[1], pair[1], nodes[1], "Colour")
+    if not base or not worn or not _matches_factor(base, worn.tint, weight, factor):
+        return None
+    return VertexWear(base, worn, weight)
+
+
 def weathered_paint(
     desc: MaterialDesc, context: BuildContext, spec: GraphSpec, factor: Colour,
 ) -> BaseCoat | VertexWear | None:
@@ -157,6 +193,8 @@ def weathered_paint(
     weight = _wear_strength(desc, spec)
     if weight is None:
         return None
+    if "STENCIL_MAP" in desc.gen_mask:
+        return _pattern_paint(desc, context, spec, factor, weight)
     source = palette_base(desc, context)
     worn = context.materials.get(desc.layers[1].material)
     if (

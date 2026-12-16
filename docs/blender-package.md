@@ -810,6 +810,12 @@ These coordinates let artists inspect the stencil placement in Blender. The impo
 keeps the underlying paint because the mask's colour mixing rules are unknown.
 This stencil is separate from the stencil decals described below.
 
+For a separate UV2 pattern with all three stencil tints overridden to white,
+Solid can sample the two underlying palette colours. The importer checks that
+the shader blends the tinted diffuse images by inverse vertex red and that
+the material is opaque. It averages the resulting colour over the material's
+faces. Custom swatches and graphs with other colour inputs are left alone.
+
 For opaque panels without a stencil, the plain mesh can use a coloured
 metallic reflection when every contributing coat uses the same paint
 and the preview needs no image sample. This includes a single brushed

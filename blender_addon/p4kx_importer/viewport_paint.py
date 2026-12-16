@@ -132,10 +132,12 @@ def _resolve_paint(
         and len(desc.layers) == 2 and spec.family == "surface" and spec.alpha_mode == "opaque"
         and (default or _matches_factor(material, factor))
     ):
-        if "MACRO_NORMAL_MAP" in desc.gen_mask:
-            if mapped := weathered_paint(desc, context, spec, factor.colour):
-                return mapped
-        elif not default and "PARALLAX_OCCLUSION_MAPPING" in desc.gen_mask:
+        if mapped := weathered_paint(desc, context, spec, factor.colour):
+            return mapped
+        if (
+            not default and "MACRO_NORMAL_MAP" not in desc.gen_mask
+            and "PARALLAX_OCCLUSION_MAPPING" in desc.gen_mask
+        ):
             return palette_paint(desc, context, spec, factor.colour)
     if (
         factor.alpha_mode == desc.alpha_mode == "mask" and factor.colour == WHITE and factor.alpha == 1

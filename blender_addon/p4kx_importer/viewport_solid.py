@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 from .graph_spec import GraphSpec
-from .material_model import BLACK, WHITE, MaterialDesc
+from .material_model import BLACK, MaterialDesc
+from .material_panel import neutral_stencil_tints
 from .material_surface import BuildContext
 from .material_tiles import is_atlas
 
@@ -26,8 +27,7 @@ def _separate_pattern(desc: MaterialDesc) -> bool:
         return False
     if (desc.number("UseUV2ForStencil") or 0) > 0:
         return True
-    tints = ("StencilDiffuseColor", "StencilDiffuseColor2", "StencilDiffuseColor3")
-    return desc.number("StencilTintOverride") == 1 and all(desc.colour_parameter(k) == WHITE for k in tints)
+    return neutral_stencil_tints(desc)
 
 
 def _opaque_images(desc: MaterialDesc, context: BuildContext) -> bool:

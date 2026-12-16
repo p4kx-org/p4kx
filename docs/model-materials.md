@@ -396,6 +396,11 @@ the triangle corner values, weighted by triangle area in mesh space. A red
 value of zero keeps the authored blend. Missing colours, an unusable range or
 an incomplete image set leave the ordinary sample in place.
 
+Two palette-bound colour tiles can share a detail image beneath a separate
+pattern in `TexSlot7`. With a neutral tint override and the second UV set
+selected for that pattern, vertex red still controls wear. A coloured
+pattern or a slot identified as a blend mask cannot qualify this way.
+
 This approximation cannot show wear varying inside one primitive. A textured
 GLB keeps its baked maps. The Blender package retains the raw layer shares
 for interpolation on the surface.

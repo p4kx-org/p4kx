@@ -28,7 +28,7 @@ fn stencil(weight: &str) -> TestMtlMaterial {
         .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%STENCIL_MAP%USE_DETAIL_MAPS")
 }
 
-fn check_fallback(status: &MaterialStatus) -> TestResult {
+pub(super) fn check_fallback(status: &MaterialStatus) -> TestResult {
     let base = status
         .library()
         .and_then(|lib| lib.material(1))

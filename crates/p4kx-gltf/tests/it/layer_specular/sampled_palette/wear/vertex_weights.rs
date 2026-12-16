@@ -6,7 +6,7 @@
 use std::error::Error;
 
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart, VertexColours};
-use p4kx_model::{Mesh, Model, TintPalette, Transform};
+use p4kx_model::{MaterialStatus, Mesh, Model, TintPalette, Transform};
 use p4kx_testkit::gltf::Semantic;
 
 use super::PAINT;
@@ -64,8 +64,17 @@ fn samples(
     options: &GlbOptions,
 ) -> Result<[[f32; 3]; 2], Box<dyn Error>> {
     let status = super::tiled_status("0", "0.5", WEAR);
+    paint_samples(model, loader, options, &status)
+}
+
+fn paint_samples(
+    model: &Model,
+    loader: &Stub,
+    options: &GlbOptions,
+    status: &MaterialStatus,
+) -> Result<[[f32; 3]; 2], Box<dyn Error>> {
     let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
-    let part = ScenePart::new(model, &status).with_palette(&palette);
+    let part = ScenePart::new(model, status).with_palette(&palette);
     let mut scene = Scene::new();
     scene.push(SceneNode::new("panels", None, Transform::IDENTITY).with_part(part))?;
     let (glb, _) = scene_support::write(&scene, options, loader)?;
@@ -142,5 +151,53 @@ fn vertex_wear_requires_a_complete_sample_and_enabled_colours() -> TestResult {
     mesh_of(&mut model)?.colours = None;
     check(samples(&model, &complete, &options)?, [MIXED; 2]);
     check(fallback, samples(&model, &missing, &options)?);
+    Ok(())
+}
+
+fn patterned_paint(uv: &str, tint: &str, pattern: &str) -> MaterialStatus {
+    const DETAIL: &str = "objects/test/shared_detail.dds";
+    let parent = super::shared_tile_panel("2", "0.5")
+        .string_gen_mask("%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%STENCIL_MAP")
+        .public_param("UseUV2ForStencil", uv)
+        .public_param("StencilDiffuseColor", tint)
+        .public_param("StencilDiffuseColor2", "1,1,1")
+        .public_param("StencilDiffuseColor3", "1,1,1")
+        .public_param("StencilTintOverride", "1")
+        .texture("TexSlot7", pattern);
+    let primary = super::dielectric_layer("primary")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/panel_ddna.dds")
+        .texture("TexSlot7", DETAIL)
+        .texture("TexSlot8", "objects/test/panel_blend.dds");
+    let wear = super::dielectric_layer("wear")
+        .texture("TexSlot1", WEAR)
+        .texture("TexSlot2", "objects/test/wear_ddna.dds")
+        .texture("TexSlot6", "objects/test/wear_spec.dds")
+        .texture("TexSlot7", DETAIL);
+    super::panel_status(parent, &primary, &wear)
+}
+
+#[test]
+fn a_separate_neutral_pattern_preserves_vertex_wear_between_paints() -> TestResult {
+    const PATTERN: &str = "objects/test/finish_pattern.dds";
+    const WHITE: &str = "1,1,1";
+    let model = panels([255; FACE_VERTICES], 255)?;
+    let options = GlbOptions::default().with_colour_samples();
+    let loader = tiles()?;
+    let status = patterned_paint("1", WHITE, PATTERN);
+    let blend = [0.125, 0.0, 0.375];
+    check(
+        paint_samples(&model, &loader, &options, &status)?,
+        [PRIMARY, blend],
+    );
+    for alternative in [
+        patterned_paint("0", WHITE, PATTERN),
+        patterned_paint("1", "1,0,0", PATTERN),
+        patterned_paint("1", WHITE, "objects/test/stencil_mask.dds"),
+    ] {
+        super::mixed::check_fallback(&alternative)?;
+        let [caps, sides] = paint_samples(&model, &loader, &options, &alternative)?;
+        assert_eq!(caps, sides, "a contested stencil cannot use vertex wear");
+    }
     Ok(())
 }

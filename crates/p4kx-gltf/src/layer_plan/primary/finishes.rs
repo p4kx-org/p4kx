@@ -41,17 +41,21 @@ pub(super) fn neutral_stencil(material: &Material) -> bool {
         .all(|key| material.public_colour(key).is_some_and(preview::white))
 }
 
-pub(super) fn wear_inputs(material: &Material) -> bool {
-    if !flag(material, "STENCIL_MAP") {
-        return material.textures.is_empty();
-    }
+pub(super) fn neutral_overlay(material: &Material, role: TextureRole) -> bool {
     material.textures.len() == 1
         && neutral_stencil(material)
         && material
             .public_param("StencilTintOverride")
             .is_some_and(|[value, ..]| value.to_bits() == 1.0_f32.to_bits())
-        && image(material, "TexSlot7")
-            .is_some_and(|file| TextureRole::of("TexSlot7", file) == TextureRole::Mask)
+        && super::inputs::mapped_as(material, p4kx_model::STENCIL_SLOT, role)
+}
+
+pub(super) fn wear_inputs(material: &Material) -> bool {
+    if flag(material, "STENCIL_MAP") {
+        neutral_overlay(material, TextureRole::Mask)
+    } else {
+        material.textures.is_empty()
+    }
 }
 
 pub(super) fn reflected_panel(surface: &LayerSurface) -> bool {
