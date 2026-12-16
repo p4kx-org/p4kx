@@ -3,7 +3,8 @@
 
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart, TextureLoadError, layered_base_texture};
 use p4kx_model::{MaterialStatus, Model, Transform};
-use p4kx_testkit::{TestMtl, TestMtlMaterial};
+use p4kx_testkit::gltf::{Primitive, Semantic};
+use p4kx_testkit::{TestModel, TestMtl, TestMtlMaterial};
 
 use super::{
     DIFFUSE, DIFFUSE_PIXEL, NAME, ORIGINAL_SPECULAR, REFLECTED_PIXEL, SPECULAR, cube_materials,
@@ -115,7 +116,10 @@ fn glb_uses_intact_paint_only_for_two_failed_wear_maps() -> TestResult {
 }
 
 fn split_wear() -> Result<Model, Box<dyn std::error::Error>> {
-    let mut model = read_cube()?;
+    with_split_wear(read_cube()?)
+}
+
+fn with_split_wear(mut model: Model) -> Result<Model, Box<dyn std::error::Error>> {
     let mesh = model
         .lods
         .first_mut()
@@ -131,6 +135,80 @@ fn split_wear() -> Result<Model, Box<dyn std::error::Error>> {
     colours.get_mut(vertex as usize).ok_or("side vertex")?[0] -= 1;
     mesh.colours = Some(colours);
     Ok(model)
+}
+
+fn assert_unmapped_caps(caps: &Primitive<'_>) {
+    let material = caps.material();
+    let paint = material.pbr_metallic_roughness();
+    assert!(
+        caps.get(&Semantic::TexCoords(0)).is_none(),
+        "unusable UVs must be omitted"
+    );
+    assert!(
+        paint.base_color_texture().is_none(),
+        "unmapped caps cannot sample a colour map"
+    );
+    assert!(
+        paint.metallic_roughness_texture().is_none(),
+        "unmapped caps cannot sample a finish map"
+    );
+    assert_eq!(
+        paint.base_color_factor().map(f32::to_bits),
+        [0.25_f32, 0.5, 0.75, 1.0].map(f32::to_bits),
+        "unworn caps must keep their solid primary paint"
+    );
+    assert!(
+        (paint.roughness_factor() - 0.6).abs() < 1e-6,
+        "unworn caps must keep primary roughness"
+    );
+    assert!(
+        paint.metallic_factor() < f32::EPSILON,
+        "the intact paint is dielectric"
+    );
+}
+
+#[test]
+fn textured_paint_without_primary_uvs_keeps_the_unworn_finish() -> TestResult {
+    let mut model = split_wear()?;
+    model.lods[0].meshes[0].uvs.clear();
+    let panel = panels([1.0; 3]);
+    let scene = plate(&model, &panel)?;
+    let loader = Stub::default();
+    let (glb, _) = write(&scene, &textured(), &loader)?;
+    let mut primitives = glb.document.meshes().flat_map(|mesh| mesh.primitives());
+    assert_unmapped_caps(&primitives.next().ok_or("missing caps")?);
+    let sides = primitives.next().ok_or("missing sides")?.material();
+    let mixed = sides.pbr_metallic_roughness().roughness_factor();
+    assert!((mixed - 0.817).abs() < 1e-6, "mixed sides yielded {mixed}");
+    assert!(loader.calls().is_empty(), "neither range has usable UVs");
+    Ok(())
+}
+
+#[test]
+fn textured_paint_with_repaired_cap_uvs_keeps_the_sides_mapped() -> TestResult {
+    let cube = TestModel::cube().with_uv(0, [f32::NAN, 0.0]);
+    let model = with_split_wear(crate::rig::piece_model(&cube)?)?;
+    let panel = panels([1.0; 3]);
+    let scene = plate(&model, &panel)?;
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)
+        .with(SPECULAR, &uniform(REFLECTED_PIXEL)?);
+    let (glb, _) = write(&scene, &textured(), &loader)?;
+    let mut primitives = glb.document.meshes().flat_map(|mesh| mesh.primitives());
+    assert_unmapped_caps(&primitives.next().ok_or("missing caps")?);
+    let sides = primitives.next().ok_or("missing sides")?;
+    assert!(
+        sides.get(&Semantic::TexCoords(0)).is_some(),
+        "valid side UVs must survive"
+    );
+    let material = sides.material();
+    let mixed = material.pbr_metallic_roughness();
+    assert!(
+        mixed.base_color_texture().is_some(),
+        "mapped sides lost wear"
+    );
+    Ok(())
 }
 
 #[test]

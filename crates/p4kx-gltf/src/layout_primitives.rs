@@ -26,6 +26,7 @@ fn flat_colour(
     material: &Material,
     mesh: &Mesh,
     indices: &[u32],
+    primary_uvs: bool,
     options: &GlbOptions,
 ) -> PrimitiveColour {
     if options.vertex_colours != VertexColours::Tints
@@ -37,11 +38,11 @@ fn flat_colour(
     layer_fallback::VertexWear::from_indices(mesh, indices)
         .paint(material)
         .map_or(PrimitiveColour::Material, |paint| match options.materials {
-            MaterialMode::Colours => PrimitiveColour::Intact {
+            MaterialMode::Textures if primary_uvs => PrimitiveColour::Unworn,
+            MaterialMode::Colours | MaterialMode::Textures => PrimitiveColour::Intact {
                 colour: paint.colour.map(f32::to_bits),
                 roughness: paint.roughness.to_bits(),
             },
-            MaterialMode::Textures => PrimitiveColour::Unworn,
         })
 }
 
@@ -84,13 +85,14 @@ impl<'m> Layout<'m> {
                 continue;
             };
             let material = materials.material(slot);
+            let primary_uvs = mesh.has_intact_primary_uvs(indices);
             drawn.push(DrawableSubmesh {
                 ordinal,
                 source: submesh,
                 indices,
-                flat_colour: flat_colour(material, mesh, indices, options),
+                flat_colour: flat_colour(material, mesh, indices, primary_uvs, options),
                 colours: options.vertex_colours.admits(material),
-                primary_uvs: mesh.has_intact_primary_uvs(indices),
+                primary_uvs,
                 stencil_uvs: options.stencil_uvs
                     && mesh.second_uvs.is_some()
                     && primary::requests_stencil_uvs(material)

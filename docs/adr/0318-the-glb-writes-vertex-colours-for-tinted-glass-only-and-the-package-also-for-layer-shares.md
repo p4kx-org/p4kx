@@ -33,6 +33,9 @@ GLB cannot be right.
   is proportional to one minus vertex red. When every referenced red
   byte is 255, the colour GLB uses just the base paint. Evaluate the
   range per primitive because a slot can span worn and intact areas.
+  In a textured GLB, a primitive without intact primary UVs uses the same
+  solid paint and roughness. Neighbouring primitives with intact UVs can
+  still use the textures of that slot.
   In sampled mode, two failed map reads also leave the base intact.
   A size limit cannot establish a missing map.
 - **Package.** The package writers (entity, interior, character and creature meshes) set that option, so
