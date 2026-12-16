@@ -311,8 +311,9 @@ The exporter requests mip 4 and computes one colour per glTF primitive. It reads
 at each triangle's UV centroid with repeating coordinates and weights the linear RGB
 by model-space triangle area. Primitives sharing one material slot can therefore show
 different colours. Several UV islands within one primitive still share a flat colour.
-A mesh with missing or repaired primary UVs keeps the plain colour. Secondary UVs
-cannot select an atlas region.
+A primitive with missing or repaired primary UVs keeps the plain colour. Other
+primitives in the same mesh can still sample the atlas. Secondary UVs cannot
+select an atlas region.
 
 For an alpha-tested surface the exporter requests mip 4 and averages only texels
 whose opacity meets or exceeds the cutoff. Each passing texel contributes equally.

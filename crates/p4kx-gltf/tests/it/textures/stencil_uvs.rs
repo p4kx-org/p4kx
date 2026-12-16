@@ -29,9 +29,18 @@ fn surface() -> TestMtlMaterial {
 }
 
 fn skin(material: &TestMtlMaterial) -> Result<Model, Box<dyn Error>> {
-    let source = TestModel::two_bone_skin()
-        .with_normals(TestNormals::Compressed)
-        .with_second_uvs([[0.5, 0.25], [0.75, 0.5], [0.0, 0.0], [1.0, 0.0]].repeat(6));
+    skin_from(material, &source_mesh().with_second_uvs(second_set()))
+}
+
+fn source_mesh() -> TestModel {
+    TestModel::two_bone_skin().with_normals(TestNormals::Compressed)
+}
+
+fn second_set() -> Vec<[f32; 2]> {
+    [[0.5, 0.25], [0.75, 0.5], [0.0, 0.0], [1.0, 0.0]].repeat(6)
+}
+
+fn skin_from(material: &TestMtlMaterial, source: &TestModel) -> Result<Model, Box<dyn Error>> {
     let mut companions = |path: CompanionPath<'_>| -> Result<Option<Vec<u8>>, CompanionError> {
         Ok(match path {
             CompanionPath::Sibling("ship.skinm") => Some(source.cgfm()),
@@ -94,6 +103,45 @@ fn one_shared_accessor_preserves_coordinates_weights_and_indices() -> TestResult
             glb.indices(&new.indices().ok_or("stencilled indices")?),
             plain.indices(&old.indices().ok_or("plain indices")?),
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn repairs_limit_stencil_loss_to_primitives_using_the_damaged_vertices() -> TestResult {
+    let both = (true, true);
+    let primary = (true, false);
+    let neither = (false, false);
+    for (first_bad, second_bad, expected) in [
+        (Some(0), None, [neither, both]),
+        (None, Some(0), [primary, both]),
+        (Some(0), Some(0), [neither, both]),
+        (None, Some(CAP_VERTICES), [both, primary]),
+        (Some(0), Some(CAP_VERTICES), [neither, primary]),
+    ] {
+        let mut source = source_mesh();
+        if let Some(vertex) = first_bad {
+            source = source.with_uv(vertex, [f32::NAN, 0.0]);
+        }
+        let mut second = second_set();
+        if let Some(vertex) = second_bad {
+            second.get_mut(vertex).ok_or("second UV")?[1] = f32::INFINITY;
+        }
+        let model = skin_from(&surface(), &source.with_second_uvs(second))?;
+        let options = GlbOptions::default().with_stencil_uvs();
+        let glb = p4kx_testkit::check_glb(&bytes(&model, &options)?)?;
+        let mesh = glb.document.meshes().next().ok_or("mesh")?;
+        let bindings: Vec<_> = mesh
+            .primitives()
+            .map(|p| {
+                let stencil = p.get(&Semantic::TexCoords(1));
+                if let Some(coords) = &stencil {
+                    assert!(glb.floats(coords).iter().all(|value| value.is_finite()));
+                }
+                (p.get(&Semantic::TexCoords(0)).is_some(), stencil.is_some())
+            })
+            .collect();
+        assert_eq!(bindings, expected, "UV0 {first_bad:?}, UV1 {second_bad:?}");
     }
     Ok(())
 }

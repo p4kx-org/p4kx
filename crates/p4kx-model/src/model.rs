@@ -172,6 +172,8 @@ pub struct Mesh {
     pub non_finite_primary_uvs: usize,
     // Mesh-local vertex indices in strictly increasing order.
     pub(crate) repaired_primary_uvs: Vec<u32>,
+    // Sorted secondary repairs excluding vertices already counted in the primary set.
+    pub(crate) repaired_secondary_only_uvs: Vec<u32>,
     /// The number of vertices with a non-finite UV component read as zero in either set.
     pub non_finite_uvs: usize,
     /// The triangle list: three vertex indices per triangle, every one below the vertex count.

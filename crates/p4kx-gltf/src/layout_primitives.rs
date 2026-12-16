@@ -47,12 +47,12 @@ fn flat_colour(
 
 fn stencil_coordinates(mesh: &Mesh) -> Option<&[[f32; 2]]> {
     let second = mesh.second_uvs.as_deref()?;
-    // The decoder substitutes zero for invalid UVs and counts the repaired vertices.
-    (mesh.non_finite_uvs == 0
-        && mesh.uvs.len() == mesh.positions.len()
-        && second.len() == mesh.positions.len()
-        && second.iter().flatten().all(|value| value.is_finite()))
-    .then_some(second)
+    // The accessor stores every vertex, including those outside the selected primitive.
+    second
+        .iter()
+        .flatten()
+        .all(|value| value.is_finite())
+        .then_some(second)
 }
 
 #[expect(
@@ -94,6 +94,7 @@ impl<'m> Layout<'m> {
                 stencil_uvs: options.stencil_uvs
                     && mesh.second_uvs.is_some()
                     && primary::requests_stencil_uvs(material)
+                    && mesh.has_intact_uv_pair(indices)
                     && second.is_some_and(|uvs| varies_on(uvs, indices)),
             });
         }

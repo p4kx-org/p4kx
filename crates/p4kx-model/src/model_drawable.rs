@@ -25,6 +25,13 @@ impl Lod {
     }
 }
 
+fn avoids_repairs(indices: &[u32], repairs: &[u32]) -> bool {
+    repairs.is_empty()
+        || indices
+            .iter()
+            .all(|index| repairs.binary_search(index).is_err())
+}
+
 impl Mesh {
     /// Returns the physical IVO source that supplied the mesh's stream vertices.
     #[must_use]
@@ -42,10 +49,19 @@ impl Mesh {
         {
             return false;
         }
-        self.repaired_primary_uvs.is_empty()
-            || indices
-                .iter()
-                .all(|index| self.repaired_primary_uvs.binary_search(index).is_err())
+        avoids_repairs(indices, &self.repaired_primary_uvs)
+    }
+
+    /// Checks that both decoded UV sets cover these mesh-local indices without repairs.
+    #[must_use]
+    pub fn has_intact_uv_pair(&self, indices: &[u32]) -> bool {
+        self.second_uvs
+            .as_ref()
+            .is_some_and(|uvs| uvs.len() == self.positions.len())
+            && self.has_intact_primary_uvs(indices)
+            && self.non_finite_uvs
+                == self.repaired_primary_uvs.len() + self.repaired_secondary_only_uvs.len()
+            && avoids_repairs(indices, &self.repaired_secondary_only_uvs)
     }
 
     /// Returns the nonempty index range of this submesh when the mesh carries geometry.

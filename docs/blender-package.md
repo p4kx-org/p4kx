@@ -722,8 +722,10 @@ palette tint or either available image preserves the usual blend.
 
 A `HardSurface` primitive with `STENCIL_MAP`, a positive `UseUV2ForStencil` and a file
 in `TexSlot7` can carry `TEXCOORD_1` in the packaged GLB. The writer requires complete
-UV streams without repaired coordinates and a second set that varies over the primitive's
-indices. Check the primitive's attributes when several materials share a mesh.
+UV streams and a second set that varies over the primitive's indices. A repaired vertex
+in either set disqualifies only the primitives that use it. If only the second set
+needs repair, the primary texture coordinates remain available. All values in a shared
+accessor must be finite.
 These coordinates let artists inspect the stencil placement in Blender. The importer
 keeps the underlying paint because the mask's colour mixing rules are unknown.
 This stencil is separate from the stencil decals described below.
