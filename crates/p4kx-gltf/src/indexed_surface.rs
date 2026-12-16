@@ -10,7 +10,7 @@ use crate::axes;
 
 /// Hashes indexed positions in glTF axes and primary UVs as little-endian floats.
 pub(crate) fn fingerprint(mesh: &Mesh, indices: &[u32]) -> Option<[u8; 32]> {
-    if mesh.non_finite_primary_uvs != 0 || mesh.positions.len() != mesh.uvs.len() {
+    if !mesh.has_intact_primary_uvs(indices) {
         return None;
     }
     let mut hash = Sha256::new();
@@ -23,4 +23,36 @@ pub(crate) fn fingerprint(mesh: &Mesh, indices: &[u32]) -> Option<[u8; 32]> {
         }
     }
     Some(hash.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use p4kx_chunks::ChunkFile;
+    use p4kx_model::{CompanionError, CompanionPath, Model};
+    use p4kx_testkit::TestModel;
+
+    #[test]
+    fn only_a_range_using_the_repaired_vertex_loses_its_fingerprint() -> Result<(), Box<dyn Error>>
+    {
+        let cube = TestModel::cube().with_uv(0, [f32::NAN, 0.0]).single_file();
+        let file = ChunkFile::parse(cube.cgf())?;
+        let mut absent =
+            |_: CompanionPath<'_>| -> Result<Option<Vec<u8>>, CompanionError> { Ok(None) };
+        let model = Model::read("cube.cgf", &file, &mut absent)?;
+        let mesh = model
+            .lods
+            .first()
+            .and_then(|lod| lod.meshes.first())
+            .ok_or("missing cube mesh")?;
+        let [caps, sides] = mesh.submeshes.as_slice() else {
+            return Err("missing cube ranges".into());
+        };
+        let caps = mesh.submesh_indices(caps).ok_or("missing caps")?;
+        let sides = mesh.submesh_indices(sides).ok_or("missing sides")?;
+        assert!(super::fingerprint(mesh, caps).is_none());
+        assert!(super::fingerprint(mesh, sides).is_some());
+        Ok(())
+    }
 }

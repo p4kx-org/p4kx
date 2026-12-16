@@ -284,12 +284,8 @@ fn push_mesh(
     let mut attributes = BTreeMap::new();
     let block = |index: usize| layout.blocks.get(index).copied();
     if let Some(positions) = block(mesh.positions) {
-        let accessor = push_accessor(
-            root,
-            buffer,
-            &positions,
-            Some((mesh.min.as_slice(), mesh.max.as_slice())),
-        );
+        let bounds = (mesh.min.as_slice(), mesh.max.as_slice());
+        let accessor = push_accessor(root, buffer, &positions, Some(bounds));
         attributes.insert(Valid(Semantic::Positions), accessor);
     }
     for (index, semantic) in [
@@ -312,13 +308,16 @@ fn push_mesh(
         .filter_map(|primitive| {
             let indices = block(primitive.indices)?;
             let mut attributes = attributes.clone();
+            if !primitive.primary_uvs {
+                attributes.remove(&Valid(Semantic::TexCoords(0)));
+            }
             if let Some(colours) = colours.filter(|_| primitive.colours) {
                 attributes.insert(Valid(Semantic::Colors(0)), colours);
             }
             if let Some(uvs) = stencil_uvs.filter(|_| primitive.stencil_uvs) {
                 attributes.insert(Valid(Semantic::TexCoords(1)), uvs);
             }
-            let usage = mesh.material_use(primitive);
+            let usage = primitive.material_use();
             Some(Primitive {
                 attributes,
                 indices: Some(push_accessor(root, buffer, &indices, None)),

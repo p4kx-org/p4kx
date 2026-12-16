@@ -38,6 +38,7 @@ pub(crate) struct PrimitiveLayout {
     pub(crate) flat_colour: PrimitiveColour,
     /// Whether the primitive carries the mesh's vertex colours as `COLOR_0`.
     pub(crate) colours: bool,
+    pub(crate) primary_uvs: bool,
     pub(crate) stencil_uvs: bool,
 }
 
@@ -82,12 +83,12 @@ pub(crate) struct MeshLayout {
     pub(crate) max: [f32; 3],
 }
 
-impl MeshLayout {
-    pub(crate) const fn material_use(&self, primitive: &PrimitiveLayout) -> MaterialUse {
+impl PrimitiveLayout {
+    pub(crate) const fn material_use(&self) -> MaterialUse {
         MaterialUse {
-            id: primitive.material_id,
-            has_uvs: self.uvs.is_some(),
-            flat_colour: primitive.flat_colour,
+            id: self.material_id,
+            has_uvs: self.primary_uvs,
+            flat_colour: self.flat_colour,
         }
     }
 }
@@ -227,8 +228,10 @@ impl<'m> Layout<'m> {
             .as_ref()
             .filter(|normals| normals.len() == mesh.positions.len())
             .map(|normals| self.push(BlockData::Normals(normals)));
-        let uvs =
-            (mesh.uvs.len() == mesh.positions.len()).then(|| self.push(BlockData::Uvs(&mesh.uvs)));
+        let uvs = primitives
+            .iter()
+            .any(|drawn| drawn.primary_uvs)
+            .then(|| self.push(BlockData::Uvs(&mesh.uvs)));
         let tangents = mesh
             .tangents
             .as_ref()
@@ -283,11 +286,7 @@ impl<'m> Layout<'m> {
             .meshes
             .iter()
             .filter(|mesh| mesh.part == part)
-            .flat_map(|mesh| {
-                mesh.primitives
-                    .iter()
-                    .map(move |primitive| mesh.material_use(primitive))
-            })
+            .flat_map(|mesh| mesh.primitives.iter().map(PrimitiveLayout::material_use))
             .collect();
         uses.sort_unstable();
         uses.dedup();

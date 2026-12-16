@@ -108,20 +108,29 @@ pub(super) fn sample(
         let Some(source) = instance.lod.and_then(|lod| lod.meshes.get(mesh.model_mesh)) else {
             continue;
         };
-        if mesh.uvs.is_none() || source.non_finite_primary_uvs > 0 {
-            continue;
-        }
-        for primitive in &mut mesh.primitives {
+        for primitive in mesh
+            .primitives
+            .iter_mut()
+            .filter(|primitive| primitive.primary_uvs)
+        {
             let Some(slot) = instance.plan.slot(primitive.material_id) else {
                 continue;
             };
-            if let Some((path, material)) = paths.get(&(mesh.part, slot)) {
-                groups
-                    .entry(path)
-                    .or_insert_with(|| (*material, Vec::new()))
-                    .1
-                    .push((source, primitive));
-            }
+            let Some((path, material)) = paths.get(&(mesh.part, slot)) else {
+                continue;
+            };
+            let Some(indices) = source
+                .submeshes
+                .get(primitive.model_submesh)
+                .and_then(|submesh| source.submesh_indices(submesh))
+            else {
+                continue;
+            };
+            groups
+                .entry(path)
+                .or_insert_with(|| (*material, Vec::new()))
+                .1
+                .push((source, indices, primitive));
         }
     }
     for (path, (material, regions)) in groups {
@@ -132,14 +141,7 @@ pub(super) fn sample(
         let Some(image) = image else {
             continue;
         };
-        for (mesh, primitive) in regions {
-            let Some(indices) = mesh
-                .submeshes
-                .get(primitive.model_submesh)
-                .and_then(|submesh| mesh.submesh_indices(submesh))
-            else {
-                continue;
-            };
+        for (mesh, indices, primitive) in regions {
             primitive.flat_colour = crate::atlas_colour(&image, indices, |vertex| {
                 let v = vertex as usize;
                 Some((*mesh.positions.get(v)?, *mesh.uvs.get(v)?))

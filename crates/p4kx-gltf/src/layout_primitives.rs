@@ -18,6 +18,7 @@ pub(super) struct DrawableSubmesh<'m> {
     indices: &'m [u32],
     flat_colour: PrimitiveColour,
     pub(super) colours: bool,
+    pub(super) primary_uvs: bool,
     pub(super) stencil_uvs: bool,
 }
 
@@ -89,6 +90,7 @@ impl<'m> Layout<'m> {
                 indices,
                 flat_colour: flat_colour(material, mesh, indices, options),
                 colours: options.vertex_colours.admits(material),
+                primary_uvs: mesh.has_intact_primary_uvs(indices),
                 stencil_uvs: options.stencil_uvs
                     && mesh.second_uvs.is_some()
                     && primary::requests_stencil_uvs(material)
@@ -116,6 +118,7 @@ impl<'m> Layout<'m> {
                 model_submesh: drawn.ordinal,
                 flat_colour: drawn.flat_colour,
                 colours: drawn.colours,
+                primary_uvs: drawn.primary_uvs,
                 stencil_uvs: drawn.stencil_uvs,
             })
             .collect()

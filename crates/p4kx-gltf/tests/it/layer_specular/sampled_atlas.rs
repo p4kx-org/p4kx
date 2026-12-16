@@ -7,7 +7,7 @@ use std::error::Error;
 
 use p4kx_gltf::{ATLAS_MIP, GlbOptions, TextureLoadError};
 use p4kx_model::{Mesh, Model};
-use p4kx_testkit::{CheckedGlb, TestMtl, TestMtlMaterial};
+use p4kx_testkit::{CheckedGlb, TestModel, TestMtl, TestMtlMaterial};
 
 use super::{NAME, colour_samples};
 use crate::layer_textures;
@@ -221,6 +221,39 @@ fn tinted_and_alpha_tested_atlas_panels_keep_their_authored_material() -> TestRe
     ] {
         let model = panels(material)?;
         check_flat(&model)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn repaired_vertices_exclude_only_their_own_atlas_islands() -> TestResult {
+    const CAP: usize = 0;
+    const SIDE: usize = CAP_VERTICES;
+    const FLAT: [f32; 3] = [1.0; 3];
+    let red = [p4kx_model::srgb8_to_linear(RED[0]), 0.0, 0.0];
+    let options = GlbOptions::default().with_colour_samples();
+    for (repairs, expected) in [
+        (&[CAP][..], [FLAT, BLUE_LINEAR]),
+        (&[SIDE], [red, FLAT]),
+        (&[CAP, SIDE], [FLAT, FLAT]),
+    ] {
+        let mut cube = TestModel::cube();
+        for &vertex in repairs {
+            cube = cube.with_uv(vertex, [f32::NAN, 0.0]);
+        }
+        let mut model = shared_slot(crate::rig::piece_model(&cube)?)?;
+        model.materials = layer_textures::status(
+            &super::cube_materials(colour_samples::panel(ATLAS)),
+            Vec::new(),
+        );
+        let loader = atlas()?;
+        let sampled = colour_samples::colours(&model, &options, &loader)?;
+        check_primitives(&sampled, expected)?;
+        if repairs.len() == 2 {
+            assert!(loader.calls().is_empty(), "no eligible island");
+        } else {
+            assert_eq!(loader.calls(), [(ATLAS.to_owned(), ATLAS_MIP)]);
+        }
     }
     Ok(())
 }

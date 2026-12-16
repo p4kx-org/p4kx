@@ -7,6 +7,7 @@ mod gloss;
 mod mapping;
 mod metals;
 mod parallax_decals;
+mod primary_uvs;
 mod reports;
 mod stencil;
 mod stencil_uvs;
