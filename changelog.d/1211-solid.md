@@ -10,3 +10,6 @@
 - Blender uses the authored detail strength and panel shading on
   Caterpillar, Ironclad Assault and Crusader exterior paint. Inactive
   detail maps no longer brighten ARGO and Star Runner paint.
+- Blender Solid view weights sampled paint and wear by surface area.
+  Small, densely triangulated patches no longer dominate the material
+  colour, and alternating UV islands contribute to the preview.

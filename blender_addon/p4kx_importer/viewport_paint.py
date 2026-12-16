@@ -8,7 +8,7 @@ from __future__ import annotations
 from array import array
 from collections.abc import Iterable
 from dataclasses import dataclass
-from math import isclose
+from math import isclose, isfinite
 from typing import TYPE_CHECKING
 
 from .glb_material_slots import ViewportFactor
@@ -197,14 +197,17 @@ def fill_glass_colours(
             continue
         for face in mesh.polygons:
             total = slots.get(face.material_index)
-            if total is None or not face.area:
+            if total is None:
+                continue
+            area = face.area
+            if area <= 0 or not isfinite(area):
                 continue
             indices = face.vertices if attribute.domain == "POINT" else face.loop_indices
-            share = face.area / len(indices)
+            share = area / len(indices)
             for index in indices:
                 for i, value in enumerate(attribute.data[index].color):
                     total[i] += value * share
-            total[4] += face.area
+            total[4] += area
     for material, (red, green, blue, alpha, area) in totals.items():
         if not area:
             continue

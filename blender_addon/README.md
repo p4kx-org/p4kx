@@ -25,10 +25,11 @@ importer that ships with Blender must be enabled. Optional DDS textures written 
   specular, alpha). Unknown shaders also produce a warning.
   In Workbench, select Material as the colour source to preview solid paint.
   The importer uses the shader base colour or the indexed GLB paint factor.
-  For texture-driven finishes it samples up to 64 face centres per mesh
-  slot and combines diffuse colour, reflection and supported detail or
-  macro shading in linear light. Fully transparent cutout samples do not
-  contribute. A constant metal base can also use its vertex wear weights.
+  For texture-driven finishes it samples up to 128 face centres per mesh
+  slot and weighs them by the local surface area they represent. It combines
+  diffuse colour, reflection and supported detail or macro shading in linear
+  light. Samples below the alpha cutoff are excluded. A constant metal base
+  can also use its vertex wear weights.
   For other opaque paints, the importer can use a linear colour sampled
   from the package images and stored in the indexed GLB material's
   `p4kx_solid` extras. This requires matching paint factors, available

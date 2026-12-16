@@ -773,11 +773,17 @@ metal leaves the diffuse tint in place. The shader and Solid view multiply
 the tile by that tint. The plain material uses the same tint without the tile.
 
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
-their display colour from the reflection map. The importer samples up to
-64 face centres per mesh and material slot. Only samples whose diffuse alpha
-exceeds the cutout threshold contribute. This requires an opacity channel,
-a unit specular multiplier, black diffuse and no vertex tint. The material
-graph keeps its existing colour and alpha connections.
+their display colour from the reflection map. This requires an opacity
+channel, a unit specular multiplier, black diffuse and no vertex tint.
+The material graph keeps its existing colour and alpha connections.
+
+For mesh-sampled finishes, the importer averages linear colours by local
+surface area across all meshes sharing a material. It samples every face
+centre up to 128 faces per mesh and material slot. For larger sets it
+chooses one centre per equal-area interval and varies the position within
+each interval to avoid picking only one of two alternating UV regions.
+Faces with zero or invalid area and samples below the diffuse alpha cutoff
+do not contribute. The importer blends vertex wear before averaging.
 
 On a two-layer surface with solid nonmetallic paint, a neutral wear layer can depend
 on both a diffuse and a specular image. If the source names both images and neither

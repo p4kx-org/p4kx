@@ -913,10 +913,10 @@ def test_bad_uv_discards_only_its_face_and_corresponding_wear_weight(invalid):
         color_attributes=SimpleNamespace(active_color=attribute),
         materials=[painted, other, flat],
         polygons=Faces([
-            SimpleNamespace(material_index=0, loop_indices=range(3)),
-            SimpleNamespace(material_index=0, loop_indices=range(3, 6)),
-            SimpleNamespace(material_index=1, loop_indices=range(6, 9)),
-            SimpleNamespace(material_index=2, loop_indices=range(9, 12)),
+            SimpleNamespace(area=1.0, material_index=0, loop_indices=range(3)),
+            SimpleNamespace(area=1.0, material_index=0, loop_indices=range(3, 6)),
+            SimpleNamespace(area=1.0, material_index=1, loop_indices=range(6, 9)),
+            SimpleNamespace(area=1.0, material_index=2, loop_indices=range(9, 12)),
         ]),
     )
     tile = coat(reflection=False)
@@ -938,8 +938,8 @@ def test_centre_samples_stay_in_the_matching_material_slot():
         uv_layers=SimpleNamespace(active=SimpleNamespace(data=uv)),
         materials=[painted, untouched, other],
         polygons=Faces([
-            SimpleNamespace(material_index=0, loop_indices=range(3)),
-            SimpleNamespace(material_index=2, loop_indices=range(3, 6)),
+            SimpleNamespace(area=1.0, material_index=0, loop_indices=range(3)),
+            SimpleNamespace(area=1.0, material_index=2, loop_indices=range(3, 6)),
         ]),
     )
     objects = [SimpleNamespace(type="MESH", data=data)]

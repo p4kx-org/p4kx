@@ -117,7 +117,7 @@ def sampled_colour(desc, context, factor, images, *, red, domain, spec=None, map
     material = type("Material", (), vars(viewport_material()))()
     coat = viewport_paint(material, desc, context, spec, factor)
     indices = range(3)
-    face = SimpleNamespace(material_index=0, vertices=indices, loop_indices=indices)
+    face = SimpleNamespace(area=1.0, material_index=0, vertices=indices, loop_indices=indices)
     attribute = SimpleNamespace(domain=domain, data=[SimpleNamespace(color=(red, 0, 0, 1))] * 3)
     mesh = SimpleNamespace(
         materials=[material], polygons=Faces([face]),
@@ -279,6 +279,8 @@ def test_glass_uses_its_own_linear_vertices_and_only_film_uses_alpha(domain, fil
     attribute = SimpleNamespace(domain=domain, data=[SimpleNamespace(color=c) for c in rgba])
     faces = [
         SimpleNamespace(material_index=0, area=42),
+        SimpleNamespace(material_index=1, area=float("nan")),
+        SimpleNamespace(material_index=1, area=float("inf")),
         SimpleNamespace(material_index=1, area=1, vertices=(0, 1, 2), loop_indices=(2, 1, 0)),
         SimpleNamespace(material_index=1, area=3, vertices=(3, 4, 5), loop_indices=(4, 5, 3)),
     ]
