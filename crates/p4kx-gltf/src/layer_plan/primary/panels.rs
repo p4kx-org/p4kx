@@ -68,7 +68,7 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
         }
         return super::flag(material, "VERTCOLORS")
             && material.string_gen_mask.split('%').all(super::panel_flag)
-            && (super::single_tile(material, surface) || panel_diffuse(surface));
+            && (super::inputs::single_tile(material, surface) || panel_diffuse(surface));
     }
     // A macro shading map does not replace the tiled colour of the active coat.
     macro_layout(material, &[])

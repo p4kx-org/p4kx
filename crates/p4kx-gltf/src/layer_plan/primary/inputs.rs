@@ -3,7 +3,7 @@
 
 //! Separates finishing maps from the colour of an opaque panel.
 
-use p4kx_model::{DIFFUSE_SLOT, Material, STENCIL_SLOT, TextureRole};
+use p4kx_model::{DIFFUSE_SLOT, LayerSurface, Material, STENCIL_SLOT, TextureRole};
 
 use super::finishes::image;
 use super::{flag, panels};
@@ -24,6 +24,103 @@ pub(crate) fn requests_stencil_uvs(material: &Material) -> bool {
             slot.map.eq_ignore_ascii_case(STENCIL_SLOT)
                 && texture_roles::canonical(&slot.file).is_some()
         })
+}
+
+pub(super) fn paired_slots<'a>(
+    surface: &'a LayerSurface,
+    first: &str,
+    second: &str,
+) -> Option<&'a str> {
+    let mut matched = surface.textures.iter().filter(|slot| {
+        slot.map.eq_ignore_ascii_case(first) || slot.map.eq_ignore_ascii_case(second)
+    });
+    let (Some(a), Some(b), None) = (matched.next(), matched.next(), matched.next()) else {
+        return None;
+    };
+    (!a.map.eq_ignore_ascii_case(&b.map) && a.file.eq_ignore_ascii_case(&b.file))
+        .then_some(a.file.as_str())
+}
+
+/// A paired reflection tile contributes no diffuse image under resolved paint.
+pub(super) fn palette_reflection(material: &Material, surface: &LayerSurface) -> bool {
+    let Some((base, wear, weight)) = panels::panel_pair(material) else {
+        return false;
+    };
+    weight == 0.0
+        && base.palette_slot() == wear.palette_slot()
+        && base.palette_slot().is_some()
+        && material.glow == 0.0
+        && preview::black(material.emissive)
+        && super::exactly_flags(
+            material,
+            &[
+                "VERTCOLORS",
+                "USE_DAMAGE_MAP",
+                "WEAR_LAYER",
+                "PARALLAX_OCCLUSION_MAPPING",
+                "MACRO_AO_MAP",
+            ],
+        )
+        && preview::white(surface.diffuse)
+        && preview::white(surface.specular)
+        && surface.textures.len() == 3
+        && surface
+            .textures
+            .iter()
+            .any(|slot| slot.is_layer_reflectance(false))
+        && surface.textures.iter().any(|slot| {
+            slot.map.eq_ignore_ascii_case(super::NORMAL.0)
+                && TextureRole::of(&slot.map, &slot.file) == TextureRole::Normal
+        })
+        && paired_slots(surface, super::REFLECTION.0, "TexSlot8").is_some()
+}
+
+pub(super) fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
+    if material.reads_vertex_colours() || material.glow != 0.0 || !preview::black(material.emissive)
+    {
+        return false;
+    }
+    let plain = super::exactly_flags(material, &["VERTCOLORS", "USE_DAMAGE_MAP"])
+        || super::exactly_flags(
+            material,
+            &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
+        );
+    if !plain {
+        return shared_diffuse(material, primary);
+    }
+    panels::panel_diffuse(primary)
+        || ((super::has_slots(primary, super::AUXILIARY_PANEL)
+            || super::has_slots(
+                primary,
+                &[
+                    super::COLOUR,
+                    super::NORMAL,
+                    ("TexSlot8", TextureRole::Other),
+                ],
+            ))
+            && super::diffuse_tile(primary).is_some())
+}
+
+fn shared_diffuse(material: &Material, surface: &LayerSurface) -> bool {
+    const MAPS: &[(&str, TextureRole)] = &[
+        super::COLOUR,
+        super::NORMAL,
+        super::DISPLACEMENT,
+        ("TexSlot6", TextureRole::Other),
+        ("TexSlot7", TextureRole::Other),
+        ("TexSlot8", TextureRole::Blend),
+    ];
+    super::exactly_flags(
+        material,
+        &[
+            "VERTCOLORS",
+            "USE_DAMAGE_MAP",
+            "USE_SPECULAR_MAPS",
+            "PARALLAX_OCCLUSION_MAPPING",
+        ],
+    ) && super::has_slots(surface, MAPS)
+        && paired_slots(surface, DIFFUSE_SLOT, super::REFLECTION.0).is_some()
+        && super::diffuse_path(surface).is_some()
 }
 
 fn separate_pattern(material: &Material) -> bool {

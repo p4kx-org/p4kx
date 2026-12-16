@@ -13,6 +13,7 @@ use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 
+mod bindings;
 mod coats;
 mod macro_paint;
 mod panels;

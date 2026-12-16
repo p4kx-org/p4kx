@@ -4,7 +4,7 @@
 //! Checks single-coat paint with auxiliary maps.
 
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
-use p4kx_model::{MaterialStatus, TintPalette, Transform};
+use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{NEUTRAL, PAINT, REFLECTION, check_diffuse_read, colour};
@@ -142,9 +142,17 @@ fn single_paint_keeps_the_tile_under_normal_and_height_maps() -> TestResult {
 }
 
 fn check_single_paint(parent: TestMtlMaterial, tile: &TestMtlMaterial) -> TestResult {
+    check_single_entry(parent, tile, PAINT)
+}
+
+fn check_single_entry(
+    parent: TestMtlMaterial,
+    tile: &TestMtlMaterial,
+    entry: TintEntry,
+) -> TestResult {
     let model = scene_support::read_cube()?;
     let status = status(parent, tile);
-    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    let palette = TintPalette::new("finish", [entry; 3], [1.0; 3]);
     let material = status
         .library()
         .and_then(|lib| lib.material(1))
@@ -188,6 +196,24 @@ fn check_single_paint(parent: TestMtlMaterial, tile: &TestMtlMaterial) -> TestRe
         "the exported pixel should match the preview"
     );
     Ok(())
+}
+
+#[test]
+fn the_single_diffuse_tile_survives_a_secondary_use_as_reflection() -> TestResult {
+    let flags = "%VERTCOLORS%USE_DAMAGE_MAP%PARALLAX_OCCLUSION_MAPPING%USE_SPECULAR_MAPS";
+    let surface = panel_tile("objects/test/coat_blend.dds")
+        .texture("TexSlot3", "objects/test/coat_displ.dds")
+        .texture("TexSlot6", DIFFUSE);
+    check_single_paint(panel().string_gen_mask(flags), &surface)
+}
+
+#[test]
+fn a_coloured_highlight_leaves_the_diffuse_tile_active() -> TestResult {
+    let entry = TintEntry {
+        specular: [0.33, 0.09, 0.0],
+        ..PAINT
+    };
+    check_single_entry(panel(), &tile(), entry)
 }
 
 #[test]

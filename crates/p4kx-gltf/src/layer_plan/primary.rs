@@ -112,7 +112,9 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     if preview::black(paint.tint) && !reflective {
         return None;
     }
-    if !(flag(material, "USE_SPECULAR_MAPS") && finishes::reflected_panel(surface))
+    let palette_only = inputs::palette_reflection(material, surface)
+        || (flag(material, "USE_SPECULAR_MAPS") && finishes::reflected_panel(surface));
+    if !palette_only
         && surface.textures.iter().any(|slot| {
             slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT) || slot.is_layer_reflectance(false)
         })
@@ -319,22 +321,6 @@ fn relief_panel(material: &Material) -> bool {
         })
 }
 
-fn single_tile(material: &Material, primary: &LayerSurface) -> bool {
-    // These auxiliary slots contribute neither base colour nor per-vertex coverage.
-    !material.reads_vertex_colours()
-        && material.glow == 0.0
-        && preview::black(material.emissive)
-        && (exactly_flags(material, &["VERTCOLORS", "USE_DAMAGE_MAP"])
-            || exactly_flags(
-                material,
-                &["VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"],
-            ))
-        && (panels::panel_diffuse(primary)
-            || ((has_slots(primary, AUXILIARY_PANEL)
-                || has_slots(primary, &[COLOUR, NORMAL, ("TexSlot8", TextureRole::Other)]))
-                && diffuse_tile(primary).is_some()))
-}
-
 /// Identifies the colour source of a tiled primary coat with no active wear layer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TileColour {
@@ -356,7 +342,9 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     }
     let coloured = preview::chromatic(paint.specular);
     let [base, wear] = material.layers.as_slice() else {
-        return (!coloured && single_tile(material, surface)).then_some(TileColour::Diffuse);
+        return (preview::preview_lighting(material) != preview::PreviewLighting::Metal
+            && inputs::single_tile(material, surface))
+        .then_some(TileColour::Diffuse);
     };
     let same_slot = base.palette_slot() == wear.palette_slot();
     let wear_surface = wear.surface.as_ref()?;

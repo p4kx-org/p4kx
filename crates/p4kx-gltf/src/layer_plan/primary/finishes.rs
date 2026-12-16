@@ -54,18 +54,11 @@ fn wear_inputs(material: &Material) -> bool {
 }
 
 pub(super) fn reflected_panel(surface: &LayerSurface) -> bool {
-    let mut maps = surface.textures.iter().filter(|slot| {
-        slot.map.eq_ignore_ascii_case(DIFFUSE_SLOT)
-            || slot.map.eq_ignore_ascii_case(super::REFLECTION.0)
-    });
-    let (Some(a), Some(b), None) = (maps.next(), maps.next(), maps.next()) else {
-        return false;
-    };
     // A duplicated reflection tile in the diffuse slot leaves the palette as the base colour.
-    !a.map.eq_ignore_ascii_case(&b.map)
-        && a.file.eq_ignore_ascii_case(&b.file)
-        && TextureRole::of(DIFFUSE_SLOT, &a.file) == TextureRole::Specular
-        && !crate::is_colour_atlas(&a.file)
+    super::inputs::paired_slots(surface, DIFFUSE_SLOT, super::REFLECTION.0).is_some_and(|file| {
+        TextureRole::of(DIFFUSE_SLOT, file) == TextureRole::Specular
+            && !crate::is_colour_atlas(file)
+    })
 }
 
 /// Matches a solid palette colour under a tinted wear tile sharing its reflection image.
