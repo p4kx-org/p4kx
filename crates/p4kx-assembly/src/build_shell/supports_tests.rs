@@ -15,6 +15,7 @@ use crate::{
     ArchiveFiles, ArchiveModels, Assembly, AssemblyOptions, LoadoutResolver, ModelProvider, Part,
 };
 
+mod joints;
 mod source_checks;
 
 const GUARDS: &[&str] = &[
@@ -92,18 +93,7 @@ fn tyilui_arm_roots_and_plating_share_the_same_detail_level() -> Result<(), Box<
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
-    let record = resolver.entities().find("GAMA_Tyilui")?;
-    let tree = resolver.resolve(&record)?;
-    let mut changes = crate::LoadoutChanges::new();
-    for port in tree.ports() {
-        if !matches!(port.attachment(), crate::Attachment::Empty)
-            && !port.name().eq_ignore_ascii_case("hardpoint_paint")
-        {
-            changes.set_excluded(port.name())?;
-        }
-    }
-    let hull = resolver.resolve_with(&record, &changes)?;
-    let assembly = Assembly::build(&hull, &models, &AssemblyOptions::default().with_lod(3))?;
+    let assembly = joints::hull(&mut resolver, &models, "GAMA_Tyilui", 3)?;
     check_sources(
         assembly.root().ok_or("root")?,
         &models,

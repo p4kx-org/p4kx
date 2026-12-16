@@ -8,6 +8,7 @@ mod contact;
 mod coverage;
 mod flap;
 mod hierarchy;
+mod markers;
 mod pair;
 mod shoulder;
 mod split_panel;
@@ -259,6 +260,7 @@ pub(crate) fn restore(
     let [level] = model.lods.as_slice() else {
         return Ok(());
     };
+    let markers = markers::find(model, level, library);
     let surfaces = candidates(model, library);
     let reference = if surfaces.supports.is_some() {
         Some(level.level.saturating_sub(1))
@@ -285,6 +287,12 @@ pub(crate) fn restore(
             ..Candidates::default()
         };
         apply(root, provider, surfaces, lod, remaining)?;
+    }
+    if let Some(nodes) = markers
+        && let Some(model) = root.model.as_mut().and_then(Arc::get_mut)
+        && let [level] = model.lods.as_mut_slice()
+    {
+        level.meshes.retain(|mesh| !nodes.contains(&mesh.node));
     }
     Ok(())
 }
