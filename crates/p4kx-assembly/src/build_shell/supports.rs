@@ -11,6 +11,7 @@ use super::arms::Arms;
 use super::covers::Covers;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
+use super::upper_flaps::UpperFlaps;
 use super::{flap, hierarchy, lining, pair, split_panel, steps, windscreen, wing};
 
 fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
@@ -141,6 +142,7 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 
 pub(super) enum Group {
     Arms(Arms),
+    UpperFlaps(UpperFlaps),
     Covers(Covers),
     Rails(Rails),
     Supports(BTreeSet<usize>),
@@ -198,6 +200,9 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
             node,
             accepts: lining::complete,
         });
+    }
+    if UpperFlaps::matches(model, library) {
+        return UpperFlaps::find(model, coarse, library).map(Group::UpperFlaps);
     }
     if let Some(arms) = Arms::detached(model, coarse, library) {
         return Some(Group::Arms(arms));
@@ -258,19 +263,20 @@ impl Group {
         mut spare: usize,
     ) -> BTreeSet<usize> {
         let mut selected = BTreeSet::new();
-        let mut include = |nodes: BTreeSet<usize>| {
+        let mut include = |mut nodes: BTreeSet<usize>| {
             if let Some(extra) = cost(&nodes, model, coarse, fine, library)
                 && extra <= spare
             {
-                if selected.is_empty() {
-                    selected = nodes;
-                } else {
-                    selected.extend(nodes);
-                }
+                selected.append(&mut nodes);
                 spare -= extra;
             }
         };
         match self {
+            Self::UpperFlaps(flaps) => {
+                if let Some(nodes) = flaps.restored(model, coarse, fine, library) {
+                    include(nodes);
+                }
+            }
             Self::Arms(arms) => {
                 if let Some(nodes) = arms.restored(model, fine, library) {
                     include(nodes);

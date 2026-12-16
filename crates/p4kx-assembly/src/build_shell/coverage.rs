@@ -11,6 +11,7 @@ use crate::world_box::{self, WorldBox};
 
 #[cfg(test)]
 mod tests;
+pub(super) mod upper;
 
 const MIN_COMPARISONS: usize = 64;
 const PAIR_RESOLUTION: u16 = 16;

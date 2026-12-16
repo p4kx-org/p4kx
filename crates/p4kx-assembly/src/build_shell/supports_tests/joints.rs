@@ -79,6 +79,36 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn asgard_flaps_stay_above_both_wings() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let ship = "ANVL_Asgard";
+    for lod in 0..=2 {
+        let control = hull(&mut resolver, &models, ship, lod)?;
+        let part = control.root().ok_or("control")?;
+        let source = models.model(part.geometry().ok_or("geometry")?, lod)?;
+        assert!(part.model() == Some(&source.model), "{ship} LOD{lod}");
+    }
+    let assembly = hull(&mut resolver, &models, ship, 3)?;
+    super::check_sources(
+        assembly.root().ok_or("root")?,
+        &models,
+        3,
+        &[
+            "wing_upper_left",
+            "mesh_wing_upper_left_flap",
+            "wing_upper_right",
+            "mesh_wing_upper_right_flap",
+        ],
+    )
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn prowler_covers_keep_their_grilles_inside_the_paint() -> Result<(), Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;

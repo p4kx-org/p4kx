@@ -9,6 +9,8 @@ use p4kx_testkit::TestModel;
 
 use super::Comparison;
 
+mod upper;
+
 fn plates(low: f32, high: f32) -> Result<Mesh, Box<dyn Error>> {
     let file = ChunkFile::parse(TestModel::cube().single_file().cgf())?;
     let mut companions =

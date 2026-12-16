@@ -19,6 +19,7 @@ mod steps;
 mod supports;
 #[cfg(test)]
 mod supports_tests;
+mod upper_flaps;
 mod windscreen;
 mod wing;
 
