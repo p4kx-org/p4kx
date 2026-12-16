@@ -142,6 +142,38 @@ def test_continuous_exclusions_do_not_change_tested_alpha():
     assert paired_panel(**fields).alpha_mode == "mask"
 
 
+def masked_stain(**changes):
+    fields = dict(
+        gen_mask=["USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"],
+        alpha_mode="mask", alpha_test=0.01, opacity=0.05,
+        specular=[0.0, 0.0, 0.0],
+        textures=[slot("TexSlot1", "diffuse", "t0001", file="surface/mark_diff.tif")],
+    )
+    fields.update(changes)
+    return panel(**fields)
+
+
+def test_masked_stain_scales_only_surviving_texels():
+    spec = masked_stain(minimum=0.0)
+    assert spec.alpha_mode == "blend"
+    output = spec.linked("bsdf", "Alpha")
+    assert spec.node(output.key).inputs[1] == pytest.approx(0.025)
+    coverage = spec.linked(output.key, 0)
+    assert spec.node(coverage.key).props["operation"] == "MULTIPLY"
+    assert "ShaderNodeBsdfTransparent" in masked_stain(missing="t0001").kinds()
+
+
+@pytest.mark.parametrize("fields", [
+    {"gen_mask": ["DECAL", "USE_DAMAGE_MAP"]},
+    {"opacity": 1.0}, {"alpha_test": 0.06}, {"glow": 0.1},
+    {"specular": [0.0, 0.1, 0.0]}, {"palette": "primary"}, {"parameters": []},
+    {"textures": [slot("TexSlot1", "diffuse", "t0001", file="$overlay_diff.tif")]},
+    {"textures": [slot("TexSlot1", "diffuse", "t0001", file="mark_ddna.tif")]},
+])
+def test_other_stain_masks_keep_binary_coverage(fields):
+    assert masked_stain(**fields).alpha_mode == "mask"
+
+
 def masked_pair(**changes):
     fields = dict(
         alpha_mode="mask", alpha_test=0.5, diffuse=[0.0, 0.0, 0.0],

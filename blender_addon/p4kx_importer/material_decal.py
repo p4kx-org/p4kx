@@ -10,9 +10,11 @@ from .material_model import BLACK, MaterialDesc
 _DECAL = frozenset({"DECAL", "DECAL_OPACITY_MAP"})
 _NORMAL_DECAL = _DECAL | {"NORMAL_MAP"}
 _OPTIONAL = frozenset({"VERTCOLORS", "USE_DAMAGE_MAP"})
-_DARK_PAIR = frozenset({"NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"})
+_STAIN = _OPTIONAL | {"DECAL"}
+_DARK_PAIR = _STAIN | {"NORMAL_MAP"}
 _ATLAS = frozenset({"NORMAL_MAP", "SPECULAR_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL_OPACITY_MAP"})
-_PAIR_MAPS = {"texslot1": "diff", "texslot2": "ddna"}
+_DIFFUSE = {"texslot1": "diff"}
+_PAIR_MAPS = {**_DIFFUSE, "texslot2": "ddna"}
 _ATLAS_MAPS = {**_PAIR_MAPS, "texslot4": "spec"}
 
 
@@ -50,6 +52,12 @@ def _masked_decal(desc: MaterialDesc) -> bool:
     """Recognizes a colour-only cutout or a dark paired decal with no separate opacity map."""
     if desc.gen_mask - _OPTIONAL == _DECAL:
         return len(desc.textures) == 1
+    if desc.gen_mask == _STAIN:
+        return (
+            desc.alpha_test < desc.opacity < 1.0 and desc.specular == BLACK
+            and desc.glow == 0.0 and desc.emissive == BLACK and not desc.palette
+            and _matching_maps(desc, _DIFFUSE)
+        )
     return (
         desc.gen_mask == _DARK_PAIR and desc.diffuse == BLACK
         and desc.glow == 0.0 and desc.emissive == BLACK and not desc.palette

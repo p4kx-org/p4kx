@@ -59,6 +59,46 @@ fn emissive_and_unmatched_maps_do_not_become_translucent() -> Result<(), Box<dyn
     Ok(())
 }
 
+fn stain() -> TestMtlMaterial {
+    overlay()
+        .string_gen_mask("%USE_DAMAGE_MAP%VERTCOLORS%DECAL")
+        .alpha_test(0.01)
+        .opacity(0.05)
+        .specular([0.0; 3])
+}
+
+#[test]
+fn thin_stain_needs_a_static_diffuse_mask_and_partial_opacity() -> Result<(), Box<dyn Error>> {
+    let cases = [
+        stain(),
+        stain().alpha_test(0.0),
+        stain().alpha_test(0.06),
+        stain().opacity(1.0),
+        stain().glow(0.1),
+        stain().emissive([0.1; 3]),
+        stain().specular([0.1; 3]),
+        stain().layer("paint", "0"),
+        stain().texture("TexSlot2", "surface/mark_ddna.tif"),
+        stain().string_gen_mask("%USE_DAMAGE_MAP%DECAL"),
+        stain().string_gen_mask("%USE_DAMAGE_MAP%VERTCOLORS%DECAL%NORMAL_MAP"),
+    ];
+    let bytes = TestMtl::multi(&cases).cryxml();
+    let mut library = MaterialLibrary::parse("synthetic.mtl", &bytes)?;
+    assert_eq!(library.materials.len(), cases.len());
+    let (stain, others) = library.materials.split_first_mut().ok_or("missing stain")?;
+    assert_eq!(stain.masked_decal_opacity(), Some(0.025));
+    assert!(stain.is_masked_illum_decal());
+    assert_eq!(stain.blended_decal_opacity(), None);
+    for other in others {
+        assert!(!other.is_masked_illum_decal(), "{other:?}");
+    }
+    for file in ["$overlay_diff.tif", "surface/mark_ddna.tif", ""] {
+        file.clone_into(&mut stain.textures.first_mut().ok_or("missing map")?.file);
+        assert!(!stain.is_masked_illum_decal());
+    }
+    Ok(())
+}
+
 fn insignia() -> TestMtlMaterial {
     overlay()
         .diffuse([0.0; 3])

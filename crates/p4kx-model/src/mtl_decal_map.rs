@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Illum coverage from a diffuse atlas with paired maps.
+//! Diffuse coverage of Illum decals with optional companion maps.
 
 use crate::Material;
 use crate::mtl_texture::DIFFUSE_SLOT;
@@ -24,6 +24,27 @@ impl Material {
                     || name.eq_ignore_ascii_case("DecalAlphaMult")
             })
             && self.has_matching_decal_maps()
+    }
+
+    /// Recognizes a matte stain whose only map supplies both colour and coverage.
+    pub(crate) fn is_masked_stain(&self) -> bool {
+        const FLAGS: [&str; 3] = ["USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"];
+        self.alpha_test > 0.0
+            && self.alpha_test < self.opacity
+            && self.opacity < 1.0
+            && self.textures.len() == 1
+            && self.layers.is_empty()
+            && self.palette.is_none()
+            && !self.tinted
+            && self.glow == 0.0
+            && self
+                .specular
+                .iter()
+                .chain(&self.emissive)
+                .all(|&value| value == 0.0)
+            && exact_flags(&self.string_gen_mask, FLAGS)
+            && self.has_matching_decal_maps()
+            && self.decal_scale().is_some()
     }
 
     /// A black marking with a paired normal uses diffuse alpha for its silhouette.
@@ -67,10 +88,11 @@ impl Material {
         let Some(atlas) = stem(DIFFUSE_SLOT, "diff") else {
             return false;
         };
-        stem("TexSlot2", "ddna").is_some_and(|normal| normal.eq_ignore_ascii_case(atlas))
-            && (self.textures.len() == 2
-                || stem("TexSlot4", "spec")
-                    .is_some_and(|specular| specular.eq_ignore_ascii_case(atlas)))
+        self.textures.len() == 1
+            || stem("TexSlot2", "ddna").is_some_and(|normal| normal.eq_ignore_ascii_case(atlas))
+                && (self.textures.len() == 2
+                    || stem("TexSlot4", "spec")
+                        .is_some_and(|specular| specular.eq_ignore_ascii_case(atlas)))
     }
 }
 

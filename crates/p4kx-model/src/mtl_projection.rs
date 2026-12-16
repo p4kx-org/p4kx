@@ -62,6 +62,7 @@ impl Material {
             && flags.clone().any(|flag| flag == "DECAL")
             && (flags.any(|flag| matches!(flag, "DECAL_OPACITY_MAP" | "DISPLACEMENT_MAPPING"))
                 || self.is_parallax_overlay()
+                || self.is_masked_stain()
                 || self.paired_marking_opacity().is_some())
     }
 
