@@ -46,23 +46,22 @@ fn coverage_counts_registrations_in_stable_owner_and_language_order() -> Result<
     let ships = TextOwner::Catalog(Kind::Ships);
     let items = TextOwner::Catalog(Kind::Items);
 
-    counts.record(
-        TextOwner::ConsumableSubtypes,
-        Lookup::from_projection(&translations),
-    );
-    counts.record(ships, Lookup::from_projection(&translations));
-    counts.record(items, Lookup::from_projection(&translations));
-    counts.record(items, Lookup::from_projection(&translations));
-    counts.record(items, Lookup::Placeholder);
-    counts.record(
+    for owner in [
         TextOwner::ItemRecoveryPolicy,
-        Lookup::from_projection(&translations),
-    );
+        TextOwner::ConsumableSubtypes,
+        TextOwner::DisplayViews,
+        ships,
+        items,
+        items,
+    ] {
+        counts.record(owner, Lookup::from_projection(&translations));
+    }
+    counts.record(items, Lookup::Placeholder);
 
     let result = counts.finish();
     assert_eq!(
         result.len(),
-        4 * Language::ALL.len(),
+        5 * Language::ALL.len(),
         "all supported languages for each owner"
     );
     let (owner_groups, _) = result.as_chunks::<{ Language::ALL.len() }>();
@@ -71,6 +70,7 @@ fn coverage_counts_registrations_in_stable_owner_and_language_order() -> Result<
         ships,
         TextOwner::ItemRecoveryPolicy,
         TextOwner::ConsumableSubtypes,
+        TextOwner::DisplayViews,
     ]) {
         for (row, language) in group.iter().zip(Language::ALL) {
             assert_eq!(

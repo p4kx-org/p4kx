@@ -13,7 +13,9 @@ use super::catalog_radar_options::RadarOptionsConfiguration;
 use super::catalog_resource_network_configuration::ResourceNetworkConfiguration;
 use super::catalog_resource_network_read::{self, GameModeRead};
 use super::component_sources::physical_component;
+use super::interaction_conditions::presets::InteractionConditionPreset;
 use super::jump_drive_definitions::{self, JumpDriveDefinitions};
+use super::location_inventory_definition::LocationInventory;
 use super::referenced_definition_read::Definitions;
 use super::weapon_action_recoil_definitions::{self, WeaponActionRecoilDefinition};
 use super::weapon_procedural_definitions::{self, WeaponProceduralTables};
@@ -31,8 +33,12 @@ use loot_generation_component::{KIND as LOOT_GENERATION, LootGenerationComponent
 
 #[path = "actor_environment.rs"]
 pub(crate) mod actor_environment;
+#[path = "canvas_bindings.rs"]
+pub(crate) mod canvas_bindings;
 #[path = "canvas_styles.rs"]
 pub(crate) mod canvas_styles;
+#[path = "cockpit_displays.rs"]
+pub(crate) mod cockpit_displays;
 #[path = "independent_component_table.rs"]
 mod component_table;
 #[path = "consumable_tables.rs"]
@@ -61,6 +67,10 @@ pub(crate) mod mining_configurations;
 pub(super) mod ordered_curve;
 #[path = "turret_health.rs"]
 pub(crate) mod turret_health;
+#[path = "ui_configuration_tables.rs"]
+mod ui_configuration_tables;
+#[path = "ui_owner.rs"]
+pub(crate) mod ui_owner;
 #[path = "water_interactions.rs"]
 pub(crate) mod water;
 #[path = "worn_gear_tables.rs"]
@@ -104,7 +114,9 @@ pub(crate) struct IndependentConfigurationTables<'source> {
     resource_network_parameters: CatalogTable<ResourceNetworkConfiguration<'source>>,
     radar_options: CatalogTable<RadarOptionsConfiguration<'source>>,
     electrical_behaviors: CatalogTable<ElectricalBehavior<'source>>,
-    canvas_styles: CatalogTable<canvas_styles::CanvasStyles<'source>>,
+    #[serde(flatten)]
+    ui: ui_configuration_tables::UiTables<'source>,
+    interaction_condition_presets: CatalogTable<InteractionConditionPreset<'source>>,
     #[serde(flatten)]
     water: water::WaterTables<'source>,
     #[serde(flatten)]
@@ -130,6 +142,7 @@ pub(crate) struct IndependentConfigurationTables<'source> {
 }
 
 pub(crate) struct IndependentConfigurations<'source> {
+    pub(crate) location_inventories: CatalogTable<LocationInventory<'source>>,
     pub(crate) tables: IndependentConfigurationTables<'source>,
     pub(crate) weapon_action_recoil_definitions:
         CatalogTable<WeaponActionRecoilDefinition<'source>>,
@@ -174,6 +187,7 @@ pub(crate) fn read<'source>(
     let mining_configurations = MiningConfigurationTables::read(&mut components)?;
     let mining_laser_globals = mining_configurations.globals(&mut components)?;
     Ok(IndependentConfigurations {
+        location_inventories: components.location_inventories()?,
         tables: IndependentConfigurationTables {
             item_recovery_economy: recovery.economy,
             item_recovery_overrides: recovery.overrides,
@@ -181,7 +195,8 @@ pub(crate) fn read<'source>(
             resource_network_parameters: game_mode.resource_network_parameters,
             radar_options: game_mode.radar_options,
             electrical_behaviors,
-            canvas_styles: components.canvas_styles()?,
+            ui: ui_configuration_tables::UiTables::read(&mut components)?,
+            interaction_condition_presets: components.interaction_condition_presets()?,
             water: water::WaterTables::read(&mut components)?,
             actor_environment: actor_environment::ActorEnvironmentTables::read(&mut components)?,
             mission_boards,

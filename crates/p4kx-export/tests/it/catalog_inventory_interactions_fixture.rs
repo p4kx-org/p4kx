@@ -7,6 +7,9 @@ use p4kx_testkit::{
 
 use crate::hackable_device_fixture as hackable_device;
 
+#[path = "interaction_condition_fixture.rs"]
+mod conditions;
+
 pub(super) const OWNER: u128 = 0x1057_0400;
 pub(super) const PRESET: u128 = 0x1057_0401;
 pub(super) const MISSING_PRESET: u128 = 0x1057_0402;
@@ -42,7 +45,7 @@ const RAW_MODIFIER: &str = "FixtureStateModifier";
 
 pub(super) fn database() -> DataForgeBuilder {
     let builder = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
-    let builder = condition_schema(interaction_schema(builder));
+    let builder = conditions::schema(interaction_schema(builder));
     let builder = hackable_device::schema(modifier_schema(state_schema(builder)))
         .instance("fixture-initial", initial_state())
         .instance(
@@ -64,12 +67,7 @@ pub(super) fn database() -> DataForgeBuilder {
             .component(hackable_device::component())
             .record(),
         )
-        .record(TestRecord::new(
-            PRESET,
-            CONDITION_PRESET,
-            "FixtureConditionPreset",
-            "libs/foundry/records/fixture/interaction_preset.xml",
-        ))
+        .record(conditions::preset())
         .record(
             TestRecord::new(
                 QUERY_TAG,
@@ -133,26 +131,6 @@ fn interaction_schema(builder: DataForgeBuilder) -> DataForgeBuilder {
                 .field("tagName", TestType::String)
                 .field("legacyGUID", TestType::UInt32)
                 .array("children", TestType::ReferenceTo("Tag".to_owned())),
-        )
-}
-
-fn condition_schema(builder: DataForgeBuilder) -> DataForgeBuilder {
-    builder
-        .structure(
-            TestStruct::new(CONDITIONS)
-                .array(
-                    "presetList",
-                    TestType::ReferenceTo(CONDITION_PRESET.to_owned()),
-                )
-                .array("conditionParams", strong(CONDITION))
-                .array("conditionToHideParams", strong(CONDITION)),
-        )
-        .structure(TestStruct::new(CONDITION))
-        .structure(TestStruct::new(CONDITION_PRESET))
-        .structure(
-            TestStruct::new(FIXTURE_CONDITION)
-                .parent(CONDITION)
-                .field("fixtureFlag", TestType::Bool),
         )
 }
 

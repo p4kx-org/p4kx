@@ -107,6 +107,10 @@ the scope of the work and does not indicate whether the issue is open.
 | Water interactions | `/configurations/waterWakes`, `/configurations/thrusterWaterEffects` | Physical slots in the owner's ordered static data. |
 | Actor wind response | `/configurations/actorForceReactions`, `/configurations/actorMovementModifiers` | Sustained forces, impulses and movement thresholds. |
 | Actor status effects | `/configurations/actorStatusEffects` | Ordered stats, statuses, triggers and damage values. |
+| Shared interaction presets | `/configurations/interactionConditionPresets` | Ordered conditions and hiding predicates, display data and subtype fields. |
+| Cockpit displays | `/configurations/seatDashboards`, `/configurations/displayViewLists`, `/configurations/displayViews` | Dashboard references, grouped slots and localized views. |
+| UI configuration | `/configurations/uiOwners`, `/configurations/canvasBindings` | Component load distances, scene and library widgets and ordered operations. |
+| Registered inventories | `/placements/locationInventories` | Authored location flags and explicit redirects. |
 | Canvas styles | `/configurations/canvasStyles` | Scene widgets and ordered style tag references, including null slots. |
 | Animation controllers | `/configurations/entityAnimationControllers` | Controller declarations on their source entities. |
 | Component health | `/configurations/turretHealth`, `/definitions/turretHealthModifiers` | Component settings and shared modifiers. |

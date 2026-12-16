@@ -22,6 +22,8 @@ mod blueprint_physical;
 mod blueprint_pools;
 #[path = "sdk_blueprint_taxonomy_routes.rs"]
 mod blueprint_taxonomy;
+#[path = "sdk_canvas_routes.rs"]
+mod canvas;
 #[path = "sdk_cargo_routes.rs"]
 mod cargo;
 #[path = "sdk_client_profile_route.rs"]
@@ -50,6 +52,8 @@ pub(super) mod crafter_hosts;
 pub(super) mod crafters;
 #[path = "sdk_dismantle_process_route.rs"]
 pub(super) mod dismantle;
+#[path = "sdk_display_routes.rs"]
+mod displays;
 #[path = "sdk_entity_animation_route.rs"]
 pub(super) mod entity_animation;
 #[path = "sdk_environment_routes.rs"]
@@ -66,6 +70,8 @@ mod facility_placements;
 mod faction_definitions;
 #[path = "sdk_faction_trigger_configuration_route.rs"]
 mod faction_trigger_configuration;
+#[path = "sdk_location_inventory_route.rs"]
+mod location_inventory;
 use crate::sdk_fixture_catalogs as fixture_catalogs;
 #[path = "sdk_dataset_fixtures.rs"]
 mod fixtures;
@@ -219,14 +225,17 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
         faction_definitions::read()?,
         contract_scopes::read()?,
         faction_trigger_configuration::read()?,
-        interactions::read()?,
+        location_inventory::read()?,
         archive_entries::read_subsumption_event(&archive)?,
         archive_entries::read_radar_configuration(&archive)?,
         read_weather(&archive)?,
         loadout_assortments::read()?,
     ];
     routes.extend(container_placements::read(&archive, fixtures::ROOT)?);
+    routes.extend(interactions::read()?);
     routes.extend(environment::read()?);
+    routes.extend(canvas::read()?);
+    routes.extend(displays::read()?);
     routes.push(starmap_object_placement::read()?);
     routes.push(archive_entries::read_physical_shop()?);
     routes.push(loot_container::read()?);

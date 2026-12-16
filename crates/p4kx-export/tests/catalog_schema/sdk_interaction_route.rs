@@ -23,13 +23,15 @@ use crate::sdk_fixture_catalogs::FixtureCatalogs;
 mod fixture;
 
 pub(in super::super) const DATASET: &str = "/configurations/interactions";
+const PRESETS: &str = "/configurations/interactionConditionPresets";
 
 const LANGUAGES: &[Language] = &[Language::English];
 const OWNER: u32 = 0;
+const PRESET: u32 = 1;
 const TAG: u32 = 2;
 const DISPLAY: &str = "Fixture interaction";
 
-pub(super) fn read() -> TestResult<Route> {
+pub(super) fn read() -> TestResult<[Route; 2]> {
     let (_folder, archive) = open()?;
     let entry = DataForgeEntry::read(&archive)?;
     let options = CatalogOptions::new(UNIX_EPOCH);
@@ -40,14 +42,24 @@ pub(super) fn read() -> TestResult<Route> {
         CatalogLanguageSelection::Selected(LANGUAGES),
         None,
     )?;
-    session.with_interactions(
+    let queries = session.parsed(None)?;
+    let interactions = queries.with_interactions(
         CatalogRecordSelection::RecordIndex(OWNER),
         None,
         |snapshot| {
             check_table(&snapshot, &catalog)?;
             Route::queried_rows(DATASET, snapshot.rows(), None)
         },
-    )?
+    )??;
+    let presets = queries.with_interaction_condition_presets(
+        CatalogRecordSelection::RecordIndex(PRESET),
+        None,
+        |snapshot| {
+            marker_parity(PRESETS, &snapshot, &catalog)?;
+            Route::queried_rows(PRESETS, snapshot.rows(), None)
+        },
+    )??;
+    Ok([interactions, presets])
 }
 
 fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult {
@@ -78,7 +90,7 @@ fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &FixtureCatalogs) ->
         .interactable()
         .and_then(|cell| cell.value())
         .ok_or("original interactable")?;
-    let Some([first, empty, _]) = interactable
+    let Some([first, empty, third]) = interactable
         .shared_interactions()
         .value()
         .map(Vec::as_slice)
@@ -87,8 +99,42 @@ fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &FixtureCatalogs) ->
     };
     assert_eq!(empty.state(), SourceValueState::Null, "original null slot");
     let interaction = first.value().ok_or("original shared interaction")?;
+    check_conditions(interaction)?;
+    check_conditions(third.value().ok_or("repeated shared interaction")?)?;
     check_tag(catalog, interaction)?;
     check_localization(snapshot, catalog, interaction)
+}
+
+fn check_conditions(interaction: &SharedInteraction<'_>) -> TestResult {
+    let list = interaction
+        .condition_list()
+        .value()
+        .ok_or("missing shared condition list")?;
+    let Some([preset, dangling]) = list.preset_list().value().map(Vec::as_slice) else {
+        return Err("expected two references on each interaction".into());
+    };
+    assert_eq!(
+        preset.value().and_then(|link| link.resolved_index()),
+        Some(PRESET),
+        "both physical slots share one preset"
+    );
+    assert!(
+        dangling
+            .value()
+            .is_some_and(|link| link.resolved_index().is_none()),
+        "the unresolved link remains distinct from an absent reference"
+    );
+    assert_eq!(
+        list.condition_params().value().map(Vec::len),
+        Some(2),
+        "both inline activation predicates are accessible alongside the preset"
+    );
+    assert_eq!(
+        list.condition_to_hide_params().value().map(Vec::len),
+        Some(0),
+        "the authored hiding list is present and empty"
+    );
+    Ok(())
 }
 
 fn check_tag(catalog: &FixtureCatalogs, interaction: &SharedInteraction<'_>) -> TestResult {

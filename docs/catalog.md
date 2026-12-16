@@ -262,6 +262,9 @@ the shared provenance tables and references into them.
 | `configurations.actorForceReactions` | Sustained wind, lean and impulse settings. [Actor and canvas queries](catalog-sdk.md#actor-and-canvas-queries) |
 | `configurations.actorMovementModifiers` | Wind thresholds for movement slowdown and sprinting. |
 | `configurations.actorStatusEffects` | Ordered stats, status effects, triggers and damage values. |
+| `configurations.interactionConditionPresets` | Shared activation and hiding predicates with inherited display parameters. [Interaction queries](catalog-sdk.md#interactions-cockpit-displays-and-ui-owners) |
+| `configurations.seatDashboards`, `configurations.displayViewLists`, `configurations.displayViews` | Dashboard links, ordered display groups with nullable slots and localized view definitions. |
+| `configurations.uiOwners`, `configurations.canvasBindings` | Authored component load distances, scene and library widgets, export flags and ordered operations. |
 | `configurations.canvasStyles` | Scene widgets with their ordered, nullable style tag references. |
 | `definitions.manufacturers` | Source-family availability and directly sourced Manufacturer rows in GUID order, including typed Localization and canonical text references ([contract](catalog-manufacturer-types.md)) |
 | `items` | The items, ordered by GUID |
@@ -320,6 +323,7 @@ the shared provenance tables and references into them.
 | `paints` | The paints, each the `itemGuid` of an entry of `items` with the ships it fits, ordered by `itemGuid` |
 | `loadouts` | The ports of every ship and of every item that has ports, with the Entity the Default Loadout attaches to each, ordered by `entityGuid` |
 | `definitions.starmapObjects` | Authored starmap objects with original links, presentation and navigation settings, ordered by GUID and physical Record index |
+| `placements.locationInventories` | [Location registrations](catalog-location-inventories.md), impound flags and explicit inventory redirects. |
 | `placements.starmapPlacements` | The selected world placement of each physical starmap object |
 | `placements.jumpEndpoints` | Each evidenced jump endpoint occurrence, its local and world poses and the physical SOCPAK gate declarations. [Jump points](catalog-jump-points.md) |
 | `projections.jumpConnections` | Availability of authoritative endpoint relationships in the admitted declaration scope. [Jump points](catalog-jump-points.md) |

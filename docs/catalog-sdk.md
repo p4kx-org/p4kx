@@ -484,6 +484,7 @@ Each accepts the same record selection as the water queries.
 | `with_actor_force_reactions` | `actorForceReactions` | Sustained wind-to-lean range and wind impulse settings |
 | `with_actor_movement_modifiers` | `actorMovementModifiers` | Smoothing, angles, force thresholds and slowdown multiplier |
 | `with_actor_status_effects` | `actorStatusEffects` | Stats, effect setups, statuses and ordered triggers |
+| `with_canvas_bindings` | `canvasBindings` | Scene and library widgets, export flags, ordered operations and bindings |
 | `with_canvas_styles` | `canvasStyles` | Ordered scene slots, widget names and style tag references |
 
 Follow `actorStats[i].effectSetup.actorStatuses[j].statusEffectTriggers[k].value`
@@ -494,6 +495,42 @@ The catalog reports authored values. Applying them to a player requires runtime 
 For a canvas, preserve the indices in `scene[i].styleTags[j]` while reading each slot's
 state. An explicit `null` occupies a slot. Filtering it out changes the position of
 subsequent tags. Use a present reference's GUID to compare targets across builds.
+
+## Interactions, cockpit displays and UI owners
+
+Open a `CatalogQuerySession` and call `parsed(cancel)?` once for several calls.
+Each method accepts a `CatalogRecordSelection`, cancellation token and callback.
+Use physical record indices within a single DataForge. Inspect each reference's status
+before following it. A GUID can still be present when the target is missing.
+
+| Session method | Free function module under `catalog_queries::equipment` | Table under `configurations` |
+| --- | --- | --- |
+| `with_interaction_condition_presets` | `interactions` | `interactionConditionPresets` |
+| `with_seat_dashboards` | `dashboards` | `seatDashboards` |
+| `with_display_view_lists` | `component_definitions::displays` | `displayViewLists` |
+| `with_display_views` | `component_definitions::displays` | `displayViews` |
+| `with_ui_owners` | `ui_owners` | `uiOwners` |
+
+Read `SharedInteraction::condition_list()` on each present interaction. Its
+`preset_list()` contains ordered references. Resolve each distinct physical index
+once, then reuse the results at every referenced slot. Keep inline conditions and
+hiding predicates separate. The preset rows expose `conditions`, `conditionToHideParams`,
+the concrete `sourceType` and the inherited `conditionDisplay`. Inspect
+`additionalFields` for subtype-specific data, including nested predicates.
+A present condition can have no fields of its own.
+
+For cockpit displays, follow `mfdParams.value.availableViews` to a list. For each
+entry in `views`, keep all `masterModeViews` positions, including repeated references
+and explicit nulls. Resolve the linked display name through `texts.gameTexts` with
+the requested languages. A filtered catalog includes resolved lists and views of
+selected dashboards and presets of selected interactions. The selective SDK calls
+read each table independently.
+
+`uiOwners` reports `loadDistance` at each component ordinal. A present zero is distinct
+from an absent distance. Query `with_canvas_bindings` for `scene` and `library` names,
+`exportNode` flags and ordered `operations`. Keep the operation type, path and weak
+links with each binding. Match canvas tables by their physical source index.
+`with_canvas_styles` remains independent of the operation list.
 
 ## Particle libraries
 

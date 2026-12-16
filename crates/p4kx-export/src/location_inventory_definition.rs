@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{CancelToken, DataForge, RecordTree, SourcedValue};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::authored_fields::Observed;
@@ -19,8 +20,9 @@ use crate::source_fields::FieldError;
 pub(crate) const SOURCE_TYPE: &str = "LandingZoneInventory";
 
 /// One physical inventory declaration with its original ordered registration and redirect slots.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = crate::schema_fields::every_field_required)]
 pub struct LocationInventory<'source> {
     header: CanonicalRecordHeader<'source>,
     container_params: SourcedValue<CatalogRecordReference>,
@@ -57,8 +59,9 @@ impl<'source> LocationInventory<'source> {
 }
 
 /// An authored location registration, independent of map visibility and observed player access.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = crate::schema_fields::every_field_required)]
 pub struct InventoryLocation {
     location: SourcedValue<CatalogRecordReference>,
     visible_to_player: SourcedValue<bool>,
@@ -110,8 +113,9 @@ impl InventoryLocation {
 }
 
 /// One explicit redirect from an access location to an inventory location.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = crate::schema_fields::every_field_required)]
 pub struct InventoryLocationRedirect {
     location: SourcedValue<CatalogRecordReference>,
     inventory_location: SourcedValue<CatalogRecordReference>,
@@ -175,7 +179,18 @@ pub(crate) fn read<'source>(
     CatalogError,
 > {
     PreparedDefinition::read_original(tree, input, admission, cancel, |header, fields, notes| {
-        Ok(LocationInventory {
+        LocationInventory::project(SOURCE_TYPE, header, fields, notes)
+    })
+}
+
+impl<'source> LocationInventory<'source> {
+    pub(super) fn project(
+        _: &'source str,
+        header: CanonicalRecordHeader<'source>,
+        fields: Observed<'_, '_, '_, 'source>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<Self, CatalogError> {
+        Ok(Self {
             header,
             container_params: reference(
                 fields,
@@ -196,7 +211,7 @@ pub(crate) fn read<'source>(
                 InventoryLocationRedirect::read,
             )?,
         })
-    })
+    }
 }
 
 pub(crate) fn table<'source>(

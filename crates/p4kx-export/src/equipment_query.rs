@@ -31,6 +31,14 @@ pub mod contract_scopes;
 #[path = "equipment_entity_animation_query.rs"]
 pub mod entity_animation;
 
+/// Selective reads of the loading distance of each UI owner.
+#[path = "equipment_ui_owner_query.rs"]
+pub mod ui_owners;
+
+/// Selective reads of cockpit dashboard references.
+#[path = "dashboard_query.rs"]
+pub mod dashboards;
+
 #[path = "equipment_loadout_assortment_query.rs"]
 mod loadout_assortment;
 pub use loadout_assortment::{

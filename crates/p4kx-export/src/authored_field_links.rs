@@ -110,10 +110,20 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         target_type: &'static str,
         notes: &mut Vec<FieldError>,
     ) -> Result<SourcedValue<Box<SourceWeakReference<'source>>>, CatalogError> {
+        self.weak_link(name, Some(target_type), notes)
+    }
+
+    /// Reads a scalar weak pointer, optionally restricting its declared family.
+    pub(in crate::catalog_v3) fn weak_link(
+        &self,
+        name: &str,
+        target_type: Option<&str>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<SourcedValue<Box<SourceWeakReference<'source>>>, CatalogError> {
         self.read_link(
             name,
             "a nullable WeakPointer",
-            Some((DataType::WeakPointer, Some(target_type))),
+            Some((DataType::WeakPointer, target_type)),
             notes,
             |fact, sources, _| decode_weak_link(fact, sources),
         )

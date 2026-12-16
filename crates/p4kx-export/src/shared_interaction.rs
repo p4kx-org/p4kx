@@ -47,6 +47,12 @@ impl<'source> SharedInteraction<'source> {
         &self.identity.display_name
     }
 
+    /// Borrows the authored condition lists and their shared preset references.
+    #[must_use]
+    pub const fn condition_list(&self) -> &SourcedValue<InteractionConditions<'source>> {
+        &self.condition_list
+    }
+
     /// Borrows the ordered query Tag references.
     #[must_use]
     pub const fn query_tags(

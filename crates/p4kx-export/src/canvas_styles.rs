@@ -16,8 +16,8 @@ use crate::source_fields::FieldError;
 use crate::source_value_catalog::SourceRecordReference;
 
 pub(crate) const SOURCE_TYPE: &str = "BuildingBlocks_Canvas";
-const WIDGET_TYPE: &str = "BuildingBlocks_WidgetBase";
-type Slots<T> = SourcedValue<Vec<SourcedValue<T>>>;
+pub(super) const WIDGET_TYPE: &str = "BuildingBlocks_WidgetBase";
+pub(super) type Slots<T> = SourcedValue<Vec<SourcedValue<T>>>;
 
 /// A canvas with its scene slots in authored order.
 #[derive(Debug, Serialize, JsonSchema)]

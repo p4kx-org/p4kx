@@ -10,7 +10,7 @@ use crate::catalog_queries::{
 };
 use crate::catalog_v3::component_definition_sources::{
     ActorForceReactionsRecords, ActorMovementModifiersRecords, ActorStatusEffectsRecords,
-    CanvasStyleRecords,
+    CanvasBindingRecords, CanvasStyleRecords,
 };
 
 pub use crate::catalog_v3::catalog_independent_configurations::actor_environment::{
@@ -19,6 +19,9 @@ pub use crate::catalog_v3::catalog_independent_configurations::actor_environment
     SustainedForceConfig, WindForceRange, WindImpulseConfig, WindMovementModifiers,
 };
 
+pub use crate::catalog_v3::catalog_independent_configurations::canvas_bindings::{
+    CanvasBindings, CanvasOperation, CanvasWidget,
+};
 pub use crate::catalog_v3::catalog_independent_configurations::canvas_styles::{
     CanvasStyles, CanvasWidgetStyles,
 };
@@ -34,6 +37,10 @@ definition_query!(
 definition_query!(
     ActorStatusEffectsRecords, ActorStatusEffects, ActorStatusEffectsSnapshot, with_actor_status_effects,
     with_actor_status_effects_from, CatalogLanguageSelection::Selected(&[]);
+);
+definition_query!(
+    CanvasBindingRecords, CanvasBindings, CanvasBindingsSnapshot, with_canvas_bindings,
+    with_canvas_bindings_from, CatalogLanguageSelection::Selected(&[]);
 );
 definition_query!(
     CanvasStyleRecords, CanvasStyles, CanvasStylesSnapshot, with_canvas_styles,

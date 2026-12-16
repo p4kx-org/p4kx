@@ -155,6 +155,12 @@ definition_query!(
 /// Selective reads of actor environment and user interface configuration.
 #[path = "environment_query.rs"]
 pub mod environment;
+#[path = "interaction_condition_query.rs"]
+pub(super) mod interaction_conditions;
+
+/// Selective reads of cockpit display lists and views.
+#[path = "display_query.rs"]
+pub mod displays;
 #[path = "equipment_game_mode_query.rs"]
 pub(in crate::build::catalog_queries) mod game_modes;
 #[path = "weather_query.rs"]

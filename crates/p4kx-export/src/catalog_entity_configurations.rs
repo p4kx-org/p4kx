@@ -212,8 +212,10 @@ impl<'source> EntityConfigurationRows<'source> {
     pub(crate) fn stage_interactions(
         &mut self,
         staging: &mut OrderedComponentRows<'_>,
+        presets: &mut std::collections::BTreeSet<u32>,
     ) -> Result<(), CatalogError> {
         for row in std::mem::take(&mut self.interactions) {
+            presets.extend(row.preset_indices());
             row.stage(staging)?;
         }
         Ok(())

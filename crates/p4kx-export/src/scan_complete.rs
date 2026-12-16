@@ -215,7 +215,8 @@ impl<'stage, 'source> RecordStaging<'stage, 'source> {
         }
         let mut configurations = entity.configurations;
         configurations.alignment.stage_ports(&mut self.item_ports)?;
-        configurations.stage_interactions(&mut self.interactions)?;
+        configurations
+            .stage_interactions(&mut self.interactions, &mut collected.interaction_presets)?;
         configurations.stage_inventory_bounds(&mut self.inventory_bounds)?;
         collected.entity_configurations.extend(configurations);
         Ok(())
