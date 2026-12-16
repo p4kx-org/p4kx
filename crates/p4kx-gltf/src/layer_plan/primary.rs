@@ -15,7 +15,7 @@ mod finishes;
 mod inputs;
 mod panels;
 pub(crate) use finishes::{blended_reflection, composite, reflected_wear, translucent_tile};
-pub(crate) use inputs::requests_stencil_uvs;
+pub(crate) use inputs::{flat_reflection, requests_stencil_uvs};
 pub(crate) use panels::{blended_panel, shared_reflection, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {
@@ -23,14 +23,6 @@ pub(super) fn flag(material: &Material, name: &str) -> bool {
         .string_gen_mask
         .split('%')
         .any(|value| value == name)
-}
-
-/// Checks whether every visible coat under the stencil has one metallic hue.
-pub(crate) fn iridescent_reflection(material: &Material) -> bool {
-    flag(material, "STENCIL_MAP")
-        && flag(material, "IRIDESCENCE")
-        && preview::primary_lighting(material) == preview::PreviewLighting::Metal
-        && shared_reflection(material)
 }
 
 fn wear_weight(material: &Material, wear: &MaterialLayer) -> Option<f32> {

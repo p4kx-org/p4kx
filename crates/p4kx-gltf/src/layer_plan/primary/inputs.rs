@@ -10,6 +10,36 @@ use super::{flag, panels};
 use crate::shading::preview;
 use crate::texture_roles;
 
+/// Checks whether the flat export can preserve one shared metallic hue.
+pub(crate) fn flat_reflection(material: &Material) -> bool {
+    if preview::primary_lighting(material) != preview::PreviewLighting::Metal {
+        return false;
+    }
+    if flag(material, "STENCIL_MAP") {
+        return panels::shared_reflection(material);
+    }
+    let solid = panels::shared_reflection(material) || single_reflection(material);
+    solid && !preview::preview_needs_sample(material)
+}
+
+fn single_reflection(material: &Material) -> bool {
+    if !material.textures.is_empty() || !flag(material, "USE_DAMAGE_MAP") {
+        return false;
+    }
+    let Some(coat) = super::coat(material) else {
+        return false;
+    };
+    let normal_only =
+        preview::black(coat.surface.diffuse) && super::has_slots(coat.surface, &[super::NORMAL]);
+    match material.layers.as_slice() {
+        [primary] if !flag(material, "WEAR_LAYER") && !flag(material, "SECONDARY_LAYER") => {
+            normal_only || panels::painted_tile(primary)
+        }
+        [_, wear] => normal_only && wear.attribute("PaletteTint") == Some("0"),
+        _ => false,
+    }
+}
+
 /// Returns whether a hard surface requests a separate stencil coordinate set.
 pub(crate) fn requests_stencil_uvs(material: &Material) -> bool {
     material.shader.eq_ignore_ascii_case("HardSurface")

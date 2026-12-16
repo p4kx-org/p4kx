@@ -753,6 +753,13 @@ These coordinates let artists inspect the stencil placement in Blender. The impo
 keeps the underlying paint because the mask's colour mixing rules are unknown.
 This stencil is separate from the stencil decals described below.
 
+For opaque panels without a stencil, the plain mesh can use a coloured
+metallic reflection when every contributing coat uses the same paint
+and the preview needs no image sample. This includes a single brushed
+metal coat with a black diffuse input and a normal map. A zero-weight
+wear layer with no palette binding can sit over that coat. An active
+layer with a different paint keeps its separate contribution.
+
 For opaque iridescent paint, the plain mesh and the shader can use the
 same coloured palette reflection as the textured preview. This requires
 a primary coat and a wear or secondary coat with a known weight. Both

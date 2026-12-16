@@ -4,6 +4,7 @@
 //! Checks palette interactions between tiled hull paint and weathering.
 
 mod iridescent;
+mod solid;
 
 use super::{PAINT, check_diffuse_read, colour, dielectric_layer, panel_status, shared_tile_panel};
 use crate::layer_specular::{DIFFUSE, NAME};
@@ -332,11 +333,12 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         let options = GlbOptions::default();
         let (original, _) = scene_support::write(&scene, &options, &loader)?;
         let (sampled, _) = scene_support::write(&scene, &options.with_colour_samples(), &loader)?;
-        let expected = if reflected {
-            REFLECTIVE.specular
-        } else {
-            colour(&original, NAME)?
-        };
+        let expected = colour(&original, NAME)?;
+        assert_eq!(
+            scene_support::close(expected, REFLECTIVE.specular),
+            reflected,
+            "plain reflection {expected:?}"
+        );
         let actual = colour(&sampled, NAME)?;
         assert!(
             scene_support::close(actual, expected),
