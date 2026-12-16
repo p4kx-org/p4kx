@@ -129,6 +129,24 @@ fn moving_the_lining_alone_cannot_restore_a_deck() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+fn panel_sampling_is_independent_of_the_extent_of_the_shared_lining() -> Result<(), Box<dyn Error>>
+{
+    let shell = panel(0., 1., 0)?;
+    let mut exposed = panel(-0.02, 0.98, 1)?;
+    let mut hidden = panel(0.03, 1.03, 1)?;
+    for mesh in [&mut exposed, &mut hidden] {
+        mesh.positions.push([128., 128., 0.]);
+    }
+    let parts = [section(&shell, &shell, 0.), section(&exposed, &hidden, 0.)];
+    let check =
+        |parts| compound::backed(parts, |id| id == 0, |id| id == 1, compound::Outside::Lower);
+    assert_eq!(check(&parts), Some(true));
+    let reversed = [section(&exposed, &hidden, 0.), section(&shell, &shell, 0.)];
+    assert_ne!(check(&reversed), Some(true));
+    Ok(())
+}
+
+#[test]
 fn outward_checks_the_requested_face_and_rejects_displaced_skin() -> Result<(), Box<dyn Error>> {
     use compound::Outside::{Lower, Upper};
 

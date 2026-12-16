@@ -32,6 +32,7 @@ struct Layers {
 
 fn capture(
     panels: &[Section<'_>],
+    backing: &[Section<'_>],
     paint: impl Fn(u16) -> bool,
     lining: impl Fn(u16) -> bool,
     faces: Faces,
@@ -47,10 +48,12 @@ fn capture(
     let grid = Grid::new(WorldBox::around(points)?, Layout::Lined);
     let coarse = panels.iter().map(|s| (s.coarse, Some(&s.frame)));
     let fine = panels.iter().map(|s| (s.fine, Some(&s.frame)));
-    let before = Coverage::of_many(coarse.clone(), &grid, faces, &paint)?;
-    let inner = Coverage::of_many(coarse, &grid, Faces::Both, &lining)?;
-    let after = Coverage::of_many(fine.clone(), &grid, faces, &paint)?;
-    let reference = Coverage::of_many(fine, &grid, Faces::Both, &lining)?;
+    let buried = backing.iter().map(|s| (s.coarse, Some(&s.frame)));
+    let target = backing.iter().map(|s| (s.fine, Some(&s.frame)));
+    let before = Coverage::of_many(coarse, &grid, faces, &paint)?;
+    let inner = Coverage::of_many(buried, &grid, Faces::Both, &lining)?;
+    let after = Coverage::of_many(fine, &grid, faces, &paint)?;
+    let reference = Coverage::of_many(target, &grid, Faces::Both, &lining)?;
     Some(Layers {
         grid,
         before,
@@ -116,7 +119,7 @@ pub(in crate::build_shell) fn decks(
         inner,
         after,
         reference,
-    } = capture(panels, paint, lining, faces)?;
+    } = capture(panels, panels, paint, lining, faces)?;
     let mut top = Recovery::default();
     let mut bottom = Recovery::default();
     let mut footprint = super::Footprint::default();
@@ -149,7 +152,7 @@ pub(in crate::build_shell) fn restored(
         inner,
         after,
         reference,
-    } = capture(panels, paint, lining, Faces::Both)?;
+    } = capture(panels, panels, paint, lining, Faces::Both)?;
     let mut views: [[Comparison; 2]; 3] = Default::default();
     let per_plane = before.planes.first()?.len().checked_mul(2)?;
     let (comparison, footprint) =
@@ -203,13 +206,35 @@ pub(in crate::build_shell) fn outward(
     lining: impl Fn(u16) -> bool,
     outside: Outside,
 ) -> Option<bool> {
+    let layers = capture(panels, panels, paint, lining, Faces::Both)?;
+    Some(recovered(layers, outside))
+}
+
+/// Measures an individual panel against a lining shared with the rest of the hull.
+pub(in crate::build_shell) fn backed(
+    [panel, backing]: &[Section<'_>; 2],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    outside: Outside,
+) -> Option<bool> {
+    let layers = capture(
+        std::slice::from_ref(panel),
+        std::slice::from_ref(backing),
+        paint,
+        lining,
+        Faces::Both,
+    )?;
+    Some(recovered(layers, outside))
+}
+
+fn recovered(layers: Layers, outside: Outside) -> bool {
     let Layers {
         grid,
         before,
         inner,
         after,
         reference,
-    } = capture(panels, paint, lining, Faces::Both)?;
+    } = layers;
     let shell = outside.plane(&before).iter().zip(outside.plane(&after));
     let backing = outside.plane(&inner).iter().zip(outside.plane(&reference));
     let mut footprint = super::Footprint::default();
@@ -233,10 +258,8 @@ pub(in crate::build_shell) fn outward(
         }
     }
     let healed = recovery.covered.max(reversed);
-    Some(
-        footprint.aligned()
-            && recovery.exposed_after < recovery.exposed_before
-            && healed >= super::MIN_COMPARISONS
-            && recovery.opened * super::MIN_OVERLAP_DENOMINATOR <= healed,
-    )
+    footprint.aligned()
+        && recovery.exposed_after < recovery.exposed_before
+        && healed >= super::MIN_COMPARISONS
+        && recovery.opened * super::MIN_OVERLAP_DENOMINATOR <= healed
 }

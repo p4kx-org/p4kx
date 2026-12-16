@@ -92,6 +92,8 @@ pub(super) fn budget(
     assert_eq!(complete.len(), names.len(), "{names:?}");
     let expected = if names.contains(&"Front_Top") {
         required_nodes(raw, super::MOUNTS)?
+    } else if names.contains(&"Pod_damage") {
+        required_nodes(raw, &["Pod", "Pod_damage"])?
     } else if names.contains(&"spoiler_mid") {
         required_nodes(raw, &["spoiler_mid", "spoiler_mid_guts"])?
     } else if names == super::joints::TERRAPIN {

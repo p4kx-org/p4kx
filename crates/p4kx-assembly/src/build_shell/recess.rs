@@ -28,6 +28,7 @@ const CUTLASS: [&str; 2] = [
 pub(super) enum Recess {
     Underside(pair::Pair),
     Pod(pair::Pair),
+    Belly([usize; 2]),
     Fairings([usize; 2]),
     Outlets([usize; 2]),
 }
@@ -119,7 +120,7 @@ impl Recess {
     const fn nodes(&self) -> [usize; 2] {
         match self {
             Self::Underside(pair) | Self::Pod(pair) => pair.nodes(),
-            Self::Fairings(nodes) | Self::Outlets(nodes) => *nodes,
+            Self::Fairings(nodes) | Self::Outlets(nodes) | Self::Belly(nodes) => *nodes,
         }
     }
 
@@ -130,14 +131,44 @@ impl Recess {
         }
     }
 
+    fn adjacent(&self, model: &Model) -> Option<Self> {
+        let Self::Pod(_) = self else {
+            return None;
+        };
+        let body = hierarchy::unique(model, "Body")?;
+        Some(Self::Belly([
+            hierarchy::child(model, body, "Body_Panels_02")?,
+            hierarchy::child(model, body, "Body_Damage")?,
+        ]))
+    }
+
     pub(super) fn replacements(
         self,
         model: &Model,
         coarse: &Lod,
         fine: &Lod,
         library: &MaterialLibrary,
-        spare: usize,
+        mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
+        let mut selected = BTreeSet::new();
+        let other = self.adjacent(model);
+        for group in [Some(self), other].into_iter().flatten() {
+            if let Some(cost) = group.restored(model, coarse, fine, library, spare) {
+                selected.extend(group.nodes());
+                spare -= cost;
+            }
+        }
+        (!selected.is_empty()).then_some(selected)
+    }
+
+    fn restored(
+        &self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<usize> {
         if fine.level != self.reference(coarse.level) {
             return None;
         }
@@ -164,15 +195,22 @@ impl Recess {
                 },
                 Outside::Lower,
             )?,
-            Self::Pod(_) => compound::outward(
-                &parts,
-                |id| pair::two_sided(library, id, "Poly_SemiGloss"),
-                |id| pair::opaque(library, id) == Some("Internal_Pom"),
-                Outside::Lower,
-            )?,
+            Self::Pod(_) | Self::Belly(_) => {
+                let finish = if matches!(self, Self::Pod(_)) {
+                    "Poly_SemiGloss"
+                } else {
+                    "Poly_Matte"
+                };
+                compound::backed(
+                    &parts,
+                    |id| pair::two_sided(library, id, finish),
+                    |id| pair::opaque(library, id) == Some("Internal_Pom"),
+                    Outside::Lower,
+                )?
+            }
             Self::Fairings(_) => parts.iter().all(|s| fairing(s, library)),
             Self::Outlets(_) => parts.iter().all(|s| outlet(s, library)),
         };
-        restored.then(|| nodes.into())
+        restored.then_some(cost)
     }
 }
