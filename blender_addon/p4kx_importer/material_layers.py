@@ -49,16 +49,31 @@ def _layer_inputs(desc: MaterialDesc) -> MaterialDesc:
     return replace(desc, textures=textures, stated_vertex_colours=reads_vertex_colours(desc))
 
 
+def _inactive_detail(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> bool:
+    strength = source.number("DetailDiffuse")
+    if "USE_DETAIL_MAPS" not in parent.gen_mask:
+        return bool(layer.palette) and strength is not None
+    if strength != 0 or parent.gen_mask != {
+        "MACRO_AO_MAP", "MACRO_NORMAL_MAP", "VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS",
+    }:
+        return False
+    return (
+        reads_vertex_colours(parent) and len(parent.textures) == 2
+        and tuple(binding.name.casefold() for binding in parent.layers) == ("primary", "wear")
+        and {(t.slot.casefold(), t.usage) for t in parent.textures} == {("texslot1", "diffuse"), ("texslot3", "normal")}
+    )
+
+
 def layer_maps(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
     """Resolves the colour inputs enabled by this layer binding."""
     if (
-        layer.palette and parent.shader.casefold() == "hardsurface"
-        and {"VERTCOLORS", "WEAR_LAYER"} <= parent.gen_mask and "USE_DETAIL_MAPS" not in parent.gen_mask
-        and source.shader.casefold() == "layer" and source.number("DetailDiffuse") is not None
+        parent.shader.casefold() == "hardsurface" and source.shader.casefold() == "layer"
+        and {"VERTCOLORS", "WEAR_LAYER"} <= parent.gen_mask
+        and _inactive_detail(parent, layer, source)
     ):
         detail = source.slot("detail")
         if detail and detail.slot.casefold() == "texslot7":
-            return replace(source, textures=tuple(slot for slot in source.textures if slot is not detail))
+            source = replace(source, textures=tuple(slot for slot in source.textures if slot is not detail))
     return _layer_reflectance(parent, layer, source)
 
 

@@ -8,4 +8,5 @@
   Solid view preserves paint under separate patterns and samples tinted
   Dragonfly panels with RGB-only diffuse images.
 - Blender uses the authored detail strength and panel shading on
-  Caterpillar, Ironclad Assault and Crusader exterior paint.
+  Caterpillar, Ironclad Assault and Crusader exterior paint. Inactive
+  detail maps no longer brighten ARGO and Star Runner paint.

@@ -106,3 +106,32 @@ def test_unverified_panels_keep_the_default_detail_and_no_dedicated_shading(opti
     overlay, = [node for node in graph.nodes if node.props.get("blend_type") == "OVERLAY"]
     assert overlay.inputs["Factor"] == 0.5
     assert paint is None
+
+
+@pytest.mark.parametrize(("palette", "strength", "extra", "enabled"), [
+    ("secondary", "0", [], False),
+    (None, "0.0", [], False),
+    ("secondary", "0.5", [], True),
+    (None, "NaN", [], True),
+    ("secondary", "0", ["IRIDESCENCE"], True),
+])
+def test_vertex_wear_macro_paint_can_disable_only_the_detail_channel(palette, strength, extra, enabled):
+    parent = description(
+        "x0001", "HardSurface", reads_vertex_colours=True,
+        layers=[layer("Primary", "x0002", palette=palette), layer("Wear", "x0003")],
+        layer_shares=[0.6, 0.4],
+        gen_mask=["VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS",
+                  "MACRO_AO_MAP", "MACRO_NORMAL_MAP", *extra],
+        parameters=[{"name": "WearBlendBase", "value": "0.4"}],
+        textures=[slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot3", "normal", "t0002")],
+    )
+    primary = description(
+        "x0002", "Layer", textures=[slot("TexSlot1", "diffuse", "t0003"), slot("TexSlot7", "detail", "t0004")],
+        parameters=[{"name": "DetailDiffuse", "value": strength}],
+    )
+    wear = description("x0003", "Layer", textures=[slot("TexSlot1", "diffuse", "t0005")])
+    materials = parse_materials([parent, primary, wear], [])
+    graph = build_graph(materials["x0001"], BuildContext(materials, None, {}))
+    images = {node.texture for node in graph.nodes if node.texture}
+    assert {"t0001", "t0002", "t0003", "t0005"} <= images
+    assert ("t0004" in images) is enabled

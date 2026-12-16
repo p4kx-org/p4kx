@@ -688,10 +688,12 @@ On the Hornet F7CM hull, the unbound wear layer shares the primary coat's
 opaque `TexSlot1` image. For vertex-blended HardSurface paint with a wear
 layer and an explicit `DetailDiffuse` parameter, the parent enables the
 layer's `TexSlot7` detail overlay with `USE_DETAIL_MAPS`. Without that flag
-the colour uses only the tinted image. This keeps the white detail channel
-from brightening the F7CM. For a shared image or a dielectric palette
-coat with active detail, Solid samples the shader's half-strength red
-overlay using the layer's UV scale and each image's transform. Missing active colour inputs or conflicting
+the palette colour uses only the tinted image. This keeps the white detail
+channel from brightening the F7CM. On a vertex wear blend with only macro
+colour and normal maps, zero `DetailDiffuse` disables the overlay for that
+layer while leaving wear and macro shading intact. For a shared image or a
+dielectric palette coat with active detail, Solid samples the red overlay
+using the layer's UV scale and each image's transform. Missing active colour inputs or conflicting
 maps leave the GLB colour in place. Custom swatches are preserved.
 
 For a coloured reflection below the metalness ramp, the importer checks
