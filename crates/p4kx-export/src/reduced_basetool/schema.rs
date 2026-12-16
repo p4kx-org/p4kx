@@ -75,6 +75,7 @@ pub fn basetool_catalog_schema() -> Value {
         mount_editability(&counts, &vehicle),
     );
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
+    definitions.insert("BasetoolLoadoutPort".to_owned(), loadout_port());
     definitions.insert(jumps::DIAGNOSTIC.to_owned(), jumps::diagnostic());
     definitions.insert(
         BLUEPRINT_PRODUCT_DIAGNOSTIC.to_owned(),
@@ -107,7 +108,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs, resolved Loadout Record indices and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -283,12 +284,28 @@ fn ship_rows(missing_source: &Schema) -> Value {
     })
 }
 
+fn ports() -> Value {
+    json!({"type": "array", "items": {"$ref": "#/$defs/BasetoolLoadoutPort"}})
+}
+
+fn loadout_port() -> Value {
+    let index = diagnostic_cell(
+        "present",
+        json!({"type": "integer", "minimum": 0, "maximum": u32::MAX}),
+        json!({"type": ["boolean", "null"]}),
+    );
+    json!({
+        "type": "object",
+        "properties": {"itemRecordIndex": index, "ports": ports()}
+    })
+}
+
 fn loadout_rows(missing_source: &Schema) -> Value {
     json!({
         "type": "array",
         "items": {
             "type": "object",
-            "properties": {"portInventoryMissingSource": missing_source}
+            "properties": {"portInventoryMissingSource": missing_source, "ports": ports()}
         }
     })
 }

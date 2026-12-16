@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_testkit::{
-    DataForgeBuilder, TestEntity, TestInstance, TestRecord, TestStruct, TestType, TestValue,
+    DataForgeBuilder, TestEntity, TestInstance, TestLoadout, TestLoadoutEntry, TestRecord,
+    TestStruct, TestType, TestValue,
 };
 
 const TANK: &str = "SCItemFuelTankParams";
@@ -86,6 +87,18 @@ pub(super) fn database(layout: Layout) -> DataForgeBuilder {
             item("FixtureAlias")
                 .component(TestValue::Struct(TestInstance::new(CONTAINER)))
                 .record(),
+        )
+        .record(
+            TestEntity::new(
+                0x4325,
+                "FixtureHolder",
+                "libs/foundry/records/entities/scitem/fixture/holder.xml",
+            )
+            .loadout(TestLoadout::Manual(vec![
+                TestLoadoutEntry::class("tank", "FixtureTank"),
+                TestLoadoutEntry::class("other", "FixtureAlias"),
+            ]))
+            .record(),
         )
 }
 

@@ -141,6 +141,26 @@ fn validates_optional_missing_vehicle_source_diagnostics() -> TestResult {
 }
 
 #[test]
+fn loadout_ports_validate_physical_targets_at_every_depth() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let nested = json!({
+        "itemRecordIndex": {"state": "present", "value": 0, "containsEncryptedSource": null}
+    });
+    *document
+        .pointer_mut("/catalog/loadouts")
+        .ok_or("fixture loadouts")? = json!([{"ports": [{"ports": [nested]}]}]);
+    assert!(validator.is_valid(&document));
+    for invalid in [Value::Null, json!(-1), json!(u64::from(u32::MAX) + 1)] {
+        *document
+            .pointer_mut("/catalog/loadouts/0/ports/0/ports/0/itemRecordIndex/value")
+            .ok_or("nested target")? = invalid;
+        assert!(!validator.is_valid(&document));
+    }
+    Ok(())
+}
+
+#[test]
 fn validates_the_optional_loadout_port_inventory_diagnostic() -> TestResult {
     let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
     let mut document = fixture()?;

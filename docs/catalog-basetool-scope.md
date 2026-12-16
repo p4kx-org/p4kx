@@ -135,7 +135,7 @@ unknowns independently of whether a value is available.
 | --- | --- |
 | `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
 | `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
-| `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
+| `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. For a resolved attachment with a physical target, `itemRecordIndex` carries the target Record index as a sourced cell at any depth. Empty and unresolved ports omit it. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
 | `shipStorePledges` | Snapshot identity, RSI ID, slug, store name, manufacturer code, production status and the other pledge fields. |
 | `shipStoreSlugs` | Slug, RSI ID, store name, class name, Ship GUID and retirement state. |
@@ -192,7 +192,7 @@ to report its canonical coverage for these Loadouts.
 | `missionBoards` | Board type and faction links. |
 | `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
 | `resourceComponents` | Resource state names, deltas and power ranges. |
-| `resourceContainers` | Fuel tank owners only. Match a resolved port's `itemGuid` to `ownerGuid`. Use the physical Item Record index to disambiguate owners when available. Leave ambiguous matches unresolved. Keep the component ordinal. Preserve `capacity` with its unit `kind`, `sourceType` and `centiSCU`, `microSCU` or `standardCargoUnits` amount. Keep ordered `inclusiveResources` and `inclusiveGroups` links. Count each mounted occurrence separately. No derived total. |
+| `resourceContainers` | Fuel tank owners only. Match a resolved port's `itemRecordIndex` and `itemGuid` to `ownerRecordIndex` and `ownerGuid` in the same catalog. If the index is missing, use a GUID only when it identifies a single owner. Leave conflicting or ambiguous matches unresolved. Keep the component ordinal. Preserve `capacity` with its unit `kind`, `sourceType` and `centiSCU`, `microSCU` or `standardCargoUnits` amount. Keep ordered `inclusiveResources` and `inclusiveGroups` links. Count each mounted occurrence separately. No derived total. |
 | `shieldGenerators` | Maximum health, regeneration, delays, decay, four reserve ratios, stun parameters and ordered absorption and resistance ranges. |
 | `shopCommodityGlobals` | Automated loading base and box-size prices by SCU. |
 | `suitArmor` | Damage-resistance macro link. |

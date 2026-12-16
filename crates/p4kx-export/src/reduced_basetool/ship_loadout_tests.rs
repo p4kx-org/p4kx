@@ -64,6 +64,8 @@ fn standalone_item_keeps_its_default_grid_without_adding_a_vehicle_placement() -
     assert_eq!(port["minSize"]["value"], 1);
     assert_eq!(port["maxSize"]["value"], 3);
     assert_eq!(port["itemClassName"]["value"], "FixtureCargoGrid");
+    assert_eq!(port["itemRecordIndex"]["value"], 1, "physical grid index");
+    assert_eq!(port["itemRecordIndex"], ship["ports"][0]["itemRecordIndex"]);
     assert_eq!(
         port["itemGuid"]["value"],
         ship["ports"][0]["itemGuid"]["value"]
@@ -205,6 +207,8 @@ fn item_preserves_verified_unresolved_defaults_and_their_sources() -> TestResult
     );
     assert_eq!(reference["itemGuid"]["containsEncryptedSource"], true);
     assert_eq!(class["unresolved"], "unknown_class");
+    assert!(reference.get("itemRecordIndex").is_none());
+    assert!(class.get("itemRecordIndex").is_none());
     assert_eq!(class["itemClassName"]["value"], "FixtureStorage");
     assert_eq!(class["itemClassName"]["containsEncryptedSource"], true);
     assert_eq!(staged.ship_base_facts.len(), 0, "Item-only catalog");

@@ -20,6 +20,36 @@ use self::fixture::Layout;
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 #[test]
+fn a_shared_guid_does_not_assign_the_tank_capacity_to_its_alias() -> TestResult {
+    with_targets(Layout::Full, |parsed, scratch, resources, groups| {
+        let tanks = super::collect(parsed, scratch, None, resources, groups)?;
+        let table = serde_json::to_value(tanks)?;
+        let owner = &table["rows"][0];
+        let (staged, _) = super::super::ship_equipment::collect(
+            parsed,
+            scratch,
+            None,
+            std::collections::BTreeMap::new(),
+        )?;
+        let rows = serde_json::to_value(staged.loadouts)?;
+        let ports = rows[0]["ports"].as_array().ok_or("holder ports")?;
+        for (name, index) in [("tank", 2), ("other", 3)] {
+            let port = ports
+                .iter()
+                .find(|port| port["name"]["value"] == name)
+                .ok_or("class-selected attachment")?;
+            assert_eq!(port["itemGuid"], owner["ownerGuid"]);
+            assert_eq!(port["itemRecordIndex"], present(index));
+            assert_eq!(
+                port["itemRecordIndex"] == owner["ownerRecordIndex"],
+                name == "tank"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn tank_containers_keep_physical_order_units_and_sourced_links() -> TestResult {
     let table = projected(Layout::Full)?;
     let rows = table
