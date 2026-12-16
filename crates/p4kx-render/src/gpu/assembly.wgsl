@@ -111,14 +111,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(shaded_texel(input, false, false).rgb, input.colour.a);
 }
 
-@fragment
-fn fs_pane(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let colour = shaded_texel(input, false, false);
+fn pane(input: VertexOutput, front: bool, reflective: bool) -> vec4<f32> {
+    let colour = shaded_texel(input, reflective, false);
     // A mirrored instance reverses the winding of the pane.
     if front == (input.orientation < 0.0) {
         discard;
     }
     return vec4<f32>(colour.rgb, input.colour.a);
+}
+
+@fragment
+fn fs_pane(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return pane(input, front, false);
+}
+
+@fragment
+fn fs_tinted_pane(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // The blend constant tints transmitted light, leaving the reflection neutral.
+    var neutral = input;
+    neutral.colour = vec4<f32>(vec3<f32>(1.0), input.colour.a);
+    return pane(neutral, front, true);
 }
 
 @fragment

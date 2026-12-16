@@ -58,6 +58,26 @@ fn only_clear_one_sided_panes_reject_back_faces() {
 }
 
 #[test]
+fn palette_pane_uses_reflectance_only_at_full_coverage() {
+    let mut glass = wing();
+    glass.surface_type = "glass_thin".to_owned();
+    glass.string_gen_mask = "%REFRACTION%THIN_FILM%USE_TINT_PALETTE".to_owned();
+    glass
+        .public_params
+        .push(("RefractionGloss".to_owned(), "1".to_owned()));
+    glass.specular = [0.07; 3];
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        let surface = super::surface_of(&glass, mode).expect("pane");
+        assert_eq!(surface.colour, [TINT[0], TINT[1], TINT[2], 0.07]);
+        assert!(surface.pass.is_translucent());
+    }
+    glass.opacity = 0.25;
+    let faded = super::surface_of(&glass, ModelMaterials::Colours).expect("partial pane");
+    assert_eq!(faded.pass, SurfacePass::RefractivePane);
+    assert_eq!(faded.colour, [TINT[0], TINT[1], TINT[2], 0.25]);
+}
+
+#[test]
 fn ordinary_glass_ignores_vertex_masks() {
     let mut glass = wing();
     let ordinary = |glass: &Material| {

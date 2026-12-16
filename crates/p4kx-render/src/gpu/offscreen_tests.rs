@@ -124,6 +124,35 @@ fn glass_film_multiplies_linear_tint_and_coverage_among_plain_glass() {
 }
 
 #[test]
+fn tinted_panes_filter_only_the_selected_channel_on_the_outward_face() {
+    let Some(mut offscreen) = open("tinted panes") else {
+        return;
+    };
+    let mut draw = |red, mirrored, reversed| {
+        let scene = synthetic::tinted_panes([red, 1.0, 1.0, 0.0], mirrored, reversed);
+        offscreen
+            .draw(&frame_of(SIZE, scene))
+            .expect("tinted glass")
+    };
+    let plain = draw(1.0, false, false);
+    for mirrored in [false, true] {
+        let filtered = draw(0.0, mirrored, false);
+        let back = draw(0.0, mirrored, true);
+        let mut changed = false;
+        for (i, &expected) in plain.rgba().iter().enumerate() {
+            assert!(back.rgba()[i].abs_diff(expected) <= 1);
+            let actual = filtered.rgba()[i];
+            if i % 4 == 0 {
+                changed |= expected.saturating_sub(actual) > 10;
+            } else {
+                assert!(actual.abs_diff(expected) <= 1);
+            }
+        }
+        assert!(changed);
+    }
+}
+
+#[test]
 fn panes_show_only_the_outward_face_even_on_mirrored_parts() {
     let Some(mut offscreen) = open("panes") else {
         return;

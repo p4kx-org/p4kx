@@ -44,6 +44,9 @@ pub(crate) fn alpha_of(material: &Material) -> (AlphaMode, f32, Option<f32>) {
         (AlphaMode::Blend, 1.0, None)
     } else if is_hair_cards(material) {
         (AlphaMode::Mask, 1.0, Some(HAIR_CARD_CUTOFF))
+    } else if glass && material.tinted_pane_reflectance().is_some() {
+        // Transmission carries the tint. Alpha represents geometric coverage.
+        (AlphaMode::Opaque, 1.0, None)
     } else if glass {
         (AlphaMode::Blend, material.glass_opacity(opacity), None)
     } else if decal || opacity < 1.0 {

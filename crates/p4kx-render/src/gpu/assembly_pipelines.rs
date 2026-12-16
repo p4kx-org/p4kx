@@ -52,6 +52,7 @@ pub(super) struct AssemblyPipelines {
     pub(super) translucent: wgpu::RenderPipeline,
     blended_texture: wgpu::RenderPipeline,
     pane: wgpu::RenderPipeline,
+    tinted_pane: wgpu::RenderPipeline,
     glass_film: wgpu::RenderPipeline,
 }
 
@@ -76,6 +77,7 @@ impl AssemblyPipelines {
         match selected {
             Some(SurfacePass::Translucent) => match group {
                 SurfacePass::RefractivePane => Some(&self.pane),
+                SurfacePass::TintedPane => Some(&self.tinted_pane),
                 SurfacePass::GlassFilm => Some(&self.glass_film),
                 SurfacePass::BlendedTexture => Some(&self.blended_texture),
                 SurfacePass::Translucent => Some(pipeline),
@@ -121,6 +123,7 @@ impl AssemblyPipelines {
                 samples,
                 SurfacePass::RefractivePane,
             ),
+            tinted_pane: pipeline(device, &layout, &module, samples, SurfacePass::TintedPane),
             glass_film: pipeline(device, &layout, &module, samples, SurfacePass::GlassFilm),
         }
     }
@@ -140,12 +143,29 @@ const fn fragment_entry(pass: SurfacePass) -> &'static str {
         SurfacePass::Coated => "fs_coated",
         SurfacePass::Cutout => "fs_cutout",
         SurfacePass::RefractivePane => "fs_pane",
+        SurfacePass::TintedPane => "fs_tinted_pane",
         SurfacePass::BlendedTexture => "fs_blended_texture",
         SurfacePass::Opaque
         | SurfacePass::Tinted
         | SurfacePass::Translucent
         | SurfacePass::GlassFilm => "fs_main",
     }
+}
+
+fn blend(pass: SurfacePass) -> Option<wgpu::BlendState> {
+    if pass != SurfacePass::TintedPane {
+        return pass
+            .is_translucent()
+            .then_some(wgpu::BlendState::ALPHA_BLENDING);
+    }
+    Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::Constant,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendState::ALPHA_BLENDING.alpha,
+    })
 }
 
 fn pipeline(
@@ -199,7 +219,7 @@ fn pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: COLOUR_FORMAT,
-                blend: translucent.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                blend: blend(pass),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

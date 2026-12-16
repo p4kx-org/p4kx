@@ -74,6 +74,7 @@ pub(crate) enum SurfacePass {
     Translucent,
     BlendedTexture,
     RefractivePane,
+    TintedPane,
     GlassFilm,
 }
 
@@ -81,7 +82,11 @@ impl SurfacePass {
     pub(crate) const fn is_translucent(self) -> bool {
         matches!(
             self,
-            Self::Translucent | Self::BlendedTexture | Self::RefractivePane | Self::GlassFilm
+            Self::Translucent
+                | Self::BlendedTexture
+                | Self::RefractivePane
+                | Self::TintedPane
+                | Self::GlassFilm
         )
     }
 

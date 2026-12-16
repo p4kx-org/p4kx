@@ -39,6 +39,8 @@ pub(super) fn for_material(material: &Material, mode: ModelMaterials) -> (Surfac
     };
     if is_palette_film(material) {
         (SurfacePass::GlassFilm, alpha)
+    } else if let Some(reflectance) = material.tinted_pane_reflectance() {
+        (SurfacePass::TintedPane, reflectance)
     } else if material.is_clear_refractive_pane() {
         (SurfacePass::RefractivePane, alpha)
     } else if alpha < 1.0 {

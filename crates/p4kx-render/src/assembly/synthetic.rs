@@ -267,6 +267,16 @@ pub(crate) fn panes(mirrored: bool, reversed: bool) -> AssemblyScene {
     scene
 }
 
+/// Gives the outward glass faces a shared transmission tint and reflected fraction.
+pub(crate) fn tinted_panes(colour: [f32; 4], mirrored: bool, reversed: bool) -> AssemblyScene {
+    let mut scene = panes(mirrored, reversed);
+    scene.groups.first_mut().expect("cube group").pass = super::SurfacePass::TintedPane;
+    for item in scene.items.iter_mut().filter(|item| item.group == 0) {
+        item.colour = colour;
+    }
+    scene
+}
+
 /// Returns the ship with every draw repeated `copies` times in the same place, so that many
 /// layers lie over each other.
 pub(crate) fn stacked(copies: usize) -> AssemblyScene {

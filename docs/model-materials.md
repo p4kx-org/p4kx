@@ -535,16 +535,22 @@ map to blend with. Different sizes are sampled to the larger (nearest texel).
 
 *Alpha.* A masked material uses the alpha channel of its diffuse map with the cutoff
 `AlphaTest`, which closes the open note of #104 that `MASK` needs the texture alpha; the factor
-stays 1. A `GlassPBR` material keeps the alpha factor of at most 0.3 and blends, times the alpha of
-its diffuse map. Its glass layers and dirt maps are layered materials (#127).
+stays 1. A `GlassPBR` material normally blends with an alpha factor of at most 0.3 multiplied
+by the alpha of its diffuse map. Its glass layers and dirt maps are layered materials (#127).
 
 For clear one-sided `glass_thin` panes with `REFRACTION` and
 `RefractionGloss` of 1, the viewer draws only the front face, including on
 mirrored instances. This keeps the interior pane out of the exterior view.
 The GLB sets the optional `KHR_materials_transmission.transmissionFactor`
-to 1 and preserves the blended base colour and alpha for readers without
-transmission support. This mapping excludes layered, emissive, masked,
-vertex-tinted and diffuse-mapped surfaces.
+to 1. This mapping excludes layered, emissive, masked, vertex-tinted and
+diffuse-mapped surfaces.
+
+For a fully covered pane with a bound, nonwhite glass palette, full
+`GlassTintStrength` and no mask, the viewer filters the light behind the
+pane by the palette colour. The strongest specular channel sets the reflected
+fraction. The GLB records full coverage with `OPAQUE` and alpha 1. Readers
+without transmission support will display these panes as opaque. Other clear
+panes retain the blended fallback.
 
 ### Green channel of the normal map
 

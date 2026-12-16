@@ -3,7 +3,7 @@
 
 //! Classifies surfaces with no static image and effects that require alpha coverage.
 
-use crate::{Material, TextureRole};
+use crate::{Material, PaletteSlot, TextureRole};
 
 const GLASS_ALPHA: f32 = 0.3;
 const PARTICLE_LIBRARY: &str =
@@ -185,6 +185,24 @@ impl Material {
             }
         }
         refractive
+    }
+
+    /// Returns the reflected share for a fully covered pane transmitting a bound glass tint.
+    #[must_use]
+    pub fn tinted_pane_reflectance(&self) -> Option<f32> {
+        if self.palette != Some(PaletteSlot::Glass)
+            || !self.tinted
+            || self.opacity.to_bits() != 1.0_f32.to_bits()
+            || self.public_param("GlassTintStrength")?[0].to_bits() != 1.0_f32.to_bits()
+            || !self.diffuse.iter().all(|c| (0.0..=1.0).contains(c))
+            || self.diffuse.iter().all(|&c| c >= 1.0)
+            || !self.is_clear_refractive_pane()
+            || self.file_roles().any(|role| role == TextureRole::Mask)
+        {
+            return None;
+        }
+        let reflectance = self.specular.into_iter().fold(0.0, f32::max);
+        (0.0..1.0).contains(&reflectance).then_some(reflectance)
     }
 
     /// Limits the visible contribution of a transparent pane to its reflective share.

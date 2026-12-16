@@ -8,7 +8,7 @@ use super::device::guarded;
 use super::limits::{Rejected, check_buffer};
 use super::resources::{MaterialTexture, VERTEX_STRIDE, filled};
 use super::{AssemblyDraw, BASE_TEXTURE, Drawn, Frame, GpuReport, Renderer, Shading};
-use crate::assembly::AssemblyScene;
+use crate::assembly::{AssemblyScene, SurfacePass};
 
 /// The shared meshes, the instance buffer and the textures of an Assembly, destroyed when
 /// dropped.
@@ -121,6 +121,17 @@ impl Drop for AssemblyBuffers {
     }
 }
 
+fn pane_transmission(colour: [f32; 4]) -> wgpu::Color {
+    let [red, green, blue, reflected] = colour.map(f64::from);
+    let transmitted = 1.0 - reflected;
+    wgpu::Color {
+        r: red * transmitted,
+        g: green * transmitted,
+        b: blue * transmitted,
+        a: 1.0,
+    }
+}
+
 impl Renderer {
     pub(super) fn prepare_assembly(
         &mut self,
@@ -200,6 +211,26 @@ impl Renderer {
         queue.write_buffer(&buffers.instances, 0, bytemuck::cast_slice(shown));
     }
 
+    fn hologram_pipeline(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        shading: Shading,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let (Shading::Hologram(look), Some(pipelines)) =
+            (shading, self.pipelines.hologram.as_ref())
+        else {
+            return None;
+        };
+        let cap = f64::from(look.cap());
+        pass.set_blend_constant(wgpu::Color {
+            r: cap,
+            g: cap,
+            b: cap,
+            a: cap,
+        });
+        Some(&pipelines.colour)
+    }
+
     pub(super) fn draw_assembly(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -216,21 +247,12 @@ impl Renderer {
         buffers.bind(pass);
         let (mut instances, mut calls) = (0_u64, 0_u64);
         let solid = self.pipelines.assembly.solid();
-        let hologram;
-        let steps: &[_] = match (shading, self.pipelines.hologram.as_ref()) {
-            (Shading::Hologram(look), Some(pipelines)) => {
-                let cap = f64::from(look.cap());
-                pass.set_blend_constant(wgpu::Color {
-                    r: cap,
-                    g: cap,
-                    b: cap,
-                    a: cap,
-                });
-                hologram = [(&pipelines.colour, None)];
-                &hologram
-            }
-            _ => &solid,
-        };
+        let hologram = self
+            .hologram_pipeline(pass, shading)
+            .map(|pipeline| [(pipeline, None)]);
+        let steps = hologram
+            .as_ref()
+            .map_or(solid.as_slice(), <[_; 1]>::as_slice);
         for &step in steps {
             let mut active = None;
             for run in view.list.draws() {
@@ -242,6 +264,12 @@ impl Renderer {
                 };
                 if step.1.is_some() && group.pass.uses_vertex_tints() && buffers.tints.is_none() {
                     continue;
+                }
+                if step.1.is_some() && group.pass == SurfacePass::TintedPane {
+                    let Some(instance) = view.list.instances().get(run.first as usize) else {
+                        continue;
+                    };
+                    pass.set_blend_constant(pane_transmission(instance[3]));
                 }
                 if active != Some(pipeline) {
                     pass.set_pipeline(pipeline);

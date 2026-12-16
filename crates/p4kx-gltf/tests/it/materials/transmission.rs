@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
+use p4kx_model::{TintEntry, TintPalette, Transform};
 use p4kx_testkit::gltf::material::AlphaMode;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{TWO_SIDED, TestResult};
+use crate::scene_support;
+use crate::textures::support::Stub;
 
 const TRANSMISSION: &str = "KHR_materials_transmission";
 
@@ -46,6 +50,46 @@ fn clear_panes_transmit_light_and_keep_their_blended_fallback() -> TestResult {
             &material.pbr_metallic_roughness().base_color_factor(),
             &[0.2, 0.4, 0.6, alpha]
         ));
+    }
+    Ok(())
+}
+
+#[test]
+fn palette_pane_transmits_its_full_tint_without_partial_coverage() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let pane = |name| {
+        thin_glass(name, "1")
+            .string_gen_mask("%THIN_FILM%REFRACTION%USE_TINT_PALETTE")
+            .public_param("GlassTintStrength", "1")
+    };
+    let status = scene_support::library(&[
+        super::matte("unused"),
+        pane("canopy"),
+        pane("faded").opacity(0.2),
+    ]);
+    let tint = [0.03, 0.04, 0.08];
+    let palette = TintPalette::new("dark", [TintEntry::default(); 3], tint);
+    let part = ScenePart::new(&model, &status).with_palette(&palette);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("roof", None, Transform::IDENTITY).with_part(part))?;
+    let (glb, _) = scene_support::write(&scene, &GlbOptions::default(), &Stub::default())?;
+    for (name, mode, alpha) in [
+        ("canopy", AlphaMode::Opaque, 1.0),
+        ("faded", AlphaMode::Blend, 0.2),
+    ] {
+        let index = super::material_of(&glb, name)?;
+        let material = glb.document.materials().nth(index).ok_or("missing pane")?;
+        assert_eq!(material.alpha_mode(), mode);
+        assert!(super::close(
+            &material.pbr_metallic_roughness().base_color_factor(),
+            &[tint[0], tint[1], tint[2], alpha]
+        ));
+        let transmission = glb.document.as_json().materials[index]
+            .extensions
+            .as_ref()
+            .and_then(|ext| ext.transmission.as_ref())
+            .ok_or("transmission")?;
+        assert!(super::close(&[transmission.transmission_factor.0], &[1.0]));
     }
     Ok(())
 }
