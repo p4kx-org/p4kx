@@ -4,6 +4,7 @@
 //! Restores rigid shell surfaces where simplification removes supporting geometry.
 
 mod arms;
+mod bay;
 mod contact;
 mod coverage;
 mod covers;

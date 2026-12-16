@@ -291,9 +291,19 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
     for (name, panels) in [
         (
             "RSI_Skylark",
-            &["geo_body", "anim_component_bay_door_bottom"][..],
+            &[
+                &["geo_body", "anim_component_bay_door_bottom"][..],
+                &[
+                    "anim_cockpit_rear_inner_lip",
+                    "anim_cockpit_rear_center_plate",
+                ],
+                &["anim_lg_front_panel_left", "anim_lg_front_panel_right"],
+            ][..],
         ),
-        ("RSI_Galaxy", &["geo_body", "geo_nose", "geo_rear"][..]),
+        (
+            "RSI_Galaxy",
+            &[&["geo_body", "geo_nose", "geo_rear"][..]][..],
+        ),
     ] {
         let assembly = hull(&mut resolver, &models, name, 3)?;
         deck_sources(assembly.root().ok_or("hull")?, &models, panels)?;
@@ -335,7 +345,7 @@ fn matched_sources(
 fn deck_sources(
     part: &crate::Part,
     models: &ArchiveModels<'_>,
-    panels: &[&str],
+    panels: &[&[&str]],
 ) -> Result<(), Box<dyn Error>> {
     use crate::build_shell::{self, hierarchy, supports};
     use p4kx_model::ModelFile;
@@ -362,20 +372,24 @@ fn deck_sources(
     for id in primary {
         expected.insert(raw.nodes.get(id).ok_or("primary")?.name.as_str(), high);
     }
-    let mut nodes = BTreeSet::new();
-    for &name in panels {
-        assert!(expected.insert(name, fine).is_none());
-        nodes.insert(hierarchy::unique(&raw, name).ok_or("panel")?);
-    }
-    assert_eq!(model.nodes, raw.nodes);
-    super::source_checks::provenance(part, model, base, &expected)?;
     let select = |budget| {
         let (group, level) = supports::additional(&raw, base, lib)?;
         assert_eq!(level, fine.level);
         group.select(&raw, base, fine, lib, budget)
     };
-    let cost = supports::cost(&nodes, &raw, base, fine, lib).ok_or("skin cost")?;
-    assert_eq!(select(cost), Some(nodes));
-    assert!(select(cost.checked_sub(1).ok_or("partial budget")?).is_none());
-    Ok(())
+    let mut nodes = BTreeSet::new();
+    for &group in panels {
+        let mut ids = BTreeSet::new();
+        for &name in group {
+            assert!(expected.insert(name, fine).is_none());
+            ids.insert(hierarchy::unique(&raw, name).ok_or("panel")?);
+        }
+        nodes.extend(&ids);
+        let cost = supports::cost(&nodes, &raw, base, fine, lib).ok_or("skin cost")?;
+        assert_eq!(select(cost).as_ref(), Some(&nodes));
+        let partial = select(cost.checked_sub(1).ok_or("partial budget")?).unwrap_or_default();
+        assert!(partial.is_disjoint(&ids), "{group:?} must stay together");
+    }
+    assert_eq!(model.nodes, raw.nodes);
+    super::source_checks::provenance(part, model, base, &expected)
 }

@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
+use super::bay::Bay;
 use super::coverage::compound::Projection;
 use super::{coverage::compound, hierarchy, pair, supports};
 use crate::world_box;
@@ -133,10 +134,9 @@ impl Deck {
         if (coarse.level, fine.level) != (3, 2) {
             return None;
         }
-        let Group { panels, fixed } = self.nodes(model)?;
-        if supports::cost(&panels, model, coarse, fine, library)? > spare {
-            return None;
-        }
+        let Group { mut panels, fixed } = self.nodes(model)?;
+        let remaining =
+            spare.checked_sub(supports::cost(&panels, model, coarse, fine, library)?)?;
         let sections = panels
             .iter()
             .chain(&fixed)
@@ -168,6 +168,18 @@ impl Deck {
             Self::Spine => Projection::TwoSidedTop,
         };
         let covered = compound::decks(&sections, outer, inner, projection)?;
-        covered.then_some(panels)
+        if !covered {
+            return None;
+        }
+        if matches!(self, Self::Bay) {
+            Bay {
+                model,
+                coarse,
+                fine,
+                library,
+            }
+            .extend(&mut panels, remaining);
+        }
+        Some(panels)
     }
 }
