@@ -79,6 +79,28 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn hull_a_bow_keeps_the_structure_under_the_painted_skin() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let ship = "MISC_Hull_A";
+    let assembly = hull(&mut resolver, &models, ship, 3)?;
+    let root = assembly.root().ok_or("root")?;
+    super::check_sources(root, &models, 3, &["nose"])?;
+    for lod in 0..=2 {
+        let control = hull(&mut resolver, &models, ship, lod)?;
+        let part = control.root().ok_or("control")?;
+        let source = models.model(part.geometry().ok_or("geometry")?, lod)?;
+        assert!(part.model() == Some(&source.model), "{ship} LOD{lod}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn asgard_flaps_stay_above_both_wings() -> Result<(), Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;

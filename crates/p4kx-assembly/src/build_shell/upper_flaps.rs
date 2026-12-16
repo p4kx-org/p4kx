@@ -14,11 +14,6 @@ const EXTERIOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext";
 const FLAP: &str = "Tertiary_rough_textured_painted";
 const SKIN: &str = "Primairy_painted_tile_2";
 
-fn layered(library: &MaterialLibrary, id: u16, role: &str) -> bool {
-    pair::opaque(library, id) == Some(role)
-        && library.material(id).is_some_and(|m| m.flags.two_sided())
-}
-
 struct Side {
     flap: usize,
     wing: usize,
@@ -42,7 +37,7 @@ impl Side {
                             && mesh
                                 .submeshes
                                 .iter()
-                                .any(|range| layered(library, range.material_id, role))
+                                .any(|range| pair::two_sided(library, range.material_id, role))
                     })
             })
     }
@@ -63,8 +58,8 @@ impl Side {
             ],
             [pair::mesh(fine, self.flap)?, pair::mesh(fine, self.wing)?],
             [&flap, &wing],
-            |id| layered(library, id, FLAP),
-            |id| layered(library, id, SKIN),
+            |id| pair::two_sided(library, id, FLAP),
+            |id| pair::two_sided(library, id, SKIN),
         ))
     }
 }

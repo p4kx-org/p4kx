@@ -9,6 +9,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
 use super::covers::Covers;
+use super::nose::Nose;
 use super::rails::Rails;
 use super::shoulder::Shoulder;
 use super::upper_flaps::UpperFlaps;
@@ -143,6 +144,7 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
+    Nose(Nose),
     Covers(Covers),
     Rails(Rails),
     Supports(BTreeSet<usize>),
@@ -194,6 +196,9 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     }
     if coarse.level != 3 {
         return None;
+    }
+    if let Some(nose) = Nose::find(model, coarse, library) {
+        return Some(Group::Nose(nose));
     }
     if let Some(node) = lining::missing(model, coarse, library) {
         return Some(Group::Insert {
@@ -264,7 +269,8 @@ impl Group {
     ) -> BTreeSet<usize> {
         let mut selected = BTreeSet::new();
         let mut include = |mut nodes: BTreeSet<usize>| {
-            if let Some(extra) = cost(&nodes, model, coarse, fine, library)
+            if !nodes.is_empty()
+                && let Some(extra) = cost(&nodes, model, coarse, fine, library)
                 && extra <= spare
             {
                 selected.append(&mut nodes);
@@ -272,16 +278,15 @@ impl Group {
             }
         };
         match self {
+            Self::Nose(nose) => include(nose.restored(coarse, fine, library).into_iter().collect()),
             Self::UpperFlaps(flaps) => {
-                if let Some(nodes) = flaps.restored(model, coarse, fine, library) {
-                    include(nodes);
-                }
+                include(
+                    flaps
+                        .restored(model, coarse, fine, library)
+                        .unwrap_or_default(),
+                );
             }
-            Self::Arms(arms) => {
-                if let Some(nodes) = arms.restored(model, fine, library) {
-                    include(nodes);
-                }
-            }
+            Self::Arms(arms) => include(arms.restored(model, fine, library).unwrap_or_default()),
             Self::Covers(covers) => {
                 return covers
                     .replacements(model, coarse, fine, library, spare)
@@ -305,9 +310,7 @@ impl Group {
             }
             Self::Supports(nodes) => include(nodes),
             Self::Railen { panels, body } => {
-                if !panels.is_empty() {
-                    include(panels);
-                }
+                include(panels);
                 // The simplified hull also omits the upper frame of the pane.
                 if pair::mesh(fine, body).is_some_and(|mesh| windscreen::glazed(mesh, library)) {
                     include(BTreeSet::from([body]));

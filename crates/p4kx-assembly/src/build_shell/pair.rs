@@ -29,6 +29,10 @@ pub(super) fn opaque(library: &MaterialLibrary, id: u16) -> Option<&str> {
         .then_some(material.name.as_str())
 }
 
+pub(super) fn two_sided(library: &MaterialLibrary, id: u16, role: &str) -> bool {
+    opaque(library, id) == Some(role) && library.material(id).is_some_and(|m| m.flags.two_sided())
+}
+
 pub(super) fn masked(material: &p4kx_model::Material) -> bool {
     material.is_surface_shader()
         && !material.hidden()

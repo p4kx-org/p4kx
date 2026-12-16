@@ -9,6 +9,7 @@ use p4kx_testkit::TestModel;
 
 use super::Comparison;
 
+mod side;
 mod upper;
 
 fn plates(low: f32, high: f32) -> Result<Mesh, Box<dyn Error>> {

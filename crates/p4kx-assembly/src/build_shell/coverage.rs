@@ -9,6 +9,7 @@ use p4kx_model::{Mesh, Transform};
 
 use crate::world_box::{self, WorldBox};
 
+pub(super) mod side;
 #[cfg(test)]
 mod tests;
 pub(super) mod upper;

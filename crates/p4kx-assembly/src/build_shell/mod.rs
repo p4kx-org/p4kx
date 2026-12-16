@@ -11,6 +11,7 @@ mod flap;
 mod hierarchy;
 mod lining;
 mod markers;
+mod nose;
 mod pair;
 mod rails;
 mod shoulder;
