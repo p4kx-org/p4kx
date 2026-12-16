@@ -7,3 +7,5 @@
 - Blender applies the Carrack’s shared shading map to both paint layers.
   Solid view preserves paint under separate patterns and samples tinted
   Dragonfly panels with RGB-only diffuse images.
+- Blender uses the authored detail strength and panel shading on
+  Caterpillar, Ironclad Assault and Crusader exterior paint.

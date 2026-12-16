@@ -14,9 +14,10 @@ from .material_coverage import masked_primary_tile, primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    bare_metal_tile, coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, palette_occlusion, panel_tile,
+    bare_metal_tile, coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
     single_palette_tile,
 )
+from .material_panel_shading import panel_shading
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .material_tiles import illum_tile
 from .viewport_samples import BaseCoat, VertexWear
@@ -44,7 +45,8 @@ def _palette_coat(
         ):
             return None
         return BaseCoat(tint, diffuse, source.specular, None, layer.uv_tiling or 1.0, detail=detail)
-    if reads_vertex_colours(desc):
+    shading = panel_shading(desc, context)
+    if reads_vertex_colours(desc) or shading.occlusion:
         # A dielectric palette uses reflection maps for specular intensity only.
         if metal_share(entry.specular) != 0.0:
             return None
@@ -64,10 +66,11 @@ def _palette_coat(
             or any(source.slot(role) for role in ("blend", "mask", "detail", "occlusion"))
         ):
             return None
-    ao = palette_occlusion(desc, context)
+    ao = shading.occlusion
     return BaseCoat(
         tint, diffuse, entry.specular, reflection, layer.uv_tiling or 1.0,
-        macro=ao, macro_repeat=macro_tiling(desc) if ao else 1.0, detail=detail,
+        macro=ao, macro_repeat=macro_tiling(desc) if ao else 1.0,
+        detail=detail if shading.detail_strength else None, detail_strength=shading.detail_strength,
     )
 
 

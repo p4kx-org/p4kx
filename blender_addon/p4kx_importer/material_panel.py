@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from .material_layers import layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
-from .material_tiles import has_suffix, is_atlas, opaque_tile
+from .material_tiles import has_suffix, opaque_tile
 
 
 def _opaque_layer(source: MaterialDesc) -> bool:
@@ -152,7 +152,8 @@ def bare_metal_tile(
     return tile if metal_share(source.specular) == 1.0 else None
 
 
-def _opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
+def opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
+    """Returns the primary coat of an opaque panel with a resolved palette entry."""
     if not desc.layers or not context.palette or not _opaque_panel(desc):
         return None
     layer = desc.layers[0]
@@ -167,7 +168,7 @@ def _opaque_primary(desc: MaterialDesc, context: BuildContext) -> MaterialDesc |
 
 def palette_base(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:
     """Returns the opaque primary layer of a vertex-controlled palette finish."""
-    return _opaque_primary(desc, context) if reads_vertex_colours(desc) else None
+    return opaque_primary(desc, context) if reads_vertex_colours(desc) else None
 
 
 def inactive_wear(desc: MaterialDesc, context: BuildContext) -> bool:
@@ -232,25 +233,21 @@ def panel_slots(
     )
 
 
-def palette_occlusion(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
-    """Returns the shared shading map of two active coats with a common palette entry."""
+def paired_palette(desc: MaterialDesc, context: BuildContext, primary: MaterialDesc) -> bool:
+    """Checks the two colour tiles for one shared vertex-controlled paint."""
     if (
-        not {"MACRO_AO_MAP", "MACRO_NORMAL_MAP", "WEAR_LAYER"} <= desc.gen_mask
-        or len(desc.layers) != 2 or not desc.layer_shares or not all(desc.layer_shares)
-        or not panel_slots(desc, context, {("texslot1", "occlusion"), ("texslot3", "normal")})
+        "WEAR_LAYER" not in desc.gen_mask or not reads_vertex_colours(desc)
+        or len(desc.layers) != 2 or len(desc.layer_shares or ()) != 2
     ):
-        return None
+        return False
     base, wear = desc.layers
     if wear.name.casefold() != "wear" or base.palette != wear.palette:
-        return None
-    primary = palette_base(desc, context)
+        return False
     worn = context.materials.get(wear.material)
-    if not primary or not worn or not _opaque_layer(worn):
-        return None
-    if not all(context.usable(layer).slot("diffuse") for layer in (primary, worn)):
-        return None
-    ao = desc.slot("occlusion")
-    return ao if ao and context.texture_alpha.get(ao.texture) == "none" and not is_atlas(ao) else None
+    return (
+        worn is not None and _opaque_layer(worn)
+        and all(context.usable(layer).slot("diffuse") for layer in (primary, worn))
+    )
 
 
 def single_palette_tile(
@@ -263,7 +260,7 @@ def single_palette_tile(
         or desc.gen_mask != {"VERTCOLORS", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS"}
     ):
         return None
-    primary = _opaque_primary(desc, context)
+    primary = opaque_primary(desc, context)
     entry = context.palette.entry(desc.palette) if context.palette else None
     if (
         not primary or primary.diffuse != WHITE or "STENCIL_MAP" in primary.gen_mask

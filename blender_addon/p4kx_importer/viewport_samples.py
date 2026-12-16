@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from .image_pixels import rgba_pixels
 from .material_model import WHITE, Colour, TextureSlot
-from .material_surface import metal_share, multiply
+from .material_surface import DEFAULT_DETAIL_STRENGTH, metal_share, multiply
 
 if TYPE_CHECKING:
     import bpy
@@ -70,10 +70,10 @@ def _samples(
     return colours
 
 
-def _detail(channel: float, red: float) -> float:
-    """Matches the surface graph's half-strength overlay of the detail map's red channel."""
+def _detail(channel: float, red: float, strength: float) -> float:
+    """Matches the surface graph's overlay of the red detail channel."""
     overlay = 2 * channel * red if channel < 0.5 else 1 - 2 * (1 - channel) * (1 - red)
-    return (channel + overlay) / 2
+    return channel + (overlay - channel) * strength
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +90,7 @@ class BaseCoat:
     detail: TextureSlot | None = None
     cutoff: float = 0.0
     weight: float = 1.0
+    detail_strength: float = DEFAULT_DETAIL_STRENGTH
 
     @property
     def needs_uv(self) -> bool:
@@ -112,7 +113,7 @@ class BaseCoat:
                 colours.append(None)
                 continue
             if self.detail:
-                diffuse = tuple(_detail(c, detail[0]) for c in diffuse)
+                diffuse = tuple(_detail(c, detail[0], self.detail_strength) for c in diffuse)
             metal = metal_share(specular)
             colours.append(tuple(
                 (a + (b - a) * metal) * scale * self.weight

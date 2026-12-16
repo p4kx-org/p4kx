@@ -18,6 +18,7 @@ DECAL_SHADERS = frozenset({"meshdecal"})
 HOLOGRAM_SHADERS = frozenset({"hologram", "hologramcig"})
 NODRAW_SHADERS = frozenset({"nodraw", "nodraw_proxy", "proxy"})
 DARK_DIFFUSE = 0.2
+DEFAULT_DETAIL_STRENGTH = 0.5
 MAX_BLENDED_LAYERS = 4
 MASKED_LAYERS = 4
 TINT_PALETTE_DECAL = "$TintPaletteDecal"

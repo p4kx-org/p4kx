@@ -725,9 +725,15 @@ face centres.
 A surface pattern can have its own UV set, a separate sticker or a neutral
 stencil override. In these cases the exporter can sample the opaque
 underlying paint without blending the pattern into the base image. A mask
-that blends coats still prevents this substitution. When both active coats
-share a palette entry, a dedicated `TexSlot1` occlusion map can shade the
-blend. Solid and the node graph apply the parent UV scale to that map.
+that blends coats still prevents this substitution.
+
+A dedicated `TexSlot1` occlusion map can shade two coats that share a
+palette entry. With a matching height map it can also shade a single
+active coat when wear is zero. Opaque dielectric panels with one palette
+layer can use this map with or without a parallax texture. Solid and the
+node graph apply the parent UV scale to the shading map. For these
+single active coats, the importer reads a normalized `DetailDiffuse` as
+the overlay strength on the primary tile. Zero leaves the tile unchanged.
 
 An `Illum` cutout with an RGB-only diffuse image can have full coverage.
 For a matching dielectric tint, cutoff and mapped detail layer, the importer

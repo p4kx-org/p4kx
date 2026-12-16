@@ -19,7 +19,8 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import bare_metal_tile, has_unit_macro, palette_occlusion, reflected_layer, reflection_panel
+from .material_panel import bare_metal_tile, has_unit_macro, reflected_layer, reflection_panel
+from .material_panel_shading import panel_shading
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .material_tiles import illum_tile
@@ -82,7 +83,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         self.tile = illum_tile(desc, context)
         self.reflection_panel = reflection_panel(desc, context)
         self.unit_macro = has_unit_macro(desc, context)
-        self.panel_ao = palette_occlusion(desc, context)
+        self.shading = panel_shading(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
@@ -239,12 +240,12 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
             diffuse = self._decal_paint(decal)
         if slot := desc.slot("occlusion"):
             diffuse = b.mix(diffuse, Ref(self._image(slot, tiling), "Color"), 1.0, blend="MULTIPLY")
-        if (slot := desc.slot("detail")) and not (
+        if self.shading.detail_strength and (slot := desc.slot("detail")) and not (
             desc.shader.casefold() == "cloth" and desc.number("DetailDiffuseScale") == 0.0
         ):
             split = b.add("ShaderNodeSeparateColor")
             b.link(Ref(self._image(slot, tiling), "Color"), split, "Color")
-            diffuse = b.mix(diffuse, Ref(split, "Red"), 0.5, blend="OVERLAY")
+            diffuse = b.mix(diffuse, Ref(split, "Red"), self.shading.detail_strength, blend="OVERLAY")
         # Unit palette factors leave the sampled albedo and reflectance unchanged.
         tint = factor if painted and (factor != WHITE or specular != WHITE) else None
         colour, metallic, level = self._metal(desc, diffuse, specular, tiling, tint)
