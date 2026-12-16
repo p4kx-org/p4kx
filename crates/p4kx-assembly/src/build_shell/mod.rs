@@ -15,6 +15,7 @@ mod flap;
 mod foredeck;
 mod freelancer;
 mod hierarchy;
+mod hole;
 mod lining;
 mod markers;
 mod nacelles;

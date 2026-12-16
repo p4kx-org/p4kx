@@ -13,9 +13,9 @@ pub(super) const NACELLES: [&str; 2] = ["Engine_FR_Split", "Engine_FL_Split"];
 const PAINT: &str = "dark_grey_Paint";
 const LINING: &str = "internal_pom";
 
-type Triangle = [[u32; 3]; 3];
+pub(super) type Triangle = [[u32; 3]; 3];
 
-fn triangle(mesh: &Mesh, indices: [u32; 3]) -> Option<Triangle> {
+pub(super) fn triangle(mesh: &Mesh, indices: [u32; 3]) -> Option<Triangle> {
     let point = |index: u32| {
         let p = mesh.positions.get(usize::try_from(index).ok()?)?;
         p.iter().all(|n| n.is_finite()).then(|| p.map(f32::to_bits))
@@ -26,7 +26,11 @@ fn triangle(mesh: &Mesh, indices: [u32; 3]) -> Option<Triangle> {
     Some(points)
 }
 
-fn triangles(mesh: &Mesh, library: &MaterialLibrary, name: &str) -> Option<BTreeSet<Triangle>> {
+pub(super) fn triangles(
+    mesh: &Mesh,
+    library: &MaterialLibrary,
+    name: &str,
+) -> Option<BTreeSet<Triangle>> {
     let mut result = BTreeSet::new();
     for range in &mesh.submeshes {
         if pair::opaque(library, range.material_id) != Some(name) {

@@ -22,7 +22,7 @@ use super::recess::Recess;
 use super::shoulder::Shoulder;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
-use super::{hierarchy, lining, pair, split_panel, steps, windscreen};
+use super::{hierarchy, hole, lining, pair, split_panel, steps, windscreen};
 
 fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
     let shin = hierarchy::unique(model, "anim_foot_shin002")?;
@@ -164,6 +164,7 @@ pub(super) enum Group {
     Rails(Rails),
     Recess(Recess),
     Fairing(Fairing),
+    OpenSkin(usize),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
     Insert {
@@ -195,6 +196,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     }
     if let Some(group) = Fairing::find(model, coarse, library)
         .map(Group::Fairing)
+        .or_else(|| hole::missing(model, coarse, library).map(Group::OpenSkin))
         .or_else(|| Delta::find(model, library).map(Group::Delta))
         .or_else(|| Panels::flaps(model, library).map(Group::Terrapin))
         .or_else(|| Dorsal::find(model, coarse, library).map(Group::Dorsal))
@@ -287,13 +289,13 @@ impl Group {
         };
         match self {
             Self::Nose(nose) => include(nose.restored(coarse, fine, library).into_iter().collect()),
-            Self::UpperFlaps(flaps) => {
-                if let Some(parts) = flaps.restored(model, coarse, fine, library) {
-                    include(parts);
-                }
+            Self::UpperFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
+            Self::OpenSkin(node) => {
+                let body = hole::restored(model, node, coarse, fine, library)?;
+                include([body].into());
             }
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
-            Self::Arms(arms) => include(arms.restored(model, fine, library).unwrap_or_default()),
+            Self::Arms(arms) => include(arms.restored(model, fine, library)?),
             Self::Covers(covers) => {
                 return covers.replacements(model, coarse, fine, library, spare);
             }
@@ -308,9 +310,8 @@ impl Group {
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
             Self::Foredeck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::Shoulder(panel) => {
-                return panel
-                    .replacement(coarse, fine, library, spare)
-                    .map(|id| BTreeSet::from([id]));
+                let id = panel.replacement(coarse, fine, library, spare)?;
+                return Some([id].into());
             }
             Self::Insert { node, accepts } => {
                 if pair::mesh(fine, node).is_some_and(|mesh| accepts(mesh, library)) {
