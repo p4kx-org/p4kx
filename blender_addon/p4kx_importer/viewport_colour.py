@@ -16,7 +16,7 @@ from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
     coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
-    shared_metal_tile, single_palette_tile,
+    metal_tile_factor, shared_metal_tile, single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
 from .viewport_samples import BaseCoat, VertexWear
@@ -174,8 +174,9 @@ def single_tile_paint(
     ):
         return None
     if metal:
-        if factor != desc.specular:
+        if factor != metal_tile_factor(desc).colour:
             return None
+        factor = desc.specular
         if factor == WHITE:
             if not image_input(spec, bsdf, "Base Color", metal):
                 return None

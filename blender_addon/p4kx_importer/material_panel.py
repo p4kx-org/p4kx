@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from .glb_material_slots import TileTint
 from .material_layers import layer_maps
 from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import DARK_DIFFUSE, BuildContext, chromatic, luminance, metal_share, reads_vertex_colours
@@ -111,11 +112,15 @@ def opaque_diffuse(
     return _opaque_tile(maps[0], context) if len(maps) == 1 else None
 
 
+def _is_atlas(tile: TextureSlot) -> bool:
+    return "atlas" in re.split(r"[/\\_.-]", tile.file.casefold())
+
+
 def _opaque_tile(tile: TextureSlot | None, context: BuildContext) -> TextureSlot | None:
     if (
         not tile or tile.usage != "diffuse" or tile.slot.casefold() != "texslot1" or not tile.texture
         or context.texture_alpha.get(tile.texture) != "none" or tile.u_oscillator
-        or "atlas" in re.split(r"[/\\_.-]", tile.file.casefold())
+        or _is_atlas(tile)
     ):
         return None
     return tile
@@ -130,34 +135,69 @@ def _same_sample(first: TextureSlot, second: TextureSlot) -> bool:
     )
 
 
+def metal_tile_factor(desc: MaterialDesc) -> TileTint:
+    """Matches the untextured mesh factor before the package supplies the metal image."""
+    if metal_share(desc.specular) < 1:
+        return TileTint(desc.diffuse, 0.0)
+    return TileTint(desc.specular, 1.0)
+
+
 def shared_metal_tile(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
-    """Returns the shared diffuse tile of a fully metallic, opaque Illum blend."""
+    """Returns the common colour source of an opaque Illum metal blend."""
     if (
         desc.shader.casefold() != "illum" or desc.no_draw or desc.layers or desc.palette or desc.stencil
         or not {"BLENDLAYER", "NORMAL_MAP"} <= desc.gen_mask
-        or {"STENCIL_MAP", "SPECULAR_MAP"} & desc.gen_mask
+        or "STENCIL_MAP" in desc.gen_mask
         or desc.alpha_mode != "opaque" or desc.opacity != 1.0 or desc.alpha_test
         or desc.emission or desc.glow or desc.emissive != BLACK or reads_vertex_colours(desc)
-        or luminance(desc.diffuse) >= DARK_DIFFUSE or chromatic(desc.specular) or metal_share(desc.specular) < 1
-        or len(desc.textures) != 5
+        or luminance(desc.diffuse) >= DARK_DIFFUSE
     ):
         return None
     if any(key.casefold() == "blendlayer2tiling" and desc.number(key) != 1.0 for key in desc.parameters):
         return None
     slots = {slot.slot.casefold(): slot for slot in context.usable(desc).textures}
-    if slots.keys() != {"texslot1", "texslot2", "texslot3", "texslot9", "texslot12"}:
+    expected = {"texslot1", "texslot2", "texslot3", "texslot9", "texslot12"}
+    if "SPECULAR_MAP" in desc.gen_mask:
+        expected.update({"texslot4", "texslot10"})
+    if slots.keys() != expected or len(desc.textures) != len(expected):
         return None
     tile = _opaque_tile(slots["texslot1"], context)
     other = slots["texslot9"]
     normal, second = slots["texslot2"], slots["texslot3"]
     mask = slots["texslot12"]
     if (
-        not tile or other.usage != "other" or not _same_sample(tile, other) or not _has_suffix(tile, "diff")
-        or normal.usage != "normal" or second.usage != "normal" or not _same_sample(normal, second)
-        or mask.usage != "other" or not mask.texture or not _has_suffix(mask, "blnd")
+        not tile or not _has_suffix(tile, "diff") or other.usage != "other" or not other.texture
+        or normal.usage != "normal" or second.usage != "normal" or not normal.texture or not second.texture
+        or mask.usage != "other" or not mask.texture
+    ):
+        return None
+    if "texslot4" in slots:
+        return _shared_reflection(desc, context, slots)
+    if (
+        chromatic(desc.specular) or metal_share(desc.specular) < 1 or not _has_suffix(mask, "blnd")
+        or not _same_sample(tile, other) or not _same_sample(normal, second)
     ):
         return None
     return tile
+
+
+def _shared_reflection(
+    desc: MaterialDesc, context: BuildContext, slots: dict[str, TextureSlot],
+) -> TextureSlot | None:
+    """Matches the single reflectance map shared by two masked metal finishes."""
+    first, second = slots["texslot4"], slots["texslot10"]
+    if (
+        not desc.surface_type.casefold().startswith("metal")
+        or chromatic(desc.diffuse) or not chromatic(desc.specular) or metal_share(desc.specular) == 0
+        or any(s <= d for s, d in zip(desc.specular, desc.diffuse))
+        or first.usage != "specular" or second.usage != "specular" or not _same_sample(first, second)
+        or not first.texture or context.texture_alpha.get(first.texture) != "none"
+        or not _has_suffix(first, "spec") or not _has_suffix(slots["texslot9"], "diff")
+        or not _has_suffix(slots["texslot12"], "mix")
+        or _is_atlas(first)
+    ):
+        return None
+    return first
 
 
 def _has_suffix(slot: TextureSlot, suffix: str) -> bool:

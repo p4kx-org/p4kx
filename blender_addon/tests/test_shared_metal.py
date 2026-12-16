@@ -92,6 +92,76 @@ def test_partial_metal_uses_the_constant_reflection_contribution():
     assert graph.node(graph.linked(mix.key, "A").key).inputs["B"] == BLACK
 
 
+def reflected_blend():
+    desc, context = finish()
+    a, normal, other, b, mask = desc.textures
+    reflection = replace(a, slot="TexSlot4", usage="specular", file="panel_spec.dds", texture="t0004")
+    slots = (
+        a, normal, replace(other, file="other_ddna.dds", texture="t0005"),
+        reflection, replace(b, file="other_diff.dds", texture="t0006"),
+        replace(reflection, slot="TexSlot10"), replace(mask, file="panel_mix.dds"),
+    )
+    desc = replace(
+        desc, specular=(0.36, 0.34, 0.30), diffuse=(0.01,) * 3,
+        gen_mask=desc.gen_mask | {"SPECULAR_MAP"}, textures=slots,
+    )
+    alpha = {**context.texture_alpha, "t0004": "none", "t0005": "smoothness", "t0006": "none"}
+    return desc, BuildContext({desc.id: desc}, None, alpha)
+
+
+def test_dark_blend_uses_the_common_reflection_in_shader_and_solid():
+    desc, context = reflected_blend()
+    graph = build_graph(desc, context)
+    assert graph.node("bsdf").inputs["Metallic"] == 1
+    assert graph.linked("bsdf", "Normal")
+    assert graph.linked("bsdf", "Roughness")
+    source = graph.node(graph.linked("bsdf", "Base Color").key)
+    assert source.inputs["B"] == desc.specular
+    assert graph.node(graph.linked(source.key, "A").key).texture == "t0004"
+    assert viewport_factor(desc, context) is None
+    factor = viewport_factor(desc, context, metallic=0, tint=desc.diffuse)
+    assert factor is not None
+    assert viewport_paint(viewport_material(BLUE), desc, context, graph, factor) is None
+    coat = viewport_paint(viewport_material(desc.diffuse), desc, context, graph, factor)
+    expected = tuple(s * c for s, c in zip(desc.specular, RED))
+    assert coat.average([(0.5, 0.5)], {"t0004": image(RED)}.get) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("change", [
+    "repeat", "file", "offset", "alpha", "atlas", "mask", "duplicate", "missing", "neutral", "plastic", "tinted",
+])
+def test_unshared_or_unconfirmed_reflections_keep_the_per_pixel_ramp(change):
+    desc, context = reflected_blend()
+    slots = list(desc.textures)
+    if change == "repeat":
+        desc = replace(desc, parameters={"BlendLayer2Tiling": "2"})
+    elif change == "file":
+        slots[5] = replace(slots[5], file="alternate_spec.dds")
+    elif change == "offset":
+        slots[5] = replace(slots[5], offset=(0.25, 0))
+    elif change == "alpha":
+        context = replace(context, texture_alpha={**context.texture_alpha, "t0004": "opacity"})
+    elif change == "atlas":
+        for i in (3, 5):
+            slots[i] = replace(slots[i], file="panel_atlas_spec.dds")
+    elif change == "mask":
+        slots[-1] = replace(slots[-1], file="unknown.dds")
+    elif change == "duplicate":
+        slots.append(slots[5])
+    elif change == "missing":
+        slots[5] = replace(slots[5], texture=None)
+    elif change == "neutral":
+        desc = replace(desc, specular=(0.32,) * 3)
+    elif change == "plastic":
+        desc = replace(desc, surface_type="plastic")
+    elif change == "tinted":
+        desc = replace(desc, diffuse=(0.01, 0.13, 0.01))
+    desc = replace(desc, textures=tuple(slots))
+    context = replace(context, materials={desc.id: desc})
+    assert viewport_factor(desc, context, metallic=0, tint=desc.diffuse) is None
+    assert build_graph(desc, context).linked("bsdf", "Metallic")
+
+
 def viewport_factor(desc, context, *, complete=True, metallic=1.0, tint=None, vertex=False):
     package = SimpleNamespace(material_descriptions=context.materials, textures=context.texture_alpha)
     mesh = SimpleNamespace(palette_id=None, rig=None, materials=[SimpleNamespace(material=desc.id, index=0)])

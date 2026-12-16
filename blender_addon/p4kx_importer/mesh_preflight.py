@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from .glb_material_slots import TileTint, ViewportFactor, collect_viewport_colours
 from .glb_preflight import check_glb
 from .manifest_fields import PackageError
-from .material_panel import shared_metal_tile, single_palette_tile
+from .material_panel import metal_tile_factor, shared_metal_tile, single_palette_tile
 from .material_surface import BuildContext
 from .package_paths import resolve_file
 
@@ -88,7 +88,7 @@ def _tile_tints(package: Package, mesh: Mesh, alpha: dict[str, str]) -> dict[int
             entry, _ = paint
             tints[slot.index] = TileTint(entry.tint, 0.0)
         elif shared_metal_tile(desc, context):
-            tints[slot.index] = TileTint(desc.specular, 1.0)
+            tints[slot.index] = metal_tile_factor(desc)
     return tints
 
 
