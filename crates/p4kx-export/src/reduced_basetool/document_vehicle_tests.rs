@@ -22,6 +22,8 @@ use crate::{BasetoolCatalogOptions, CatalogFile};
 
 #[path = "document_vehicle_attachment_tests.rs"]
 mod attachment_tests;
+#[path = "document_vehicle_manufacturer_tests.rs"]
+mod manufacturer_tests;
 
 const SHIP_PATH: &str = "libs/foundry/records/entities/spaceships/FixtureShip";
 const MISSING_IMPLEMENTATION: &str =
