@@ -193,7 +193,7 @@ fn palette_maps(material: &Material, wear: &MaterialLayer, weight: f32) -> bool 
     // A uniform metallic reflection has no diffuse contribution to sample.
     material.textures.is_empty()
         && super::flag(material, "USE_DAMAGE_MAP")
-        && preview::preview_lighting(material) != preview::PreviewLighting::Metal
+        && preview::primary_lighting(material) != preview::PreviewLighting::Metal
         && material.string_gen_mask.split('%').all(|value| {
             super::panel_flag(value)
                 || matches!(

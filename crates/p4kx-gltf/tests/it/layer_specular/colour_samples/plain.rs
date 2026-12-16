@@ -3,7 +3,7 @@
 
 //! Checks colour multipliers and exclusion of ambiguous image bindings.
 
-use p4kx_gltf::{GlbOptions, LoadedTexture};
+use p4kx_gltf::{GlbOptions, LoadedTexture, PreviewLighting, preview_lighting};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::{DIFFUSE, check_sample, colours, illum, maps, panel, unlayered};
@@ -202,6 +202,31 @@ fn metal_finish(second: &str) -> TestMtlMaterial {
         .texture("TexSlot3", normal)
         .texture("TexSlot9", second)
         .texture("TexSlot12", "objects/test/panel_blnd.dds")
+}
+
+#[test]
+fn shared_metal_images_drive_preview_lighting() -> TestResult {
+    for (panel, expected) in [
+        (metal_finish(DIFFUSE), PreviewLighting::Metal),
+        (metal_pair(DIFFUSE), PreviewLighting::Metal),
+        (
+            metal_pair(DIFFUSE).surface_type("cloth"),
+            PreviewLighting::Diffuse,
+        ),
+        (
+            metal_pair(DIFFUSE).texture("TexSlot10", "other_spec.tif"),
+            PreviewLighting::Diffuse,
+        ),
+        (metal_pair(DIFFUSE).opacity(0.5), PreviewLighting::Diffuse),
+    ] {
+        let surface = layer_textures::status(&[panel], Vec::new());
+        let paint = surface
+            .library()
+            .and_then(|lib| lib.material(0))
+            .ok_or("surface")?;
+        assert_eq!(preview_lighting(paint), expected, "{}", paint.name);
+    }
+    Ok(())
 }
 
 #[test]

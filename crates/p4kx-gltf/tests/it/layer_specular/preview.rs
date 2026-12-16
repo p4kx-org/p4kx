@@ -315,10 +315,10 @@ fn layer_paint_separates_coloured_reflections_from_neutral_scales() -> TestResul
         .ok_or("paint")?;
     let blue = [0.031, 0.133, 0.386];
     let bronze = [0.23, 0.15, 0.09];
-    for (tint, specular, expected) in [
-        ([0.001, 0.002, 0.004], blue, blue),
-        (bronze, [0.79; 3], bronze),
-        ([0.0; 3], [0.79; 3], [0.79; 3]),
+    for (tint, specular, expected, lighting) in [
+        ([0.001, 0.002, 0.004], blue, blue, PreviewLighting::Metal),
+        (bronze, [0.79; 3], bronze, PreviewLighting::Diffuse),
+        ([0.0; 3], [0.79; 3], [0.79; 3], PreviewLighting::Metal),
     ] {
         let entry = TintEntry {
             tint,
@@ -329,6 +329,7 @@ fn layer_paint_separates_coloured_reflections_from_neutral_scales() -> TestResul
             .apply(material)
             .ok_or("palette")?;
         assert_eq!(p4kx_gltf::preview_base(&paint, false).0, expected);
+        assert_eq!(p4kx_gltf::preview_lighting(&paint), lighting);
     }
     Ok(())
 }

@@ -100,6 +100,32 @@ fn coloured_reflection(tint: [f32; 3], reflectance: [f32; 3]) -> bool {
 /// Selects the reflection model for an opaque preview surface.
 #[must_use]
 pub fn preview_lighting(material: &Material) -> PreviewLighting {
+    let primary = primary_lighting(material);
+    if primary != PreviewLighting::Diffuse || crate::material_alpha::uses_alpha(material) {
+        return primary;
+    }
+    if material.shader.eq_ignore_ascii_case("HardSurface") && !material.layers.is_empty() {
+        // A neutral reflection can be either a map multiplier or the metal's base colour.
+        let shade = super::shading(material);
+        if shade.metal && !white(shade.specular) {
+            return PreviewLighting::Metal;
+        }
+    } else if material.layers.is_empty()
+        && texture_roles::plain_illum(material)
+        && dark_metal_surface(material, material.diffuse)
+    {
+        let maps = texture_roles::sources(material);
+        if crate::colour_samples::shared_metal(material, &maps)
+            || crate::colour_samples::shared_metal_tile(material, &maps)
+        {
+            return PreviewLighting::Metal;
+        }
+    }
+    primary
+}
+
+/// Classifies the primary finish before combining the layers and their maps.
+pub(crate) fn primary_lighting(material: &Material) -> PreviewLighting {
     if material.shader.eq_ignore_ascii_case("Illum")
         && material.layers.is_empty()
         && super::luminance(material.diffuse) < super::DARK_DIFFUSE
@@ -206,7 +232,7 @@ pub fn preview_base(material: &Material, plain_map: bool) -> ([f32; 3], Option<S
 /// Returns opaque paint whose hue comes entirely from its palette reflection.
 pub(crate) fn reflected_paint(material: &Material) -> Option<super::Shading> {
     let paint = material.layers.first()?.palette_entry?;
-    if preview_lighting(material) != PreviewLighting::Metal
+    if primary_lighting(material) != PreviewLighting::Metal
         || crate::material_alpha::uses_alpha(material)
     {
         return None;

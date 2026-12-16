@@ -95,7 +95,7 @@ pub(crate) fn shared_metal(material: &Material, maps: &Sources) -> bool {
 }
 
 /// Both opaque metal finishes modulate the same tile with a neutral reflection.
-fn shared_metal_tile(material: &Material, maps: &Sources) -> bool {
+pub(crate) fn shared_metal_tile(material: &Material, maps: &Sources) -> bool {
     let Some(diffuse) = &maps.diffuse else {
         return false;
     };

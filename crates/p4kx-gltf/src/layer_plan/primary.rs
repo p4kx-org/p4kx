@@ -103,7 +103,7 @@ pub(crate) fn macro_map(material: &Material) -> Option<(Source, f32)> {
     if !maps::uses_macro_ao(material) {
         return None;
     }
-    let reflective = preview::preview_lighting(material) == preview::PreviewLighting::Metal;
+    let reflective = preview::primary_lighting(material) == preview::PreviewLighting::Metal;
     // Identical metallic paint on every active tile leaves only the parent's occlusion.
     if reflective && panels::tiled_palette(material) {
         return macro_source(material);
@@ -342,7 +342,7 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     }
     let coloured = preview::chromatic(paint.specular);
     let [base, wear] = material.layers.as_slice() else {
-        return (preview::preview_lighting(material) != preview::PreviewLighting::Metal
+        return (preview::primary_lighting(material) != preview::PreviewLighting::Metal
             && inputs::single_tile(material, surface))
         .then_some(TileColour::Diffuse);
     };
@@ -374,7 +374,7 @@ pub(crate) fn tile_colour(material: &Material) -> Option<TileColour> {
     if needs_match && !diffuse_tile(wear_surface)?.eq_ignore_ascii_case(&tile) {
         return None;
     }
-    if preview::preview_lighting(material) == preview::PreviewLighting::Metal {
+    if preview::primary_lighting(material) == preview::PreviewLighting::Metal {
         Some(TileColour::Reflection)
     } else {
         Some(TileColour::Diffuse)

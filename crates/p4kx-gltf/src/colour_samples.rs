@@ -22,7 +22,7 @@ use gltf_json::material::AlphaMode;
 mod atlas;
 mod plain;
 pub use atlas::{is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas};
-pub(crate) use plain::shared_metal;
+pub(crate) use plain::{shared_metal, shared_metal_tile};
 
 /// A 4096-pixel map supplies 16 pixels per side for the flat colour.
 pub const COLOUR_SAMPLE_MIP: u32 = 8;
