@@ -17,6 +17,9 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 
+#[path = "ship_loadout_tests.rs"]
+mod loadouts;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
@@ -106,8 +109,15 @@ fn stage(scratch: &Path, database: Vec<u8>) -> TestResult<ship_equipment::ShipEq
 }
 
 fn stage_entry(scratch: &Path, entry: TestEntry) -> TestResult<ship_equipment::ShipEquipment> {
+    stage_archive(scratch, &ArchiveBuilder::new().entry(entry))
+}
+
+fn stage_archive(
+    scratch: &Path,
+    builder: &ArchiveBuilder,
+) -> TestResult<ship_equipment::ShipEquipment> {
     let path = scratch.join("Data.p4k");
-    ArchiveBuilder::new().entry(entry).write_to(&path)?;
+    builder.write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
@@ -266,7 +276,7 @@ fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_frei
 {
     let scratch = tempfile::tempdir()?;
     let staged = stage(scratch.path(), database())?;
-    assert_eq!(staged.loadouts.len(), 2, "only admitted physical Ships");
+    assert_eq!(staged.loadouts.len(), 2, "the grids declare no ports");
     assert_eq!(
         staged.cargo_grids.len(),
         3,

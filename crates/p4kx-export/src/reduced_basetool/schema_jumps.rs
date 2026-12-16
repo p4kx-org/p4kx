@@ -24,7 +24,7 @@ pub(super) fn diagnostic() -> Value {
                 }),
             ),
         ],
-        Some(PATHS),
+        |name| name == PATHS,
     )
 }
 

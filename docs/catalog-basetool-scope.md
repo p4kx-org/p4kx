@@ -6,13 +6,14 @@ rows inherit the dataset choice. The dataset notes narrow the retained fields
 below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
-published paths below and the scope recorded in each document. Including the
-location inventory table, the scope covers 77 paths and 66 completeness entries.
+published paths below and the scope recorded in each document. The current scope covers
+82 paths and 71 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
-does not establish an empty dataset. The schema also accepts the complete
-76-path, 65-entry profile without location inventories. The table, scope and
-coverage must agree. Update pinned strict validators before importing the
+does not establish an empty dataset. The schema also accepts the two complete
+profiles with `shipAndVehicleRoots` Loadouts, with location inventories
+(77 paths and 66 entries) or without them (76 paths and 65 entries). The
+tables, scope and coverage must agree. Update pinned strict validators before importing the
 extended profile.
 
 ## Export and import
@@ -48,11 +49,14 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 77 accepted dataset and container
-  paths. `catalog.completeness` lists the 66 staged data leaves in scope order
-  with `path`, emitted `rows` and `selection`. The selection is `all`,
-  `shipAndVehicleRoots` for Loadouts or `boundStarmapObjects` for Starmap
-  Placements. The text and pledge snapshots, source metadata and section
+  `catalog.exportHealth.scope` lists all 82 accepted dataset and container
+  paths. `catalog.completeness` lists the 71 staged data leaves in scope order
+  with `path`, emitted `rows` and `selection`. The selection is `all` unless
+  the table has a narrower scope.
+  `contractLocalities` selects referenced mission localities, `fuelTankOwners`
+  selects resource containers on fuel tank Records, `missileItems` selects
+  the matching subset of `explosives`, and `boundStarmapObjects` selects bound
+  Starmap Placements. The text and pledge snapshots, source metadata and section
   containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
   `declarations`, `definitions`, `placements` and `projections` have
@@ -131,7 +135,7 @@ unknowns independently of whether a value is available.
 | --- | --- |
 | `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
 | `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
-| `loadouts` | Ship and vehicle roots with recursively resolved installed-part slots. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. Exclude standalone Item roots and `sourceConstraints`. |
+| `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
 | `shipStorePledges` | Snapshot identity, RSI ID, slug, store name, manufacturer code, production status and the other pledge fields. |
 | `shipStoreSlugs` | Slug, RSI ID, store name, class name, Ship GUID and retirement state. |
@@ -171,20 +175,24 @@ to report its canonical coverage for these Loadouts.
 
 | Dataset | Retained scope |
 | --- | --- |
+| `ammoContainers` | Each physical Item container with `ownerGuid`, `ownerRecordIndex`, `componentOrdinal` and the sourced `initialAmmoCount`, `maxAmmoCount` and `maxRestockCount` cells. Preserve repeated components, zero counts and absence. |
 | `attachableModifiers` | Salvage multipliers and extraction efficiency, including ordered modifiers under item-port traversal, and source types for untyped entries. |
 | `blueprintTiers` | Every tier, craft time, required and optional material costs, quantity distinctions, resource and item links, count, quality, options, slot debug name, quantity context, modifier property GUIDs and ranges. Research and unlock data are optional. |
 | `cargoLoadingGlobals` | Base loading and unloading times, box-size times by SCU and cargo-deck loading time per SCU. |
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
 | `craftingGlobal` | Dismantle resource blacklist. Entity-class blacklist and default-known blueprints are optional. |
 | `durability` | Item health. |
+| `explosives` | Only the matching `missileConfigurations` slots. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
 | `facilities` | CargoGrid kind, SCU capacity, `miningOnly` and `invisible`. Keep the physical configuration keys used by placement links. |
 | `itemAttachmentConstraints` | Authored rules used for fitting parts, including restrictions on types, sizes and tags. |
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
 | `itemRadars` | Aim-assist minimum and maximum assignment distances. |
 | `jumpPointConfigurations` | Original largest admitted ship size link and the verified `largestShipSizeCode` when available. |
+| `missileConfigurations` | Join to `explosives` by `ownerRecordIndex` and `componentOrdinal` with the same `ownerGuid`. Keep `guidance` (`linearSpeed`, `boostPhaseDuration`, `fuelTankSize`) and `targeting` (`trackingSignalType`, `lockTime`, `lockRangeMin`, `lockRangeMax`, `lockingAngle`). |
 | `missionBoards` | Board type and faction links. |
 | `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
 | `resourceComponents` | Resource state names, deltas and power ranges. |
+| `resourceContainers` | Fuel tank owners only. Match a resolved port's `itemGuid` to `ownerGuid`. Use the physical Item Record index to disambiguate owners when available. Leave ambiguous matches unresolved. Keep the component ordinal. Preserve `capacity` with its unit `kind`, `sourceType` and `centiSCU`, `microSCU` or `standardCargoUnits` amount. Keep ordered `inclusiveResources` and `inclusiveGroups` links. Count each mounted occurrence separately. No derived total. |
 | `shieldGenerators` | Maximum health, regeneration, delays, decay, four reserve ratios, stun parameters and ordered absorption and resistance ranges. |
 | `shopCommodityGlobals` | Automated loading base and box-size prices by SCU. |
 | `suitArmor` | Damage-resistance macro link. |
@@ -221,6 +229,7 @@ selected data.
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. |
 | `manufacturers` | Code, names and description. |
+| `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
 | `reputationPerks` | Perks by scope and standing. |
 | `reputationScopes` | Names, description, initial reputation, ceiling and ordered standings. |
@@ -398,11 +407,15 @@ Leave these quantities unknown. A zero value would be a different observation.
 
 ## Canonical readers and reduced references
 
-- Resolve Ship and Vehicle roots with `visit_loadout_owners(Ships)`. Project
-  nested port cells from the resolved Loadout so their value states and
-  encryption markers survive. Feed the same root and port traversal to the
-  CargoGrid placement join. Keep the physical owner, component ordinal and
+- Resolve all Loadout roots in catalog order. Project nested port cells from
+  the resolved Loadout so their value states and encryption markers survive.
+  Only Ship and Vehicle roots feed the CargoGrid placement join, default mount
+  counts and ship base facts. Keep the physical owner, component ordinal and
   port path required to identify each mounted grid.
+- On standalone Items, `xml_loadout` in `issues` indicates a verified absent
+  default XML file or include. Keep declared ports and the diagnostic, including
+  an empty port list if necessary. The default occupants are unknown in this
+  case. Unreadable or malformed XML still prevents publication.
 - Read the starmap systems once for placements and jump endpoints. Use the
   complete inventory survey for endpoint/partner evidence. Only bound Object
   Records enter the placement table. Preserve endpoint and connection
@@ -489,11 +502,11 @@ encryption marker incorporates all contributing inputs.
 
 ## Internal Ship equipment producer slice
 
-A single resolved Ship-root visitor feeds the nested Loadout rows and the
-CargoGrid placement join. The CargoGrid definition survey includes unmounted
-grids. The placement uses the host Record index, installed port ordinals and
-physical configuration owner. Repeated mounts of one grid definition remain
-separate occurrences.
+A single visitor writes nested Loadout rows for Ship and Item roots. Only Ship
+roots feed the CargoGrid placement join and the default mount index. The
+CargoGrid definition survey includes unmounted grids. The placement uses the
+host Record index, installed port ordinals and physical configuration owner.
+Repeated mounts of one grid definition remain separate occurrences.
 
 Canonical Ship base facts supply the original cargo total and capacities per
 mount. `cargo.scuComplete` checks the reached cargo grids, explicitly typed

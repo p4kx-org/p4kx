@@ -262,7 +262,7 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         }
     };
     let issues = reader.take_issues();
-    if want.kind == EntityKind::Item && ports.is_empty() {
+    if want.kind == EntityKind::Item && ports.is_empty() && !reader.retains_portless_item(&issues) {
         return Ok(None);
     }
     let root = match capture.root_values(&record, want.kind) {

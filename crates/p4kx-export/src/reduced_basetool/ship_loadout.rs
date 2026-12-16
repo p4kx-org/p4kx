@@ -10,7 +10,7 @@ use crate::loadout::ledger::MissingVehicleSource;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ShipLoadout<'source> {
+pub(super) struct ReducedLoadout<'source> {
     source_record_index: Cell<&'source u32>,
     entity_guid: Cell<CatalogGuid>,
     entity_kind: Cell<EntityKind>,
@@ -20,7 +20,7 @@ pub(super) struct ShipLoadout<'source> {
     ports: Vec<Port<'source>>,
 }
 
-impl<'source> From<&'source Loadout> for ShipLoadout<'source> {
+impl<'source> From<&'source Loadout> for ReducedLoadout<'source> {
     fn from(loadout: &'source Loadout) -> Self {
         Self {
             source_record_index: loadout.source_record_index().into(),

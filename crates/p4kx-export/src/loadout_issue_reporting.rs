@@ -6,6 +6,7 @@ use p4kx_extraction::{Archive, SourcedValue};
 
 use super::ledger::{AttachmentValues, Capture, MissingVehicleSource};
 use crate::CatalogError;
+use crate::contract_loadout::EntityKind;
 use crate::guid_text::CatalogGuid;
 
 #[derive(Clone, Copy)]
@@ -56,6 +57,7 @@ impl<'source> ReducedIssueCollector<'source> {
 
     pub(crate) fn finish(
         &mut self,
+        root: EntityKind,
         node: &EntityNode,
         archive: &Archive,
         capture: &Capture<'_>,
@@ -65,7 +67,9 @@ impl<'source> ReducedIssueCollector<'source> {
         }
         let missing_vehicle = match node.issues() {
             [] => None,
-            [LoadoutError::MissingVehicleImplementation { path }] => {
+            // The ledger verifies the request and all NotFound attempts, including XML includes.
+            issues if root == EntityKind::Item && issues.iter().all(missing_xml) => None,
+            [LoadoutError::MissingVehicleImplementation { path }] if root == EntityKind::Ship => {
                 let Some(source) = capture.missing_vehicle_port_source(node, path, archive)? else {
                     return Ok(None);
                 };
@@ -98,6 +102,10 @@ impl<'source> ReducedIssueCollector<'source> {
             _ => false,
         }
     }
+}
+
+fn missing_xml(issue: &LoadoutError) -> bool {
+    matches!(issue, LoadoutError::MissingXmlLoadout { path } if !path.value().is_empty())
 }
 
 fn retained<T: PartialEq>(source: &SourcedValue<T>, expected: &T) -> bool {

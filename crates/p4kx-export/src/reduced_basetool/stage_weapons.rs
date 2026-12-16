@@ -6,9 +6,11 @@ use std::path::Path;
 use p4kx_extraction::CancelToken;
 
 use super::ReducedError;
+use super::ammo_containers;
 use super::ammo_definitions;
 use super::completeness;
 use super::component::ComponentKey;
+use super::missile_tables;
 use super::record_targets::RecordTargets;
 use super::selected_tables::SelectedTables;
 use super::weapon_actions;
@@ -26,6 +28,13 @@ pub(super) fn stage(
     items: &RecordTargets,
     tables: &mut SelectedTables,
 ) -> Result<(), ReducedError> {
+    tables.table(
+        ammo_containers::PATH,
+        ammo_containers::collect(parsed, scratch, cancel, items)?,
+    )?;
+    let (configs, payloads) = missile_tables::collect(parsed, scratch, cancel, items)?;
+    tables.table(missile_tables::CONFIGS, configs)?;
+    tables.table(missile_tables::EXPLOSIVES, payloads)?;
     let (ammunition, ammunition_targets) = ammo_definitions::collect(parsed, scratch, cancel)?;
     let targets = Targets {
         items,

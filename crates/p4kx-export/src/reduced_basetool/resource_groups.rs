@@ -28,6 +28,7 @@ pub(super) struct ResourceGroups {
     pub(super) definitions: StagedCatalogTable,
     pub(super) members: StagedCatalogTable,
     pub(super) parents: StagedCatalogTable,
+    pub(super) targets: RecordTargets,
 }
 
 pub(super) fn collect(
@@ -71,6 +72,7 @@ pub(super) fn collect(
         definitions,
         members,
         parents,
+        targets: groups,
     })
 }
 

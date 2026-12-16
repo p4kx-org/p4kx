@@ -13,6 +13,7 @@ use super::contract_scope;
 use super::contracts;
 use super::factions;
 use super::gameplay_properties;
+use super::mission_localities;
 use super::record_targets::RecordTargets;
 use super::reputation_catalog;
 use super::selected_tables::SelectedTables;
@@ -25,10 +26,11 @@ pub(super) fn stage(
     cancel: Option<&CancelToken>,
     tables: &mut SelectedTables,
     texts: &mut SelectedTexts,
+    objects: &RecordTargets,
 ) -> Result<(), ReducedError> {
     let pools = stage_blueprints(parsed, scratch, cancel, tables, texts)?;
     stage_reputation(parsed, scratch, cancel, tables, texts, &pools)?;
-    stage_contracts(parsed, scratch, cancel, tables, texts, &pools)?;
+    stage_contracts(parsed, scratch, cancel, tables, texts, &pools, objects)?;
     tables.table(
         "definitions.contractScopes",
         contract_scope::collect(parsed, scratch, cancel, texts)?,
@@ -103,11 +105,16 @@ fn stage_contracts(
     tables: &mut SelectedTables,
     texts: &mut SelectedTexts,
     pools: &RecordTargets,
+    objects: &RecordTargets,
 ) -> Result<(), ReducedError> {
     parsed.with_contracts(CatalogRecordSelection::All, cancel, |snapshot| {
         let selected = contracts::stage(&snapshot, scratch, cancel, texts)?;
         let rewards =
             blueprint_reward_sources::collect(parsed, &snapshot, pools, scratch, cancel, texts)?;
+        tables.table(
+            mission_localities::PATH,
+            mission_localities::collect(parsed, &snapshot, objects, scratch, cancel)?,
+        )?;
         tables.table(contracts::PATH, selected.rows)?;
         tables.table("projections.missionTitles", selected.titles)?;
         tables.table("declarations.blueprintRewardSources", rewards)

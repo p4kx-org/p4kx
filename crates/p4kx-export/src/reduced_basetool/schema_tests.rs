@@ -85,7 +85,7 @@ fn rejects_wrong_profile_metadata_scope_and_unavailable_tables() -> TestResult {
             "/catalog/texts/publicNames/0/translations/value/en/sourceText/value",
             Value::Null,
         ),
-        (&loadouts_path, json!("all")),
+        (&loadouts_path, json!("shipAndVehicleRoots")),
     ] {
         let mut malformed = document.clone();
         *malformed

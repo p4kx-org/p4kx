@@ -9,15 +9,13 @@ use serde::Serialize;
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
-use super::number::Number;
+use super::damage::Damage;
 use super::record_identity::RecordIdentity;
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::AmmoDefinition;
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
-use crate::catalog_v3::ammo_definition::{
-    AuthoredDamage, AuthoredProjectile, DamageChannels, ProjectileDamage,
-};
+use crate::catalog_v3::ammo_definition::{AuthoredDamage, AuthoredProjectile, ProjectileDamage};
 
 pub(super) const PATH: &str = "definitions.ammoDefinitions";
 
@@ -102,31 +100,7 @@ struct DirectDamage {
 impl DirectDamage {
     fn read(original: &SourcedValue<AuthoredDamage<'_>>) -> Result<Self, ReducedError> {
         Ok(Self {
-            damage: completeness::cell(PATH, original)?.try_map(Damage::read)?,
-        })
-    }
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Damage {
-    Base,
-    Info {
-        value: Box<DamageChannels<Cell<Number<'static>>>>,
-    },
-    Parameters,
-}
-
-impl Damage {
-    fn read(original: &AuthoredDamage<'_>) -> Result<Self, ReducedError> {
-        Ok(match original {
-            AuthoredDamage::Base => Self::Base,
-            AuthoredDamage::Info { value } => Self::Info {
-                value: Box::new(value.channels().try_map(|channel| {
-                    completeness::cell(PATH, channel).map(|cell| cell.map(Number::from))
-                })?),
-            },
-            AuthoredDamage::Parameters { .. } => Self::Parameters,
+            damage: Damage::cell(PATH, original)?,
         })
     }
 }

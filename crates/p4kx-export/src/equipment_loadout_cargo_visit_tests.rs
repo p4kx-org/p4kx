@@ -9,7 +9,7 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 
-fn database() -> Vec<u8> {
+fn broken_loadouts(folder: &std::path::Path) -> Result<Archive, Box<dyn std::error::Error>> {
     let mut database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
     for (guid, name, path, broken) in [
         (3, "ACME_Healthy", "spaceships/healthy.xml", false),
@@ -23,18 +23,18 @@ fn database() -> Vec<u8> {
         }
         database = database.record(entity.record());
     }
-    database.build()
+    let path = folder.join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
+        .entry(TestEntry::stored("Data/synthetic/broken.xml", "<broken>"))
+        .write_to(&path)?;
+    Ok(Archive::open(path)?)
 }
 
 #[test]
 fn shared_failure_counts_rowless_owners() -> Result<(), Box<dyn std::error::Error>> {
     let folder = tempfile::tempdir()?;
-    let path = folder.path().join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database()))
-        .entry(TestEntry::stored("Data/synthetic/broken.xml", "<broken>"))
-        .write_to(&path)?;
-    let archive = Archive::open(path)?;
+    let archive = broken_loadouts(folder.path())?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
@@ -64,25 +64,33 @@ fn shared_failure_counts_rowless_owners() -> Result<(), Box<dyn std::error::Erro
         "the full scope includes failed reads"
     );
 
-    let mut ships = Vec::new();
-    let cargo = parsed.visit_ship_loadout_placements::<CatalogError>(
+    let mut reduced_owners = Vec::new();
+    let reduced = parsed.visit_reduced_loadouts::<CatalogError>(
         None,
         |_| Ok(Vec::new()),
-        |ship| {
-            ships.push(ship.record_index);
+        |owner| {
+            reduced_owners.push((owner.root.record_index, owner.row.is_some()));
             Ok(())
         },
     )?;
-    assert_eq!(ships, [2, 0], "only ship owners in canonical order");
-    assert_eq!(cargo.owner_count, 2, "both ships");
-    assert_eq!(cargo.row_count, 2, "both ships emit rows");
     assert_eq!(
-        cargo.owners_with_incomplete_dependencies, 1,
-        "only one ship is affected"
+        reduced_owners,
+        [(2, true), (1, true), (0, true)],
+        "the reduced scope retains the portless Item diagnostic in canonical order"
+    );
+    assert_eq!(reduced.owner_count, all.owner_count);
+    assert_eq!(reduced.row_count, reduced.owner_count);
+    assert!(
+        reduced.coverage.incomplete_fields.contains(&1),
+        "the malformed Item XML must block publication"
+    );
+    assert_eq!(
+        reduced.owners_with_incomplete_dependencies, all.owners_with_incomplete_dependencies,
+        "both visitors retain the same failed dependency evidence"
     );
     assert!(
-        !cargo.dependencies_complete,
-        "the failed ship remains visible"
+        !reduced.dependencies_complete,
+        "the failed reads remain visible"
     );
     Ok(())
 }
@@ -115,11 +123,14 @@ fn recovered_directory_limits_empty_placement_coverage() -> Result<(), Box<dyn s
             CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let summary = session
             .parsed(None)?
-            .visit_ship_loadout_placements::<CatalogError>(None, |_| Ok(Vec::new()), |_| Ok(()))?;
-        assert_eq!(summary.owner_count, 0, "the only entity is an Item");
+            .visit_reduced_loadouts::<CatalogError>(None, |_| Ok(Vec::new()), |_| Ok(()))?;
+        assert_eq!(
+            summary.owner_count, 0,
+            "the Item declares no ports or Loadout"
+        );
         assert_eq!(
             summary.owners_with_incomplete_dependencies, 0,
-            "no Ship was visited"
+            "no owner was visited"
         );
         assert_eq!(
             summary.dependencies_complete, !damaged,

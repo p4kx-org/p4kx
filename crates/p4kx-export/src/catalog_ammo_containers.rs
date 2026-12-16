@@ -58,6 +58,14 @@ impl<'source> AmmoContainer<'source> {
         &self.max_ammo_count
     }
 
+    pub(crate) const fn initial_ammo_count(&self) -> &SourcedValue<i32> {
+        &self.initial_ammo_count
+    }
+
+    pub(crate) const fn max_restock_count(&self) -> &SourcedValue<u32> {
+        &self.max_restock_count
+    }
+
     pub(super) fn read(
         owner: ComponentOwner,
         source: Observed<'_, '_, '_, 'source>,

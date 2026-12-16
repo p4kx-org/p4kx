@@ -12,7 +12,6 @@ use super::blueprints::PRESENTATIONS;
 use super::contracts;
 use super::entities::{ITEMS, SHIPS};
 use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
-use super::location_inventories;
 use super::mission_titles;
 use super::plan;
 use super::selected_tables::is_staged_dataset;
@@ -112,6 +111,7 @@ pub fn basetool_catalog_schema() -> Value {
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
+        "allOf": [{"properties": {"catalog": scope::profiles()}}],
         "properties": {
             "format": {"const": plan::FORMAT},
             "formatVersion": {"const": plan::FORMAT_VERSION},
@@ -152,20 +152,11 @@ fn catalog(
             properties.insert(path, rows());
         }
     }
-    let inventory = location_inventories::PATH.split_once('.');
     for (section, datasets) in sections {
-        let optional = inventory
-            .filter(|(name, _)| *name == section)
-            .map(|(_, key)| key);
-        properties.insert(section, closed_object_except(datasets, optional));
+        let schema = closed_object_except(datasets, |name| scope::optional(section, name));
+        properties.insert(section, schema);
     }
     let mut catalog = closed_object(properties);
-    if let (Some((section, dataset)), Value::Object(fields)) = (inventory, &mut catalog) {
-        fields.insert(
-            "allOf".to_owned(),
-            json!([scope::for_inventories(section, dataset)]),
-        );
-    }
     jumps::require_paired_diagnostics(&mut catalog);
     catalog
 }
@@ -307,21 +298,18 @@ fn rows() -> Value {
 }
 
 fn closed_object(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
-    closed_object_except(properties, None)
+    closed_object_except(properties, |_| false)
 }
 
 fn closed_object_except(
     properties: impl IntoIterator<Item = (&'static str, Value)>,
-    optional: Option<&str>,
+    optional: impl Fn(&str) -> bool,
 ) -> Value {
     let properties: Map<_, _> = properties
         .into_iter()
         .map(|(name, property)| (name.to_owned(), property))
         .collect();
-    let required: Vec<_> = properties
-        .keys()
-        .filter(|name| Some(name.as_str()) != optional)
-        .collect();
+    let required: Vec<_> = properties.keys().filter(|name| !optional(name)).collect();
     json!({
         "type": "object",
         "properties": properties,

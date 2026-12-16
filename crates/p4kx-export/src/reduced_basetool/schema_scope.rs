@@ -4,7 +4,10 @@
 use serde_json::{Map, Value, json};
 
 use super::super::selected_tables::{Selection, is_staged_dataset};
-use super::{CONNECTIONS, closed_object, location_inventories, plan};
+use super::super::{
+    ammo_containers, location_inventories, missile_tables, mission_localities, resource_containers,
+};
+use super::{CONNECTIONS, closed_object, plan};
 
 pub(super) fn health() -> Value {
     closed_object([
@@ -22,31 +25,68 @@ pub(super) fn completeness() -> Value {
     json!({"type": "array", "items": entry})
 }
 
-/// The presence of the table selects both ordered manifests, even for an empty table.
-pub(super) fn for_inventories(section: &str, dataset: &str) -> Value {
-    let without: Vec<_> = plan::SELECTION
+/// Couples table presence to the ordered scope and coverage for each wire profile.
+pub(super) fn profiles() -> Value {
+    let previous: Vec<_> = plan::SELECTION
         .into_iter()
+        .filter(|path| !ADDITIONS.contains(path))
+        .collect();
+    let initial: Vec<_> = previous
+        .iter()
+        .copied()
         .filter(|path| *path != location_inventories::PATH)
         .collect();
-    json!({
-        "if": {"properties": {(section): {"required": [dataset]}}},
-        "then": manifests(&plan::SELECTION),
-        "else": manifests(&without)
-    })
+    json!({"oneOf": [
+        manifests(&plan::SELECTION),
+        manifests(&previous),
+        manifests(&initial)
+    ]})
+}
+
+const ADDITIONS: [&str; 5] = [
+    ammo_containers::PATH,
+    missile_tables::EXPLOSIVES,
+    missile_tables::CONFIGS,
+    resource_containers::PATH,
+    mission_localities::PATH,
+];
+
+fn versioned() -> impl Iterator<Item = &'static str> {
+    ADDITIONS.into_iter().chain([location_inventories::PATH])
+}
+
+pub(super) fn optional(section: &str, name: &str) -> bool {
+    versioned().any(|path| path.split_once('.') == Some((section, name)))
+}
+
+fn presence(path: &str, paths: &[&str]) -> Value {
+    let present = path.rsplit('.').fold(
+        json!(true),
+        |nested, key| json!({"required": [key], "properties": {(key): nested}}),
+    );
+    if paths.contains(&path) {
+        present
+    } else {
+        json!({"not": present})
+    }
 }
 
 fn manifests(paths: &[&'static str]) -> Value {
+    let tables: Vec<_> = versioned().map(|path| presence(path, paths)).collect();
+    let current = paths == plan::SELECTION;
     let coverage: Vec<_> = paths
         .iter()
         .copied()
         .filter(|path| is_staged_dataset(path))
         .map(|path| {
+            let selection = if !current && path == "loadouts" {
+                json!("shipAndVehicleRoots")
+            } else {
+                json!(Selection::for_path(path))
+            };
             let mut fields = Map::from_iter([
                 ("path".to_owned(), json!({"const": path})),
-                (
-                    "selection".to_owned(),
-                    json!({"const": Selection::for_path(path)}),
-                ),
+                ("selection".to_owned(), json!({"const": selection})),
             ]);
             if path == CONNECTIONS {
                 fields.insert("rows".to_owned(), json!({"const": 0}));
@@ -54,7 +94,7 @@ fn manifests(paths: &[&'static str]) -> Value {
             json!({"properties": fields})
         })
         .collect();
-    json!({"properties": {
+    json!({"allOf": tables, "properties": {
         "exportHealth": {"properties": {"scope": {"const": paths}}},
         "completeness": {
             "minItems": coverage.len(),

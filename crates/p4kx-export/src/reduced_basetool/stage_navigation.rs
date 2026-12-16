@@ -6,6 +6,7 @@ use std::path::Path;
 use p4kx_extraction::CancelToken;
 
 use super::ReducedError;
+use super::record_targets::RecordTargets;
 use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::starmap_objects::Dependencies;
@@ -24,7 +25,7 @@ pub(super) fn stage(
     budget: StarmapTraversalBudget,
     tables: &mut SelectedTables,
     texts: &mut SelectedTexts,
-) -> Result<(), ReducedError> {
+) -> Result<RecordTargets, ReducedError> {
     let types = starmap_definitions::collect_types(parsed, scratch, cancel, texts)?;
     let amenities = starmap_definitions::collect_amenities(parsed, scratch, cancel)?;
     let objects = starmap_objects::collect(
@@ -56,5 +57,5 @@ pub(super) fn stage(
         jump_point_configuration::PATH,
         jump_point_configuration::collect(parsed, scratch, cancel)?,
     )?;
-    Ok(())
+    Ok(objects.targets)
 }
