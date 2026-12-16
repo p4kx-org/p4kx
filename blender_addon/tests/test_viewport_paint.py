@@ -128,6 +128,55 @@ def sampled_colour(desc, context, factor, images, *, red, domain, spec=None, map
     return material.diffuse_color
 
 
+def blended_panel(*, reverse=False, missing=False, loadable=None):
+    textures = [
+        slot("TexSlot1", "diffuse", "t0001"), slot("TexSlot2", "normal", "t0002"),
+        slot("TexSlot3", "normal", "t0003"), slot("TexSlot9", "other", "t0009"),
+        slot("TexSlot10", "specular", "t0010"), slot("TexSlot12", "other", "t0012"),
+    ]
+    if not missing:
+        textures.insert(2, slot("TexSlot4", "specular", "t0004"))
+    raw = description(
+        "x0001", "Illum", textures=textures[::-1] if reverse else textures,
+        gen_mask=["NORMAL_MAP", "SPECULAR_MAP", "BLENDLAYER"], specular=list(WHITE),
+    )
+    materials = parse_materials([raw], [])
+    return materials["x0001"], BuildContext(materials, None, {}, loadable=loadable)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_illum_blend_uses_primary_finish_in_both_slot_orders(reverse):
+    desc, context = blended_panel(reverse=reverse)
+    graph = build_graph(desc, context)
+    assert {node.texture for node in graph.nodes if node.texture} == {"t0001", "t0002", "t0004"}
+    tint = (0.0625,) * 3
+    images = {"t0001": image(tint), "t0004": image(BLACK), "t0010": image(WHITE)}
+    factor = ViewportFactor(WHITE, "opaque", 1.0)
+    colour = sampled_colour(desc, context, factor, images, red=None, domain=None, spec=graph)
+    assert colour == pytest.approx((*tint, 1.0))
+    assert images["t0010"].pixels.reads == 0
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_illum_blend_never_substitutes_secondary_reflection(missing):
+    desc, context = blended_panel(missing=missing, loadable=lambda key: key not in {"t0002", "t0004"})
+    desc = replace(desc, specular=(0.04,) * 3)
+    graph = build_graph(desc, context)
+    assert {node.texture for node in graph.nodes if node.texture} == {"t0001", "t0003"}
+    factor = ViewportFactor(WHITE, "opaque", 1.0)
+    images = {"t0001": image(RED), "t0010": image(WHITE)}
+    colour = sampled_colour(desc, context, factor, images, red=None, domain=None, spec=graph)
+    assert colour == pytest.approx((*RED, 1.0))
+    assert images["t0010"].pixels.reads == 0
+
+
+def test_slots_keep_authored_order_outside_the_illum_blend():
+    desc, _ = blended_panel(reverse=True)
+    for other in (replace(desc, shader="Layer"), replace(desc, gen_mask=frozenset({"BLENDLAYER_EXTRA"}))):
+        assert other.slot("specular").texture == "t0010"
+        assert other.slot("normal").texture == "t0003"
+
+
 @pytest.mark.parametrize(("domain", "red", "expected"), [
     ("POINT", 1.0, 1.0), ("CORNER", 0.5, 0.875), ("POINT", 0.0, 0.75), (None, None, 0.75),
 ])

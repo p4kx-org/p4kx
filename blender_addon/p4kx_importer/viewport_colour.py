@@ -368,9 +368,9 @@ def base_coat(desc: MaterialDesc, context: BuildContext, factor: Colour = WHITE)
     macro = None
     weight = 1.0
     if shader == "illum" and not desc.layers and not desc.palette:
-        if not vertex and not desc.slot("diffuse"):
+        source = context.usable(desc)
+        if not vertex and not source.slot("diffuse"):
             return None
-        source = desc
         tint = desc.diffuse
         repeat = 1.0
     elif shader in {"hardsurface", "layerblend_v2"} and desc.layers:

@@ -709,6 +709,13 @@ confirms the channel and strength. When neither finish uses an image,
 vertex wear also works on meshes without UV layers. Missing vertex
 colours retain the material's baseline.
 
+On `Illum` surfaces with `BLENDLAYER` and no separate layer descriptions, the
+shader and Solid view use `TexSlot4` for the primary reflection. If that map is
+unavailable, the primary specular colour still applies. The secondary reflection
+in `TexSlot10` stays in the material description. The primary normal map uses
+`TexSlot2` when available and `TexSlot3` otherwise. File order does not select
+between these slots.
+
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
 64 face centres per mesh and material slot. Only samples whose diffuse alpha

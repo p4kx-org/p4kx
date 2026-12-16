@@ -17,6 +17,7 @@ from typing import Any
 
 from .material_emission import StaticEmission, parse_emission
 
+_ILLUM_BLEND_SLOTS = {"normal": ("texslot2", "texslot3"), "specular": ("texslot4",)}
 _MATERIAL_ID = re.compile(r"^x[0-9]{4,}$")
 _PALETTE_ID = re.compile(r"^p[0-9]{4,}$")
 _TEXTURE_ID = re.compile(r"^t[0-9]{4,}$")
@@ -166,7 +167,16 @@ class MaterialDesc:
     emission: StaticEmission | None = None
 
     def slot(self, usage: str) -> TextureSlot | None:
-        """Returns the first texture slot of ``usage`` that has a written texture."""
+        """Returns a written texture for the primary finish of this material."""
+        if (
+            usage in _ILLUM_BLEND_SLOTS and "BLENDLAYER" in self.gen_mask
+            and not self.layers and self.shader.casefold() == "illum"
+        ):
+            for name in _ILLUM_BLEND_SLOTS[usage]:
+                for slot in self.textures:
+                    if slot.usage == usage and slot.texture and slot.slot.casefold() == name:
+                        return slot
+            return None
         return next((s for s in self.textures if s.usage == usage and s.texture), None)
 
     def number(self, name: str) -> float | None:
