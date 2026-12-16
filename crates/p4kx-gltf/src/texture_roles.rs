@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+mod blend;
+
 use p4kx_model::{
     DIFFUSE_SLOT, Material, TextureRole as MaterialTextureRole, TextureSlot, is_diffuse_map,
     texture_suffix_lowercase as suffix,
 };
 
+pub(crate) use self::blend::{shared_reflection_diffuse, shares_blend_specular};
 use crate::material_alpha::is_hair_cards;
 use crate::texture_report::TextureRole;
 
@@ -233,37 +236,11 @@ pub(crate) fn bare_metal_specular(material: &Material) -> Option<String> {
     Some(sources(material).specular?.path)
 }
 
-/// A masked metal blend can share its reflectance map across distinct diffuse maps.
-pub(crate) fn shares_blend_specular(material: &Material, metal: bool, maps: &Sources) -> bool {
-    if !illum_reflectance(material)
-        || !material
-            .string_gen_mask
-            .split('%')
-            .any(|flag| flag == "BLENDLAYER")
-    {
-        return false;
-    }
-    let file = |slot: &str| {
-        material
-            .textures
-            .iter()
-            .find(|texture| texture.map == slot)
-            .map(|texture| texture.file.as_str())
-    };
-    let (Some(diffuse), Some(specular), Some(secondary), Some(reflection)) = (
-        &maps.diffuse,
-        &maps.specular,
-        file("TexSlot9"),
-        file("TexSlot10"),
-    ) else {
-        return false;
-    };
-    reflection.eq_ignore_ascii_case(&specular.file)
-        && (secondary.eq_ignore_ascii_case(&diffuse.file)
-            || (metal
-                && is_diffuse_map(DIFFUSE_SLOT, secondary)
-                && canonical(secondary).is_some()
-                && file("TexSlot12").and_then(canonical).is_some()))
+/// Returns a file only for a single binding of the requested slot.
+pub(crate) fn unique_file<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
+    let mut slots = material.textures.iter().filter(|slot| slot.map == name);
+    let slot = slots.next()?;
+    slots.next().is_none().then_some(&slot.file)
 }
 
 /// Returns the path of the diffuse map of `material` as a [`TextureLoader`](crate::TextureLoader)

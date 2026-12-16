@@ -8,7 +8,7 @@ use p4kx_model::{DIFFUSE_SLOT, Material};
 use super::is_colour_atlas;
 use crate::layer_plan::primary;
 use crate::shading::{self, preview};
-use crate::texture_roles::{self, Sources};
+use crate::texture_roles::{self, Sources, unique_file};
 
 pub(super) fn unmasked_diffuse(path: &str) -> bool {
     p4kx_model::texture_suffix(path).eq_ignore_ascii_case("diff-no-mask")
@@ -35,12 +35,6 @@ fn unlayered_macro(material: &Material) -> Option<(String, [f32; 3])> {
         && !is_colour_atlas(&source.path)
         && path.as_ref() == Some(&source.path))
     .then_some((source.path, factor))
-}
-
-fn unique_file<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
-    let mut slots = material.textures.iter().filter(|slot| slot.map == name);
-    let slot = slots.next()?;
-    slots.next().is_none().then_some(&slot.file)
 }
 
 fn diffuse_image(material: &Material, name: &str) -> bool {
@@ -81,16 +75,7 @@ fn chromatic_image(material: &Material, maps: &Sources, selected: &str) -> bool 
     blend
         && texture_roles::illum_reflectance(material)
         && !is_colour_atlas(&specular.path)
-        && unique_file(material, "TexSlot4").is_some()
-        && unique_file(material, "TexSlot10")
-            .is_some_and(|file| file.eq_ignore_ascii_case(&specular.file))
-        && material
-            .textures
-            .iter()
-            .filter(|slot| slot.map == "TexSlot12")
-            .count()
-            <= 1
-        && unique_file(material, "TexSlot9").is_some_and(|file| {
+        && texture_roles::shared_reflection_diffuse(material, maps).is_some_and(|file| {
             p4kx_model::texture_suffix(file).eq_ignore_ascii_case("diff")
                 && !is_colour_atlas(file)
                 && (selected == specular.path
