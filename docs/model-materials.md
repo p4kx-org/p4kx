@@ -206,6 +206,16 @@ SDK callers preparing a vehicle model can request the same selection with
 | roughness | 1 - `Shininess` / 255; 0.5 for `HardSurface`, `LayerBlend_V2` and `Layer`, whose gloss comes from textures and layers |
 | emissive | `Emissive` times `Glow`, divided by its brightest channel when that exceeds 1 |
 
+An opaque, untinted `Illum` metal blend with black primary diffuse and no specular
+map uses the primary reflection when both finishes share one diffuse tile and one
+normal map. This requires a single `_blnd` mask and no stencil or emission. For
+neutral specular values strictly between 0.15 and 0.5, the metallic factor is
+`(specular - 0.15) / 0.35`. The linear base colour is the specular colour times that
+factor. Multiplying it by the diffuse texture would darken the reflection. The
+viewer selects metallic lighting at a factor of 0.5 or greater. The GLB preserves
+the fractional factor, normal map and smoothness. This approximation covers the
+primary finish only.
+
 These are heuristics for a file without textures, after the findings of the StarBreaker review
 (#104). A material that draws nothing (the no-draw flag, the `NoDraw` shader or opacity 0) gets no
 glTF material and its submeshes are not written; the summary counts them as hidden. A material ID

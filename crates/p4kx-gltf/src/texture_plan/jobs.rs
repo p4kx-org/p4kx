@@ -190,6 +190,9 @@ pub(super) fn jobs_of(
     add: &mut impl FnMut(Job) -> usize,
 ) -> Jobs {
     let mut found = sources_with(material, draws_by_opacity_map(material));
+    if crate::colour_samples::partial_metal_share(material).is_some() {
+        found.diffuse = None;
+    }
     let reflection = take_reflection(material, &mut found);
     let explicit_gloss = explicit_gloss_sources(material, &mut found.refused);
     let mut refused = refusals(&found.refused);

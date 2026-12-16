@@ -19,9 +19,7 @@ const TEXTURE_GLOSS_SHADERS: [&str; 3] = ["HardSurface", "LayerBlend_V2", "Layer
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shading {
-    /// The base colour, linear, clamped to 0 to 1: the specular colour of a metal, else the
-    /// diffuse colour; for a layered material the weighted blend of the layers' colours, each
-    /// moving from its tinted diffuse towards its specular colour by its metal share.
+    /// The linear base colour after combining diffuse and reflected light, clamped to 0 to 1.
     pub colour: [f32; 3],
     /// Whether the surface is a metal.
     pub metal: bool,
@@ -85,14 +83,19 @@ pub(crate) fn unpainted_dark_tile(material: &Material) -> bool {
 }
 
 fn plain(material: &Material) -> Shading {
-    let metal = is_metal(material);
-    let colour = if metal {
-        material.specular
-    } else {
-        stencil_colour(material)
-            .or_else(|| display_colour(material))
-            .unwrap_or(material.diffuse)
-    };
+    let partial = crate::colour_samples::partial_metal_share(material);
+    let metal = partial.map_or_else(|| is_metal(material), |share| share >= 0.5);
+    let colour = partial.map_or_else(
+        || {
+            if metal {
+                return material.specular;
+            }
+            stencil_colour(material)
+                .or_else(|| display_colour(material))
+                .unwrap_or(material.diffuse)
+        },
+        |share| material.specular.map(|value| value * share),
+    );
     Shading {
         colour: colour.map(|channel| channel.clamp(0.0, 1.0)),
         metal,
@@ -185,7 +188,7 @@ pub(crate) fn is_dark_metal(material: &Material) -> bool {
     luminance(unit(material.diffuse)) < DARK_DIFFUSE && is_metal(material)
 }
 
-fn is_named_metal(material: &Material) -> bool {
+pub(crate) fn is_named_metal(material: &Material) -> bool {
     material
         .surface_type
         .get(..5)
@@ -198,6 +201,7 @@ pub(crate) fn uses_plain_diffuse(material: &Material) -> bool {
         !is_named_metal(material)
     } else {
         stencil_colour(material).is_none()
+            && crate::colour_samples::partial_metal_share(material).is_none()
     }
 }
 

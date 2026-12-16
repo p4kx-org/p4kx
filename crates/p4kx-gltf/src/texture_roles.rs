@@ -248,6 +248,9 @@ pub(crate) fn unique_file<'m>(material: &'m Material, name: &str) -> Option<&'m 
 /// has none a loader can use.
 #[must_use]
 pub fn diffuse_texture_path(material: &Material) -> Option<String> {
+    if crate::colour_samples::partial_metal_share(material).is_some() {
+        return None;
+    }
     sources(material).diffuse.map(|source| source.path)
 }
 

@@ -297,10 +297,11 @@ pub(crate) fn build_material(
         pbr_metallic_roughness: PbrMetallicRoughness {
             base_color_factor: PbrBaseColorFactor([colour[0], colour[1], colour[2], alpha]),
             base_color_texture: textures.base.map(|(index, _)| texture_info(index)),
-            metallic_factor: StrengthFactor(if carries_metalness || plain_metal {
+            metallic_factor: StrengthFactor(if carries_metalness {
                 1.0
             } else {
-                0.0
+                crate::colour_samples::partial_metal_share(material)
+                    .unwrap_or_else(|| f32::from(plain_metal))
             }),
             roughness_factor: StrengthFactor(if carries_roughness {
                 1.0

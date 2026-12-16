@@ -96,6 +96,31 @@ pub(crate) fn shared_metal(material: &Material, maps: &Sources) -> bool {
 
 /// Both opaque metal finishes modulate the same tile with a neutral reflection.
 pub(crate) fn shared_metal_tile(material: &Material, maps: &Sources) -> bool {
+    shading::is_dark_metal(material)
+        && crate::texture_pixels::metal_share(material.specular) >= 1.0
+        && shared_blend_tile(material, maps)
+}
+
+/// A black primary diffuse multiplier leaves only the constant reflection contribution.
+pub(crate) fn partial_metal_share(material: &Material) -> Option<f32> {
+    if !material.layers.is_empty()
+        || !preview::black(material.diffuse)
+        || !shading::is_named_metal(material)
+        || !texture_roles::plain_illum(material)
+        || material.glow > 0.0
+        || !preview::black(material.emissive)
+    {
+        return None;
+    }
+    let share = crate::texture_pixels::metal_share(material.specular);
+    if !(share > 0.0 && share < 1.0) {
+        return None;
+    }
+    let maps = texture_roles::sources(material);
+    shared_blend_tile(material, &maps).then_some(share)
+}
+
+fn shared_blend_tile(material: &Material, maps: &Sources) -> bool {
     let Some(diffuse) = &maps.diffuse else {
         return false;
     };
@@ -106,9 +131,7 @@ pub(crate) fn shared_metal_tile(material: &Material, maps: &Sources) -> bool {
         && !texture_roles::illum_reflectance(material)
         && material.stencil().is_none()
         && !crate::material_alpha::uses_alpha(material)
-        && shading::is_dark_metal(material)
         && !preview::chromatic(material.specular)
-        && crate::texture_pixels::metal_share(material.specular) >= 1.0
         && maps.specular.is_none()
         && maps.normal.is_some()
         && !is_colour_atlas(&diffuse.path)

@@ -26,6 +26,12 @@ chunk of the GLB.
   factor untouched (a dark diffuse colour would otherwise export a black dielectric). Only
   what the heuristic of the plain colours takes for a metal is treated so; any other material
   with a diffuse map and no specular map is a dielectric whose diffuse colour is the factor.
+- **Constant primary reflection.** An opaque, unpainted `Illum` metal blend with a black
+  primary diffuse multiplier and no reflection map can still reflect light. For identical
+  diffuse and normal tiles in both finishes and a single blend mask, use the primary
+  neutral specular colour times its metal share when that share is strictly between zero
+  and one. The diffuse tile contributes zero. Keep the fractional metalness, normals and
+  roughness. The secondary mask's coverage is unknown.
 - **Shared metal reflection.** An opaque, unpainted Illum blend on an explicit metal surface
   can have a dark neutral diffuse colour and a stronger chromatic specular tint. When both
   layers use the same reflection map and meet the preview's metal criteria, the exported

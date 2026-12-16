@@ -134,6 +134,9 @@ pub(crate) fn primary_lighting(material: &Material) -> PreviewLighting {
             .split('%')
             .any(|flag| matches!(flag, "SPECULAR_MAP" | "BLENDLAYER"))
     {
+        if crate::colour_samples::partial_metal_share(material).is_some_and(|share| share >= 0.5) {
+            return PreviewLighting::Metal;
+        }
         return coating(material.specular).unwrap_or(PreviewLighting::Diffuse);
     }
     let Some(primary) = material
