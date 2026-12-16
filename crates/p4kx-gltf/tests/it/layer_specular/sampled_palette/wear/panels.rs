@@ -307,6 +307,7 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
     let model = scene_support::read_cube()?;
     let palette = TintPalette::new("paint", [REFLECTIVE; 3], [1.0; 3]);
     let plain = top_coat("Secondary", "0", "2");
+    let duplicate = stencil("1,1,1").texture("TexSlot7", "other_diff.tif");
     for (parent, reflected) in [
         (shared_tile_panel("1", "0.18"), true),
         (shared_tile_panel("1", "0"), true),
@@ -322,10 +323,8 @@ fn matching_palette_reflections_survive_weathering_with_different_tiles() -> Tes
         (stencil("1,1,1"), true),
         (shaded_stencil(), true),
         (stencil("1,0,0"), false),
-        (
-            stencil("1,1,1").texture("TexSlot7", "other_diff.tif"),
-            false,
-        ),
+        (duplicate, false),
+        (super::mixed::parallax_stencil(), true),
     ] {
         let wear = tile(OTHER).diffuse([0.75; 3]);
         let status = panel_status(parent, &tile(DIFFUSE), &wear);

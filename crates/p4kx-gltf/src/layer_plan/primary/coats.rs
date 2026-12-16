@@ -68,7 +68,8 @@ fn shaded_pair(material: &Material, base: &MaterialLayer, wear: &MaterialLayer) 
                         | "STENCIL_AS_STICKER"
                 )
         })
-        || !inputs::finish_maps(material)
+        || !(inputs::finish_maps(material)
+            || (flag(material, "STENCIL_MAP") && super::finishes::reflection_maps(material)))
     {
         return false;
     }
@@ -177,6 +178,56 @@ fn plain_pair(base: &MaterialLayer, wear: &MaterialLayer, weight: f32) -> bool {
         && panels::colour_tile(wear)
 }
 
+fn stencil_coat(
+    material: &Material,
+    base: &MaterialLayer,
+    wear: &MaterialLayer,
+    weight: f32,
+) -> bool {
+    if !flag(material, "STENCIL_MAP")
+        || !material
+            .string_gen_mask
+            .split('%')
+            .all(|flag| super::panel_flag(flag) || flag == "STENCIL_MAP")
+        || base.palette_slot() != wear.palette_slot()
+        || !panels::painted_tile(base)
+        || !panels::colour_tile(base)
+        || !preview::has_paint(wear)
+    {
+        return false;
+    }
+    let (Some(a), Some(b)) = (&base.surface, &wear.surface) else {
+        return false;
+    };
+    if shared_image(a, b, AUX.0) != Some(true) {
+        return false;
+    }
+    if weight > 0.0 {
+        return has_slots(a, panels::MATTE)
+            && has_slots(b, super::AUXILIARY_METAL)
+            && preview::black(b.diffuse)
+            && super::finishes::wear_inputs(material);
+    }
+    if !inputs::requests_stencil_uvs(material)
+        || shared_image(a, b, DIFFUSE_SLOT) != Some(true)
+        || shared_image(a, b, super::NORMAL.0) != Some(true)
+    {
+        return false;
+    }
+    // A second mask breaks up the pattern on the separate coordinate set.
+    match material.textures.len() {
+        1 => {
+            super::finishes::neutral_stencil(material)
+                && inputs::mapped_as(material, p4kx_model::STENCIL_SLOT, TextureRole::Other)
+        }
+        2 => {
+            inputs::mapped_as(material, p4kx_model::STENCIL_SLOT, TextureRole::Mask)
+                && inputs::mapped_as(material, AUX.0, TextureRole::Mask)
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn mixed_panel(material: &Material) -> bool {
     if !flag(material, "USE_DAMAGE_MAP")
         || !flag(material, "VERTCOLORS")
@@ -197,5 +248,7 @@ pub(super) fn mixed_panel(material: &Material) -> bool {
     if material.textures.is_empty() && material.string_gen_mask.split('%').all(super::panel_flag) {
         return plain_pair(base, wear, weight);
     }
-    weight > 0.0 && (shaded_pair(material, base, wear) || displaced_pair(material, base, wear))
+    stencil_coat(material, base, wear, weight)
+        || (weight > 0.0
+            && (shaded_pair(material, base, wear) || displaced_pair(material, base, wear)))
 }

@@ -29,7 +29,7 @@ fn shaded(material: &Material) -> bool {
             .is_some_and(|file| TextureRole::of("TexSlot3", file) == TextureRole::Normal)
 }
 
-fn neutral_stencil(material: &Material) -> bool {
+pub(super) fn neutral_stencil(material: &Material) -> bool {
     const TINTS: [&str; 3] = [
         "StencilDiffuseColor",
         "StencilDiffuseColor2",
@@ -40,7 +40,7 @@ fn neutral_stencil(material: &Material) -> bool {
         .all(|key| material.public_colour(key).is_some_and(preview::white))
 }
 
-fn wear_inputs(material: &Material) -> bool {
+pub(super) fn wear_inputs(material: &Material) -> bool {
     if !flag(material, "STENCIL_MAP") {
         return material.textures.is_empty();
     }
@@ -118,12 +118,18 @@ pub(super) fn reflection_maps(material: &Material) -> bool {
     if !flag(material, "IRIDESCENCE")
         || flag(material, "STENCIL_AS_STICKER")
         || !neutral_stencil(material)
+        || flag(material, "MACRO_HEIGHT_MAP")
+        || !image(material, "TexSlot7")
+            .is_some_and(|file| p4kx_model::is_diffuse_map(DIFFUSE_SLOT, file))
     {
         return false;
     }
-    (material.textures.len() == 1 || (material.textures.len() == 3 && shaded(material)))
-        && image(material, "TexSlot7")
-            .is_some_and(|file| p4kx_model::is_diffuse_map(DIFFUSE_SLOT, file))
+    match material.textures.len() {
+        // A tile can use parallax without a separate macro height map.
+        1 => !flag(material, "MACRO_AO_MAP") && !flag(material, "MACRO_NORMAL_MAP"),
+        3 => !flag(material, "PARALLAX_OCCLUSION_MAPPING") && shaded(material),
+        _ => false,
+    }
 }
 
 // A sticker has separate coverage and does not supply the underlying panel colour.
