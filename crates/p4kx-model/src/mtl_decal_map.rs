@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Continuous Illum coverage from a diffuse atlas with paired maps.
+//! Illum coverage from a diffuse atlas with paired maps.
 
 use crate::Material;
 use crate::mtl_texture::DIFFUSE_SLOT;
@@ -24,6 +24,21 @@ impl Material {
                     || name.eq_ignore_ascii_case("DecalAlphaMult")
             })
             && self.has_matching_decal_maps()
+    }
+
+    /// A black marking with a paired normal uses diffuse alpha for its silhouette.
+    pub(crate) fn paired_marking_opacity(&self) -> Option<f32> {
+        const FLAGS: [&str; 4] = ["NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"];
+        if self.alpha_test > 1.0
+            || self.diffuse.iter().chain(&self.emissive).any(|&v| v != 0.0)
+            || self.glow != 0.0
+            || !self.layers.is_empty()
+            || !exact_flags(&self.string_gen_mask, FLAGS)
+            || !self.has_paired_decal_maps()
+        {
+            return None;
+        }
+        self.decal_scale()
     }
 
     /// Checks the two-map decal without a tint or a separate specular channel.
@@ -67,9 +82,13 @@ fn has_atlas_flags(mask: &str) -> bool {
         "VERTCOLORS",
         "DECAL_OPACITY_MAP",
     ];
+    exact_flags(mask, FLAGS)
+}
+
+fn exact_flags<const N: usize>(mask: &str, required: [&str; N]) -> bool {
     let flags = mask.split('%').filter(|flag| !flag.is_empty());
-    flags.clone().count() == FLAGS.len()
-        && FLAGS
+    flags.clone().count() == N
+        && required
             .into_iter()
             .all(|required| flags.clone().any(|flag| flag == required))
 }

@@ -59,6 +59,47 @@ fn emissive_and_unmatched_maps_do_not_become_translucent() -> Result<(), Box<dyn
     Ok(())
 }
 
+fn insignia() -> TestMtlMaterial {
+    overlay()
+        .diffuse([0.0; 3])
+        .alpha_test(0.01)
+        .string_gen_mask("%NORMAL_MAP%USE_DAMAGE_MAP%VERTCOLORS%DECAL")
+        .texture("TexSlot2", "surface/mark_ddna.tif")
+}
+
+#[test]
+fn paired_black_marking_requires_image_coverage() -> Result<(), Box<dyn Error>> {
+    let bytes = TestMtl::single(&insignia()).cryxml();
+    let library = MaterialLibrary::parse("synthetic.mtl", &bytes)?;
+    let surface = library.materials.first().ok_or("missing marking")?;
+    assert_eq!(surface.masked_decal_opacity(), Some(0.5));
+    assert!(surface.is_masked_illum_decal());
+    assert_eq!(surface.blended_decal_opacity(), None);
+    Ok(())
+}
+
+#[test]
+fn ordinary_paired_surfaces_keep_their_coverage() -> Result<(), Box<dyn Error>> {
+    let cases = [
+        insignia().shader("MeshDecal"),
+        insignia().diffuse([0.2; 3]),
+        insignia().glow(0.5),
+        insignia().emissive([0.1; 3]),
+        insignia().layer("paint", "0"),
+        insignia().alpha_test(0.0),
+        insignia().string_gen_mask("%NORMAL_MAP%USE_DAMAGE_MAP%DECAL"),
+        insignia().string_gen_mask("%NORMAL_MAP%USE_DAMAGE_MAP%VERTCOLORS"),
+    ];
+    let bytes = TestMtl::multi(&cases).cryxml();
+    let library = MaterialLibrary::parse("synthetic.mtl", &bytes)?;
+    assert_eq!(library.materials.len(), cases.len());
+    for (case, material) in cases.iter().zip(library.materials) {
+        assert_eq!(material.masked_decal_opacity(), None, "{case:?}");
+        assert!(!material.is_masked_illum_decal(), "{case:?}");
+    }
+    Ok(())
+}
+
 fn atlas() -> TestMtlMaterial {
     TestMtlMaterial::new("marking")
         .string_gen_mask(FLAGS)

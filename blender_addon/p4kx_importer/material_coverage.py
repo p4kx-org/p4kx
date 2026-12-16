@@ -132,6 +132,7 @@ class Coverage:
             and (
                 desc.gen_mask.intersection({"DECAL_OPACITY_MAP", "DISPLACEMENT_MAPPING"})
                 or self._parallax_overlay()
+                or self._decal_scale is not None
             )
             and not (desc.slot("mask") or desc.slot("stencil"))
         )

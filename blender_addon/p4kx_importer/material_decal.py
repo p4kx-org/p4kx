@@ -10,6 +10,7 @@ from .material_model import BLACK, MaterialDesc
 _DECAL = frozenset({"DECAL", "DECAL_OPACITY_MAP"})
 _NORMAL_DECAL = _DECAL | {"NORMAL_MAP"}
 _OPTIONAL = frozenset({"VERTCOLORS", "USE_DAMAGE_MAP"})
+_DARK_PAIR = frozenset({"NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"})
 _ATLAS = frozenset({"NORMAL_MAP", "SPECULAR_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL_OPACITY_MAP"})
 _PAIR_MAPS = {"texslot1": "diff", "texslot2": "ddna"}
 _ATLAS_MAPS = {**_PAIR_MAPS, "texslot4": "spec"}
@@ -45,6 +46,17 @@ def _continuous_decal(desc: MaterialDesc) -> bool:
     return image.usage == "diffuse" and bool(path) and not path.startswith("$")
 
 
+def _masked_decal(desc: MaterialDesc) -> bool:
+    """Recognizes a colour-only cutout or a dark paired decal with no separate opacity map."""
+    if desc.gen_mask - _OPTIONAL == _DECAL:
+        return len(desc.textures) == 1
+    return (
+        desc.gen_mask == _DARK_PAIR and desc.diffuse == BLACK
+        and desc.glow == 0.0 and desc.emissive == BLACK and not desc.palette
+        and _matching_maps(desc, _PAIR_MAPS)
+    )
+
+
 def illum_decal_opacity(desc: MaterialDesc) -> float | None:
     """Returns the multiplier applied to a decal's own diffuse alpha, preserving cutout thresholds."""
     if desc.shader.casefold() != "illum" or desc.layers:
@@ -61,10 +73,7 @@ def illum_decal_opacity(desc: MaterialDesc) -> float | None:
             return desc.opacity
         if not _continuous_decal(desc):
             return None
-    elif (
-        desc.alpha_mode != "mask" or not 0.0 < desc.alpha_test <= 1.0
-        or desc.gen_mask - _OPTIONAL != _DECAL or len(desc.textures) != 1
-    ):
+    elif desc.alpha_mode != "mask" or not 0.0 < desc.alpha_test <= 1.0 or not _masked_decal(desc):
         return None
     scale = desc.first_component("DecalDiffuseOpacity")
     if scale is None or not 0.0 < scale <= 1.0:

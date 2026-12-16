@@ -61,7 +61,8 @@ impl Material {
             && self.alpha_test > 0.0
             && flags.clone().any(|flag| flag == "DECAL")
             && (flags.any(|flag| matches!(flag, "DECAL_OPACITY_MAP" | "DISPLACEMENT_MAPPING"))
-                || self.is_parallax_overlay())
+                || self.is_parallax_overlay()
+                || self.paired_marking_opacity().is_some())
     }
 
     fn is_parallax_overlay(&self) -> bool {
@@ -81,13 +82,14 @@ impl Material {
                 .any(|role| role == TextureRole::Displacement)
     }
 
-    /// Returns the authored opacity multiplier of a diffuse-only Illum decal.
+    /// Returns the authored opacity multiplier of a masked Illum decal.
     #[must_use]
     pub fn masked_decal_opacity(&self) -> Option<f32> {
         if !self.is_masked_illum_decal() || self.alpha_test > 1.0 {
             return None;
         }
         self.diffuse_decal_opacity()
+            .or_else(|| self.paired_marking_opacity())
     }
 
     /// Returns the opacity factor of an Illum decal with continuous image coverage.
@@ -116,7 +118,6 @@ impl Material {
         if !self.layers.is_empty() || !self.has_diffuse_map() {
             return None;
         }
-        let [factor, ..] = self.public_param("DecalDiffuseOpacity")?;
         let mut normal_map = false;
         for flag in self.string_gen_mask.split('%') {
             match flag {
@@ -130,7 +131,15 @@ impl Material {
         } else {
             self.textures.len() == 1
         };
-        (supported && factor > 0.0 && factor <= 1.0).then(|| factor * self.opacity.clamp(0.0, 1.0))
+        if !supported {
+            return None;
+        }
+        self.decal_scale()
+    }
+
+    pub(crate) fn decal_scale(&self) -> Option<f32> {
+        let [factor, ..] = self.public_param("DecalDiffuseOpacity")?;
+        (factor > 0.0 && factor <= 1.0).then(|| factor * self.opacity.clamp(0.0, 1.0))
     }
 
     /// Returns whether the effect clips the product of texture alpha and material opacity.

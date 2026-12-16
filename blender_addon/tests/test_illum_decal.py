@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-"""Continuous diffuse alpha on Illum panel decals."""
+"""Diffuse alpha and cutout thresholds on Illum panel decals."""
 
 import pytest
 
@@ -140,3 +140,57 @@ def test_continuous_exclusions_do_not_change_tested_alpha():
     fields = dict(alpha_mode="mask", alpha_test=0.5, glow=0.5)
     assert panel(**fields).alpha_mode == "blend"
     assert paired_panel(**fields).alpha_mode == "mask"
+
+
+def masked_pair(**changes):
+    fields = dict(
+        alpha_mode="mask", alpha_test=0.5, diffuse=[0.0, 0.0, 0.0],
+        gen_mask=["NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL"],
+    )
+    fields.update(changes)
+    return paired_panel(**fields)
+
+
+@pytest.mark.parametrize(("threshold", "factor"), [(0.5, "0.5"), (1.0, "1")])
+def test_dark_paired_decal_scales_surviving_texels_without_replacing_the_cutout(threshold, factor):
+    spec = masked_pair(alpha_test=threshold, factor=factor, opacity=0.5, missing="t0002")
+    assert spec.alpha_mode == "blend"
+    scale = spec.linked("bsdf", "Alpha")
+    assert spec.node(scale.key).props["operation"] == "MULTIPLY"
+    assert spec.node(scale.key).inputs[1] == 0.5 * float(factor)
+    coverage = spec.linked(scale.key, 0)
+    assert spec.node(coverage.key).props["operation"] == "MULTIPLY"
+    image = spec.linked(coverage.key, 0)
+    assert image.socket == "Alpha" and spec.node(image.key).texture == "t0001"
+    cutout = spec.linked(coverage.key, 1)
+    assert spec.node(cutout.key).props["operation"] == "SUBTRACT"
+    below = spec.linked(cutout.key, 1)
+    assert spec.node(below.key).props["operation"] == "LESS_THAN"
+    assert spec.node(below.key).inputs[1] == threshold
+    assert spec.linked(below.key, 0) == image
+
+
+@pytest.mark.parametrize("fields", [
+    {"minimum": None}, {"minimum": 0.5}, {"minimum": 1.0},
+    {"missing": "t0001"}, {"alpha": "none"}, {"alpha": "smoothness"},
+    {"textures": [
+        slot("TexSlot1", "diffuse", None, file="panel/mark_diff.tif"),
+        slot("TexSlot2", "normal", "t0002", file="panel/mark_ddna.tif"),
+    ]},
+])
+def test_dark_paired_decal_needs_real_diffuse_coverage(fields):
+    assert "ShaderNodeBsdfTransparent" in masked_pair(**fields).kinds()
+
+
+@pytest.mark.parametrize("fields", [
+    {"gen_mask": ["NORMAL_MAP", "USE_DAMAGE_MAP", "DECAL"]},
+    {"gen_mask": ["NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS", "DECAL", "SPECULAR_MAP"]},
+    {"alpha_test": 0.0}, {"alpha_test": 1.1}, {"diffuse": [0.0, 0.01, 0.0]},
+    {"normal": "other/mark_ddna.tif"}, {"normal": "panel/mark_spec.tif"},
+    {"palette": "primary"}, {"glow": 0.1}, {"emissive": [0.0, 0.0, 0.1]},
+    {"layers": [layer("Primary", "x0002")]}, {"factor": "1.1"}, {"parameters": []},
+])
+def test_other_paired_masks_keep_binary_coverage(fields):
+    spec = masked_pair(minimum=1.0, **fields)
+    assert spec.alpha_mode == "mask"
+    assert spec.node(spec.linked("bsdf", "Alpha").key).props["operation"] == "SUBTRACT"
