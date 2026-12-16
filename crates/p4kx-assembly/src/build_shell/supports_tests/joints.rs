@@ -79,6 +79,41 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn prowler_covers_keep_their_grilles_inside_the_paint() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let assembly = hull(&mut resolver, &models, "ESPR_Prowler", 2)?;
+    let root = assembly.root().ok_or("root")?;
+    super::check_sources(
+        root,
+        &models,
+        2,
+        &[
+            "lg_front_cover_right",
+            "lg_front_cover_right_damage",
+            "lg_front_cover_left",
+            "lg_front_cover_left_damage",
+        ],
+    )?;
+    for (ship, lod) in [
+        ("ESPR_Prowler", 1),
+        ("ESPR_Prowler", 3),
+        ("ESPR_Prowler_Utility", 2),
+    ] {
+        let control = hull(&mut resolver, &models, ship, lod)?;
+        let part = control.root().ok_or("control")?;
+        let source = models.model(part.geometry().ok_or("geometry")?, lod)?;
+        assert!(part.model() == Some(&source.model), "{ship} LOD{lod}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
     use std::collections::BTreeMap;
 

@@ -6,6 +6,7 @@
 mod arms;
 mod contact;
 mod coverage;
+mod covers;
 mod flap;
 mod hierarchy;
 mod lining;

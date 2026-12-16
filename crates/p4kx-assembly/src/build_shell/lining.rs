@@ -63,10 +63,7 @@ pub(super) fn complete(mesh: &Mesh, library: &MaterialLibrary) -> bool {
         if material.name.eq_ignore_ascii_case(LINING) {
             lining |= pair::opaque(library, range.material_id).is_some();
         } else if material.name.eq_ignore_ascii_case(TRIM) {
-            trim |= material.is_surface_shader()
-                && !material.hidden()
-                && material.opacity > 0.0
-                && material.alpha_test > 0.0;
+            trim |= pair::masked(material);
         }
     }
     lining && trim

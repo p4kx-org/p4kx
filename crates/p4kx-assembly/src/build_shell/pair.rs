@@ -5,7 +5,7 @@
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::coverage;
+use super::{coverage, hierarchy};
 
 #[derive(Clone, Copy)]
 pub(super) struct Pair {
@@ -27,6 +27,13 @@ pub(super) fn opaque(library: &MaterialLibrary, id: u16) -> Option<&str> {
         && material.opacity >= 1.0
         && material.alpha_test <= 0.0)
         .then_some(material.name.as_str())
+}
+
+pub(super) fn masked(material: &p4kx_model::Material) -> bool {
+    material.is_surface_shader()
+        && !material.hidden()
+        && material.opacity > 0.0
+        && material.alpha_test > 0.0
 }
 
 fn damage(library: &MaterialLibrary, id: u16) -> bool {
@@ -114,6 +121,15 @@ pub(super) fn combined_cost(
 }
 
 impl Pair {
+    pub(super) fn named(model: &Model, shell: &str, lining: &str) -> Option<Self> {
+        let outer = hierarchy::unique(model, shell)?;
+        let inner = hierarchy::child(model, outer, lining)?;
+        if model.nodes.get(outer)?.is_helper() || model.nodes.get(inner)?.is_helper() {
+            return None;
+        }
+        Some(Self { outer, inner })
+    }
+
     pub(super) fn find(
         model: &Model,
         level: &Lod,
@@ -147,10 +163,25 @@ impl Pair {
         fine: &Lod,
         library: &MaterialLibrary,
     ) -> Option<usize> {
+        self.covered_cost(model, coarse, fine, library, paint, damage)
+    }
+
+    pub(super) fn covered_cost(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        exterior: fn(&MaterialLibrary, u16) -> bool,
+        interior: fn(&MaterialLibrary, u16) -> bool,
+    ) -> Option<usize> {
         let current = self.meshes(coarse)?;
         let replacement = self.meshes(fine)?;
         let transform = &model.nodes.get(self.inner)?.transform;
-        if !insert(replacement[1], library)
+        if !replacement[1]
+            .submeshes
+            .iter()
+            .any(|sub| interior(library, sub.material_id))
             || !current
                 .into_iter()
                 .zip(replacement)
@@ -159,8 +190,8 @@ impl Pair {
                 current,
                 replacement,
                 transform,
-                |id| paint(library, id),
-                |id| damage(library, id),
+                |id| exterior(library, id),
+                |id| interior(library, id),
             )
         {
             return None;
