@@ -137,14 +137,11 @@ fn macro_source(material: &Material) -> Option<(Source, f32)> {
 }
 
 /// Matches a bare metallic finish whose only colour source is a reflection tile.
-pub(crate) fn polished(material: &Material, layers: &[super::LayerPlan]) -> bool {
-    let ([coat], [tile]) = (material.layers.as_slice(), layers) else {
+pub(crate) fn polished_panel(material: &Material) -> bool {
+    let Some(coat) = sole_layer(material) else {
         return false;
     };
     let Some(surface) = &coat.surface else {
-        return false;
-    };
-    let Some((reflection, _)) = &tile.specular_map else {
         return false;
     };
     opaque_surface(material)
@@ -155,17 +152,24 @@ pub(crate) fn polished(material: &Material, layers: &[super::LayerPlan]) -> bool
             .is_some_and(|s| s.eq_ignore_ascii_case("Primary"))
         && coat.attribute("PaletteTint") == Some("0")
         && coat.palette_entry.is_none()
-        && !tile.cutout
-        && tile.diffuse.is_none()
-        && tile.metal >= 1.0
-        && !crate::is_colour_atlas(&reflection.path)
         && surface.is_layer_shader()
         && preview::black(surface.diffuse)
-        && has_slots(
-            surface,
-            &[NORMAL, REFLECTION, ("TexSlot8", TextureRole::Blend)],
-        )
+        && finishes::reflection_layout(material, surface)
         && macro_source(material).is_some()
+}
+
+pub(crate) fn polished(material: &Material, layers: &[super::LayerPlan]) -> bool {
+    let [tile] = layers else {
+        return false;
+    };
+    tile.at == 0
+        && !tile.cutout
+        && tile.forces_metallic_reflectance()
+        && tile
+            .specular_map
+            .as_ref()
+            .is_some_and(|(image, _)| !crate::is_colour_atlas(&image.path))
+        && polished_panel(material)
 }
 
 fn diffuse_tile(surface: &LayerSurface) -> Option<String> {
@@ -211,6 +215,8 @@ fn has_slots(surface: &LayerSurface, layout: &[(&str, TextureRole)]) -> bool {
 const COLOUR: (&str, TextureRole) = (DIFFUSE_SLOT, TextureRole::Diffuse);
 const NORMAL: (&str, TextureRole) = ("TexSlot2", TextureRole::Normal);
 const REFLECTION: (&str, TextureRole) = ("TexSlot6", TextureRole::Specular);
+const AUXILIARY_METAL: &[(&str, TextureRole)] =
+    &[NORMAL, REFLECTION, ("TexSlot8", TextureRole::Other)];
 const DISPLACEMENT: (&str, TextureRole) = ("TexSlot3", TextureRole::Displacement);
 
 fn displaced_panel(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
@@ -266,14 +272,11 @@ fn panel_flag(value: &str) -> bool {
 }
 
 fn black_panel_wear(material: &Material, primary: &LayerSurface, wear: &LayerSurface) -> bool {
-    const AUXILIARY: (&str, TextureRole) = ("TexSlot8", TextureRole::Other);
-    const WEATHERING: &[(&str, TextureRole)] = &[NORMAL, REFLECTION, AUXILIARY];
-
     // These inactive, unbound wear layers supply no competing base colour.
     preview::black(wear.diffuse)
         && material.string_gen_mask.split('%').all(panel_flag)
         && has_slots(primary, panels::MATTE)
-        && (has_slots(wear, &[NORMAL]) || has_slots(wear, WEATHERING))
+        && (has_slots(wear, &[NORMAL]) || has_slots(wear, AUXILIARY_METAL))
 }
 
 fn exactly_flags(material: &Material, flags: &[&str]) -> bool {

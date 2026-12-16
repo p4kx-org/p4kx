@@ -71,8 +71,7 @@ fn local_colour(material: &Material, surface: &LayerSurface) -> bool {
             && (super::single_tile(material, surface) || panel_diffuse(surface));
     }
     // A macro shading map does not replace the tiled colour of the active coat.
-    super::flag(material, "MACRO_AO_MAP")
-        && macro_layout(material, &[])
+    macro_layout(material, &[])
         && (panel_diffuse(surface)
             || (has_slots(surface, super::AUXILIARY_PANEL) && diffuse_tile(surface).is_some()))
 }

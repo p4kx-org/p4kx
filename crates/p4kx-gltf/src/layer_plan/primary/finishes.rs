@@ -96,6 +96,28 @@ pub(crate) fn reflected_wear(material: &Material) -> bool {
         && super::shared_image(primary, worn, super::REFLECTION.0) == Some(true)
 }
 
+pub(super) fn reflection_layout(material: &Material, primary: &LayerSurface) -> bool {
+    let metal = &[
+        super::NORMAL,
+        super::REFLECTION,
+        ("TexSlot8", TextureRole::Blend),
+    ];
+    if super::has_slots(primary, metal) {
+        return true;
+    }
+    // A shared auxiliary image on inactive wear supplies no competing colour.
+    let Some(wear) = material
+        .layers
+        .get(1)
+        .and_then(|layer| layer.surface.as_ref())
+    else {
+        return false;
+    };
+    super::has_slots(primary, super::AUXILIARY_METAL)
+        && super::has_slots(wear, super::AUXILIARY_METAL)
+        && super::shared_image(primary, wear, "TexSlot8") == Some(true)
+}
+
 pub(super) fn reflection_maps(material: &Material) -> bool {
     if !flag(material, "STENCIL_MAP") {
         return material.textures.is_empty() || super::macro_source(material).is_some();

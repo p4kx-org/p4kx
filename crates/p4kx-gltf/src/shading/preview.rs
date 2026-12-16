@@ -37,6 +37,7 @@ pub fn preview_needs_sample(material: &Material) -> bool {
         return !material.tinted;
     };
     if needs_map(primary)
+        || primary_paint::polished_panel(material)
         || primary_paint::macro_map(material).is_some()
         || primary_paint::weathered_panel(material)
         || primary_paint::reflected_wear(material)
