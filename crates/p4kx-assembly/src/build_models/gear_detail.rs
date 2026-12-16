@@ -90,16 +90,16 @@ impl Repair {
         provider: &dyn ModelProvider,
         path: &str,
     ) -> Result<Option<Loaded>, ModelFailure> {
-        let levels = match self {
-            Self::PrimaryUvs => 0..1,
-            Self::Articulation => 0..coarse.level,
+        let mut next_level = match self {
+            Self::PrimaryUvs => Some(0),
+            Self::Articulation => coarse.level.checked_sub(1),
         };
-        for level in levels.rev() {
+        while let Some(level) = next_level {
             let base = Loaded::from_provided(provider.model(path, level)?);
             let [fine] = base.model.lods.as_slice() else {
                 break;
             };
-            if fine.level != level || !compatible(gear, coarse, &base, fine) {
+            if fine.level > level || !compatible(gear, coarse, &base, fine) {
                 break;
             }
             let complete = match self {
@@ -109,6 +109,8 @@ impl Repair {
             if complete {
                 return Ok(Some(base));
             }
+            // A sparse model can supply a finer level than requested.
+            next_level = fine.level.checked_sub(1);
         }
         Ok(None)
     }

@@ -15,6 +15,7 @@ use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{LANDING_GEAR_SHIP, landing_gear_entries};
 
 mod primary_uv;
+mod sparse_levels;
 
 fn names(assembly: &Assembly) -> Vec<&str> {
     assembly.parts().iter().map(Part::name).collect()
