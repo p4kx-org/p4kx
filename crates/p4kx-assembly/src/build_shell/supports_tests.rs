@@ -83,6 +83,41 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn tyilui_arm_roots_and_plating_share_the_same_detail_level() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let record = resolver.entities().find("GAMA_Tyilui")?;
+    let tree = resolver.resolve(&record)?;
+    let mut changes = crate::LoadoutChanges::new();
+    for port in tree.ports() {
+        if !matches!(port.attachment(), crate::Attachment::Empty)
+            && !port.name().eq_ignore_ascii_case("hardpoint_paint")
+        {
+            changes.set_excluded(port.name())?;
+        }
+    }
+    let hull = resolver.resolve_with(&record, &changes)?;
+    let assembly = Assembly::build(&hull, &models, &AssemblyOptions::default().with_lod(3))?;
+    check_sources(
+        assembly.root().ok_or("root")?,
+        &models,
+        3,
+        &[
+            "geo_arm_bottom_left",
+            "geo_arm_bottom_right",
+            "geo_arm_top_left",
+            "geo_arm_top_right",
+            "geo_surround_plating_a",
+        ],
+    )
+}
+
 fn check_sources(
     root: &Part,
     models: &ArchiveModels<'_>,
@@ -152,6 +187,24 @@ fn support_model() -> Result<Model, Box<dyn Error>> {
     let mut companions =
         |_: CompanionPath<'_>| -> Result<Option<Vec<u8>>, CompanionError> { Ok(None) };
     Ok(Model::read("supports.cgf", &chunks, &mut companions)?)
+}
+
+#[test]
+fn arm_contact_includes_blended_trim_and_skips_invisible_faces() -> Result<(), Box<dyn Error>> {
+    let model = support_model()?;
+    let level = model.lods.first().ok_or("level")?;
+    let mesh = level.meshes.first().ok_or("surface")?;
+    let mut library = MaterialLibrary::parse(
+        "trim.mtl",
+        br#"<Material Name="Metal" Shader="MeshDecal" Opacity="0.6">
+            <Textures><Texture Map="Diffuse" File="trim.dds"/></Textures>
+        </Material>"#,
+    )?;
+    let read = |lib: &MaterialLibrary| super::contact::Surface::read(&model, mesh, lib);
+    assert!(read(&library).is_some());
+    library.materials.first_mut().ok_or("trim")?.opacity = 0.;
+    assert!(read(&library).is_none());
+    Ok(())
 }
 
 fn painted_flap(

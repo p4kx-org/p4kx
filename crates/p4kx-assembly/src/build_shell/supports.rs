@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
+use super::arms::Arms;
 use super::shoulder::Shoulder;
 use super::{flap, hierarchy, pair, split_panel, steps, windscreen, wing};
 
@@ -137,6 +138,7 @@ fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
 }
 
 pub(super) enum Group {
+    Arms(Arms),
     Supports(BTreeSet<usize>),
     Shoulder(Shoulder),
     Cabin(usize),
@@ -177,6 +179,9 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     }
     if coarse.level != 3 {
         return None;
+    }
+    if let Some(arms) = Arms::detached(model, coarse, library) {
+        return Some(Group::Arms(arms));
     }
     if let Some(group) = freelancer(model, coarse) {
         return Some(group);
@@ -236,6 +241,11 @@ impl Group {
             }
         };
         match self {
+            Self::Arms(arms) => {
+                if let Some(nodes) = arms.restored(model, fine, library) {
+                    include(nodes);
+                }
+            }
             Self::Shoulder(panel) => {
                 return panel
                     .replacement(coarse, fine, library, spare)
