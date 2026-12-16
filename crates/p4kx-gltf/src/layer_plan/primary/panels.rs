@@ -276,7 +276,7 @@ pub(crate) fn blended_panel(material: &Material, tiles: &[LayerPlan]) -> bool {
         && preview::preview_needs_sample(material)
 }
 
-fn painted_tile(layer: &MaterialLayer) -> bool {
+pub(super) fn painted_tile(layer: &MaterialLayer) -> bool {
     preview::has_paint(layer)
         && layer.surface.as_ref().is_some_and(|surface| {
             surface.is_layer_shader()
@@ -323,6 +323,7 @@ pub(crate) fn weathered_panel(material: &Material) -> bool {
         || tiled_palette(material)
         || macro_normal_pair(material)
         || super::finishes::tiled_overlay(material)
+        || super::inputs::decorated_panel(material)
 }
 
 fn macro_normal_pair(material: &Material) -> bool {

@@ -11,8 +11,10 @@ use crate::texture_pixels;
 use crate::texture_roles::{self, Source};
 
 mod finishes;
+mod inputs;
 mod panels;
 pub(crate) use finishes::{blended_reflection, composite, reflected_wear};
+pub(crate) use inputs::requests_stencil_uvs;
 pub(crate) use panels::{blended_panel, shared_reflection, weathered_panel};
 
 pub(super) fn flag(material: &Material, name: &str) -> bool {

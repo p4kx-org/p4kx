@@ -10,7 +10,7 @@ use crate::layer_plan::LayerPlan;
 use crate::shading::preview;
 use crate::texture_roles::canonical;
 
-fn image<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
+pub(super) fn image<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
     let slot = material
         .textures
         .iter()

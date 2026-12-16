@@ -3,14 +3,14 @@
 
 use std::cell::LazyCell;
 
-use p4kx_model::{Material, Mesh, STENCIL_SLOT, Submesh};
+use p4kx_model::{Material, Mesh, Submesh};
 
 use super::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::block_data::BlockData;
 use crate::glb_options::{ColourSampling, GlbOptions, MaterialMode, VertexColours};
 use crate::layer_fallback;
+use crate::layer_plan::primary;
 use crate::materials::MaterialPlan;
-use crate::texture_roles;
 
 pub(super) struct DrawableSubmesh<'m> {
     ordinal: usize,
@@ -41,24 +41,6 @@ fn flat_colour(
                 roughness: paint.roughness.to_bits(),
             },
             MaterialMode::Textures => PrimitiveColour::Unworn,
-        })
-}
-
-fn requests_stencil_uvs(material: &Material) -> bool {
-    material.shader.eq_ignore_ascii_case("HardSurface")
-        && material
-            .string_gen_mask
-            .split('%')
-            .any(|flag| flag == "STENCIL_MAP")
-        && material
-            .public_params
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("UseUV2ForStencil"))
-            .and_then(|(_, value)| value.trim().parse::<f32>().ok())
-            .is_some_and(|value| value.is_finite() && value > 0.0)
-        && material.textures.iter().any(|slot| {
-            slot.map.eq_ignore_ascii_case(STENCIL_SLOT)
-                && texture_roles::canonical(&slot.file).is_some()
         })
 }
 
@@ -109,7 +91,7 @@ impl<'m> Layout<'m> {
                 colours: options.vertex_colours.admits(material),
                 stencil_uvs: options.stencil_uvs
                     && mesh.second_uvs.is_some()
-                    && requests_stencil_uvs(material)
+                    && primary::requests_stencil_uvs(material)
                     && second.is_some_and(|uvs| varies_on(uvs, indices)),
             });
         }

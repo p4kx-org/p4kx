@@ -10,6 +10,7 @@ use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
+use p4kx_testkit::TestMtlMaterial;
 
 const MACRO: &str = "objects/test/macro_diff.dds";
 const OCCLUSION: &str = "objects/test/panel_ao.dds";
@@ -210,6 +211,71 @@ fn check_tiles(
         pixel.as_ref(),
         "preview and texture export"
     );
+    Ok(())
+}
+
+fn decorated_panel(parent: TestMtlMaterial) -> MaterialStatus {
+    let primary = dielectric_layer("base")
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot2", "objects/test/base_ddna.dds")
+        .texture("TexSlot8", "objects/test/base_blend.dds");
+    let weathering = dielectric_layer("wear")
+        .texture("TexSlot1", WORN)
+        .texture("TexSlot2", "objects/test/wear_ddna.dds")
+        .texture("TexSlot8", "objects/test/wear_blend.dds");
+    panel_status(parent, &primary, &weathering)
+}
+
+fn decorated(extra: &str) -> TestMtlMaterial {
+    shared_tile_panel("1", "0")
+        .string_gen_mask(&format!(
+            "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%MACRO_AO_MAP{extra}"
+        ))
+        .texture("TexSlot1", MACRO)
+}
+
+#[test]
+fn separate_uv_and_finish_inputs_leave_the_shaded_paint_underneath() -> TestResult {
+    for parent in [
+        decorated("%STENCIL_MAP%USE_SPECULAR_MAPS")
+            .public_param("UseUV2ForStencil", "1")
+            .texture("TexSlot7", "objects/test/stencil_mask.dds"),
+        decorated("%IRIDESCENCE%USE_DETAIL_MAPS").texture("TexSlot10", "objects/test/gradient.dds"),
+        decorated("%STENCIL_MAP%STENCIL_AS_STICKER")
+            .texture("TexSlot7", "objects/test/pattern_displ.dds"),
+    ] {
+        check_tiles(&decorated_panel(parent), PAINT, [0.25, 0.0, 0.0], 2)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn unresolved_coverage_or_an_extra_image_cannot_authorise_sampling() -> TestResult {
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    let stencil = || decorated("%STENCIL_MAP").texture("TexSlot7", "objects/test/camo_mask.dds");
+    for parent in [
+        stencil(),
+        stencil().public_param("UseUV2ForStencil", "invalid"),
+        stencil().public_param("UseUV2ForStencil", "0"),
+        stencil()
+            .public_param("UseUV2ForStencil", "1")
+            .alpha_test(0.5),
+        decorated("%STENCIL_MAP").public_param("UseUV2ForStencil", "1"),
+        decorated("%STENCIL_MAP%STENCIL_AS_STICKER")
+            .texture("TexSlot7", "objects/test/sticker_mask.dds"),
+        decorated("%IRIDESCENCE").texture("TexSlot1", WORN),
+        decorated("%IRIDESCENCE").texture("TexSlot10", "$runtime"),
+        decorated("%IRIDESCENCE").texture("TexSlot10", "objects/test/extra_blend.dds"),
+        decorated("%IRIDESCENCE").texture("TexSlot8", "objects/test/extra_blend.dds"),
+    ] {
+        let status = decorated_panel(parent);
+        let material = status
+            .library()
+            .and_then(|lib| lib.material(1))
+            .ok_or("tile")?;
+        let paint = palette.apply(material).ok_or("palette")?;
+        assert!(!p4kx_gltf::preview_needs_sample(&paint), "{paint:?}");
+    }
     Ok(())
 }
 
