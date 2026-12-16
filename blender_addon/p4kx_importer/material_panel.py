@@ -99,6 +99,8 @@ def shared_metal_tile(desc: MaterialDesc, context: BuildContext) -> TextureSlot 
         or len(desc.textures) != 5
     ):
         return None
+    if any(key.casefold() == "blendlayer2tiling" and desc.number(key) != 1.0 for key in desc.parameters):
+        return None
     slots = {slot.slot.casefold(): slot for slot in context.usable(desc).textures}
     if slots.keys() != {"texslot1", "texslot2", "texslot3", "texslot9", "texslot12"}:
         return None

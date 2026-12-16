@@ -143,3 +143,12 @@ def test_same_image_with_different_uvs_is_not_a_shared_sample(index, different):
     context = replace(context, materials={desc.id: desc})
     assert viewport_factor(desc, context) is None
     assert build_graph(desc, context).node("bsdf").inputs["Base Color"] == desc.specular
+
+
+@pytest.mark.parametrize("scale", ["2", "0.5", "bad"])
+def test_secondary_repeat_overrides_matching_slot_uvs(scale):
+    desc, context = finish()
+    desc = replace(desc, parameters={"BlendLayer2Tiling": scale})
+    context = replace(context, materials={desc.id: desc})
+    assert viewport_factor(desc, context) is None
+    assert build_graph(desc, context).node("bsdf").inputs["Base Color"] == desc.specular
