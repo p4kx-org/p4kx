@@ -19,7 +19,7 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import bare_metal_tile, has_unit_macro, reflected_layer, reflection_panel
+from .material_panel import bare_metal_tile, has_unit_macro, palette_occlusion, reflected_layer, reflection_panel
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .material_tiles import illum_tile
@@ -82,6 +82,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         self.tile = illum_tile(desc, context)
         self.reflection_panel = reflection_panel(desc, context)
         self.unit_macro = has_unit_macro(desc, context)
+        self.panel_ao = palette_occlusion(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)

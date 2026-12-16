@@ -18,6 +18,7 @@ from .material_panel import single_palette_tile
 from .material_surface import BuildContext
 from .material_tiles import illum_tile
 from .package_paths import resolve_file
+from .viewport_rgb_mask import rgb_mask_tint
 
 if TYPE_CHECKING:
     from .package import Mesh, Package
@@ -90,6 +91,8 @@ def _tile_tints(package: Package, mesh: Mesh, alpha: dict[str, str]) -> dict[int
             tints[slot.index] = TileTint(entry.tint, 0.0)
         elif tile := illum_tile(desc, context):
             tints[slot.index] = tile.plain
+        elif tint := rgb_mask_tint(desc, context):
+            tints[slot.index] = tint
     return tints
 
 

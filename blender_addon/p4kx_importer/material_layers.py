@@ -126,8 +126,8 @@ class LayerBlending:
         if hard_surface and "MACRO_NORMAL_MAP" in desc.gen_mask and not (use_channels and own_colour):
             surface = self._with_macro_normal(surface)
         # The macro map shades the resolved paint without occupying a blend channel.
-        if macro and diffuse:
-            image = Ref(self._image(diffuse, macro_tiling(desc)), "Color")
+        if macro and (shade := diffuse or self.panel_ao):
+            image = Ref(self._image(shade, macro_tiling(desc)), "Color")
             return surface._replace(colour=self.builder.mix(surface.colour, image, 1.0, blend="MULTIPLY"))
         if diffuse and not use_channels:
             return surface._replace(colour=self._base().colour)

@@ -121,10 +121,12 @@ pub(crate) fn viewport_colour(material: &Material, tiles: &ViewportTiles) -> Opt
     if sample_cutoff(material) != Some(0.0)
         || !preview::preview_needs_sample(material)
         || material.stencil().is_some()
-        || material
+        || (material
             .string_gen_mask
             .split('%')
             .any(|name| name == "STENCIL_MAP")
+            && !(material.layers.len() == 2
+                && (primary::weathered_panel(material) || primary::reflected_wear(material))))
         || material.glow > 0.0
         || !preview::black(material.emissive)
     {

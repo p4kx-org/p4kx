@@ -722,6 +722,18 @@ connected at full metallic strength. For bare metal whose base colour comes
 from a tinted reflection map, Solid samples the reflection directly at the
 face centres.
 
+A surface pattern can have its own UV set, a separate sticker or a neutral
+stencil override. In these cases the exporter can sample the opaque
+underlying paint without blending the pattern into the base image. A mask
+that blends coats still prevents this substitution. When both active coats
+share a palette entry, a dedicated `TexSlot1` occlusion map can shade the
+blend. Solid and the node graph apply the parent UV scale to that map.
+
+An `Illum` cutout with an RGB-only diffuse image can have full coverage.
+For a matching dielectric tint, cutoff and mapped detail layer, the importer
+samples the tinted RGB image and the red detail channel at face centres.
+An actual alpha input or incomplete texture binding disables this rule.
+
 The GLB writer checks primary texture coordinates per primitive. If a
 referenced vertex needed a repair, the primitive keeps its triangles and
 omits `TEXCOORD_0`. Other primitives in the same mesh can still use their

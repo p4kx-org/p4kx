@@ -8,9 +8,10 @@ use crate::layer_specular::{DIFFUSE, NAME};
 use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
-use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
+use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart, ViewportTile, ViewportTiles};
 use p4kx_model::{MaterialStatus, TintEntry, TintPalette, Transform};
 use p4kx_testkit::TestMtlMaterial;
+use p4kx_texture::DdsTransfer;
 
 const SPECULAR: &str = "objects/test/panel_spec.dds";
 const FLAGS: &str = "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%USE_SPECULAR_MAPS%USE_DETAIL_MAPS";
@@ -77,6 +78,40 @@ fn the_wear_image_modulates_only_its_tinted_share_of_the_paint() -> TestResult {
             pixel.as_ref(),
             "preview and texture export"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn solid_paint_under_a_pattern_requires_neutral_stencil_tints() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let palette = TintPalette::new("finish", [PAINT; 3], [1.0; 3]);
+    let mut tiles = ViewportTiles::default();
+    for (path, pixel) in [(DIFFUSE, [0, 0, 255, 255]), (SPECULAR, [0, 0, 0, 255])] {
+        let tile = layer_textures::uniform(pixel)?;
+        tiles.insert(
+            path,
+            ViewportTile::from_image(&tile.image, false, DdsTransfer::Linear)?,
+        );
+    }
+    let options = GlbOptions::default().with_package_previews();
+    for (tint, neutral) in [("1,1,1", true), ("1,0,0", false)] {
+        let status = status("0", "0.5", SPECULAR, Some(tint));
+        let part = ScenePart::new(&model, &status).with_palette(&palette);
+        let mut scene = Scene::new().with_viewport_tiles(&tiles);
+        scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+        let (package, _) = scene_support::write(&scene, &options, &Stub::default())?;
+        let material = support::material(&package, NAME)?;
+        let extras = material.extras().as_ref().ok_or("missing material index")?;
+        let mut data: serde_json::Value = serde_json::from_str(extras.get())?;
+        let sample = data.pointer_mut("/p4kx_solid/colour");
+        assert_eq!(sample.is_some(), neutral, "stencil tint {tint}");
+        if let Some(rgb) = sample {
+            let colour: [f32; 3] = serde_json::from_value(rgb.take())?;
+            for (actual, expected) in colour.into_iter().zip([0.125, 0.25, 0.5]) {
+                assert!((actual - expected).abs() < 0.005, "wear colour {colour:?}");
+            }
+        }
     }
     Ok(())
 }

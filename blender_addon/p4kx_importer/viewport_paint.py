@@ -22,6 +22,7 @@ from .material_surface import (
 from .viewport_colour import (
     base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_tile_paint,
 )
+from .viewport_rgb_mask import rgb_mask_paint
 from .viewport_samples import BaseCoat, VertexWear
 from .viewport_solid import accepts_solid_colour
 from .viewport_weathering import vertex_wear, weathered_paint
@@ -118,10 +119,11 @@ def _resolve_paint(
 ) -> BaseCoat | VertexWear | TintedGlass | None:
     """Matches the shader and current swatch to the indexed package finish."""
     if factor.verified_tile:
-        if (
-            factor.alpha_mode != "opaque" or factor.alpha != 1.0 or factor.uv_cutoff is not None
-            or not _matches_factor(material, factor)
-        ):
+        if not _matches_factor(material, factor):
+            return None
+        if factor.uv_cutoff is not None:
+            return rgb_mask_paint(desc, context, spec, factor)
+        if factor.alpha_mode != "opaque" or factor.alpha != 1.0:
             return None
         return single_tile_paint(desc, context, spec, factor.colour)
     default = _needs_colour(material, desc, spec, factor)

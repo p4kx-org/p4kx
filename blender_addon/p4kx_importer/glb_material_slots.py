@@ -19,6 +19,7 @@ class TileTint:
 
     colour: Colour
     metallic: float
+    uv_cutoff: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +124,16 @@ def collect_viewport_colours(
             tile = tile_tints.get(index) if tile_tints else None
             if tile:
                 metallic = pbr.get("metallicFactor")
+                if tile.uv_cutoff is not None:
+                    if (
+                        mode == "MASK" and index not in masked and index not in unmapped
+                        and tile.colour == colour and cutoff == tile.uv_cutoff
+                        and _unit(metallic) and metallic == tile.metallic and "metallicRoughnessTexture" not in pbr
+                        and not material.get("extensions") and not pbr.get("extensions")
+                        and set(extras) == {INDEX_PROPERTY}
+                    ):
+                        colours[index] = ViewportFactor(colour, "mask", factor[3], cutoff, verified_tile=True)
+                    continue
                 if (
                     index not in masked and mode == "OPAQUE" and tile.colour == colour
                     and type(metallic) in (float, int) and metallic == tile.metallic

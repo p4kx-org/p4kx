@@ -4,3 +4,6 @@
   export. Export a fresh package and update the add-on to use these colours.
   The Pulse LX retains its macro texture on metallic panels and the Shiv
   uses the full reflection colour on bare metal.
+- Blender applies the Carrack’s shared shading map to both paint layers.
+  Solid view preserves paint under separate patterns and samples tinted
+  Dragonfly panels with RGB-only diffuse images.

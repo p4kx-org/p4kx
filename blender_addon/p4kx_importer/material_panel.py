@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from .material_layers import layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
-from .material_tiles import has_suffix, opaque_tile
+from .material_tiles import has_suffix, is_atlas, opaque_tile
 
 
 def _opaque_layer(source: MaterialDesc) -> bool:
@@ -230,6 +230,27 @@ def panel_slots(
         slot.texture and not slot.u_oscillator and (context.loadable is None or context.loadable(slot.texture))
         for slot in source.textures
     )
+
+
+def palette_occlusion(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
+    """Returns the shared shading map of two active coats with a common palette entry."""
+    if (
+        not {"MACRO_AO_MAP", "MACRO_NORMAL_MAP", "WEAR_LAYER"} <= desc.gen_mask
+        or len(desc.layers) != 2 or not desc.layer_shares or not all(desc.layer_shares)
+        or not panel_slots(desc, context, {("texslot1", "occlusion"), ("texslot3", "normal")})
+    ):
+        return None
+    base, wear = desc.layers
+    if wear.name.casefold() != "wear" or base.palette != wear.palette:
+        return None
+    primary = palette_base(desc, context)
+    worn = context.materials.get(wear.material)
+    if not primary or not worn or not _opaque_layer(worn):
+        return None
+    if not all(context.usable(layer).slot("diffuse") for layer in (primary, worn)):
+        return None
+    ao = desc.slot("occlusion")
+    return ao if ao and context.texture_alpha.get(ao.texture) == "none" and not is_atlas(ao) else None
 
 
 def single_palette_tile(

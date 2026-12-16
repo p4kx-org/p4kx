@@ -14,7 +14,7 @@ from .material_coverage import masked_primary_tile, primary_cutout
 from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
-    bare_metal_tile, coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
+    bare_metal_tile, coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, palette_occlusion, panel_tile,
     single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
@@ -64,7 +64,11 @@ def _palette_coat(
             or any(source.slot(role) for role in ("blend", "mask", "detail", "occlusion"))
         ):
             return None
-    return BaseCoat(tint, diffuse, entry.specular, reflection, layer.uv_tiling or 1.0, detail=detail)
+    ao = palette_occlusion(desc, context)
+    return BaseCoat(
+        tint, diffuse, entry.specular, reflection, layer.uv_tiling or 1.0,
+        macro=ao, macro_repeat=macro_tiling(desc) if ao else 1.0, detail=detail,
+    )
 
 
 def _matches_masked_tint(desc: MaterialDesc, context: BuildContext, factor: Colour) -> bool:
@@ -226,12 +230,14 @@ def _flat_primary(
     return blend.inputs.get("Colour A") if blend.group == LAYER_BLEND and inactive_wear(desc, context) else None
 
 
-def detail_base(spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot) -> NodeSpec | None:
+def detail_base(
+    spec: GraphSpec, overlay: NodeSpec, detail: TextureSlot, *, slot: str = "texslot7",
+) -> NodeSpec | None:
     """Traces the half-strength red-channel overlay to the tinted diffuse input."""
     base = spec.linked(overlay.key, "A")
     channel = spec.linked(overlay.key, "B")
     if (
-        detail.slot.casefold() != "texslot7" or detail.u_oscillator
+        detail.slot.casefold() != slot or detail.u_oscillator
         or overlay.kind != "ShaderNodeMix" or overlay.props.get("blend_type") != "OVERLAY"
         or overlay.inputs.get("Factor") != 0.5 or spec.linked(overlay.key, "Factor")
         or not base or base.socket != "Result" or not channel or channel.socket != "Red"
