@@ -379,21 +379,6 @@ impl Model {
             .enumerate()
             .filter(|(_, chunk)| chunk.usage == ChunkUsage::Unknown)
     }
-
-    /// Returns the material IDs the submeshes of every level of detail use, ascending.
-    #[must_use]
-    pub fn material_ids(&self) -> Vec<u16> {
-        let mut ids: Vec<u16> = self
-            .lods
-            .iter()
-            .flat_map(|lod| &lod.meshes)
-            .flat_map(|mesh| &mesh.submeshes)
-            .map(|submesh| submesh.material_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    }
 }
 
 /// The chunk types holding a mesh, preferred first.
