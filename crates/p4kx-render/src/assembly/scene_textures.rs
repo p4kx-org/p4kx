@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use p4kx_extraction::texture_codec::DdsTransfer;
 use p4kx_extraction::{
     COLOUR_SAMPLE_MIP, CUTOUT_MIP, LoadedTexture, TextureLoader, is_colour_atlas,
 };
@@ -89,6 +90,7 @@ impl SceneTextures {
         if !self.reserve(&texture) {
             return None;
         }
+        let transfer = texture.decoded_transfer();
         let opacity = texture.uses_opacity();
         let has_alpha = texture.has_alpha;
         let mut image = if opacity {
@@ -112,13 +114,13 @@ impl SceneTextures {
             u8::MAX
         };
         self.coverage.push(Coverage { minimum, opacity });
-        let mips = super::chain(image.width(), image.height(), image.pixels());
-        textures.push(ViewTexture::new(
-            image.width(),
-            image.height(),
-            image.into_pixels(),
-            mips,
-        ));
+        let (width, height) = (image.width(), image.height());
+        let mut pixels = image.into_pixels();
+        if transfer == DdsTransfer::Linear {
+            super::mips::encode_linear_rgb(&mut pixels);
+        }
+        let mips = super::chain(width, height, &pixels);
+        textures.push(ViewTexture::new(width, height, pixels, mips));
         Some(index)
     }
 }
@@ -310,12 +312,45 @@ fn load_wave(
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
+    use p4kx_extraction::texture_codec::{DdsPngEncoding, DdsTransfer, DxgiFormat, TextureFormat};
     use p4kx_extraction::{LoadedTexture, RgbaImage};
 
     use super::SceneTextures;
 
     #[test]
-    fn a_mask_must_clip_at_the_material_cutoff() -> Result<(), Box<dyn std::error::Error>> {
+    fn base_texture_upload_encodes_linear_rgb_before_mip_generation() -> Result<(), Box<dyn Error>>
+    {
+        const RGBA8_UNORM: TextureFormat = TextureFormat::Dxgi(DxgiFormat(28));
+        let linear = [128, 64, 16, 255, 16, 128, 64, 81];
+        let srgb = [188, 137, 71, 255, 71, 188, 137, 81];
+        for (transfer, pixels) in [
+            (DdsTransfer::Linear, linear),
+            (DdsTransfer::Srgb, srgb),
+            (DdsTransfer::Unknown, srgb),
+        ] {
+            let image = RgbaImage::new(2, 1, pixels.to_vec())?;
+            let encoding = DdsPngEncoding::of(RGBA8_UNORM, transfer);
+            let texture = LoadedTexture::new(image, true).with_dds_transfer(transfer, encoding);
+            let mut textures = Vec::new();
+            SceneTextures::default()
+                .keep_texture(texture, &mut textures, None)
+                .ok_or("rejected base texture")?;
+            let (base, mips) = textures.first().ok_or("missing upload")?.take_pixels();
+            assert_eq!(base, srgb, "sRGB upload for {transfer:?}");
+            let mip = mips.first().ok_or("missing mip")?;
+            assert_eq!(
+                mip.rgba,
+                [145, 165, 110, 168],
+                "linear mean for {transfer:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_mask_must_clip_at_the_material_cutoff() -> Result<(), Box<dyn Error>> {
         let mut textures = Vec::new();
         let mut kept = SceneTextures::default();
         for (has_alpha, opacity, masked) in [

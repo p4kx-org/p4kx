@@ -65,6 +65,15 @@ fn encode(linear: f32) -> u8 {
     ENCODED.get(at).copied().unwrap_or(u8::MAX)
 }
 
+/// Encodes linear RGB for the sRGB mip chain and GPU texture, preserving alpha.
+pub(super) fn encode_linear_rgb(rgba: &mut [u8]) {
+    for [red, green, blue, _] in rgba.as_chunks_mut::<4>().0 {
+        for channel in [red, green, blue] {
+            *channel = encode(f32::from(*channel) / f32::from(u8::MAX));
+        }
+    }
+}
+
 /// Returns the level below `rgba`, a `width` × `height` image: every texel is the average of the
 /// four it covers, taken in linear light, so a minified texture neither darkens nor aliases. An
 /// odd last row or column is dropped.
