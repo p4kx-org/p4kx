@@ -22,6 +22,9 @@ mod authored_only;
 #[path = "package_display.rs"]
 mod display;
 
+#[path = "package_illum_blend.rs"]
+mod illum_blend;
+
 const MODEL_PATH: &str = "Objects/Test/glow.cgf";
 
 #[test]
@@ -51,15 +54,24 @@ fn glow_fixture(properties: &[&str]) -> Result<Fixture, Box<dyn Error>> {
 }
 
 fn fixture_with_materials(properties: &[&str], library: &[u8]) -> Result<Fixture, Box<dyn Error>> {
+    let image = TestEntry::stored(
+        "Data/Objects/Test/emission.dds",
+        emission_dds([128, 64, 32, 255])?,
+    );
+    fixture_with_image(properties, library, image)
+}
+
+fn fixture_with_image(
+    properties: &[&str],
+    library: &[u8],
+    image: TestEntry,
+) -> Result<Fixture, Box<dyn Error>> {
     let model = TestModel::cube().with_material_library("glow");
     fixture(vec![
         TestEntry::stored(r"Data\Game2.dcb", database(properties)),
         TestEntry::stored(format!("Data/{MODEL_PATH}"), model.cgf()),
         TestEntry::stored("Data/Objects/Test/glow.cgfm", model.cgfm()),
-        TestEntry::stored(
-            "Data/Objects/Test/emission.dds",
-            emission_dds([128, 64, 32, 255])?,
-        ),
+        image,
         TestEntry::stored(r"Data\Objects\Test\glow.cgf.mtl", library).encrypted(),
     ])
 }

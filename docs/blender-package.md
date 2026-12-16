@@ -624,6 +624,11 @@ child with the tiling `TileU`/`TileV`, the offset `OffsetU`/`OffsetV` and the ro
 slot's UVs) are as in the file. Which UV set a slot samples is decided by the shader and its
 `gen_mask`; the package does not guess it.
 
+For an `Illum` material with `%BLENDLAYER` and no `MatLayers` entries, the `_diff` image
+in `TexSlot9` supplies the second finish. It keeps `usage: other` so it cannot replace the
+base image in `TexSlot1`. Both slots use the colour rendition and retain their own UV
+settings even when they share an image. The package leaves the blend weight unspecified.
+
 A **layer** is another material blended into the surface: `name`, `path` (the layer file, with its
 extension), `sub_material` (`Submtl`, the name of the sub-material in a layer file that has a
 list; absent for none), `tint_colour` (`TintColor`), `wear_tint`, `uv_tiling`, `gloss_mult` (each
