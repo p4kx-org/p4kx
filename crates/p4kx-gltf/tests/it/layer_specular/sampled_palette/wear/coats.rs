@@ -99,6 +99,53 @@ fn the_common_local_tile_is_shaded_once_after_blending() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn the_shared_tile_of_translucent_paint_preserves_surface_opacity() -> TestResult {
+    let model = scene_support::read_cube()?;
+    let parent = shaded("%USE_DETAIL_MAPS%IRIDESCENCE").opacity(0.8);
+    let coat = tile(DIFFUSE).texture("TexSlot7", "objects/test/coat_detail.dds");
+    let status = panel_status(parent, &coat, &coat);
+    let base = status
+        .library()
+        .and_then(|lib| lib.material(1))
+        .ok_or("tile")?;
+    let colours = palette();
+    let paint = colours.apply(base).ok_or("palette")?;
+    assert!(p4kx_gltf::preview_needs_sample(&paint));
+    let part = ScenePart::new(&model, &status).with_palette(&colours);
+    let mut scene = Scene::new();
+    scene.push(SceneNode::new("panel", None, Transform::IDENTITY).with_part(part))?;
+    let tile = layer_textures::uniform([255, 255, 0, 255])?;
+    let shade = layer_textures::uniform([255, 0, 255, 255])?;
+    let loader = Stub::default()
+        .sized()
+        .with(DIFFUSE, &tile)
+        .with(MACRO, &shade);
+    let (baked, _) = scene_support::write(&scene, &support::textured(), &loader)?;
+    let preview = p4kx_gltf::layered_base_texture(&paint, &loader, 0).ok_or("preview")?;
+    let pixel = layer_textures::base_of(&baked, NAME)?.pixel(0, 0);
+    assert_eq!(preview.image.pixels().first_chunk::<4>(), pixel.as_ref());
+    let options = GlbOptions::default().with_colour_samples();
+    let (flat, _) = scene_support::write(&scene, &options, &loader)?;
+    let [red, green, blue] = colour(&flat, NAME)?;
+    assert!(
+        (red - 0.1875).abs() < 0.005 && green == 0.0 && blue == 0.0,
+        "{red} {green} {blue}"
+    );
+    for export in [&flat, &baked] {
+        let material = support::material(export, NAME)?;
+        assert_eq!(
+            material.alpha_mode(),
+            p4kx_testkit::gltf::material::AlphaMode::Blend
+        );
+        assert_eq!(
+            material.pbr_metallic_roughness().base_color_factor()[3].to_bits(),
+            0.8_f32.to_bits()
+        );
+    }
+    Ok(())
+}
+
 fn displaced(height: &str, weight: &str) -> MaterialStatus {
     let parent = shared_tile_panel("1", weight).string_gen_mask(
         "%VERTCOLORS%USE_DAMAGE_MAP%WEAR_LAYER%PARALLAX_OCCLUSION_MAPPING%USE_SPECULAR_MAPS",

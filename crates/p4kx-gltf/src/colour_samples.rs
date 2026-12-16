@@ -224,19 +224,14 @@ pub(crate) fn sample(
     let mut result = TextureSet::default();
     let mut diffuse = HashMap::new();
     let mut failed = missing_colours(loader);
-    let mut opaque = LayerSamples::default();
+    let mut unmasked = LayerSamples::default();
     let mut masked = LayerSamples::default();
     for request in parts {
         for &slot in &request.slots {
             let material = request.plan.material(slot);
             let id = (request.part, slot);
             let Some(cutoff) = sample_cutoff(material) else {
-                if matches!(alpha_of(material).0, AlphaMode::Blend)
-                    && primary::blended_reflection(material)
-                {
-                    result.slots.entry(id).or_default().sampled_colour =
-                        Some(preview::painted_shading(material).colour);
-                }
+                unmasked.add_translucent(id, material, &mut result);
                 continue;
             };
             if let Some((path, [red, green, blue])) = plain::sample(material) {
@@ -259,7 +254,7 @@ pub(crate) fn sample(
                 let group = if cutoff > 0.0 {
                     &mut masked
                 } else {
-                    &mut opaque
+                    &mut unmasked
                 };
                 group.add(id, material, key, cutoff);
             } else if cutoff == 0.0
@@ -276,7 +271,7 @@ pub(crate) fn sample(
     }
 
     atlas::sample(&atlases, loader, layout, instances);
-    opaque.apply(loader, COLOUR_SAMPLE_MIP, &mut result);
+    unmasked.apply(loader, COLOUR_SAMPLE_MIP, &mut result);
     masked.apply(loader, CUTOUT_MIP, &mut result);
     result
 }
@@ -295,6 +290,28 @@ impl<'a> LayerSamples<'a> {
             self.materials.len() - 1
         });
         self.uses.push((slot, *position));
+    }
+
+    fn add_translucent(
+        &mut self,
+        id: (usize, Slot),
+        material: &'a Material,
+        result: &mut TextureSet,
+    ) {
+        if !matches!(alpha_of(material).0, AlphaMode::Blend)
+            || !primary::blended_reflection(material)
+        {
+            return;
+        }
+        if primary::translucent_tile(material)
+            && let Some(key) = layer_key(material)
+        {
+            self.add(id, material, key, 0.0);
+        } else if preview::preview_needs_sample(material) {
+            return;
+        }
+        result.slots.entry(id).or_default().sampled_colour =
+            Some(preview::painted_shading(material).colour);
     }
 
     fn apply(self, loader: &dyn TextureLoader, mip: u32, result: &mut TextureSet) {

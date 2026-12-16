@@ -14,7 +14,7 @@ mod coats;
 mod finishes;
 mod inputs;
 mod panels;
-pub(crate) use finishes::{blended_reflection, composite, reflected_wear};
+pub(crate) use finishes::{blended_reflection, composite, reflected_wear, translucent_tile};
 pub(crate) use inputs::requests_stencil_uvs;
 pub(crate) use panels::{blended_panel, shared_reflection, weathered_panel};
 

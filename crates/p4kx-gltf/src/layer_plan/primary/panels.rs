@@ -319,7 +319,8 @@ fn macro_normal(material: &Material) -> bool {
 
 /// Matches layered paint whose contributing tiles have unambiguous colour sources.
 pub(crate) fn weathered_panel(material: &Material) -> bool {
-    tinted_panel(material)
+    super::translucent_tile(material)
+        || tinted_panel(material)
         || tiled_palette(material)
         || macro_normal_pair(material)
         || super::finishes::tiled_overlay(material)

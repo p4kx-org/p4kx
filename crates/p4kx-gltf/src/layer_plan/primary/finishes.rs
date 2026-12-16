@@ -260,7 +260,7 @@ fn local_wear(material: &Material, wear: &MaterialLayer) -> bool {
         && wear_weight(material, wear).is_some_and(|weight| weight > 0.0 && weight < 1.0)
 }
 
-/// Identifies translucent panels coloured entirely by two resolved palette entries.
+/// Identifies translucent panels with two resolved palette entries.
 pub(crate) fn blended_reflection(material: &Material) -> bool {
     const FLAGS: &[&str] = &[
         "MACRO_NORMAL_MAP",
@@ -299,7 +299,20 @@ pub(crate) fn blended_reflection(material: &Material) -> bool {
                             && diffuse_path(surface).is_some()
                     })
             })
-        && !preview::preview_needs_sample(material)
+}
+
+/// A shared tile leaves the authored surface opacity independent of layer coverage.
+pub(crate) fn translucent_tile(material: &Material) -> bool {
+    if material.opacity >= 1.0 || !blended_reflection(material) {
+        return false;
+    }
+    let [base, wear] = material.layers.as_slice() else {
+        return false;
+    };
+    base.surface
+        .as_ref()
+        .zip(wear.surface.as_ref())
+        .is_some_and(|(a, b)| super::shared_image(a, b, DIFFUSE_SLOT) == Some(true))
 }
 
 fn active_coats(material: &Material, count: usize) -> bool {
