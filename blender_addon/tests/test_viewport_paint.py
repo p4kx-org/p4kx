@@ -111,7 +111,7 @@ def test_metal_wear_requires_a_constant_metallic_base_and_neutral_wear_tint():
     assert metal_wear(tinted, context, build_graph(tinted, context)) is None
 
 
-def sampled_colour(desc, context, factor, images, *, red, domain, spec=None):
+def sampled_colour(desc, context, factor, images, *, red, domain, spec=None, mapped=True):
     """Samples one mesh face through the solid-view material selection."""
     spec = spec or build_graph(desc, context)
     material = type("Material", (), vars(viewport_material()))()
@@ -121,7 +121,7 @@ def sampled_colour(desc, context, factor, images, *, red, domain, spec=None):
     attribute = SimpleNamespace(domain=domain, data=[SimpleNamespace(color=(red, 0, 0, 1))] * 3)
     mesh = SimpleNamespace(
         materials=[material], polygons=Faces([face]),
-        uv_layers=SimpleNamespace(active=SimpleNamespace(data=[SimpleNamespace(uv=(0.5, 0.5))] * 3)),
+        uv_layers=SimpleNamespace(active=SimpleNamespace(data=[SimpleNamespace(uv=(0.5, 0.5))] * 3) if mapped else None),
         color_attributes=SimpleNamespace(active_color=attribute if domain else None),
     )
     fill_viewport_colours([SimpleNamespace(type="MESH", data=mesh)], {material: coat}, images.get)
@@ -148,6 +148,27 @@ def test_constant_metal_blends_wear_despite_an_unused_diffuse_map(domain, red, e
     images = {"t0002": image(BLACK)}
     colour = sampled_colour(desc, context, factor, images, red=red, domain=domain)
     assert colour == pytest.approx((expected, expected, expected, 1.0))
+
+
+@pytest.mark.parametrize(("domain", "red", "expected"), [
+    ("POINT", 0.0, 0.7), ("CORNER", 0.5, 0.85), ("POINT", 1.0, 1.0),
+])
+def test_constant_wear_survives_a_mesh_without_a_uv_layer(domain, red, expected):
+    desc, context = metal_surface()
+    materials = dict(context.materials)
+    materials["x0002"] = replace(materials["x0002"], textures=())
+    materials["x0003"] = replace(materials["x0003"], textures=(), diffuse=BLACK)
+    context = replace(context, materials=materials)
+    colour = sampled_colour(desc, context, slot_factors()[0], {}, red=red, domain=domain, mapped=False)
+    assert colour == pytest.approx((expected, expected, expected, 1.0))
+
+
+def test_absent_uv_layer_cannot_supply_a_tile_origin():
+    desc, context = metal_surface()
+    tile = image(BLACK)
+    colour = sampled_colour(desc, context, slot_factors()[1], {"t0002": tile}, red=0, domain="POINT", mapped=False)
+    assert tile.pixels.reads == 0
+    assert colour == viewport_material().diffuse_color
 
 
 @pytest.mark.parametrize("role", ["unavailable", "reflection"])

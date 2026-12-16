@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import itertools
 from array import array
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from typing import TYPE_CHECKING
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     ImageLookup = Callable[[str], bpy.types.Image | None]
 
 UV = tuple[float, float]
+Coordinates = Sequence[UV | None]
 _MAX_SAMPLES = 64
 
 
@@ -39,7 +40,7 @@ def _pixel(slot: TextureSlot, uv: UV, repeat: float, width: int, height: int) ->
 
 
 def _samples(
-    slot: TextureSlot | None, factor: Colour, uvs: list[UV], repeat: float, lookup: ImageLookup,
+    slot: TextureSlot | None, factor: Colour, uvs: Coordinates, repeat: float, lookup: ImageLookup,
     cutoff: float = 0.0,
 ) -> Iterable[Colour | None] | None:
     if slot is None:
@@ -54,6 +55,8 @@ def _samples(
     srgb = not image.is_float and image.colorspace_settings.name == "sRGB"
     colours = []
     for uv in uvs:
+        if uv is None:
+            return None
         start = _pixel(slot, uv, repeat, width, height)
         if start is None:
             return None
@@ -93,7 +96,7 @@ class BaseCoat:
         """Checks whether any texture contributes to the sampled finish."""
         return any((self.diffuse, self.reflection, self.macro, self.detail))
 
-    def samples(self, uvs: list[UV], lookup: ImageLookup) -> list[Colour | None] | None:
+    def samples(self, uvs: Coordinates, lookup: ImageLookup) -> list[Colour | None] | None:
         """Combines albedo, detail and reflectance in linear light at matching UVs."""
         if not uvs:
             return None
@@ -117,7 +120,7 @@ class BaseCoat:
             ))
         return colours
 
-    def average(self, uvs: list[UV], lookup: ImageLookup) -> Colour | None:
+    def average(self, uvs: Coordinates, lookup: ImageLookup) -> Colour | None:
         """Averages the covered samples of this coat."""
         visible = [rgb for rgb in self.samples(uvs, lookup) or () if rgb is not None]
         if not visible:
@@ -139,7 +142,7 @@ class VertexWear:
         """Checks whether a coat can read a texture while resolving wear."""
         return any(isinstance(coat, BaseCoat) and coat.needs_uv for coat in (self.base, self.layer, self.fallback))
 
-    def colour(self, uvs: list[UV], red: list[float], lookup: ImageLookup) -> Colour | None:
+    def colour(self, uvs: Coordinates, red: list[float], lookup: ImageLookup) -> Colour | None:
         """Blends the layers at each face centre using the shader's coverage."""
         if self.strength and (not red or len(red) != len(uvs)):
             return self.fallback.average(uvs, lookup) if self.fallback else None
@@ -163,8 +166,8 @@ class VertexWear:
         return tuple(v / len(uvs) for v in total)
 
 
-def _face_centres(mesh: bpy.types.Mesh, wanted: set[int]) -> Iterable[tuple[int, UV, bpy.types.MeshPolygon]]:
-    uvs = mesh.uv_layers.active.data
+def _face_centres(mesh: bpy.types.Mesh, wanted: set[int]) -> Iterable[tuple[int, UV | None, bpy.types.MeshPolygon]]:
+    layer = mesh.uv_layers.active
     slots = array("i", [0]) * len(mesh.polygons)
     mesh.polygons.foreach_get("material_index", slots)
     faces = {slot: array("I") for slot in wanted}
@@ -175,8 +178,11 @@ def _face_centres(mesh: bpy.types.Mesh, wanted: set[int]) -> Iterable[tuple[int,
         count = min(len(indices), _MAX_SAMPLES)
         for i in range(count):
             face = mesh.polygons[indices[(2 * i + 1) * len(indices) // (2 * count)]]
-            coords = [uvs[loop].uv for loop in face.loop_indices]
-            yield slot, tuple(sum(axis) / len(coords) for axis in zip(*coords)), face
+            centre = None
+            if layer:
+                coords = [layer.data[loop].uv for loop in face.loop_indices]
+                centre = tuple(sum(axis) / len(coords) for axis in zip(*coords))
+            yield slot, centre, face
 
 
 def fill_viewport_colours(
@@ -187,19 +193,22 @@ def fill_viewport_colours(
     """Averages a bounded sample of face centres per slot without mixing neighbouring atlas regions."""
     if not coats:
         return
-    samples: dict[bpy.types.Material, list[UV]] = {}
+    samples: dict[bpy.types.Material, list[UV | None]] = {}
     red: dict[bpy.types.Material, list[float]] = {}
     for obj in objects:
-        if obj.type != "MESH" or not obj.data.uv_layers.active:
+        if obj.type != "MESH":
             continue
         mesh = obj.data
-        wanted = {i for i, material in enumerate(mesh.materials) if material in coats}
+        wanted = {
+            i for i, material in enumerate(mesh.materials)
+            if material in coats and (mesh.uv_layers.active or not coats[material].needs_uv)
+        }
         if not wanted:
             continue
         for slot, uv, face in _face_centres(mesh, wanted):
             material = mesh.materials[slot]
             coat = coats[material]
-            if not all(map(isfinite, uv)) and coat.needs_uv:
+            if coat.needs_uv and (uv is None or not all(map(isfinite, uv))):
                 continue
             samples.setdefault(material, []).append(uv)
             if isinstance(coat, VertexWear) and coat.strength:

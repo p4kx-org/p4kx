@@ -705,8 +705,9 @@ material slots remain independent.
 
 For black wear over a macro-shaded coat and wear over constant white metal,
 Solid view follows the shader's inverse red vertex mask when the node graph
-confirms the channel and strength. Missing vertex colours retain the
-material's baseline.
+confirms the channel and strength. When neither finish uses an image,
+vertex wear also works on meshes without UV layers. Missing vertex
+colours retain the material's baseline.
 
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
