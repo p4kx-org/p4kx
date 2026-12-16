@@ -39,10 +39,10 @@ optional feedback.
 
 ### Compact slot and parts queries for 0.5.3
 
-Seven calls on one parsed view cover the ten index tables when the cache
-needs only location queries linked from Contract summaries. For a wider
-index, choose an eighth call based on the scope below. All three paths skip
-facility interior placements and Catalog JSON.
+Seven calls on one parsed view cover the ten index tables when the summary
+pool is sufficient. For a wider index, choose an eighth call based on the
+scope below. All three paths skip facility interior placements and Catalog
+JSON.
 Select English for rank names. Keep the localization keys and inspect all
 standings when checking for ambiguous thresholds.
 
@@ -52,14 +52,23 @@ standings when checking for ambiguous thresholds.
 | `items` | `visit_part_index` | All physical Item definitions, including standalone parts |
 | `loadouts` | `visit_slot_owners_parallel` | Resolved slot trees for all Ship and Item owners |
 | `manufacturers` | `with_manufacturer_names` | Identities and public names |
-| `contracts`, `contractLocationQueries` | `with_contract_summaries` | Summary rows and their linked `location_queries` |
+| `contracts`, `contractLocationQueries` | `with_contract_summaries` | Contract links and the shared pool of authored queries |
 | `missionLocationTemplates` | `with_mission_location_templates` | Template rows and tag references |
 | `reputationScopes`, `reputationStandings` | `with_reputation(ReputationSelection::ranks(), …)` | Scopes, standings and their links |
 
 Use the typed fields directly. The summaries carry index data. Read a full
-Contract with `with_contract` only for a detail page. Resolve linked queries
-by GUID. This selection needs no separate reward amounts or mining locations.
-For the ship index alone, use `with_ship_index`.
+Contract with `with_contract` only for a detail page. For the ship index alone,
+use `with_ship_index`.
+
+For effective location queries, follow each summary row's `location_queries`
+links by `query_guid` into the snapshot's `location_queries` pool. The pool
+also contains declarations from generator property sets that no selected row
+references. Keep the parent and optional sub-contract GUID, variable, token
+and level with each link. A query GUID identifies the serialized rule.
+Reading an exclusion distance in `rangeKm` can change this GUID or split one
+rule into several. Rebuild the pool and its links together when upgrading
+the reader. Read `scoped_location` separately via `property_set_guids` and
+`ContractSummaries::location_set`.
 
 If the cache also needs queries declared by admitted Contract Templates, use
 `parsed.visit_contract_location_queries(ContractLocationBatch::CatalogTemplates, None, visit)`.
@@ -68,6 +77,14 @@ borrowed snapshot. Merge `rows` with the summary pool by content GUID and
 preserve the Contract links. Keep `with_mission_location_templates` for the
 separate `missionLocationTemplates` table. Compare the union with the cache
 on each Build. This selection makes no claim about arbitrary Catalog filters.
+
+For resource sites, call
+`parsed.read_mining_locations(MiningLocationOptions::new(Language::English, None))`
+from the same session using `p4kx_export::mining_locations::MiningLocationOptions`.
+This replaces a separate unfiltered Catalog read for that projection.
+Check placement coverage, unreadable fields, resource types and provider
+links before publishing the cache. With enough memory, overlap this call
+with the slot visit and measure elapsed time through the final cache write.
 
 For every physical declaration, use
 `parsed.visit_contract_location_queries(ContractLocationBatch::All, None, visit)`.
