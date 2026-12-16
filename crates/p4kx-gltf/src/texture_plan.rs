@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use p4kx_texture::DdsTransfer;
 
-use crate::layer_jobs::{self, base_colours_first, fallback_guards};
+use crate::layer_jobs::{base_colours_first, fallback_guards};
 use crate::layer_plan::{LayerMaps, Layered};
 use crate::materials::{MaterialPlan, Slot, display_name};
 use crate::surface_finish::SurfaceFinish;
@@ -221,7 +221,6 @@ pub(crate) struct SlotImages {
     pub(crate) emissive: Option<usize>,
     pub(crate) specular_colour: Option<usize>,
     pub(crate) metallic_roughness: Option<MetallicRoughnessImage>,
-    pub(crate) primary_finish: Option<MetallicRoughnessImage>,
 }
 
 /// The PNG images of a GLB, shared between materials, and what each material uses of them.
@@ -231,11 +230,19 @@ pub(crate) struct TextureSet {
     pub(crate) image_sources: Vec<Vec<TextureReadUse>>,
     pub(crate) image_materials: Vec<Option<TextureMaterialSource>>,
     pub(crate) slots: BTreeMap<(usize, Slot), SlotImages>,
+    pub(crate) unworn: BTreeMap<(usize, Slot), SlotImages>,
     pub(crate) fallbacks: Vec<TextureFallback>,
 }
 
 /// Image jobs in base colour, normal, metallic-roughness and emission order.
 pub(crate) type Wanted = [Option<usize>; 4];
+
+/// A slot can serve both intact paint and a blend on different primitives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LayerUse {
+    Material,
+    Primary,
+}
 
 /// The materials of one model instance whose images are wanted.
 pub(crate) struct PartSlots<'a> {
@@ -257,7 +264,15 @@ impl TextureSet {
         let mut known: HashMap<Key, usize> = HashMap::new();
         let mut wanted: Vec<Wish> = Vec::new();
         for requested in parts {
-            for &slot in &requested.slots {
+            let mixed = requested
+                .slots
+                .iter()
+                .map(|&slot| (slot, LayerUse::Material));
+            let intact = requested
+                .unworn
+                .iter()
+                .map(|&slot| (slot, LayerUse::Primary));
+            for (slot, layers) in mixed.chain(intact) {
                 let material = requested.plan.material(slot);
                 let mut add = |job: Job| -> usize {
                     *known.entry(job.key.clone()).or_insert_with(|| {
@@ -268,17 +283,12 @@ impl TextureSet {
                 };
                 let jobs = jobs::jobs_of(
                     material,
+                    layers,
                     requested.plan.approximates_factory_bow(slot),
                     &mut add,
                 );
-                let primary_finish = requested
-                    .unworn
-                    .contains(&slot)
-                    .then(|| layer_jobs::primary_finish(material))
-                    .flatten()
-                    .map(add);
                 wanted.push(Wish {
-                    primary_finish,
+                    layers,
                     part: requested.part,
                     slot,
                     name: display_name(material, slot),

@@ -14,7 +14,7 @@ use crate::texture_roles::{
     sources_with,
 };
 
-use super::{BaseAlpha, Failure, Job, Key, Wanted};
+use super::{BaseAlpha, Failure, Job, Key, LayerUse, Wanted};
 
 const NEUTRAL: [u8; 3] = [u8::MAX; 3];
 
@@ -186,6 +186,7 @@ fn normal_job(normal: &Source, tints: Tints) -> Job {
 /// Registers material images and reports refused paths.
 pub(super) fn jobs_of(
     material: &Material,
+    layers: LayerUse,
     approximate_factory_bow: bool,
     add: &mut impl FnMut(Job) -> usize,
 ) -> Jobs {
@@ -202,7 +203,7 @@ pub(super) fn jobs_of(
         .as_ref()
         .map(|specular| (specular.identity(), quantise(tints.specular)));
     let (layer_base, layer_normal, layer_finish, layer_refused) =
-        layer_jobs(material, &found, tints);
+        layer_jobs(material, &found, tints, layers);
     refused.extend(refusals(&layer_refused));
     let base = match (&found.diffuse, layer_base) {
         (_, Some(layered)) => Some(add(layered)),

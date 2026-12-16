@@ -153,11 +153,13 @@ pub(crate) fn texture_set(
                 if !usage.has_uvs || instance.plan.preview(slot).is_some() {
                     continue;
                 }
-                if usage.flat_colour == PrimitiveColour::Unworn && !unworn.contains(&slot) {
-                    unworn.push(slot);
-                }
-                if !slots.contains(&slot) {
-                    slots.push(slot);
+                let target = if matches!(usage.flat_colour, PrimitiveColour::Intact { .. }) {
+                    &mut unworn
+                } else {
+                    &mut slots
+                };
+                if !target.contains(&slot) {
+                    target.push(slot);
                 }
             }
             PartSlots {

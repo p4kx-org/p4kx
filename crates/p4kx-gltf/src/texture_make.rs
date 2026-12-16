@@ -108,13 +108,12 @@ fn run_with(jobs: &[Job], store: SourceStore<'_>, budget: Budget) -> Vec<Outcome
     run_with_guards(jobs, store, budget, &[])
 }
 
-fn unneeded(key: &Key, guard: &[usize], outcomes: &[Outcome]) -> bool {
+fn unneeded(guard: &[usize], outcomes: &[Outcome]) -> bool {
     !guard.is_empty()
         && guard.iter().all(|index| {
-            outcomes.get(*index).is_some_and(|outcome| match key {
-                Key::LayerFinish { .. } => outcome.intact_base.is_none(),
-                _ => outcome.image.is_some(),
-            })
+            outcomes
+                .get(*index)
+                .is_some_and(|outcome| outcome.image.is_some())
         })
 }
 
@@ -150,7 +149,7 @@ fn plan_chunk(
         .map(|(at, job)| {
             let skip = guards
                 .get(start + at)
-                .is_some_and(|guard| unneeded(&job.job().key, guard, outcomes));
+                .is_some_and(|guard| unneeded(guard, outcomes));
             if job.needs_image() && !skip {
                 tally.plan(job.job(), store)
             } else {

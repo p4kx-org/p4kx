@@ -47,12 +47,7 @@ pub(crate) struct PrimitiveLayout {
 pub(crate) enum PrimitiveColour {
     Material,
     Sampled([u32; 3]),
-    Intact {
-        colour: [u32; 3],
-        roughness: u32,
-    },
-    /// Full primary weight on every indexed vertex of a textured surface.
-    Unworn,
+    Intact { colour: [u32; 3], roughness: u32 },
 }
 
 /// The material of a primitive and the UV binding available to its textures.

@@ -380,9 +380,11 @@ colour tiles exclude this shortcut. An unreadable map leaves the paint intact.
 
 For two-layer, unmasked paint with vertex wear, a red value of 255 at every indexed
 vertex can exclude the secondary layer. If the primary is solid dielectric paint
-and the secondary uses neutral map multipliers, plain and sampled colour exports
-use the primary layer's roughness as well as its colour. The viewer checks the
-same indexed vertices before requesting wear images in either material mode.
+and the secondary uses neutral map multipliers, the viewer and standard GLB
+export use the primary paint. The textured GLB requests only the primary
+layer's images for these primitives, even when both wear maps are readable.
+Disabling vertex colours or exporting raw layer weights for the Blender
+package keeps the shared material.
 Ranges that share one material slot can have different wear weights. A mixed
 range retains the blended finish. Missing vertex colours or a parent diffuse
 map, including macro occlusion, prevent the solid-paint shortcut.
@@ -497,9 +499,10 @@ cubemap, array or volume is no surface texture and is listed as unreadable.
 | metallic-roughness texture | green = 1 - smoothness, blue = metalness from the specular map, red full |
 | factors | with a metallic-roughness texture that carries the channel 1, else the plain value of the table above; with a diffuse map the `Diffuse` colour is the base colour factor |
 
-When both wear images are missing, a primitive whose vertices all use
-the intact base can still use the primary normal map's smoothness.
-A mixed primitive keeps its fallback. Missing images stay in the report.
+With valid UVs, an intact primitive can use its primary normal map and
+the smoothness stored in its alpha channel. Without usable smoothness it
+keeps the primary roughness. Mixed primitives sharing the slot still request
+their wear images and report any failures.
 
 *Roughness.* Smoothness inputs are linear data. An explicitly selected P4KX HardSurface
 palette finish uses `roughness = clamp(1 - sampledSmoothness × GlossMult × paletteGlossiness / 255,

@@ -7,7 +7,7 @@ use p4kx_model::{Material, Mesh, Submesh};
 
 use super::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::block_data::BlockData;
-use crate::glb_options::{ColourSampling, GlbOptions, MaterialMode, VertexColours};
+use crate::glb_options::{ColourSampling, GlbOptions, VertexColours};
 use crate::layer_fallback;
 use crate::layer_plan::primary;
 use crate::materials::MaterialPlan;
@@ -26,7 +26,6 @@ fn flat_colour(
     material: &Material,
     mesh: &Mesh,
     indices: &[u32],
-    primary_uvs: bool,
     options: &GlbOptions,
 ) -> PrimitiveColour {
     if options.vertex_colours != VertexColours::Tints
@@ -37,12 +36,9 @@ fn flat_colour(
     }
     layer_fallback::VertexWear::from_indices(mesh, indices)
         .paint(material)
-        .map_or(PrimitiveColour::Material, |paint| match options.materials {
-            MaterialMode::Textures if primary_uvs => PrimitiveColour::Unworn,
-            MaterialMode::Colours | MaterialMode::Textures => PrimitiveColour::Intact {
-                colour: paint.colour.map(f32::to_bits),
-                roughness: paint.roughness.to_bits(),
-            },
+        .map_or(PrimitiveColour::Material, |paint| PrimitiveColour::Intact {
+            colour: paint.colour.map(f32::to_bits),
+            roughness: paint.roughness.to_bits(),
         })
 }
 
@@ -90,7 +86,7 @@ impl<'m> Layout<'m> {
                 ordinal,
                 source: submesh,
                 indices,
-                flat_colour: flat_colour(material, mesh, indices, primary_uvs, options),
+                flat_colour: flat_colour(material, mesh, indices, options),
                 colours: options.vertex_colours.admits(material),
                 primary_uvs,
                 stencil_uvs: options.stencil_uvs

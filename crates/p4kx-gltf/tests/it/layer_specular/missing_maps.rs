@@ -13,6 +13,8 @@ use crate::layer_textures::{status, uniform};
 use crate::scene_support::{TestResult, read_cube, write};
 use crate::textures::support::{self, Stub, material, textured};
 
+mod opaque_paint;
+
 const PAINT_NORMAL: &str = "objects/test/paint_ddna.dds";
 
 fn plate<'a>(
@@ -116,10 +118,10 @@ fn glb_uses_intact_paint_only_for_two_failed_wear_maps() -> TestResult {
 }
 
 fn split_wear() -> Result<Model, Box<dyn std::error::Error>> {
-    with_split_wear(read_cube()?)
+    with_side_red(read_cube()?, u8::MAX - 1)
 }
 
-fn with_split_wear(mut model: Model) -> Result<Model, Box<dyn std::error::Error>> {
+fn with_side_red(mut model: Model, red: u8) -> Result<Model, Box<dyn std::error::Error>> {
     let mesh = model
         .lods
         .first_mut()
@@ -132,7 +134,7 @@ fn with_split_wear(mut model: Model) -> Result<Model, Box<dyn std::error::Error>
     let first = sides.first_index;
     let vertex = *mesh.indices.get(first).ok_or("side index")?;
     let mut colours = vec![[u8::MAX, 0, 0, u8::MAX]; mesh.positions.len()];
-    colours.get_mut(vertex as usize).ok_or("side vertex")?[0] -= 1;
+    colours.get_mut(vertex as usize).ok_or("side vertex")?[0] = red;
     mesh.colours = Some(colours);
     Ok(model)
 }
@@ -187,7 +189,7 @@ fn textured_paint_without_primary_uvs_keeps_the_unworn_finish() -> TestResult {
 #[test]
 fn textured_paint_with_repaired_cap_uvs_keeps_the_sides_mapped() -> TestResult {
     let cube = TestModel::cube().with_uv(0, [f32::NAN, 0.0]);
-    let model = with_split_wear(crate::rig::piece_model(&cube)?)?;
+    let model = with_side_red(crate::rig::piece_model(&cube)?, u8::MAX - 1)?;
     let panel = panels([1.0; 3]);
     let scene = plate(&model, &panel)?;
     let loader = Stub::default()
@@ -264,38 +266,34 @@ fn unworn_paint_keeps_primary_smoothness_when_both_trim_maps_fail() -> TestResul
 }
 
 #[test]
-fn missing_primary_alpha_or_surviving_trim_keeps_one_shared_finish() -> TestResult {
+fn explicit_vertex_modes_keep_the_shared_finish() -> TestResult {
     let panel = painted_panel();
     let model = split_wear()?;
     let scene = plate(&model, &panel)?;
     let normal = uniform([128, 128, 255, 170])?;
-    let no_gloss = support::texture([128, 128, 255, 255], false)?;
     let basic = || Stub::default().sized().with(PAINT_NORMAL, &normal);
-    for (options, loader) in [
-        (
-            textured(),
-            Stub::default().sized().with(PAINT_NORMAL, &no_gloss),
-        ),
-        (textured(), basic().with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)),
-        (textured(), basic().sized_as(SPECULAR, (16_384, 16_384))),
-        (textured().without_vertex_colours(), basic()),
-        (textured().with_layer_vertex_colours(), basic()),
+    for options in [
+        textured().without_vertex_colours(),
+        textured().with_layer_vertex_colours(),
     ] {
-        let (glb, _) = write(&scene, &options, &loader)?;
-        let mut primitives = glb.document.meshes().flat_map(|mesh| mesh.primitives());
-        let caps = primitives.next().ok_or("missing caps")?.material();
-        let sides = primitives.next().ok_or("missing sides")?.material();
-        assert_eq!(
-            caps.index(),
-            sides.index(),
-            "a primary finish needs vertex and source evidence"
-        );
-        assert!(
-            caps.pbr_metallic_roughness()
-                .metallic_roughness_texture()
-                .is_none(),
-            "a primary-only finish cannot be inferred"
-        );
+        for (loader, mapped) in [
+            (basic(), false),
+            (
+                basic()
+                    .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)
+                    .with(SPECULAR, &uniform(REFLECTED_PIXEL)?),
+                true,
+            ),
+        ] {
+            let (glb, _) = write(&scene, &options, &loader)?;
+            let mut primitives = glb.document.meshes().flat_map(|mesh| mesh.primitives());
+            let caps = primitives.next().ok_or("missing caps")?.material();
+            let sides = primitives.next().ok_or("missing sides")?.material();
+            assert_eq!(caps.index(), sides.index());
+            let paint = caps.pbr_metallic_roughness();
+            assert_eq!(paint.metallic_roughness_texture().is_some(), mapped);
+            assert_eq!(paint.base_color_texture().is_some(), mapped);
+        }
     }
     Ok(())
 }

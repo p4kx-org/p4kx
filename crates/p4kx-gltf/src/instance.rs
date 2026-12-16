@@ -67,23 +67,26 @@ fn images_for_use(
     usage: MaterialUse,
 ) -> SlotImages {
     match usage.flat_colour {
-        PrimitiveColour::Unworn | PrimitiveColour::Material if usage.has_uvs => {
-            let mut images = textures.of(part, slot);
-            if usage.flat_colour == PrimitiveColour::Unworn && images.primary_finish.is_some() {
-                images.metallic_roughness = images.primary_finish;
-            }
-            images
-        }
-        PrimitiveColour::Unworn | PrimitiveColour::Material => SlotImages::default(),
+        PrimitiveColour::Material if usage.has_uvs => textures.of(part, slot),
+        PrimitiveColour::Material => SlotImages::default(),
         PrimitiveColour::Sampled(bits) => SlotImages {
             sampled_colour: Some(bits.map(f32::from_bits)),
             ..SlotImages::default()
         },
-        PrimitiveColour::Intact { colour, roughness } => SlotImages {
-            intact_base: Some(colour.map(f32::from_bits)),
-            primary_roughness: Some(f32::from_bits(roughness)),
-            ..SlotImages::default()
-        },
+        PrimitiveColour::Intact { colour, roughness } => {
+            let mut images = if usage.has_uvs {
+                textures
+                    .unworn
+                    .get(&(part, slot))
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                SlotImages::default()
+            };
+            images.intact_base = Some(colour.map(f32::from_bits));
+            images.primary_roughness = Some(f32::from_bits(roughness));
+            images
+        }
     }
 }
 
@@ -94,16 +97,12 @@ const fn material_key(
 ) -> (Slot, bool, PrimitiveColour) {
     let has_images = images.sampled_colour.is_some()
         || images.base.is_some()
-        || images.intact_base.is_some()
+        || (matches!(flat_colour, PrimitiveColour::Material) && images.intact_base.is_some())
         || images.normal.is_some()
         || images.metallic_roughness.is_some()
         || images.emissive.is_some()
         || images.specular_colour.is_some();
-    let colour = match flat_colour {
-        PrimitiveColour::Unworn if images.primary_finish.is_none() => PrimitiveColour::Material,
-        other => other,
-    };
-    (slot, has_images, colour)
+    (slot, has_images, flat_colour)
 }
 
 /// Pushes each instance's materials and records their indices and static visibility.
