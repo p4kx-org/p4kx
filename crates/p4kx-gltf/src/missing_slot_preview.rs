@@ -88,7 +88,10 @@ impl MissingSlotPreview {
         )
     }
 
-    fn panel_finishes(self, library: &MaterialLibrary) -> Option<[u16; PANEL_FINISHES.len()]> {
+    pub(crate) fn panel_finishes(
+        self,
+        library: &MaterialLibrary,
+    ) -> Option<[u16; PANEL_FINISHES.len()]> {
         let Self::Colour(colour) = self else {
             return None;
         };

@@ -13,6 +13,7 @@ pub(crate) struct MaterialIndex {
     pub(crate) swatches: BTreeMap<usize, [f32; 3]>,
     pub(crate) static_overlays: BTreeSet<usize>,
     pub(crate) inferred_colours: BTreeSet<usize>,
+    pub(crate) panel_sources: Option<(usize, Vec<usize>)>,
 }
 
 impl MaterialIndex {
@@ -25,6 +26,11 @@ impl MaterialIndex {
             }
             if self.inferred_colours.contains(&index) {
                 extras.insert("p4kx_inferred_colour".to_owned(), true.into());
+                if let Some((target, sources)) = &self.panel_sources
+                    && *target == index
+                {
+                    extras.insert("p4kx_panel_sources".to_owned(), serde_json::json!(sources));
+                }
             }
             if let Some(colour) = self.swatches.get(&index) {
                 let pbr = &material.pbr_metallic_roughness;

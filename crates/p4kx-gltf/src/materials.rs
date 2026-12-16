@@ -162,6 +162,13 @@ impl<'m> MaterialPlan<'m> {
         self.factory_bow && slot == Slot::Library(factory_bow_reflectance::SLOT)
     }
 
+    pub(crate) fn preview_panels(&self) -> Option<impl Iterator<Item = u16>> {
+        let preview = self.preview?;
+        let library = self.library?;
+        preview.shared_base_layer(library)?;
+        Some(preview.panel_finishes(library)?.into_iter())
+    }
+
     pub(crate) fn images(&self, textures: &TextureSet, part: usize, slot: Slot) -> SlotImages {
         if let (Some(preview), Some(library)) = (self.preview(slot), self.library) {
             return preview

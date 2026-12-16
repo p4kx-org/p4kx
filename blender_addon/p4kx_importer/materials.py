@@ -19,6 +19,7 @@ from .graph_groups import group_spec
 from .graph_spec import GraphSpec, Socket
 from .image_pixels import has_unused_detail_red, minimum_alpha
 from .material_graph import BuildContext, build_graph, transparent_surface
+from .material_inferred import shared_paint
 from .material_basic import basic_description
 from .material_model import Palette
 from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
@@ -130,6 +131,8 @@ def apply_materials(
         for name in pairs.get(entry.index, ()):
             material = materials[name]
             if material.get("p4kx_static_overlay") is True or material.get("p4kx_inferred_colour") is True:
+                if material.get("p4kx_inferred_colour") is True:
+                    _apply_inferred(material, mesh, context, images)
                 if description is not None:
                     material["p4kx_material"] = description.id
             else:
@@ -158,6 +161,25 @@ def apply_materials(
                 glass[material] = paint
     fill_viewport_colours(objects, coats, images.get)
     fill_glass_colours(objects, glass)
+
+
+def _apply_inferred(
+    material: bpy.types.Material, mesh: Mesh, context: BuildContext, images: ImageCache,
+) -> None:
+    sources = material.get("p4kx_panel_sources")
+    if sources is None or material.node_tree is None:
+        return
+    nodes = material.node_tree.nodes
+    shader = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if shader is None:
+        return
+    roughness = shader.inputs["Roughness"]
+    metallic = shader.inputs["Metallic"]
+    if roughness.is_linked or metallic.is_linked:
+        return
+    graph = shared_paint(sources, mesh, context, roughness.default_value, metallic.default_value)
+    if graph is not None:
+        build_tree(material, graph, images)
 
 
 def build_tree(material: bpy.types.Material, spec: GraphSpec, images: ImageCache) -> None:

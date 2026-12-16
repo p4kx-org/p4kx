@@ -42,6 +42,16 @@ pub(crate) fn collect(
         })
         .filter_map(|primitive| primitive.material.map(|id| id.value()))
         .collect();
+    if let Some(&target) = index.inferred_colours.first()
+        && index.inferred_colours.len() == 1
+        && !excluded.contains(&target)
+        && let Some(panels) = instance.plan.preview_panels()
+    {
+        index.panel_sources = panels
+            .map(|slot| panel_material(ids, slot))
+            .collect::<Option<Vec<_>>>()
+            .map(|sources| (target, sources));
+    }
     let mut visited = BTreeSet::new();
     for (usage, id) in ids {
         let id = id.value();
@@ -61,5 +71,51 @@ pub(crate) fn collect(
         {
             index.swatches.insert(id, colour);
         }
+    }
+}
+
+fn panel_material(ids: &MaterialIds, slot: u16) -> Option<usize> {
+    let mut matching = ids
+        .iter()
+        .filter(|(usage, _)| usage.id == slot && usage.has_uvs);
+    let first = matching.next()?.1;
+    matching.all(|(_, id)| id == first).then(|| first.value())
+}
+
+#[cfg(test)]
+mod tests {
+    use gltf_json::Index;
+
+    use super::{MaterialIds, panel_material};
+    use crate::layout::{MaterialUse, PrimitiveColour};
+
+    #[test]
+    fn panel_source_requires_one_unambiguous_mapped_material() {
+        let mut ids = MaterialIds::new();
+        let panel = MaterialUse {
+            id: 21,
+            has_uvs: true,
+            flat_colour: PrimitiveColour::Material,
+        };
+        ids.insert(
+            MaterialUse {
+                has_uvs: false,
+                ..panel
+            },
+            Index::new(1),
+        );
+        assert_eq!(panel_material(&ids, panel.id), None);
+        ids.insert(panel, Index::new(3));
+        assert_eq!(panel_material(&ids, panel.id), Some(3));
+        assert_eq!(panel_material(&ids, 22), None);
+
+        let other = MaterialUse {
+            flat_colour: PrimitiveColour::Sampled([0; 3]),
+            ..panel
+        };
+        ids.insert(other, Index::new(3));
+        assert_eq!(panel_material(&ids, panel.id), Some(3));
+        ids.insert(other, Index::new(4));
+        assert_eq!(panel_material(&ids, panel.id), None);
     }
 }
