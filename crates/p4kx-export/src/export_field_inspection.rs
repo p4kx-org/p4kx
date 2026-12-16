@@ -39,6 +39,8 @@ pub(crate) enum ConfigurationInspection {
     WaterWake,
     ThrusterWater,
     CanvasStyles,
+    UiStyles,
+    UiExternalColors,
     CanvasBindings,
     UiOwner,
     SeatDashboards,

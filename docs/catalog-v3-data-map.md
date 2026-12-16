@@ -111,7 +111,9 @@ the scope of the work and does not indicate whether the issue is open.
 | Cockpit displays | `/configurations/seatDashboards`, `/configurations/displayViewLists`, `/configurations/displayViews` | Dashboard references, grouped slots and localized views. |
 | UI configuration | `/configurations/uiOwners`, `/configurations/canvasBindings` | Component load distances, scene and library widgets and ordered operations. |
 | Registered inventories | `/placements/locationInventories` | Authored location flags and explicit redirects. |
-| Canvas styles | `/configurations/canvasStyles` | Scene widgets and ordered style tag references, including null slots. |
+| Canvas styles | `/configurations/canvasStyles` | Ordered brand, default, embedded and widget rules, selector trees, modifiers, transitions and style tags. |
+| Shared UI styles | `/configurations/uiStyles` | One definition per physical style with entries, color styles and text modifiers. |
+| External UI colors | `/configurations/uiExternalColors` | Concrete color values by physical Record identity. |
 | Animation controllers | `/configurations/entityAnimationControllers` | Controller declarations on their source entities. |
 | Component health | `/configurations/turretHealth`, `/definitions/turretHealthModifiers` | Component settings and shared modifiers. |
 | Shared radar settings | `/definitions/radarSystemSharedParams` | Shared definitions with their original physical identities. |

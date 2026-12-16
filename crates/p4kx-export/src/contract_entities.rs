@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::{FieldOrigin, FieldOrigins, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -15,6 +17,7 @@ use crate::catalog_v3::authored_fields::ship_source_read::ShipPlayabilityInputs;
 use crate::contract::every_field_required;
 use crate::contract_insurance::ShipInsurance;
 use crate::guid_text::CatalogGuid;
+use crate::paint::PaintAppearance;
 use crate::resource_number::ResourceNumber;
 use crate::ship::ShipIdentity;
 use crate::{MassBasis, Playability, VehicleKind};
@@ -32,6 +35,10 @@ pub struct Paint {
     /// The GUIDs of the ships the paint fits, ordered by GUID; empty when it fits none. Each
     /// is the `guid` of an entry of `ships`.
     pub(crate) ship_guids: Vec<CatalogGuid>,
+    /// Authored visual links, omitted by the reduced compatibility projection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "PaintAppearance")]
+    pub(crate) appearance: Option<Arc<PaintAppearance>>,
     /// Original evidence addressed by the projected field path.
     pub(crate) field_origins: PaintFieldOrigins,
 }
@@ -45,6 +52,12 @@ pub(crate) struct PaintFieldOrigins {
 }
 
 impl Paint {
+    /// Borrows the authored logo and palette occurrences when visual links were requested.
+    #[must_use]
+    pub fn appearance(&self) -> Option<&PaintAppearance> {
+        self.appearance.as_deref()
+    }
+
     /// Returns the GUID of the physical Paint owner.
     #[must_use]
     pub const fn item_guid(&self) -> p4kx_extraction::Guid {

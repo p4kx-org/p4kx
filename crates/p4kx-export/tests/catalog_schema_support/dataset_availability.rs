@@ -68,6 +68,8 @@ pub(super) fn add_defaults(catalog: &mut Value) {
             "actorMovementModifiers",
             "actorStatusEffects",
             "canvasStyles",
+            "uiStyles",
+            "uiExternalColors",
             "canvasBindings",
             "uiOwners",
             "interactionConditionPresets",

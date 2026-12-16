@@ -4514,6 +4514,26 @@
       "type": "string",
       "x-p4kx-vocabularyClass": "control"
     },
+    "BrandStyle": {
+      "description": "A brand's selector and override rules.",
+      "properties": {
+        "brandIdentifier": {
+          "$ref": "#/$defs/SourcedValueOfSourceRecordReference"
+        },
+        "entries": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleEntry"
+        },
+        "sharedStyles": {
+          "$ref": "#/$defs/SourcedValueOfSourceRecordReference"
+        }
+      },
+      "required": [
+        "brandIdentifier",
+        "entries",
+        "sharedStyles"
+      ],
+      "type": "object"
+    },
     "BrokerDefinition": {
       "description": "One physical Broker owner and its single complete original-value inventory.",
       "properties": {
@@ -5172,18 +5192,38 @@
       "type": "object"
     },
     "CanvasStyles": {
-      "description": "A canvas with its scene slots in authored order.",
+      "description": "A canvas with ordered brand rules and widget styles.",
       "properties": {
+        "brandStyles": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfBrandStyle"
+        },
+        "defaultStyles": {
+          "$ref": "#/$defs/SourcedValueOfStyleGroup"
+        },
+        "embeddedStyles": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleEntry"
+        },
+        "library": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfCanvasWidgetStyles"
+        },
         "scene": {
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfCanvasWidgetStyles"
         },
         "source": {
           "$ref": "#/$defs/CanonicalRecordHeader"
+        },
+        "style": {
+          "$ref": "#/$defs/SourcedValueOfSourceRecordReference"
         }
       },
       "required": [
+        "brandStyles",
+        "defaultStyles",
+        "embeddedStyles",
+        "library",
         "scene",
-        "source"
+        "source",
+        "style"
       ],
       "type": "object"
     },
@@ -5208,8 +5248,11 @@
       "type": "object"
     },
     "CanvasWidgetStyles": {
-      "description": "A scene widget's name and ordered Tag references, including explicit null slots.",
+      "description": "A scene or library widget's style tags and inline rules.",
       "properties": {
+        "inlineStyles": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleEntry"
+        },
         "name": {
           "$ref": "#/$defs/SourcedValueOfstring"
         },
@@ -5218,6 +5261,7 @@
         }
       },
       "required": [
+        "inlineStyles",
         "name",
         "styleTags"
       ],
@@ -6058,8 +6102,14 @@
         "turretHealth": {
           "$ref": "#/$defs/CatalogTableOfTurretHealth"
         },
+        "uiExternalColors": {
+          "$ref": "#/$defs/CatalogTableOfUiExternalColor"
+        },
         "uiOwners": {
           "$ref": "#/$defs/CatalogTableOfUiOwner"
+        },
+        "uiStyles": {
+          "$ref": "#/$defs/CatalogTableOfUiStyle"
         },
         "vehicleArmor": {
           "$ref": "#/$defs/CatalogTableOfVehicleArmor"
@@ -6143,7 +6193,9 @@
         "thrusterWaterEffects",
         "thrusters",
         "turretHealth",
+        "uiExternalColors",
         "uiOwners",
+        "uiStyles",
         "vehicleArmor",
         "waterWakes",
         "weaponActions"
@@ -10402,6 +10454,25 @@
       ],
       "type": "object"
     },
+    "CatalogTableOfUiExternalColor": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/UiExternalColor"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
     "CatalogTableOfUiOwner": {
       "description": "One named typed dataset with its measured source-family availability.",
       "properties": {
@@ -10411,6 +10482,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/UiOwner"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfUiStyle": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/UiStyle"
           },
           "type": "array"
         }
@@ -38533,6 +38623,10 @@
     "Paint": {
       "description": "A paint: an item of the type `Paints` and the ships it fits.",
       "properties": {
+        "appearance": {
+          "$ref": "#/$defs/PaintAppearance",
+          "description": "Authored visual links, omitted by the reduced compatibility projection."
+        },
         "fieldOrigins": {
           "$ref": "#/$defs/PaintFieldOrigins",
           "description": "Original evidence addressed by the projected field path."
@@ -38550,9 +38644,38 @@
         }
       },
       "required": [
+        "appearance",
         "fieldOrigins",
         "itemGuid",
         "shipGuids"
+      ],
+      "type": "object"
+    },
+    "PaintAppearance": {
+      "description": "Original visual references of one Paint item, independent of vehicle compatibility.",
+      "properties": {
+        "logoGuid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfGuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Authored `AttachDef.Manufacturer` reference, absent when the field is not declared."
+        },
+        "paletteSlots": {
+          "description": "Geometry palette references in component and depth-first node order.",
+          "items": {
+            "$ref": "#/$defs/PaintPaletteSlot"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "logoGuid",
+        "paletteSlots"
       ],
       "type": "object"
     },
@@ -38570,6 +38693,60 @@
       },
       "required": [
         "/itemGuid"
+      ],
+      "type": "object"
+    },
+    "PaintPaletteSlot": {
+      "description": "One authored geometry palette occurrence, even when other slots use the same GUID.",
+      "properties": {
+        "componentIndex": {
+          "description": "Zero-based index in the Paint's `Components` array.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "paletteGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid",
+          "description": "The non-null palette reference, including its authored GUID for a missing target."
+        },
+        "slot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfstring"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Original geometry slot label."
+        },
+        "subGeometryIndices": {
+          "description": "Zero-based indices through `SubGeometry` arrays, empty for the root node.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourcedValueOfstring"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Original geometry node tags before any splitting or case folding."
+        }
+      },
+      "required": [
+        "componentIndex",
+        "paletteGuid",
+        "slot",
+        "subGeometryIndices",
+        "tags"
       ],
       "type": "object"
     },
@@ -59726,6 +59903,139 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfArray_of_SourcedValueOfBrandStyle": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfBrandStyle"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfArray_of_SourcedValueOfCanvasOperation": {
       "allOf": [
         {
@@ -78479,6 +78789,272 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfArray_of_SourcedValueOfStyleConditionList": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfStyleConditionList"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_SourcedValueOfStyleEntry": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfStyleEntry"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfArray_of_SourcedValueOfTagValue": {
       "allOf": [
         {
@@ -83586,6 +84162,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/BranchVisit"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfBrandStyle": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/BrandStyle"
               }
             }
           }
@@ -145859,6 +146565,396 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfStyleConditionList": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StyleConditionList"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfStyleEntry": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StyleEntry"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfStyleGroup": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StyleGroup"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfSubsumptionEventFormat": {
       "allOf": [
         {
@@ -152052,6 +153148,62 @@
       ],
       "type": "object"
     },
+    "StyleConditionList": {
+      "description": "One selector group with an independent value arena per condition.",
+      "properties": {
+        "conditions": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource"
+        },
+        "name": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "conditions",
+        "name"
+      ],
+      "type": "object"
+    },
+    "StyleEntry": {
+      "description": "One rule with ordered selector lists and polymorphic actions.",
+      "properties": {
+        "conditionsList": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleConditionList"
+        },
+        "modifiers": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource"
+        },
+        "name": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "transitions": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource"
+        }
+      },
+      "required": [
+        "conditionsList",
+        "modifiers",
+        "name",
+        "transitions"
+      ],
+      "type": "object"
+    },
+    "StyleGroup": {
+      "description": "Shared and local rules for a default or brand style.",
+      "properties": {
+        "entries": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleEntry"
+        },
+        "sharedStyles": {
+          "$ref": "#/$defs/SourcedValueOfSourceRecordReference"
+        }
+      },
+      "required": [
+        "entries",
+        "sharedStyles"
+      ],
+      "type": "object"
+    },
     "SubHarvestable": {
       "description": "One sub harvestable of a config.",
       "properties": {
@@ -154893,6 +156045,22 @@
       ],
       "type": "object"
     },
+    "UiExternalColor": {
+      "description": "A reusable external color with its concrete source variant.",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/SourcedValueOfUnitSource"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        }
+      },
+      "required": [
+        "color",
+        "source"
+      ],
+      "type": "object"
+    },
     "UiOwner": {
       "description": "The authored UI load distance on one physical Entity component.",
       "properties": {
@@ -154918,6 +156086,30 @@
         "ownerGuid",
         "ownerRecordIndex",
         "sourceType"
+      ],
+      "type": "object"
+    },
+    "UiStyle": {
+      "description": "One reusable style definition identified by its physical Record.",
+      "properties": {
+        "colorStyles": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource"
+        },
+        "entries": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfStyleEntry"
+        },
+        "source": {
+          "$ref": "#/$defs/CanonicalRecordHeader"
+        },
+        "textFieldModifiers": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource"
+        }
+      },
+      "required": [
+        "colorStyles",
+        "entries",
+        "source",
+        "textFieldModifiers"
       ],
       "type": "object"
     },

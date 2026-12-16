@@ -10,7 +10,7 @@ use crate::catalog_queries::{
 };
 use crate::catalog_v3::component_definition_sources::{
     ActorForceReactionsRecords, ActorMovementModifiersRecords, ActorStatusEffectsRecords,
-    CanvasBindingRecords, CanvasStyleRecords,
+    CanvasBindingRecords, CanvasStyleRecords, UiExternalColorRecords, UiStyleRecords,
 };
 
 pub use crate::catalog_v3::catalog_independent_configurations::actor_environment::{
@@ -22,9 +22,24 @@ pub use crate::catalog_v3::catalog_independent_configurations::actor_environment
 pub use crate::catalog_v3::catalog_independent_configurations::canvas_bindings::{
     CanvasBindings, CanvasOperation, CanvasWidget,
 };
+pub use crate::catalog_v3::catalog_independent_configurations::canvas_styles::style_rules::{
+    BrandStyle, StyleConditionList, StyleEntry, StyleGroup,
+};
+pub use crate::catalog_v3::catalog_independent_configurations::canvas_styles::ui_styles::{
+    UiExternalColor, UiStyle,
+};
 pub use crate::catalog_v3::catalog_independent_configurations::canvas_styles::{
     CanvasStyles, CanvasWidgetStyles,
 };
+
+definition_query!(
+    UiStyleRecords, UiStyle, UiStylesSnapshot, with_ui_styles,
+    with_ui_styles_from, CatalogLanguageSelection::Selected(&[]);
+);
+definition_query!(
+    UiExternalColorRecords, UiExternalColor, UiExternalColorsSnapshot, with_ui_external_colors,
+    with_ui_external_colors_from, CatalogLanguageSelection::Selected(&[]);
+);
 
 definition_query!(
     ActorForceReactionsRecords, ActorForceReactions, ActorForceReactionsSnapshot, with_actor_force_reactions,

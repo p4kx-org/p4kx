@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::{FieldOrigin, SourceValueState, SourcedValue};
 
 use crate::paint;
@@ -20,6 +22,7 @@ pub(crate) struct ItemPaintFacts<'source> {
     pub(crate) required_tags: Vec<&'source str>,
     pub(crate) source_set_complete: bool,
     pub(crate) original: Option<FieldOrigin>,
+    pub(crate) appearance: Option<Arc<paint::PaintAppearance>>,
 }
 
 impl<'source> ItemPaintFacts<'source> {
@@ -52,6 +55,7 @@ impl<'source> ItemPaintFacts<'source> {
             required_tags,
             source_set_complete,
             original: None,
+            appearance: None,
         }
     }
 }

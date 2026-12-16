@@ -265,7 +265,8 @@ the shared provenance tables and references into them.
 | `configurations.interactionConditionPresets` | Shared activation and hiding predicates with inherited display parameters. [Interaction queries](catalog-sdk.md#interactions-cockpit-displays-and-ui-owners) |
 | `configurations.seatDashboards`, `configurations.displayViewLists`, `configurations.displayViews` | Dashboard links, ordered display groups with nullable slots and localized view definitions. |
 | `configurations.uiOwners`, `configurations.canvasBindings` | Authored component load distances, scene and library widgets, export flags and ordered operations. |
-| `configurations.canvasStyles` | Scene widgets with their ordered, nullable style tag references. |
+| `configurations.canvasStyles` | Style links, brand and default rules, embedded rules and the inline styles and nullable style tags of scene and library widgets. |
+| `configurations.uiStyles`, `configurations.uiExternalColors` | Shared style entries, color definitions and text modifiers. [Following a canvas style](catalog-sdk.md#following-a-canvas-style) |
 | `definitions.manufacturers` | Source-family availability and directly sourced Manufacturer rows in GUID order, including typed Localization and canonical text references ([contract](catalog-manufacturer-types.md)) |
 | `items` | The items, ordered by GUID |
 | `ships` | The ships and ground vehicles, ordered by GUID |

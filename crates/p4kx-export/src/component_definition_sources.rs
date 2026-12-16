@@ -7,6 +7,10 @@ use super::catalog_independent_configurations::actor_environment::{
     self, ActorForceReactions, ActorMovementModifiers, ActorStatusEffects,
 };
 use super::catalog_independent_configurations::canvas_bindings::CanvasBindings;
+use super::catalog_independent_configurations::canvas_styles::style_rules;
+use super::catalog_independent_configurations::canvas_styles::ui_styles::{
+    self, UiExternalColor, UiStyle,
+};
 use super::catalog_independent_configurations::canvas_styles::{self, CanvasStyles};
 use super::catalog_independent_configurations::cockpit_displays::{self, DisplayViewList};
 use super::catalog_independent_configurations::electrical_behavior::{
@@ -118,6 +122,13 @@ direct_definition!(
     DisplayViewList,
     &[cockpit_displays::LIST],
     DisplayViewLists
+);
+direct_definition!(UiStyleRecords, UiStyle, &[style_rules::STYLE], UiStyles);
+direct_definition!(
+    UiExternalColorRecords,
+    UiExternalColor,
+    &[ui_styles::EXTERNAL],
+    UiExternalColors
 );
 direct_definition!(
     CanvasStyleRecords,

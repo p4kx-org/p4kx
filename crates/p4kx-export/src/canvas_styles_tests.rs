@@ -59,7 +59,10 @@ fn canvas_styles_preserve_scene_and_tag_slots_in_both_projections() -> TestResul
         let projected = serde_json::to_value(button)?;
         let fields = projected.as_object().ok_or("style projection")?;
         assert!(
-            fields.len() == 2 && fields.contains_key("name") && fields.contains_key("styleTags"),
+            fields.len() == 3
+                && ["name", "styleTags", "inlineStyles"]
+                    .iter()
+                    .all(|key| fields.contains_key(*key)),
             "the projection excludes widget content"
         );
         let panel = panel.value().ok_or("base widget")?;

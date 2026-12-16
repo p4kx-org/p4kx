@@ -77,6 +77,8 @@ fn with_definitions(mut builder: DataForgeBuilder) -> TestResult<(tempfile::Temp
         (3, "ActorMovementModifiers"),
         (4, "ActorStatusComponent"),
         (5, "BuildingBlocks_Canvas"),
+        (6, "BuildingBlocks_Style"),
+        (7, "BuildingBlocks_ExternalColorReference"),
     ] {
         builder = builder
             .structure(TestStruct::new(name))
@@ -111,7 +113,7 @@ fn wake(noise: f32) -> TestValue {
     )
 }
 
-pub(super) fn read() -> TestResult<[Route; 6]> {
+pub(super) fn read() -> TestResult<[Route; 8]> {
     let (_dir, archive) = fixture()?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
@@ -139,6 +141,12 @@ pub(super) fn read() -> TestResult<[Route; 6]> {
         })??,
         session.with_actor_status_effects(all, None, |snapshot| {
             Route::queried_rows("/configurations/actorStatusEffects", snapshot.rows(), None)
+        })??,
+        session.with_ui_styles(all, None, |snapshot| {
+            Route::queried_rows("/configurations/uiStyles", snapshot.rows(), None)
+        })??,
+        session.with_ui_external_colors(all, None, |snapshot| {
+            Route::queried_rows("/configurations/uiExternalColors", snapshot.rows(), None)
         })??,
         session.with_canvas_styles(all, None, |snapshot| {
             Route::queried_rows("/configurations/canvasStyles", snapshot.rows(), None)

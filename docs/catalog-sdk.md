@@ -139,6 +139,21 @@ corresponding catalog fields. For `source.build.publicPatch`, call
 `PublicPatches::of(build)` on the launcher-log snapshot supplied to the exporter.
 This lookup requires the same change number.
 
+Use all four manifest fields in cache keys, including the full `source.build.buildId`.
+Hotfixes can reuse both the version and the change number. The eight-character
+prefix in the comparison view is for display only. When retaining a copy of
+`Game2.dcb`, also record the checksum of its bytes and the checksum algorithm.
+For the archive's declared checksum, locate the entry with
+`DataForgeEntry::locate(archive)` and store both `entry.checksum().name()`
+and `entry.checksum().hex()`. The directory's SHA-256 covers stored bytes,
+whereas its CRCs cover decoded bytes. Hash a standalone copy separately.
+
+On `CatalogError::ArchiveChanged`, discard staged output and reopen the archive,
+its DataForge entry and any query sessions. Full catalog builders check the
+input before projection and around serialization. A caller-owned stream can
+already contain bytes on error. Use `CatalogFile::commit_if_current` with the
+watch for the original archive to check again before publishing the file.
+
 The complete Catalog replay on LIVE 13220821 and PTU 13248297 verifies the
 channel, size, modification time and four manifest Build fields against the
 same receipt and the installed Archive. The installed Launcher logs had no
@@ -485,7 +500,9 @@ Each accepts the same record selection as the water queries.
 | `with_actor_movement_modifiers` | `actorMovementModifiers` | Smoothing, angles, force thresholds and slowdown multiplier |
 | `with_actor_status_effects` | `actorStatusEffects` | Stats, effect setups, statuses and ordered triggers |
 | `with_canvas_bindings` | `canvasBindings` | Scene and library widgets, export flags, ordered operations and bindings |
-| `with_canvas_styles` | `canvasStyles` | Ordered scene slots, widget names and style tag references |
+| `with_canvas_styles` | `canvasStyles` | Brand, default, embedded and inline rules, scene and library widgets, ordered style tags |
+| `with_ui_styles` | `uiStyles` | Reusable style entries, colors and text modifiers |
+| `with_ui_external_colors` | `uiExternalColors` | Reusable color definitions and their concrete variants |
 
 Follow `actorStats[i].effectSetup.actorStatuses[j].statusEffectTriggers[k].value`
 through the sourced values to inspect `baseDamage`, `minDamage` and `damageFalloff`.
@@ -531,6 +548,28 @@ from an absent distance. Query `with_canvas_bindings` for `scene` and `library` 
 `exportNode` flags and ordered `operations`. Keep the operation type, path and weak
 links with each binding. Match canvas tables by their physical source index.
 `with_canvas_styles` remains independent of the operation list.
+
+### Following a canvas style
+
+1. Query the canvas by GUID or physical Record index. Read `style`, the ordered
+   `brandStyles` and `defaultStyles`. Each brand keeps its own `brandIdentifier`
+   and optional `sharedStyles` link. Preserve repeated entries and null slots.
+2. Follow present style links with `with_ui_styles`. Match their resolved indices
+   within the same archive. An unresolved link retains its GUID and status.
+   Inspect `entries`, the canvas's `embeddedStyles` and each widget's `inlineStyles`.
+3. Read each rule's `conditionsList`, `modifiers` and `transitions` in order.
+   Each concrete condition or action exposes `sourceType` and `additionalFields`.
+   Start at `roots` and follow each field's `value.valueIndex` into that unit's `values`.
+   Struct fields and array elements point to their children in the same list.
+   Keep the array position even when a child is null. A record reference carries
+   the target GUID and resolution status, including for nested modifier operands.
+4. Use `with_ui_external_colors` for a referenced external color. Inspect the
+   concrete color's members in its own `additionalFields` arena.
+
+A path-filtered catalog includes shared styles selected by its canvases and
+external colors used by their rules and style definitions. Each physical
+definition appears once. The three SDK queries select their own rows independently.
+The Basetool profile omits these UI tables.
 
 ## Particle libraries
 
@@ -4327,6 +4366,9 @@ Both retained runs verified the frame hash and a stable Archive. These
 measurements cover the dedicated interaction visitor.
 
 ## Paint compatibility
+
+Use [Paint links](catalog-paint-links.md) to select Paints by vehicle, logo
+or palette GUID and inspect the original palette slots on each row.
 
 Family tags can make a concrete paint fit several base models and their variants.
 Use the full list of compatible Ship GUIDs even when a finish has a model-specific selector.

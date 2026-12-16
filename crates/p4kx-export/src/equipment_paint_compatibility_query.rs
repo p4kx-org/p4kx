@@ -19,6 +19,7 @@ use crate::item::paint_input::OwnerScope;
 use crate::paint::{PaintCandidate, PaintRequirements, ProjectedPaint};
 
 pub use crate::contract_entities::Paint;
+pub use crate::paint::{PaintAppearance, PaintPaletteSlot};
 
 #[path = "paint_compatibility_fleet.rs"]
 mod fleet;
@@ -27,9 +28,12 @@ pub(crate) use fleet::ObservedPaintFleet;
 mod owners;
 #[path = "paint_compatibility_record_inputs.rs"]
 mod record_inputs;
+#[path = "paint_link_selection.rs"]
+mod selection;
 #[path = "equipment_paint_compatibility_visit.rs"]
 mod visit;
 
+pub use selection::{PaintLinkSelection, visit_paint_links};
 pub use visit::{
     PaintCompatibilityRow, PaintCompatibilityVisitSummary, visit_paint_compatibility,
     visit_paint_compatibility_from,
@@ -261,7 +265,9 @@ fn project<'source>(
         &owner.inputs.tags,
         &owner.inputs.required_tags,
     )?;
-    let ProjectedPaint { row, owners } = candidate.project_links(links, cancel)?;
+    let ProjectedPaint { row, owners } = candidate
+        .with_appearance(owner.inputs.appearance.as_ref())
+        .project_links(links, cancel)?;
     Ok(Fit {
         ship_record_indices: owners.into_iter().map(|ship| ship.record_index).collect(),
         row,

@@ -40,6 +40,8 @@ struct Group {
     members: &'static [&'static str],
 }
 
+#[path = "dataset_configuration_owners.rs"]
+mod configurations;
 #[path = "dataset_metadata_owners.rs"]
 mod metadata;
 
@@ -171,93 +173,6 @@ const GROUPS: &[Group] = &[
         members: &["player"],
     },
     Group {
-        owner: Owner::Configuration,
-        prefix: "/configurations",
-        shape: Shape::Table,
-        members: &[
-            "miningGlobal",
-            "ammoContainers",
-            "attachableModifiers",
-            "blueprintTiers",
-            "cargoLoadingGlobals",
-            "clothing",
-            "consumables",
-            "contractTemplates",
-            "countermeasureEmitters",
-            "craftingGlobal",
-            "degradation",
-            "distortion",
-            "durability",
-            "electricalBehaviors",
-            "waterWakes",
-            "thrusterWaterEffects",
-            "actorForceReactions",
-            "actorMovementModifiers",
-            "actorStatusEffects",
-            "canvasStyles",
-            "canvasBindings",
-            "uiOwners",
-            "interactionConditionPresets",
-            "seatDashboards",
-            "displayViewLists",
-            "displayViews",
-            "emp",
-            "entityAnimationControllers",
-            "explosives",
-            "facilities",
-            "flightControllers",
-            "fuelIntakes",
-            "fuelTanks",
-            "globalJumpPointConfigurations",
-            "hackableDevices",
-            "hackingChips",
-            "ifcs",
-            "interactions",
-            "inventoryConfigurations",
-            "itemAttachmentConstraints",
-            "itemBounds",
-            "itemPorts",
-            "itemRadars",
-            "itemRecoveryEconomy",
-            "itemRecoveryOverrides",
-            "itemRecoveryPolicy",
-            "jumpDriveFlightTuning",
-            "jumpDrives",
-            "jumpPointConfigurations",
-            "jumpTunnelForces",
-            "localContractGenerators",
-            "lootGeneration",
-            "miningLasers",
-            "missileConfigurations",
-            "missionBoards",
-            "missionBrokerEntries",
-            "missionFlows",
-            "missionProperties",
-            "quantumDrives",
-            "quantumInterdiction",
-            "radarAudio",
-            "radarOptions",
-            "reputationTriggers",
-            "resourceComponents",
-            "resourceConnections",
-            "resourceContainers",
-            "resourceNetworkParameters",
-            "shieldGenerators",
-            "shopCommodityGlobals",
-            "suitArmor",
-            "thrusters",
-            "turretHealth",
-            "vehicleArmor",
-            "weaponActions",
-        ],
-    },
-    Group {
-        owner: Owner::Configuration,
-        prefix: "/configurations/clientProfileSettings",
-        shape: Shape::Array,
-        members: &["documents"],
-    },
-    Group {
         owner: Owner::Declaration,
         prefix: "/declarations",
         shape: Shape::Table,
@@ -380,7 +295,11 @@ const GROUPS: &[Group] = &[
 
 pub(super) fn entries() -> BTreeMap<String, Entry> {
     let mut registered = BTreeMap::new();
-    for group in GROUPS.iter().chain(metadata::GROUPS) {
+    for group in GROUPS
+        .iter()
+        .chain(configurations::GROUPS)
+        .chain(metadata::GROUPS)
+    {
         for member in group.members {
             let path = format!("{}/{member}", group.prefix);
             let previous = registered.insert(

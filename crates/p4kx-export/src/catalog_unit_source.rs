@@ -8,7 +8,16 @@ use serde::Serialize;
 use super::authored_fields::Observed;
 use crate::CatalogError;
 use crate::schema_fields::every_field_required;
+use crate::source_fields::FieldError;
 use crate::source_value_catalog::SourceArenaOutput;
+
+/// Retains every member of one concrete authored variant.
+pub(super) fn original<'source>(
+    source: Observed<'_, '_, '_, 'source>,
+    _notes: &mut Vec<FieldError>,
+) -> Result<UnitSource<'source>, CatalogError> {
+    UnitSource::read(source, [])
+}
 
 /// Concrete source type and the original members outside its typed fields.
 #[derive(Debug, Serialize, JsonSchema)]

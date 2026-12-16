@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use p4kx_assembly::PaintTagIndex;
 use p4kx_extraction::{CancelToken, FieldOrigin, FieldOrigins, SourcedValue};
@@ -14,11 +15,14 @@ use crate::guid_text::CatalogGuid;
 use crate::paint_port::VehicleFacts;
 use crate::{CatalogError, ExportAccountingError, PaintSummary};
 
+#[path = "paint_appearance.rs"]
+mod appearance;
 #[path = "paint_canonical_links.rs"]
 mod links;
 #[path = "paint_matching.rs"]
 mod matching;
 
+pub use appearance::{PaintAppearance, PaintPaletteSlot};
 pub(crate) use links::{PaintLink, ProjectedPaint, link_origin};
 pub(crate) use matching::{PaintOwner, PaintRequirements, ShipPaintMatches};
 
@@ -120,6 +124,7 @@ pub(crate) struct PaintCandidate<'item, 'source> {
     owner: PaintOwner,
     item_guid_origin: &'item FieldOrigin,
     compatibility_origin: Option<&'item FieldOrigin>,
+    appearance: Option<&'item Arc<PaintAppearance>>,
     tags: &'item [&'source str],
     required_tags: &'item [&'source str],
 }
@@ -142,6 +147,7 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
             &item.paint.required_tags,
         )?;
         candidate.compatibility_origin = item.paint.original.as_ref();
+        candidate.appearance = item.paint.appearance.as_ref();
         Ok(candidate)
     }
 
@@ -162,6 +168,7 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
             },
             item_guid_origin: guid.origin(),
             compatibility_origin: None,
+            appearance: None,
             tags,
             required_tags,
         })
@@ -169,6 +176,14 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
 
     pub(crate) const fn record_index(&self) -> u32 {
         self.owner.record_index
+    }
+
+    pub(crate) const fn with_appearance(
+        mut self,
+        appearance: Option<&'item Arc<PaintAppearance>>,
+    ) -> Self {
+        self.appearance = appearance;
+        self
     }
 
     pub(crate) const fn with_compatibility_origin(mut self, origin: &'item FieldOrigin) -> Self {
@@ -179,6 +194,7 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
     fn project_ordered(&self, accepted: impl Iterator<Item = PaintOwner>) -> Paint {
         Paint {
             item_guid: self.owner.guid,
+            appearance: self.appearance.cloned(),
             ship_guids: accepted.map(|ship| ship.guid).collect(),
             field_origins: PaintFieldOrigins {
                 item_guid: self.item_guid_origin.clone(),

@@ -3,6 +3,10 @@
 
 //! A synthetic Archive with paints, ships with paint ports and a tag tree.
 pub(crate) mod family;
+mod links;
+mod types;
+
+use types::{builder, class, component, item_definition, with_definition};
 pub(crate) mod vehicle_lookup;
 
 use std::error::Error;
@@ -10,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use p4kx_testkit::{
     ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, DataForgeBuilder, GlobalIniBuilder,
-    TestElement, TestEntry, TestInstance, TestRecord, TestStruct, TestType, TestValue,
+    TestElement, TestEntry, TestInstance, TestRecord, TestValue,
 };
 
 pub(crate) const PAINT_ALPHA_RED: u128 = 0x1000_0000_0000_4000_8000_0000_0000_0001;
@@ -44,56 +48,6 @@ const TAG_VARIANT: u128 = 0x4000_0000_0000_4000_8000_0000_0000_0003;
 const TAG_PATH: &str = "libs/foundry/records/tagdatabase/tagdatabase.tagdatabase.xml";
 const ALPHA_XML: &str = "scripts/entities/vehicles/implementations/xml/acas_alpha.xml";
 const XML_DIR: &str = "Data\\Scripts\\Entities\\Vehicles\\Implementations\\Xml\\";
-
-fn class(name: &str) -> TestType {
-    TestType::Class(name.to_owned())
-}
-
-fn component(name: &str) -> TestStruct {
-    TestStruct::new(name).parent("DataForgeComponentParams")
-}
-
-fn builder() -> DataForgeBuilder {
-    [
-        TestStruct::new("SCItemLocalization")
-            .field("Name", TestType::Locale)
-            .field("Description", TestType::Locale),
-        TestStruct::new("EntityClassDefinition").array(
-            "Components",
-            TestType::StrongPointer("DataForgeComponentParams".to_owned()),
-        ),
-        TestStruct::new("DataForgeComponentParams"),
-        component("SAttachableComponentParams").field("AttachDef", class("SItemDefinition")),
-        TestStruct::new("SItemDefinition")
-            .field("Type", TestType::Enum("EItemType".to_owned()))
-            .field("Tags", TestType::String)
-            .field("RequiredTags", TestType::String)
-            .field("Localization", class("SCItemLocalization")),
-        component("VehicleComponentParams")
-            .field("vehicleDefinition", TestType::String)
-            .field("modification", TestType::String)
-            .field("vehicleName", TestType::Locale),
-        component("SItemPortContainerComponentParams").array("Ports", class("SItemPortDef")),
-        TestStruct::new("SItemPortDef")
-            .field("Name", TestType::String)
-            .field("PortTags", TestType::String)
-            .field("RequiredPortTags", TestType::String)
-            .array("Types", class("SItemPortDefTypes")),
-        TestStruct::new("SItemPortDefTypes").field("Type", TestType::String),
-        TestStruct::new("Tag")
-            .field("tagName", TestType::String)
-            .field("legacyGUID", TestType::UInt32)
-            .array("children", TestType::ReferenceTo("Tag".into())),
-        TestStruct::new("TagDatabase").array("tags", TestType::ReferenceTo("Tag".into())),
-    ]
-    .into_iter()
-    .fold(
-        DataForgeBuilder::new()
-            .version(8)
-            .enumeration("EItemType", ["PowerPlant", "Paints"]),
-        DataForgeBuilder::structure,
-    )
-}
 
 fn references(guids: &[u128]) -> TestValue {
     TestValue::Array(guids.iter().map(|g| TestValue::Reference(*g)).collect())
