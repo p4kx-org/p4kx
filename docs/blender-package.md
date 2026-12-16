@@ -629,6 +629,11 @@ in `TexSlot9` supplies the second finish. It keeps `usage: other` so it cannot r
 base image in `TexSlot1`. Both slots use the colour rendition and retain their own UV
 settings even when they share an image. The package leaves the blend weight unspecified.
 
+For opaque, fully metallic finishes with a dark diffuse colour and a neutral reflection,
+the add-on can use the shared colour image multiplied by the reflection colour. Both
+finishes must use the same static colour and normal samples. The Solid view averages
+the tinted image only when the mesh supplies UVs and the GLB factors match the material.
+
 A **layer** is another material blended into the surface: `name`, `path` (the layer file, with its
 extension), `sub_material` (`Submtl`, the name of the sub-material in a layer file that has a
 list; absent for none), `tint_colour` (`TintColor`), `wear_tint`, `uv_tiling`, `gloss_mult` (each

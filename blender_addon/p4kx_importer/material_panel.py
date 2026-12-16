@@ -9,7 +9,7 @@ import re
 
 from .material_layers import layer_maps
 from .material_model import BLACK, WHITE, MaterialDesc, PaletteColours, TextureSlot
-from .material_surface import BuildContext, chromatic, metal_share, reads_vertex_colours
+from .material_surface import DARK_DIFFUSE, BuildContext, chromatic, luminance, metal_share, reads_vertex_colours
 
 
 def _opaque_layer(source: MaterialDesc) -> bool:
@@ -76,6 +76,49 @@ def _opaque_tile(tile: TextureSlot | None, context: BuildContext) -> TextureSlot
     ):
         return None
     return tile
+
+
+def _same_sample(first: TextureSlot, second: TextureSlot) -> bool:
+    """Checks the image and static UV transform of both bindings."""
+    return (
+        bool(first.texture) and first.texture == second.texture and first.file.casefold() == second.file.casefold()
+        and first.tiling == second.tiling and first.offset == second.offset
+        and not first.u_oscillator and not second.u_oscillator
+    )
+
+
+def shared_metal_tile(desc: MaterialDesc, context: BuildContext) -> TextureSlot | None:
+    """Returns the shared diffuse tile of a fully metallic, opaque Illum blend."""
+    if (
+        desc.shader.casefold() != "illum" or desc.no_draw or desc.layers or desc.palette or desc.stencil
+        or not {"BLENDLAYER", "NORMAL_MAP"} <= desc.gen_mask
+        or {"STENCIL_MAP", "SPECULAR_MAP"} & desc.gen_mask
+        or desc.alpha_mode != "opaque" or desc.opacity != 1.0 or desc.alpha_test
+        or desc.emission or desc.glow or desc.emissive != BLACK or reads_vertex_colours(desc)
+        or luminance(desc.diffuse) >= DARK_DIFFUSE or chromatic(desc.specular) or metal_share(desc.specular) < 1
+        or len(desc.textures) != 5
+    ):
+        return None
+    slots = {slot.slot.casefold(): slot for slot in context.usable(desc).textures}
+    if slots.keys() != {"texslot1", "texslot2", "texslot3", "texslot9", "texslot12"}:
+        return None
+    tile = _opaque_tile(slots["texslot1"], context)
+    other = slots["texslot9"]
+    normal, second = slots["texslot2"], slots["texslot3"]
+    mask = slots["texslot12"]
+    if (
+        not tile or other.usage != "other" or not _same_sample(tile, other) or not _has_suffix(tile, "diff")
+        or normal.usage != "normal" or second.usage != "normal" or not _same_sample(normal, second)
+        or mask.usage != "other" or not mask.texture or not _has_suffix(mask, "blnd")
+    ):
+        return None
+    return tile
+
+
+def _has_suffix(slot: TextureSlot, suffix: str) -> bool:
+    """Matches the final nonnumeric suffix of a texture stem."""
+    stem = slot.file.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    return re.search(rf"_{suffix}(?:_[0-9]+)*$", stem.casefold()) is not None
 
 
 def _panel_wear(desc: MaterialDesc, context: BuildContext) -> MaterialDesc | None:

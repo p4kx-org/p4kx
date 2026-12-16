@@ -13,6 +13,14 @@ INDEX_PROPERTY = "p4kx_index"
 
 
 @dataclass(frozen=True, slots=True)
+class TileTint:
+    """Expected unmapped GLB factors for a material with a separate package image."""
+
+    colour: Colour
+    metallic: float
+
+
+@dataclass(frozen=True, slots=True)
 class ViewportFactor:
     """Linear GLB colour and coverage for a slot with an explicit material ordinal."""
 
@@ -20,7 +28,7 @@ class ViewportFactor:
     alpha_mode: str
     alpha: float
     uv_cutoff: float | None = None
-    palette_tile: bool = False
+    verified_tile: bool = False
     complete_uv: bool = True
 
 
@@ -37,9 +45,9 @@ def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:
 
 
 def collect_viewport_colours(
-    colours: dict[int, ViewportFactor], document: dict[str, Any], *, palette_tints: Mapping[int, Colour] | None = None,
+    colours: dict[int, ViewportFactor], document: dict[str, Any], *, tile_tints: Mapping[int, TileTint] | None = None,
 ) -> None:
-    """Collects vertex tints, mapped white multipliers and verified plain palette tints."""
+    """Collects vertex tints, mapped white multipliers and verified plain tile tints."""
     masked, mapped, unmapped = set(), set(), set()
     for mesh in document.get("meshes", []):
         for row in mesh["primitives"]:
@@ -74,14 +82,16 @@ def collect_viewport_colours(
             and (0 < factor[3] < 1 if mode == "BLEND" else factor[3] == 1)
         ):
             colour = tuple(factor[:3])
-            if index not in masked and colour != WHITE:
+            tile = tile_tints.get(index) if tile_tints else None
+            if tile or (index not in masked and colour != WHITE):
                 metallic = pbr.get("metallicFactor")
                 if (
-                    mode == "OPAQUE" and type(metallic) in (float, int) and metallic == 0
-                    and "metallicRoughnessTexture" not in pbr and palette_tints and palette_tints.get(index) == colour
+                    tile and index not in masked and mode == "OPAQUE" and tile.colour == colour
+                    and type(metallic) in (float, int) and metallic == tile.metallic
+                    and "metallicRoughnessTexture" not in pbr
                 ):
                     colours[index] = ViewportFactor(
-                        colour, "opaque", factor[3], palette_tile=True, complete_uv=index not in unmapped,
+                        colour, "opaque", factor[3], verified_tile=True, complete_uv=index not in unmapped,
                     )
                 continue
             uv_cutoff = cutoff if mode == "MASK" and index not in masked else None

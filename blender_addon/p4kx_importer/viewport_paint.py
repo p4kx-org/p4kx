@@ -20,7 +20,7 @@ from .material_surface import (
     GLTF_COLOUR_ATTRIBUTE, PER_VERTEX_TINT, BuildContext, reads_vertex_colours, signal_only_monitor,
 )
 from .viewport_colour import (
-    base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_palette_paint,
+    base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_tile_paint,
 )
 from .viewport_samples import BaseCoat, VertexWear
 from .viewport_weathering import vertex_wear, weathered_paint
@@ -103,14 +103,14 @@ def _resolve_paint(
     factor: ViewportFactor,
 ) -> BaseCoat | VertexWear | TintedGlass | None:
     """Matches the shader and current swatch to the indexed package finish."""
-    if factor.palette_tile:
+    if factor.verified_tile:
         # Blender stores the imported GLB swatch as single-precision channels.
         if (
             factor.alpha_mode != "opaque" or factor.alpha != 1.0 or factor.uv_cutoff is not None
             or array("f", material.diffuse_color) != array("f", (*factor.colour, factor.alpha))
         ):
             return None
-        return single_palette_paint(desc, context, spec, factor.colour)
+        return single_tile_paint(desc, context, spec, factor.colour)
     default = _needs_colour(material, desc, spec, factor)
     if (
         factor.alpha_mode == desc.alpha_mode == "opaque" and factor.alpha == 1.0 and factor.uv_cutoff is None

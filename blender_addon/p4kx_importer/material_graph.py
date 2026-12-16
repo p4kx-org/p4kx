@@ -19,7 +19,7 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import coloured_panel, coloured_reflection
+from .material_panel import coloured_panel, coloured_reflection, shared_metal_tile
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
 from .package import BLENDER_NAME_BYTES
@@ -78,6 +78,7 @@ def transparent_surface(builder: GraphBuilder | None = None) -> GraphSpec:
 
 class _Maker(LayerBlending, GlassSurface, Coverage):
     def __init__(self, desc: MaterialDesc, context: BuildContext) -> None:
+        self.metal_tile = shared_metal_tile(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
@@ -206,7 +207,15 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         else:
             smooth = self.desc.shininess / 255.0
         specular = entry.specular if entry else self.desc.specular
+        if self.metal_tile:
+            colour = self._tinted_image(self.metal_tile, specular, 1.0)
+            roughness, normal = self._finish(self.desc, smooth, 1.0, 1.0, False)
+            return Surface(colour, roughness, normal, 1.0)
         return self._surface(self.desc, factor, smooth, specular, 1.0, 1.0, entry is not None)
+
+    def _tinted_image(self, slot: TextureSlot, factor: Colour, tiling: float) -> Ref:
+        texture = Ref(self._image(slot, tiling), "Color")
+        return texture if factor == WHITE else self.builder.mix(texture, factor, 1.0, blend="MULTIPLY")
 
     def _surface(
         self,
@@ -221,8 +230,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         b = self.builder
         diffuse: Ref | Colour = factor
         if slot := desc.slot("diffuse"):
-            texture = Ref(self._image(slot, tiling), "Color")
-            diffuse = texture if factor == WHITE else b.mix(texture, factor, 1.0, blend="MULTIPLY")
+            diffuse = self._tinted_image(slot, factor, tiling)
         elif decal := self._decal_colours():
             diffuse = self._decal_paint(decal)
         if slot := desc.slot("occlusion"):
