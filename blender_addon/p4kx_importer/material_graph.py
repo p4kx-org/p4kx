@@ -19,9 +19,10 @@ from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
 from .material_layers import LayerBlending
-from .material_panel import bare_metal_tile, reflected_layer, shared_metal_tile
+from .material_panel import bare_metal_tile, reflected_layer
 from .material_ping import is_animated_ping
 from .material_projection import static_projection
+from .material_tiles import illum_tile
 from .package import BLENDER_NAME_BYTES
 from .material_model import WHITE, Colour, Layer, MaterialDesc, PaletteColours, TextureSlot
 from .material_surface import (
@@ -78,7 +79,7 @@ def transparent_surface(builder: GraphBuilder | None = None) -> GraphSpec:
 
 class _Maker(LayerBlending, GlassSurface, Coverage):
     def __init__(self, desc: MaterialDesc, context: BuildContext) -> None:
-        self.metal_tile = shared_metal_tile(desc, context)
+        self.tile = illum_tile(desc, context)
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
@@ -207,10 +208,10 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         else:
             smooth = self.desc.shininess / 255.0
         specular = entry.specular if entry else self.desc.specular
-        if self.metal_tile:
-            colour = self._tinted_image(self.metal_tile, specular, 1.0)
+        if self.tile:
+            colour = self._tinted_image(self.tile.image, self.tile.textured.colour, 1.0)
             roughness, normal = self._finish(self.desc, smooth, 1.0, 1.0, False)
-            return Surface(colour, roughness, normal, 1.0)
+            return Surface(colour, roughness, normal, self.tile.textured.metallic)
         return self._surface(self.desc, factor, smooth, specular, 1.0, 1.0, entry is not None)
 
     def _tinted_image(self, slot: TextureSlot, factor: Colour, tiling: float) -> Ref:

@@ -11,6 +11,7 @@ import pytest
 from p4kx_importer.glb_material_slots import collect_viewport_colours
 from p4kx_importer.material_graph import BuildContext, build_graph
 from p4kx_importer.material_model import BLACK, WHITE, UOscillator, parse_materials
+from p4kx_importer.material_surface import metal_share
 from p4kx_importer.mesh_preflight import _tile_tints
 from p4kx_importer.viewport_paint import viewport_paint
 from synthetic_materials import description, slot
@@ -90,6 +91,67 @@ def test_partial_metal_uses_the_constant_reflection_contribution():
     assert mix.inputs["Factor"] == pytest.approx(0.098500057)
     assert mix.inputs["B"] == desc.specular
     assert graph.node(graph.linked(mix.key, "A").key).inputs["B"] == BLACK
+
+
+def coated_panel():
+    raw = description(
+        "x0001", "Illum", diffuse=[0.061] * 3, specular=[0.591, 0.275, 0.051],
+        surface_type="metal_dense", gen_mask=["NORMAL_MAP", "USE_DAMAGE_MAP", "VERTCOLORS"],
+        reads_vertex_colours=False,
+        textures=[
+            slot("TexSlot1", "diffuse", "t0001", file="coat_diff.dds"),
+            slot("TexSlot2", "normal", "t0002", file="coat_ddna.dds"),
+        ],
+    )
+    materials = parse_materials([raw], [])
+    return materials["x0001"], BuildContext(materials, None, {"t0001": "none", "t0002": "smoothness"})
+
+
+def test_coating_keeps_its_diffuse_colour_under_a_chromatic_reflection():
+    desc, context = coated_panel()
+    graph = build_graph(desc, context)
+    assert graph.node("bsdf").inputs["Metallic"] == 0
+    assert graph.linked("bsdf", "Normal")
+    assert graph.linked("bsdf", "Roughness")
+    source = graph.node(graph.linked("bsdf", "Base Color").key)
+    assert source.props["blend_type"] == "MULTIPLY"
+    assert source.inputs["B"] == desc.diffuse
+    assert graph.node(graph.linked(source.key, "A").key).texture == "t0001"
+    assert viewport_factor(desc, context, tint=desc.diffuse) is None
+    factor = viewport_factor(desc, context, metallic=0, tint=desc.diffuse)
+    assert factor is not None
+    assert viewport_paint(viewport_material(BLUE), desc, context, graph, factor) is None
+    coat = viewport_paint(viewport_material(desc.diffuse), desc, context, graph, factor)
+    expected = tuple(tint * channel for tint, channel in zip(desc.diffuse, RED))
+    assert coat.average([(0.5, 0.5)], {"t0001": image(RED)}.get) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("change", [
+    "neutral", "transparent", "duplicate", "unreadable", "atlas", "animated", "plastic", "tinted", "opacity",
+])
+def test_unconfirmed_coatings_leave_the_reflectance_ramp_intact(change):
+    desc, context = coated_panel()
+    diffuse, normal = desc.textures
+    if change == "neutral":
+        desc = replace(desc, specular=(0.325,) * 3)
+    elif change == "transparent":
+        desc = replace(desc, opacity=0.4, alpha_mode="blend")
+    elif change == "duplicate":
+        desc = replace(desc, textures=(diffuse, normal, diffuse))
+    elif change == "unreadable":
+        context = replace(context, loadable=lambda key: key != "t0002")
+    elif change == "atlas":
+        desc = replace(desc, textures=(replace(diffuse, file="paint_atlas_diff.dds"), normal))
+    elif change == "animated":
+        desc = replace(desc, textures=(replace(diffuse, u_oscillator=UOscillator(1.0, 0.2, 0.1)), normal))
+    elif change == "plastic":
+        desc = replace(desc, surface_type="plastic")
+    elif change == "tinted":
+        desc = replace(desc, diffuse=(0.02, 0.05, 0.06))
+    elif change == "opacity":
+        context = replace(context, texture_alpha={**context.texture_alpha, "t0001": "opacity"})
+    graph = build_graph(desc, context)
+    assert graph.node("bsdf").inputs["Metallic"] == pytest.approx(metal_share(desc.specular))
 
 
 def reflected_blend():

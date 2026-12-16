@@ -726,6 +726,11 @@ in `TexSlot10` stays in the material description. The primary normal map uses
 `TexSlot2` when available and `TexSlot3` otherwise. File order does not select
 between these slots.
 
+For a dark, neutral `Illum` coating on metal with only a diffuse tile and a
+normal map, a coloured reflection in the transition between dielectric and
+metal leaves the diffuse tint in place. The shader and Solid view multiply
+the tile by that tint. The plain material uses the same tint without the tile.
+
 In Solid view, unpainted metal grilles with an `Illum` shader can derive
 their display colour from the reflection map. The importer samples up to
 64 face centres per mesh and material slot. Only samples whose diffuse alpha

@@ -95,6 +95,12 @@ does the same for the glTF material's diffuse and specular maps. A missing `spec
 dielectric 0.04. Layers carry Metallic into the blend group like roughness; the Specular IOR Level
 of a map comes from the foundation only.
 
+**Coated metal.** On an opaque `Illum` metal panel with only a static diffuse
+image and a normal map, a dark neutral diffuse tint can accompany a coloured
+specular value within the metalness ramp. Use the diffuse multiplier for
+both flat and textured colour in this case. This keeps the base dielectric
+and leaves the normal input independent of the colour sample.
+
 **Palette tints.** The mesh's `palette_id` selects the palette; the material's `palette` the entry.
 The entry's `tint` replaces the description's `diffuse` as the factor of the diffuse map (or is
 the base colour without one), its `specular` feeds the metal share and its `glossiness` is the

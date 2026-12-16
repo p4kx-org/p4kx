@@ -16,9 +16,10 @@ from .material_layers import WEIGHT_EPSILON, layer_maps, macro_tiling
 from .material_model import BLACK, WHITE, Colour, Layer, MaterialDesc, TextureSlot
 from .material_panel import (
     coloured_panel, coloured_reflection, inactive_wear, opaque_diffuse, palette_base, panel_tile,
-    metal_tile_factor, shared_metal_tile, single_palette_tile,
+    single_palette_tile,
 )
 from .material_surface import BuildContext, chromatic, layer_factor, metal_share, reads_vertex_colours
+from .material_tiles import illum_tile
 from .viewport_samples import BaseCoat, VertexWear
 
 
@@ -165,24 +166,25 @@ def single_tile_paint(
     output = spec.linked("bsdf", "Base Color")
     if not output or spec.family != "surface" or spec.alpha_mode != "opaque":
         return None
-    metal = shared_metal_tile(desc, context)
+    finish = illum_tile(desc, context)
     bsdf = spec.node("bsdf")
     if (
         bsdf.kind != "ShaderNodeBsdfPrincipled"
-        or bsdf.inputs.get("Metallic") != (1 if metal else 0) or spec.linked("bsdf", "Metallic")
+        or bsdf.inputs.get("Metallic") != (finish.textured.metallic if finish else 0)
+        or spec.linked("bsdf", "Metallic")
         or bsdf.inputs.get("Alpha", 1.0) != 1 or spec.linked("bsdf", "Alpha")
     ):
         return None
-    if metal:
-        if factor != metal_tile_factor(desc).colour:
+    if finish:
+        if factor != finish.plain.colour:
             return None
-        factor = desc.specular
+        factor = finish.textured.colour
         if factor == WHITE:
-            if not image_input(spec, bsdf, "Base Color", metal):
+            if not image_input(spec, bsdf, "Base Color", finish.image):
                 return None
-        elif output.socket != "Result" or not tinted_image(spec, spec.node(output.key), metal, factor):
+        elif output.socket != "Result" or not tinted_image(spec, spec.node(output.key), finish.image, factor):
             return None
-        return BaseCoat(factor, metal, BLACK, None, 1.0)
+        return BaseCoat(factor, finish.image, BLACK, None, 1.0)
     paint = single_palette_tile(desc, context)
     if not paint or factor != paint[0].tint:
         return None
