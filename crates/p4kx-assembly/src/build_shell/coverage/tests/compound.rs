@@ -78,3 +78,52 @@ fn an_invalid_child_triangle_invalidates_the_whole_group() -> Result<(), Box<dyn
     assert_eq!(restored(&parts), None);
     Ok(())
 }
+
+fn skin(low: f32, high: f32) -> Result<Mesh, Box<dyn Error>> {
+    let mut mesh = panel(low, high, 0)?;
+    for triangle in mesh.indices.as_chunks_mut::<3>().0.iter_mut().take(2) {
+        triangle.reverse();
+    }
+    Ok(mesh)
+}
+
+#[test]
+fn decks_require_a_nearby_skin_and_preserve_the_other_side() -> Result<(), Box<dyn Error>> {
+    use compound::Projection::{Top, TopAndBottom, TwoSidedTop};
+
+    let lining = panel(0.01, 0.99, 1)?;
+    let broken = skin(0.03, 0.97)?;
+    let intact = skin(0., 1.)?;
+    let top_only = skin(0.03, 1.)?;
+    let bottom_only = skin(0., 0.97)?;
+    let distant = skin(-0.5, 1.5)?;
+    let recovered = |old, new, projection| {
+        let sections = [section(old, new, 0.), section(&lining, &lining, 0.)];
+        compound::decks(&sections, |id| id == 0, |id| id == 1, projection)
+    };
+    assert_eq!(recovered(&broken, &intact, TopAndBottom), Some(true));
+    assert_eq!(recovered(&broken, &top_only, Top), Some(true));
+    assert_eq!(recovered(&broken, &top_only, TopAndBottom), Some(false));
+    assert_eq!(recovered(&bottom_only, &top_only, TwoSidedTop), Some(false));
+    assert_eq!(recovered(&broken, &distant, Top), Some(false));
+    assert_eq!(recovered(&intact, &intact, Top), Some(false));
+    Ok(())
+}
+
+#[test]
+fn moving_the_lining_alone_cannot_restore_a_deck() -> Result<(), Box<dyn Error>> {
+    let shell = skin(0., 1.)?;
+    let exposed = panel(0.01, 1.02, 1)?;
+    let hidden = panel(0.01, 0.99, 1)?;
+    let sections = [section(&shell, &shell, 0.), section(&exposed, &hidden, 0.)];
+    assert_eq!(
+        compound::decks(
+            &sections,
+            |id| id == 0,
+            |id| id == 1,
+            compound::Projection::Top
+        ),
+        Some(false)
+    );
+    Ok(())
+}

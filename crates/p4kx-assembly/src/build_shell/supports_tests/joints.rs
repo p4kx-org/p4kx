@@ -268,5 +268,68 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
         let root = control.root().ok_or("control")?;
         assert!(root.model() == Some(&fine.model), "{name} LOD2");
     }
+    let mole = super::mole_shell();
+    for name in ["ARGO_MOLE", "ARGO_MOLE_BTALA", "ARGO_MOLE_Teach"] {
+        let assembly = hull(&mut resolver, &models, name, 3)?;
+        super::check_sources(assembly.root().ok_or("hull")?, &models, 3, &mole)?;
+    }
+    for (name, panels) in [
+        (
+            "RSI_Skylark",
+            &["geo_body", "anim_component_bay_door_bottom"][..],
+        ),
+        ("RSI_Galaxy", &["geo_body", "geo_nose", "geo_rear"][..]),
+    ] {
+        let assembly = hull(&mut resolver, &models, name, 3)?;
+        deck_sources(assembly.root().ok_or("hull")?, &models, panels)?;
+    }
+    Ok(())
+}
+
+fn deck_sources(
+    part: &crate::Part,
+    models: &ArchiveModels<'_>,
+    panels: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    use crate::build_shell::{self, hierarchy, supports};
+    use p4kx_model::ModelFile;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let path = part.geometry().ok_or("path")?;
+    let model = part.model().ok_or("model")?;
+    let lib = part.materials().library().ok_or("materials")?;
+    let raw = models.model(path, 3)?.model;
+    let finer = models.model(path, 2)?.model;
+    let detail = models.model(path, 1)?.model;
+    let base = raw.lods.first().ok_or("base")?;
+    let fine = finer.lods.first().ok_or("skin")?;
+    let high = detail.lods.first().ok_or("details")?;
+    let primary = build_shell::replacements(
+        build_shell::candidates(&raw, lib),
+        &raw,
+        &detail,
+        lib,
+        ModelFile::LodGeometry(1),
+        usize::MAX,
+    );
+    let mut expected = BTreeMap::new();
+    for id in primary {
+        expected.insert(raw.nodes.get(id).ok_or("primary")?.name.as_str(), high);
+    }
+    let mut nodes = BTreeSet::new();
+    for &name in panels {
+        assert!(expected.insert(name, fine).is_none());
+        nodes.insert(hierarchy::unique(&raw, name).ok_or("panel")?);
+    }
+    assert_eq!(model.nodes, raw.nodes);
+    super::source_checks::provenance(part, model, base, &expected)?;
+    let select = |budget| {
+        let (group, level) = supports::additional(&raw, base, lib)?;
+        assert_eq!(level, fine.level);
+        group.select(&raw, base, fine, lib, budget)
+    };
+    let cost = supports::cost(&nodes, &raw, base, fine, lib).ok_or("skin cost")?;
+    assert_eq!(select(cost), Some(nodes));
+    assert!(select(cost.checked_sub(1).ok_or("partial budget")?).is_none());
     Ok(())
 }

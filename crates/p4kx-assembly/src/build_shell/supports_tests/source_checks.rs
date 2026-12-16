@@ -75,7 +75,13 @@ pub(super) fn budget(
     let partial = select(added.checked_sub(1).ok_or("empty group")?);
     let complete = select(added);
     assert_eq!(complete.len(), names.len(), "{names:?}");
-    let expected = if names.contains(&"spoiler_mid") {
+    let expected = if names.contains(&"Front_Top") {
+        super::MOUNTS
+            .iter()
+            .map(|name| hierarchy::unique(raw, name))
+            .collect::<Option<BTreeSet<_>>>()
+            .ok_or("mounts")?
+    } else if names.contains(&"spoiler_mid") {
         BTreeSet::from([
             hierarchy::unique(raw, "spoiler_mid").ok_or("spoiler")?,
             hierarchy::unique(raw, "spoiler_mid_guts").ok_or("lining")?,

@@ -7,6 +7,7 @@ mod arms;
 mod contact;
 mod coverage;
 mod covers;
+mod deck;
 mod dorsal;
 mod flap;
 mod foredeck;

@@ -52,6 +52,10 @@ const MOUNTS: &[&str] = &[
     "Vtol_Rear_Left",
 ];
 
+fn mole_shell() -> Vec<&'static str> {
+    [MOUNTS, &["Front", "Front_Top", "Rear"]].concat()
+}
+
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
@@ -61,6 +65,7 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
+    let mole = mole_shell();
     for (entity, level, names) in [
         (
             "MISC_Freelancer",
@@ -71,9 +76,9 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
         ("GAMA_Railen", 3, WINGS),
         ("GLSN_Shiv", 2, &["dbr_Body_Right_addon"][..]),
         ("GLSN_Shiv", 3, &super::split_panel::NACELLES[..]),
-        ("ARGO_MOLE", 3, MOUNTS),
-        ("ARGO_MOLE_BTALA", 3, MOUNTS),
-        ("ARGO_MOLE_Teach", 3, MOUNTS),
+        ("ARGO_MOLE", 3, mole.as_slice()),
+        ("ARGO_MOLE_BTALA", 3, mole.as_slice()),
+        ("ARGO_MOLE_Teach", 3, mole.as_slice()),
         ("ARGO_MOTH", 3, MOUNTS),
     ] {
         let record = resolver.entities().find(entity)?;

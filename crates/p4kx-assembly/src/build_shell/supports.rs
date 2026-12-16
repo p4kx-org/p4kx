@@ -9,6 +9,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
 use super::covers::Covers;
+use super::deck::{self, Deck};
 use super::dorsal::Dorsal;
 use super::foredeck::Foredeck;
 use super::nose::Nose;
@@ -148,6 +149,7 @@ pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
+    Deck(Deck),
     Nose(Nose),
     Foredeck(Foredeck),
     Stern(Stern),
@@ -256,6 +258,9 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
+    if let Some(deck @ (Deck::Bay | Deck::Spine)) = Deck::find(model) {
+        return Some((Group::Deck(deck), 2));
+    }
     if let Some(node) = steps::cabin(model, level, library) {
         let cabin = Group::Insert {
             node,
@@ -305,6 +310,7 @@ impl Group {
             Self::Covers(covers) => {
                 return covers.replacements(model, coarse, fine, library, spare);
             }
+            Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
             Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
@@ -319,7 +325,10 @@ impl Group {
                     include(BTreeSet::from([node]));
                 }
             }
-            Self::Supports(nodes) => include(nodes),
+            Self::Supports(nodes) => {
+                include(nodes);
+                deck::extend_roof(&mut selected, model, coarse, fine, library, spare);
+            }
             Self::Railen { panels, body } => {
                 include(panels);
                 // The simplified hull also omits the upper frame of the pane.

@@ -13,11 +13,20 @@ pub(in crate::build_shell) struct Section<'a> {
     pub(in crate::build_shell) frame: Transform,
 }
 
-pub(in crate::build_shell) fn restored(
+struct Layers {
+    grid: Grid,
+    before: Coverage,
+    inner: Coverage,
+    after: Coverage,
+    reference: Coverage,
+}
+
+fn capture(
     panels: &[Section<'_>],
     paint: impl Fn(u16) -> bool,
     lining: impl Fn(u16) -> bool,
-) -> Option<bool> {
+    faces: Faces,
+) -> Option<Layers> {
     let points = panels.iter().flat_map(|panel| {
         panel
             .coarse
@@ -29,10 +38,109 @@ pub(in crate::build_shell) fn restored(
     let grid = Grid::new(WorldBox::around(points)?, Layout::Lined);
     let coarse = panels.iter().map(|s| (s.coarse, Some(&s.frame)));
     let fine = panels.iter().map(|s| (s.fine, Some(&s.frame)));
-    let before = Coverage::of_many(coarse.clone(), &grid, Faces::Both, &paint)?;
+    let before = Coverage::of_many(coarse.clone(), &grid, faces, &paint)?;
     let inner = Coverage::of_many(coarse, &grid, Faces::Both, &lining)?;
-    let after = Coverage::of_many(fine.clone(), &grid, Faces::Both, &paint)?;
+    let after = Coverage::of_many(fine.clone(), &grid, faces, &paint)?;
     let reference = Coverage::of_many(fine, &grid, Faces::Both, &lining)?;
+    Some(Layers {
+        grid,
+        before,
+        inner,
+        after,
+        reference,
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::build_shell) enum Projection {
+    Top,
+    TwoSidedTop,
+    TopAndBottom,
+}
+
+#[derive(Default)]
+struct Recovery {
+    exposed_before: usize,
+    exposed_after: usize,
+    covered: usize,
+    opened: usize,
+}
+
+impl Recovery {
+    fn observe(&mut self, shell: f64, target: f64, inner: f64, reference: f64, grid: &Grid) {
+        let before = inner - shell;
+        let after = reference - target;
+        let limit = grid.tolerance;
+        self.exposed_before += usize::from(before > limit);
+        self.exposed_after += usize::from(after > limit);
+        // The new skin must actually cover the old lining, even if the lining itself moves.
+        self.covered += usize::from(
+            before > limit
+                && after <= limit
+                && target - inner > limit
+                && target - inner <= grid.separation,
+        );
+        self.opened += usize::from(before < -limit && after > limit);
+    }
+
+    const fn restored(&self) -> bool {
+        let gain = self.exposed_before.saturating_sub(self.exposed_after);
+        self.covered >= super::MIN_COMPARISONS
+            && gain * super::REQUIRED_REDUCTION >= self.exposed_before
+            && self.opened * super::REQUIRED_REDUCTION <= self.covered
+    }
+}
+
+pub(in crate::build_shell) fn decks(
+    panels: &[Section<'_>],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    projection: Projection,
+) -> Option<bool> {
+    let faces = match projection {
+        Projection::TwoSidedTop => Faces::Both,
+        Projection::Top | Projection::TopAndBottom => Faces::Front,
+    };
+    let Layers {
+        grid,
+        before,
+        inner,
+        after,
+        reference,
+    } = capture(panels, paint, lining, faces)?;
+    let mut top = Recovery::default();
+    let mut bottom = Recovery::default();
+    let mut footprint = super::Footprint::default();
+    let shell = before.planes.first()?.iter().zip(after.planes.first()?);
+    let damage = inner.planes.first()?.iter().zip(reference.planes.first()?);
+    for ((a, b), (c, d)) in shell.zip(damage) {
+        let rays = a.iter().zip(b).zip(c.iter().zip(d));
+        for (view, ((&old, &new), (&lining, &target))) in
+            [&mut top, &mut bottom].into_iter().zip(rays)
+        {
+            footprint.observe(old, new, (old - new).abs() > 2.0 * grid.separation);
+            view.observe(old, new, lining, target, &grid);
+        }
+    }
+    let underside = match projection {
+        Projection::TopAndBottom => bottom.restored(),
+        Projection::Top | Projection::TwoSidedTop => bottom.exposed_after <= bottom.exposed_before,
+    };
+    Some(footprint.aligned() && top.restored() && underside)
+}
+
+pub(in crate::build_shell) fn restored(
+    panels: &[Section<'_>],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let Layers {
+        grid,
+        before,
+        inner,
+        after,
+        reference,
+    } = capture(panels, paint, lining, Faces::Both)?;
     let mut views: [[Comparison; 2]; 3] = Default::default();
     let per_plane = before.planes.first()?.len().checked_mul(2)?;
     let (comparison, footprint) =
