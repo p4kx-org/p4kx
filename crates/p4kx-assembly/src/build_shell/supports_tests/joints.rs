@@ -77,7 +77,7 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-pub(super) const ASGARD: &[&str] = &[
+pub(super) const ASGARD_WINGS: &[&str] = &[
     "wing_upper_left",
     "mesh_wing_upper_left_flap",
     "mesh_wing_upper_left_detail",
@@ -88,7 +88,24 @@ pub(super) const ASGARD: &[&str] = &[
     "mesh_wing_upper_right_detail",
     "dmg_wing_upper_right",
     "decal_wing_upper_right",
-    "Tail",
+];
+
+pub(super) const ASGARD_GROUPS: [&[&str]; 3] = [
+    &["Tail"],
+    &[
+        "Engine_RL_Split",
+        "DM_Engine_RL_Split",
+        "Engine_RR_Split",
+        "DM_Engine_RR_Split",
+    ],
+    &[
+        "Engine_FL_Split",
+        "DM_Engine_FL_Split",
+        "Lights_Engine_FL_Split",
+        "Engine_FR_Split",
+        "DM_Engine_FR_Split",
+        "Lights_Engine_FR_Split",
+    ],
 ];
 
 #[test]
@@ -100,6 +117,7 @@ fn asgard_flaps_stay_above_both_wings() -> Result<(), Box<dyn Error>> {
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
+    let names = [ASGARD_WINGS, &ASGARD_GROUPS.concat()].concat();
     for ship in ["ANVL_Asgard", "ANVL_Asgard_Collector_Military"] {
         for lod in 0..=2 {
             let control = hull(&mut resolver, &models, ship, lod)?;
@@ -108,7 +126,7 @@ fn asgard_flaps_stay_above_both_wings() -> Result<(), Box<dyn Error>> {
             assert!(part.model() == Some(&source.model), "{ship} LOD{lod}");
         }
         let assembly = hull(&mut resolver, &models, ship, 3)?;
-        super::check_sources(assembly.root().ok_or("root")?, &models, 3, ASGARD)?;
+        super::check_sources(assembly.root().ok_or("root")?, &models, 3, &names)?;
     }
     Ok(())
 }
@@ -186,33 +204,25 @@ fn mantis_wings_keep_the_original_outer_rails() -> Result<(), Box<dyn Error>> {
 
 pub(super) const STINGRAY: &[&str] = &["body", "wing_left", "wing_right", "flap_component_bay"];
 
-pub(super) const TERRAPIN: &[&str] = &[
-    "Flap_Top_left",
-    "Flap_Top_right",
-    "terrapin_thruster_main_front_left",
-    "dmg_terrapin_thruster_main_front_left",
-    "terrapin_thruster_main_front_right",
-    "dmg_terrapin_thruster_main_front_right",
-    "terrapin_thruster_main_rear_left",
-    "dmg_terrapin_thruster_main_rear_left",
-    "terrapin_thruster_main_rear_right",
-    "dmg_terrapin_thruster_main_rear_right",
-];
-const ECLIPSE: &[&str] = &[
-    "body",
-    "wing_left_broken",
-    "wing_right_broken",
-    "ladder_door",
-    "helper_nose_00",
-    "fins_tail",
-    "wing_left",
-    "wing_left_2D_dmg",
-    "wing_right",
-    "tail",
-    "nose",
-    "front_gearbay_door_left",
-    "front_gearbay_door_right",
-];
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn eclipse_wingtips_keep_paired_decals() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let nodes = [
+        super::source_checks::ECLIPSE,
+        &["wingtip_left", "wingtip_right"],
+    ]
+    .concat();
+    for ship in ["AEGS_Eclipse", "AEGS_Eclipse_BIS2950"] {
+        matched_sources(&mut resolver, &models, ship, &nodes)?;
+    }
+    Ok(())
+}
 
 const STARFARER_SHELL: &[&str] = &[
     "body",
@@ -246,11 +256,6 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
     let models = ArchiveModels::new(&archive);
     for (name, nodes) in [
         ("MISC_Starfarer", STARFARER_SHELL),
-        ("AEGS_Eclipse", ECLIPSE),
-        ("AEGS_Eclipse_BIS2950", ECLIPSE),
-        ("ANVL_Terrapin_Medic", TERRAPIN),
-        ("ANVL_Terrapin_Medic_Collector_Medic", TERRAPIN),
-        ("ANVL_Terrapin", TERRAPIN),
         ("KRIG_S65_Stingray", STINGRAY),
         ("KRIG_S65_Stingray_BALLISTIC", STINGRAY),
         (
@@ -305,7 +310,7 @@ fn marauder_upper_flaps_keep_the_stripe_over_the_lining() -> Result<(), Box<dyn 
     deck_sources(part, &models, &[&["flap_top_left", "flap_top_right"]])
 }
 
-fn matched_sources(
+pub(super) fn matched_sources(
     resolver: &mut LoadoutResolver<'_>,
     models: &ArchiveModels<'_>,
     name: &str,

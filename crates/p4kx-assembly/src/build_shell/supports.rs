@@ -274,7 +274,7 @@ impl Group {
             Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::StripedFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
             Self::Terrapin(flaps) => {
-                return super::nacelles::replacements(flaps, model, coarse, fine, library, spare);
+                return super::terrapin::replacements(flaps, model, coarse, fine, library, spare);
             }
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
             Self::Recess(group) => return group.replacements(model, coarse, fine, library, spare),

@@ -43,8 +43,19 @@ pub(in crate::build_shell) fn deck(
     section: &Section<'_>,
     include: impl Fn(u16) -> bool,
 ) -> Option<bool> {
+    in_plan(section, include, 2 * super::COMBINED_RESOLUTION)
+}
+
+/// Checks a moving flap against its own footprint, allowing for its sloped edges.
+pub(in crate::build_shell) fn flap(
+    section: &Section<'_>,
+    include: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    in_plan(section, include, 2 * super::PAIR_RESOLUTION)
+}
+
+fn in_plan(section: &Section<'_>, include: impl Fn(u16) -> bool, resolution: u16) -> Option<bool> {
     // Two samples per axis resolve a contiguous patch within one standard cell.
-    const RESOLUTION: u16 = 2 * super::COMBINED_RESOLUTION;
     let frame = &section.frame;
     let points = section
         .coarse
@@ -52,7 +63,7 @@ pub(in crate::build_shell) fn deck(
         .iter()
         .chain(&section.fine.positions)
         .map(|&point| world_box::transform_point(frame, point));
-    let grid = Grid::with_resolution(WorldBox::around(points)?, Layout::Combined, RESOLUTION);
+    let grid = Grid::with_resolution(WorldBox::around(points)?, Layout::Combined, resolution);
     let plan = |mesh| {
         let [xy, _, _] = Coverage::of(mesh, &grid, Some(frame), Faces::Both, &include)?.planes;
         Some(xy)
@@ -60,7 +71,7 @@ pub(in crate::build_shell) fn deck(
     Some(improves(
         &plan(section.coarse)?,
         &plan(section.fine)?,
-        usize::from(RESOLUTION),
+        usize::from(resolution),
         2.0 * grid.separation,
     ))
 }

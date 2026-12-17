@@ -102,6 +102,7 @@ pub(super) fn finish(
     }
     let changed = super::coverage::finish::mirrored(
         &body,
+        super::coverage::finish::DepthChange::Flush,
         |id| pair::two_sided(library, id, "metal_c"),
         |id| pair::two_sided(library, id, "metal_a"),
         |id| pair::opaque(library, id).is_some(),

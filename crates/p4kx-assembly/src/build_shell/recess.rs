@@ -3,6 +3,7 @@
 
 //! Retains paired recesses and underside panels in rigid hulls.
 
+mod cutlass;
 mod pulse;
 
 use std::collections::BTreeSet;
@@ -33,6 +34,7 @@ pub(super) enum Recess {
     Pod(Pair),
     Belly([usize; 2]),
     Fairings([usize; 2]),
+    PipeFairings([usize; 2]),
     Outlets([usize; 2]),
 }
 
@@ -113,12 +115,19 @@ impl Recess {
                 hierarchy::child(model, body, "wing_base_left")?,
                 hierarchy::child(model, body, "wing_base_right")?,
             ])
-        } else if coarse.level == 3 && matches("DRAK_Cutlass_Black.cga", &CUTLASS) {
+        } else if coarse.level == 3 {
+            let group = if matches("DRAK_Cutlass_Black.cga", &CUTLASS) {
+                Self::Fairings
+            } else if cutlass::has_pipes(model, library) {
+                Self::PipeFairings
+            } else {
+                return None;
+            };
             let housing = |side: &str| {
                 let base = hierarchy::unique(model, &format!("Thruster_Main_Base_{side}"))?;
                 hierarchy::child(model, base, &format!("Thruster_Main_{side}"))
             };
-            Self::Fairings([housing("Left")?, housing("Right")?])
+            group([housing("Left")?, housing("Right")?])
         } else {
             return None;
         };
@@ -133,7 +142,10 @@ impl Recess {
     const fn nodes(&self) -> [usize; 2] {
         match self {
             Self::Underside(pair) | Self::Pod(pair) => pair.nodes(),
-            Self::Fairings(nodes) | Self::Outlets(nodes) | Self::Belly(nodes) => *nodes,
+            Self::Fairings(nodes)
+            | Self::PipeFairings(nodes)
+            | Self::Outlets(nodes)
+            | Self::Belly(nodes) => *nodes,
         }
     }
 
@@ -164,6 +176,12 @@ impl Recess {
         mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
+        if matches!(self, Self::PipeFairings(_))
+            && let Some((body, cost)) = cutlass::body(model, coarse, fine, library, spare)
+        {
+            selected.insert(body);
+            spare -= cost;
+        }
         let restore_pulse = matches!(self, Self::Underside(_)) && coarse.level == 3;
         let other = self.adjacent(model);
         for group in [Some(self), other].into_iter().flatten() {
@@ -219,6 +237,7 @@ impl Recess {
                 )?
             }
             Self::Fairings(_) => parts.iter().all(|s| fairing(s, library)),
+            Self::PipeFairings(_) => parts.iter().all(|s| cutlass::pipes(s, library)),
             Self::Outlets(_) => parts.iter().all(|s| outlet(s, library)),
         };
         restored.then_some(cost)

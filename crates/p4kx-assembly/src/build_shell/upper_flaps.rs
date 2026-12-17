@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Keeps the upper wing flaps with their supporting skins and checks the tail underside.
+//! Checks the upper wing flaps, tail underside and nacelle skins.
 
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
+use self::engines::Mount;
 use super::{coverage, hierarchy, pair, panels, supports};
 use crate::world_box::node_chain;
+
+mod engines;
 
 const EXTERIOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext";
 const COLLECTOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext_wikelo_a.mtl";
 const FLAP: &str = "Tertiary_rough_textured_painted";
 const SKIN: &str = "Primairy_painted_tile_2";
+const TILE: &str = "Primairy_painted_tile";
 
 struct Side {
     flap: usize,
@@ -141,7 +145,7 @@ impl UpperFlaps {
         fine: &Lod,
         library: &MaterialLibrary,
     ) -> Option<usize> {
-        let tile = |id| pair::two_sided(library, id, "Primairy_painted_tile");
+        let tile = |id| pair::two_sided(library, id, TILE);
         let skin = |id| pair::two_sided(library, id, "paint_cream_2");
         let panel =
             panels::checked_section(model, self.tail, coarse, fine, library, |old, new| {
@@ -183,11 +187,19 @@ impl UpperFlaps {
             nodes.extend(side.trim());
         }
         if let Some(extra) = self.tail_cost(model, coarse, fine, library) {
-            if extra <= remaining {
+            if let Some(spare) = remaining.checked_sub(extra) {
+                remaining = spare;
                 nodes.insert(self.tail);
             }
         } else if library.path.eq_ignore_ascii_case(COLLECTOR) {
             return None;
+        }
+        let wings = self.sides.map(|side| side.wing);
+        for mount in [Mount::Wings(wings), Mount::Nose] {
+            if let Some((engines, spare)) = mount.restore(model, coarse, fine, library, remaining) {
+                remaining = spare;
+                nodes.extend(engines);
+            }
         }
         Some(nodes)
     }

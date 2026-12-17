@@ -24,7 +24,6 @@ mod hole;
 mod lining;
 mod markers;
 mod mounts;
-mod nacelles;
 mod nose;
 mod pair;
 mod panels;
@@ -41,6 +40,7 @@ mod stern;
 mod supports;
 #[cfg(test)]
 mod supports_tests;
+mod terrapin;
 mod upper_flaps;
 mod windscreen;
 mod wing;

@@ -54,6 +54,8 @@ pub(super) const IRONCLAD: &[&str] = &[
     "dbr_rear_lower_detatch_panel_02",
 ];
 
+pub(super) const CUTLASS: &[&str] = &["Body", "Thruster_Main_Left", "Thruster_Main_Right"];
+
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn flight_panels_keep_their_coatings_and_supporting_surfaces() -> Result<(), Box<dyn Error>> {
@@ -112,6 +114,29 @@ fn check(
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn cutlass_preserves_the_hull_openings_and_both_engine_recesses() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    for (ship, nodes) in [
+        ("DRAK_Cutlass_Blue", CUTLASS),
+        ("DRAK_Cutlass_Red", CUTLASS),
+        ("DRAK_Cutlass_Black", CUTLASS.get(1..).ok_or("fairings")?),
+    ] {
+        check(&mut resolver, &models, ship, 3, 2, nodes)?;
+        let edition = format!("{ship}_BIS2950");
+        if resolver.entities().by_class_name(&edition).is_some() {
+            check(&mut resolver, &models, &edition, 3, 2, nodes)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;
@@ -125,16 +150,9 @@ fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Err
     verify("ORIG_m50", 1, 0, &["Body"])?;
     let underside = ["Pod", "Pod_damage", "Body_Panels_02", "Body_Damage"];
     verify("BANU_Defender", 3, 2, &underside)?;
-    verify("DRAK_Cutlass_Red", 3, 2, &["Body"])?;
     for ship in ["DRAK_Ironclad", "DRAK_Ironclad_Assault"] {
         verify(ship, 3, 2, IRONCLAD)?;
     }
-    verify(
-        "DRAK_Cutlass_Black",
-        3,
-        2,
-        &["Thruster_Main_Left", "Thruster_Main_Right"],
-    )?;
     for ship in [
         "CRUS_Spirit_C1",
         "CRUS_Spirit_C1_Civilian",

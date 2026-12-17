@@ -80,14 +80,21 @@ pub(in crate::build_shell) fn covered_underside(
     Some(matched >= super::MIN_COMPARISONS)
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::build_shell) enum DepthChange {
+    Flush,
+    Recessed,
+}
+
 pub(in crate::build_shell) fn mirrored(
     panel: &Section<'_>,
+    change: DepthChange,
     original: impl Fn(u16) -> bool,
     replacement: impl Fn(u16) -> bool,
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
     let bounds = bounds(panel)?;
-    let grid = Grid::new(bounds, Layout::Combined);
+    let grid = Grid::new(bounds, Layout::Lined);
     if f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance {
         return Some(false);
     }
@@ -105,7 +112,13 @@ pub(in crate::build_shell) fn mirrored(
     let mut matched = 0;
     let mut paired = 0;
     for (a, b) in before.chunks_exact(width).zip(after.chunks_exact(width)) {
-        let changed = |(&old, &new): (&f64, &f64)| (old - new).abs() <= grid.tolerance;
+        let changed = |(&old, &new): (&f64, &f64)| match change {
+            DepthChange::Flush => (old - new).abs() <= grid.tolerance,
+            DepthChange::Recessed => {
+                let depth = old - new;
+                depth > grid.tolerance && depth <= grid.separation
+            }
+        };
         let row = || a.iter().zip(b).map(changed);
         for (left, right) in row().zip(row().rev()) {
             matched += usize::from(left);
@@ -119,6 +132,7 @@ pub(in crate::build_shell) fn mirrored(
 pub(in crate::build_shell) enum Area {
     RightPanel,
     BothTips,
+    TipDecals,
 }
 
 /// Checks both exposed upper finishes against a common reflected reference.
@@ -132,7 +146,14 @@ pub(in crate::build_shell) fn reflected(
 ) -> Option<bool> {
     let grid = match area {
         Area::RightPanel => Grid::new(bounds(right)?, Layout::Combined),
-        Area::BothTips => Grid::new(right.reference_bounds(&replacement)?, Layout::Lined),
+        Area::BothTips | Area::TipDecals => {
+            let mut grid = Grid::new(right.reference_bounds(&replacement)?, Layout::Lined);
+            if matches!(area, Area::TipDecals) {
+                // A decal can sit less than one millimetre above its paint.
+                grid.tolerance = 0.;
+            }
+            grid
+        }
     };
     let mut reflected = left.frame;
     let [lateral, ..] = &mut reflected.rows;
@@ -146,7 +167,9 @@ pub(in crate::build_shell) fn reflected(
     let after = candidate(&right.frame, right.fine)?;
     let opposite = match area {
         Area::RightPanel => candidate(&reflected, left.coarse)?,
-        Area::BothTips => visible(&reflected, left.coarse, &grid, top, original, &opaque)?,
+        Area::BothTips | Area::TipDecals => {
+            visible(&reflected, left.coarse, &grid, top, original, &opaque)?
+        }
     };
     let reference = candidate(&reflected, left.fine)?;
     let mut matched = 0;

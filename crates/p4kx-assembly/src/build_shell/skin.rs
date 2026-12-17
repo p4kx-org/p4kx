@@ -19,6 +19,7 @@ const TIP: &str = "Panel_LF_Paint_Tertiary_C";
 pub(super) enum OpenSkin {
     Triangle(usize),
     Nose(usize),
+    Inset(usize),
     WingRoots { body: usize, wings: [usize; 2] },
 }
 
@@ -26,6 +27,14 @@ impl OpenSkin {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
         if coarse.level != 3 {
             return None;
+        }
+        if model.name.eq_ignore_ascii_case("ANVL_Hornet_F7A_MK1.cga")
+            && library.path.eq_ignore_ascii_case(
+                "objects/spaceships/ships/anvl/hornet/f7a_mk1/anvl_hornet_f7_mk1_a.mtl",
+            )
+        {
+            let root = hierarchy::unique(model, "ANVL_Hornet_F7A_MK1")?;
+            return hierarchy::child(model, root, "Body").map(Self::Inset);
         }
         if model.name.eq_ignore_ascii_case("AEGS_Avenger.cga")
             && AVENGER
@@ -90,6 +99,14 @@ impl OpenSkin {
             Self::Triangle(node) => {
                 Some([hole::restored(model, node, coarse, fine, library)?].into())
             }
+            Self::Inset(node) => coverage::finish::mirrored(
+                &section(node)?,
+                coverage::finish::DepthChange::Recessed,
+                |id| pair::two_sided(library, id, "hull_metal_a"),
+                |id| pair::two_sided(library, id, "metal_dark_semigloss"),
+                opaque,
+            )?
+            .then_some([node].into()),
             Self::Nose(node) => {
                 coverage::gap::deck(&section(node)?, opaque)?.then_some([node].into())
             }

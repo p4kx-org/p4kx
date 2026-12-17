@@ -214,6 +214,7 @@ impl Levels<'_> {
             .any(|s| surface(s.material_id) == Some("metal_med"))
             || !coverage::finish::mirrored(
                 &body,
+                coverage::finish::DepthChange::Flush,
                 |id| surface(id) == Some("metal_dark"),
                 |id| surface(id) == Some("metal_med"),
                 |id| surface(id).is_some(),

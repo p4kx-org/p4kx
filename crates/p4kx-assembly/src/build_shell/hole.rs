@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
+use super::coverage::compound::Section;
 use super::split_panel::{self, Triangle};
 use super::{hierarchy, pair, panels};
 use crate::world_box::transform_point;
@@ -76,11 +77,13 @@ fn filled(
     false
 }
 
+pub(super) fn is_cutlass_red(model: &Model, library: &MaterialLibrary) -> bool {
+    model.name.eq_ignore_ascii_case("DRAK_Cutlass_Red.cga")
+        && library.path.eq_ignore_ascii_case(EXTERIOR)
+}
+
 pub(super) fn missing(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<usize> {
-    if coarse.level != 3
-        || !model.name.eq_ignore_ascii_case("DRAK_Cutlass_Red.cga")
-        || !library.path.eq_ignore_ascii_case(EXTERIOR)
-    {
+    if coarse.level != 3 || !is_cutlass_red(model, library) {
         return None;
     }
     let parent = hierarchy::unique(model, "DRAK_Cutlass_Red")?;
@@ -102,6 +105,10 @@ pub(super) fn restored(
     library: &MaterialLibrary,
 ) -> Option<usize> {
     let section = panels::section(model, body, coarse, fine, library)?;
+    repaired(&section, library)?.then_some(body)
+}
+
+pub(super) fn repaired(section: &Section<'_>, library: &MaterialLibrary) -> Option<bool> {
     let outer = split_panel::triangles(section.coarse, library, PAINT)?;
     let reference = split_panel::triangles(section.fine, library, PAINT)?;
     let (faces, tail) = section.coarse.indices.as_chunks::<3>();
@@ -114,7 +121,7 @@ pub(super) fn restored(
         .collect::<Option<BTreeSet<_>>>()?;
     let world =
         |tri: Triangle| tri.map(|point| transform_point(&section.frame, point.map(f32::from_bits)));
-    filled(&outer, &all, &reference, world).then_some(body)
+    Some(filled(&outer, &all, &reference, world))
 }
 
 #[cfg(test)]

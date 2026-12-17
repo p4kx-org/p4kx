@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks the four swivelling Terrapin nacelles from their outboard sides.
+//! Verifies the Terrapin's hinged panels, swivelling nacelles and underside.
 
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use super::coverage::compound::{self, Outside};
+use super::coverage::gap;
 use super::pair::{self, Pair};
 use super::{hierarchy, panels, supports};
 
@@ -43,19 +44,31 @@ pub(super) fn replacements(
     spare: usize,
 ) -> Option<BTreeSet<usize>> {
     let mut selected = flaps.restored(model, coarse, fine, library)?;
-    let remaining = spare.checked_sub(supports::cost(&selected, model, coarse, fine, library)?)?;
-    if let Some(pods) = restored(model, coarse, fine, library, remaining) {
-        selected.extend(pods);
+    let mut remaining =
+        spare.checked_sub(supports::cost(&selected, model, coarse, fine, library)?)?;
+    let charge = |nodes: &BTreeSet<usize>, budget| {
+        nodes.iter().try_fold(budget, |left: usize, &node| {
+            let current = pair::mesh(coarse, node)?.positions.len();
+            let original = pair::mesh(fine, node)?.positions.len();
+            left.checked_sub(original.checked_sub(current)?)
+        })
+    };
+    for group in [nacelles, nose, underside] {
+        if let Some(nodes) = group(model, coarse, fine, library)
+            && let Some(spare) = charge(&nodes, remaining)
+        {
+            selected.extend(nodes);
+            remaining = spare;
+        }
     }
     Some(selected)
 }
 
-fn restored(
+fn nacelles(
     model: &Model,
     coarse: &Lod,
     fine: &Lod,
     library: &MaterialLibrary,
-    mut spare: usize,
 ) -> Option<BTreeSet<usize>> {
     let mut selected = BTreeSet::new();
     for (position, side) in [
@@ -69,9 +82,6 @@ fn restored(
             panels::section(model, shell, coarse, fine, library)?,
             panels::section(model, backing, coarse, fine, library)?,
         ];
-        for part in &parts {
-            spare = spare.checked_sub(part.extra_vertices()?)?;
-        }
         let paint = |id| {
             pair::two_sided(library, id, "Panel_LF_Paint_Primary_A")
                 || pair::two_sided(library, id, "Panel_LF_Paint_Primary_B")
@@ -82,4 +92,46 @@ fn restored(
         selected.extend([shell, backing]);
     }
     Some(selected)
+}
+
+fn nose(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let pair = Pair::named(model, "nose", "dmg_nose")?.nodes();
+    let [shell, liner] = pair;
+    if model.nodes.get(shell)?.parent != Some(hierarchy::unique(model, "body")?) {
+        return None;
+    }
+    let skin = panels::section(model, shell, coarse, fine, library)?;
+    panels::section(model, liner, coarse, fine, library)?;
+    gap::deck(&skin, |id| pair::opaque(library, id).is_some())?.then_some(pair.into())
+}
+
+fn underside(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let [shell, backing] = Pair::named(model, "Body_Bottom", "dmg_Body_Bottom")?.nodes();
+    let section = |node| panels::section(model, node, coarse, fine, library);
+    let panels = [section(shell)?, section(backing)?];
+    let opaque = |id| pair::opaque(library, id).is_some();
+    if model.nodes.get(shell)?.parent != Some(hierarchy::unique(model, "body")?)
+        || !compound::backed(&panels, opaque, |id| lining(library, id), Outside::Lower)?
+    {
+        return None;
+    }
+    let mut group = BTreeSet::from([shell, backing]);
+    for name in ["vent_flap_bottom_left", "vent_flap_bottom_right"] {
+        let flap = hierarchy::child(model, shell, name)?;
+        if !gap::flap(&section(flap)?, opaque)? {
+            return None;
+        }
+        group.insert(flap);
+    }
+    Some(group)
 }

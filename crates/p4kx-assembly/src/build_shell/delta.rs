@@ -5,9 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_model::{Lod, MaterialLibrary, Model};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::coverage::compound::{self, Outside};
+use super::coverage::finish::{self, Area};
 use super::{hierarchy, pair, panels};
 
 const EXTERIOR: &str = "objects/spaceships/ships/aegs/eclipse/aegs_eclipse";
@@ -36,6 +37,45 @@ fn lining(library: &MaterialLibrary, id: u16) -> bool {
         ) && mat.shader.eq_ignore_ascii_case("Illum")
             && pair::masked(mat)
     })
+}
+
+fn marked_tips(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    mut spare: usize,
+) -> Option<[usize; 2]> {
+    let tip = |side: &str| {
+        let hinge = hierarchy::unique(model, &format!("helper_wingtip_{side}_04"))?;
+        let node = hierarchy::child(model, hinge, &format!("wingtip_{side}"))?;
+        panels::section(model, node, coarse, fine, library)
+    };
+    let right = tip("right")?;
+    let left = tip("left")?;
+    let has_lens = |mesh: &Mesh| {
+        mesh.submeshes.iter().any(|s| {
+            s.index_count > 0
+                && library
+                    .material(s.material_id)
+                    .is_some_and(|m| m.name == "glass_exterior" && m.is_glass() && !m.hidden())
+        })
+    };
+    for panel in [&right, &left] {
+        spare = spare.checked_sub(panel.extra_vertices()?)?;
+        if has_lens(panel.coarse) || !has_lens(panel.fine) {
+            return None;
+        }
+    }
+    let paint = |id| pair::two_sided(library, id, "paint_grey");
+    let decal = |id| {
+        library.material(id).is_some_and(|m| {
+            m.name == "ext_decals" && m.shader.eq_ignore_ascii_case("MeshDecal") && !m.hidden()
+        })
+    };
+    let obstruction = |id| decal(id) || pair::opaque(library, id).is_some();
+    finish::reflected(&right, &left, Area::TipDecals, paint, decal, obstruction)?
+        .then_some([right.fine.node, left.fine.node])
 }
 
 impl Delta {
@@ -111,6 +151,12 @@ impl Delta {
             }
         }
         let [body, nose] = self.center;
-        covered(&[panel(body)?, panel(nose)?], Outside::Upper)?.then_some(selected)
+        if !covered(&[panel(body)?, panel(nose)?], Outside::Upper)? {
+            return None;
+        }
+        if let Some(tips) = marked_tips(model, coarse, fine, library, spare) {
+            selected.extend(tips);
+        }
+        Some(selected)
     }
 }

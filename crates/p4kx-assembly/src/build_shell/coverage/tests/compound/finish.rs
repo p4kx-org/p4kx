@@ -48,6 +48,7 @@ fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box
     let matched = |candidate: &Mesh| {
         finish::mirrored(
             &section(&original, candidate, 0.),
+            finish::DepthChange::Flush,
             |id| id == 0,
             |id| id == 1,
             |_| true,
@@ -68,6 +69,62 @@ fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box
     let mut behind = coat(1)?;
     behind.submeshes.first_mut().ok_or("bottom")?.material_id = 2;
     assert_eq!(matched(&behind), Some(false));
+    Ok(())
+}
+
+#[test]
+fn mirrored_recess_requires_two_visible_inward_shifts_within_one_cell() -> Result<(), Box<dyn Error>>
+{
+    let coat = |depth, slot| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = panel(depth, 1., slot)?;
+        for point in &mut mesh.positions {
+            point[0] -= 0.5;
+        }
+        Ok(mesh)
+    };
+    let original = coat(0., 0)?;
+    let inset = |mesh: &Mesh| {
+        finish::mirrored(
+            &section(&original, mesh, 0.),
+            finish::DepthChange::Recessed,
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    assert_eq!(inset(&coat(0.03, 1)?), Some(true));
+    for depth in [-0.03, 0., 0.0005, 0.1] {
+        assert_eq!(inset(&coat(depth, 1)?), Some(false), "depth {depth}");
+    }
+    let mut one_side = coat(0.03, 1)?;
+    for point in one_side.positions.iter_mut().take(4) {
+        point[0] = point[0].max(0.);
+    }
+    assert_eq!(inset(&one_side), Some(false));
+    Ok(())
+}
+
+#[test]
+fn decals_must_lie_above_the_paint_on_both_tips() -> Result<(), Box<dyn Error>> {
+    let original = panel(0., 1., 0)?;
+    let coat = |depth| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = panel(1., depth, 0)?;
+        mesh.submeshes.last_mut().ok_or("decal")?.material_id = 1;
+        Ok(mesh)
+    };
+    let raised = coat(1.0005)?;
+    for (depth, expected) in [(1.0005, true), (1., false), (0.9995, false)] {
+        let other = coat(depth)?;
+        let exposed = finish::reflected(
+            &section(&original, &raised, 1.),
+            &section(&original, &other, -2.),
+            finish::Area::TipDecals,
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        );
+        assert_eq!(exposed, Some(expected));
+    }
     Ok(())
 }
 

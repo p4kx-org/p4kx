@@ -71,6 +71,54 @@ fn required_nodes(raw: &Model, names: &[&str]) -> Result<BTreeSet<usize>, Box<dy
         .collect()
 }
 
+pub(super) const ECLIPSE: &[&str] = &[
+    "body",
+    "wing_left_broken",
+    "wing_right_broken",
+    "ladder_door",
+    "helper_nose_00",
+    "fins_tail",
+    "wing_left",
+    "wing_left_2D_dmg",
+    "wing_right",
+    "tail",
+    "nose",
+    "front_gearbay_door_left",
+    "front_gearbay_door_right",
+];
+
+fn eclipse_core(
+    raw: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    lib: &MaterialLibrary,
+) -> Result<BTreeSet<usize>, Box<dyn Error>> {
+    let core = required_nodes(raw, ECLIPSE)?;
+    let left = hierarchy::unique(raw, "wingtip_left").ok_or("left tip")?;
+    let mut unpaired = fine.clone();
+    let mesh = unpaired
+        .meshes
+        .iter_mut()
+        .find(|mesh| mesh.node == left)
+        .ok_or("left mesh")?;
+    // Keep material IDs and triangle counts identical while removing one decal footprint.
+    for sub in &mesh.submeshes {
+        if lib
+            .material(sub.material_id)
+            .is_some_and(|m| m.name == "ext_decals")
+        {
+            mesh.indices
+                .get_mut(sub.first_index..sub.first_index + sub.index_count)
+                .ok_or("decal range")?
+                .fill(0);
+        }
+    }
+    let group = supports::find(raw, coarse, lib).ok_or("delta wing")?;
+    let selected = group.select(raw, coarse, &unpaired, lib, usize::MAX);
+    assert_eq!(selected.as_ref(), Some(&core), "unpaired tip markings");
+    Ok(core)
+}
+
 fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
     if names.contains(&"tail_wing_right") {
         Some(&["dmg_body"])
@@ -80,27 +128,26 @@ fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
         super::HYUN.get(..5)
     } else if names == super::recessed::IRONCLAD {
         Some(&["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"])
+    } else if names == super::recessed::CUTLASS {
+        Some(&["Body"])
     } else if names.contains(&"Pod_damage") {
         Some(&["Pod", "Pod_damage"])
     } else if names.contains(&"spoiler_mid") {
         Some(&["spoiler_mid", "spoiler_mid_guts"])
-    } else if names == super::joints::ASGARD {
-        super::joints::ASGARD.split_last().map(|(_, flaps)| flaps)
-    } else if names == super::joints::TERRAPIN {
-        Some(&["Flap_Top_left", "Flap_Top_right"])
     } else {
         None
     }
 }
 
-fn pulse_budget(
+fn group_budgets(
+    sections: &[&[&str]],
     raw: &Model,
     selected: &Lod,
     fine: &Lod,
     select: impl Fn(usize) -> BTreeSet<usize>,
 ) -> Result<(), Box<dyn Error>> {
     let mut groups = Vec::new();
-    for names in super::recessed::PULSE_GROUPS {
+    for &names in sections {
         let nodes = required_nodes(raw, names)?;
         let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
         let cost = added_vertices(meshes, selected, fine)?;
@@ -124,6 +171,35 @@ fn pulse_budget(
     Ok(())
 }
 
+fn ordered_groups(names: &[&str]) -> Option<&'static [&'static [&'static str]]> {
+    if names.contains(&"component_housing_mesh") {
+        Some(&super::recessed::PULSE_GROUPS)
+    } else if names.contains(&"Flap_Top_left") {
+        Some(&super::underside::TERRAPIN_GROUPS)
+    } else {
+        None
+    }
+}
+
+fn asgard_budget(
+    raw: &Model,
+    selected: &Lod,
+    fine: &Lod,
+    select: impl Fn(usize) -> BTreeSet<usize> + Copy,
+) -> Result<(), Box<dyn Error>> {
+    let wings = required_nodes(raw, super::joints::ASGARD_WINGS)?;
+    check_partial(selected, fine, &wings, select)?;
+    let meshes = fine.meshes.iter().filter(|mesh| wings.contains(&mesh.node));
+    let cost = added_vertices(meshes, selected, fine)?;
+    let extra = |limit| {
+        let mut selected = select(cost + limit);
+        assert!(wings.is_subset(&selected));
+        selected.retain(|node| !wings.contains(node));
+        selected
+    };
+    group_budgets(&super::joints::ASGARD_GROUPS, raw, selected, fine, extra)
+}
+
 pub(super) fn budget(
     raw: &Model,
     finer: &Model,
@@ -139,14 +215,30 @@ pub(super) fn budget(
         let candidates = build_shell::candidates(raw, lib);
         build_shell::replacements(candidates, raw, finer, lib, input, budget)
     };
-    let mut complete = select(added);
-    assert_eq!(complete.len(), names.len(), "{names:?}");
+    let complete = select(added);
+    assert_eq!(complete, required_nodes(raw, names)?, "{names:?}");
     if names.contains(&"Front_Bot") {
         return argo_budget(raw, selected, fine, lib, complete, select);
     }
-    if names.contains(&"component_housing_mesh") {
-        return pulse_budget(raw, selected, fine, select);
+    if let Some(groups) = ordered_groups(names) {
+        return group_budgets(groups, raw, selected, fine, select);
     }
+    if names.starts_with(super::joints::ASGARD_WINGS) {
+        return asgard_budget(raw, selected, fine, select);
+    }
+    partial_budget(raw, fine, lib, names, complete, added, select)
+}
+
+fn partial_budget(
+    raw: &Model,
+    fine: &Lod,
+    lib: &MaterialLibrary,
+    names: &[&str],
+    mut complete: BTreeSet<usize>,
+    added: usize,
+    select: impl Fn(usize) -> BTreeSet<usize>,
+) -> Result<(), Box<dyn Error>> {
+    let selected = raw.lods.first().ok_or("source level")?;
     let exact = |nodes: &BTreeSet<usize>| -> Result<usize, Box<dyn Error>> {
         let limit = supports::cost(nodes, raw, selected, fine, lib).ok_or("group cost")?;
         assert_eq!(&select(limit), nodes);
@@ -160,6 +252,8 @@ pub(super) fn budget(
     }
     let expected = if let Some(first) = first_group(names) {
         required_nodes(raw, first)?
+    } else if names.starts_with(ECLIPSE) {
+        eclipse_core(raw, selected, fine, lib)?
     } else if names == super::joints::STINGRAY {
         let wings = required_nodes(raw, &["body", "wing_left", "wing_right"])?;
         assert_eq!(partial, wings);

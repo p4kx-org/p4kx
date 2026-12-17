@@ -9,7 +9,7 @@ use p4kx_model::{Mesh, Transform};
 
 use super::plates;
 use crate::build_shell::coverage::compound::{self, Section};
-use crate::build_shell::coverage::glazing;
+use crate::build_shell::coverage::{gap, glazing, recess};
 
 fn panel(low: f32, high: f32, slot: u16) -> Result<Mesh, Box<dyn Error>> {
     let mut mesh = plates(low, high)?;
@@ -259,7 +259,7 @@ fn recess_requires_a_visible_back_wall_behind_the_rim() -> Result<(), Box<dyn Er
     let test = |coarse: &Mesh, fine: &Mesh| {
         let mut opening = section(coarse, fine, 0.);
         opening.frame.rows.swap(1, 2);
-        super::super::recess::open(&opening, |id| id == 2, |id| id == 0, |id| id == 1)
+        recess::open(&opening, |id| id == 2, |id| id == 0, |id| id == 1)
     };
     assert_eq!(test(&cap, &cap), None);
     inset.positions.truncate(4);
@@ -322,6 +322,59 @@ fn the_window_needs_a_real_gap_across_the_shared_surface() -> Result<(), Box<dyn
     assert_eq!(restores(&separated, &separated), Some(false));
     assert_eq!(restores(&flat, &flipped), Some(false));
     assert_eq!(restores(&flat, &distant), Some(false));
+    Ok(())
+}
+
+#[test]
+fn flap_accepts_small_depth_changes_only_for_a_restored_patch() -> Result<(), Box<dyn Error>> {
+    let mut coarse = panel(0., 0.1, 0)?;
+    for [x, _, _] in &mut coarse.positions {
+        *x *= 0.75;
+    }
+    let fine = panel(0.02, 0.12, 0)?;
+    let shifted = panel(0.2, 0.3, 0)?;
+    let surface = section(&coarse, &fine, 0.);
+    let skin = |id| id == 0;
+    assert_eq!(gap::flap(&surface, skin), Some(true));
+    assert_eq!(gap::deck(&surface, skin), Some(false));
+    for (before, after) in [(&fine, &coarse), (&coarse, &shifted), (&fine, &fine)] {
+        assert_eq!(gap::flap(&section(before, after, 0.), skin), Some(false));
+    }
+    Ok(())
+}
+
+#[test]
+fn cutlass_recess_requires_an_exposed_and_stationary_lining() -> Result<(), Box<dyn Error>> {
+    let cover = panel(0., 1., 0)?;
+    let open = panel(0., 0.1, 0)?;
+    let flush = panel(0., 0.5, 0)?;
+    let floor = panel(0., 0.5, 1)?;
+    let shifted = panel(0., 0.6, 1)?;
+    let restores = |deck, reference, offset| {
+        recess::uncovered(
+            &section(&cover, deck, 0.),
+            &section(&floor, reference, offset),
+            |id| id == 0,
+            |id| id == 1,
+        )
+    };
+    assert_eq!(restores(&open, &floor, 0.), Some(true));
+    assert_eq!(restores(&cover, &floor, 0.), Some(false));
+    assert_eq!(restores(&flush, &floor, 0.), Some(false));
+    assert_eq!(restores(&open, &shifted, 0.), Some(false));
+    assert_eq!(restores(&open, &floor, 2.), Some(false));
+    let mut blocked = panel(0.5, 0.75, 1)?;
+    blocked.submeshes.last_mut().ok_or("top")?.material_id = 2;
+    assert_eq!(restores(&open, &blocked, 0.), Some(false));
+    assert_eq!(
+        recess::uncovered(
+            &section(&cover, &open, 0.),
+            &section(&blocked, &floor, 0.),
+            |id| id == 0,
+            |id| id == 1,
+        ),
+        Some(false)
+    );
     Ok(())
 }
 

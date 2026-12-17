@@ -1,10 +1,61 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks the rear depth of an opening relative to its original rim.
+//! Checks the depth of a recess against its rim or lining.
+
+use p4kx_model::{Mesh, Transform};
 
 use super::compound::Section;
-use super::{Coverage, Faces, Grid, Layout, WorldBox};
+use super::{Coverage, Depth, Faces, Grid, Layout, WorldBox};
+
+fn top(
+    grid: &Grid,
+    mesh: &Mesh,
+    frame: &Transform,
+    material: impl Fn(u16) -> bool,
+) -> Option<Vec<Depth>> {
+    let [xy, _, _] = Coverage::of(mesh, grid, Some(frame), Faces::Both, &material)?.planes;
+    Some(xy)
+}
+
+/// Requires the finer deck to expose a stable lining on the retained section below it.
+pub(in crate::build_shell) fn uncovered(
+    deck: &Section<'_>,
+    base: &Section<'_>,
+    cap: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let grid = Grid::new(deck.reference_bounds(&cap)?, Layout::Combined);
+    let before = top(&grid, deck.coarse, &deck.frame, cap)?;
+    let after = top(&grid, deck.fine, &deck.frame, |_| true)?;
+    let visible = |mesh| {
+        let floors = top(&grid, mesh, &base.frame, &lining)?;
+        let covers = top(&grid, mesh, &base.frame, |id| !lining(id))?;
+        Some(
+            floors
+                .into_iter()
+                .zip(covers)
+                .map(|([floor, _], [cover, _])| {
+                    if floor > cover {
+                        floor
+                    } else {
+                        f64::NEG_INFINITY
+                    }
+                }),
+        )
+    };
+    let inner = visible(base.coarse)?;
+    let reference = visible(base.fine)?;
+    let shell = before.into_iter().zip(after);
+    let exposed = shell.zip(inner.zip(reference)).filter(
+        |&(([cover, _], [surface, _]), (floor, original))| {
+            cover - floor > grid.separation
+                && surface < floor - grid.tolerance
+                && (original - floor).abs() <= grid.tolerance
+        },
+    );
+    Some(exposed.count() >= super::MIN_COMPARISONS)
+}
 
 pub(in crate::build_shell) fn open(
     section: &Section<'_>,
