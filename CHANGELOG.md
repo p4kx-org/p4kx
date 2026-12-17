@@ -10,6 +10,220 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-17
+
+### Added
+
+- The catalog and Rust SDK expose shared interaction conditions, cockpit display lists
+  and views, UI loading distances and canvas operations. Location inventory registrations
+  and explicit redirects are also available in the standard catalog.
+- The catalog and Rust SDK expose ship wakes, thruster water effects, wind reactions,
+  movement modifiers, actor status effects and canvas style tags. Ordered slots keep their
+  original positions, including repeated wakes and explicit null references.
+- The Rust SDK can read compact ship, manufacturer and part indices and visit
+  nested equipment slots on the same parsed Archive. The ship index can include
+  Store slugs in the same pass. These calls skip interior placements and Catalog
+  JSON generation.
+- The SDK location visitor can select Catalog Contract Templates without
+  loading the full Template context or scanning Generator and Broker bodies.
+- The Rust SDK can visit compatible vehicles, logos and ordered palette slots
+  with `visit_paint_links`. Use `visit_slot_owners_parallel` for batches of
+  resolved equipment slots with a bounded number of owners in flight.
+- Filtered UI canvas queries include referenced styles, external colours and
+  ordered conditions. The standard catalog includes `uiStyles` and `uiExternalColors`.
+- The full and reduced catalogs identify the declared primary container, secondary slot
+  or absence of a match for each resolved default magazine attachment.
+- Incomplete default attachment lists in both catalogs include the authored port and target
+  when available, with separate reasons for source conflicts and gaps in export coverage.
+- The reduced Basetool catalog includes both authored range fields on beam actions,
+  each with its source state and unit in metres.
+- The reduced Basetool catalog includes standalone Items with resolved ports in
+  `loadouts`, including their default occupants. Cargo placements and base facts
+  remain scoped to ships and ground vehicles.
+- The reduced Basetool catalog keeps the three sourced counts of each Item
+  ammunition container, with the original owner and component keys.
+- The reduced Basetool catalog pairs missile configuration rows with their
+  corresponding explosive settings by physical Item and component slot.
+- The reduced Basetool catalog lists each resource container on a fuel tank
+  with its original capacity unit and links to allowed resources and groups.
+  Resolved ports include the physical target Record index for exact matches.
+- The reduced Basetool catalog includes each mission locality referenced by selected
+  contracts, with its original name and ordered links to starmap objects.
+- The reduced Basetool catalog reports the vehicle's own item port tags and
+  required item tags on each ship, separately from individual port constraints.
+- The reduced Basetool catalog reports each Cargo attachment's occupancy volume in its
+  original unit and its physical dimensions in metres. Consumers can compare these
+  measurements with cargo grid limits without hard-coding container sizes.
+- The reduced Basetool catalog includes throttle settings, laser modifiers and filter
+  modifiers for ship and personal mining lasers. Join each component to its item by owner GUID.
+
+### Changed
+
+- `entity glb` samples material images by default to match the viewer's Colours
+  export. This keeps the Hyun's dark hull finish without embedding images.
+  Use `--materials colours` to skip reading material images.
+- The reduced Basetool v1 catalog covers 83 paths and 72 completeness entries.
+  Update pinned strict validators before importing the expanded profile.
+- The GUI uses egui 0.38.1.
+
+### Fixed
+
+- Archive caches distinguish hotfixes with matching version numbers.
+  Comparisons show a short build identifier in the GUI and CLI. Direct catalog
+  builds stop if their input Archive changes during export.
+- A missing contract template can leave the title readable. The Basetool export keeps the
+  title and its translations and identifies the missing template on each affected sharing
+  or legality field. Unreadable values and their source layers stay unreadable.
+- At detail level 3, the Pisces keeps its painted sides and the MOLE retains
+  the paint on its aft thruster housings. The Carrack keeps its right wing
+  and rear trim finishes. The Freelancer DUR retains its recessed hull panels.
+- The Blender importer animates warning strips with constant horizontal
+  texture motion and reports texture export issues when opening a package.
+  GLB exports keep these strips static.
+- GLB exports and Blender packages apply emission masks to layered surfaces.
+- Blender Solid view can use paint colours sampled during PNG package
+  export. Export a fresh package and update the add-on to use these colours.
+  The Pulse LX retains its macro texture on metallic panels and the Shiv
+  uses the full reflection colour on bare metal.
+- Blender applies the Carrack’s shared shading map to both paint layers.
+  Solid view preserves paint under separate patterns and samples tinted
+  Dragonfly panels with RGB-only diffuse images.
+- Blender uses the authored detail strength and panel shading on
+  Caterpillar, Ironclad Assault and Crusader exterior paint. Inactive
+  detail maps no longer brighten ARGO and Star Runner paint.
+- Blender Solid view weights sampled paint and wear by surface area.
+  Small, densely triangulated patches no longer dominate the material
+  colour, and alternating UV islands contribute to the preview.
+- Blender keeps the tint of intact hull paint on the Apollo and F8C when a
+  packed detail image has a saturated red channel. Patterned detail remains visible.
+- Hull colours such as the F7CM's keep their diffuse image when the
+  inactive wear layer shares the image without a palette binding.
+- The Heartseeker's red hull panels use the tinted image on the Mk I
+  and the metallic reflection colour on the Mk II in sampled GLBs and Blender.
+- The viewer, sampled GLBs and Blender's Solid view shade flat palette
+  paint with its macro map on panels such as the Gladiator's grey hull.
+- The Aurora's tinted hull panels retain their diffuse texture in colour
+  previews when the primary layer supplies the only active paint.
+- The viewer, GLBs and Blender packages use the nearest complete landing gear
+  when a joint is missing on models such as the Gladiator, Cutter and Hull B.
+  At detail level 3, the MPUV's feet and side arms stay together and the
+  cabin steps keep their brackets on the cargo, transport and 1T variants.
+- GLB and Blender exports respect each decal's alpha cutoff when materials
+  share an image. Blender keeps texels exactly at the cutoff.
+- The base Freelancer keeps matching paint on its flaps and inner wing fairings
+  at detail level 3. The 890 Jump uses its panel finish around the airlock at level 1.
+- Blender's Solid view samples the exposed metal on MOLE and MOTH grilles.
+
+- The viewer, entity GLBs and Blender packages keep the MPUV cargo step
+  supports at detail levels 1 to 3. At level 3 they also recover the Hyun's
+  landing covers and the rear engine supports of the MOLE and MOTH.
+- The Hornet F7CM and Heartseeker keep the painted stripe under an empty
+  wing decal. At detail level 3 the Railen retains its wing panels,
+  windshield and frame. The Shiv keeps its nacelle paint at detail level 3
+  and its right shoulder paint at levels 2 and 3. The lining stays inside.
+- The Blender importer combines macro normals with layer normals and
+  respects the dielectric finish of the Tyilui's translucent edge layer.
+- The viewer skips inactive wear textures on intact paint, including the
+  Basher and Shiv. Worn panels can still share the same material slot.
+- Colour GLBs preserve the intact base paint and roughness on the Basher and Shiv.
+  On grey runtime displays such as the Shiv's, the viewer, GLBs and
+  Blender importer use the darker authored background when available.
+  This also applies to the Hull C's inactive glass displays.
+- In Textures mode the viewer uses the image opacity of translucent
+  buttons and warning strips. This preserves gaps in the artwork on
+  ships such as the Railen, 400i and Perseus.
+- The viewer applies vertex tint and opacity to the wing films of the
+  Talon and Talon Shrike. Grilles on the Pitbull and Liberator have their
+  openings in the textured viewer, texture GLBs and Blender renders.
+- Blender's Workbench material view uses the package paint and samples
+  mapped base colours on indexed opaque parts such as the Hyun's hull.
+  It also retains the F8's dark paint and samples macro shading on the
+  890 Jump, Ironclad and Perseus. It uses glass tints and vertex wear
+  for metallic finishes. The importer keeps dark metal under reflection maps and reads
+  static button images with their opacity on the 400i and Starlancer.
+- The Sabre Firebird and Peregrine ladder decals use their matching texture
+  at detail level 1 in the viewer, GLB exports and Blender packages.
+  The textured viewer also preserves cutouts on masked damage decals.
+- Layered ship components use four-way blend masks named `_blendmap` and
+  `_blendmap_diff` in the textured viewer, GLBs and Blender packages. The
+  Blender add-on keeps static monitor pictures on the Prospector and Starlifter.
+- The Caterpillar camera inserts use the colour shared by both glow maps
+  in the viewer, GLBs and Blender packages. Plain colour GLBs use the
+  shared colour only for matching geometry and archive digests.
+- The GLB exporter and Blender importer preserve zero reflection on supported
+  Gatac dashboard buttons and RSI warning strips.
+- Textured GLBs preserve the intact metal finish on the Basher and Shiv
+  where both wear maps are missing and no wear contributes.
+- The viewer, GLB exports and Blender importer keep the empty lift projection
+  transparent on the Hammerhead GS and Tiburon. At detail level 0 the four
+  San’tok.yāi landing gear rings use the matching panels’ shared base colour
+  when their own material is missing.
+
+- The 3D viewer uses material layers, paint and texture colours for ship hulls and fittings
+  that appeared white or black. It skips empty decals on the Origin 300 series and
+  respects the transparency of the Gatac Railen’s shield. The Hull C landing gear uses
+  the colours of its own texture region, and Origin 100 series doors match the hull paint.
+- The Idris-M bridge floor appears with the interior enabled. The Constellation Phoenix GS
+  and the Gatac Hyun show attachments at the positions defined by their models.
+  Docked snubs align with their carriers on the Constellation series, including the Mk V.
+- The viewer keeps detached interior geometry from shifting the camera away from the ship.
+  It also skips the temporary box at the Scorpius Antares camera mount.
+- The viewer and exports align rigid parts on the Asgard and Alpha Wolf at detail level 1
+  and lights on the Alpha Wolf at level 2. Mirrored parts on the Origin 300 series,
+  Fury, Scorpius and Perseus stay in position at reduced detail levels.
+- The viewer, GLB exports and Blender packages keep the lining behind the paint
+  on affected hull panels at reduced detail levels, including the Golem and Polaris.
+- GLB exports and the Blender add-on keep empty projections and camera helpers invisible.
+  Textured GLBs prioritise colour maps and can hold 512 images within the same pixel budget.
+  The add-on applies hull paint under ambient occlusion and respects vertex colours
+  and opacity masks. Stencil patterns no longer appear as bare metal.
+- GLB exports and Blender packages preserve display emission maps. Textured GLBs
+  combine panel colour with ambient occlusion, including the map's own tiling.
+  The Blender add-on preserves the glass tint on the Talon, the matte finish
+  on the Golem and the dark carbon fibre on the Merlin and Archimedes.
+  The Blender importer reads the reflection tiles on Drake trims and Gatac internal panels.
+  It uses the fabric's authored fibre reflectance and smoothness for the sheen
+  on Pulse, Razor and 85X upholstery.
+  Blender packages preserve the second UV set for camouflage stencils that request it
+  when the source provides varying coordinates. The add-on keeps solid paint beneath
+  neutral wear when both its diffuse and reflection images are unavailable.
+  The textured viewer, GLB and Blender importer preserve cutouts from a single
+  primary layer on grilles and structural panels.
+- The viewer, GLB and Blender keep unlit signal-only radar screens as
+  switched-off panels. Animated Ping effects use their own colour and light
+  strength without the noise pattern. Blender reports both static approximations.
+- Entity GLB colour exports in the viewer and CLI `--materials sampled` use the dark
+  panel colours of the Glaive and Scythe. Parts that share a diffuse atlas can take
+  different colours from their own regions of the image. These exports also sample
+  mapped metal layers and diffuse tiles without embedding images. On grilles and
+  structural panels with a cutout, only texels passing the alpha test contribute
+  to the flat colour. Textured exports retain the openings.
+- Textured GLBs keep the primary paint on unworn surfaces even when wear
+  images load for adjacent surfaces sharing the same material. With valid
+  UVs, intact paint keeps its normal and smoothness maps. Missing or repaired
+  UVs leave the primary colour and roughness in place. Where wear contributes
+  and its maps lack usable UVs, the viewer uses the same layer mix as the GLB.
+- The Colours preview and sampled GLB exports use the wear painted on each
+  hull panel. Areas sharing a material can now have different amounts of
+  wear. The Blender package keeps the per-vertex mask.
+- Panels with a separate neutral stencil can show both paint layers in
+  the Colours preview, sampled GLB exports and Blender's Solid view.
+- At detail level 3, the Tyilui keeps its four wings connected to the hull
+  in the viewer and exports when the matching finer geometry is available.
+- The viewer and exports keep engine attachment points on the Prospector,
+  Tiburon and Hammerhead GS without drawing the floating marker boxes.
+- Mantis wings with gaps in their outer rails use the connected original
+  pair when both wings fit the vertex budget.
+- At detail level 1, the C8X Pisces Expedition uses the dark hull tile on
+  both side panels in the viewer, GLB exports and Blender packages. Other
+  areas using the same secondary paint keep their original finish.
+- The 85X keeps its cockpit lining behind the canopy at detail level 3
+  when the original panel and trim fit the vertex budget.
+- At detail level 2 the Prowler uses the matching pair of front landing
+  covers and grilles when the finer panels cover the exposed grilles.
+- The reduced Basetool catalog includes available English and German game texts
+  for display keys on ship and item Loadout ports, including nested and unoccupied ports.
+
 ## [0.5.2] - 2026-12-13
 
 ### Added

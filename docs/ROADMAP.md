@@ -18,7 +18,10 @@ packages and the evidence needed before publication.
 | 0.4.0 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.0) | The 3D side: Assemblies, interiors, characters and armour, the Blender package and add-on, MFD screens and holograms, Wwise resolution; more catalog kinds with `schemaVersion` 2; P4KX's own theme and the smallest-window layout. Milestones M1 to M14 are complete |
 | 0.4.1 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.1) | The first follow-ups of the 3D, render, texture, material, character and Assembly work, further catalog kinds and documentation |
 | 0.4.2 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.2) | Creatures, hair, heads and skins, liveries and stencil decals in the primary decal colour, glass and layered materials, MFD screens with game variables, Direct3D 12 first in the window, audio (`.txtp` files, soundbank objects), exclusion Filters, folder conversion, portable file names, DataForge files without an Archive, and the contract kinds of the catalog (templates, broker entries, NPC and entity spawns, property values) |
-| 0.5.0 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/17) | Catalog schema v3, selective SDK queries, a reduced Basetool catalog, expanded Media and Assembly exports, and [native packages for all five targets](supported-platforms.md) |
+| 0.5.0 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.0) | Catalog schema v3, selective SDK queries, a reduced Basetool catalog, expanded Media and Assembly exports, and [native packages for all five targets](supported-platforms.md) |
+| 0.5.1 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.1) | Character body zones, location redirects and additional equipment and contract fields in the reduced catalog |
+| 0.5.2 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.2) | Container origin checks, cargo selections, platform package names and installer fixes |
+| 0.5.3 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/23) | Targeted SDK queries, hotfix identification, expanded Basetool data, ship materials and Blender import fixes |
 
 Each GitHub milestone tracks the remaining work for its release. The milestones M1 to M14
 below describe the completed v0.4.0 plan.
