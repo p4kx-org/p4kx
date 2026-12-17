@@ -30,6 +30,7 @@ mod recess;
 mod shoulder;
 mod side_pods;
 mod split_panel;
+mod spoiler;
 mod steps;
 mod stern;
 mod supports;

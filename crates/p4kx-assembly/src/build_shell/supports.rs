@@ -23,6 +23,7 @@ use super::rails::Rails;
 use super::recess::Recess;
 use super::shoulder::Shoulder;
 use super::side_pods::SidePods;
+use super::spoiler::Spoiler;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
 use super::{hierarchy, hole, lining, pair, split_panel, steps, windscreen};
@@ -148,6 +149,7 @@ pub(super) enum Group {
     Cabin(lining::Cabin),
     Canopy(Canopy),
     SidePods(SidePods),
+    Spoiler(Spoiler),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
     Terrapin(Panels),
@@ -184,6 +186,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .map(Group::Nose)
         .or_else(|| Recess::find(model, coarse, library).map(Group::Recess))
         .or_else(|| Rails::find(model, coarse, library).map(Group::Rails))
+        .or_else(|| Spoiler::find(model, coarse, library).map(Group::Spoiler))
         .or_else(|| Canopy::find(model, coarse, library).map(Group::Canopy))
         .or_else(|| Cladding::fuselage(model, coarse).map(Group::Cladding))
     {
@@ -266,6 +269,7 @@ impl Group {
     pub(super) const fn reference(&self, level: u32) -> u32 {
         match self {
             Self::Canopy(_)
+            | Self::Spoiler(_)
             | Self::Rails(_)
             | Self::Nose(_)
             | Self::Cladding(Cladding::Fuselage { .. }) => 1,
@@ -291,6 +295,7 @@ impl Group {
             }
         };
         match self {
+            Self::Spoiler(fin) => return fin.replacements(model, coarse, fine, library, spare),
             Self::Canopy(pane) => return pane.replacements(model, coarse, fine, library, spare),
             Self::SidePods(pods) => return pods.replacements(model, coarse, fine, library, spare),
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
