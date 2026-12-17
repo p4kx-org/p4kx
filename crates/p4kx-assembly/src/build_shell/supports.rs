@@ -266,7 +266,7 @@ impl Group {
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::UpperFlaps(flaps) => return flaps.restore(model, coarse, fine, library, spare),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
-            Self::OpenSkin(skin) => include(skin.restored(model, coarse, fine, library)?),
+            Self::OpenSkin(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
             Self::Arms(arms) => return arms.restored(model, coarse, fine, library, spare),
             Self::Covers(set) => return set.replacements(model, coarse, fine, library, spare),

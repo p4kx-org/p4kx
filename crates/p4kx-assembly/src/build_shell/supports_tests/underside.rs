@@ -52,8 +52,8 @@ fn hornet_insets_match_the_first_generation_hull() -> Result<(), Box<dyn Error>>
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
+    joints::matched_sources(&mut resolver, &models, "ANVL_Hornet_F7A_Mk1", &["Body"])?;
     for ship in [
-        "ANVL_Hornet_F7A_Mk1",
         "ANVL_Hornet_F7C",
         "ANVL_Hornet_F7CR",
         "ANVL_Hornet_F7CS",
@@ -61,7 +61,7 @@ fn hornet_insets_match_the_first_generation_hull() -> Result<(), Box<dyn Error>>
         "ANVL_Hornet_F7CM",
         "ANVL_Hornet_F7CM_Heartseeker",
     ] {
-        joints::matched_sources(&mut resolver, &models, ship, &["Body"])?;
+        joints::matched_sources(&mut resolver, &models, ship, &["Body", "EngineHousing"])?;
     }
     let control = joints::hull(&mut resolver, &models, "ANVL_Hornet_F7C_Mk2", 3)?;
     let root = control.root().ok_or("root")?;

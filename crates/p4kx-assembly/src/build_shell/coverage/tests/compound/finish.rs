@@ -73,6 +73,33 @@ fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box
 }
 
 #[test]
+fn mirrored_relief_needs_a_close_pair_across_the_hull_axis() -> Result<(), Box<dyn Error>> {
+    let original = panel(0., 1., 0)?;
+    let relief = |candidate: &Mesh, offset| {
+        finish::mirrored(
+            &section(&original, candidate, offset),
+            finish::DepthChange::Raised,
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    let raised = panel(-0.02, 1., 1)?;
+    assert_eq!(relief(&raised, -0.5), Some(true));
+    assert_eq!(relief(&raised, -0.498), Some(true));
+    assert_eq!(relief(&raised, -0.47), Some(false));
+    for depth in [-0.1, -0.0005, 0., 0.02] {
+        assert_eq!(relief(&panel(depth, 1., 1)?, -0.5), Some(false));
+    }
+    let mut one_side = raised;
+    for point in &mut one_side.positions {
+        point[0] *= 0.5;
+    }
+    assert_eq!(relief(&one_side, -0.5), Some(false));
+    Ok(())
+}
+
+#[test]
 fn mirrored_recess_requires_two_visible_inward_shifts_within_one_cell() -> Result<(), Box<dyn Error>>
 {
     let coat = |depth, slot| -> Result<Mesh, Box<dyn Error>> {

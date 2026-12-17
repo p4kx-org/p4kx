@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
-use super::{coverage, hierarchy, hole, pair, panels};
+use super::{coverage, hierarchy, hole, pair, panels, supports};
 
 const AVENGER: [&str; 2] = [
     "objects/spaceships/ships/aegs/avenger/aegs_avenger_exterior",
@@ -117,8 +117,61 @@ impl OpenSkin {
         None
     }
 
-    pub(super) fn restored(
+    pub(super) fn replacements(
         self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        supports::with_skin(
+            self.restored(model, coarse, fine, library)?,
+            spare,
+            |nodes| supports::cost(nodes, model, coarse, fine, library),
+            || self.housing(model, coarse, fine, library),
+        )
+    }
+
+    fn housing(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+    ) -> Option<BTreeSet<usize>> {
+        let Self::Inset(body) = self else {
+            return None;
+        };
+        let parent = if model.name.eq_ignore_ascii_case("ANVL_Hornet_F7CM.cga") {
+            hierarchy::child(model, body, "BodyRear")?
+        } else {
+            body
+        };
+        let node = hierarchy::child(model, parent, "EngineHousing")?;
+        let panel = panels::section(model, node, coarse, fine, library)?;
+        for finish in ["hull_metal_c", "metal_gunmetal"] {
+            let has = |mesh: &p4kx_model::Mesh| {
+                mesh.submeshes
+                    .iter()
+                    .any(|s| s.index_count > 0 && pair::two_sided(library, s.material_id, finish))
+            };
+            if has(panel.coarse) || !has(panel.fine) {
+                return None;
+            }
+        }
+        coverage::finish::mirrored(
+            &panel,
+            coverage::finish::DepthChange::Raised,
+            |id| pair::two_sided(library, id, "hull_metal_a"),
+            |id| pair::two_sided(library, id, "hull_metal_c"),
+            |id| pair::opaque(library, id).is_some(),
+        )?
+        .then_some([node].into())
+    }
+
+    fn restored(
+        &self,
         model: &Model,
         coarse: &Lod,
         fine: &Lod,
@@ -126,7 +179,7 @@ impl OpenSkin {
     ) -> Option<BTreeSet<usize>> {
         let section = |node| panels::section(model, node, coarse, fine, library);
         let opaque = |id| pair::opaque(library, id).is_some();
-        match self {
+        match *self {
             Self::Triangle(node) => {
                 Some([hole::restored(model, node, coarse, fine, library)?].into())
             }

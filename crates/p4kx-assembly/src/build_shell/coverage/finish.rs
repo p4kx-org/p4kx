@@ -84,6 +84,7 @@ pub(in crate::build_shell) fn covered_underside(
 pub(in crate::build_shell) enum DepthChange {
     Flush,
     Recessed,
+    Raised,
 }
 
 pub(in crate::build_shell) fn mirrored(
@@ -96,12 +97,25 @@ pub(in crate::build_shell) fn mirrored(
     let bounds = bounds(panel)?;
     let grid = match change {
         DepthChange::Flush => Grid::new(bounds, Layout::Lined),
+        DepthChange::Raised => {
+            let [left, front, low] = bounds.min();
+            let [right, rear, high] = bounds.max();
+            // Centre the rays on the hull axis when the side extents differ by less than a cell.
+            if (left + right).abs() * f32::from(super::COMBINED_RESOLUTION) >= right - left {
+                return Some(false);
+            }
+            let radius = right.max(-left);
+            let centred = WorldBox::around([[-radius, front, low], [radius, rear, high]])?;
+            Grid::new(centred, Layout::Lined)
+        }
         // Narrow recessed strips need two samples per axis within a standard cell.
         DepthChange::Recessed => {
             Grid::with_resolution(bounds, Layout::Lined, 2 * super::COMBINED_RESOLUTION)
         }
     };
-    if f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance {
+    if !matches!(change, DepthChange::Raised)
+        && f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance
+    {
         return Some(false);
     }
     let bottom = Outside::Lower;
@@ -120,8 +134,12 @@ pub(in crate::build_shell) fn mirrored(
     for (a, b) in before.chunks_exact(width).zip(after.chunks_exact(width)) {
         let changed = |(&old, &new): (&f64, &f64)| match change {
             DepthChange::Flush => (old - new).abs() <= grid.tolerance,
-            DepthChange::Recessed => {
-                let depth = old - new;
+            DepthChange::Recessed | DepthChange::Raised => {
+                let depth = if matches!(change, DepthChange::Raised) {
+                    new - old
+                } else {
+                    old - new
+                };
                 depth > grid.tolerance && depth <= grid.separation
             }
         };

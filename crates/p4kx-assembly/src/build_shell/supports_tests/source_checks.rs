@@ -128,7 +128,7 @@ fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
         super::HYUN.get(..5)
     } else if names == super::recessed::IRONCLAD {
         Some(&["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"])
-    } else if names == super::recessed::CUTLASS {
+    } else if names == super::recessed::CUTLASS || names == ["Body", "EngineHousing"] {
         Some(&["Body"])
     } else if names.contains(&"Pod_damage") {
         Some(&["Pod", "Pod_damage"])
