@@ -323,7 +323,7 @@ impl Group {
             }
             Self::Supports(nodes) => {
                 include(nodes);
-                deck::extend_roof(&mut selected, model, coarse, fine, library, spare);
+                deck::extend_mounts(&mut selected, model, coarse, fine, library, spare);
             }
             Self::Railen { panels, body } => {
                 include(panels);

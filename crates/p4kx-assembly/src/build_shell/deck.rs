@@ -9,7 +9,7 @@ use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use super::bay::Bay;
 use super::coverage::compound::Projection;
-use super::{coverage::compound, hierarchy, pair, supports};
+use super::{coverage::compound, hierarchy, pair, panels, supports};
 use crate::world_box;
 
 #[derive(Clone, Copy, Debug)]
@@ -24,29 +24,83 @@ struct Group {
     fixed: BTreeSet<usize>,
 }
 
-pub(super) fn extend_roof(
-    selected: &mut BTreeSet<usize>,
+fn installed<'a>(
+    model: &Model,
+    id: usize,
+    coarse: &'a Lod,
+    library: &MaterialLibrary,
+) -> Option<compound::Section<'a>> {
+    let current = pair::mesh(coarse, id)?;
+    if current.origin()?.lod != coarse.level
+        || model.nodes.get(id)?.is_helper()
+        || !pair::usable(current, library)
+    {
+        return None;
+    }
+    Some(compound::Section {
+        coarse: current,
+        fine: current,
+        frame: world_box::node_chain(model, id)?,
+    })
+}
+
+fn floor(
     model: &Model,
     coarse: &Lod,
     fine: &Lod,
     library: &MaterialLibrary,
     spare: usize,
-) {
-    let Some(roof @ Deck::Roof) = Deck::find(model) else {
-        return;
+) -> Option<usize> {
+    let front = hierarchy::unique(model, "Front")?;
+    let node = hierarchy::child(model, front, "Front_Bot")?;
+    let lining = hierarchy::child(model, front, "Dmg_Front")?;
+    let panel = panels::section(model, node, coarse, fine, library)?;
+    if panel.extra_vertices()? > spare {
+        return None;
+    }
+    let backing = installed(model, lining, coarse, library)?;
+    let skin = |id| {
+        matches!(
+            pair::opaque(library, id),
+            Some(
+                "metal_glossy_black_low"
+                    | "paint_secondary_lightgrey_low"
+                    | "paint_secondary_darkgrey_low"
+            )
+        )
     };
+    let inner = |id| Deck::Roof.inner(library, id);
+    compound::backed(&[panel, backing], skin, inner, compound::Outside::Lower)?.then_some(node)
+}
+
+pub(super) fn extend_mounts(
+    selected: &mut BTreeSet<usize>,
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    mut spare: usize,
+) {
+    let roof = matches!(Deck::find(model), Some(Deck::Roof));
+    if !roof && !model.name.eq_ignore_ascii_case("argo_moth.cga") {
+        return;
+    }
     let Some(source) = selected
         .first()
         .and_then(|&id| pair::mesh(fine, id)?.origin())
     else {
         return;
     };
-    if let Some(panels) = roof.replacements(model, coarse, fine, library, spare)
-        && panels
-            .iter()
-            .all(|&id| pair::mesh(fine, id).and_then(p4kx_model::Mesh::origin) == Some(source))
+    let same_source = |id| pair::mesh(fine, id).and_then(p4kx_model::Mesh::origin) == Some(source);
+    if roof
+        && let Some((panels, remaining)) = Deck::Roof.covered(model, coarse, fine, library, spare)
+        && panels.iter().copied().all(same_source)
     {
         selected.extend(panels);
+        spare = remaining;
+    }
+    if let Some(panel) = floor(model, coarse, fine, library, spare).filter(|&id| same_source(id)) {
+        selected.insert(panel);
     }
 }
 
@@ -123,41 +177,29 @@ impl Deck {
         }
     }
 
-    pub(super) fn replacements(
+    fn covered(
         self,
         model: &Model,
         coarse: &Lod,
         fine: &Lod,
         library: &MaterialLibrary,
         spare: usize,
-    ) -> Option<BTreeSet<usize>> {
+    ) -> Option<(BTreeSet<usize>, usize)> {
         if (coarse.level, fine.level) != (3, 2) {
             return None;
         }
-        let Group { mut panels, fixed } = self.nodes(model)?;
+        let Group { panels, fixed } = self.nodes(model)?;
         let remaining =
             spare.checked_sub(supports::cost(&panels, model, coarse, fine, library)?)?;
         let sections = panels
             .iter()
             .chain(&fixed)
             .map(|&id| {
-                let current = pair::mesh(coarse, id)?;
-                if current.origin()?.lod != coarse.level
-                    || model.nodes.get(id)?.is_helper()
-                    || !pair::usable(current, library)
-                {
-                    return None;
+                let mut section = installed(model, id, coarse, library)?;
+                if !fixed.contains(&id) {
+                    section.fine = pair::mesh(fine, id)?;
                 }
-                let fine = if fixed.contains(&id) {
-                    current
-                } else {
-                    pair::mesh(fine, id)?
-                };
-                Some(compound::Section {
-                    coarse: current,
-                    fine,
-                    frame: world_box::node_chain(model, id)?,
-                })
+                Some(section)
             })
             .collect::<Option<Vec<_>>>()?;
         let outer = |id| pair::opaque(library, id).is_some_and(|name| self.exterior(name));
@@ -167,10 +209,18 @@ impl Deck {
             Self::Bay => Projection::TopAndBottom,
             Self::Spine => Projection::TwoSidedTop,
         };
-        let covered = compound::decks(&sections, outer, inner, projection)?;
-        if !covered {
-            return None;
-        }
+        compound::decks(&sections, outer, inner, projection)?.then_some((panels, remaining))
+    }
+
+    pub(super) fn replacements(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        let (mut panels, remaining) = self.covered(model, coarse, fine, library, spare)?;
         if matches!(self, Self::Bay) {
             Bay {
                 model,

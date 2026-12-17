@@ -87,12 +87,13 @@ pub(super) fn budget(
             budget,
         )
     };
-    let mut partial = select(added.checked_sub(1).ok_or("empty group")?);
-    let complete = select(added);
+    let mut complete = select(added);
     assert_eq!(complete.len(), names.len(), "{names:?}");
-    let expected = if names.contains(&"Front_Top") {
-        required_nodes(raw, super::MOUNTS)?
-    } else if names.contains(&"Pod_damage") {
+    if names.contains(&"Front_Bot") {
+        return argo_budget(raw, selected, fine, lib, complete, select);
+    }
+    let mut partial = select(added.checked_sub(1).ok_or("empty group")?);
+    let expected = if names.contains(&"Pod_damage") {
         required_nodes(raw, &["Pod", "Pod_damage"])?
     } else if names.contains(&"spoiler_mid") {
         required_nodes(raw, &["spoiler_mid", "spoiler_mid_guts"])?
@@ -109,9 +110,8 @@ pub(super) fn budget(
         partial = select(limit.checked_sub(1).ok_or("cover budget")?);
         required_nodes(raw, &["body"])?
     } else if names.iter().any(|n| n.starts_with("mesh_door_fan_")) {
-        let mut doors = complete;
-        assert!(doors.remove(&hierarchy::unique(raw, "Nose").ok_or("nose")?));
-        doors
+        assert!(complete.remove(&hierarchy::unique(raw, "Nose").ok_or("nose")?));
+        complete
     } else if names.contains(&"Wing_Right") {
         let mut wings = complete;
         for part in ["Nose", "Body", "Tail"] {
@@ -123,9 +123,8 @@ pub(super) fn budget(
         partial = select(cost.checked_sub(1).ok_or("wings")?);
         required_nodes(raw, &["WingFlap_Right", "Wingflap_Left"])?
     } else if names == super::WINGS {
-        let body = hierarchy::unique(raw, "body").ok_or("body")?;
-        assert!(complete.contains(&body));
-        complete.into_iter().filter(|&id| id != body).collect()
+        assert!(complete.remove(&hierarchy::unique(raw, "body").ok_or("body")?));
+        complete
     } else {
         BTreeSet::new()
     };
@@ -134,6 +133,25 @@ pub(super) fn budget(
         check_partial(raw, selected, fine, lib, &expected, select)?;
     }
     Ok(())
+}
+
+fn argo_budget(
+    raw: &Model,
+    selected: &Lod,
+    fine: &Lod,
+    lib: &MaterialLibrary,
+    mut nodes: BTreeSet<usize>,
+    select: impl Fn(usize) -> BTreeSet<usize>,
+) -> Result<(), Box<dyn Error>> {
+    let cost = |group: &BTreeSet<usize>| {
+        supports::cost(group, raw, selected, fine, lib).ok_or("hull cost")
+    };
+    let total = cost(&nodes)?;
+    assert!(nodes.remove(&hierarchy::unique(raw, "Front_Bot").ok_or("floor")?));
+    assert_eq!(select(total.checked_sub(1).ok_or("floor budget")?), nodes);
+    assert_eq!(select(cost(&nodes)?), nodes);
+    let mounts = required_nodes(raw, super::argo::MOUNTS)?;
+    check_partial(raw, selected, fine, lib, &mounts, select)
 }
 
 fn check_partial(

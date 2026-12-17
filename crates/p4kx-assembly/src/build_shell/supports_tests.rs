@@ -15,6 +15,7 @@ use crate::{
     ArchiveFiles, ArchiveModels, Assembly, AssemblyOptions, LoadoutResolver, ModelProvider, Part,
 };
 
+mod argo;
 mod freelancer;
 mod joints;
 mod lining;
@@ -37,26 +38,6 @@ const WINGS: &[&str] = &[
     "dbr_wing_bottom_right_piece_002",
     "body",
 ];
-const MOUNTS: &[&str] = &[
-    "Base_Strut_Right",
-    "Base_Strut_Left",
-    "Piston_Base_Front_Right",
-    "Piston_Base_Front_Left",
-    "Pivot_Base_Front_Right",
-    "Piston_Pivot_Front_Left",
-    "Piston_Base_Rear_Right",
-    "Piston_Base_Rear_Left",
-    "Piston_Pivot_Rear_Right",
-    "Piston_Pivot_Rear_Left",
-    "Vtol_Platform_Right",
-    "Vtol_Platform_Left",
-    "Vtol_Rear_Right",
-    "Vtol_Rear_Left",
-];
-
-fn mole_shell() -> Vec<&'static str> {
-    [MOUNTS, &["Front", "Front_Top", "Rear"]].concat()
-}
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
@@ -67,17 +48,16 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
-    let mole = mole_shell();
+    let argo = argo::ArgoShells::new();
     for (entity, level, names) in [
         ("GAMA_Hyun", 3, GUARDS),
         ("GAMA_Railen", 3, WINGS),
         ("GLSN_Shiv", 2, &["dbr_Body_Right_addon"][..]),
         ("GLSN_Shiv", 3, &super::split_panel::NACELLES[..]),
-        ("ARGO_MOLE", 3, mole.as_slice()),
-        ("ARGO_MOLE_BTALA", 3, mole.as_slice()),
-        ("ARGO_MOLE_Teach", 3, mole.as_slice()),
-        ("ARGO_MOTH", 3, MOUNTS),
-    ] {
+    ]
+    .into_iter()
+    .chain(argo.cases())
+    {
         let record = resolver.entities().find(entity)?;
         let tree = resolver.resolve(&record)?;
         let options = AssemblyOptions::default().with_lod(level);
