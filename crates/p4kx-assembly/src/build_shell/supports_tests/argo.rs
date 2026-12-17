@@ -18,6 +18,7 @@ pub(super) const MOUNTS: &[&str] = &[
     "Vtol_Rear_Left",
 ];
 
+pub(super) const GRID: &[&str] = &["Object008"];
 pub(super) const CRADLE: &[&str] = &["Cage", "Cage_hiDef", "Cage_Pom"];
 
 pub(super) const FORWARD: &[&str] = &[
@@ -44,7 +45,7 @@ impl ArgoShells {
                 CRADLE,
             ]
             .concat(),
-            moth: [MOUNTS, sides, FORWARD].concat(),
+            moth: [MOUNTS, sides, FORWARD, GRID].concat(),
         }
     }
 

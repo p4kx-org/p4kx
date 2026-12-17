@@ -180,3 +180,28 @@ pub(in crate::build_shell) fn port_stern(
         .filter(|(a, b)| (a - b).abs() <= grid.tolerance);
     Some(matches.count() >= super::MIN_COMPARISONS)
 }
+
+/// Confirms that nearby structural trim covers the majority of the exposed underside paint.
+pub(in crate::build_shell) fn lower_trim(
+    panel: &Section<'_>,
+    paint: impl Fn(u16) -> bool,
+    trim: impl Fn(u16) -> bool,
+    opaque: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let grid = Grid::new(bounds(panel)?, Layout::Lined);
+    let frame = &panel.frame;
+    let before = visible(frame, panel.coarse, &grid, Outside::Lower, paint, &|id| {
+        trim(id) || opaque(id)
+    })?;
+    let after = visible(frame, panel.fine, &grid, Outside::Lower, trim, &opaque)?;
+    let mut exposed = 0;
+    let mut covered = 0;
+    for (old, new) in before.into_iter().zip(after) {
+        if old.is_finite() {
+            exposed += 1;
+            let gap = new - old;
+            covered += usize::from(gap > grid.tolerance && gap <= grid.separation);
+        }
+    }
+    Some(confirmed(exposed, covered))
+}

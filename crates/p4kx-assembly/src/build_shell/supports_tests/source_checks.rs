@@ -162,21 +162,40 @@ fn argo_budget(
     let cost = |group: &BTreeSet<usize>| {
         supports::cost(group, raw, selected, fine, lib).ok_or("hull cost")
     };
-    if raw.name.eq_ignore_ascii_case("ARGO_MOLE.cga") {
-        let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
-        let full = added_vertices(meshes, selected, fine)?;
-        for node in required_nodes(raw, super::argo::CRADLE)? {
-            assert!(nodes.remove(&node));
-        }
-        assert_eq!(select(full.checked_sub(1).ok_or("cradle budget")?), nodes);
-        assert_eq!(select(cost(&nodes)?), nodes);
+    let moth = raw.name.eq_ignore_ascii_case("argo_moth.cga");
+    let last = if moth {
+        super::argo::GRID
+    } else {
+        super::argo::CRADLE
+    };
+    let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
+    let full = added_vertices(meshes, selected, fine)?;
+    let trim = required_nodes(raw, last)?;
+    for node in &trim {
+        assert!(nodes.remove(node));
     }
+    assert_eq!(select(full.checked_sub(1).ok_or("frame budget")?), nodes);
+    let check_trim = |group: &BTreeSet<usize>, budget| -> Result<(), Box<dyn Error>> {
+        let mut actual = select(budget);
+        if moth && cost(group)? + cost(&trim)? <= budget {
+            for id in &trim {
+                assert!(actual.remove(id));
+            }
+        }
+        assert_eq!(
+            &actual, group,
+            "only complete groups may take the remaining space"
+        );
+        Ok(())
+    };
     let total = cost(&nodes)?;
+    assert_eq!(select(total), nodes);
     let forward = required_nodes(raw, super::argo::FORWARD)?;
     for &node in &forward {
         assert!(nodes.remove(&node));
     }
-    assert_eq!(select(total.checked_sub(1).ok_or("forward budget")?), nodes);
+    let remaining = total.checked_sub(1).ok_or("forward budget")?;
+    check_trim(&nodes, remaining)?;
     assert_eq!(select(cost(&nodes)?), nodes);
     assert!(nodes.remove(&hierarchy::unique(raw, "Rear_Side_Pods").ok_or("pods")?));
     assert!(nodes.remove(&hierarchy::unique(raw, "Dmg_Rear").ok_or("lining")?));
@@ -191,11 +210,7 @@ fn argo_budget(
     } else {
         nodes
     };
-    assert_eq!(
-        select(limited),
-        expected,
-        "only complete housings may take the remaining space"
-    );
+    check_trim(&expected, limited)?;
     let mounts = required_nodes(raw, super::argo::MOUNTS)?;
     check_partial(selected, fine, &mounts, select)
 }

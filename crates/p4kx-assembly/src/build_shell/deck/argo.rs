@@ -9,7 +9,7 @@ use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use super::{Deck, installed};
 use crate::build_shell::coverage::compound::{self, Outside};
-use crate::build_shell::{hierarchy, pair, panels};
+use crate::build_shell::{coverage::finish, hierarchy, pair, panels};
 
 struct Hull<'a> {
     model: &'a Model,
@@ -72,10 +72,26 @@ impl<'a> Hull<'a> {
         covered.then_some(([node, lining].into(), remaining))
     }
 
+    fn cargo_grid(&self, spare: usize) -> Option<(BTreeSet<usize>, usize)> {
+        let front = hierarchy::unique(self.model, "Front")?;
+        let root = hierarchy::child(self.model, front, "argo_moth_cargo_grid")?;
+        let node = hierarchy::child(self.model, root, "Object008")?;
+        let grid = self.section(node)?;
+        let remaining = spare.checked_sub(grid.extra_vertices()?)?;
+        let covered = finish::lower_trim(
+            &grid,
+            |id| pair::opaque(self.library, id) == Some("paint_primary_orange_low"),
+            |id| {
+                self.library
+                    .material(id)
+                    .is_some_and(|m| m.name == "trims_1_structural" && pair::masked(m))
+            },
+            |id| pair::opaque(self.library, id).is_some(),
+        )?;
+        covered.then_some(([node].into(), remaining))
+    }
+
     fn cradle(&self, spare: usize) -> Option<(BTreeSet<usize>, usize)> {
-        if !matches!(Deck::find(self.model), Some(Deck::Roof)) {
-            return None;
-        }
         let front = hierarchy::unique(self.model, "Front")?;
         let node = hierarchy::child(self.model, front, "Cage")?;
         let insert = hierarchy::child(self.model, node, "Cage_hiDef")?;
@@ -169,7 +185,8 @@ pub(in crate::build_shell) fn extend_mounts(
         fine,
         library,
     };
-    for group in [Hull::floor, Hull::pods, Hull::forward, Hull::cradle] {
+    let frame = if roof { Hull::cradle } else { Hull::cargo_grid };
+    for group in [Hull::floor, Hull::pods, Hull::forward, frame] {
         if let Some((parts, remaining)) = group(&hull, spare)
             && parts.iter().copied().all(same_source)
         {

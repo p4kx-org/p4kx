@@ -381,3 +381,26 @@ fn port_finish_requires_the_same_exposed_stern_surface() -> Result<(), Box<dyn E
     assert_eq!(matches(&bow), Some(false));
     Ok(())
 }
+
+#[test]
+fn lower_trim_must_cover_the_exposed_paint_at_close_range() -> Result<(), Box<dyn Error>> {
+    let paint = panel(0., 1., 0)?;
+    let confirm = |coarse: &Mesh, fine: &Mesh| {
+        crate::build_shell::coverage::finish::lower_trim(
+            &section(coarse, fine, 0.),
+            |id| id == 0,
+            |id| id == 1,
+            |id| id != 1,
+        )
+    };
+    let mut trim = panel(-0.02, 1., 1)?;
+    assert_eq!(confirm(&paint, &trim), Some(true));
+    assert_eq!(confirm(&trim, &trim), Some(false));
+    assert_eq!(confirm(&paint, &panel(0.02, 1., 1)?), Some(false));
+    assert_eq!(confirm(&paint, &panel(-1., 1., 1)?), Some(false));
+    for point in &mut trim.positions {
+        point[0] /= 4.;
+    }
+    assert_eq!(confirm(&paint, &trim), Some(false));
+    Ok(())
+}
