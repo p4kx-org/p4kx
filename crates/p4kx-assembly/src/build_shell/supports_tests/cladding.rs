@@ -13,6 +13,55 @@ use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn mantis_wings_keep_the_original_outer_rails_and_engine_finishes() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let names = ["wing_left", "wing_right"];
+    for lod in [3, 2, 1, 0] {
+        let assembly = hull(&mut resolver, &models, "RSI_Mantis", lod)?;
+        let root = assembly.root().ok_or("root")?;
+        let path = root.geometry().ok_or("path")?;
+        let raw = models.model(path, lod)?;
+        let original = models.model(path, 1)?;
+        let source = raw.model.lods.first().ok_or("source")?;
+        let fine = original.model.lods.first().ok_or("reference")?;
+        let model = root.model().ok_or("model")?;
+        if lod < 2 {
+            assert_eq!(model, &raw.model);
+            continue;
+        }
+        let mut expected = BTreeMap::from(names.map(|name| (name, fine)));
+        let middle = models.model(path, 2)?;
+        let panels = middle.model.lods.first().ok_or("panels")?;
+        let engines = ["engine_left", "engine_right"];
+        if lod == 3 {
+            expected.extend(engines.map(|name| (name, panels)));
+        }
+        source_checks::provenance(root, model, source, &expected)?;
+        let library = root.materials().library().ok_or("library")?;
+        let level = model.lods.first().ok_or("level")?;
+        source_checks::budget(&raw.model, &original.model, level, library, &names)?;
+        assert!(supports::find(model, level, library).is_none());
+        assert!(supports::additional(model, level, library).is_none());
+        if lod == 3 {
+            let pair = source_checks::required_nodes(&raw.model, &engines)?;
+            let select = |budget| {
+                let (group, reference) = supports::additional(&raw.model, source, library)?;
+                assert_eq!(reference, panels.level);
+                group.select(&raw.model, source, panels, library, budget)
+            };
+            source_checks::check_partial(source, panels, &pair, |n| select(n).unwrap_or_default())?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn hull_a_bow_keeps_the_structure_under_the_painted_skin() -> Result<(), Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;

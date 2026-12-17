@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks the longitudinal span of the Mantis wing rails in hull coordinates.
+//! Checks the Mantis wing rails and the paired metal panels on its engines.
 
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::{hierarchy, pair};
+use super::coverage::finish;
+use super::{hierarchy, pair, panels};
 use crate::WorldBox;
 use crate::world_box::{node_chain, transform_point};
 
@@ -59,17 +60,59 @@ fn continuous(model: &Model, mesh: &Mesh, library: &MaterialLibrary) -> Option<b
     reaches_tip(&mut spans)
 }
 
+fn body(model: &Model, library: &MaterialLibrary) -> Option<usize> {
+    if !model.name.eq_ignore_ascii_case("RSI_Mantis.cga")
+        || !library.path.eq_ignore_ascii_case(EXTERIOR)
+    {
+        return None;
+    }
+    hierarchy::unique(model, "body_main")
+}
+
+pub(super) struct EngineTips([usize; 2]);
+
+impl EngineTips {
+    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
+        let root = body(model, library)?;
+        let tip = |side: &str| {
+            let wing = hierarchy::child(model, root, &format!("wing_{side}"))?;
+            let tail = hierarchy::child(model, wing, &format!("tail_wing_{side}"))?;
+            let base = hierarchy::child(model, tail, &format!("engines_base_{side}"))?;
+            let engine = hierarchy::child(model, base, &format!("engine_{side}"))?;
+            (pair::mesh(coarse, engine)?.origin()?.lod == coarse.level).then_some(engine)
+        };
+        Some(Self([tip("right")?, tip("left")?]))
+    }
+
+    pub(super) fn restored(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+    ) -> Option<BTreeSet<usize>> {
+        let [right, left] = self.0;
+        let section = |node| panels::section(model, node, coarse, fine, library);
+        finish::reflected(
+            &section(right)?,
+            &section(left)?,
+            finish::Area::BothTips,
+            |id| pair::opaque(library, id) == Some("hull_a"),
+            |id| pair::opaque(library, id) == Some("metal_med"),
+            |id| pair::opaque(library, id).is_some(),
+        )?
+        .then_some(self.0.into())
+    }
+}
+
 pub(super) struct Rails([usize; 2]);
 
 impl Rails {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
-        if !matches!(coarse.level, 2 | 3)
-            || !model.name.eq_ignore_ascii_case("RSI_Mantis.cga")
-            || !library.path.eq_ignore_ascii_case(EXTERIOR)
-        {
+        if !matches!(coarse.level, 2 | 3) {
             return None;
         }
-        let body = hierarchy::unique(model, "body_main")?;
+        let body = body(model, library)?;
         let wing = |name| {
             let node = hierarchy::child(model, body, name)?;
             let mesh = pair::mesh(coarse, node)?;

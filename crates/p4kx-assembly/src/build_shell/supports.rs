@@ -20,7 +20,7 @@ use super::foredeck::Foredeck;
 use super::freelancer::{self, Freelancer};
 use super::nose::Nose;
 use super::panels::{self, Panels};
-use super::rails::Rails;
+use super::rails::{EngineTips, Rails};
 use super::recess::Recess;
 use super::roof::Roof;
 use super::shoulder::Shoulder;
@@ -103,6 +103,7 @@ pub(super) enum Group {
     Stern(Stern),
     Covers(Covers),
     Rails(Rails),
+    EngineTips(EngineTips),
     Recess(Recess),
     Fairing(Fairing),
     OpenSkin(OpenSkin),
@@ -201,6 +202,9 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
+    if let Some(tips) = EngineTips::find(model, level, library) {
+        return Some((Group::EngineTips(tips), 2));
+    }
     if let Some(skin) = OpenSkin::wing_roots(model, level, library) {
         return Some((Group::OpenSkin(skin), 2));
     }
@@ -279,6 +283,7 @@ impl Group {
             Self::Dorsal(panel) => return panel.replacements(model, coarse, fine, library, spare),
             Self::Recess(group) => return group.replacements(model, coarse, fine, library, spare),
             Self::Rails(rails) => return rails.replacements(model, coarse, fine, library, spare),
+            Self::EngineTips(tips) => include(tips.restored(model, coarse, fine, library)?),
             Self::Stern(stern) => return stern.replacements(model, coarse, fine, library, spare),
             Self::Foredeck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::Shoulder(panel) => {

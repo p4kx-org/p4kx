@@ -61,7 +61,10 @@ pub(super) fn added_vertices<'a>(
     Ok(added)
 }
 
-fn required_nodes(raw: &Model, names: &[&str]) -> Result<BTreeSet<usize>, Box<dyn Error>> {
+pub(super) fn required_nodes(
+    raw: &Model,
+    names: &[&str],
+) -> Result<BTreeSet<usize>, Box<dyn Error>> {
     names
         .iter()
         .map(|name| {
@@ -349,7 +352,7 @@ fn argo_budget(
     check_partial(selected, fine, &mounts, select)
 }
 
-fn check_partial(
+pub(super) fn check_partial(
     selected: &Lod,
     fine: &Lod,
     expected: &BTreeSet<usize>,
