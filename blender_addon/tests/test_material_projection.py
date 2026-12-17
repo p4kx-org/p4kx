@@ -66,7 +66,10 @@ def test_projection_disables_reflection_but_keeps_artwork_coverage_and_emission(
     inputs = graph.node("bsdf").inputs
     assert inputs["Specular IOR Level"] == inputs["Metallic"] == 0.0
     assert graph.family == "surface" and graph.alpha_mode == "blend" and graph.two_sided == two_sided
-    assert len(graph.warnings) == 1 and "static" in graph.warnings[0] and shader in graph.warnings[0]
+    if shader == "UIMesh":
+        assert len(graph.warnings) == 1 and "pulse animation" in graph.warnings[0]
+    else:
+        assert not graph.warnings
     assert graph.properties["p4kx_shader"] == shader
     mix = graph.node(graph.linked("bsdf", "Base Color").key)
     assert mix.props["blend_type"] == "MULTIPLY" and mix.inputs["B"] == TINT
@@ -84,13 +87,30 @@ def test_projection_disables_reflection_but_keeps_artwork_coverage_and_emission(
         assert inputs["Emission Color"] == WHITE and inputs["Emission Strength"] == glow
 
 
-def test_strip_preserves_static_uv_transform_without_inventing_a_phase():
-    graph = projection("VFX_Transparent", textures=[strip_image(TileU="3", OffsetV="0.5")])
+@pytest.mark.parametrize("repeat", [1.0, 3.0])
+def test_strip_moves_the_shared_colour_and_opacity_sample(repeat):
+    image_slot = strip_image(TileU=str(repeat), OffsetU="0.25", OffsetV="0.5")
+    graph = projection("VFX_Transparent", textures=[image_slot])
     image = next(n for n in graph.nodes if n.texture)
     mapping = graph.node(graph.linked(image.key, "Vector").key)
-    assert mapping.inputs["Scale"] == (3.0, 1.0, 1.0)
-    assert mapping.inputs["Location"] == (0.0, 0.5, 0.0)
-    assert "UV" in graph.warnings[0]
+    assert mapping.inputs["Scale"] == (repeat, 1.0, 1.0)
+    assert mapping.inputs["Location"] == (0.25, 0.5, 0.0)
+    assert mapping.u_per_second == pytest.approx(repeat * 0.05)
+    assert not graph.warnings
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"TexMod_VOscillatorType": "2"}, {"TexMod_RotateType": "1"}, {"TexMod_UOscillatorPhase": "1"},
+        {"TexMod_UOscillatorRate": "1e308", "TexMod_UOscillatorAmplitude": "1e308"},
+    ],
+)
+def test_unrepresentable_strip_motion_keeps_static_artwork_and_warning(extra):
+    graph = projection("VFX_Transparent", textures=[strip_image(**extra)])
+    assert all(n.u_per_second is None for n in graph.nodes)
+    assert graph.node("bsdf").inputs["Specular IOR Level"] == 0.0
+    assert len(graph.warnings) == 1 and "UV animation" in graph.warnings[0]
 
 
 @pytest.mark.parametrize("shader", ["UIMesh", "VFX_Transparent"])

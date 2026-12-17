@@ -304,8 +304,38 @@ def main() -> None:
         check_layered_material(Path(folder) / "layered")
         check_glass_tint()
         check_tinted_film()
+        check_strip_motion(loaded)
 
     print("smoke test passed")
+
+
+def check_strip_motion(loaded: package.Package) -> None:
+    """Checks the mapping driver against the scene clock with automatic scripts disabled."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.frame_start = 7
+    bpy.ops.mesh.primitive_plane_add()
+    material = bpy.data.materials.new("Strip")
+    bpy.context.object.data.materials.append(material)
+    builder = material_graph.GraphBuilder("surface")
+    key = builder.add("ShaderNodeMapping", inputs={"Location": (0.25, 0.5, 0.0)})
+    mapping = builder.spec.node(key)
+    mapping.u_per_second = 0.15
+    images = materials.ImageCache(loaded)
+    materials.build_tree(material, builder.spec, images)
+    tree = material.node_tree
+    driver = tree.animation_data.drivers[0].driver
+    check(driver.is_simple_expression, "strip motion requires only simple arithmetic")
+    location = next(n for n in tree.nodes if n.type == "MAPPING").inputs["Location"]
+    for fps, base, frame, expected in ((24, 1, 7, 0.25), (24, 1, 31, 0.4), (60, 1, 67, 0.4), (30, 1.001, 37, 0.40015)):
+        scene.render.fps = fps
+        scene.render.fps_base = base
+        scene.frame_set(frame)
+        u, v, _ = location.default_value
+        check(driver.is_valid and abs(u - expected) < 1e-6 and v == 0.5, f"strip offset at {fps} fps: {u}, {v}")
+    mapping.u_per_second = None
+    materials.build_tree(material, builder.spec, images)
+    check(not tree.animation_data or not tree.animation_data.drivers, "static rebuild removes the strip driver")
 
 
 def check_invalid_package_mesh(folder: Path) -> None:

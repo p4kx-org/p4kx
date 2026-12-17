@@ -53,6 +53,7 @@ class UOscillator:
     kind: float
     rate: float
     amplitude: float
+    isolated: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,7 +333,9 @@ def _u_oscillator(transform: dict[str, str]) -> UOscillator | None:
     amplitude = _number(transform.get("TexMod_UOscillatorAmplitude"))
     if rate is None or amplitude is None:
         return None
-    return UOscillator(kind, rate, amplitude)
+    other_motion = ("TexMod_RotateType", "TexMod_VOscillatorType", "TexMod_UOscillatorPhase")
+    isolated = all(_number(transform.get(key, "0")) == 0.0 for key in other_motion)
+    return UOscillator(kind, rate, amplitude, isolated)
 
 
 def _layer(item: object) -> Layer | None:

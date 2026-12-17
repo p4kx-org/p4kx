@@ -437,8 +437,15 @@ The original texture bindings and parameters remain in the material description.
 For a pulsing `UIMesh` button or scrolling `VFX_Transparent` strip, the
 importer checks the shader inputs and available image channels. When the
 source specifies zero reflection, it sets Principled Specular IOR Level
-to zero. The image, opacity and static emission remain connected. The
-import warning identifies the pulse or UV motion omitted from the preview.
+to zero. The image, opacity and static emission remain connected.
+
+For a strip with constant U translation (oscillator type 2), the importer
+approximates motion with a simple driver on the Mapping node. The image
+and its opacity move together. The U offset starts at the authored value
+on the first scene frame and advances by rate × amplitude × U tiling per
+second. The driver uses the active scene's frame rate and frame rate base.
+A button pulse or a strip with additional rotation, phase or V motion
+keeps its static preview and emits a warning. The GLB stays static.
 
 Mesh materials can also carry `extras.p4kx_static_overlay` set to `true`. This marks a
 surface with zero static coverage, such as a runtime projection or a temporary camera

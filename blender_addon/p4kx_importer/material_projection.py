@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-"""Static artwork for animated projections with reflection disabled."""
+"""Artwork for animated projections with reflection disabled."""
 
 from collections.abc import Mapping
 from enum import Enum
@@ -9,10 +9,11 @@ from enum import Enum
 from .material_model import BLACK, WHITE, MaterialDesc, TextureSlot
 
 _STRIP_OSCILLATOR_TYPE = 2
+_MAX_FLOAT32 = float.fromhex("0x1.fffffep+127")
 
 
 class Projection(Enum):
-    """Runtime effect omitted from a static, non-reflecting projection."""
+    """Authored motion of a non-reflecting projection."""
 
     BUTTON = "pulse animation"
     STRIP = "UV animation"
@@ -48,7 +49,19 @@ def _strip(desc: MaterialDesc, image: TextureSlot) -> bool:
     )
 
 
-def static_projection(
+def strip_speed(projection: Projection | None, desc: MaterialDesc) -> float | None:
+    """Returns the constant U offset per second in tiled image coordinates."""
+    if projection is not Projection.STRIP:
+        return None
+    image = desc.textures[0]
+    motion = image.u_oscillator
+    if motion is None or not motion.isolated:
+        return None
+    speed = motion.rate * motion.amplitude * image.tiling[0]
+    return speed if 0.0 < abs(speed) <= _MAX_FLOAT32 else None
+
+
+def artwork_projection(
     desc: MaterialDesc, usable: MaterialDesc, texture_alpha: Mapping[str, str],
 ) -> Projection | None:
     """Recognizes a non-reflecting projection only when all authored inputs are available."""

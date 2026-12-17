@@ -225,11 +225,29 @@ def _populate(tree: bpy.types.NodeTree, spec: GraphSpec, images: ImageCache) -> 
     for node_spec in spec.nodes:
         for socket, value in node_spec.inputs.items():
             _set_default(_socket(nodes[node_spec.key].inputs, socket), value)
+        if node_spec.u_per_second is not None:
+            _scroll_u(nodes[node_spec.key].inputs["Location"], node_spec.u_per_second)
     for link in spec.links:
         source = _socket(nodes[link.source.key].outputs, link.source.socket)
         target = _socket(nodes[link.target.key].inputs, link.target.socket)
         tree.links.new(source, target)
     _layout(nodes, spec)
+
+
+def _scroll_u(location: bpy.types.NodeSocket, speed: float) -> None:
+    """Drives the U offset in scene seconds from the first frame."""
+    origin = float(location.default_value[0])
+    driver = location.driver_add("default_value", 0).driver
+    driver.type = "SCRIPTED"
+    for name, path in (("start", "frame_start"), ("base", "render.fps_base"), ("fps", "render.fps")):
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = "CONTEXT_PROP"
+        target = variable.targets[0]
+        target.context_property = "ACTIVE_SCENE"
+        target.data_path = path
+    # Only numeric literals enter the simple expression, never package text.
+    driver.expression = f"{origin!r} + (frame - start) * base / fps * {float(speed)!r}"
 
 
 def _socket(sockets: Any, selector: Socket) -> bpy.types.NodeSocket:

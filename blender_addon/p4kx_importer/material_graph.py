@@ -22,7 +22,7 @@ from .material_layers import LayerBlending, macro_tiling
 from .material_panel import bare_metal_tile, has_unit_macro, reflected_layer, reflection_panel
 from .material_panel_shading import panel_shading
 from .material_ping import is_animated_ping
-from .material_projection import static_projection
+from .material_projection import artwork_projection, strip_speed
 from .material_tiles import illum_tile
 from .package import BLENDER_NAME_BYTES
 from .material_model import WHITE, Colour, Layer, MaterialDesc, PaletteColours, TextureSlot
@@ -87,13 +87,14 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         self.desc = context.usable(desc)
         self.context = context
         display = display_inputs(desc)
-        self.projection = static_projection(desc, self.desc, context.texture_alpha)
-        self.static_picture = self.projection is not None or (
+        self.projection = artwork_projection(desc, self.desc, context.texture_alpha)
+        self.u_per_second = strip_speed(self.projection, desc)
+        self.picture = self.projection is not None or (
             has_static_picture(desc, context.texture_alpha) and self.desc.slot("diffuse") is not None
         )
         self.sheen = cloth_sheen(desc, self.desc, context.texture_alpha)
         self.static_ping = is_animated_ping(desc)
-        surface = display or self.static_picture or self.sheen or self.static_ping
+        surface = display or self.picture or self.sheen or self.static_ping
         self.family = "surface" if surface else family_of(desc.shader)
         self.display_map = display.emission_map if display else None
         self.display_reflectance = display.reflectance if display else None
@@ -112,7 +113,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         spec.properties = self._properties()
         if self._invisible():
             return transparent_surface(self.builder)
-        if self.projection is not None:
+        if self.projection is not None and self.u_per_second is None:
             spec.warnings.append(
                 f"{desc.shader} material {desc.name or desc.id!r} uses a static preview "
                 f"without its {self.projection.value}."
@@ -312,7 +313,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         tint: Colour | None,
     ) -> tuple[Ref | Colour, Ref | float, Ref | None]:
         b = self.builder
-        if self.static_picture or self.static_ping or missing_primary_maps(self.desc, desc, self.context):
+        if self.picture or self.static_ping or missing_primary_maps(self.desc, desc, self.context):
             return diffuse, 0.0, None
         share = surface_metal_share(self.desc, desc, tint, specular)
         if self.unit_macro:
@@ -373,13 +374,14 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         b = self.builder
         image = b.add("ShaderNodeTexImage", texture=slot.texture)
         scale = (slot.tiling[0] * tiling, slot.tiling[1] * tiling)
-        if scale != (1.0, 1.0) or slot.offset != (0.0, 0.0):
+        if self.u_per_second is not None or scale != (1.0, 1.0) or slot.offset != (0.0, 0.0):
             coordinates = b.add("ShaderNodeTexCoord")
             mapping = b.add(
                 "ShaderNodeMapping",
                 props={"vector_type": "POINT"},
                 inputs={"Location": (*slot.offset, 0.0), "Scale": (*scale, 1.0)},
             )
+            b.spec.node(mapping).u_per_second = self.u_per_second
             b.link(Ref(coordinates, "UV"), mapping, "Vector")
             b.link(Ref(mapping, "Vector"), image, "Vector")
         self._images[key] = image
