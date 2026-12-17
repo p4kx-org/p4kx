@@ -227,6 +227,39 @@ impl Outside {
     }
 }
 
+impl Layers {
+    fn rays(&self, side: Outside) -> impl Iterator<Item = [f64; 4]> {
+        let shell = side.plane(&self.before).iter().zip(side.plane(&self.after));
+        let backing = side
+            .plane(&self.inner)
+            .iter()
+            .zip(side.plane(&self.reference));
+        shell
+            .zip(backing)
+            .map(move |((a, b), (c, d))| [a, b, c, d].map(|&pair| side.depth(pair)))
+    }
+}
+
+/// Checks a missing insert against the outline of its skin and exposed backing together.
+pub(in crate::build_shell) fn covered_gap(
+    panel: Section<'_>,
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let panels = &[panel];
+    let layers = capture(panels, panels, paint, lining, Faces::Both)?;
+    let mut outline = super::Footprint::default();
+    let mut recovery = Recovery::default();
+    let grid = &layers.grid;
+    for [paint, restored, lining, reference] in layers.rays(Outside::Upper) {
+        let old = paint.max(lining);
+        let new = restored.max(reference);
+        outline.observe(old, new, (old - new).abs() > 2.0 * grid.separation);
+        recovery.observe(paint, restored, lining, reference, grid);
+    }
+    Some(outline.aligned() && recovery.restored())
+}
+
 /// Tests only the exposed side of a rigid skin whose reverse faces the hull.
 pub(in crate::build_shell) fn outward(
     panels: &[Section<'_>],
@@ -336,20 +369,11 @@ fn recovered(layers: &Layers, outside: Outside) -> bool {
 }
 
 fn recovered_samples(layers: &Layers, outside: Outside) -> usize {
-    let Layers {
-        grid,
-        before,
-        inner,
-        after,
-        reference,
-    } = layers;
-    let shell = outside.plane(before).iter().zip(outside.plane(after));
-    let backing = outside.plane(inner).iter().zip(outside.plane(reference));
+    let grid = &layers.grid;
     let mut footprint = super::Footprint::default();
     let mut recovery = Recovery::default();
     let mut reversed = 0;
-    for ((a, b), (c, d)) in shell.zip(backing) {
-        let [old, new, base, target] = [a, b, c, d].map(|&pair| outside.depth(pair));
+    for [old, new, base, target] in layers.rays(outside) {
         let moved = (old - new).abs() > 2.0 * grid.separation;
         footprint.observe(old, new, moved);
         recovery.observe(old, new, base, target, grid);

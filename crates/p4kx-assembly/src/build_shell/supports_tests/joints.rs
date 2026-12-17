@@ -291,6 +291,20 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn marauder_upper_flaps_keep_the_stripe_over_the_lining() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let assembly = hull(&mut resolver, &models, "DRAK_Marauder", 3)?;
+    let part = assembly.root().ok_or("hull")?;
+    deck_sources(part, &models, &[&["flap_top_left", "flap_top_right"]])
+}
+
 fn matched_sources(
     resolver: &mut LoadoutResolver<'_>,
     models: &ArchiveModels<'_>,

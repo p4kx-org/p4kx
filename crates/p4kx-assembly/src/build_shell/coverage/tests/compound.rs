@@ -114,6 +114,33 @@ fn decks_require_a_nearby_skin_and_preserve_the_other_side() -> Result<(), Box<d
 }
 
 #[test]
+fn missing_insert_requires_a_nearby_skin_and_the_same_outline() -> Result<(), Box<dyn Error>> {
+    let patch = |width: f32, height: f32| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = plates(0., height)?;
+        let [base, paint] = mesh.submeshes.as_mut_slice() else {
+            return Err("base and paint".into());
+        };
+        base.material_id = 1;
+        paint.material_id = 0;
+        for point in mesh.positions.iter_mut().skip(4) {
+            point[0] *= width;
+        }
+        Ok(mesh)
+    };
+    let partial = patch(0.3, 0.02)?;
+    let complete = patch(1., 0.02)?;
+    let fills = |old: &Mesh, new: &Mesh| {
+        compound::covered_gap(section(old, new, 0.), |id| id == 0, |id| id == 1)
+    };
+    assert_eq!(fills(&partial, &complete), Some(true));
+    assert_eq!(fills(&complete, &partial), Some(false));
+    assert_eq!(fills(&partial, &partial), Some(false));
+    assert_eq!(fills(&partial, &patch(1., 0.5)?), Some(false));
+    assert_eq!(fills(&partial, &patch(3., 0.02)?), Some(false));
+    Ok(())
+}
+
+#[test]
 fn moving_the_lining_alone_cannot_restore_a_deck() -> Result<(), Box<dyn Error>> {
     let shell = skin(0., 1.)?;
     let exposed = panel(0.01, 1.02, 1)?;

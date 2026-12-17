@@ -93,6 +93,7 @@ pub(super) enum Group {
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
     Terrapin(Panels),
+    StripedFlaps(Panels),
     Deck(Deck),
     Delta(Delta),
     Nose(Nose),
@@ -199,6 +200,9 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
+    if let Some(flaps) = Panels::striped_flaps(model, library) {
+        return Some((Group::StripedFlaps(flaps), 2));
+    }
     if let Some(grid) = CargoGrid::find(model, level, library) {
         return Some((Group::CargoGrid(grid), 2));
     }
@@ -241,11 +245,10 @@ impl Group {
         mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
-        let mut include = |mut nodes: BTreeSet<usize>| {
-            if let Some(extra) = cost(&nodes, model, coarse, fine, library).filter(|n| *n <= spare)
-            {
-                selected.append(&mut nodes);
-                spare -= extra;
+        let mut include = |mut ids: BTreeSet<usize>| {
+            if let Some(cost) = cost(&ids, model, coarse, fine, library).filter(|n| *n <= spare) {
+                selected.append(&mut ids);
+                spare -= cost;
             }
         };
         match self {
@@ -267,6 +270,7 @@ impl Group {
             Self::Covers(set) => return set.replacements(model, coarse, fine, library, spare),
             Self::Delta(delta) => return delta.replacements(model, coarse, fine, library, spare),
             Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
+            Self::StripedFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
             Self::Terrapin(flaps) => {
                 return super::nacelles::replacements(flaps, model, coarse, fine, library, spare);
             }

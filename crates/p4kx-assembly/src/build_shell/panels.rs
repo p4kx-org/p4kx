@@ -5,12 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_model::{Lod, MaterialLibrary, Model};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::coverage::compound::{self, Outside, Section};
 use super::{hierarchy, pair};
 use crate::world_box::node_chain;
 
+const STRIPE: &str = "Panel_LF_Paint_Stripe_A";
 const FLAP_LIBRARIES: [&str; 3] = [
     "objects/spaceships/ships/anvl/terrapin/anvl_terrapin_a",
     "objects/spaceships/ships/anvl/terrapin/anvl_terrapin_medic_a.mtl",
@@ -19,6 +20,7 @@ const FLAP_LIBRARIES: [&str; 3] = [
 
 pub(super) enum Panels {
     Flaps([usize; 2]),
+    StripedFlaps([usize; 2]),
     Wings([usize; 2]),
 }
 
@@ -107,6 +109,12 @@ pub(super) fn finish(
     changed.then_some([node].into())
 }
 
+fn striped(mesh: &Mesh, library: &MaterialLibrary) -> bool {
+    mesh.submeshes
+        .iter()
+        .any(|range| range.index_count > 0 && pair::two_sided(library, range.material_id, STRIPE))
+}
+
 impl Panels {
     pub(super) fn flaps(model: &Model, library: &MaterialLibrary) -> Option<Self> {
         if !model.name.eq_ignore_ascii_case("anvl_terrapin.cga")
@@ -123,6 +131,22 @@ impl Panels {
         ]))
     }
 
+    pub(super) fn striped_flaps(model: &Model, library: &MaterialLibrary) -> Option<Self> {
+        if !model.name.eq_ignore_ascii_case("drak_marauder.cga")
+            || !library.path.eq_ignore_ascii_case(
+                "objects/spaceships/ships/drak/marauder/exterior/drak_marauder_ext",
+            )
+        {
+            return None;
+        }
+        let body = hierarchy::unique(model, "body")?;
+        let flap = |side: &str| {
+            let joint = hierarchy::child(model, body, &format!("side_largeflap_{side}"))?;
+            hierarchy::child(model, joint, &format!("flap_top_{side}"))
+        };
+        Some(Self::StripedFlaps([flap("left")?, flap("right")?]))
+    }
+
     pub(super) fn wings(model: &Model) -> Option<Self> {
         let wing = |side: &str| {
             let pivot = hierarchy::unique(model, &format!("anim_wing_rotate_{side}"))?;
@@ -137,6 +161,10 @@ impl Panels {
                 pair::two_sided(lib, id, "Panel_LF_Metal_A")
                     || pair::two_sided(lib, id, "Panel_LF_Paint_Tertiary_A")
             }
+            Self::StripedFlaps(_) => {
+                pair::two_sided(lib, id, "Panel_LF_Paint_Primary_A")
+                    || pair::two_sided(lib, id, STRIPE)
+            }
             Self::Wings(_) => pair::opaque(lib, id) == Some("metal_tilable_black_matte_camo"),
         }
     }
@@ -144,6 +172,9 @@ impl Panels {
     fn backing(&self, lib: &MaterialLibrary, id: u16) -> bool {
         match self {
             Self::Flaps(_) => pair::opaque(lib, id) == Some("Panel_LF_Metal_Paint_B"),
+            Self::StripedFlaps(_) => lib
+                .material(id)
+                .is_some_and(|m| m.name == "Damage_Internal_Structure_Alpha" && pair::masked(m)),
             Self::Wings(_) => {
                 pair::two_sided(lib, id, "Panel_LF_Metal_A")
                     || lib
@@ -161,23 +192,32 @@ impl Panels {
         library: &MaterialLibrary,
     ) -> Option<BTreeSet<usize>> {
         let (nodes, face) = match &self {
-            Self::Flaps(nodes) => (*nodes, Outside::Upper),
+            Self::Flaps(nodes) | Self::StripedFlaps(nodes) => (*nodes, Outside::Upper),
             Self::Wings(nodes) => (*nodes, Outside::Lower),
         };
         for node in nodes {
-            let part = model.nodes.get(node)?;
+            let panel_node = model.nodes.get(node)?;
+            let part = match self {
+                Self::StripedFlaps(_) => model.nodes.get(panel_node.parent?)?,
+                _ => panel_node,
+            };
             if part.property("class") != Some("AnimatedJoint")
                 || part.property("detach") != Some("True")
             {
                 return None;
             }
             let panel = section(model, node, coarse, fine, library)?;
-            if !compound::outward(
-                &[panel],
-                |id| self.paint(library, id),
-                |id| self.backing(library, id),
-                face,
-            )? {
+            let paint = |id| self.paint(library, id);
+            let backing = |id| self.backing(library, id);
+            let restored = match self {
+                Self::StripedFlaps(_) => {
+                    !striped(panel.coarse, library)
+                        && striped(panel.fine, library)
+                        && compound::covered_gap(panel, paint, backing)?
+                }
+                _ => compound::outward(&[panel], paint, backing, face)?,
+            };
+            if !restored {
                 return None;
             }
         }
