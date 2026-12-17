@@ -162,6 +162,15 @@ fn argo_budget(
     let cost = |group: &BTreeSet<usize>| {
         supports::cost(group, raw, selected, fine, lib).ok_or("hull cost")
     };
+    if raw.name.eq_ignore_ascii_case("ARGO_MOLE.cga") {
+        let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
+        let full = added_vertices(meshes, selected, fine)?;
+        for node in required_nodes(raw, super::argo::CRADLE)? {
+            assert!(nodes.remove(&node));
+        }
+        assert_eq!(select(full.checked_sub(1).ok_or("cradle budget")?), nodes);
+        assert_eq!(select(cost(&nodes)?), nodes);
+    }
     let total = cost(&nodes)?;
     let forward = required_nodes(raw, super::argo::FORWARD)?;
     for &node in &forward {

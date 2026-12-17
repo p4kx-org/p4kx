@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Restores the belly plate, side pods and forward lift housings around the ARGO mounts.
+//! Restores the belly plate, side pods, lift housings and lower frame around the ARGO mounts.
 
 use std::collections::BTreeSet;
 
@@ -72,6 +72,45 @@ impl<'a> Hull<'a> {
         covered.then_some(([node, lining].into(), remaining))
     }
 
+    fn cradle(&self, spare: usize) -> Option<(BTreeSet<usize>, usize)> {
+        if !matches!(Deck::find(self.model), Some(Deck::Roof)) {
+            return None;
+        }
+        let front = hierarchy::unique(self.model, "Front")?;
+        let node = hierarchy::child(self.model, front, "Cage")?;
+        let insert = hierarchy::child(self.model, node, "Cage_hiDef")?;
+        let overlay = hierarchy::child(self.model, node, "Cage_Pom")?;
+        let frame = self.section(node)?;
+        let trim = self.section(overlay)?;
+        let detail = pair::mesh(self.fine, insert)?;
+        let painted = |mesh: &p4kx_model::Mesh| {
+            mesh.submeshes.iter().any(|range| {
+                pair::opaque(self.library, range.material_id)
+                    == Some("paint_secondary_lightgrey_low")
+            })
+        };
+        if pair::mesh(self.coarse, insert).is_some()
+            || self.model.nodes.get(insert)?.is_helper()
+            || detail.origin()?.lod != self.fine.level
+            || !pair::usable(detail, self.library)
+            || painted(frame.coarse)
+            || !painted(frame.fine)
+            || !painted(detail)
+            || !trim.fine.submeshes.iter().all(|range| {
+                self.library
+                    .material(range.material_id)
+                    .is_some_and(|m| m.name == "pom_decals")
+            })
+        {
+            return None;
+        }
+        let remaining = spare
+            .checked_sub(frame.extra_vertices()?)?
+            .checked_sub(trim.extra_vertices()?)?
+            .checked_sub(detail.positions.len())?;
+        Some(([node, insert, overlay].into(), remaining))
+    }
+
     fn forward(&self, mut spare: usize) -> Option<(BTreeSet<usize>, usize)> {
         let front = hierarchy::unique(self.model, "Front")?;
         let mut nodes = BTreeSet::new();
@@ -130,7 +169,7 @@ pub(in crate::build_shell) fn extend_mounts(
         fine,
         library,
     };
-    for group in [Hull::floor, Hull::pods, Hull::forward] {
+    for group in [Hull::floor, Hull::pods, Hull::forward, Hull::cradle] {
         if let Some((parts, remaining)) = group(&hull, spare)
             && parts.iter().copied().all(same_source)
         {

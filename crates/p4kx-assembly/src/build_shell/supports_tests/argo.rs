@@ -18,6 +18,8 @@ pub(super) const MOUNTS: &[&str] = &[
     "Vtol_Rear_Left",
 ];
 
+pub(super) const CRADLE: &[&str] = &["Cage", "Cage_hiDef", "Cage_Pom"];
+
 pub(super) const FORWARD: &[&str] = &[
     "thruster_front_vtol_left",
     "DMG_vtol_FrontLeft",
@@ -34,7 +36,14 @@ impl ArgoShells {
     pub(super) fn new() -> Self {
         let sides = &["Front_Bot", "Rear_Side_Pods", "Dmg_Rear"];
         Self {
-            mole: [MOUNTS, &["Front", "Front_Top", "Rear"], sides, FORWARD].concat(),
+            mole: [
+                MOUNTS,
+                &["Front", "Front_Top", "Rear"],
+                sides,
+                FORWARD,
+                CRADLE,
+            ]
+            .concat(),
             moth: [MOUNTS, sides, FORWARD].concat(),
         }
     }
