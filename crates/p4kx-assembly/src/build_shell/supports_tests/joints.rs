@@ -277,6 +277,7 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
                     "anim_cockpit_rear_center_plate",
                 ],
                 &["anim_lg_front_panel_left", "anim_lg_front_panel_right"],
+                &["anim_weapon_cover_bottom"],
             ][..],
         ),
         (

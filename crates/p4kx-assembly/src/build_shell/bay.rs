@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Validates missing pairs of cockpit and landing covers against their installed supports.
+//! Validates missing cockpit and underside covers against their installed supports.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +18,38 @@ pub(super) struct Bay<'a> {
 }
 
 impl Bay<'_> {
+    fn panel(&self, id: usize, finish: &str) -> Option<Surface> {
+        let mesh = pair::mesh(self.fine, id)?;
+        if self.model.nodes.get(id)?.is_helper()
+            || pair::mesh(self.coarse, id).is_some()
+            || mesh.origin()?.lod != self.fine.level
+            || !mesh.submeshes.iter().any(|s| {
+                s.index_count > 0 && pair::opaque(self.library, s.material_id) == Some(finish)
+            })
+        {
+            return None;
+        }
+        Surface::read(self.model, mesh, self.library)
+    }
+
+    fn underside(&self, body: usize, spare: usize) -> Option<usize> {
+        let id = hierarchy::child(self.model, body, "anim_weapon_cover_bottom")?;
+        let cost = supports::cost(
+            &[id].into(),
+            self.model,
+            self.coarse,
+            self.fine,
+            self.library,
+        )?;
+        if cost > spare {
+            return None;
+        }
+        let panel = self.panel(id, "Panel_LF_Matte_Grey")?;
+        let hull = pair::mesh(self.fine, body)?;
+        let frame = Surface::read(self.model, hull, self.library)?;
+        frame.intersects(&panel).then_some(id)
+    }
+
     fn covers(
         &self,
         anchor: usize,
@@ -43,18 +75,7 @@ impl Bay<'_> {
         let parent = pair::mesh(source, anchor)?;
         let frame = Surface::read(self.model, parent, self.library)?;
         let cover = |id| {
-            let mesh = pair::mesh(self.fine, id)?;
-            if self.model.nodes.get(id)?.is_helper()
-                || pair::mesh(self.coarse, id).is_some()
-                || mesh.origin()?.lod != self.fine.level
-                || !mesh
-                    .submeshes
-                    .iter()
-                    .any(|s| pair::opaque(self.library, s.material_id) == Some("Metal_Mid"))
-            {
-                return None;
-            }
-            let panel = Surface::read(self.model, mesh, self.library)?;
+            let panel = self.panel(id, "Metal_Mid")?;
             frame.intersects(&panel).then_some(panel)
         };
         cover(first)?
@@ -79,6 +100,11 @@ impl Bay<'_> {
                 installed.extend(nodes);
                 spare -= cost;
             }
+        }
+        if installed.contains(&body)
+            && let Some(id) = self.underside(body, spare)
+        {
+            installed.insert(id);
         }
     }
 }
