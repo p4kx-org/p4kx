@@ -22,6 +22,7 @@ mod freelancer;
 mod joints;
 mod lining;
 mod recessed;
+mod roof;
 mod source_checks;
 
 const HYUN: &[&str] = &[

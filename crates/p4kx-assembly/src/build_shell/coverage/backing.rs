@@ -59,15 +59,19 @@ impl Backing {
     }
 }
 
-/// Compares the same rigid panel in both levels with the finer lining in its parent frame.
+/// Checks lining coverage and clearance on the proposed panel against the reference panel.
 pub(in crate::build_shell) fn restored(
-    coarse: &Mesh,
-    fine: &Mesh,
+    original: &Mesh,
+    proposed: &Mesh,
     lining: &Mesh,
     frame: &Transform,
     paint: impl Fn(u16) -> bool,
 ) -> Option<bool> {
-    let points = coarse.positions.iter().chain(&fine.positions).copied();
+    let points = original
+        .positions
+        .iter()
+        .chain(&proposed.positions)
+        .copied();
     let bounds = WorldBox::around(points)?;
     let span = bounds
         .max()
@@ -84,10 +88,10 @@ pub(in crate::build_shell) fn restored(
     }
     let grid = Grid::new(bounds, Layout::Lined);
     let coat = |mesh, sides| Coverage::of(mesh, &grid, None, sides, &paint);
-    let before = coat(coarse, Faces::Both)?;
-    let front = coat(coarse, Faces::Front)?;
-    let after = coat(fine, Faces::Both)?;
-    let face = coat(fine, Faces::Front)?;
+    let before = coat(original, Faces::Both)?;
+    let front = coat(original, Faces::Front)?;
+    let after = coat(proposed, Faces::Both)?;
+    let face = coat(proposed, Faces::Front)?;
     let inner = Coverage::of(lining, &grid, Some(frame), Faces::Both, &|_| true)?;
     let current = before.depths().zip(front.depths());
     let reference = after.depths().zip(face.depths());

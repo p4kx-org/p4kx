@@ -22,49 +22,13 @@ use super::nose::Nose;
 use super::panels::{self, Panels};
 use super::rails::Rails;
 use super::recess::Recess;
+use super::roof::Roof;
 use super::shoulder::Shoulder;
 use super::side_pods::SidePods;
 use super::spoiler::Spoiler;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
 use super::{gatac, hierarchy, hole, lining, pair, split_panel, steps, windscreen};
-
-fn piston(model: &Model, parent: usize, part: &str) -> Option<(usize, usize)> {
-    let joint = hierarchy::child(model, parent, &format!("{part}_Anim"))?;
-    Some((joint, hierarchy::child(model, joint, part)?))
-}
-
-fn mounts(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
-    let right = hierarchy::unique(model, "Vtol_Rear_Base_Right")?;
-    let left = hierarchy::unique(model, "Vtol_Rear_Base_Left")?;
-    let mut nodes = BTreeSet::new();
-    for (side, base, pivot) in [
-        ("Right", right, "Pivot_Base_Front_Right"),
-        ("Left", left, "Piston_Pivot_Front_Left"),
-    ] {
-        let (front, front_base) = piston(model, base, &format!("Piston_Base_Front_{side}"))?;
-        let (rear, rear_base) = piston(model, base, &format!("Piston_Base_Rear_{side}"))?;
-        let mount = hierarchy::child(model, rear, &format!("vtol_rear_{side}_mount_Anim"))?;
-        let parts = [
-            front_base,
-            rear_base,
-            piston(model, front, pivot)?.1,
-            piston(model, rear, &format!("Piston_Pivot_Rear_{side}"))?.1,
-            piston(model, base, &format!("Base_Strut_{side}"))?.1,
-            hierarchy::child(model, mount, &format!("Vtol_Platform_{side}"))?,
-        ];
-        if parts.iter().any(|&id| pair::mesh(coarse, id).is_some()) {
-            return None;
-        }
-        // The simplified nacelle stops short of the platform even with the struts in place.
-        let hinge = hierarchy::child(model, mount, &format!("vtol_rear_{side}_pivot"))?;
-        let nacelle = hierarchy::child(model, hinge, &format!("Vtol_Rear_{side}"))?;
-        pair::mesh(coarse, nacelle)?;
-        nodes.extend(parts);
-        nodes.insert(nacelle);
-    }
-    Some(nodes)
-}
 
 const WING_PREFIX: &str = "dbr_wing_";
 
@@ -121,6 +85,7 @@ fn shell_finish(mesh: &Mesh, library: &MaterialLibrary) -> bool {
 pub(super) enum Group {
     Arms(Arms),
     Cabin(lining::Cabin),
+    Roof(Roof),
     Canopy(Canopy),
     CargoGrid(CargoGrid),
     SidePods(SidePods),
@@ -155,6 +120,9 @@ pub(super) enum Group {
 }
 
 pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
+    if let Some(roof) = Roof::find(model, coarse, library) {
+        return Some(Group::Roof(roof));
+    }
     if coarse.level == 1 {
         return panels::racer(model, library).map(Group::Finish);
     }
@@ -176,6 +144,10 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if coarse.level != 3 {
         return None;
     }
+    outer_shell(model, coarse, library)
+}
+
+fn outer_shell(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
     if let Some(group) = Fairing::find(model, coarse, library)
         .map(Group::Fairing)
         .or_else(|| hole::missing(model, coarse, library).map(Group::OpenSkin))
@@ -206,7 +178,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if let Some(guards) = gatac::Guards::find(model, coarse) {
         return Some(Group::Guards(guards));
     }
-    let nodes = mounts(model, coarse)
+    let nodes = super::mounts::find(model, coarse)
         .or_else(|| wing_shells(model, coarse))
         .or_else(|| split_panel::nacelles(model, coarse))?;
     for &index in &nodes {
@@ -255,6 +227,7 @@ impl Group {
             | Self::Nose(_)
             | Self::Cladding(Cladding::Fuselage { .. }) => 1,
             Self::Recess(group) => group.reference(level),
+            Self::Roof(_) => 0,
             _ => level.saturating_sub(1),
         }
     }
@@ -282,12 +255,12 @@ impl Group {
             Self::SidePods(pods) => return pods.replacements(model, coarse, fine, library, spare),
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
             Self::Cabin(cabin) => return cabin.replacements(model, coarse, fine, library, spare),
+            Self::Roof(roof) => return roof.replacements(model, coarse, fine, library, spare),
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::UpperFlaps(flaps) => return flaps.restore(model, coarse, fine, library, spare),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
             Self::OpenSkin(node) => {
-                let body = hole::restored(model, node, coarse, fine, library)?;
-                include([body].into());
+                include([hole::restored(model, node, coarse, fine, library)?].into());
             }
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
             Self::Arms(arms) => return arms.restored(model, coarse, fine, library, spare),

@@ -112,6 +112,13 @@ footprint must overlap within one cell in depth. The frame must close more
 two-by-two patches than it opens. The group uses the budget left after the
 covers and keeps both coarse meshes if either replacement fails.
 
+The 600i front roof keeps the selected outer shell. Levels one through three
+can omit the inner surface that is visible through the bay from below. The
+Assembly takes only the missing child from level zero when all four opaque
+material roles remain distinct and the child fits the vertex budget. The
+same depth comparison used for a lined deck checks the child against the
+retained shell in its parent frame. The garage and its lift remain separate.
+
 ## Limits and failures
 
 Everything comes from the Archive and is untrusted. An Assembly holds at most 16,384 parts, at most
