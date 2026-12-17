@@ -12,10 +12,16 @@ use crate::build_shell::coverage::compound::{self, Outside};
 use crate::build_shell::pair::{self, Pair};
 use crate::build_shell::{hierarchy, panels};
 
+enum Finish {
+    Print,
+    Housing(usize),
+    Inset(Outside),
+}
+
 struct Cover {
     panel: Pair,
-    sponsor: usize,
-    plug: Option<usize>,
+    detail: usize,
+    finish: Finish,
 }
 
 impl Cover {
@@ -24,7 +30,8 @@ impl Cover {
         parent: usize,
         exterior: &str,
         interior: &str,
-        sponsor: &str,
+        detail: &str,
+        finish: Finish,
     ) -> Option<Self> {
         let panel = Pair::named(model, exterior, interior)?;
         let [shell, _] = panel.nodes();
@@ -33,27 +40,23 @@ impl Cover {
         }
         Some(Self {
             panel,
-            sponsor: hierarchy::child(model, shell, sponsor)?,
-            plug: None,
+            detail: hierarchy::child(model, shell, detail)?,
+            finish,
         })
     }
 
     fn housing(model: &Model, body: usize) -> Option<Self> {
         let joint = hierarchy::child(model, body, "component_housing")?;
-        let mut cover = Self::named(
+        let shell = hierarchy::child(model, joint, "component_housing_mesh")?;
+        let plug = hierarchy::child(model, shell, "component_housing_plug_mesh")?;
+        Self::named(
             model,
             joint,
             "component_housing_mesh",
             "dmg_component_housing_mesh",
             "component_housing_sponsor",
-        )?;
-        let [shell, _] = cover.panel.nodes();
-        cover.plug = Some(hierarchy::child(
-            model,
-            shell,
-            "component_housing_plug_mesh",
-        )?);
-        Some(cover)
+            Finish::Housing(plug),
+        )
     }
 
     fn upper(model: &Model, body: usize) -> Option<[Self; 2]> {
@@ -63,6 +66,7 @@ impl Cover {
             "body_spoiler_upper_left_mesh",
             "dmg_body_spoiler_upper_mesh_a_debris",
             "body_spoiler_upper_left_sponsor",
+            Finish::Print,
         )?;
         let right = Self::named(
             model,
@@ -70,6 +74,28 @@ impl Cover {
             "body_spoiler_upper_right_mesh",
             "dmg_body_spoiler_upper_mesh_a",
             "body_spoiler_upper_right_sponsor",
+            Finish::Print,
+        )?;
+        Some([left, right])
+    }
+
+    fn arms(model: &Model) -> Option<[Self; 2]> {
+        // The circular paint inserts face the gap between the arms.
+        let left = Self::named(
+            model,
+            hierarchy::unique(model, "arm_front_left")?,
+            "arm_front_left_debris_a",
+            "dmg_arm_front_left_debris_a",
+            "arm_front_left_debris_a_panel",
+            Finish::Inset(Outside::Right),
+        )?;
+        let right = Self::named(
+            model,
+            hierarchy::unique(model, "arm_front_right")?,
+            "arm_front_right_debris_a",
+            "dmg_arm_front_right_debris_a",
+            "arm_front_right_debris_a_panel",
+            Finish::Inset(Outside::Left),
         )?;
         Some([left, right])
     }
@@ -85,19 +111,34 @@ impl Cover {
         let section = |node| panels::section(model, node, coarse, fine, library);
         let [shell, inner] = self.panel.nodes();
         let parts = [section(shell)?, section(inner)?];
-        let print = section(self.sponsor)?;
-        let [range] = print.fine.submeshes.as_slice() else {
-            return None;
+        let detail = section(self.detail)?;
+        let outside = match self.finish {
+            Finish::Inset(side) => {
+                if !detail.fine.submeshes.iter().any(|range| {
+                    range.index_count > 0
+                        && pair::opaque(library, range.material_id) == Some("tintable")
+                }) {
+                    return None;
+                }
+                side
+            }
+            Finish::Print | Finish::Housing(_) => {
+                let [range] = detail.fine.submeshes.as_slice() else {
+                    return None;
+                };
+                let material = library.material(range.material_id)?;
+                if range.index_count == 0 || material.name != "sponsors" || !pair::masked(material)
+                {
+                    return None;
+                }
+                Outside::Upper
+            }
         };
-        let material = library.material(range.material_id)?;
-        if range.index_count == 0 || material.name != "sponsors" || !pair::masked(material) {
-            return None;
-        }
-        let mut cost = print.extra_vertices()?;
+        let mut cost = detail.extra_vertices()?;
         for part in &parts {
             cost = cost.checked_add(part.extra_vertices()?)?;
         }
-        if let Some(node) = self.plug {
+        if let Finish::Housing(node) = self.finish {
             let plug = pair::mesh(fine, node)?;
             let [surface] = plug.submeshes.as_slice() else {
                 return None;
@@ -115,9 +156,13 @@ impl Cover {
         (cost <= spare
             && compound::backed(
                 &parts,
-                |id| pair::opaque(library, id) == Some("tintable"),
+                |id| match pair::opaque(library, id) {
+                    Some("tintable") => true,
+                    Some("Panel_Tile_Paint_Dark_A") => matches!(self.finish, Finish::Inset(_)),
+                    _ => false,
+                },
                 |id| lining(library, id),
-                Outside::Upper,
+                outside,
             )?)
         .then_some(cost)
     }
@@ -142,8 +187,10 @@ pub(super) fn restore(
         if let Some(remaining) = remaining {
             for cover in group {
                 selected.extend(cover.panel.nodes());
-                selected.insert(cover.sponsor);
-                selected.extend(cover.plug);
+                selected.insert(cover.detail);
+                if let Finish::Housing(plug) = cover.finish {
+                    selected.insert(plug);
+                }
             }
             spare = remaining;
         }
@@ -157,10 +204,14 @@ pub(super) fn restore(
         "body_spoiler_lower_mesh",
         "dmg_body_spoiler_lower_mesh",
         "body_spoiler_lower_sponsors",
+        Finish::Print,
     ) {
         include(&[lower]);
     }
     if let Some(upper) = Cover::upper(model, body) {
         include(&upper);
+    }
+    if let Some(arms) = Cover::arms(model) {
+        include(&arms);
     }
 }
