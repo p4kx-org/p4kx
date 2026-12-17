@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
-use p4kx_model::{Lod, MaterialLibrary, Model};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use crate::Part;
 use crate::build_shell::{self, hierarchy, pair, supports};
@@ -42,9 +42,13 @@ pub(super) fn provenance(
     Ok(())
 }
 
-fn added_vertices(lod: &Lod, selected: &Lod, fine: &Lod) -> Result<usize, Box<dyn Error>> {
+fn added_vertices<'a>(
+    meshes: impl Iterator<Item = &'a Mesh>,
+    selected: &Lod,
+    fine: &Lod,
+) -> Result<usize, Box<dyn Error>> {
     let mut added = 0;
-    for mesh in &lod.meshes {
+    for mesh in meshes {
         if mesh.origin().ok_or("mesh source")?.lod == fine.level {
             let current = pair::mesh(selected, mesh.node).map_or(0, |m| m.positions.len());
             added += mesh
@@ -92,7 +96,7 @@ pub(super) fn budget(
 ) -> Result<(), Box<dyn Error>> {
     let selected = raw.lods.first().ok_or("source level")?;
     let fine = finer.lods.first().ok_or("finer level")?;
-    let added = added_vertices(lod, selected, fine)?;
+    let added = added_vertices(lod.meshes.iter(), selected, fine)?;
     let select = |budget| {
         build_shell::replacements(
             build_shell::candidates(raw, lib),
@@ -142,7 +146,7 @@ pub(super) fn budget(
     };
     assert_eq!(partial, expected, "{names:?} partial group");
     if !expected.is_empty() {
-        check_partial(raw, selected, fine, lib, &expected, select)?;
+        check_partial(selected, fine, &expected, select)?;
     }
     Ok(())
 }
@@ -163,18 +167,20 @@ fn argo_budget(
     assert_eq!(select(total.checked_sub(1).ok_or("floor budget")?), nodes);
     assert_eq!(select(cost(&nodes)?), nodes);
     let mounts = required_nodes(raw, super::argo::MOUNTS)?;
-    check_partial(raw, selected, fine, lib, &mounts, select)
+    check_partial(selected, fine, &mounts, select)
 }
 
 fn check_partial(
-    raw: &Model,
     selected: &Lod,
     fine: &Lod,
-    lib: &MaterialLibrary,
     expected: &BTreeSet<usize>,
     select: impl Fn(usize) -> BTreeSet<usize>,
 ) -> Result<(), Box<dyn Error>> {
-    let cost = supports::cost(expected, raw, selected, fine, lib).ok_or("partial cost")?;
+    let meshes = fine
+        .meshes
+        .iter()
+        .filter(|mesh| expected.contains(&mesh.node));
+    let cost = added_vertices(meshes, selected, fine)?;
     assert_eq!(&select(cost), expected, "exact partial budget");
     assert!(
         select(cost.checked_sub(1).ok_or("partial group")?).is_empty(),

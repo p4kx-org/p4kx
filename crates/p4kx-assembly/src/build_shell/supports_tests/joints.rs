@@ -80,8 +80,14 @@ fn engine_markers_keep_their_nodes_but_not_the_boxes() -> Result<(), Box<dyn Err
 pub(super) const ASGARD: &[&str] = &[
     "wing_upper_left",
     "mesh_wing_upper_left_flap",
+    "mesh_wing_upper_left_detail",
+    "dmg_wing_upper_left",
+    "decal_wing_upper",
     "wing_upper_right",
     "mesh_wing_upper_right_flap",
+    "mesh_wing_upper_right_detail",
+    "dmg_wing_upper_right",
+    "decal_wing_upper_right",
     "Tail",
 ];
 

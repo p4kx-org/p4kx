@@ -18,13 +18,25 @@ const SKIN: &str = "Primairy_painted_tile_2";
 struct Side {
     flap: usize,
     wing: usize,
+    detail: usize,
+    lining: usize,
+    decal: usize,
 }
 
 impl Side {
-    fn find(model: &Model, tail: usize, side: &str) -> Option<Self> {
+    fn find(model: &Model, tail: usize, side: &str, overlay: &str) -> Option<Self> {
         let wing = hierarchy::child(model, tail, &format!("wing_upper_{side}"))?;
         let flap = hierarchy::child(model, wing, &format!("mesh_wing_upper_{side}_flap"))?;
-        Some(Self { flap, wing })
+        let detail = hierarchy::child(model, wing, &format!("mesh_wing_upper_{side}_detail"))?;
+        let lining = hierarchy::child(model, wing, &format!("dmg_wing_upper_{side}"))?;
+        let decal = hierarchy::child(model, wing, overlay)?;
+        Some(Self {
+            flap,
+            wing,
+            detail,
+            lining,
+            decal,
+        })
     }
 
     fn intact(&self, model: &Model, lod: &Lod, library: &MaterialLibrary) -> bool {
@@ -41,6 +53,39 @@ impl Side {
                                 .any(|range| pair::two_sided(library, range.material_id, role))
                     })
             })
+    }
+
+    const fn trim(&self) -> [usize; 3] {
+        [self.detail, self.lining, self.decal]
+    }
+
+    fn trim_cost(
+        &self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+    ) -> Option<usize> {
+        let carries_trim = |lod| {
+            Some(pair::mesh(lod, self.decal)?.submeshes.iter().any(|s| {
+                pair::opaque(library, s.material_id) == Some("Secondary_rough_textured_plastic")
+            }))
+        };
+        if carries_trim(coarse)? || !carries_trim(fine)? {
+            return None;
+        }
+        // Plastic and paint can move between the detail, lining and decal meshes.
+        let nodes = self.trim();
+        let retained = |old, _| {
+            nodes.iter().any(|&node| {
+                pair::mesh(fine, node)
+                    .is_some_and(|mesh| mesh.submeshes.iter().any(|s| s.material_id == old))
+            })
+        };
+        nodes.into_iter().try_fold(0_usize, |extra, node| {
+            let trim = panels::checked_section(model, node, coarse, fine, library, retained)?;
+            extra.checked_add(trim.extra_vertices()?)
+        })
     }
 
     fn restored(
@@ -80,8 +125,8 @@ impl UpperFlaps {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
         let tail = hierarchy::unique(model, "Tail")?;
         let sides = [
-            Side::find(model, tail, "left")?,
-            Side::find(model, tail, "right")?,
+            Side::find(model, tail, "left", "decal_wing_upper")?,
+            Side::find(model, tail, "right", "decal_wing_upper_right")?,
         ];
         sides
             .iter()
@@ -132,7 +177,11 @@ impl UpperFlaps {
             nodes.extend([side.wing, side.flap]);
         }
         let cost = supports::cost(&nodes, model, coarse, fine, library)?;
-        let remaining = spare.checked_sub(cost)?;
+        let mut remaining = spare.checked_sub(cost)?;
+        for side in &self.sides {
+            remaining = remaining.checked_sub(side.trim_cost(model, coarse, fine, library)?)?;
+            nodes.extend(side.trim());
+        }
         if let Some(extra) = self.tail_cost(model, coarse, fine, library) {
             if extra <= remaining {
                 nodes.insert(self.tail);
