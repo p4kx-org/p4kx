@@ -226,7 +226,7 @@ impl StaticEmission {
             || source.emittance_requested != Some(true)
             || !matches!(material.shader.as_str(), "Illum" | "HardSurface")
             || material.flags.no_draw()
-            || !material.layers.is_empty()
+            || (!material.layers.is_empty() && material.macro_emission_map().is_none())
         {
             return None;
         }

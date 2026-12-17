@@ -25,6 +25,9 @@ mod display;
 #[path = "package_illum_blend.rs"]
 mod illum_blend;
 
+#[path = "package_macro_emission.rs"]
+mod macro_emission;
+
 const MODEL_PATH: &str = "Objects/Test/glow.cgf";
 
 #[test]

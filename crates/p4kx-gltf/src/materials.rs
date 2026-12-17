@@ -349,13 +349,15 @@ pub(crate) fn build_material(
             extras: json::extras::Extras::default(),
         }),
         emissive_factor,
-        emissive_texture: textures.emissive.map(texture_info),
+        emissive_texture: textures
+            .emissive
+            .map(|index| crate::mapped_emission::texture_info(material, index)),
         extensions,
         ..json::Material::default()
     }
 }
 
-fn texture_info(index: Index<json::Texture>) -> json::texture::Info {
+pub(crate) fn texture_info(index: Index<json::Texture>) -> json::texture::Info {
     json::texture::Info {
         index,
         tex_coord: 0,

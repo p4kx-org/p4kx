@@ -44,6 +44,29 @@ def test_bad_or_unreadable_preview_retains_authored_flat_emission() -> None:
     assert bsdf.inputs["Emission Color"] == (0.2, 0.4, 0.8)
 
 
+@pytest.mark.parametrize("loaded", [True, False])
+def test_macro_emission_uses_its_own_tiling_and_never_floods_the_panel(loaded):
+    authored = _material()
+    authored.update(
+        shader="HardSurface", gen_mask=["MACRO_EMISSIVE_MAP"],
+        layers=[layer("Paint", "x0002")],
+        textures=[slot("TexSlot14", "other", "t0002")],
+        parameters=[{"name": "EmissiveTiling", "value": "2"}, {"name": "MacroTiling", "value": "4"}],
+    )
+    authored["emission_source"]["preview"]["slot"] = "TexSlot14"
+    parsed = parse_materials([authored, description("x0002", "Layer")], [])
+    graph = build_graph(parsed["x0001"], BuildContext(parsed, None, {}, loadable=lambda _: loaded))
+    bsdf = next(node for node in graph.nodes if node.kind == "ShaderNodeBsdfPrincipled")
+    if loaded:
+        image = next(node for node in graph.nodes if node.texture == "t0002")
+        mapping = graph.linked(image.key, "Vector")
+        assert graph.node(mapping.key).inputs["Scale"] == (2.0, 2.0, 1.0)
+        assert bsdf.inputs["Emission Strength"] == 2.0
+    else:
+        assert graph.linked(bsdf.key, "Emission Color") is None
+        assert bsdf.inputs.get("Emission Strength", 0.0) == 0.0
+
+
 def _material() -> dict:
     return description(
         "x0001", "Illum", opacity=0.45, alpha_mode="blend", emissive=[0.2, 0.4, 0.8], glow=2.0,

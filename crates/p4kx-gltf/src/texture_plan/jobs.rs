@@ -234,7 +234,7 @@ pub(super) fn jobs_of(
         )
         .map(&mut *add)
     });
-    let emissive = crate::display_emission::job(material, tints, &mut refused).map(&mut *add);
+    let emissive = crate::mapped_emission::job(material, tints, &mut refused).map(&mut *add);
     let specular_colour = approximate_factory_bow
         .then(|| factory_bow_reflectance::job(material, tints))
         .flatten()

@@ -591,6 +591,12 @@ in parallel. `--texture-mip n` selects mip `n`, 0 the largest; a texture with fe
 last. The Gladius interior (17 images) takes 6.1 s and 19.2 MB at mip 0 and 0.64 s and 4.4 MB at
 mip 2.
 
+A `HardSurface` with `MACRO_EMISSIVE_MAP` uses its single `TexSlot14` image as an
+emission mask, including on layered surfaces. The textured GLB multiplies the mask
+by the authored light colour and strength. `KHR_texture_transform` carries non-default
+UV scales and offsets. `EmissiveTiling` applies to both axes independently of the
+surface colour. A colour-only export or missing mask leaves this contribution off.
+
 A `DisplayScreen` without its own diffuse map can supply a `BackColour` background.
 For a white, untinted display with no layers and the `EMISSIVE_MAP` flag, a single static
 `TexSlot9` image supplies the sRGB emission pattern. The textured GLB uses

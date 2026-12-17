@@ -15,12 +15,13 @@ pub(super) fn build(
     material: &Material,
     textures: &MaterialTextures,
 ) -> (EmissiveFactor, Option<json::extensions::material::Material>) {
-    let (emissive_factor, mut extensions) =
-        if textures.emissive.is_none() && material.display_emission_map().is_some() {
-            (EmissiveFactor([0.0; 3]), None)
-        } else {
-            emissive(material)
-        };
+    let (emissive_factor, mut extensions) = if textures.emissive.is_none()
+        && (material.uses_macro_emission() || material.display_emission_map().is_some())
+    {
+        (EmissiveFactor([0.0; 3]), None)
+    } else {
+        emissive(material)
+    };
     if let Some(texture) = textures.specular_colour {
         extensions.get_or_insert_default().specular = Some(Specular {
             specular_color_texture: Some(super::texture_info(texture)),

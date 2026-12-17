@@ -13,6 +13,7 @@ mod colour_samples;
 mod cutout;
 mod display;
 mod macro_ao;
+mod macro_emission;
 mod missing_maps;
 mod monitor;
 mod ping;

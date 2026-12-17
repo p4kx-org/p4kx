@@ -1,9 +1,46 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::{AuthoredAttribute, AuthoredAttributeKind, MaterialLibrary, RawElement};
+use crate::{
+    AuthoredAttribute, AuthoredAttributeKind, Material, MaterialLibrary, RawElement, TextureSlot,
+};
 
 const REQUIRE_FORWARD_RENDERING: u64 = 0x8000;
+const MACRO_EMISSION: &str = "MACRO_EMISSIVE_MAP";
+const HARD_SURFACE_EMISSION_SLOT: &str = "TexSlot14";
+
+impl Material {
+    /// Returns whether a `HardSurface` mask controls emission across the material's layers.
+    #[must_use]
+    pub fn uses_macro_emission(&self) -> bool {
+        self.shader.eq_ignore_ascii_case("HardSurface")
+            && self
+                .string_gen_mask
+                .split('%')
+                .any(|flag| flag == MACRO_EMISSION)
+    }
+
+    /// Returns the single macro emission slot when the material selects it unambiguously.
+    #[must_use]
+    pub fn macro_emission_map(&self) -> Option<&TextureSlot> {
+        if !self.uses_macro_emission() {
+            return None;
+        }
+        let mut slots = self
+            .textures
+            .iter()
+            .filter(|slot| emission_slot(&slot.map, true));
+        let slot = slots.next()?;
+        (slots.next().is_none() && slot.map.eq_ignore_ascii_case(HARD_SURFACE_EMISSION_SLOT))
+            .then_some(slot)
+    }
+}
+
+const fn emission_slot(map: &str, hard_surface: bool) -> bool {
+    map.eq_ignore_ascii_case("Emittance")
+        || map.eq_ignore_ascii_case("Emissive")
+        || (hard_surface && map.eq_ignore_ascii_case(HARD_SURFACE_EMISSION_SLOT))
+}
 
 #[path = "material_emission_tokens.rs"]
 mod tokens;
@@ -78,7 +115,7 @@ impl MaterialLibrary {
                 .raw
                 .value
                 .split('%')
-                .any(|token| matches!(token, "EMITTANCE_MAP" | "MACRO_EMISSIVE_MAP"))
+                .any(|token| matches!(token, "EMITTANCE_MAP" | MACRO_EMISSION))
         });
         let slots = texture_slots(
             material,
@@ -149,12 +186,8 @@ fn texture_slots<'a>(
             let Some((map_ordinal, map)) = attribute(texture, "Map") else {
                 continue;
             };
-            let explicit = map.value.eq_ignore_ascii_case("Emittance")
-                || map.value.eq_ignore_ascii_case("Emissive");
-            let hard_surface = shader
-                .is_some_and(|shader| shader.eq_ignore_ascii_case("HardSurface"))
-                && map.value.eq_ignore_ascii_case("TexSlot14");
-            if explicit || hard_surface {
+            let hard_surface = shader.is_some_and(|name| name.eq_ignore_ascii_case("HardSurface"));
+            if emission_slot(&map.value, hard_surface) {
                 let element = child_path(&parent, slot);
                 slots.push(EmissionTextureSlot::new(
                     element,

@@ -5,13 +5,13 @@ use p4kx_model::Material;
 use p4kx_texture::RgbaImage;
 use rayon::prelude::*;
 
-use crate::display_emission;
 use crate::glb_options::VertexColours;
 use crate::layer_fallback::IntactBase;
 use crate::layer_jobs::layer_job;
 use crate::layer_make::bake_base;
 use crate::layer_plan;
 use crate::layer_sample::{self, LayerSample};
+use crate::mapped_emission;
 use crate::texture_cache::{
     Decoded, MAX_DECODE_PIXELS, MAX_HELD_PIXELS, PreparedTextureJob, SourceStore, paths,
 };
@@ -27,7 +27,7 @@ const WHITE: Tints = Tints {
 };
 
 fn job_of(material: &Material) -> Option<Job> {
-    if let Some(job) = display_emission::job(material, WHITE, &mut Vec::new()) {
+    if let Some(job) = mapped_emission::preview_job(material, WHITE) {
         return Some(job);
     }
     let layered = layer_plan::preview_layers(material)?;
@@ -48,7 +48,7 @@ fn preview(
     store: &SourceStore<'_>,
 ) -> Option<LoadedTexture> {
     if matches!(job.key, crate::texture_plan::Key::Emissive { .. }) {
-        return display_emission::preview(material, job, decoded);
+        return mapped_emission::preview(material, job, decoded);
     }
     if let Some(baked) = bake_base(job, decoded, &mut Vec::new()) {
         let baked = baked.ok()?;
@@ -74,7 +74,7 @@ pub fn layered_sample_key(material: &Material) -> Option<String> {
 }
 
 fn preview_key(material: &Material, mode: VertexColours) -> Option<String> {
-    if let Some(key) = display_emission::preview_key(material) {
+    if let Some(key) = mapped_emission::preview_key(material) {
         return Some(key);
     }
     let plan = layer_plan::preview_layers(material)?;

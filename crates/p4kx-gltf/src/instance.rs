@@ -178,7 +178,15 @@ fn declare_material_extensions(root: &mut Root) {
         specular |= extensions.specular.is_some();
         transmission |= extensions.transmission.is_some();
     }
+    let transformed = root.materials.iter().any(|material| {
+        material
+            .emissive_texture
+            .as_ref()
+            .and_then(|texture| texture.extensions.as_ref())
+            .is_some_and(|extensions| extensions.texture_transform.is_some())
+    });
     for (used, name) in [
+        (transformed, "KHR_texture_transform"),
         (emission, "KHR_materials_emissive_strength"),
         (specular, factory_bow_reflectance::EXTENSION),
         (transmission, "KHR_materials_transmission"),

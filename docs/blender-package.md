@@ -1213,8 +1213,11 @@ The optional `preview` is evaluated only for a complete material with an explici
 shader permutation, a unique named texture slot and finite authored colour and positive Glow.
 Blender samples that slot with its own UV transforms, multiplies the scene-linear RGB by the
 authored tint once, and supplies the Glow value to the shader's emission strength.
-The surface retains its normal alpha coverage rules. A missing image uses the ordinary flat
-material emission. Dynamic Entity links and shader-specific coverage controls such as
+The surface retains its normal alpha coverage rules. For a HardSurface material with
+`MACRO_EMISSIVE_MAP`, the unique `TexSlot14` image controls emission across all layers.
+`EmissiveTiling` multiplies both UV scales independently of the surface's `MacroTiling`.
+If the mask is unavailable, the surface stays unlit by this source. Other missing static preview
+images use the ordinary flat material emission. Dynamic Entity links and shader-specific controls such as
 `AlphaGlowCutoff` remain authored data.
 
 ### Source vertex maps

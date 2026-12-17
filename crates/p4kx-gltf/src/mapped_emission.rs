@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use gltf_json as json;
+use json::extensions::texture::{TextureTransform, TextureTransformOffset, TextureTransformScale};
 use p4kx_model::Material;
 
 use crate::texture_cache::Decoded;
@@ -11,18 +13,25 @@ use crate::texture_report::TextureRole;
 use crate::texture_roles::{Source, canonical};
 
 fn active_map(material: &Material) -> Option<&str> {
-    let slot = material.display_emission_map()?;
+    let slot = material
+        .display_emission_map()
+        .or_else(|| material.macro_emission_map())?;
     (material.glow > 0.0 && material.emissive.iter().any(|&value| value > 0.0))
         .then(|| slot.file.trim())
 }
 
 pub(crate) fn preview_key(material: &Material) -> Option<String> {
-    let file = canonical(active_map(material)?)?;
     let background = material.display_background()?;
+    let file = canonical(active_map(material)?)?;
     Some(format!(
         "display:{background:?}:{:?}:{}:{file}",
         material.emissive, material.glow
     ))
+}
+
+pub(crate) fn preview_job(material: &Material, tints: Tints) -> Option<Job> {
+    material.display_background()?;
+    job(material, tints, &mut Vec::new())
 }
 
 pub(crate) fn job(material: &Material, tints: Tints, refused: &mut Vec<Failure>) -> Option<Job> {
@@ -52,6 +61,30 @@ pub(crate) fn job(material: &Material, tints: Tints, refused: &mut Vec<Failure>)
         tints,
         layered: None,
     })
+}
+
+pub(crate) fn texture_info(
+    material: &Material,
+    index: json::Index<json::Texture>,
+) -> json::texture::Info {
+    let mut info = crate::materials::texture_info(index);
+    if let Some(slot) = material.macro_emission_map() {
+        let scale = crate::layer_plan::emission_scale(material, slot);
+        let offset = crate::layer_plan::emission_offset(slot);
+        if scale
+            .into_iter()
+            .any(|axis| axis.to_bits() != 1.0_f32.to_bits())
+            || offset.into_iter().any(|axis| axis != 0.0)
+        {
+            info.extensions.get_or_insert_default().texture_transform = Some(TextureTransform {
+                tex_coord: Some(info.tex_coord),
+                scale: TextureTransformScale(scale),
+                offset: TextureTransformOffset(offset),
+                ..TextureTransform::default()
+            });
+        }
+    }
+    info
 }
 
 /// Composites the lit motif over its background in linear colour for the single-map viewer.

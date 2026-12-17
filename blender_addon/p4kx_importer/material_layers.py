@@ -24,10 +24,10 @@ WEIGHT_EPSILON = 1.1920929e-07
 MAX_MACRO_TILING = 4096.0
 
 
-def macro_tiling(desc: MaterialDesc) -> float:
+def macro_tiling(desc: MaterialDesc, parameter: str = "MacroTiling") -> float:
     """Returns the parent map's positive UV scale within the glTF bake limit."""
     for name in desc.parameters:
-        if name.casefold() == "macrotiling":
+        if name.casefold() == parameter.casefold():
             value = desc.number(name)
             return min(value, MAX_MACRO_TILING) if value is not None and value > 0.0 else 1.0
     return 1.0

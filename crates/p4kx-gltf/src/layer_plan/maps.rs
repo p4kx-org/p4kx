@@ -65,13 +65,20 @@ pub(crate) fn macro_scale(material: &Material, diffuse: &Source) -> Option<f32> 
     {
         return None;
     }
-    let scale = material
+    Some(uv_tiling(material, "MacroTiling"))
+}
+
+fn uv_tiling(material: &Material, parameter: &str) -> f32 {
+    material
         .public_params
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("MacroTiling"))
+        .find(|(name, _)| name.eq_ignore_ascii_case(parameter))
         .and_then(|(_, value)| number(value))
-        .unwrap_or(1.0);
-    Some(scale)
+        .unwrap_or(1.0)
+}
+
+pub(crate) fn emission_scale(material: &Material, slot: &TextureSlot) -> [f32; 2] {
+    repeats_with(uv_tiling(material, "EmissiveTiling"), std::iter::once(slot))
 }
 
 /// Resolves a separate occlusion map without treating it as surface colour.
@@ -127,14 +134,25 @@ fn number(value: &str) -> Option<f32> {
         .map(|value| value.min(MAX_TILING))
 }
 
-fn modifier<'slot>(textures: impl Iterator<Item = &'slot TextureSlot>, name: &str) -> f32 {
+pub(crate) fn emission_offset(slot: &TextureSlot) -> [f32; 2] {
+    ["OffsetU", "OffsetV"].map(|name| {
+        modifier(std::iter::once(slot), name)
+            .and_then(|value| value.trim().parse::<f32>().ok())
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+    })
+}
+
+fn modifier<'slot>(
+    textures: impl Iterator<Item = &'slot TextureSlot>,
+    name: &str,
+) -> Option<&'slot str> {
     textures
         .flat_map(|texture| &texture.children)
         .filter(|child| child.name.eq_ignore_ascii_case(TEXTURE_MODIFIER))
         .flat_map(|child| &child.attributes)
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .and_then(|(_, value)| number(value))
-        .unwrap_or(1.0)
+        .map(|(_, value)| value.as_str())
 }
 
 fn repeats_of<'slot>(
@@ -142,11 +160,18 @@ fn repeats_of<'slot>(
     textures: impl Iterator<Item = &'slot TextureSlot> + Clone,
 ) -> [f32; 2] {
     let all = layer.attribute("UVTiling").and_then(number).unwrap_or(1.0);
+    repeats_with(all, textures)
+}
+
+fn repeats_with<'slot>(
+    all: f32,
+    textures: impl Iterator<Item = &'slot TextureSlot> + Clone,
+) -> [f32; 2] {
     let tiling = [
         modifier(textures.clone(), "TileU"),
         modifier(textures, "TileV"),
     ];
-    tiling.map(|value| (value * all).min(MAX_TILING))
+    tiling.map(|value| (value.and_then(number).unwrap_or(1.0) * all).min(MAX_TILING))
 }
 
 pub(super) fn repeats(layer: &MaterialLayer, textures: &[TextureSlot], slot: &str) -> [f32; 2] {

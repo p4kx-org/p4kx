@@ -18,7 +18,7 @@ from .material_emission import StaticEmission
 from .material_finish import gloss_sample
 from .material_glass import GlassSurface
 from .material_layer_fallback import missing_primary_maps
-from .material_layers import LayerBlending
+from .material_layers import LayerBlending, macro_tiling
 from .material_panel import bare_metal_tile, has_unit_macro, reflected_layer, reflection_panel
 from .material_panel_shading import panel_shading
 from .material_ping import is_animated_ping
@@ -430,6 +430,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
     def _emission(self, bsdf: str) -> None:
         b, desc = self.builder, self.desc
         active = desc.glow > 0 and any(channel > 0 for channel in desc.emissive)
+        macro = desc.shader.casefold() == "hardsurface" and "MACRO_EMISSIVE_MAP" in desc.gen_mask
         preview = desc.emission
         if slot := self.display_map:
             if not active:
@@ -441,7 +442,8 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
                 if slot.slot == preview.slot and slot.file == preview.file and slot.texture
             ]
             if len(slots) == 1:
-                sampled = Ref(self._image(slots[0], 1.0), "Color")
+                tiling = macro_tiling(desc, "EmissiveTiling") if macro else 1.0
+                sampled = Ref(self._image(slots[0], tiling), "Color")
                 if preview.tint == WHITE:
                     value = sampled
                 else:
@@ -455,6 +457,6 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
                 b.put(bsdf, "Emission Color", value)
                 b.spec.node(bsdf).inputs["Emission Strength"] = preview.strength
                 return
-        if active and self.display_map is None:
+        if active and self.display_map is None and not macro:
             b.spec.node(bsdf).inputs["Emission Color"] = desc.emissive
             b.spec.node(bsdf).inputs["Emission Strength"] = desc.glow
