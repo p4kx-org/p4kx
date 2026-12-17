@@ -137,3 +137,33 @@ fn fuselage_keeps_both_linings_below_the_paint() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn separated_canopy_and_clad_pods_keep_their_source_meshes() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    for level in [2, 3] {
+        check(
+            &mut resolver,
+            &models,
+            "ORIG_m80",
+            level,
+            1,
+            &["canopy", "body", "nose"],
+        )?;
+    }
+    let panels = ["nacelle_bottom_left", "nacelle_left", "nacelle_right"];
+    for ship in [
+        "RSI_Constellation_Phoenix_GS",
+        "RSI_Constellation_Taurus_GS",
+        "RSI_Constellation_Taurus_GS_Military",
+    ] {
+        check(&mut resolver, &models, ship, 3, 2, &panels)?;
+    }
+    Ok(())
+}

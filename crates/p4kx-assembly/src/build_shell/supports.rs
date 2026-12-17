@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
+use super::canopy::Canopy;
 use super::cladding::Cladding;
 use super::covers::Covers;
 use super::deck::{self, Deck};
@@ -21,6 +22,7 @@ use super::panels::{self, Panels};
 use super::rails::Rails;
 use super::recess::Recess;
 use super::shoulder::Shoulder;
+use super::side_pods::SidePods;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
 use super::{hierarchy, hole, lining, pair, split_panel, steps, windscreen};
@@ -144,6 +146,8 @@ fn shell_finish(mesh: &Mesh, library: &MaterialLibrary) -> bool {
 pub(super) enum Group {
     Arms(Arms),
     Cabin(lining::Cabin),
+    Canopy(Canopy),
+    SidePods(SidePods),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
     Terrapin(Panels),
@@ -180,6 +184,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .map(Group::Nose)
         .or_else(|| Recess::find(model, coarse, library).map(Group::Recess))
         .or_else(|| Rails::find(model, coarse, library).map(Group::Rails))
+        .or_else(|| Canopy::find(model, coarse, library).map(Group::Canopy))
         .or_else(|| Cladding::fuselage(model, coarse).map(Group::Cladding))
     {
         return Some(group);
@@ -201,6 +206,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .or_else(|| Foredeck::find(model, coarse, library).map(Group::Foredeck))
         .or_else(|| Stern::find(model, coarse, library).map(Group::Stern))
         .or_else(|| Cladding::find(model, coarse, library).map(Group::Cladding))
+        .or_else(|| SidePods::find(model, library).map(Group::SidePods))
         .or_else(|| lining::missing(model, coarse, library).map(Group::Cabin))
     {
         return Some(group);
@@ -259,7 +265,10 @@ pub(super) fn additional(
 impl Group {
     pub(super) const fn reference(&self, level: u32) -> u32 {
         match self {
-            Self::Rails(_) | Self::Nose(_) | Self::Cladding(Cladding::Fuselage { .. }) => 1,
+            Self::Canopy(_)
+            | Self::Rails(_)
+            | Self::Nose(_)
+            | Self::Cladding(Cladding::Fuselage { .. }) => 1,
             Self::Recess(group) => group.reference(level),
             _ => level.saturating_sub(1),
         }
@@ -282,6 +291,8 @@ impl Group {
             }
         };
         match self {
+            Self::Canopy(pane) => return pane.replacements(model, coarse, fine, library, spare),
+            Self::SidePods(pods) => return pods.replacements(model, coarse, fine, library, spare),
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
             Self::Cabin(cabin) => return cabin.replacements(model, coarse, fine, library, spare),
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
@@ -320,11 +331,7 @@ impl Group {
                 deck::extend_mounts(&mut selected, model, coarse, fine, library, spare);
             }
             Self::Railen { panels, body } => {
-                include(panels);
-                // The simplified hull also omits the upper frame of the pane.
-                if pair::mesh(fine, body).is_some_and(|mesh| windscreen::glazed(mesh, library)) {
-                    include(BTreeSet::from([body]));
-                }
+                windscreen::restore(panels, body, fine, library, include);
             }
             Self::Freelancer(parts) => {
                 parts.restore_wings(coarse, fine, library, include);

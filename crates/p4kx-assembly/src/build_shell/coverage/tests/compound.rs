@@ -9,6 +9,7 @@ use p4kx_model::{Mesh, Transform};
 
 use super::plates;
 use crate::build_shell::coverage::compound::{self, Section};
+use crate::build_shell::coverage::glazing;
 
 fn panel(low: f32, high: f32, slot: u16) -> Result<Mesh, Box<dyn Error>> {
     let mut mesh = plates(low, high)?;
@@ -266,5 +267,48 @@ fn overlapping_skin_masks_hidden_lining_at_the_seam() -> Result<(), Box<dyn Erro
     };
     assert_eq!(visible(0.), Some(false));
     assert_eq!(visible(0.5), Some(true));
+    Ok(())
+}
+
+#[test]
+fn the_window_needs_a_real_gap_across_the_shared_surface() -> Result<(), Box<dyn Error>> {
+    let pane = |gap| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = plates(0., gap)?;
+        let [inside, outside] = mesh.submeshes.as_mut_slice() else {
+            return Err("pane ranges".into());
+        };
+        inside.material_id = 1;
+        outside.material_id = 0;
+        mesh.indices
+            .get_mut(6..)
+            .ok_or("outer pane")?
+            .copy_from_slice(&[4, 5, 7, 5, 6, 7]);
+        Ok(mesh)
+    };
+    let flat = pane(0.)?;
+    let separated = pane(0.03)?;
+    let flipped = pane(-0.02)?;
+    let distant = pane(0.5)?;
+    let restores = |a, b| glazing::separated(&section(a, b, 0.), |id| id == 0, |id| id == 1);
+    assert_eq!(restores(&flat, &separated), Some(true));
+    assert_eq!(restores(&flat, &flat), Some(false));
+    assert_eq!(restores(&separated, &separated), Some(false));
+    assert_eq!(restores(&flat, &flipped), Some(false));
+    assert_eq!(restores(&flat, &distant), Some(false));
+    Ok(())
+}
+
+#[test]
+fn a_deck_joint_requires_cover_over_the_same_lining() -> Result<(), Box<dyn Error>> {
+    let lining = panel(0.01, 0.99, 1)?;
+    let broken = skin(0.03, 0.97)?;
+    let covered = skin(0.03, 1.)?;
+    let restores = |a, b, offset| {
+        let parts = [section(a, b, 0.), section(&lining, &lining, offset)];
+        compound::upper_seam(&parts, |id| id == 0, |id| id == 1)
+    };
+    assert_eq!(restores(&broken, &covered, 0.), Some(true));
+    assert_eq!(restores(&broken, &covered, 2.), Some(false));
+    assert_eq!(restores(&covered, &broken, 0.), Some(false));
     Ok(())
 }

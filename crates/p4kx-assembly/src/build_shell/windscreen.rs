@@ -3,6 +3,8 @@
 
 //! Checks the Railen windshield and the hull that carries its upper frame.
 
+use std::collections::BTreeSet;
+
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::{hierarchy, pair};
@@ -49,4 +51,18 @@ pub(super) fn has_pane(shell: &Mesh, library: &MaterialLibrary, name: &str) -> b
                     && material.opacity > 0.0
             })
     })
+}
+
+pub(super) fn restore(
+    panels: BTreeSet<usize>,
+    body: usize,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    mut include: impl FnMut(BTreeSet<usize>),
+) {
+    include(panels);
+    // The simplified hull also omits the upper frame of the pane.
+    if pair::mesh(fine, body).is_some_and(|mesh| glazed(mesh, library)) {
+        include(BTreeSet::from([body]));
+    }
 }

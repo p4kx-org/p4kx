@@ -43,13 +43,7 @@ struct Layers {
     reference: Coverage,
 }
 
-fn capture(
-    panels: &[Section<'_>],
-    backing: &[Section<'_>],
-    paint: impl Fn(u16) -> bool,
-    lining: impl Fn(u16) -> bool,
-    faces: Faces,
-) -> Option<Layers> {
+fn bounds(panels: &[Section<'_>]) -> Option<WorldBox> {
     let points = panels.iter().flat_map(|panel| {
         panel
             .coarse
@@ -58,7 +52,17 @@ fn capture(
             .chain(&panel.fine.positions)
             .map(|&point| world_box::transform_point(&panel.frame, point))
     });
-    let grid = Grid::new(WorldBox::around(points)?, Layout::Lined);
+    WorldBox::around(points)
+}
+
+fn capture(
+    panels: &[Section<'_>],
+    backing: &[Section<'_>],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    faces: Faces,
+) -> Option<Layers> {
+    let grid = Grid::new(bounds(panels)?, Layout::Lined);
     capture_on(grid, panels, backing, paint, lining, faces)
 }
 
@@ -232,6 +236,21 @@ pub(in crate::build_shell) fn outward(
 ) -> Option<bool> {
     let layers = capture(panels, panels, paint, lining, Faces::Both)?;
     Some(recovered(&layers, outside))
+}
+
+/// Samples a narrow joint where either panel can cover the other's lining.
+pub(in crate::build_shell) fn upper_seam(
+    panels: &[Section<'_>; 2],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let grid = Grid::with_resolution(
+        bounds(panels)?,
+        Layout::Lined,
+        2 * super::COMBINED_RESOLUTION,
+    );
+    let layers = capture_on(grid, panels, panels, paint, lining, Faces::Both)?;
+    Some(recovered(&layers, Outside::Upper))
 }
 
 /// Measures an individual panel against a lining shared with the rest of the hull.

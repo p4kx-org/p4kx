@@ -5,6 +5,7 @@
 
 mod arms;
 mod bay;
+mod canopy;
 mod cladding;
 mod contact;
 mod coverage;
@@ -27,6 +28,7 @@ mod panels;
 mod rails;
 mod recess;
 mod shoulder;
+mod side_pods;
 mod split_panel;
 mod steps;
 mod stern;
