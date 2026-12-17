@@ -7,7 +7,7 @@ use std::error::Error;
 use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 
-use super::{joints::hull, source_checks};
+use super::{joints, joints::hull, source_checks};
 use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
 fn check(
@@ -111,9 +111,23 @@ fn fuselage_keeps_both_linings_below_the_paint() -> Result<(), Box<dyn Error>> {
     let models = ArchiveModels::new(&archive);
     let nodes = ["nose", "damage_nose", "tail", "damage_tail"];
     for ship in ["ORIG_300i", "ORIG_315p", "ORIG_325a", "ORIG_350r"] {
-        for level in [2, 3] {
-            check(&mut resolver, &models, ship, level, 1, &nodes)?;
-        }
+        check(&mut resolver, &models, ship, 2, 1, &nodes)?;
+        let assembly = hull(&mut resolver, &models, ship, 3)?;
+        let part = assembly.root().ok_or("hull")?;
+        let panels = [
+            "wing_left_top",
+            "damage_wing_left_top",
+            "wing_right_top",
+            "damage_wing_right_top",
+        ];
+        joints::deck_sources(part, &models, &[&panels])?;
+        let path = part.geometry().ok_or("geometry")?;
+        let raw = models.model(path, 3)?;
+        let fine = models.model(path, 1)?;
+        let model = part.model().ok_or("model")?;
+        let lod = model.lods.first().ok_or("level")?;
+        let lib = part.materials().library().ok_or("library")?;
+        source_checks::budget(&raw.model, &fine.model, lod, lib, &nodes)?;
         for level in [0, 1] {
             let assembly = hull(&mut resolver, &models, ship, level)?;
             let part = assembly.root().ok_or("hull")?;

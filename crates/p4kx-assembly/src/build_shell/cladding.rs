@@ -20,8 +20,15 @@ const RACER: &str = "objects/spaceships/ships/misc/fury/misc_fury_lx";
 pub(super) enum Cladding {
     Scooter(pair::Pair),
     Fins,
-    Fuselage { bow: pair::Pair, stern: pair::Pair },
-    UpperWings([pair::Pair; 2]),
+    Fuselage {
+        bow: pair::Pair,
+        stern: pair::Pair,
+    },
+    WingTops([pair::Pair; 2]),
+    UpperWings {
+        wings: [pair::Pair; 2],
+        flaps: [pair::Pair; 2],
+    },
     Tail(usize),
 }
 
@@ -66,7 +73,19 @@ impl Cladding {
                     &format!("dmg_guardian_mx_wing_top_{side}"),
                 )
             };
-            return Some(Self::UpperWings([wing("left")?, wing("right")?]));
+            let flap = |side: &str| {
+                anchored(
+                    model,
+                    coarse,
+                    &format!("anim_wing_top_back_flap_02_{side}"),
+                    &format!("geo_flap_02_wing_top_{side}"),
+                    &format!("dmg_flap_02_wing_top_{side}"),
+                )
+            };
+            return Some(Self::UpperWings {
+                wings: [wing("left")?, wing("right")?],
+                flaps: [flap("left")?, flap("right")?],
+            });
         }
         if model.name.eq_ignore_ascii_case("ORIG_X1.cga")
             && SCOOTER.iter().any(|p| library.path.eq_ignore_ascii_case(p))
@@ -85,7 +104,23 @@ impl Cladding {
         (pair::mesh(coarse, panel)?.origin()?.lod == coarse.level).then_some(Self::Fins)
     }
 
-    pub(super) fn cargo(model: &Model, library: &MaterialLibrary) -> Option<Self> {
+    pub(super) fn additional(
+        model: &Model,
+        coarse: &Lod,
+        library: &MaterialLibrary,
+    ) -> Option<Self> {
+        if model.name.eq_ignore_ascii_case("ORIG_300I.cga") {
+            let wing = |side: &str| {
+                anchored(
+                    model,
+                    coarse,
+                    &format!("wing_{side}_bottom"),
+                    &format!("wing_{side}_top"),
+                    &format!("damage_wing_{side}_top"),
+                )
+            };
+            return Some(Self::WingTops([wing("left")?, wing("right")?]));
+        }
         nose::body(model, library)?;
         let piston = hierarchy::unique(model, "piston_02_geo")?;
         let tail = hierarchy::child(model, piston, "tail_geo_ANIM")?;
@@ -98,7 +133,7 @@ impl Cladding {
         coarse: &Lod,
         fine: &Lod,
         library: &MaterialLibrary,
-        spare: usize,
+        mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
         let valid = match self {
             Self::Fuselage { .. } => matches!((coarse.level, fine.level), (2 | 3, 1)),
@@ -121,12 +156,28 @@ impl Cladding {
             }
             Self::Fins => levels.fins(spare),
             Self::Fuselage { bow, stern } => levels.fuselage(bow, stern, spare),
-            Self::UpperWings(wings) => levels.underside(
+            Self::WingTops(wings) => levels.underside(
                 &wings,
-                "Tilable_Paint_Glossy_Dark_A",
-                "Damage_Internal_Tile",
-                spare,
+                "hull_a",
+                |id| pair::opaque(library, id) == Some("internal_mesh"),
+                &mut spare,
             ),
+            Self::UpperWings { wings, flaps } => {
+                let paint = "Tilable_Paint_Glossy_Dark_A";
+                let mut nodes = levels.underside(
+                    &wings,
+                    paint,
+                    |id| pair::opaque(library, id) == Some("Damage_Internal_Tile"),
+                    &mut spare,
+                )?;
+                let lining = |id| {
+                    library
+                        .material(id)
+                        .is_some_and(|m| m.name == "Damage_Internal_Tile_Alpha" && pair::masked(m))
+                };
+                nodes.extend(levels.underside(&flaps, paint, lining, &mut spare)?);
+                Some(nodes)
+            }
             Self::Scooter(pair) => levels.scooter(pair, spare),
         }
     }
@@ -203,20 +254,20 @@ impl Levels<'_> {
         &self,
         panels: &[pair::Pair],
         finish: &str,
-        backing: &str,
-        mut spare: usize,
+        backing: impl Fn(u16) -> bool,
+        spare: &mut usize,
     ) -> Option<BTreeSet<usize>> {
         let mut nodes = BTreeSet::new();
         for panel in panels {
             let [outer, inner] = panel.nodes();
             let parts = [self.section(outer)?, self.section(inner)?];
             for part in &parts {
-                spare = spare.checked_sub(part.extra_vertices()?)?;
+                *spare = spare.checked_sub(part.extra_vertices()?)?;
             }
             if !compound::backed(
                 &parts,
                 |id| pair::opaque(self.library, id) == Some(finish),
-                |id| pair::opaque(self.library, id) == Some(backing),
+                &backing,
                 Outside::Lower,
             )? {
                 return None;

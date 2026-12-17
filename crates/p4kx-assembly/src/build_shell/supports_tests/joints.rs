@@ -325,7 +325,7 @@ fn matched_sources(
     Ok(())
 }
 
-fn deck_sources(
+pub(super) fn deck_sources(
     part: &crate::Part,
     models: &ArchiveModels<'_>,
     panels: &[&[&str]],

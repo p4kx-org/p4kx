@@ -244,7 +244,7 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
-    if let Some(hull) = Cladding::cargo(model, library) {
+    if let Some(hull) = Cladding::additional(model, level, library) {
         return Some((Group::Cladding(hull), 2));
     }
     if let Some(deck @ (Deck::Bay | Deck::Spine)) = Deck::find(model) {

@@ -102,6 +102,10 @@ fn cases() -> &'static [(&'static str, &'static [&'static str])] {
         "dmg_guardian_mx_wing_top_left",
         "geo_guardian_mx_wing_top_right",
         "dmg_guardian_mx_wing_top_right",
+        "geo_flap_02_wing_top_left",
+        "dmg_flap_02_wing_top_left",
+        "geo_flap_02_wing_top_right",
+        "dmg_flap_02_wing_top_right",
     ];
     const FINS: &[&str] = &[
         "Mesh_Wing_Bottom_Left",
