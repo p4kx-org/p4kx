@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::coverage::compound::{self, Outside, Section};
-use super::{coverage, hierarchy, pair, panels};
+use super::pair::{self, Pair};
+use super::{coverage, hierarchy, panels};
 
 const DEFENDER: [&str; 1] = ["objects/spaceships/ships/banu/defender/banu_defender"];
 const PULSE: [&str; 3] = [
@@ -26,8 +27,8 @@ const CUTLASS: [&str; 2] = [
 ];
 
 pub(super) enum Recess {
-    Underside(pair::Pair),
-    Pod(pair::Pair),
+    Underside(Pair),
+    Pod(Pair),
     Belly([usize; 2]),
     Fairings([usize; 2]),
     Outlets([usize; 2]),
@@ -76,6 +77,111 @@ fn outlet(section: &Section<'_>, library: &MaterialLibrary) -> bool {
         ) == Some(true)
 }
 
+#[must_use]
+fn lining(library: &MaterialLibrary, id: u16) -> bool {
+    library.material(id).is_some_and(|m| {
+        matches!(
+            m.name.as_str(),
+            "Damage_Internal_Structure_Alpha" | "Damage_Internal_Tile_Alpha"
+        ) && pair::masked(m)
+    })
+}
+
+struct PulseCover {
+    panel: Pair,
+    sponsor: usize,
+    plug: Option<usize>,
+}
+
+impl PulseCover {
+    fn housing(model: &Model, body: usize) -> Option<Self> {
+        let joint = hierarchy::child(model, body, "component_housing")?;
+        let panel = Pair::named(
+            model,
+            "component_housing_mesh",
+            "dmg_component_housing_mesh",
+        )?;
+        let [shell, _] = panel.nodes();
+        if model.nodes.get(shell)?.parent != Some(joint) {
+            return None;
+        }
+        Some(Self {
+            panel,
+            sponsor: hierarchy::child(model, shell, "component_housing_sponsor")?,
+            plug: Some(hierarchy::child(
+                model,
+                shell,
+                "component_housing_plug_mesh",
+            )?),
+        })
+    }
+
+    fn spoiler(model: &Model, body: usize) -> Option<Self> {
+        let panel = Pair::named(
+            model,
+            "body_spoiler_lower_mesh",
+            "dmg_body_spoiler_lower_mesh",
+        )?;
+        let [shell, _] = panel.nodes();
+        if model.nodes.get(shell)?.parent != Some(body) {
+            return None;
+        }
+        Some(Self {
+            panel,
+            sponsor: hierarchy::child(model, shell, "body_spoiler_lower_sponsors")?,
+            plug: None,
+        })
+    }
+
+    fn cost(
+        &self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<usize> {
+        let section = |node| panels::section(model, node, coarse, fine, library);
+        let [shell, inner] = self.panel.nodes();
+        let parts = [section(shell)?, section(inner)?];
+        let print = section(self.sponsor)?;
+        let [range] = print.fine.submeshes.as_slice() else {
+            return None;
+        };
+        let material = library.material(range.material_id)?;
+        if range.index_count == 0 || material.name != "sponsors" || !pair::masked(material) {
+            return None;
+        }
+        let mut cost = print.extra_vertices()?;
+        for part in &parts {
+            cost = cost.checked_add(part.extra_vertices()?)?;
+        }
+        if let Some(node) = self.plug {
+            let plug = pair::mesh(fine, node)?;
+            let [surface] = plug.submeshes.as_slice() else {
+                return None;
+            };
+            if pair::mesh(coarse, node).is_some()
+                || model.nodes.get(node)?.is_helper()
+                || plug.origin()?.lod != fine.level
+                || !pair::usable(plug, library)
+                || pair::opaque(library, surface.material_id) != Some("Panel_Tile_Paint_Dark_A")
+            {
+                return None;
+            }
+            cost = cost.checked_add(plug.positions.len())?;
+        }
+        (cost <= spare
+            && compound::backed(
+                &parts,
+                |id| pair::opaque(library, id) == Some("tintable"),
+                |id| lining(library, id),
+                Outside::Upper,
+            )?)
+        .then_some(cost)
+    }
+}
+
 impl Recess {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
         if !matches!(coarse.level, 2 | 3) {
@@ -87,13 +193,13 @@ impl Recess {
         };
         let group = if matches("mrai_pulse.cga", &PULSE) {
             let pair = if coarse.level == 3 {
-                pair::Pair::named(model, "nose", "dmg_body_front")?
+                Pair::named(model, "nose", "dmg_body_front")?
             } else {
-                pair::Pair::named(model, "body", "dmg_body")?
+                Pair::named(model, "body", "dmg_body")?
             };
             Self::Underside(pair)
         } else if coarse.level == 3 && matches("BANU_Defender.cga", &DEFENDER) {
-            Self::Pod(pair::Pair::named(model, "Pod", "Pod_damage")?)
+            Self::Pod(Pair::named(model, "Pod", "Pod_damage")?)
         } else if matches("crus_spirit.cga", &SPIRIT) {
             let body = hierarchy::unique(model, "body")?;
             Self::Outlets([
@@ -151,11 +257,26 @@ impl Recess {
         mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
+        let pulse = matches!(self, Self::Underside(_)) && coarse.level == 3;
         let other = self.adjacent(model);
         for group in [Some(self), other].into_iter().flatten() {
             if let Some(cost) = group.restored(model, coarse, fine, library, spare) {
                 selected.extend(group.nodes());
                 spare -= cost;
+            }
+        }
+        if pulse && let Some(body) = hierarchy::unique(model, "body") {
+            let covers = [
+                PulseCover::housing(model, body),
+                PulseCover::spoiler(model, body),
+            ];
+            for cover in covers.into_iter().flatten() {
+                if let Some(cost) = cover.cost(model, coarse, fine, library, spare) {
+                    selected.extend(cover.panel.nodes());
+                    selected.insert(cover.sponsor);
+                    selected.extend(cover.plug);
+                    spare -= cost;
+                }
             }
         }
         (!selected.is_empty()).then_some(selected)
@@ -185,14 +306,7 @@ impl Recess {
             Self::Underside(_) => compound::outward(
                 &parts,
                 |id| pair::opaque(library, id) == Some("Panel_Tile_Paint_Dark_A"),
-                |id| {
-                    library.material(id).is_some_and(|m| {
-                        matches!(
-                            m.name.as_str(),
-                            "Damage_Internal_Structure_Alpha" | "Damage_Internal_Tile_Alpha"
-                        ) && pair::masked(m)
-                    })
-                },
+                |id| lining(library, id),
                 Outside::Lower,
             )?,
             Self::Pod(_) | Self::Belly(_) => {

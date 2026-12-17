@@ -76,15 +76,24 @@ fn upper_finish_needs_both_reflected_levels_at_the_same_depth() -> Result<(), Bo
     let original = panel(0., 1., 0)?;
     let target = panel(0., 1., 1)?;
     let right = section(&original, &target, 1.);
-    let confirmed = |coarse: &Mesh, fine: &Mesh| {
-        finish::asymmetric(
+    let compare = |coarse: &Mesh, fine: &Mesh, area| {
+        finish::reflected(
             &right,
             &section(coarse, fine, -2.),
+            area,
             |id| id == 0,
             |id| id == 1,
             |_| true,
         )
     };
+    let paired = |a, b| compare(a, b, finish::Area::BothTips);
+    let confirmed = |a, b| compare(a, b, finish::Area::RightPanel);
+    assert_eq!(paired(&original, &target), Some(true));
+    assert_eq!(paired(&target, &target), Some(false));
+    assert_eq!(paired(&original, &original), Some(false));
+    let low = panel(0., 0.95, 0)?;
+    let high = panel(0., 1.05, 1)?;
+    assert_eq!(paired(&low, &high), Some(false));
     assert_eq!(confirmed(&target, &target), Some(true));
     assert_eq!(confirmed(&original, &target), Some(false));
     assert_eq!(confirmed(&target, &original), Some(false));

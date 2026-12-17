@@ -93,6 +93,37 @@ fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
     }
 }
 
+fn pulse_budget(
+    raw: &Model,
+    selected: &Lod,
+    fine: &Lod,
+    select: impl Fn(usize) -> BTreeSet<usize>,
+) -> Result<(), Box<dyn Error>> {
+    let mut groups = Vec::new();
+    for names in super::recessed::PULSE_GROUPS {
+        let nodes = required_nodes(raw, names)?;
+        let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
+        let cost = added_vertices(meshes, selected, fine)?;
+        groups.push((nodes, cost));
+    }
+    let mut total = 0_usize;
+    for (_, cost) in &groups {
+        total += cost;
+        for limit in [total, total.checked_sub(1).ok_or("cover budget")?] {
+            let mut remaining = limit;
+            let mut expected = BTreeSet::new();
+            for (nodes, count) in &groups {
+                if let Some(spare) = remaining.checked_sub(*count) {
+                    expected.extend(nodes);
+                    remaining = spare;
+                }
+            }
+            assert_eq!(select(limit), expected, "cover limit {limit}");
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn budget(
     raw: &Model,
     finer: &Model,
@@ -103,20 +134,18 @@ pub(super) fn budget(
     let selected = raw.lods.first().ok_or("source level")?;
     let fine = finer.lods.first().ok_or("finer level")?;
     let added = added_vertices(lod.meshes.iter(), selected, fine)?;
+    let input = build_shell::geometry(fine.level);
     let select = |budget| {
-        build_shell::replacements(
-            build_shell::candidates(raw, lib),
-            raw,
-            finer,
-            lib,
-            build_shell::geometry(fine.level),
-            budget,
-        )
+        let candidates = build_shell::candidates(raw, lib);
+        build_shell::replacements(candidates, raw, finer, lib, input, budget)
     };
     let mut complete = select(added);
     assert_eq!(complete.len(), names.len(), "{names:?}");
     if names.contains(&"Front_Bot") {
         return argo_budget(raw, selected, fine, lib, complete, select);
+    }
+    if names.contains(&"component_housing_mesh") {
+        return pulse_budget(raw, selected, fine, select);
     }
     let exact = |nodes: &BTreeSet<usize>| -> Result<usize, Box<dyn Error>> {
         let limit = supports::cost(nodes, raw, selected, fine, lib).ok_or("group cost")?;

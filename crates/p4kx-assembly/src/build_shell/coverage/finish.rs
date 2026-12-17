@@ -115,15 +115,25 @@ pub(in crate::build_shell) fn mirrored(
     Some(confirmed(matched, paired))
 }
 
-/// Requires both reflected upper surfaces to confirm the finer finish on the right.
-pub(in crate::build_shell) fn asymmetric(
+#[derive(Clone, Copy)]
+pub(in crate::build_shell) enum Area {
+    RightPanel,
+    BothTips,
+}
+
+/// Checks both exposed upper finishes against a common reflected reference.
+pub(in crate::build_shell) fn reflected(
     right: &Section<'_>,
     left: &Section<'_>,
+    area: Area,
     original: impl Fn(u16) -> bool,
     replacement: impl Fn(u16) -> bool,
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
-    let grid = Grid::new(bounds(right)?, Layout::Combined);
+    let grid = match area {
+        Area::RightPanel => Grid::new(bounds(right)?, Layout::Combined),
+        Area::BothTips => Grid::new(right.reference_bounds(&replacement)?, Layout::Lined),
+    };
     let mut reflected = left.frame;
     let [lateral, ..] = &mut reflected.rows;
     for value in lateral {
@@ -132,9 +142,12 @@ pub(in crate::build_shell) fn asymmetric(
     let top = Outside::Upper;
     let candidate =
         |frame: &Transform, mesh: &Mesh| visible(frame, mesh, &grid, top, &replacement, &opaque);
-    let before = visible(&right.frame, right.coarse, &grid, top, original, &opaque)?;
+    let before = visible(&right.frame, right.coarse, &grid, top, &original, &opaque)?;
     let after = candidate(&right.frame, right.fine)?;
-    let opposite = candidate(&reflected, left.coarse)?;
+    let opposite = match area {
+        Area::RightPanel => candidate(&reflected, left.coarse)?,
+        Area::BothTips => visible(&reflected, left.coarse, &grid, top, original, &opaque)?,
+    };
     let reference = candidate(&reflected, left.fine)?;
     let mut matched = 0;
     let mut paired = 0;
@@ -143,9 +156,12 @@ pub(in crate::build_shell) fn asymmetric(
     for ((old, new), (coarse, fine)) in changes.zip(mirrors) {
         if (old - new).abs() <= grid.separation {
             matched += 1;
-            paired += usize::from(
-                (old - coarse).abs() <= grid.separation && (old - fine).abs() <= grid.separation,
-            );
+            let aligned =
+                (old - coarse).abs() <= grid.separation && (old - fine).abs() <= grid.separation;
+            let same_tip = matches!(area, Area::RightPanel)
+                || ((coarse - fine).abs() <= grid.separation
+                    && (new - fine).abs() <= grid.separation);
+            paired += usize::from(aligned && same_tip);
         }
     }
     Some(confirmed(matched, paired))

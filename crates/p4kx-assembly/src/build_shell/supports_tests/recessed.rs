@@ -10,6 +10,21 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use super::{joints, joints::hull, source_checks};
 use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
+pub(super) const PULSE_GROUPS: [&[&str]; 3] = [
+    &["nose", "dmg_body_front"],
+    &[
+        "component_housing_mesh",
+        "dmg_component_housing_mesh",
+        "component_housing_sponsor",
+        "component_housing_plug_mesh",
+    ],
+    &[
+        "body_spoiler_lower_mesh",
+        "dmg_body_spoiler_lower_mesh",
+        "body_spoiler_lower_sponsors",
+    ],
+];
+
 pub(super) const IRONCLAD: &[&str] = &[
     "body_mid",
     "vtol_nacelle_left",
@@ -22,6 +37,34 @@ pub(super) const IRONCLAD: &[&str] = &[
     "dbr_rear_lower_detatch_panel_01",
     "dbr_rear_lower_detatch_panel_02",
 ];
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn flight_panels_keep_their_coatings_and_supporting_surfaces() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let wings = ["body", "dbr_front_wing_left", "dbr_front_wing_right"];
+    let pitbull = hull(&mut resolver, &models, "DRAK_Pitbull", 3)?;
+    joints::deck_sources(pitbull.root().ok_or("root")?, &models, &[&wings])?;
+    for ship in [
+        "AEGS_Avenger_Stalker",
+        "AEGS_Avenger_Titan",
+        "AEGS_Avenger_Titan_Renegade",
+        "AEGS_Avenger_Warlock",
+    ] {
+        check(&mut resolver, &models, ship, 3, 2, &["Nose"])?;
+    }
+    let covers = PULSE_GROUPS.concat();
+    for ship in ["MRAI_Pulse", "MRAI_Pulse_LX", "MRAI_Pulse_Collector_Civ"] {
+        check(&mut resolver, &models, ship, 3, 2, &covers)?;
+        check(&mut resolver, &models, ship, 2, 1, &["body", "dmg_body"])?;
+    }
+    Ok(())
+}
 
 fn check(
     resolver: &mut LoadoutResolver<'_>,
@@ -69,10 +112,6 @@ fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Err
     verify("DRAK_Cutlass_Red", 3, 2, &["Body"])?;
     for ship in ["DRAK_Ironclad", "DRAK_Ironclad_Assault"] {
         verify(ship, 3, 2, IRONCLAD)?;
-    }
-    for ship in ["MRAI_Pulse", "MRAI_Pulse_LX", "MRAI_Pulse_Collector_Civ"] {
-        verify(ship, 3, 2, &["nose", "dmg_body_front"])?;
-        verify(ship, 2, 1, &["body", "dmg_body"])?;
     }
     verify(
         "DRAK_Cutlass_Black",

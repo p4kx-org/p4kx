@@ -25,10 +25,11 @@ use super::recess::Recess;
 use super::roof::Roof;
 use super::shoulder::Shoulder;
 use super::side_pods::SidePods;
+use super::skin::OpenSkin;
 use super::spoiler::Spoiler;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
-use super::{gatac, hierarchy, hole, lining, pair, split_panel, steps, windscreen};
+use super::{gatac, hierarchy, lining, pair, split_panel, steps, windscreen};
 
 const WING_PREFIX: &str = "dbr_wing_";
 
@@ -104,7 +105,7 @@ pub(super) enum Group {
     Rails(Rails),
     Recess(Recess),
     Fairing(Fairing),
-    OpenSkin(usize),
+    OpenSkin(OpenSkin),
     Finish(usize),
     Supports(BTreeSet<usize>),
     Guards(gatac::Guards),
@@ -151,7 +152,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
 fn outer_shell(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
     if let Some(group) = Fairing::find(model, coarse, library)
         .map(Group::Fairing)
-        .or_else(|| hole::missing(model, coarse, library).map(Group::OpenSkin))
+        .or_else(|| OpenSkin::find(model, coarse, library).map(Group::OpenSkin))
         .or_else(|| Delta::find(model, library).map(Group::Delta))
         .or_else(|| Panels::flaps(model, library).map(Group::Terrapin))
         .or_else(|| Dorsal::find(model, coarse, library).map(Group::Dorsal))
@@ -199,6 +200,9 @@ pub(super) fn additional(
 ) -> Option<(Group, u32)> {
     if level.level != 3 {
         return None;
+    }
+    if let Some(skin) = OpenSkin::wing_roots(model, level, library) {
+        return Some((Group::OpenSkin(skin), 2));
     }
     if let Some(flaps) = Panels::striped_flaps(model, library) {
         return Some((Group::StripedFlaps(flaps), 2));
@@ -262,9 +266,7 @@ impl Group {
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::UpperFlaps(flaps) => return flaps.restore(model, coarse, fine, library, spare),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
-            Self::OpenSkin(node) => {
-                include([hole::restored(model, node, coarse, fine, library)?].into());
-            }
+            Self::OpenSkin(skin) => include(skin.restored(model, coarse, fine, library)?),
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
             Self::Arms(arms) => return arms.restored(model, coarse, fine, library, spare),
             Self::Covers(set) => return set.replacements(model, coarse, fine, library, spare),

@@ -331,9 +331,10 @@ impl Levels<'_> {
             spare = spare.checked_sub(self.section(node)?.extra_vertices()?)?;
         }
         for (outer, mirror) in [(right, left), (right_tip, left_tip)] {
-            if !coverage::finish::asymmetric(
+            if !coverage::finish::reflected(
                 &self.section(outer)?,
                 &self.section(mirror)?,
+                coverage::finish::Area::RightPanel,
                 |id| pair::opaque(self.library, id) == Some("Tint_F"),
                 |id| pair::opaque(self.library, id) == Some("Tint_E"),
                 |id| pair::opaque(self.library, id).is_some(),

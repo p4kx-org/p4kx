@@ -33,6 +33,7 @@ mod recess;
 mod roof;
 mod shoulder;
 mod side_pods;
+mod skin;
 mod split_panel;
 mod spoiler;
 mod steps;
