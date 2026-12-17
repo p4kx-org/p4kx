@@ -179,14 +179,14 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .map(Group::Nose)
         .or_else(|| Recess::find(model, coarse, library).map(Group::Recess))
         .or_else(|| Rails::find(model, coarse, library).map(Group::Rails))
+        .or_else(|| Cladding::fuselage(model, coarse).map(Group::Cladding))
     {
         return Some(group);
     }
     if coarse.level == 2 {
-        if let Some(covers) = Covers::find(model, coarse, library) {
-            return Some(Group::Covers(covers));
-        }
-        return Shoulder::find(model, coarse, library).map(Group::Shoulder);
+        return Covers::find(model, coarse, library)
+            .map(Group::Covers)
+            .or_else(|| Shoulder::find(model, coarse, library).map(Group::Shoulder));
     }
     if coarse.level != 3 {
         return None;
@@ -263,7 +263,7 @@ pub(super) fn additional(
 impl Group {
     pub(super) const fn reference(&self, level: u32) -> u32 {
         match self {
-            Self::Rails(_) | Self::Nose(_) => 1,
+            Self::Rails(_) | Self::Nose(_) | Self::Cladding(Cladding::Fuselage { .. }) => 1,
             Self::Recess(group) => group.reference(level),
             _ => level.saturating_sub(1),
         }

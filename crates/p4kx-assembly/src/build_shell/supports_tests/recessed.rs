@@ -99,3 +99,27 @@ fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Err
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn fuselage_keeps_both_linings_below_the_paint() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let nodes = ["nose", "damage_nose", "tail", "damage_tail"];
+    for ship in ["ORIG_300i", "ORIG_315p", "ORIG_325a", "ORIG_350r"] {
+        for level in [2, 3] {
+            check(&mut resolver, &models, ship, level, 1, &nodes)?;
+        }
+        for level in [0, 1] {
+            let assembly = hull(&mut resolver, &models, ship, level)?;
+            let part = assembly.root().ok_or("hull")?;
+            let raw = models.model(part.geometry().ok_or("geometry")?, level)?;
+            assert_eq!(part.model(), Some(&raw.model));
+        }
+    }
+    Ok(())
+}

@@ -97,7 +97,6 @@ fn coarse_hull_surfaces_keep_the_lining_under_the_skin() -> Result<(), Box<dyn E
 }
 
 fn cases() -> &'static [(&'static str, &'static [&'static str])] {
-    const REAR: &[&str] = &["tail", "damage_tail"];
     const WINGS: &[&str] = &[
         "geo_guardian_mx_wing_top_left",
         "dmg_guardian_mx_wing_top_left",
@@ -134,10 +133,6 @@ fn cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("MISC_Fury_LX", FINS),
         ("MISC_Fury", &[]),
         ("MISC_Fury_Miru", &[]),
-        ("ORIG_300i", REAR),
-        ("ORIG_315p", REAR),
-        ("ORIG_325a", REAR),
-        ("ORIG_350r", REAR),
         ("MRAI_Guardian_MX", WINGS),
         ("MRAI_Guardian_MX_Collector_Military", WINGS),
         ("MRAI_Guardian", &[]),

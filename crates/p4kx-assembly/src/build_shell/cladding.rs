@@ -20,7 +20,7 @@ const RACER: &str = "objects/spaceships/ships/misc/fury/misc_fury_lx";
 pub(super) enum Cladding {
     Scooter(pair::Pair),
     Fins,
-    AftPanel(pair::Pair),
+    Fuselage { bow: pair::Pair, stern: pair::Pair },
     UpperWings([pair::Pair; 2]),
     Tail(usize),
 }
@@ -46,10 +46,16 @@ fn anchored(
 }
 
 impl Cladding {
-    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
-        if model.name.eq_ignore_ascii_case("ORIG_300I.cga") {
-            return anchored(model, coarse, "nose", "tail", "damage_tail").map(Self::AftPanel);
+    pub(super) fn fuselage(model: &Model, coarse: &Lod) -> Option<Self> {
+        if !matches!(coarse.level, 2 | 3) || !model.name.eq_ignore_ascii_case("ORIG_300I.cga") {
+            return None;
         }
+        let bow = pair::Pair::named(model, "nose", "damage_nose")?;
+        let stern = anchored(model, coarse, "nose", "tail", "damage_tail")?;
+        Some(Self::Fuselage { bow, stern })
+    }
+
+    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
         if model.name.eq_ignore_ascii_case("mrai_guardian_mx.cga") {
             let wing = |side: &str| {
                 anchored(
@@ -94,7 +100,11 @@ impl Cladding {
         library: &MaterialLibrary,
         spare: usize,
     ) -> Option<BTreeSet<usize>> {
-        if (coarse.level, fine.level) != (3, 2) {
+        let valid = match self {
+            Self::Fuselage { .. } => matches!((coarse.level, fine.level), (2 | 3, 1)),
+            _ => (coarse.level, fine.level) == (3, 2),
+        };
+        if !valid {
             return None;
         }
         let levels = Levels {
@@ -110,7 +120,7 @@ impl Cladding {
                     .then_some([tail].into())
             }
             Self::Fins => levels.fins(spare),
-            Self::AftPanel(tail) => levels.underside(&[tail], "hull_a", "internal_pom", spare),
+            Self::Fuselage { bow, stern } => levels.fuselage(bow, stern, spare),
             Self::UpperWings(wings) => levels.underside(
                 &wings,
                 "Tilable_Paint_Glossy_Dark_A",
@@ -131,7 +141,62 @@ struct Levels<'a> {
 
 impl Levels<'_> {
     fn section(&self, node: usize) -> Option<compound::Section<'_>> {
-        panels::section(self.model, node, self.coarse, self.fine, self.library)
+        panels::rigid(self.model, node, self.coarse, self.fine, self.library)
+    }
+
+    fn fuselage(
+        &self,
+        bow: pair::Pair,
+        stern: pair::Pair,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        let [outer, inner] = bow.nodes();
+        let body = self.section(outer)?;
+        let remaining = spare
+            .checked_sub(body.extra_vertices()?)?
+            .checked_sub(self.section(inner)?.extra_vertices()?)?;
+        let surface = |id| pair::opaque(self.library, id);
+        if body
+            .coarse
+            .submeshes
+            .iter()
+            .any(|s| surface(s.material_id) == Some("metal_med"))
+            || !coverage::finish::mirrored(
+                &body,
+                |id| surface(id) == Some("metal_dark"),
+                |id| surface(id) == Some("metal_med"),
+                |id| surface(id).is_some(),
+            )?
+        {
+            return None;
+        }
+        let [tail, lining] = stern.nodes();
+        let panel = self.section(tail)?;
+        let backing = self.section(lining)?;
+        remaining
+            .checked_sub(panel.extra_vertices()?)?
+            .checked_sub(backing.extra_vertices()?)?;
+        compound::overlapped(
+            [panel, backing],
+            body,
+            |id| {
+                matches!(
+                    surface(id),
+                    Some(
+                        "hull_a"
+                            | "hull_b"
+                            | "hull_c"
+                            | "hull_d"
+                            | "metal_dark"
+                            | "metal_med"
+                            | "metal_atlas"
+                    )
+                )
+            },
+            |id| surface(id) == Some("internal_pom"),
+            Outside::Lower,
+        )?
+        .then_some([outer, inner, tail, lining].into())
     }
 
     fn underside(

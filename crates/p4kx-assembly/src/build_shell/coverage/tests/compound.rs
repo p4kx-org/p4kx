@@ -298,3 +298,23 @@ fn upper_finish_needs_both_reflected_levels_at_the_same_depth() -> Result<(), Bo
     assert_eq!(confirmed(&hidden, &hidden), Some(false));
     Ok(())
 }
+
+#[test]
+fn overlapping_skin_masks_hidden_lining_at_the_seam() -> Result<(), Box<dyn Error>> {
+    let hull = panel(0., 1., 0)?;
+    let through = panel(-0.02, 0.9, 1)?;
+    let recessed = panel(0.02, 0.9, 1)?;
+    let cover = panel(-0.04, 0.9, 0)?;
+    let visible = |offset| {
+        compound::overlapped(
+            [section(&hull, &hull, 0.), section(&through, &recessed, 0.)],
+            section(&cover, &cover, offset),
+            |id| id == 0,
+            |id| id == 1,
+            compound::Outside::Lower,
+        )
+    };
+    assert_eq!(visible(0.), Some(false));
+    assert_eq!(visible(0.5), Some(true));
+    Ok(())
+}

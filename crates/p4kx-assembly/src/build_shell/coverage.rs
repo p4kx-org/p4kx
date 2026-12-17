@@ -74,6 +74,10 @@ impl Grid {
             Layout::Pair => PAIR_RESOLUTION,
             Layout::Combined | Layout::Lined => COMBINED_RESOLUTION,
         };
+        Self::with_resolution(bounds, layout, resolution)
+    }
+
+    fn with_resolution(bounds: WorldBox, layout: Layout, resolution: u16) -> Self {
         let [min_x, min_y, min_z] = bounds.min().map(f64::from);
         let [max_x, max_y, max_z] = bounds.max().map(f64::from);
         let mut tolerance = MIN_SEPARATION_METRES;
@@ -94,7 +98,7 @@ impl Grid {
             Layout::Pair => f64::INFINITY,
             Layout::Combined => pitch / 2.0,
             // One rigid panel has no neighbouring inserts. Compare within one coarse grid cell.
-            Layout::Lined => pitch * f64::from(COMBINED_RESOLUTION / PAIR_RESOLUTION),
+            Layout::Lined => pitch * f64::from(resolution) / f64::from(PAIR_RESOLUTION),
         };
         Self {
             axes,

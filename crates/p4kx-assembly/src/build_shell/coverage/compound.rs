@@ -59,6 +59,17 @@ fn capture(
             .map(|&point| world_box::transform_point(&panel.frame, point))
     });
     let grid = Grid::new(WorldBox::around(points)?, Layout::Lined);
+    capture_on(grid, panels, backing, paint, lining, faces)
+}
+
+fn capture_on(
+    grid: Grid,
+    panels: &[Section<'_>],
+    backing: &[Section<'_>],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    faces: Faces,
+) -> Option<Layers> {
     let coarse = panels.iter().map(|s| (s.coarse, Some(&s.frame)));
     let fine = panels.iter().map(|s| (s.fine, Some(&s.frame)));
     let buried = backing.iter().map(|s| (s.coarse, Some(&s.frame)));
@@ -233,6 +244,29 @@ pub(in crate::build_shell) fn backed(
     let layers = capture(
         std::slice::from_ref(panel),
         std::slice::from_ref(backing),
+        paint,
+        lining,
+        Faces::Both,
+    )?;
+    Some(recovered(layers, outside))
+}
+
+/// Counts exposed lining on one panel where a neighbouring skin overlaps it.
+pub(in crate::build_shell) fn overlapped(
+    pair: [Section<'_>; 2],
+    neighbour: Section<'_>,
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    outside: Outside,
+) -> Option<bool> {
+    let [panel, backing] = pair;
+    // Sample thin seams at half the usual pitch within the supported panel.
+    let bounds = panel.reference_bounds(&paint)?;
+    let grid = Grid::with_resolution(bounds, Layout::Lined, 2 * super::COMBINED_RESOLUTION);
+    let layers = capture_on(
+        grid,
+        &[panel, neighbour],
+        &[backing],
         paint,
         lining,
         Faces::Both,
