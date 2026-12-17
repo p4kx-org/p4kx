@@ -20,11 +20,48 @@ const RACER: &str = "objects/spaceships/ships/misc/fury/misc_fury_lx";
 pub(super) enum Cladding {
     Scooter(pair::Pair),
     Fins,
+    AftPanel(pair::Pair),
+    UpperWings([pair::Pair; 2]),
     Tail(usize),
+}
+
+fn anchored(
+    model: &Model,
+    level: &Lod,
+    anchor: &str,
+    skin: &str,
+    lining: &str,
+) -> Option<pair::Pair> {
+    let panel = pair::Pair::named(model, skin, lining)?;
+    let [outer, _] = panel.nodes();
+    if model.nodes.get(outer)?.parent != Some(hierarchy::unique(model, anchor)?) {
+        return None;
+    }
+    for node in panel.nodes() {
+        if pair::mesh(level, node)?.origin()?.lod != level.level {
+            return None;
+        }
+    }
+    Some(panel)
 }
 
 impl Cladding {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
+        if model.name.eq_ignore_ascii_case("ORIG_300I.cga") {
+            return anchored(model, coarse, "nose", "tail", "damage_tail").map(Self::AftPanel);
+        }
+        if model.name.eq_ignore_ascii_case("mrai_guardian_mx.cga") {
+            let wing = |side: &str| {
+                anchored(
+                    model,
+                    coarse,
+                    &format!("pivot_wing_rear_top_{side}"),
+                    &format!("geo_guardian_mx_wing_top_{side}"),
+                    &format!("dmg_guardian_mx_wing_top_{side}"),
+                )
+            };
+            return Some(Self::UpperWings([wing("left")?, wing("right")?]));
+        }
         if model.name.eq_ignore_ascii_case("ORIG_X1.cga")
             && SCOOTER.iter().any(|p| library.path.eq_ignore_ascii_case(p))
         {
@@ -73,6 +110,13 @@ impl Cladding {
                     .then_some([tail].into())
             }
             Self::Fins => levels.fins(spare),
+            Self::AftPanel(tail) => levels.underside(&[tail], "hull_a", "internal_pom", spare),
+            Self::UpperWings(wings) => levels.underside(
+                &wings,
+                "Tilable_Paint_Glossy_Dark_A",
+                "Damage_Internal_Tile",
+                spare,
+            ),
             Self::Scooter(pair) => levels.scooter(pair, spare),
         }
     }
@@ -88,6 +132,33 @@ struct Levels<'a> {
 impl Levels<'_> {
     fn section(&self, node: usize) -> Option<compound::Section<'_>> {
         panels::section(self.model, node, self.coarse, self.fine, self.library)
+    }
+
+    fn underside(
+        &self,
+        panels: &[pair::Pair],
+        finish: &str,
+        backing: &str,
+        mut spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        let mut nodes = BTreeSet::new();
+        for panel in panels {
+            let [outer, inner] = panel.nodes();
+            let parts = [self.section(outer)?, self.section(inner)?];
+            for part in &parts {
+                spare = spare.checked_sub(part.extra_vertices()?)?;
+            }
+            if !compound::backed(
+                &parts,
+                |id| pair::opaque(self.library, id) == Some(finish),
+                |id| pair::opaque(self.library, id) == Some(backing),
+                Outside::Lower,
+            )? {
+                return None;
+            }
+            nodes.extend([outer, inner]);
+        }
+        Some(nodes)
     }
 
     fn scooter(&self, pair: pair::Pair, mut spare: usize) -> Option<BTreeSet<usize>> {

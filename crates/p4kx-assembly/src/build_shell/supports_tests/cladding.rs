@@ -81,37 +81,7 @@ fn coarse_hull_surfaces_keep_the_lining_under_the_skin() -> Result<(), Box<dyn E
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
-    let fins = [
-        "Mesh_Wing_Bottom_Left",
-        "DMG_Mesh_Wing_Bottom_Left",
-        "Mesh_Wing_Bottom_Right",
-        "DMG_Mesh_Wing_Bottom_Right",
-        "Mesh_Wing_Top_Left",
-        "DMG_Mesh_Wing_Top_Left",
-        "Mesh_Wing_Top_Right",
-        "DMG_Mesh_Wing_Top_Right",
-    ];
-    let tail = [
-        "dmg_body",
-        "tail_top_fins_left",
-        "tail_wing_left",
-        "dmg_tail_wing_left",
-        "tail_wing_left_break",
-        "dmg_tail_wing_left_break",
-        "tail_top_fins_right",
-        "tail_wing_right",
-        "dmg_tail_wing_right",
-        "tail_wing_right_break",
-        "dmg_tail_wing_right_break",
-    ];
-    for (ship, names) in [
-        ("ORIG_X1", &tail[..]),
-        ("ORIG_X1_Force", &tail),
-        ("ORIG_X1_Velocity", &tail),
-        ("MISC_Fury_LX", &fins),
-        ("MISC_Fury", &[]),
-        ("MISC_Fury_Miru", &[]),
-    ] {
+    for &(ship, names) in cases() {
         for level in [3, 0, 1, 2] {
             let assembly = hull(&mut resolver, &models, ship, level)?;
             let part = assembly.root().ok_or("hull")?;
@@ -124,4 +94,53 @@ fn coarse_hull_surfaces_keep_the_lining_under_the_skin() -> Result<(), Box<dyn E
         }
     }
     Ok(())
+}
+
+fn cases() -> &'static [(&'static str, &'static [&'static str])] {
+    const REAR: &[&str] = &["tail", "damage_tail"];
+    const WINGS: &[&str] = &[
+        "geo_guardian_mx_wing_top_left",
+        "dmg_guardian_mx_wing_top_left",
+        "geo_guardian_mx_wing_top_right",
+        "dmg_guardian_mx_wing_top_right",
+    ];
+    const FINS: &[&str] = &[
+        "Mesh_Wing_Bottom_Left",
+        "DMG_Mesh_Wing_Bottom_Left",
+        "Mesh_Wing_Bottom_Right",
+        "DMG_Mesh_Wing_Bottom_Right",
+        "Mesh_Wing_Top_Left",
+        "DMG_Mesh_Wing_Top_Left",
+        "Mesh_Wing_Top_Right",
+        "DMG_Mesh_Wing_Top_Right",
+    ];
+    const TAIL: &[&str] = &[
+        "dmg_body",
+        "tail_top_fins_left",
+        "tail_wing_left",
+        "dmg_tail_wing_left",
+        "tail_wing_left_break",
+        "dmg_tail_wing_left_break",
+        "tail_top_fins_right",
+        "tail_wing_right",
+        "dmg_tail_wing_right",
+        "tail_wing_right_break",
+        "dmg_tail_wing_right_break",
+    ];
+    &[
+        ("ORIG_X1", TAIL),
+        ("ORIG_X1_Force", TAIL),
+        ("ORIG_X1_Velocity", TAIL),
+        ("MISC_Fury_LX", FINS),
+        ("MISC_Fury", &[]),
+        ("MISC_Fury_Miru", &[]),
+        ("ORIG_300i", REAR),
+        ("ORIG_315p", REAR),
+        ("ORIG_325a", REAR),
+        ("ORIG_350r", REAR),
+        ("MRAI_Guardian_MX", WINGS),
+        ("MRAI_Guardian_MX_Collector_Military", WINGS),
+        ("MRAI_Guardian", &[]),
+        ("MRAI_Guardian_QI", &[]),
+    ]
 }
