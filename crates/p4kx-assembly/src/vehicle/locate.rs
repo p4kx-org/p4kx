@@ -164,7 +164,11 @@ fn project(
     });
     VehicleImplementation {
         structure: super::structure::digest(root),
+        item_port_tags: root.attribute("itemPortTags").map(str::to_owned),
+        required_item_tags: root.attribute("requiredItemTags").map(str::to_owned),
         declarations: super::origin::DeclarationOrigins {
+            item_port_tags: root.origins.evidence("itemPortTags").cloned(),
+            required_item_tags: root.origins.evidence("requiredItemTags").cloned(),
             aggregate: aggregate.map(VehicleEvidenceCapture::finish),
             totals_observed,
             threshold_behaviors: parts.threshold_behaviors,

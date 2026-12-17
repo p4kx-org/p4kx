@@ -66,7 +66,16 @@ checks LIVE eligibility and selected completeness before applying the upload.
   where an emitted relationship uses them. Compute selected projections with
   their canonical inputs, including inputs whose datasets are omitted.
 - Publish only referenced `texts.publicNames` and `texts.gameTexts` in English
-  and German. Preserve protected game-text classification, typed media
+  and German. Each Loadout port's `displayNameKey` counts as a game-text
+  reference on Ship and Item roots and at every nesting depth. Skip the
+  `@LOC_EMPTY` placeholder. Join the key, including its leading `@`, to
+  `texts.gameTexts[].key.value`. Read `translations.value.en` and
+  `translations.value.de` independently. An unavailable translation can have
+  an absent `sourceText` and `displayText`. For example, on LIVE 13220821
+  `@port_NameMissileRackSlot01` has an English entry only. A consumer can
+  choose the English label or the port's technical name for display when
+  the requested language has no entry.
+  Preserve protected game-text classification, typed media
   references where selected and `containsEncryptedSource`'s three states.
 - Keep canonical sourced `value`, `state` and `containsEncryptedSource` cells.
   Omit the detailed proof inventory, source-use lists and closure flags.
@@ -134,7 +143,7 @@ unknowns independently of whether a value is available.
 | Dataset | Retained scope |
 | --- | --- |
 | `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
-| `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
+| `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, `itemPortTags`, `requiredItemTags`, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
 | `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. For a resolved attachment with a physical target, `itemRecordIndex` carries the target Record index as a sourced cell at any depth. Empty and unresolved ports omit it. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
 | `shipStorePledges` | Snapshot identity, RSI ID, slug, store name, manufacturer code, production status and the other pledge fields. |
@@ -142,7 +151,18 @@ unknowns independently of whether a value is available.
 | `shops` | Shop key, entity and starmap identities, system, entity and registry names, location, kind, brand, commodity exchange, inventory and container links. Omit `body` and `defaultValue`. |
 | `contractScenarios` | Reputation faction and reward tiers with Blueprint Pool links. |
 
-An affected Ship `vehicleKind`, `mass`, `massBasis` or `hullHealth` cell may
+For a Ship Loadout, match `sourceRecordIndex.value` to `ships[].recordIndex.value`.
+The Ship's `itemPortTags` and `requiredItemTags` report the root `Vehicle`
+attributes after selecting the vehicle modification. Each sourced cell holds
+a list of whitespace-separated tags in source order. A declared empty
+attribute yields `present` with `[]`. An omitted attribute yields `absent`.
+An unavailable implementation yields `unreadable` with a null value.
+Port-local `portTags` and `requiredTags` remain separate. The declarations
+alone do not establish whether the game propagates a vehicle tag to ports
+on mounted Items. The export leaves that inheritance undecided.
+
+An affected Ship `itemPortTags`, `requiredItemTags`, `vehicleKind`, `mass`,
+`massBasis` or `hullHealth` cell may
 also carry `missingSource` in format version 1. Its `kind` is
 `vehicleImplementation` for the authored implementation and `vehiclePatch`
 for an explicitly authored Modification patch. Its nonempty `paths` lists

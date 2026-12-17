@@ -343,7 +343,7 @@ pub(super) const fn text<'source>(value: &Value<'source>) -> Option<&'source str
     }
 }
 
-fn tag_words(value: &str) -> Vec<String> {
+pub(super) fn tag_words(value: &str) -> Vec<String> {
     value.split_whitespace().map(str::to_owned).collect()
 }
 

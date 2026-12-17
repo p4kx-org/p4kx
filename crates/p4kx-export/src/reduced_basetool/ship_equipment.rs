@@ -10,6 +10,7 @@ use super::ReducedError;
 use super::cargo_grids::CargoGrids;
 use super::cargo_placements;
 use super::completeness;
+use super::selected_texts::{PortLabels, SelectedTexts};
 use super::ship_cargo::{self, ShipCargo};
 use super::ship_loadout::ReducedLoadout;
 use crate::catalog_queries::ParsedCatalogQueries;
@@ -49,9 +50,11 @@ pub(super) fn collect(
     scratch: &Path,
     cancel: Option<&CancelToken>,
     mut cargo: BTreeMap<u32, ShipCargo>,
+    texts: &mut SelectedTexts,
 ) -> Result<(ShipEquipment, DefaultMountIndex), ReducedError> {
     let (grids, cargo_grids) = CargoGrids::collect(parsed, scratch, cancel)?;
     let mut loadouts = StagedCatalogRows::new(scratch, cancel);
+    let mut labels = PortLabels::default();
     let mut mounts = DefaultMountIndex::reduced();
     let mut placements = StagedCatalogRows::new(scratch, cancel);
     let mut facts = StagedCatalogRows::new(scratch, cancel);
@@ -66,6 +69,7 @@ pub(super) fn collect(
                 return Ok(());
             };
             loadouts.append(&ReducedLoadout::from(loadout))?;
+            labels.observe(loadout.ports());
             if root.kind == EntityKind::Item {
                 return Ok(());
             }
@@ -91,6 +95,7 @@ pub(super) fn collect(
     }
     let loadouts = loadouts.finish_sequence()?;
     completeness::rows(LOADOUTS, summary.row_count, loadouts.len())?;
+    labels.publish(parsed, texts, cancel)?;
     let placements = placements.finish(grids.placement_availability(placement_count))?;
     completeness::rows(cargo_placements::PATH, placement_count, placements.len())?;
     let facts = facts.finish(summary.availability)?;

@@ -215,6 +215,8 @@ impl LandingGear {
 pub struct VehicleImplementation {
     pub(crate) path: String,
     declarations: origin::DeclarationOrigins,
+    item_port_tags: Option<String>,
+    required_item_tags: Option<String>,
     pub(crate) patch_path: Option<String>,
     pub(crate) modification: Option<String>,
     pub(crate) report: Option<ModificationReport>,

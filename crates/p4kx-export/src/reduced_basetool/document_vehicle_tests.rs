@@ -24,6 +24,10 @@ use crate::{BasetoolCatalogOptions, CatalogFile};
 mod attachment_tests;
 #[path = "document_vehicle_manufacturer_tests.rs"]
 mod manufacturer_tests;
+#[path = "document_port_label_tests.rs"]
+mod port_label_tests;
+#[path = "document_vehicle_tag_tests.rs"]
+mod tag_tests;
 
 const SHIP_PATH: &str = "libs/foundry/records/entities/spaceships/FixtureShip";
 const MISSING_IMPLEMENTATION: &str =
@@ -43,7 +47,7 @@ const PRECEDING: &[u8] = b"preceding generation";
 const BASE: &[u8] = br#"<Vehicle><Parts>
     <Part name="hull" class="Animated" mass="12" damageMax="8"/>
     </Parts></Vehicle>"#;
-const WITH_PATCH: &[u8] = br#"<Vehicle><Parts>
+const WITH_PATCH: &[u8] = br#"<Vehicle itemPortTags="Base" requiredItemTags=""><Parts>
     <Part name="hull" class="Animated" mass="12" damageMax="8"/>
     </Parts><Modifications><Modification name="Alternate"
     patchFile="Modifications/UnbuiltPatch.xml"/></Modifications></Vehicle>"#;
@@ -156,6 +160,18 @@ fn missing_explicit_patch_marks_kind_and_preserves_proved_base_measurements() ->
         })),
         "the affected field names the explicitly selected absent patch"
     );
+    for (field, value) in [
+        ("itemPortTags", json!(["Base"])),
+        ("requiredItemTags", json!([])),
+    ] {
+        assert_eq!(
+            ship[field],
+            json!({
+                "state": "present", "value": value, "containsEncryptedSource": true,
+                "missingSource": {"kind":"vehiclePatch","paths":[MISSING_PATCH]}
+            })
+        );
+    }
     verify_clean_measurements(ship, true);
     let [loadout] = loadouts_in_catalog(&catalog)? else {
         return Err("expected one physical Loadout row".into());

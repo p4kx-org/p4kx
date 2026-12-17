@@ -29,6 +29,7 @@ mod scope_tests;
 
 /// The direct vehicle measurements and the independently resolved Cargo.
 pub(crate) struct ShipAggregateValues {
+    pub(crate) tags: super::VehicleTags,
     pub(crate) vehicle: ShipVehicleValues,
     pub(crate) cargo: ShipCargoSource,
     pub(crate) thresholds: Option<Box<ThresholdOrigins>>,
@@ -52,6 +53,7 @@ pub(crate) struct ShipVehicleValues {
 }
 
 struct BoundVehicleValues {
+    tags: super::VehicleTags,
     values: ShipVehicleValues,
     selection: FieldOrigin,
 }
@@ -133,6 +135,7 @@ impl Capture<'_> {
         };
         Ok(Some(ShipAggregateValues {
             vehicle: vehicle.values,
+            tags: vehicle.tags,
             cargo,
             implementation_origins,
             hull_parts_origin,
@@ -265,6 +268,7 @@ fn bind_values(
         &[&common, &hull_values],
     )?;
     Ok(BoundVehicleValues {
+        tags: super::vehicle_tags::bind(pending, uses, &selected_inputs)?,
         values: ShipVehicleValues {
             vehicle_kind,
             mass: mass_value,

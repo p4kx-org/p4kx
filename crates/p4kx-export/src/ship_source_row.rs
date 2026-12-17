@@ -12,7 +12,9 @@ use crate::catalog_v3::authored_fields::ship_presentation::{
 use crate::catalog_v3::authored_fields::ship_source_read::{ShipPlayabilityInputs, ShipSourceRead};
 use crate::contract::Ship;
 use crate::contract_insurance::ShipInsurance;
-use crate::loadout::ledger::{MissingVehicleSource, ShipAggregateValues, ShipVehicleField};
+use crate::loadout::ledger::{
+    MissingVehicleSource, ShipAggregateValues, ShipVehicleField, VehicleTags,
+};
 use crate::resource_number::ResourceNumber;
 use crate::ship_base::ShipCargoSource;
 use crate::variant_decision::VariantDecision;
@@ -24,6 +26,7 @@ use crate::{CatalogError, MassBasis, Playability, VehicleKind};
 pub struct ShipSource<'source> {
     ship: Ship<'source>,
     base_facts: ShipBaseFacts,
+    tags: VehicleTags,
     has_variant: bool,
     missing_vehicle_source: Option<Box<MissingVehicleSource>>,
 }
@@ -40,6 +43,7 @@ impl<'source> ShipSource<'source> {
         Ok(Self {
             ship: Ship::from_read(source, aggregates.vehicle, playability)?,
             base_facts,
+            tags: aggregates.tags,
             has_variant: false,
             missing_vehicle_source,
         })
@@ -151,6 +155,18 @@ impl<'source> ShipSource<'source> {
     #[must_use]
     pub const fn size(&self) -> &SourcedValue<ResourceNumber> {
         &self.ship.size
+    }
+
+    /// Borrows the tags offered by the vehicle's effective root declaration.
+    #[must_use]
+    pub const fn item_port_tags(&self) -> &SourcedValue<Vec<String>> {
+        &self.tags.item_port_tags
+    }
+
+    /// Borrows the item tags required by the vehicle's effective root declaration.
+    #[must_use]
+    pub const fn required_item_tags(&self) -> &SourcedValue<Vec<String>> {
+        &self.tags.required_item_tags
     }
 
     /// Borrows the canonical hull mass in kilograms.

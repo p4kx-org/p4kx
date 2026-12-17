@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use super::super::resource_type_tests;
+use super::super::selected_texts::SelectedTexts;
 use super::{PATH, RecordTargets, ReducedError};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
@@ -30,6 +31,7 @@ fn a_shared_guid_does_not_assign_the_tank_capacity_to_its_alias() -> TestResult 
             scratch,
             None,
             std::collections::BTreeMap::new(),
+            &mut SelectedTexts::default(),
         )?;
         let rows = serde_json::to_value(staged.loadouts)?;
         let ports = rows[0]["ports"].as_array().ok_or("holder ports")?;

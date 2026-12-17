@@ -11,6 +11,7 @@ use p4kx_testkit::{
 };
 use serde_json::Value;
 
+use super::selected_texts::SelectedTexts;
 use super::ship_cargo::ShipCargo;
 use super::ship_equipment;
 use crate::catalog_queries::{
@@ -136,7 +137,8 @@ fn stage_archive(
             })
             .collect()
     })?;
-    let (staged, _) = ship_equipment::collect(&parsed, scratch, None, cargo)?;
+    let (staged, _) =
+        ship_equipment::collect(&parsed, scratch, None, cargo, &mut SelectedTexts::default())?;
     Ok(staged)
 }
 

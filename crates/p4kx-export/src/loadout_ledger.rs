@@ -70,6 +70,8 @@ mod vehicle_result;
 mod vehicle_source_absence;
 #[path = "loadout_ledger/vehicle_stage.rs"]
 mod vehicle_stage;
+#[path = "loadout_ledger/vehicle_tags.rs"]
+mod vehicle_tags;
 
 pub(super) use attachment_values::AttachmentValues;
 pub(crate) use port_vehicle_sources::{
@@ -78,6 +80,7 @@ pub(crate) use port_vehicle_sources::{
 pub(crate) use standalone_placement::LoadoutPlacementOrigins;
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
 pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};
+pub(crate) use vehicle_tags::VehicleTags;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};

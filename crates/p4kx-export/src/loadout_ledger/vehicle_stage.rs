@@ -35,6 +35,7 @@ pub(super) struct PendingVehicle {
 }
 
 pub(super) struct SelectedVehicle {
+    pub(super) tags: super::vehicle_tags::CapturedTags,
     pub(super) caller: VehicleCaller,
     pub(super) membership: Contributions,
     pub(super) rolling: FieldOrigin,

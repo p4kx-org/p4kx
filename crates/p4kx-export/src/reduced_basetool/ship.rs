@@ -34,6 +34,8 @@ pub(super) struct Ship<'source> {
     hull_health: VehicleCell<'source, f64>,
     size: Cell<Number<'source>>,
     vehicle_kind: VehicleCell<'source, VehicleKind>,
+    item_port_tags: VehicleCell<'source, Vec<String>>,
+    required_item_tags: VehicleCell<'source, Vec<String>>,
     playability: Cell<&'source Playability>,
     variant_of: Cell<Variant<'source>>,
     vehicle_manufacturer: Manufacturer<'source>,
@@ -72,6 +74,12 @@ impl<'source> Ship<'source> {
             hull_health: VehicleCell::new(row, row.hull_health(), ShipVehicleField::Metric),
             size: Cell::from(row.size()).map(Number::from),
             vehicle_kind: VehicleCell::new(row, row.vehicle_kind(), ShipVehicleField::Kind),
+            item_port_tags: VehicleCell::new(row, row.item_port_tags(), ShipVehicleField::Tags),
+            required_item_tags: VehicleCell::new(
+                row,
+                row.required_item_tags(),
+                ShipVehicleField::Tags,
+            ),
             playability: row.playability().into(),
             variant_of: record_identity::variant(variant),
             vehicle_manufacturer: Manufacturer::vehicle(

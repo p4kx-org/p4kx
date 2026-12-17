@@ -73,7 +73,8 @@ pub(super) fn collect(
     let (manufacturers, manufacturer_targets) =
         manufacturer_definitions::collect(parsed, scratch, cancel, texts)?;
     let ships = collect_ships(parsed, scratch, cancel, texts, &manufacturer_targets)?;
-    let (ship_equipment, mounts) = ship_equipment::collect(parsed, scratch, cancel, ships.cargo)?;
+    let (ship_equipment, mounts) =
+        ship_equipment::collect(parsed, scratch, cancel, ships.cargo, texts)?;
     let (items, paints) = collect_items(parsed, scratch, cancel, &ships.targets, mounts)?;
     let item_definitions =
         item_definitions::collect(parsed, scratch, cancel, texts, &manufacturer_targets)?;

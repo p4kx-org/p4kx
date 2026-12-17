@@ -263,6 +263,19 @@ fn mount_editability(counts: &Schema, vehicle: &Schema) -> Value {
 }
 
 fn ship_rows(missing_source: &Schema) -> Value {
+    let tags = json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["state", "value", "containsEncryptedSource"],
+        "properties": {
+            "state": {"enum": ["present", "absent", "unreadable"]},
+            "value": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
+            "containsEncryptedSource": {"type": ["boolean", "null"]},
+            "missingSource": missing_source
+        },
+        "if": {"properties": {"state": {"const": "present"}}},
+        "then": {"properties": {"value": {"type": "array"}}},
+        "else": {"properties": {"value": {"type": "null"}}}
+    });
     let cell = json!({
         "if": {"type": "object", "required": ["missingSource"]},
         "then": {
@@ -274,7 +287,13 @@ fn ship_rows(missing_source: &Schema) -> Value {
         "type": "array",
         "items": {
             "type": "object",
+            "dependentRequired": {
+                "itemPortTags": ["requiredItemTags"],
+                "requiredItemTags": ["itemPortTags"]
+            },
             "properties": {
+                "itemPortTags": tags,
+                "requiredItemTags": tags,
                 "vehicleKind": cell,
                 "mass": cell,
                 "massBasis": cell,
