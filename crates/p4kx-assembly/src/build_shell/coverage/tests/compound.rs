@@ -183,6 +183,42 @@ fn outboard_face_tracks_the_side_of_a_vertical_panel() -> Result<(), Box<dyn Err
 }
 
 #[test]
+fn flank_coverage_requires_both_outboard_faces() -> Result<(), Box<dyn Error>> {
+    use compound::Outside::{Left, Right};
+
+    let shell = panel(0., 1., 0)?;
+    let exposed = panel(-0.02, 1.02, 1)?;
+    let hidden = panel(0.02, 0.98, 1)?;
+    let left = panel(-0.02, 0.98, 1)?;
+    let right = panel(0.02, 1.02, 1)?;
+    let vertical = |lining| {
+        let mut parts = [section(&shell, &shell, 0.), section(lining, &hidden, 0.)];
+        for part in &mut parts {
+            part.frame.rows.rotate_right(1);
+        }
+        parts
+    };
+    let skin = |id| id == 0;
+    let backing = |id| id == 1;
+    assert_eq!(
+        compound::flanks(&vertical(&exposed), skin, backing),
+        Some(true)
+    );
+    for lining in [&left, &right, &hidden] {
+        assert_eq!(
+            compound::flanks(&vertical(lining), skin, backing),
+            Some(false)
+        );
+    }
+    let parts = [vertical(&left), vertical(&right)];
+    let check = |directions| compound::paired(&parts, skin, backing, directions);
+    assert_eq!(check([Left, Right]), Some(true));
+    assert_eq!(check([Right, Left]), Some(false));
+    assert_eq!(check([Left, Left]), Some(false));
+    Ok(())
+}
+
+#[test]
 fn recess_requires_a_visible_back_wall_behind_the_rim() -> Result<(), Box<dyn Error>> {
     let cap = panel(-3., -2., 0)?;
     let mut inset = panel(0., 1., 1)?;

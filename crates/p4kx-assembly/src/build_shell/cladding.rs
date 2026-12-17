@@ -368,7 +368,7 @@ impl Levels<'_> {
                     })
                 },
                 |id| pair::two_sided(self.library, id, "Damage_Internal_Structure"),
-                outside,
+                [outside; 2],
             )? {
                 return None;
             }

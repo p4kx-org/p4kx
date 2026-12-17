@@ -267,10 +267,6 @@ fn coarse_hull_surfaces_keep_matched_original_sources() -> Result<(), Box<dyn Er
     ] {
         matched_sources(&mut resolver, &models, name, nodes)?;
     }
-    for (name, level, nodes) in super::argo::ArgoShells::new().cases() {
-        let assembly = hull(&mut resolver, &models, name, level)?;
-        super::check_sources(assembly.root().ok_or("hull")?, &models, level, nodes)?;
-    }
     for (name, panels) in [
         (
             "RSI_Skylark",

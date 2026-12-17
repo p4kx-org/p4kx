@@ -3,13 +3,17 @@
 
 //! Matches rigid hull panels to the inner surfaces they should cover.
 
+mod argo;
+
+pub(super) use self::argo::extend_mounts;
+
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use super::bay::Bay;
 use super::coverage::compound::Projection;
-use super::{coverage::compound, hierarchy, pair, panels, supports};
+use super::{coverage::compound, hierarchy, pair, supports};
 use crate::world_box;
 
 #[derive(Clone, Copy, Debug)]
@@ -42,66 +46,6 @@ fn installed<'a>(
         fine: current,
         frame: world_box::node_chain(model, id)?,
     })
-}
-
-fn floor(
-    model: &Model,
-    coarse: &Lod,
-    fine: &Lod,
-    library: &MaterialLibrary,
-    spare: usize,
-) -> Option<usize> {
-    let front = hierarchy::unique(model, "Front")?;
-    let node = hierarchy::child(model, front, "Front_Bot")?;
-    let lining = hierarchy::child(model, front, "Dmg_Front")?;
-    let panel = panels::section(model, node, coarse, fine, library)?;
-    if panel.extra_vertices()? > spare {
-        return None;
-    }
-    let backing = installed(model, lining, coarse, library)?;
-    let skin = |id| {
-        matches!(
-            pair::opaque(library, id),
-            Some(
-                "metal_glossy_black_low"
-                    | "paint_secondary_lightgrey_low"
-                    | "paint_secondary_darkgrey_low"
-            )
-        )
-    };
-    let inner = |id| Deck::Roof.inner(library, id);
-    compound::backed(&[panel, backing], skin, inner, compound::Outside::Lower)?.then_some(node)
-}
-
-pub(super) fn extend_mounts(
-    selected: &mut BTreeSet<usize>,
-    model: &Model,
-    coarse: &Lod,
-    fine: &Lod,
-    library: &MaterialLibrary,
-    mut spare: usize,
-) {
-    let roof = matches!(Deck::find(model), Some(Deck::Roof));
-    if !roof && !model.name.eq_ignore_ascii_case("argo_moth.cga") {
-        return;
-    }
-    let Some(source) = selected
-        .first()
-        .and_then(|&id| pair::mesh(fine, id)?.origin())
-    else {
-        return;
-    };
-    let same_source = |id| pair::mesh(fine, id).and_then(p4kx_model::Mesh::origin) == Some(source);
-    if roof
-        && let Some((panels, remaining)) = Deck::Roof.covered(model, coarse, fine, library, spare)
-        && panels.iter().copied().all(same_source)
-    {
-        selected.extend(panels);
-        spare = remaining;
-    }
-    if let Some(panel) = floor(model, coarse, fine, library, spare).filter(|&id| same_source(id)) {
-        selected.insert(panel);
-    }
 }
 
 impl Deck {

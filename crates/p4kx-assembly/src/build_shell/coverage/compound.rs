@@ -231,24 +231,45 @@ pub(in crate::build_shell) fn outward(
     outside: Outside,
 ) -> Option<bool> {
     let layers = capture(panels, panels, paint, lining, Faces::Both)?;
-    Some(recovered(layers, outside))
+    Some(recovered(&layers, outside))
 }
 
 /// Measures an individual panel against a lining shared with the rest of the hull.
 pub(in crate::build_shell) fn backed(
-    [panel, backing]: &[Section<'_>; 2],
+    pair: &[Section<'_>; 2],
     paint: impl Fn(u16) -> bool,
     lining: impl Fn(u16) -> bool,
     outside: Outside,
 ) -> Option<bool> {
-    let layers = capture(
+    Some(recovered(&supported(pair, paint, lining)?, outside))
+}
+
+fn supported(
+    [panel, backing]: &[Section<'_>; 2],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<Layers> {
+    capture(
         std::slice::from_ref(panel),
         std::slice::from_ref(backing),
         paint,
         lining,
         Faces::Both,
-    )?;
-    Some(recovered(layers, outside))
+    )
+}
+
+/// Requires the same continuous panel to cover the lining on both sides.
+pub(in crate::build_shell) fn flanks(
+    pair: &[Section<'_>; 2],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let layers = supported(pair, paint, lining)?;
+    Some(
+        [Outside::Left, Outside::Right]
+            .into_iter()
+            .all(|side| recovered(&layers, side)),
+    )
 }
 
 /// Counts exposed lining on one panel where a neighbouring skin overlaps it.
@@ -271,7 +292,7 @@ pub(in crate::build_shell) fn overlapped(
         lining,
         Faces::Both,
     )?;
-    Some(recovered(layers, outside))
+    Some(recovered(&layers, outside))
 }
 
 /// Requires both matching panels to account for half the sample budget each.
@@ -279,17 +300,11 @@ pub(in crate::build_shell) fn paired(
     pair: &[[Section<'_>; 2]; 2],
     paint: impl Fn(u16) -> bool,
     lining: impl Fn(u16) -> bool,
-    outside: Outside,
+    directions: [Outside; 2],
 ) -> Option<bool> {
-    for [panel, backing] in pair {
-        let layers = capture(
-            std::slice::from_ref(panel),
-            std::slice::from_ref(backing),
-            &paint,
-            &lining,
-            Faces::Both,
-        )?;
-        let samples = recovered_samples(layers, outside);
+    for (parts, outside) in pair.iter().zip(directions) {
+        let layers = supported(parts, &paint, &lining)?;
+        let samples = recovered_samples(&layers, outside);
         if samples < super::MIN_COMPARISONS.div_ceil(pair.len()) {
             return Some(false);
         }
@@ -297,11 +312,11 @@ pub(in crate::build_shell) fn paired(
     Some(true)
 }
 
-fn recovered(layers: Layers, outside: Outside) -> bool {
+fn recovered(layers: &Layers, outside: Outside) -> bool {
     recovered_samples(layers, outside) >= super::MIN_COMPARISONS
 }
 
-fn recovered_samples(layers: Layers, outside: Outside) -> usize {
+fn recovered_samples(layers: &Layers, outside: Outside) -> usize {
     let Layers {
         grid,
         before,
@@ -309,8 +324,8 @@ fn recovered_samples(layers: Layers, outside: Outside) -> usize {
         after,
         reference,
     } = layers;
-    let shell = outside.plane(&before).iter().zip(outside.plane(&after));
-    let backing = outside.plane(&inner).iter().zip(outside.plane(&reference));
+    let shell = outside.plane(before).iter().zip(outside.plane(after));
+    let backing = outside.plane(inner).iter().zip(outside.plane(reference));
     let mut footprint = super::Footprint::default();
     let mut recovery = Recovery::default();
     let mut reversed = 0;
@@ -318,7 +333,7 @@ fn recovered_samples(layers: Layers, outside: Outside) -> usize {
         let [old, new, base, target] = [a, b, c, d].map(|&pair| outside.depth(pair));
         let moved = (old - new).abs() > 2.0 * grid.separation;
         footprint.observe(old, new, moved);
-        recovery.observe(old, new, base, target, &grid);
+        recovery.observe(old, new, base, target, grid);
         // A folding cover can also recover by recessing the backing beneath a stationary skin.
         let was = base - old;
         let now = new - target;

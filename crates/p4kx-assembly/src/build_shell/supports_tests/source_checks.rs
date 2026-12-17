@@ -163,9 +163,30 @@ fn argo_budget(
         supports::cost(group, raw, selected, fine, lib).ok_or("hull cost")
     };
     let total = cost(&nodes)?;
-    assert!(nodes.remove(&hierarchy::unique(raw, "Front_Bot").ok_or("floor")?));
-    assert_eq!(select(total.checked_sub(1).ok_or("floor budget")?), nodes);
+    let forward = required_nodes(raw, super::argo::FORWARD)?;
+    for &node in &forward {
+        assert!(nodes.remove(&node));
+    }
+    assert_eq!(select(total.checked_sub(1).ok_or("forward budget")?), nodes);
     assert_eq!(select(cost(&nodes)?), nodes);
+    assert!(nodes.remove(&hierarchy::unique(raw, "Rear_Side_Pods").ok_or("pods")?));
+    assert!(nodes.remove(&hierarchy::unique(raw, "Dmg_Rear").ok_or("lining")?));
+    let total = cost(&nodes)?;
+    assert_eq!(select(total), nodes);
+    assert!(nodes.remove(&hierarchy::unique(raw, "Front_Bot").ok_or("floor")?));
+    assert_eq!(select(cost(&nodes)?), nodes);
+    let limited = total.checked_sub(1).ok_or("floor budget")?;
+    let with_lift = nodes.union(&forward).copied().collect();
+    let expected = if cost(&with_lift)? <= limited {
+        with_lift
+    } else {
+        nodes
+    };
+    assert_eq!(
+        select(limited),
+        expected,
+        "only complete housings may take the remaining space"
+    );
     let mounts = required_nodes(raw, super::argo::MOUNTS)?;
     check_partial(selected, fine, &mounts, select)
 }
