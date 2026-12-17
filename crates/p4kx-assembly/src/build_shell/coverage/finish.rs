@@ -83,8 +83,40 @@ pub(in crate::build_shell) fn covered_underside(
 #[derive(Clone, Copy)]
 pub(in crate::build_shell) enum DepthChange {
     Flush,
+    FlushUpperStrip,
     Recessed,
     Raised,
+}
+
+fn mirror_grid(bounds: WorldBox, change: DepthChange) -> Option<Grid> {
+    let grid = match change {
+        DepthChange::Flush => Grid::new(bounds, Layout::Lined),
+        DepthChange::Raised => {
+            let [left, front, low] = bounds.min();
+            let [right, rear, high] = bounds.max();
+            // Centre the rays on the hull axis when the side extents differ by less than a cell.
+            if (left + right).abs() * f32::from(super::COMBINED_RESOLUTION) >= right - left {
+                return None;
+            }
+            let radius = right.max(-left);
+            let centred = WorldBox::around([[-radius, front, low], [radius, rear, high]])?;
+            Grid::new(centred, Layout::Lined)
+        }
+        // Thin upper trim spans only a fraction of a standard cell.
+        DepthChange::FlushUpperStrip => {
+            Grid::with_resolution(bounds, Layout::Lined, 4 * super::COMBINED_RESOLUTION)
+        }
+        // Narrow recessed strips need two samples per axis within a standard cell.
+        DepthChange::Recessed => {
+            Grid::with_resolution(bounds, Layout::Lined, 2 * super::COMBINED_RESOLUTION)
+        }
+    };
+    if !matches!(change, DepthChange::Raised)
+        && f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance
+    {
+        return None;
+    }
+    Some(grid)
 }
 
 pub(in crate::build_shell) fn mirrored(
@@ -95,45 +127,24 @@ pub(in crate::build_shell) fn mirrored(
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
     let bounds = bounds(panel)?;
-    let grid = match change {
-        DepthChange::Flush => Grid::new(bounds, Layout::Lined),
-        DepthChange::Raised => {
-            let [left, front, low] = bounds.min();
-            let [right, rear, high] = bounds.max();
-            // Centre the rays on the hull axis when the side extents differ by less than a cell.
-            if (left + right).abs() * f32::from(super::COMBINED_RESOLUTION) >= right - left {
-                return Some(false);
-            }
-            let radius = right.max(-left);
-            let centred = WorldBox::around([[-radius, front, low], [radius, rear, high]])?;
-            Grid::new(centred, Layout::Lined)
-        }
-        // Narrow recessed strips need two samples per axis within a standard cell.
-        DepthChange::Recessed => {
-            Grid::with_resolution(bounds, Layout::Lined, 2 * super::COMBINED_RESOLUTION)
-        }
-    };
-    if !matches!(change, DepthChange::Raised)
-        && f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance
-    {
+    let Some(grid) = mirror_grid(bounds, change) else {
         return Some(false);
-    }
-    let bottom = Outside::Lower;
-    let before = visible(&panel.frame, panel.coarse, &grid, bottom, original, &opaque)?;
-    let after = visible(
-        &panel.frame,
-        panel.fine,
-        &grid,
-        bottom,
-        replacement,
-        &opaque,
-    )?;
+    };
+    let side = if matches!(change, DepthChange::FlushUpperStrip) {
+        Outside::Upper
+    } else {
+        Outside::Lower
+    };
+    let before = visible(&panel.frame, panel.coarse, &grid, side, original, &opaque)?;
+    let after = visible(&panel.frame, panel.fine, &grid, side, replacement, &opaque)?;
     let width = grid.axes.first()?.len();
     let mut matched = 0;
     let mut paired = 0;
     for (a, b) in before.chunks_exact(width).zip(after.chunks_exact(width)) {
         let changed = |(&old, &new): (&f64, &f64)| match change {
-            DepthChange::Flush => (old - new).abs() <= grid.tolerance,
+            DepthChange::Flush | DepthChange::FlushUpperStrip => {
+                (old - new).abs() <= grid.tolerance
+            }
             DepthChange::Recessed | DepthChange::Raised => {
                 let depth = if matches!(change, DepthChange::Raised) {
                     new - old
@@ -154,12 +165,12 @@ pub(in crate::build_shell) fn mirrored(
 
 #[derive(Clone, Copy)]
 pub(in crate::build_shell) enum Area {
-    RightPanel,
-    BothTips,
+    RightPanel(Outside),
+    Paired(Outside),
     TipDecals,
 }
 
-/// Checks both exposed upper finishes against a common reflected reference.
+/// Checks both exposed finishes against a common reflected reference.
 pub(in crate::build_shell) fn reflected(
     right: &Section<'_>,
     left: &Section<'_>,
@@ -169,8 +180,8 @@ pub(in crate::build_shell) fn reflected(
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
     let grid = match area {
-        Area::RightPanel => Grid::new(bounds(right)?, Layout::Combined),
-        Area::BothTips | Area::TipDecals => {
+        Area::RightPanel(_) => Grid::new(bounds(right)?, Layout::Combined),
+        Area::Paired(_) | Area::TipDecals => {
             let mut grid = Grid::new(right.reference_bounds(&replacement)?, Layout::Lined);
             if matches!(area, Area::TipDecals) {
                 // A decal can sit less than one millimetre above its paint.
@@ -184,15 +195,18 @@ pub(in crate::build_shell) fn reflected(
     for value in lateral {
         *value = -*value;
     }
-    let top = Outside::Upper;
+    let side = match area {
+        Area::RightPanel(side) | Area::Paired(side) => side,
+        Area::TipDecals => Outside::Upper,
+    };
     let candidate =
-        |frame: &Transform, mesh: &Mesh| visible(frame, mesh, &grid, top, &replacement, &opaque);
-    let before = visible(&right.frame, right.coarse, &grid, top, &original, &opaque)?;
+        |frame: &Transform, mesh: &Mesh| visible(frame, mesh, &grid, side, &replacement, &opaque);
+    let before = visible(&right.frame, right.coarse, &grid, side, &original, &opaque)?;
     let after = candidate(&right.frame, right.fine)?;
     let opposite = match area {
-        Area::RightPanel => candidate(&reflected, left.coarse)?,
-        Area::BothTips | Area::TipDecals => {
-            visible(&reflected, left.coarse, &grid, top, original, &opaque)?
+        Area::RightPanel(_) => candidate(&reflected, left.coarse)?,
+        Area::Paired(_) | Area::TipDecals => {
+            visible(&reflected, left.coarse, &grid, side, original, &opaque)?
         }
     };
     let reference = candidate(&reflected, left.fine)?;
@@ -205,10 +219,10 @@ pub(in crate::build_shell) fn reflected(
             matched += 1;
             let aligned =
                 (old - coarse).abs() <= grid.separation && (old - fine).abs() <= grid.separation;
-            let same_tip = matches!(area, Area::RightPanel)
+            let consistent = matches!(area, Area::RightPanel(_))
                 || ((coarse - fine).abs() <= grid.separation
                     && (new - fine).abs() <= grid.separation);
-            paired += usize::from(aligned && same_tip);
+            paired += usize::from(aligned && consistent);
         }
     }
     Some(confirmed(matched, paired))

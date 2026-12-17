@@ -10,6 +10,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 use super::arms::Arms;
 use super::canopy::Canopy;
 use super::cargo_grid::CargoGrid;
+use super::carrack::Carrack;
 use super::cladding::Cladding;
 use super::covers::Covers;
 use super::deck::{self, Deck};
@@ -89,6 +90,7 @@ pub(super) enum Group {
     Roof(Roof),
     Canopy(Canopy),
     CargoGrid(CargoGrid),
+    Carrack(Carrack),
     SidePods(SidePods),
     Spoiler(Spoiler),
     UpperFlaps(UpperFlaps),
@@ -153,6 +155,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
 fn outer_shell(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Group> {
     if let Some(group) = Fairing::find(model, coarse, library)
         .map(Group::Fairing)
+        .or_else(|| Carrack::find(model, coarse, library).map(Group::Carrack))
         .or_else(|| OpenSkin::find(model, coarse, library).map(Group::OpenSkin))
         .or_else(|| Delta::find(model, library).map(Group::Delta))
         .or_else(|| Panels::flaps(model, library).map(Group::Terrapin))
@@ -263,6 +266,7 @@ impl Group {
             Self::Spoiler(fin) => return fin.replacements(model, coarse, fine, library, spare),
             Self::Canopy(pane) => return pane.replacements(model, coarse, fine, library, spare),
             Self::CargoGrid(grid) => return grid.replacements(model, coarse, fine, library, spare),
+            Self::Carrack(ship) => return ship.replacements(model, coarse, fine, library, spare),
             Self::SidePods(pods) => return pods.replacements(model, coarse, fine, library, spare),
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
             Self::Cabin(cabin) => return cabin.replacements(model, coarse, fine, library, spare),

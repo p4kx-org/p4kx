@@ -17,6 +17,7 @@ use crate::{
 
 mod argo;
 mod cargo_grid;
+mod carrack;
 mod cladding;
 mod freelancer;
 mod joints;

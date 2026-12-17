@@ -335,7 +335,7 @@ impl Levels<'_> {
             if !coverage::finish::reflected(
                 &self.section(outer)?,
                 &self.section(mirror)?,
-                coverage::finish::Area::RightPanel,
+                coverage::finish::Area::RightPanel(Outside::Upper),
                 |id| pair::opaque(self.library, id) == Some("Tint_F"),
                 |id| pair::opaque(self.library, id) == Some("Tint_E"),
                 |id| pair::opaque(self.library, id).is_some(),

@@ -7,11 +7,16 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
+use super::coverage::compound::Outside;
 use super::{coverage, hierarchy, hole, pair, panels, supports};
 
 const AVENGER: [&str; 2] = [
     "objects/spaceships/ships/aegs/avenger/aegs_avenger_exterior",
     r"objects\spaceships\ships\aegs\avenger\aegs_avenger_exterior_renegade.mtl",
+];
+const PISCES: [&str; 2] = [
+    "objects/spaceships/ships/anvl/pisces/anvl_pisces_ext",
+    "objects/spaceships/ships/anvl/pisces/anvl_pisces_ext_xl.mtl",
 ];
 const PITBULL: &str = "objects/spaceships/ships/drak/pitbull/exterior/drak_pitbull_ext";
 const TIP: &str = "Panel_LF_Paint_Tertiary_C";
@@ -56,6 +61,7 @@ pub(super) enum OpenSkin {
     Triangle(usize),
     Nose(usize),
     Inset(usize),
+    Flanks(usize),
     WingRoots { body: usize, wings: [usize; 2] },
 }
 
@@ -66,6 +72,14 @@ impl OpenSkin {
         }
         if let Some(body) = hornet_body(model, library) {
             return Some(Self::Inset(body));
+        }
+        if model.name.eq_ignore_ascii_case("ANVL_Pisces.cga")
+            && PISCES
+                .iter()
+                .any(|path| library.path.eq_ignore_ascii_case(path))
+        {
+            let root = hierarchy::unique(model, "ANVL_Pisces")?;
+            return hierarchy::child(model, root, "Body").map(Self::Flanks);
         }
         if model.name.eq_ignore_ascii_case("AEGS_Avenger.cga")
             && AVENGER
@@ -191,6 +205,18 @@ impl OpenSkin {
                 opaque,
             )?
             .then_some([node].into()),
+            Self::Flanks(node) => {
+                let body = section(node)?;
+                coverage::finish::reflected(
+                    &body,
+                    &body,
+                    coverage::finish::Area::Paired(Outside::Right),
+                    |id| pair::two_sided(library, id, "HS_Panel_Tile_Paint_Dark_B"),
+                    |id| pair::two_sided(library, id, "HS_Panel_LF_Paint_Primary"),
+                    opaque,
+                )?
+                .then_some([node].into())
+            }
             Self::Nose(node) => {
                 coverage::gap::deck(&section(node)?, opaque)?.then_some([node].into())
             }
@@ -202,7 +228,7 @@ impl OpenSkin {
                 let painted = coverage::finish::reflected(
                     &section(right)?,
                     &section(left)?,
-                    coverage::finish::Area::BothTips,
+                    coverage::finish::Area::Paired(Outside::Upper),
                     stripe,
                     |id| pair::opaque(library, id) == Some(TIP),
                     opaque,

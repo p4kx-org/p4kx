@@ -57,6 +57,7 @@ pub(super) fn body(
         recess::uncovered(
             &hull,
             &tail,
+            recess::Lining::Retained,
             |id| pair::two_sided(library, id, "Paint_Black"),
             |id| pair::two_sided(library, id, "internal_pom"),
         )?

@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
+use super::coverage::compound::Outside;
 use super::coverage::finish;
 use super::{hierarchy, pair, panels};
 use crate::WorldBox;
@@ -96,7 +97,7 @@ impl EngineTips {
         finish::reflected(
             &section(right)?,
             &section(left)?,
-            finish::Area::BothTips,
+            finish::Area::Paired(Outside::Upper),
             |id| pair::opaque(library, id) == Some("hull_a"),
             |id| pair::opaque(library, id) == Some("metal_med"),
             |id| pair::opaque(library, id).is_some(),

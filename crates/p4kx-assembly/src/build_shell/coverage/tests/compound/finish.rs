@@ -5,7 +5,8 @@ use std::error::Error;
 
 use p4kx_model::Mesh;
 
-use super::{panel, section};
+use super::{Section, panel, section};
+use crate::build_shell::coverage::compound::Outside;
 use crate::build_shell::coverage::finish;
 
 #[test]
@@ -180,8 +181,8 @@ fn upper_finish_needs_both_reflected_levels_at_the_same_depth() -> Result<(), Bo
             |_| true,
         )
     };
-    let paired = |a, b| compare(a, b, finish::Area::BothTips);
-    let confirmed = |a, b| compare(a, b, finish::Area::RightPanel);
+    let paired = |a, b| compare(a, b, finish::Area::Paired(Outside::Upper));
+    let confirmed = |a, b| compare(a, b, finish::Area::RightPanel(Outside::Upper));
     assert_eq!(paired(&original, &target), Some(true));
     assert_eq!(paired(&target, &target), Some(false));
     assert_eq!(paired(&original, &original), Some(false));
@@ -196,6 +197,56 @@ fn upper_finish_needs_both_reflected_levels_at_the_same_depth() -> Result<(), Bo
     let mut hidden = panel(0., 1., 1)?;
     hidden.submeshes.last_mut().ok_or("top")?.material_id = 2;
     assert_eq!(confirmed(&hidden, &hidden), Some(false));
+    Ok(())
+}
+
+#[test]
+fn paired_paint_must_face_the_requested_side() -> Result<(), Box<dyn Error>> {
+    let old = panel(0., 1., 0)?;
+    let mut paint = panel(0., 1., 1)?;
+    paint.submeshes.last_mut().ok_or("top")?.material_id = 0;
+    let mut right = section(&old, &paint, 1.);
+    let mut left = section(&old, &paint, -2.);
+    let compare = |a: &Section<'_>, b: &Section<'_>, side| {
+        finish::reflected(
+            a,
+            b,
+            finish::Area::Paired(side),
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    assert_eq!(compare(&right, &left, Outside::Lower), Some(true));
+    assert_eq!(compare(&right, &left, Outside::Upper), Some(false));
+    right.frame.rows.rotate_right(1);
+    left.frame = right.frame;
+    let [lateral, ..] = &mut left.frame.rows;
+    for value in lateral {
+        *value = -*value;
+    }
+    assert_eq!(compare(&right, &left, Outside::Left), Some(true));
+    assert_eq!(compare(&right, &left, Outside::Right), Some(false));
+    Ok(())
+}
+
+#[test]
+fn flush_upper_strip_excludes_underneath_and_offset_paint() -> Result<(), Box<dyn Error>> {
+    let old = panel(0., 1., 0)?;
+    let matches = |new: &Mesh| {
+        finish::mirrored(
+            &section(&old, new, -0.5),
+            finish::DepthChange::FlushUpperStrip,
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    let mut paint = panel(0., 1., 1)?;
+    assert_eq!(matches(&paint), Some(true));
+    paint.submeshes.last_mut().ok_or("top")?.material_id = 0;
+    assert_eq!(matches(&paint), Some(false));
+    assert_eq!(matches(&panel(0., 1.02, 1)?), Some(false));
     Ok(())
 }
 

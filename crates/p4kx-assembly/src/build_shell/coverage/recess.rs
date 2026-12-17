@@ -18,10 +18,17 @@ fn top(
     Some(xy)
 }
 
-/// Requires the finer deck to expose a stable lining on the retained section below it.
+#[derive(Clone, Copy)]
+pub(in crate::build_shell) enum Lining {
+    Retained,
+    Replaced,
+}
+
+/// Checks that opening the deck exposes its lining without exposing a new gap.
 pub(in crate::build_shell) fn uncovered(
     deck: &Section<'_>,
     base: &Section<'_>,
+    source: Lining,
     cap: impl Fn(u16) -> bool,
     lining: impl Fn(u16) -> bool,
 ) -> Option<bool> {
@@ -46,12 +53,18 @@ pub(in crate::build_shell) fn uncovered(
     };
     let inner = visible(base.coarse)?;
     let reference = visible(base.fine)?;
+    let tolerance = match source {
+        Lining::Retained => grid.tolerance,
+        Lining::Replaced => grid.separation,
+    };
     let shell = before.into_iter().zip(after);
     let exposed = shell.zip(inner.zip(reference)).filter(
         |&(([cover, _], [surface, _]), (floor, original))| {
             cover - floor > grid.separation
                 && surface < floor - grid.tolerance
-                && (original - floor).abs() <= grid.tolerance
+                && (original - floor).abs() <= tolerance
+                && (matches!(source, Lining::Retained)
+                    || (cover - original > grid.separation && surface < original - grid.tolerance))
         },
     );
     Some(exposed.count() >= super::MIN_COMPARISONS)

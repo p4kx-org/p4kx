@@ -9,6 +9,25 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use super::joints;
 use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver};
 
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn pisces_flanks_keep_the_primary_paint() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    for ship in [
+        "ANVL_C8R_Pisces",
+        "ANVL_C8X_Pisces_Expedition",
+        "ANVL_C8_Pisces",
+    ] {
+        joints::matched_sources(&mut resolver, &models, ship, &["Body"])?;
+    }
+    Ok(())
+}
+
 pub(super) const TERRAPIN_GROUPS: [&[&str]; 7] = [
     &["Flap_Top_left", "Flap_Top_right"],
     &[

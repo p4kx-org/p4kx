@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Restores the belly plate, side pods, lift housings and lower frame around the ARGO mounts.
+//! Restores the hull panels and paired thruster housings around the ARGO mounts.
 
 use std::collections::BTreeSet;
 
@@ -16,6 +16,12 @@ struct Hull<'a> {
     coarse: &'a Lod,
     fine: &'a Lod,
     library: &'a MaterialLibrary,
+}
+
+#[derive(Clone, Copy)]
+enum Row {
+    Upper,
+    Lower,
 }
 
 impl<'a> Hull<'a> {
@@ -151,6 +157,38 @@ impl<'a> Hull<'a> {
         )?
         .then_some((nodes, spare))
     }
+
+    fn aft(&self, row: Row, spare: usize) -> Option<(BTreeSet<usize>, usize)> {
+        let front = hierarchy::unique(self.model, "Front")?;
+        let rear = hierarchy::child(self.model, front, "Rear")?;
+        let (tier, left_mount) = match row {
+            Row::Upper => ("Top", "Thruster_Mount_Top_Left"),
+            Row::Lower => ("Bot", "Thruster_Mount_Bot_Left_Anim"),
+        };
+        let housing = |side: &str, mount: &str| {
+            let bracket = hierarchy::child(self.model, rear, &format!("Rear_Bracket_{side}"))?;
+            let base = hierarchy::child(self.model, bracket, &format!("Vtol_Rear_Base_{side}"))?;
+            let pivot = hierarchy::child(self.model, base, mount)?;
+            let name = format!("Thruster_{tier}_{side}");
+            let joint = hierarchy::child(self.model, pivot, &format!("{name}_Anim"))?;
+            self.section(hierarchy::child(self.model, joint, &name)?)
+        };
+        let right = housing("Right", &format!("Thruster_Mount_{tier}_Right"))?;
+        let left = housing("Left", left_mount)?;
+        let remaining = spare
+            .checked_sub(right.extra_vertices()?)?
+            .checked_sub(left.extra_vertices()?)?;
+        let surface = |id| pair::opaque(self.library, id);
+        finish::reflected(
+            &right,
+            &left,
+            finish::Area::Paired(Outside::Right),
+            |id| surface(id) == Some("paint_secondary_darkgrey_low"),
+            |id| surface(id) == Some("tertiary_paint"),
+            |id| surface(id).is_some(),
+        )?
+        .then_some(([right.coarse.node, left.coarse.node].into(), remaining))
+    }
 }
 
 pub(in crate::build_shell) fn extend_mounts(
@@ -172,12 +210,16 @@ pub(in crate::build_shell) fn extend_mounts(
         return;
     };
     let same_source = |id| pair::mesh(fine, id).and_then(p4kx_model::Mesh::origin) == Some(source);
-    if roof
-        && let Some((panels, remaining)) = Deck::Roof.covered(model, coarse, fine, library, spare)
-        && panels.iter().copied().all(same_source)
-    {
-        selected.extend(panels);
-        spare = remaining;
+    let mut include = |group: Option<(BTreeSet<usize>, usize)>| {
+        let (parts, remaining) = group?;
+        if !parts.iter().copied().all(same_source) {
+            return None;
+        }
+        selected.extend(parts);
+        Some(remaining)
+    };
+    if roof {
+        spare = include(Deck::Roof.covered(model, coarse, fine, library, spare)).unwrap_or(spare);
     }
     let hull = Hull {
         model,
@@ -187,11 +229,11 @@ pub(in crate::build_shell) fn extend_mounts(
     };
     let frame = if roof { Hull::cradle } else { Hull::cargo_grid };
     for group in [Hull::floor, Hull::pods, Hull::forward, frame] {
-        if let Some((parts, remaining)) = group(&hull, spare)
-            && parts.iter().copied().all(same_source)
-        {
-            selected.extend(parts);
-            spare = remaining;
+        spare = include(group(&hull, spare)).unwrap_or(spare);
+    }
+    if roof {
+        for row in [Row::Upper, Row::Lower] {
+            spare = include(hull.aft(row, spare)).unwrap_or(spare);
         }
     }
 }

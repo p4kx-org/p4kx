@@ -7,6 +7,7 @@ mod arms;
 mod bay;
 mod canopy;
 mod cargo_grid;
+mod carrack;
 mod cladding;
 mod contact;
 mod coverage;

@@ -7,15 +7,34 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::{flap, hierarchy, pair, wing};
+use super::coverage::compound::Outside;
+use super::coverage::{finish, recess};
+use super::{flap, hierarchy, pair, panels, wing};
 
-pub(super) struct Freelancer {
-    flaps: [usize; 2],
-    wings: [usize; 2],
+const DUR: &str = "MISC_Freelancer_DUR.cga";
+
+pub(super) enum Freelancer {
+    Standard {
+        flaps: [usize; 2],
+        wings: [usize; 2],
+    },
+    Dur,
 }
 
 impl Freelancer {
     pub(super) fn find(model: &Model, coarse: &Lod) -> Option<Self> {
+        if model.name.eq_ignore_ascii_case(DUR) {
+            let root = hierarchy::unique(model, "MISC_Freelancer_DUR")?;
+            let nose = hierarchy::child(model, root, "Nose")?;
+            let body = hierarchy::child(model, nose, "Body")?;
+            let lining = hierarchy::child(model, body, "body_guts")?;
+            for node in [nose, body, lining] {
+                if pair::mesh(coarse, node)?.origin()?.lod != coarse.level {
+                    return None;
+                }
+            }
+            return Some(Self::Dur);
+        }
         if !model.name.eq_ignore_ascii_case("MISC_Freelancer.cga") {
             return None;
         }
@@ -33,7 +52,7 @@ impl Freelancer {
                 return None;
             }
         }
-        Some(Self { flaps, wings })
+        Some(Self::Standard { flaps, wings })
     }
 
     pub(super) fn restore_wings(
@@ -43,11 +62,14 @@ impl Freelancer {
         library: &MaterialLibrary,
         mut include: impl FnMut(BTreeSet<usize>),
     ) {
-        if flap::restored(self.flaps, coarse, fine, library) {
-            include(self.flaps.into());
+        let Self::Standard { flaps, wings } = self else {
+            return;
+        };
+        if flap::restored(flaps, coarse, fine, library) {
+            include(flaps.into());
         }
-        if wing::restored(self.wings, coarse, fine, library) {
-            include(self.wings.into());
+        if wing::restored(wings, coarse, fine, library) {
+            include(wings.into());
         }
     }
 }
@@ -58,7 +80,7 @@ pub(super) fn hull(
     fine: &Lod,
     library: &MaterialLibrary,
     spare: usize,
-) -> Option<[usize; 3]> {
+) -> Option<impl Iterator<Item = usize>> {
     let nose = hierarchy::unique(model, "Nose")?;
     let body = hierarchy::child(model, nose, "Body")?;
     let tail = hierarchy::child(model, body, "Tail")?;
@@ -72,6 +94,10 @@ pub(super) fn hull(
     }
     // The cross sections at both hull joints must come from the same level.
     let sections = [nose, body, tail];
+    if model.name.eq_ignore_ascii_case(DUR) {
+        let lining = dur_recess(model, sections, coarse, fine, library, spare)?;
+        return Some(sections.into_iter().chain(Some(lining)));
+    }
     let mut remaining = spare;
     for section in sections {
         let before = pair::mesh(coarse, section)?;
@@ -93,7 +119,48 @@ pub(super) fn hull(
             return None;
         }
     }
-    Some(sections)
+    Some(sections.into_iter().chain(None))
+}
+
+fn dur_recess(
+    model: &Model,
+    [nose, body, tail]: [usize; 3],
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    spare: usize,
+) -> Option<usize> {
+    let lining = hierarchy::child(model, body, "body_guts")?;
+    let panel = |node| panels::section(model, node, coarse, fine, library);
+    let deck = panel(body)?;
+    let aft = panel(tail)?;
+    let base = panel(lining)?;
+    let needed = [&panel(nose)?, &deck, &aft, &base]
+        .into_iter()
+        .try_fold(0usize, |cost, part| {
+            cost.checked_add(part.extra_vertices()?)
+        })?;
+    if needed > spare
+        || !matching_panels(deck.coarse, deck.fine, library)
+        || !matching_panels(aft.coarse, aft.fine, library)
+    {
+        return None;
+    }
+    let cap = |id| pair::two_sided(library, id, "mis_metal_a");
+    let rim = |id| pair::two_sided(library, id, "mis_metal_b");
+    let floor = |id| pair::opaque(library, id) == Some("internal_pom");
+    if !recess::uncovered(&deck, &base, recess::Lining::Replaced, cap, floor)? {
+        return None;
+    }
+    finish::reflected(
+        &deck,
+        &deck,
+        finish::Area::Paired(Outside::Upper),
+        cap,
+        rim,
+        |id| pair::opaque(library, id).is_some(),
+    )?
+    .then_some(lining)
 }
 
 pub(super) fn matching_panels(before: &Mesh, after: &Mesh, library: &MaterialLibrary) -> bool {

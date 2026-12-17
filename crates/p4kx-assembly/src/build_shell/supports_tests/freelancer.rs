@@ -7,9 +7,9 @@ use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_model::{MaterialLibrary, Mesh};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 
-use super::super::freelancer::matching_panels;
 use super::{check_sources, joints};
-use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver};
+use crate::build_shell::{freelancer, hierarchy};
+use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
 fn patch(paint: u16) -> Result<Mesh, Box<dyn Error>> {
     let mut level = super::support_model()?.lods.pop().ok_or("level")?;
@@ -46,7 +46,7 @@ fn only_matching_mirrored_atlas_panels_can_change_paint() -> Result<(), Box<dyn 
         </SubMaterials></Material>"#,
     )?;
     let coarse = patch(0)?;
-    let matches = |fine: &Mesh| matching_panels(&coarse, fine, &library);
+    let matches = |fine: &Mesh| freelancer::matching_panels(&coarse, fine, &library);
     assert!(matches(&patch(1)?));
     assert!(!matches(&coarse));
     let mut one_side = patch(1)?;
@@ -90,4 +90,41 @@ fn freelancer_painted_panels_keep_their_source() -> Result<(), Box<dyn Error>> {
         "Tail",
     ];
     check_sources(assembly.root().ok_or("root")?, &models, 3, &panels)
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn freelancer_dur_keeps_its_painted_hull() -> Result<(), Box<dyn Error>> {
+    const SHIP: &str = "MISC_Freelancer_DUR";
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    for (name, levels) in [
+        (SHIP, 0..=2),
+        ("MISC_Freelancer_MAX", 3..=3),
+        ("MISC_Freelancer_MIS", 3..=3),
+    ] {
+        for level in levels {
+            let control = joints::hull(&mut resolver, &models, name, level)?;
+            let root = control.root().ok_or("control")?;
+            let source = models.model(root.geometry().ok_or("geometry")?, level)?;
+            assert!(root.model() == Some(&source.model), "{name} LOD{level}");
+        }
+    }
+    let assembly = joints::hull(&mut resolver, &models, SHIP, 3)?;
+    let root = assembly.root().ok_or("root")?;
+    check_sources(root, &models, 3, &["Nose", "Body", "Tail", "body_guts"])?;
+    let path = root.geometry().ok_or("geometry")?;
+    let model = models.model(path, 3)?.model;
+    let coarse = model.lods.first().ok_or("coarse")?;
+    let mut reference = models.model(path, 2)?.model;
+    let fine = reference.lods.first_mut().ok_or("fine")?;
+    let library = root.materials().library().ok_or("library")?;
+    let lining = hierarchy::unique(&model, "body_guts").ok_or("lining")?;
+    fine.meshes.retain(|mesh| mesh.node != lining);
+    assert!(freelancer::hull(&model, coarse, fine, library, usize::MAX).is_none());
+    Ok(())
 }

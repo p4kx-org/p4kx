@@ -133,6 +133,8 @@ fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
         Some(&["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"])
     } else if names == super::recessed::CUTLASS || names == ["Body", "EngineHousing"] {
         Some(&["Body"])
+    } else if names == ["Wings_R", "rear"] {
+        Some(&["Wings_R"])
     } else if names.contains(&"Pod_damage") {
         Some(&["Pod", "Pod_damage"])
     } else if names.contains(&"spoiler_mid") {
@@ -184,23 +186,25 @@ fn ordered_groups(names: &[&str]) -> Option<&'static [&'static [&'static str]]> 
     }
 }
 
-fn asgard_budget(
+fn mounted_budgets(
+    mounts: &[&str],
+    groups: &[&[&str]],
     raw: &Model,
     selected: &Lod,
     fine: &Lod,
     select: impl Fn(usize) -> BTreeSet<usize> + Copy,
 ) -> Result<(), Box<dyn Error>> {
-    let wings = required_nodes(raw, super::joints::ASGARD_WINGS)?;
-    check_partial(selected, fine, &wings, select)?;
-    let meshes = fine.meshes.iter().filter(|mesh| wings.contains(&mesh.node));
+    let base = required_nodes(raw, mounts)?;
+    check_partial(selected, fine, &base, select)?;
+    let meshes = fine.meshes.iter().filter(|mesh| base.contains(&mesh.node));
     let cost = added_vertices(meshes, selected, fine)?;
     let extra = |limit| {
         let mut selected = select(cost + limit);
-        assert!(wings.is_subset(&selected));
-        selected.retain(|node| !wings.contains(node));
+        assert!(base.is_subset(&selected));
+        selected.retain(|node| !base.contains(node));
         selected
     };
-    group_budgets(&super::joints::ASGARD_GROUPS, raw, selected, fine, extra)
+    group_budgets(groups, raw, selected, fine, extra)
 }
 
 pub(super) fn budget(
@@ -221,13 +225,25 @@ pub(super) fn budget(
     let complete = select(added);
     assert_eq!(complete, required_nodes(raw, names)?, "{names:?}");
     if names.contains(&"Front_Bot") {
-        return argo_budget(raw, selected, fine, lib, complete, select);
+        let groups: &[&[&str]] = if raw.name.eq_ignore_ascii_case("argo_moth.cga") {
+            &super::argo::MOTH_GROUPS
+        } else {
+            &super::argo::MOLE_GROUPS
+        };
+        return mounted_budgets(super::argo::MOUNTS, groups, raw, selected, fine, select);
     }
     if let Some(groups) = ordered_groups(names) {
         return group_budgets(groups, raw, selected, fine, select);
     }
     if names.starts_with(super::joints::ASGARD_WINGS) {
-        return asgard_budget(raw, selected, fine, select);
+        return mounted_budgets(
+            super::joints::ASGARD_WINGS,
+            &super::joints::ASGARD_GROUPS,
+            raw,
+            selected,
+            fine,
+            select,
+        );
     }
     partial_budget(raw, fine, lib, names, complete, added, select)
 }
@@ -286,70 +302,6 @@ fn partial_budget(
         check_partial(selected, fine, &expected, select)?;
     }
     Ok(())
-}
-
-fn argo_budget(
-    raw: &Model,
-    selected: &Lod,
-    fine: &Lod,
-    lib: &MaterialLibrary,
-    mut nodes: BTreeSet<usize>,
-    select: impl Fn(usize) -> BTreeSet<usize>,
-) -> Result<(), Box<dyn Error>> {
-    let cost = |group: &BTreeSet<usize>| {
-        supports::cost(group, raw, selected, fine, lib).ok_or("hull cost")
-    };
-    let moth = raw.name.eq_ignore_ascii_case("argo_moth.cga");
-    let last = if moth {
-        super::argo::GRID
-    } else {
-        super::argo::CRADLE
-    };
-    let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
-    let full = added_vertices(meshes, selected, fine)?;
-    let trim = required_nodes(raw, last)?;
-    for node in &trim {
-        assert!(nodes.remove(node));
-    }
-    assert_eq!(select(full.checked_sub(1).ok_or("frame budget")?), nodes);
-    let check_trim = |group: &BTreeSet<usize>, budget| -> Result<(), Box<dyn Error>> {
-        let mut actual = select(budget);
-        if moth && cost(group)? + cost(&trim)? <= budget {
-            for id in &trim {
-                assert!(actual.remove(id));
-            }
-        }
-        assert_eq!(
-            &actual, group,
-            "only complete groups may take the remaining space"
-        );
-        Ok(())
-    };
-    let total = cost(&nodes)?;
-    assert_eq!(select(total), nodes);
-    let forward = required_nodes(raw, super::argo::FORWARD)?;
-    for &node in &forward {
-        assert!(nodes.remove(&node));
-    }
-    let remaining = total.checked_sub(1).ok_or("forward budget")?;
-    check_trim(&nodes, remaining)?;
-    assert_eq!(select(cost(&nodes)?), nodes);
-    assert!(nodes.remove(&hierarchy::unique(raw, "Rear_Side_Pods").ok_or("pods")?));
-    assert!(nodes.remove(&hierarchy::unique(raw, "Dmg_Rear").ok_or("lining")?));
-    let total = cost(&nodes)?;
-    assert_eq!(select(total), nodes);
-    assert!(nodes.remove(&hierarchy::unique(raw, "Front_Bot").ok_or("floor")?));
-    assert_eq!(select(cost(&nodes)?), nodes);
-    let limited = total.checked_sub(1).ok_or("floor budget")?;
-    let with_lift = nodes.union(&forward).copied().collect();
-    let expected = if cost(&with_lift)? <= limited {
-        with_lift
-    } else {
-        nodes
-    };
-    check_trim(&expected, limited)?;
-    let mounts = required_nodes(raw, super::argo::MOUNTS)?;
-    check_partial(selected, fine, &mounts, select)
 }
 
 pub(super) fn check_partial(
