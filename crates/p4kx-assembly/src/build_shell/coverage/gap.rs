@@ -4,9 +4,10 @@
 //! Checks for a missing patch in the projected footprint of a rigid shell.
 
 use super::compound::Section;
-use super::{Coverage, Depth, Faces, Footprint, Grid, Layout, WorldBox};
+use super::{Coverage, Depth, Faces, Footprint, Grid, Layout, WorldBox, world_box};
 
-fn filled(before: &[Depth], after: &[Depth], width: usize) -> bool {
+fn patches(before: &[Depth], after: &[Depth], width: usize) -> usize {
+    let mut count = 0;
     let gained = |(a, b): (&Depth, &Depth)| !a[0].is_finite() && b[0].is_finite();
     // Require adjoining hits in both directions so an isolated edge sample cannot qualify.
     let rows = before.chunks_exact(width).zip(after.chunks_exact(width));
@@ -17,12 +18,51 @@ fn filled(before: &[Depth], after: &[Depth], width: usize) -> bool {
         for (above, below) in top.zip(bottom) {
             let both = above && below;
             if both && last {
-                return true;
+                count += 1;
             }
             last = both;
         }
     }
-    false
+    count
+}
+
+fn filled(before: &[Depth], after: &[Depth], width: usize) -> bool {
+    patches(before, after, width) > 0
+}
+
+fn improves(before: &[Depth], after: &[Depth], width: usize, pitch: f64) -> bool {
+    let mut footprint = Footprint::default();
+    for (&a, &b) in before.iter().flatten().zip(after.iter().flatten()) {
+        footprint.observe(a, b, (a - b).abs() > pitch);
+    }
+    footprint.aligned() && patches(before, after, width) > patches(after, before, width)
+}
+
+/// Compares a flat deck in plan so its narrow edges do not dominate the surface area.
+pub(in crate::build_shell) fn deck(
+    section: &Section<'_>,
+    include: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    // Two samples per axis resolve a contiguous patch within one standard cell.
+    const RESOLUTION: u16 = 2 * super::COMBINED_RESOLUTION;
+    let frame = &section.frame;
+    let points = section
+        .coarse
+        .positions
+        .iter()
+        .chain(&section.fine.positions)
+        .map(|&point| world_box::transform_point(frame, point));
+    let grid = Grid::with_resolution(WorldBox::around(points)?, Layout::Combined, RESOLUTION);
+    let plan = |mesh| {
+        let [xy, _, _] = Coverage::of(mesh, &grid, Some(frame), Faces::Both, &include)?.planes;
+        Some(xy)
+    };
+    Some(improves(
+        &plan(section.coarse)?,
+        &plan(section.fine)?,
+        usize::from(RESOLUTION),
+        2.0 * grid.separation,
+    ))
 }
 
 pub(in crate::build_shell) fn restored(
@@ -56,7 +96,22 @@ pub(in crate::build_shell) fn restored(
 
 #[cfg(test)]
 mod tests {
-    use super::{Depth, filled};
+    use super::{Depth, filled, improves};
+
+    #[test]
+    fn deck_requires_a_net_gain_in_aligned_patches() {
+        let mut coarse = [HIT; 36];
+        for i in [0, 1, 6, 7] {
+            coarse[i] = EMPTY;
+        }
+        let mut fine = [HIT; 36];
+        assert!(improves(&coarse, &fine, 6, 1.0));
+        for i in [28, 29, 34, 35] {
+            fine[i] = EMPTY;
+        }
+        assert!(!improves(&coarse, &fine, 6, 1.0));
+        assert!(!improves(&coarse, &[[2., -2.]; 36], 6, 1.0));
+    }
 
     const EMPTY: Depth = [f64::NEG_INFINITY; 2];
     const HIT: Depth = [0.0; 2];

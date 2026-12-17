@@ -365,7 +365,8 @@ pub(super) fn deck_sources(
             ids.insert(hierarchy::unique(&raw, name).ok_or("panel")?);
         }
         nodes.extend(&ids);
-        let cost = supports::cost(&nodes, &raw, base, fine, lib).ok_or("skin cost")?;
+        let meshes = fine.meshes.iter().filter(|mesh| nodes.contains(&mesh.node));
+        let cost = super::source_checks::added_vertices(meshes, base, fine)?;
         assert_eq!(select(cost).as_ref(), Some(&nodes));
         let partial = select(cost.checked_sub(1).ok_or("partial budget")?).unwrap_or_default();
         assert!(partial.is_disjoint(&ids), "{group:?} must stay together");

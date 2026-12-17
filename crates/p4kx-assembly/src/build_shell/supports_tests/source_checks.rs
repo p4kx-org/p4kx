@@ -42,7 +42,7 @@ pub(super) fn provenance(
     Ok(())
 }
 
-fn added_vertices<'a>(
+pub(super) fn added_vertices<'a>(
     meshes: impl Iterator<Item = &'a Mesh>,
     selected: &Lod,
     fine: &Lod,

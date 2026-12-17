@@ -9,6 +9,7 @@ use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
 use super::canopy::Canopy;
+use super::cargo_grid::CargoGrid;
 use super::cladding::Cladding;
 use super::covers::Covers;
 use super::deck::{self, Deck};
@@ -121,6 +122,7 @@ pub(super) enum Group {
     Arms(Arms),
     Cabin(lining::Cabin),
     Canopy(Canopy),
+    CargoGrid(CargoGrid),
     SidePods(SidePods),
     Spoiler(Spoiler),
     UpperFlaps(UpperFlaps),
@@ -225,6 +227,9 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
+    if let Some(grid) = CargoGrid::find(model, level, library) {
+        return Some((Group::CargoGrid(grid), 2));
+    }
     if let Some(hull) = Cladding::additional(model, level, library) {
         return Some((Group::Cladding(hull), 2));
     }
@@ -273,6 +278,7 @@ impl Group {
         match self {
             Self::Spoiler(fin) => return fin.replacements(model, coarse, fine, library, spare),
             Self::Canopy(pane) => return pane.replacements(model, coarse, fine, library, spare),
+            Self::CargoGrid(grid) => return grid.replacements(model, coarse, fine, library, spare),
             Self::SidePods(pods) => return pods.replacements(model, coarse, fine, library, spare),
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
             Self::Cabin(cabin) => return cabin.replacements(model, coarse, fine, library, spare),

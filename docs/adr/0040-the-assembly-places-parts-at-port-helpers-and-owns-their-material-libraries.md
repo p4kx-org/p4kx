@@ -98,9 +98,19 @@ fewer exposed samples overall, counting gaps in the shell. Two layouts qualify.
   grid cell in depth. The comparison also checks the combined exposure of the
   lining and any separate inserts that stay at the selected level.
 
-The finer meshes must preserve the original material slots, use populated slots,
-have valid primary UVs and fit the remaining Assembly vertex budget. Level zero
-is unchanged.
+Both layouts preserve the original material slots. All finer meshes must use
+populated slots, have valid primary UVs and fit the remaining Assembly vertex
+budget. Level zero is unchanged.
+
+The Golem OX cargo bed and its markings form one group. In level three both
+meshes use an opaque internal tile. Level two replaces that slot with a masked
+grate on the bed and a masked light on its markings. All other slots must
+survive. The Assembly compares the opaque support frame in plan because the
+thin sides would otherwise have the same weight as the load surface. At least
+three quarters of the projected area must remain and at least half the larger
+footprint must overlap within one cell in depth. The frame must close more
+two-by-two patches than it opens. The group uses the budget left after the
+covers and keeps both coarse meshes if either replacement fails.
 
 ## Limits and failures
 
