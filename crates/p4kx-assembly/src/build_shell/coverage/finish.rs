@@ -1,36 +1,51 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Compares mirrored changes of finish on the same exposed underside.
+//! Checks visible finishes against their reflections across the hull.
 
-use p4kx_model::Mesh;
+use p4kx_model::{Mesh, Transform};
 
 use super::compound::Section;
-use super::{Coverage, Faces, Grid, Layout, WorldBox, world_box};
+use super::{Coverage, Depth, Faces, Grid, Layout, WorldBox, world_box};
+
+fn bounds(panel: &Section<'_>) -> Option<WorldBox> {
+    let points = panel
+        .coarse
+        .positions
+        .iter()
+        .chain(&panel.fine.positions)
+        .map(|&point| world_box::transform_point(&panel.frame, point));
+    WorldBox::around(points)
+}
+
+const fn confirmed(matched: usize, paired: usize) -> bool {
+    paired >= super::MIN_COMPARISONS && paired * super::MIN_OVERLAP_DENOMINATOR >= matched
+}
 
 fn visible(
-    panel: &Section<'_>,
+    frame: &Transform,
     mesh: &Mesh,
     grid: &Grid,
+    depth: impl Fn(Depth) -> f64,
     finish: impl Fn(u16) -> bool,
     opaque: &impl Fn(u16) -> bool,
 ) -> Option<Vec<f64>> {
-    let frame = Some(&panel.frame);
+    let frame = Some(frame);
     let coat = Coverage::of(mesh, grid, frame, Faces::Both, &finish)?;
     let rest = Coverage::of(mesh, grid, frame, Faces::Both, &|id| {
         !finish(id) && opaque(id)
     })?;
-    let underside = coat.planes.first()?.iter().zip(rest.planes.first()?);
+    let rays = coat.planes.first()?.iter().zip(rest.planes.first()?);
     Some(
-        underside
-            .map(|(a, b)| {
-                if a[1] > b[1] + grid.tolerance {
-                    a[1]
-                } else {
-                    f64::NEG_INFINITY
-                }
-            })
-            .collect(),
+        rays.map(|(&paint, &base)| {
+            let surface = depth(paint);
+            if surface > depth(base) + grid.tolerance {
+                surface
+            } else {
+                f64::NEG_INFINITY
+            }
+        })
+        .collect(),
     )
 }
 
@@ -40,19 +55,21 @@ pub(in crate::build_shell) fn mirrored(
     replacement: impl Fn(u16) -> bool,
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
-    let points = panel
-        .coarse
-        .positions
-        .iter()
-        .chain(&panel.fine.positions)
-        .map(|&point| world_box::transform_point(&panel.frame, point));
-    let bounds = WorldBox::around(points)?;
+    let bounds = bounds(panel)?;
     let grid = Grid::new(bounds, Layout::Combined);
     if f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance {
         return Some(false);
     }
-    let before = visible(panel, panel.coarse, &grid, original, &opaque)?;
-    let after = visible(panel, panel.fine, &grid, replacement, &opaque)?;
+    let bottom = |[_, z]: Depth| z;
+    let before = visible(&panel.frame, panel.coarse, &grid, bottom, original, &opaque)?;
+    let after = visible(
+        &panel.frame,
+        panel.fine,
+        &grid,
+        bottom,
+        replacement,
+        &opaque,
+    )?;
     let width = grid.axes.first()?.len();
     let mut matched = 0;
     let mut paired = 0;
@@ -64,5 +81,41 @@ pub(in crate::build_shell) fn mirrored(
             paired += usize::from(left && right);
         }
     }
-    Some(paired >= super::MIN_COMPARISONS && paired * super::MIN_OVERLAP_DENOMINATOR >= matched)
+    Some(confirmed(matched, paired))
+}
+
+/// Requires both reflected upper surfaces to confirm the finer finish on the right.
+pub(in crate::build_shell) fn asymmetric(
+    right: &Section<'_>,
+    left: &Section<'_>,
+    original: impl Fn(u16) -> bool,
+    replacement: impl Fn(u16) -> bool,
+    opaque: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let grid = Grid::new(bounds(right)?, Layout::Combined);
+    let mut reflected = left.frame;
+    let [lateral, ..] = &mut reflected.rows;
+    for value in lateral {
+        *value = -*value;
+    }
+    let top = |[z, _]: Depth| z;
+    let candidate =
+        |frame: &Transform, mesh: &Mesh| visible(frame, mesh, &grid, top, &replacement, &opaque);
+    let before = visible(&right.frame, right.coarse, &grid, top, original, &opaque)?;
+    let after = candidate(&right.frame, right.fine)?;
+    let opposite = candidate(&reflected, left.coarse)?;
+    let reference = candidate(&reflected, left.fine)?;
+    let mut matched = 0;
+    let mut paired = 0;
+    let changes = before.into_iter().zip(after);
+    let mirrors = opposite.into_iter().zip(reference);
+    for ((old, new), (coarse, fine)) in changes.zip(mirrors) {
+        if (old - new).abs() <= grid.separation {
+            matched += 1;
+            paired += usize::from(
+                (old - coarse).abs() <= grid.separation && (old - fine).abs() <= grid.separation,
+            );
+        }
+    }
+    Some(confirmed(matched, paired))
 }

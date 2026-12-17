@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+
+use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_testkit::{real_archive_key, real_archive_path};
+
+use super::{joints::hull, source_checks};
+use crate::build_shell::{hierarchy, pair, supports};
+use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn hull_a_bow_keeps_the_structure_under_the_painted_skin() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let ship = "MISC_Hull_A";
+    for level in 0..=3 {
+        let assembly = hull(&mut resolver, &models, ship, level)?;
+        let part = assembly.root().ok_or("hull")?;
+        let path = part.geometry().ok_or("hull path")?;
+        let raw = models.model(path, level)?;
+        let model = part.model().ok_or("model")?;
+        if level < 2 {
+            assert_eq!(model, &raw.model);
+            continue;
+        }
+        let source = raw.model.lods.first().ok_or("source")?;
+        let fine = models.model(path, 1)?;
+        let middle = models.model(path, 2)?;
+        let forward_section = fine.model.lods.first().ok_or("bow")?;
+        let mut expected = BTreeMap::from([("nose", forward_section), ("body", forward_section)]);
+        if level == 3 {
+            let cargo = middle.model.lods.first().ok_or("cargo")?;
+            expected.insert("tail_geo_ANIM", cargo);
+        }
+        assert_eq!(model.nodes, raw.model.nodes);
+        source_checks::provenance(part, model, source, &expected)?;
+        let lib = part.materials().library().ok_or("library")?;
+        let lod = model.lods.first().ok_or("level")?;
+        source_checks::budget(&raw.model, &fine.model, lod, lib, &["nose", "body"])?;
+        if level == 3 {
+            let select = |budget| {
+                let (group, reference) = supports::additional(&raw.model, source, lib)?;
+                let cargo = middle.model.lods.first()?;
+                assert_eq!(reference, cargo.level);
+                group.select(&raw.model, source, cargo, lib, budget)
+            };
+            let tail = hierarchy::unique(model, "tail_geo_ANIM").ok_or("tail")?;
+            let nodes = BTreeSet::from([tail]);
+            let cost = pair::mesh(lod, tail)
+                .ok_or("stern")?
+                .positions
+                .len()
+                .checked_sub(
+                    pair::mesh(source, tail)
+                        .ok_or("source stern")?
+                        .positions
+                        .len(),
+                )
+                .ok_or("vertices")?;
+            assert!(select(cost.checked_sub(1).ok_or("cost")?).is_none());
+            assert_eq!(select(cost), Some(nodes));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn coarse_hull_surfaces_keep_the_lining_under_the_skin() -> Result<(), Box<dyn Error>> {
+    let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let models = ArchiveModels::new(&archive);
+    let fins = [
+        "Mesh_Wing_Bottom_Left",
+        "DMG_Mesh_Wing_Bottom_Left",
+        "Mesh_Wing_Bottom_Right",
+        "DMG_Mesh_Wing_Bottom_Right",
+        "Mesh_Wing_Top_Left",
+        "DMG_Mesh_Wing_Top_Left",
+        "Mesh_Wing_Top_Right",
+        "DMG_Mesh_Wing_Top_Right",
+    ];
+    let tail = [
+        "dmg_body",
+        "tail_top_fins_left",
+        "tail_wing_left",
+        "dmg_tail_wing_left",
+        "tail_wing_left_break",
+        "dmg_tail_wing_left_break",
+        "tail_top_fins_right",
+        "tail_wing_right",
+        "dmg_tail_wing_right",
+        "tail_wing_right_break",
+        "dmg_tail_wing_right_break",
+    ];
+    for (ship, names) in [
+        ("ORIG_X1", &tail[..]),
+        ("ORIG_X1_Force", &tail),
+        ("ORIG_X1_Velocity", &tail),
+        ("MISC_Fury_LX", &fins),
+        ("MISC_Fury", &[]),
+        ("MISC_Fury_Miru", &[]),
+    ] {
+        for level in [3, 0, 1, 2] {
+            let assembly = hull(&mut resolver, &models, ship, level)?;
+            let part = assembly.root().ok_or("hull")?;
+            if level == 3 && !names.is_empty() {
+                super::check_sources(part, &models, level, names)?;
+            } else {
+                let source = models.model(part.geometry().ok_or("geometry")?, level)?;
+                assert!(part.model() == Some(&source.model), "{ship} LOD{level}");
+            }
+        }
+    }
+    Ok(())
+}

@@ -5,13 +5,23 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_model::{Lod, MaterialLibrary, Mesh};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::pair;
+use super::{hierarchy, pair};
 
 pub(super) const NACELLES: [&str; 2] = ["Engine_FR_Split", "Engine_FL_Split"];
 const PAINT: &str = "dark_grey_Paint";
 const LINING: &str = "internal_pom";
+
+pub(super) fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
+    NACELLES
+        .into_iter()
+        .map(|name| {
+            let node = hierarchy::unique(model, name)?;
+            (pair::mesh(coarse, node)?.origin()?.lod == coarse.level).then_some(node)
+        })
+        .collect()
+}
 
 pub(super) type Triangle = [[u32; 3]; 3];
 

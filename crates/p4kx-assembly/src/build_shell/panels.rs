@@ -42,6 +42,17 @@ pub(super) fn rigid<'a>(
     fine: &'a Lod,
     library: &MaterialLibrary,
 ) -> Option<Section<'a>> {
+    checked_section(model, node, coarse, fine, library, |_, _| false)
+}
+
+pub(super) fn checked_section<'a>(
+    model: &Model,
+    node: usize,
+    coarse: &'a Lod,
+    fine: &'a Lod,
+    library: &MaterialLibrary,
+    equivalent: impl Fn(u16, u16) -> bool,
+) -> Option<Section<'a>> {
     let current = pair::mesh(coarse, node)?;
     let reference = pair::mesh(fine, node)?;
     if fine.level >= coarse.level
@@ -49,7 +60,7 @@ pub(super) fn rigid<'a>(
         || current.origin()?.lod != coarse.level
         || reference.origin()?.lod != fine.level
         || !pair::usable(current, library)
-        || !pair::intact(current, reference, library)
+        || !pair::retains(current, reference, library, equivalent)
     {
         return None;
     }

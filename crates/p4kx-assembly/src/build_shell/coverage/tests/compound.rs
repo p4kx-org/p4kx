@@ -246,3 +246,28 @@ fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box
     assert_eq!(matched(&behind), Some(false));
     Ok(())
 }
+
+#[test]
+fn upper_finish_needs_both_reflected_levels_at_the_same_depth() -> Result<(), Box<dyn Error>> {
+    let original = panel(0., 1., 0)?;
+    let target = panel(0., 1., 1)?;
+    let right = section(&original, &target, 1.);
+    let confirmed = |coarse: &Mesh, fine: &Mesh| {
+        crate::build_shell::coverage::finish::asymmetric(
+            &right,
+            &section(coarse, fine, -2.),
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    assert_eq!(confirmed(&target, &target), Some(true));
+    assert_eq!(confirmed(&original, &target), Some(false));
+    assert_eq!(confirmed(&target, &original), Some(false));
+    let recessed = panel(0., 0.9, 1)?;
+    assert_eq!(confirmed(&recessed, &recessed), Some(false));
+    let mut hidden = panel(0., 1., 1)?;
+    hidden.submeshes.last_mut().ok_or("top")?.material_id = 2;
+    assert_eq!(confirmed(&hidden, &hidden), Some(false));
+    Ok(())
+}

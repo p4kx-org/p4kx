@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod argo;
+mod cladding;
 mod freelancer;
 mod joints;
 mod lining;

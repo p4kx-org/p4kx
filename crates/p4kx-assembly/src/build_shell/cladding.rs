@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Checks rigid hull skins against their lining and matching panels.
+
+use std::collections::BTreeSet;
+
+use p4kx_model::{Lod, MaterialLibrary, Model};
+
+use super::coverage::compound::{self, Outside};
+use super::{coverage, hierarchy, nose, pair, panels};
+
+const SCOOTER: [&str; 3] = [
+    "objects/spaceships/ships/orig/x1/orig_x1_a",
+    "objects/spaceships/ships/orig/x1/orig_x1_b.mtl",
+    "objects/spaceships/ships/orig/x1/orig_x1_c.mtl",
+];
+const RACER: &str = "objects/spaceships/ships/misc/fury/misc_fury_lx";
+
+pub(super) enum Cladding {
+    Scooter(pair::Pair),
+    Fins,
+    Tail(usize),
+}
+
+impl Cladding {
+    pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
+        if model.name.eq_ignore_ascii_case("ORIG_X1.cga")
+            && SCOOTER.iter().any(|p| library.path.eq_ignore_ascii_case(p))
+        {
+            let pair = pair::Pair::named(model, "body", "dmg_body")?;
+            let [_, lining] = pair.nodes();
+            return (pair::mesh(coarse, lining)?.origin()?.lod == coarse.level)
+                .then_some(Self::Scooter(pair));
+        }
+        if !model.name.eq_ignore_ascii_case("MISC_Fury_LX.cga")
+            || !library.path.eq_ignore_ascii_case(RACER)
+        {
+            return None;
+        }
+        let panel = hierarchy::unique(model, "Mesh_Wing_Bottom_Left")?;
+        (pair::mesh(coarse, panel)?.origin()?.lod == coarse.level).then_some(Self::Fins)
+    }
+
+    pub(super) fn cargo(model: &Model, library: &MaterialLibrary) -> Option<Self> {
+        nose::body(model, library)?;
+        let piston = hierarchy::unique(model, "piston_02_geo")?;
+        let tail = hierarchy::child(model, piston, "tail_geo_ANIM")?;
+        Some(Self::Tail(tail))
+    }
+
+    pub(super) fn replacements(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        if (coarse.level, fine.level) != (3, 2) {
+            return None;
+        }
+        let levels = Levels {
+            model,
+            coarse,
+            fine,
+            library,
+        };
+        match self {
+            Self::Tail(tail) => {
+                let stern = levels.section(tail)?;
+                (stern.extra_vertices()? <= spare && nose::underside(&[stern], library)?)
+                    .then_some([tail].into())
+            }
+            Self::Fins => levels.fins(spare),
+            Self::Scooter(pair) => levels.scooter(pair, spare),
+        }
+    }
+}
+
+struct Levels<'a> {
+    model: &'a Model,
+    coarse: &'a Lod,
+    fine: &'a Lod,
+    library: &'a MaterialLibrary,
+}
+
+impl Levels<'_> {
+    fn section(&self, node: usize) -> Option<compound::Section<'_>> {
+        panels::section(self.model, node, self.coarse, self.fine, self.library)
+    }
+
+    fn scooter(&self, pair: pair::Pair, mut spare: usize) -> Option<BTreeSet<usize>> {
+        let [body, lining] = pair.nodes();
+        let mut panel = self.section(body)?;
+        panel.fine = panel.coarse;
+        let insert = self.section(lining)?;
+        let cost = insert.extra_vertices()?;
+        let mut nodes = BTreeSet::new();
+        if cost <= spare
+            && compound::backed(
+                &[panel, insert],
+                |id| pair::opaque(self.library, id) == Some("Panel_Tile_Paint_Dark_B"),
+                |id| {
+                    self.library
+                        .material(id)
+                        .is_some_and(|m| m.name == "Damage_Internal_Tile_Alpha" && pair::masked(m))
+                },
+                Outside::Lower,
+            )?
+        {
+            nodes.insert(lining);
+            spare -= cost;
+        }
+        if let Some(tail) = self.tail_finish(spare) {
+            nodes.extend(tail);
+        }
+        (!nodes.is_empty()).then_some(nodes)
+    }
+
+    fn tail_finish(&self, mut spare: usize) -> Option<BTreeSet<usize>> {
+        let tail = hierarchy::unique(self.model, "tail")?;
+        let mut nodes = BTreeSet::new();
+        // The tint boundary crosses a detachable seam. Compare both halves before moving it.
+        let mut segment = |name: &str, suffix: &str, parent| {
+            let outer = hierarchy::child(self.model, parent, &format!("tail_wing_{name}{suffix}"))?;
+            let inner =
+                hierarchy::child(self.model, outer, &format!("dmg_tail_wing_{name}{suffix}"))?;
+            nodes.extend([outer, inner]);
+            Some(outer)
+        };
+        let right = segment("right", "", tail)?;
+        let left = segment("left", "", tail)?;
+        let right_tip = segment("right", "_break", right)?;
+        let left_tip = segment("left", "_break", left)?;
+        for side in ["right", "left"] {
+            nodes.insert(hierarchy::child(
+                self.model,
+                tail,
+                &format!("tail_top_fins_{side}"),
+            )?);
+        }
+        for &node in &nodes {
+            spare = spare.checked_sub(self.section(node)?.extra_vertices()?)?;
+        }
+        for (outer, mirror) in [(right, left), (right_tip, left_tip)] {
+            if !coverage::finish::asymmetric(
+                &self.section(outer)?,
+                &self.section(mirror)?,
+                |id| pair::opaque(self.library, id) == Some("Tint_F"),
+                |id| pair::opaque(self.library, id) == Some("Tint_E"),
+                |id| pair::opaque(self.library, id).is_some(),
+            )? {
+                return None;
+            }
+        }
+        Some(nodes)
+    }
+
+    fn fins(&self, mut spare: usize) -> Option<BTreeSet<usize>> {
+        let mut nodes = BTreeSet::new();
+        for (row, outside) in [("Top", Outside::Upper), ("Bottom", Outside::Lower)] {
+            let mut fin = |side: &str| {
+                let name = format!("{row}_{side}");
+                let hinge = hierarchy::unique(self.model, &format!("ANIM_Wing_{name}"))?;
+                let panel = hierarchy::child(self.model, hinge, &format!("Mesh_Wing_{name}"))?;
+                let lining = hierarchy::child(self.model, panel, &format!("DMG_Mesh_Wing_{name}"))?;
+                let parts = [self.section(panel)?, self.section(lining)?];
+                for part in &parts {
+                    spare = spare.checked_sub(part.extra_vertices()?)?;
+                    nodes.insert(part.coarse.node);
+                }
+                Some(parts)
+            };
+            let pair = [fin("Left")?, fin("Right")?];
+            if !compound::paired(
+                &pair,
+                |id| {
+                    pair::opaque(self.library, id).is_some_and(|s| {
+                        s.starts_with("HS_Panel_Paint_") || s == "HS_Tiled_Metal_A"
+                    })
+                },
+                |id| pair::two_sided(self.library, id, "Damage_Internal_Structure"),
+                outside,
+            )? {
+                return None;
+            }
+        }
+        Some(nodes)
+    }
+}

@@ -227,7 +227,34 @@ pub(in crate::build_shell) fn backed(
     Some(recovered(layers, outside))
 }
 
+/// Requires both matching panels to account for half the sample budget each.
+pub(in crate::build_shell) fn paired(
+    pair: &[[Section<'_>; 2]; 2],
+    paint: impl Fn(u16) -> bool,
+    lining: impl Fn(u16) -> bool,
+    outside: Outside,
+) -> Option<bool> {
+    for [panel, backing] in pair {
+        let layers = capture(
+            std::slice::from_ref(panel),
+            std::slice::from_ref(backing),
+            &paint,
+            &lining,
+            Faces::Both,
+        )?;
+        let samples = recovered_samples(layers, outside);
+        if samples < super::MIN_COMPARISONS.div_ceil(pair.len()) {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 fn recovered(layers: Layers, outside: Outside) -> bool {
+    recovered_samples(layers, outside) >= super::MIN_COMPARISONS
+}
+
+fn recovered_samples(layers: Layers, outside: Outside) -> usize {
     let Layers {
         grid,
         before,
@@ -258,8 +285,12 @@ fn recovered(layers: Layers, outside: Outside) -> bool {
         }
     }
     let healed = recovery.covered.max(reversed);
-    footprint.aligned()
+    if footprint.aligned()
         && recovery.exposed_after < recovery.exposed_before
-        && healed >= super::MIN_COMPARISONS
         && recovery.opened * super::MIN_OVERLAP_DENOMINATOR <= healed
+    {
+        healed
+    } else {
+        0
+    }
 }

@@ -67,6 +67,20 @@ fn required_nodes(raw: &Model, names: &[&str]) -> Result<BTreeSet<usize>, Box<dy
         .collect()
 }
 
+fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
+    if names.contains(&"tail_wing_right") {
+        Some(&["dmg_body"])
+    } else if names.contains(&"Pod_damage") {
+        Some(&["Pod", "Pod_damage"])
+    } else if names.contains(&"spoiler_mid") {
+        Some(&["spoiler_mid", "spoiler_mid_guts"])
+    } else if names == super::joints::TERRAPIN {
+        Some(&["Flap_Top_left", "Flap_Top_right"])
+    } else {
+        None
+    }
+}
+
 pub(super) fn budget(
     raw: &Model,
     finer: &Model,
@@ -93,12 +107,8 @@ pub(super) fn budget(
         return argo_budget(raw, selected, fine, lib, complete, select);
     }
     let mut partial = select(added.checked_sub(1).ok_or("empty group")?);
-    let expected = if names.contains(&"Pod_damage") {
-        required_nodes(raw, &["Pod", "Pod_damage"])?
-    } else if names.contains(&"spoiler_mid") {
-        required_nodes(raw, &["spoiler_mid", "spoiler_mid_guts"])?
-    } else if names == super::joints::TERRAPIN {
-        required_nodes(raw, &["Flap_Top_left", "Flap_Top_right"])?
+    let expected = if let Some(first) = first_group(names) {
+        required_nodes(raw, first)?
     } else if names == super::joints::STINGRAY {
         let wings = required_nodes(raw, &["body", "wing_left", "wing_right"])?;
         assert_eq!(partial, wings);

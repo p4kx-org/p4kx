@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::arms::Arms;
+use super::cladding::Cladding;
 use super::covers::Covers;
 use super::deck::{self, Deck};
 use super::delta::Delta;
@@ -140,16 +141,6 @@ fn shell_finish(mesh: &Mesh, library: &MaterialLibrary) -> bool {
     })
 }
 
-fn nacelles(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
-    split_panel::NACELLES
-        .into_iter()
-        .map(|name| {
-            let node = hierarchy::unique(model, name)?;
-            (pair::mesh(coarse, node)?.origin()?.lod == coarse.level).then_some(node)
-        })
-        .collect()
-}
-
 pub(super) enum Group {
     Arms(Arms),
     UpperFlaps(UpperFlaps),
@@ -158,6 +149,7 @@ pub(super) enum Group {
     Deck(Deck),
     Delta(Delta),
     Nose(Nose),
+    Cladding(Cladding),
     Foredeck(Foredeck),
     Stern(Stern),
     Covers(Covers),
@@ -183,11 +175,12 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     if coarse.level == 1 {
         return panels::racer(model, library).map(Group::Finish);
     }
-    if let Some(group) = Recess::find(model, coarse, library) {
-        return Some(Group::Recess(group));
-    }
-    if let Some(rails) = Rails::find(model, coarse, library) {
-        return Some(Group::Rails(rails));
+    if let Some(group) = Nose::find(model, coarse, library)
+        .map(Group::Nose)
+        .or_else(|| Recess::find(model, coarse, library).map(Group::Recess))
+        .or_else(|| Rails::find(model, coarse, library).map(Group::Rails))
+    {
+        return Some(group);
     }
     if coarse.level == 2 {
         if let Some(covers) = Covers::find(model, coarse, library) {
@@ -206,7 +199,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .or_else(|| Dorsal::find(model, coarse, library).map(Group::Dorsal))
         .or_else(|| Foredeck::find(model, coarse, library).map(Group::Foredeck))
         .or_else(|| Stern::find(model, coarse, library).map(Group::Stern))
-        .or_else(|| Nose::find(model, coarse, library).map(Group::Nose))
+        .or_else(|| Cladding::find(model, coarse, library).map(Group::Cladding))
     {
         return Some(group);
     }
@@ -232,7 +225,7 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
     let nodes = covers(model, coarse)
         .or_else(|| mounts(model, coarse))
         .or_else(|| wing_shells(model, coarse))
-        .or_else(|| nacelles(model, coarse))?;
+        .or_else(|| split_panel::nacelles(model, coarse))?;
     for &index in &nodes {
         if model.nodes.get(index)?.is_helper() {
             return None;
@@ -251,6 +244,9 @@ pub(super) fn additional(
     if level.level != 3 {
         return None;
     }
+    if let Some(hull) = Cladding::cargo(model, library) {
+        return Some((Group::Cladding(hull), 2));
+    }
     if let Some(deck @ (Deck::Bay | Deck::Spine)) = Deck::find(model) {
         return Some((Group::Deck(deck), 2));
     }
@@ -267,7 +263,7 @@ pub(super) fn additional(
 impl Group {
     pub(super) const fn reference(&self, level: u32) -> u32 {
         match self {
-            Self::Rails(_) => 1,
+            Self::Rails(_) | Self::Nose(_) => 1,
             Self::Recess(group) => group.reference(level),
             _ => level.saturating_sub(1),
         }
@@ -290,7 +286,8 @@ impl Group {
             }
         };
         match self {
-            Self::Nose(nose) => include(nose.restored(coarse, fine, library).into_iter().collect()),
+            Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
+            Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::UpperFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
             Self::OpenSkin(node) => {

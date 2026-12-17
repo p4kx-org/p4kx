@@ -5,6 +5,7 @@
 
 mod arms;
 mod bay;
+mod cladding;
 mod contact;
 mod coverage;
 mod covers;

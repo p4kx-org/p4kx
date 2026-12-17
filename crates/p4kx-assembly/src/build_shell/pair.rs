@@ -72,12 +72,22 @@ pub(super) fn usable(fine: &Mesh, library: &MaterialLibrary) -> bool {
 }
 
 pub(super) fn intact(coarse: &Mesh, fine: &Mesh, library: &MaterialLibrary) -> bool {
+    retains(coarse, fine, library, |_, _| false)
+}
+
+pub(super) fn retains(
+    coarse: &Mesh,
+    fine: &Mesh,
+    library: &MaterialLibrary,
+    equivalent: impl Fn(u16, u16) -> bool,
+) -> bool {
     usable(fine, library)
         && coarse.influences.is_none()
         && coarse.submeshes.iter().all(|sub| {
-            fine.submeshes
-                .iter()
-                .any(|candidate| candidate.material_id == sub.material_id)
+            fine.submeshes.iter().any(|candidate| {
+                candidate.material_id == sub.material_id
+                    || equivalent(sub.material_id, candidate.material_id)
+            })
         })
 }
 
