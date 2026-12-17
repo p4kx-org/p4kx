@@ -57,8 +57,10 @@ impl Walk {
     }
 
     /// Returns why the Entity `guid` may not be attached below the current branch, if it may not.
-    pub(crate) fn limit(&self, guid: Guid) -> Option<LoadoutError> {
-        if self.ancestors.contains(&guid) {
+    pub(crate) fn limit(&self, guid: Guid, refines_parent: bool) -> Option<LoadoutError> {
+        if self.ancestors.contains(&guid)
+            && !(refines_parent && self.ancestors.last() == Some(&guid))
+        {
             Some(LoadoutError::Cycle {
                 guid: LoadoutTargetGuid::unbound(guid),
             })

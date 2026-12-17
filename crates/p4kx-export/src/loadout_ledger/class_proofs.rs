@@ -77,15 +77,10 @@ impl ClassProofs {
     pub(super) fn name(
         &self,
         selection: &LoadoutClassSelection,
-        expected: &str,
-    ) -> Result<LoadoutClassNameReceipt, ExportAccountingError> {
-        let proof = self
-            .classes
+    ) -> Result<&LoadoutClassNameReceipt, ExportAccountingError> {
+        self.classes
             .get(selection)
-            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-        if proof.getter.value() != expected {
-            return Err(ExportAccountingError::ConflictingSourceDatum);
-        }
-        Ok(proof.getter.clone())
+            .map(|proof| &proof.getter)
+            .ok_or(ExportAccountingError::UnboundHealthSubject)
     }
 }

@@ -7,6 +7,7 @@ use p4kx_extraction::{CancelToken, SourcedValue};
 use serde::Serialize;
 
 use super::ReducedError;
+use super::cargo_measurements::{Capacity, Dimensions};
 use super::cell::Cell;
 use super::completeness;
 use super::manufacturer_definitions;
@@ -16,13 +17,14 @@ use super::record_link::RecordLink;
 use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
 use crate::CatalogError;
+use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_queries::equipment::{
     AuthoredManufacturer, ItemAttachmentPresentation, ItemDefinition, ItemDefinitionComponent,
-    ItemDefinitionComponentKind, ItemDefinitionSelection, ItemLocalization, ItemPhysics,
+    ItemDefinitionComponentKind, ItemLocalization, ItemPhysics,
 };
-use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{IndexedCatalogRows, StagedCatalogTable};
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
+use crate::catalog_v3::inventory_item_occupancy::CargoOccupancy;
 use crate::definition_reference::DefinitionStatus;
 
 pub(super) const PATH: &str = "definitions.items";
@@ -42,8 +44,7 @@ pub(super) fn collect(
     let mut staged = IndexedCatalogRows::new(scratch, cancel);
     let mut targets = RecordTargets::default();
     let mut previous = None;
-    let selected = ItemDefinitionSelection::Records(CatalogRecordSelection::All);
-    let summary = parsed.visit_item_definitions(selected, cancel, |index, snapshot| {
+    let summary = parsed.visit_item_definitions_with_cargo(cancel, |index, snapshot| {
         let [definition] = snapshot.rows() else {
             return Err(ReducedError::IncompleteScope(PATH));
         };
@@ -185,6 +186,8 @@ struct Attachment<'read> {
     required_tags: Cell<&'read str>,
     manufacturer: Manufacturer<'read>,
     localization: Cell<Text<'read>>,
+    #[serde(flatten)]
+    occupancy: Option<Occupancy<'read>>,
 }
 
 impl<'read> Attachment<'read> {
@@ -204,6 +207,33 @@ impl<'read> Attachment<'read> {
             manufacturer: Manufacturer::read(original.manufacturer(), index, manufacturers)?,
             localization: completeness::cell(PATH, original.localization())?
                 .try_map(|value| Text::localization(value, references))?,
+            occupancy: original
+                .cargo_occupancy
+                .as_deref()
+                .map(Occupancy::read)
+                .transpose()?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Occupancy<'read> {
+    inventory_occupancy_volume: Cell<Capacity<'read>>,
+    inventory_occupancy_dimensions: Cell<Dimensions>,
+}
+
+impl<'read> Occupancy<'read> {
+    fn read(source: &'read CargoOccupancy<'_>) -> Result<Self, ReducedError> {
+        let dimensions = completeness::cell(PATH, &source.dimensions)?;
+        if let Some(vector) = dimensions.value {
+            for axis in [vector.x(), vector.y(), vector.z()] {
+                completeness::value(PATH, axis)?;
+            }
+        }
+        Ok(Self {
+            inventory_occupancy_volume: Capacity::cell(PATH, &source.volume)?,
+            inventory_occupancy_dimensions: dimensions.map(Dimensions::from),
         })
     }
 }

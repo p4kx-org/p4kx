@@ -9,7 +9,7 @@ use crate::materials::Slot;
 use crate::rig_addresses::{Addresses, RiggedBufferView, RiggedJsonAddress};
 use crate::shading::{shaded_layers, uses_plain_diffuse};
 use crate::texture_origins::{TextureMaterialSource, TextureReadUse};
-use crate::texture_plan::{SlotImages, TextureSet};
+use crate::texture_plan::{BaseColour, SlotImages, TextureSet};
 
 /// The geometry and material slots one supplied part wrote into a rigged GLB.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -156,8 +156,7 @@ fn slot_origins(
     textures: &TextureSet,
 ) -> RiggedMaterialEmission {
     let material = instance.plan.material(slot);
-    let tinted = images.base.is_some_and(|base| base.tinted);
-    let layered = images.base.is_some_and(|base| base.layered);
+    let base = images.base.map_or(BaseColour::Material, |base| base.colour);
     let roughness = images
         .metallic_roughness
         .is_some_and(|image| image.roughness);
@@ -165,7 +164,7 @@ fn slot_origins(
         .metallic_roughness
         .is_some_and(|image| image.metallic);
     let mut layers = BTreeSet::new();
-    if !tinted || !roughness || (layered && !metallic) {
+    if base == BaseColour::Material || !roughness || (base == BaseColour::Layered && !metallic) {
         layers.extend(
             shaded_layers(material)
                 .into_iter()
@@ -174,7 +173,8 @@ fn slot_origins(
                 .map(|layer| layer.at),
         );
     }
-    let uses_diffuse = !tinted && layers.is_empty() && uses_plain_diffuse(material);
+    let uses_diffuse =
+        base == BaseColour::Material && layers.is_empty() && uses_plain_diffuse(material);
     let position = match slot {
         Slot::Library(position) => Some(position),
         Slot::Default => None,

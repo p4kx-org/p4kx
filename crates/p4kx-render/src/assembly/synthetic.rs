@@ -141,7 +141,7 @@ fn groups(first_sphere: u32, sphere_indices: u32) -> Vec<Group> {
             first_index,
             index_count,
             texture: None,
-            translucent: false,
+            pass: super::SurfacePass::Opaque,
         })
         .to_vec()
 }
@@ -195,6 +195,7 @@ pub(crate) fn ship() -> AssemblyScene {
     }
     AssemblyScene {
         vertices,
+        vertex_tints: None,
         indices,
         groups: groups(first_sphere, sphere_indices),
         items,
@@ -208,6 +209,72 @@ pub(crate) fn ship() -> AssemblyScene {
         left: Left::default(),
         serial: next_serial(),
     }
+}
+
+/// Draws the boxes with a constant or vertex-tinted finish around an ordinary glass hull.
+pub(crate) fn glazed_ship(colour: [f32; 4], tint: Option<[u8; 4]>) -> AssemblyScene {
+    let mut scene = ship();
+    for group in &mut scene.groups {
+        group.pass = super::SurfacePass::Translucent;
+    }
+    if let Some(tint) = tint {
+        scene.vertex_tints = Some(vec![tint; scene.vertices.len()]);
+        if let Some(boxes) = scene.groups.first_mut() {
+            boxes.pass = super::SurfacePass::GlassFilm;
+        }
+    }
+    for item in &mut scene.items {
+        item.colour = if item.group == 0 {
+            colour
+        } else {
+            [0.8, 0.1, 0.2, 0.3]
+        };
+    }
+    scene
+}
+
+/// Draws the upper cube faces as single-sided glass above the hull.
+pub(crate) fn panes(mirrored: bool, reversed: bool) -> AssemblyScene {
+    let mut scene = glazed_ship([0.3, 0.8, 0.6, 0.3], None);
+    let boxes = scene.groups.first_mut().expect("cube group");
+    let top = FACES
+        .iter()
+        .position(|(normal, _, _)| normal[2] > 0.0)
+        .expect("upper face");
+    let per_face = usize::try_from(boxes.index_count).expect("cube indices") / FACES.len();
+    let start = top * per_face;
+    boxes.first_index = u32::try_from(start).expect("first index");
+    boxes.index_count = u32::try_from(per_face).expect("one face");
+    boxes.pass = super::SurfacePass::RefractivePane;
+    if reversed {
+        for triangle in scene
+            .indices
+            .get_mut(start..start + per_face)
+            .expect("top indices")
+            .as_chunks_mut::<3>()
+            .0
+        {
+            triangle.swap(1, 2);
+        }
+    }
+    if mirrored {
+        for draw in scene.draws.iter_mut().filter(|draw| draw.mesh == 0) {
+            for row in &mut draw.world {
+                row[0] = -row[0];
+            }
+        }
+    }
+    scene
+}
+
+/// Gives the outward glass faces a shared transmission tint and reflected fraction.
+pub(crate) fn tinted_panes(colour: [f32; 4], mirrored: bool, reversed: bool) -> AssemblyScene {
+    let mut scene = panes(mirrored, reversed);
+    scene.groups.first_mut().expect("cube group").pass = super::SurfacePass::TintedPane;
+    for item in scene.items.iter_mut().filter(|item| item.group == 0) {
+        item.colour = colour;
+    }
+    scene
 }
 
 /// Returns the ship with every draw repeated `copies` times in the same place, so that many

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::{
     CancelToken, FieldOrigin, Record, RecordTree, SourceUses, SourceValue, SourceValueState,
     SourcedValue,
@@ -21,6 +23,7 @@ use crate::{CatalogError, ExportAccountingError};
 
 pub(crate) struct PaintInput<'source> {
     pub(crate) guid: SourcedValue<CatalogGuid>,
+    pub(crate) appearance: Option<Arc<paint::PaintAppearance>>,
     pub(crate) is_paint: bool,
     pub(crate) tags: Vec<&'source str>,
     pub(crate) required_tags: Vec<&'source str>,
@@ -72,6 +75,9 @@ pub(crate) fn read<'source>(
     let origin = selection.origin(originals.sources(), &guid, operands, complete)?;
     Ok(PaintInput {
         guid,
+        appearance: is_paint
+            .then(|| paint::PaintAppearance::read(&originals))
+            .transpose()?,
         is_paint,
         tags: facts.tags,
         required_tags: facts.required_tags,

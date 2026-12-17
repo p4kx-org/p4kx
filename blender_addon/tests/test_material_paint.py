@@ -105,6 +105,40 @@ def test_only_the_red_channel_of_a_packed_detail_map_overlays_the_colour() -> No
     assert graph.node(detail.key).kind == "ShaderNodeSeparateColor"
 
 
+def test_cloth_without_diffuse_detail_preserves_base_colour_and_normal() -> None:
+    base = [0.12, 0.22, 0.33]
+    graph = single([
+        description(
+            "x0001",
+            "Cloth",
+            diffuse=base,
+            gen_mask=["NORMAL_MAP", "DETAIL_MAPPING"],
+            textures=[slot("TexSlot2", "normal", "t0001"), slot("TexSlot6", "detail", "t0002")],
+            parameters=[{"name": "DetailDiffuseScale", "value": "0"}],
+        )
+    ])
+    assert graph.linked("bsdf", "Base Color") is None
+    assert graph.node("bsdf").inputs["Base Color"] == pytest.approx(tuple(base))
+    assert graph.linked("bsdf", "Normal") is not None
+    assert [node.texture for node in graph.nodes if node.texture] == ["t0001"]
+
+
+@pytest.mark.parametrize(
+    ("shader", "scale"),
+    [("Cloth", None), ("Cloth", "invalid"), ("Cloth", "0.01"), ("Illum", "0")],
+)
+def test_detail_overlay_outside_explicit_zero_cloth_scale(shader: str, scale: str | None) -> None:
+    params = [] if scale is None else [{"name": "DetailDiffuseScale", "value": scale}]
+    graph = single([
+        description("x0001", shader, textures=[slot("TexSlot6", "detail", "t0001")], parameters=params)
+    ])
+    colour = graph.linked("bsdf", "Base Color")
+    assert colour is not None
+    overlay = graph.node(colour.key)
+    assert overlay.props["blend_type"] == "OVERLAY"
+    assert overlay.inputs["Factor"] == 0.5
+
+
 def test_vertex_red_is_pristine_paint_and_wear_blend_base_scales_the_wear() -> None:
     raw = [
         description(
@@ -191,6 +225,45 @@ def test_the_layers_after_the_base_layers_take_their_share_by_position() -> None
     top = graph.node(graph.linked("bsdf", "Base Color").key)
     assert top.inputs["Colour B"] == pytest.approx((0.5, 0.5, 0.5))
     assert top.inputs["Factor"] == pytest.approx(0.1)
+
+
+def missing_base_layers() -> list[dict]:
+    return [layer(f"BaseLayer{i}", "x9999") for i in range(1, 5)]
+
+
+@pytest.mark.parametrize("shader", ["LayerBlend_V2", "HardSurface"])
+def test_a_mask_without_base_layers_uses_remaining_paint_by_position(shader: str) -> None:
+    layers = [
+        *missing_base_layers(),
+        layer("WearLayer1", "x0002", tint_colour=[0.25, 0.1, 0.05]),
+        layer("WearLayer2", "x0003", tint_colour=[0.6] * 3),
+    ]
+    parent = description(
+        "x0001", shader, layers=layers, textures=[slot("TexSlot12", "blend", "t0001")],
+        layer_shares=[0.0, 0.0, 0.0, 0.0, 0.7, 0.3],
+    )
+    paint = description("x0002", "Layer", textures=[slot("TexSlot1", "diffuse", "t0002")])
+    graph = single([parent, paint, description("x0003", "Layer")])
+    colour = graph.linked("bsdf", "Base Color")
+    assert colour is not None
+    blend = graph.node(colour.key)
+    assert blend.group == LAYER_BLEND
+    assert blend.inputs["Factor"] == pytest.approx(0.3)
+    assert blend.inputs["Colour B"] == pytest.approx((0.6, 0.6, 0.6))
+    tinted = graph.node(graph.linked(blend.key, "Colour A").key)
+    assert tinted.inputs["B"] == pytest.approx((0.25, 0.1, 0.05))
+    assert graph.node(graph.linked(tinted.key, "A").key).texture == "t0002"
+    assert all(n.texture != "t0001" for n in graph.nodes)
+
+
+def test_a_mask_without_base_layers_or_remaining_weight_keeps_the_parent_colour() -> None:
+    parent = description(
+        "x0001", "LayerBlend_V2", diffuse=DARK, textures=[slot("TexSlot12", "blend", "t0001")],
+        layers=[*missing_base_layers(), layer("WearLayer1", "x0002")],
+        layer_shares=[0.0] * 5,
+    )
+    graph = single([parent, description("x0002", "Layer")])
+    assert graph.node("bsdf").inputs["Base Color"] == pytest.approx(DARK)
 
 
 def test_the_specular_level_comes_from_the_first_layer() -> None:

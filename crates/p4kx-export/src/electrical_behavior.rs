@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeSet;
-
-use p4kx_extraction::{CancelToken, DataForge, Filter, SourcedValue};
+use p4kx_extraction::SourcedValue;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::PhysicalComponents;
 use crate::CatalogError;
-use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::authored_fields::Observed;
-use crate::catalog_v3::referenced_definition_read::{self, Definitions, Selection};
 use crate::export_field_inspection::ConfigurationInspection;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
@@ -82,38 +78,15 @@ impl<'source> ElectricalBehavior<'source> {
     }
 }
 
-fn read<'source>(
-    forge: &'source DataForge<'source>,
-    input: &OriginalCatalogInput<'_, 'source>,
-    filter: Option<&Filter>,
-    cancel: Option<&CancelToken>,
-) -> Result<Definitions<'source, ElectricalBehavior<'source>>, CatalogError> {
-    referenced_definition_read::read(
-        forge,
-        input,
-        &Selection {
-            source_types: &[SOURCE_TYPE],
-            linked: &BTreeSet::new(),
-            filter,
-            inspection: ConfigurationInspection::ElectricalBehavior,
-        },
-        cancel,
-        ElectricalBehavior::read,
-    )
-}
-
 impl<'source> PhysicalComponents<'_, '_, 'source> {
     pub(super) fn electrical_behaviors(
         &mut self,
     ) -> Result<CatalogTable<ElectricalBehavior<'source>>, CatalogError> {
-        let definitions = read(
-            self.forge,
-            self.projection.original(),
-            self.options.filter,
-            self.options.cancel,
-        )?;
-        let rows = self.keep_definitions(definitions);
-        Ok(CatalogTable::new(self.forge, &[SOURCE_TYPE], rows))
+        self.definition_table(
+            SOURCE_TYPE,
+            ConfigurationInspection::ElectricalBehavior,
+            ElectricalBehavior::read,
+        )
     }
 }
 

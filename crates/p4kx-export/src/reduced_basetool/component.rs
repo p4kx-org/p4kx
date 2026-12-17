@@ -20,14 +20,30 @@ pub(super) fn stage_selected<'read, Source, Reduced: Serialize>(
     cancel: Option<&CancelToken>,
     mut project: impl FnMut(&'read Source) -> Result<Reduced, ReducedError>,
 ) -> Result<StagedCatalogTable, ReducedError> {
+    stage_filtered(path, snapshot, scratch, cancel, |row| {
+        project(row).map(Some)
+    })
+}
+
+pub(super) fn stage_filtered<'read, Source, Reduced: Serialize>(
+    path: &'static str,
+    snapshot: &'read EquipmentSnapshot<'_, Source>,
+    scratch: &Path,
+    cancel: Option<&CancelToken>,
+    mut project: impl FnMut(&'read Source) -> Result<Option<Reduced>, ReducedError>,
+) -> Result<StagedCatalogTable, ReducedError> {
     let availability = snapshot.availability();
     completeness::inventory(path, availability, snapshot.coverage())?;
     let mut output = StagedCatalogRows::new(scratch, cancel);
+    let mut selected = 0;
     for row in snapshot.rows() {
-        output.append(&project(row)?)?;
+        if let Some(value) = project(row)? {
+            output.append(&value)?;
+            selected += 1;
+        }
     }
     let table = output.finish(availability)?;
-    completeness::rows(path, snapshot.rows().len(), table.len())?;
+    completeness::rows(path, selected, table.len())?;
     Ok(table)
 }
 

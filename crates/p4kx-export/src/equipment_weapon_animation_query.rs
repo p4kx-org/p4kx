@@ -15,6 +15,7 @@ use crate::catalog_queries::{
 };
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_v3::catalog_item_components::definition_read;
+use crate::catalog_v3::catalog_item_components::item_definition::DefinitionFields;
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
@@ -237,13 +238,14 @@ fn visit_selected<E: From<CatalogError>>(
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Items);
         let admission = RecordObservation::capture(&input, &owner.record)?;
-        let read = definition_read::read(&owner.tree, &projection, &admission, cancel)?;
-        if !read.selection_complete
-            || read
-                .notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
-        {
+        let read = definition_read::read(
+            &owner.tree,
+            &projection,
+            &admission,
+            DefinitionFields::Presentation,
+            cancel,
+        )?;
+        if read.blocks_projection() {
             coverage.incomplete_fields.push(owner.record.index());
         }
         attachments.extend(read.value.weapon_attachments());

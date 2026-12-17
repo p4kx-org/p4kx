@@ -10,15 +10,14 @@
 //! name) inside and outside it, and how far its animated parts lie from it.
 //! [`InteriorFit::misfits`] applies the rules a correct placement keeps.
 
-mod bounds;
 mod fit;
 mod hardpoint;
 mod misfit;
 
-pub use bounds::WorldBox;
+use crate::WorldBox;
 pub use fit::{AnimatedPart, ContainerFit, HardpointFit, ROOM_VOLUME_SHARE};
 pub use hardpoint::{Hardpoint, HardpointKind};
-pub use misfit::{HULL_SLACK, Misfit};
+pub use misfit::Misfit;
 
 use p4kx_model::Transform;
 

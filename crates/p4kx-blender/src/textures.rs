@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::{HashMap, HashSet};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -12,7 +13,7 @@ use crate::texture_encoding::TextureMode;
 use crate::texture_source_metadata;
 use p4kx_extraction::texture_preview::{ModelDdsRefusal, ObservedModelDds};
 use p4kx_extraction::{OriginArtifactDigest, OriginDigestWriter};
-use p4kx_gltf::TextureLoader;
+use p4kx_gltf::{TextureLoader, ViewportTile, ViewportTiles};
 use p4kx_texture::{DdsTransfer, RgbaImage, TextureError, write_png_with_transfer};
 use rayon::prelude::*;
 
@@ -101,64 +102,78 @@ pub(crate) fn id_of(index: usize) -> String {
     format!("t{:04}", index + 1)
 }
 
-/// Writes one PNG or supported DDS file for each successfully loaded texture.
-///
-/// A texture that cannot be loaded or encoded is a [`Outcome::Failed`] and leaves no file.
+/// File outcomes and the bounded image samples for package meshes.
+pub(crate) struct WrittenTextures {
+    pub(crate) outcomes: Vec<Outcome>,
+    pub(crate) viewport_tiles: ViewportTiles,
+}
+
+/// Prefers straight colour over packed data when the same path has multiple renditions.
+fn sample_sources(wanted: &[Wanted]) -> HashSet<usize> {
+    let mut selected = HashMap::new();
+    for (index, texture) in wanted.iter().enumerate() {
+        use TextureMode::{Colour, Data, Normal, Specular};
+        if matches!(texture.mode, Normal { .. }) {
+            continue;
+        }
+        let source = selected
+            .entry(texture.path.to_ascii_lowercase())
+            .or_insert((texture.mode, index));
+        if matches!(
+            (source.0, texture.mode),
+            (Data, Colour | Specular) | (Specular, Colour)
+        ) {
+            *source = (texture.mode, index);
+        }
+    }
+    selected.into_values().map(|(_, index)| index).collect()
+}
+
+/// Writes each available PNG or supported DDS and records failures without a file.
 pub(crate) fn write_all(
     wanted: &[Wanted],
     loader: &dyn TextureLoader,
     mip: u32,
     folder: &Path,
-    cancelled: &PackageWriteContext<'_>,
-) -> PackageResult<Vec<Outcome>> {
+    context: &PackageWriteContext<'_>,
+) -> PackageResult<WrittenTextures> {
     let mut outcomes = Vec::with_capacity(wanted.len());
+    let mut viewport_tiles = ViewportTiles::default();
+    let sources = sample_sources(wanted);
     for (batch, chunk) in wanted.chunks(BATCH).enumerate() {
-        cancelled.check()?;
-        let done: Vec<Outcome> = chunk
+        context.check()?;
+        let done: Vec<(Outcome, Option<ViewportTile>)> = chunk
             .par_iter()
             .enumerate()
             .map(|(offset, texture)| {
-                cancelled.check()?;
-                write_one(
+                context.check()?;
+                let position = batch * BATCH + offset;
+                let output = TextureOutput {
                     texture,
-                    batch * BATCH + offset,
-                    wanted.len(),
+                    id: &id_of(position),
+                    smoothness_id: &id_of(wanted.len() + position),
+                    folder,
+                    context,
+                };
+                output.write_one(
                     loader,
                     mip,
-                    folder,
-                    cancelled,
+                    sources.contains(&position).then_some(&viewport_tiles),
                 )
             })
             .collect::<PackageResult<_>>()?;
-        outcomes.extend(done);
+        // Resolve the sample budget in request order across parallel writes.
+        for (texture, (outcome, tile)) in chunk.iter().zip(done) {
+            if let Some(tile) = tile {
+                viewport_tiles.insert(&texture.path, tile);
+            }
+            outcomes.push(outcome);
+        }
     }
-    Ok(outcomes)
-}
-
-fn write_one(
-    texture: &Wanted,
-    position: usize,
-    primary_count: usize,
-    loader: &dyn TextureLoader,
-    mip: u32,
-    folder: &Path,
-    context: &PackageWriteContext<'_>,
-) -> PackageResult<Outcome> {
-    let output = TextureOutput {
-        texture,
-        id: &id_of(position),
-        smoothness_id: &id_of(primary_count + position),
-        folder,
-        context,
-    };
-    let fallback = match context.texture_container {
-        PackageTextureContainer::Png => None,
-        PackageTextureContainer::BlenderDds => match output.direct_dds(mip)? {
-            Ok(written) => return Ok(written),
-            Err(reason) => Some(reason),
-        },
-    };
-    output.png(loader, mip, fallback)
+    Ok(WrittenTextures {
+        outcomes,
+        viewport_tiles,
+    })
 }
 
 struct TextureOutput<'a, 'source> {
@@ -170,6 +185,22 @@ struct TextureOutput<'a, 'source> {
 }
 
 impl TextureOutput<'_, '_> {
+    fn write_one(
+        &self,
+        loader: &dyn TextureLoader,
+        mip: u32,
+        tiles: Option<&ViewportTiles>,
+    ) -> PackageResult<(Outcome, Option<ViewportTile>)> {
+        let fallback = match self.context.texture_container {
+            PackageTextureContainer::Png => None,
+            PackageTextureContainer::BlenderDds => match self.direct_dds(mip)? {
+                Ok(written) => return Ok((written, None)),
+                Err(reason) => Some(reason),
+            },
+        };
+        self.png(loader, mip, fallback, tiles)
+    }
+
     fn direct_dds(&self, mip: u32) -> PackageResult<Result<Outcome, DdsTextureFallback>> {
         let Some(source) = self.context.texture_source else {
             return Ok(Err(DdsTextureFallback::UnavailableSource));
@@ -250,7 +281,8 @@ impl TextureOutput<'_, '_> {
         loader: &dyn TextureLoader,
         mip: u32,
         fallback: Option<DdsTextureFallback>,
-    ) -> PackageResult<Outcome> {
+        tiles: Option<&ViewportTiles>,
+    ) -> PackageResult<(Outcome, Option<ViewportTile>)> {
         let mode = self.texture.mode;
         let (decoded, source_metadata, transfer) = match texture_source_metadata::load(
             loader,
@@ -260,13 +292,13 @@ impl TextureOutput<'_, '_> {
             self.context,
         )? {
             Ok(decoded) => decoded,
-            Err(error) => return Ok(Self::failed(error.to_string(), fallback)),
+            Err(error) => return Ok((Self::failed(error.to_string(), fallback), None)),
         };
         let alpha = Self::alpha(decoded.has_alpha, mode);
         let image = if matches!(mode, TextureMode::Normal { .. }) {
             match flip_green(decoded.image) {
                 Ok(image) => image,
-                Err(error) => return Ok(Self::failed(error.to_string(), fallback)),
+                Err(error) => return Ok((Self::failed(error.to_string(), fallback), None)),
             }
         } else {
             decoded.image
@@ -276,21 +308,36 @@ impl TextureOutput<'_, '_> {
         })?;
         let artifact = match written {
             Ok(artifact) => artifact,
-            Err(error) => return Ok(Self::failed(error.to_string(), fallback)),
+            Err(error) => return Ok((Self::failed(error.to_string(), fallback), None)),
         };
-        Ok(Outcome::Written {
+        let encoding = mode.encoding(transfer);
+        let tile = if tiles.is_some_and(|samples| samples.accepts(&self.texture.path)) {
+            let sample_transfer = match encoding {
+                TextureEncoding::Srgb => DdsTransfer::Srgb,
+                TextureEncoding::LinearColour | TextureEncoding::Data => DdsTransfer::Linear,
+            };
+            self.context.check()?;
+            Some(
+                ViewportTile::from_image(&image, decoded.has_alpha, sample_transfer)
+                    .map_err(texture_source_metadata::metadata_error)?,
+            )
+        } else {
+            None
+        };
+        let outcome = Outcome::Written {
             width: image.width(),
             height: image.height(),
             artifact,
             colour_space: mode.legacy_space(),
-            encoding: mode.encoding(transfer),
+            encoding,
             alpha,
             source_metadata,
             format: TextureFormat::Png,
             dds_asset: None,
             dds_fallback: fallback,
             smoothness: None,
-        })
+        };
+        Ok((outcome, tile))
     }
 
     fn write(

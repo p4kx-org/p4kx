@@ -4,6 +4,11 @@ Use `p4kx_export::catalog_queries::starmap::with_location_inventories` to read
 `LandingZoneInventory` declarations directly from DataForge. This query needs no
 localization files, shop scan, placement traversal or catalog export.
 
+The standard catalog exposes the same declarations in `placements.locationInventories`.
+Read `locations` in order and keep the original `impoundLocation` flag on each slot.
+Only `locationRedirects` declares an explicit link to another inventory. An empty list
+leaves the destination unspecified.
+
 A registration identifies an inventory location declared by the game. Actual player access,
 freight elevator availability, deposits, withdrawals and account contents require separate
 evidence. A shared container configuration describes storage settings. Several places can use

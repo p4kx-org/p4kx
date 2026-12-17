@@ -3,7 +3,8 @@
 
 use serde::Serialize;
 
-use super::{Cell, DpsUnit, PATH, Quantity, ReducedError, completeness, quantity, text};
+use super::{Cell, PATH, Quantity, ReducedError, completeness, quantity, text};
+use crate::catalog_queries::equipment::{DistanceUnit, DpsUnit};
 use crate::catalog_v3::catalog_weapon_actions::{BeamAction, BeamDamageInputs, TractorBeamAction};
 
 #[derive(Serialize)]
@@ -12,6 +13,10 @@ pub(super) struct Beam<'read> {
     hit_type: Cell<&'read str>,
     damage_per_second: Cell<BeamDamage<'read>>,
     damage_per_second_unit: DpsUnit,
+    full_damage_range: Quantity,
+    full_damage_range_unit: DistanceUnit,
+    zero_damage_range: Quantity,
+    zero_damage_range_unit: DistanceUnit,
 }
 
 #[derive(Serialize)]
@@ -93,6 +98,10 @@ impl<'read> Beam<'read> {
                 },
             )?,
             damage_per_second_unit: DpsUnit::DamagePointsPerSecond,
+            full_damage_range: quantity(beam.full_damage_range())?,
+            full_damage_range_unit: DistanceUnit::Metres,
+            zero_damage_range: quantity(beam.zero_damage_range())?,
+            zero_damage_range_unit: DistanceUnit::Metres,
         })
     }
 }

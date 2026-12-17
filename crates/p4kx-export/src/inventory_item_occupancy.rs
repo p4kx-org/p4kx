@@ -22,6 +22,30 @@ const LOCAL_MAX: &str = "inventoryOccupancyLocalBoundsMax";
 const UI_OVERRIDE: &str = "inventoryOccupancyDimensionsUIOverride";
 const FIXED_GRID: &str = "inventoryOccupancyFixedGridDimensionsUIV4";
 
+/// Physical volume and dimensions, independent of bounds and UI overrides.
+#[derive(Debug)]
+pub(crate) struct CargoOccupancy<'source> {
+    pub(crate) volume: SourcedValue<ResourceCapacity<'source>>,
+    pub(crate) dimensions: SourcedValue<InventoryVector3<'source>>,
+}
+
+impl<'source> CargoOccupancy<'source> {
+    pub(super) fn read(
+        source: Observed<'_, '_, '_, 'source>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<Self, CatalogError> {
+        Ok(Self {
+            volume: source.strong_pointer_family_to(
+                VOLUME,
+                cargo_source::BASE,
+                notes,
+                ResourceCapacity::read,
+            )?,
+            dimensions: InventoryVector3::class_field(source, DIMENSIONS, notes)?,
+        })
+    }
+}
+
 /// The authored storage occupancy of one item definition.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -98,14 +122,10 @@ impl<'source> InventoryItemOccupancy<'source> {
         source: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
+        let physical = CargoOccupancy::read(source, notes)?;
         Ok(Self {
-            volume: source.strong_pointer_family_to(
-                VOLUME,
-                cargo_source::BASE,
-                notes,
-                ResourceCapacity::read,
-            )?,
-            dimensions: InventoryVector3::class_field(source, DIMENSIONS, notes)?,
+            volume: physical.volume,
+            dimensions: physical.dimensions,
             local_bounds_min: InventoryVector3::class_field(source, LOCAL_MIN, notes)?,
             local_bounds_max: InventoryVector3::class_field(source, LOCAL_MAX, notes)?,
             ui_override: source.strong_pointer_to(

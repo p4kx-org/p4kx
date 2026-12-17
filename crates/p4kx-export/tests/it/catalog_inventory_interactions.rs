@@ -11,6 +11,8 @@ use crate::health_origin_assertions as proof;
 mod carryable;
 #[path = "catalog_inventory_interactions_fixture.rs"]
 mod fixture;
+#[path = "interaction_condition_presets.rs"]
+mod interaction_condition_presets;
 #[path = "catalog_kiosk_interactions.rs"]
 mod kiosk;
 #[path = "catalog_interaction_visit.rs"]

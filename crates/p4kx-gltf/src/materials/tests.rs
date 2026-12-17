@@ -7,6 +7,21 @@ use std::collections::BTreeMap;
 use p4kx_model::{MaterialLibrary, TintEntry, TintPalette};
 
 use super::{Material, MaterialPlan, Slot};
+use crate::MissingSlotPreview;
+
+#[test]
+fn a_preview_never_overrides_an_existing_slot() {
+    let mut plan = MaterialPlan::empty();
+    assert_eq!(plan.preview(Slot::Default), None);
+    plan.preview = Some(MissingSlotPreview::Projection);
+    assert!(plan.is_static_overlay(Slot::Default));
+    assert!(!plan.is_static_overlay(Slot::Library(39)));
+    let colour = MissingSlotPreview::Colour([0.03; 3]);
+    plan.preview = Some(colour);
+    assert_eq!(plan.preview(Slot::Default), Some(colour));
+    assert_eq!(plan.preview(Slot::Library(96)), None);
+    assert!(!plan.is_static_overlay(Slot::Default));
+}
 
 const CAP: &str = r#"<Material><SubMaterials>
 <Material Name="hair_scalp_m" Shader="HairPBR" StringGenMask="%HAIR_CAP" Diffuse="0,0,0">
@@ -29,6 +44,10 @@ fn a_palette_tint_keeps_the_scalp_map_of_the_body() -> Result<(), Box<dyn std::e
         default: Cow::Owned(Material::engine_default()),
         overrides: BTreeMap::new(),
         factory_bow: false,
+        placeholder_box: false,
+        ranges: crate::DisplayRanges::default(),
+        preview: None,
+        empty_decal: None,
     };
     let corrected = library
         .materials

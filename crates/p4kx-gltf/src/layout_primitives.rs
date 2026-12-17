@@ -1,16 +1,66 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_model::{Mesh, Submesh};
+use std::cell::LazyCell;
 
-use super::{Layout, PrimitiveLayout};
+use p4kx_model::{Material, Mesh};
+
+use super::{Layout, PrimitiveColour, PrimitiveLayout};
 use crate::block_data::BlockData;
+use crate::glb_options::{ColourSampling, GlbOptions, VertexColours};
+use crate::layer_fallback;
+use crate::layer_plan::primary;
 use crate::materials::MaterialPlan;
 
 pub(super) struct DrawableSubmesh<'m> {
     ordinal: usize,
-    pub(super) source: &'m Submesh,
+    material_id: u16,
     indices: &'m [u32],
+    flat_colour: PrimitiveColour,
+    pub(super) colours: bool,
+    pub(super) primary_uvs: bool,
+    pub(super) stencil_uvs: bool,
+}
+
+fn flat_colour(
+    material: &Material,
+    mesh: &Mesh,
+    indices: &[u32],
+    options: &GlbOptions,
+) -> PrimitiveColour {
+    if options.vertex_colours != VertexColours::Tints
+        || options.sampling == ColourSampling::MissingSlots
+        || material.layers.len() != 2
+    {
+        return PrimitiveColour::Material;
+    }
+    layer_fallback::VertexWear::from_indices(mesh, indices)
+        .paint(material)
+        .map_or(PrimitiveColour::Material, |paint| PrimitiveColour::Intact {
+            colour: paint.colour.map(f32::to_bits),
+            roughness: paint.roughness.to_bits(),
+        })
+}
+
+fn stencil_coordinates(mesh: &Mesh) -> Option<&[[f32; 2]]> {
+    let second = mesh.second_uvs.as_deref()?;
+    // The accessor stores every vertex, including those outside the selected primitive.
+    second
+        .iter()
+        .flatten()
+        .all(|value| value.is_finite())
+        .then_some(second)
+}
+
+#[expect(
+    clippy::float_cmp,
+    reason = "any distinct finite sample in the authored UV stream makes it non-constant"
+)]
+fn varies_on(uvs: &[[f32; 2]], indices: &[u32]) -> bool {
+    let mut samples = indices.iter().filter_map(|&index| uvs.get(index as usize));
+    samples
+        .next()
+        .is_some_and(|first| samples.any(|sample| sample != first))
 }
 
 impl<'m> Layout<'m> {
@@ -18,21 +68,33 @@ impl<'m> Layout<'m> {
         &mut self,
         mesh: &'m Mesh,
         materials: &MaterialPlan<'_>,
+        options: &GlbOptions,
     ) -> Vec<DrawableSubmesh<'m>> {
         let mut drawn = Vec::new();
-        for (ordinal, submesh) in mesh.submeshes.iter().enumerate() {
-            let Some(indices) = mesh.submesh_indices(submesh) else {
+        let second = LazyCell::new(|| stencil_coordinates(mesh));
+        for (ordinal, submesh) in materials.ranges.for_mesh(mesh) {
+            let Some(indices) = mesh.submesh_indices(&submesh) else {
                 continue;
             };
-            if materials.hidden(submesh.material_id) {
+            let Some(slot) = materials.slot(submesh.material_id) else {
                 self.hidden_primitives += 1;
-            } else {
-                drawn.push(DrawableSubmesh {
-                    ordinal,
-                    source: submesh,
-                    indices,
-                });
-            }
+                continue;
+            };
+            let material = materials.material(slot);
+            let primary_uvs = mesh.has_intact_primary_uvs(indices);
+            drawn.push(DrawableSubmesh {
+                ordinal,
+                material_id: submesh.material_id,
+                indices,
+                flat_colour: flat_colour(material, mesh, indices, options),
+                colours: options.vertex_colours.admits(material),
+                primary_uvs,
+                stencil_uvs: options.stencil_uvs
+                    && mesh.second_uvs.is_some()
+                    && primary::requests_stencil_uvs(material)
+                    && mesh.has_intact_uv_pair(indices)
+                    && second.is_some_and(|uvs| varies_on(uvs, indices)),
+            });
         }
         drawn
     }
@@ -40,22 +102,23 @@ impl<'m> Layout<'m> {
     pub(super) fn plan_primitives(
         &mut self,
         primitives: &[DrawableSubmesh<'m>],
-        reading: &[bool],
         vertices: usize,
     ) -> Vec<PrimitiveLayout> {
         let short = u16::try_from(vertices).is_ok();
         primitives
             .iter()
-            .zip(reading)
-            .map(|(drawn, &colours)| PrimitiveLayout {
+            .map(|drawn| PrimitiveLayout {
                 indices: self.push(if short {
                     BlockData::Short(drawn.indices)
                 } else {
                     BlockData::Wide(drawn.indices)
                 }),
-                material_id: drawn.source.material_id,
+                material_id: drawn.material_id,
                 model_submesh: drawn.ordinal,
-                colours,
+                flat_colour: drawn.flat_colour,
+                colours: drawn.colours,
+                primary_uvs: drawn.primary_uvs,
+                stencil_uvs: drawn.stencil_uvs,
             })
             .collect()
     }

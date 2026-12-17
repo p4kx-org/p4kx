@@ -258,6 +258,21 @@ fn visit_owners<E: From<CatalogError>>(
     window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
+    with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
+        parallel::deliver(query, inputs, texts, owners, window, summary, &mut visit)
+    })
+}
+
+pub(super) fn with_ordered_roots<E: From<CatalogError>>(
+    query: &Query<'_>,
+    selection: LoadoutOwnerSelection<'_>,
+    deliver: impl FnOnce(
+        &ResolverInputs<'_>,
+        &Texts<'_>,
+        &mut dyn Iterator<Item = Wanted>,
+        &mut LoadoutVisitSummary,
+    ) -> Result<(), E>,
+) -> Result<LoadoutVisitSummary, E> {
     let mut records = ResolverInputs::visit_record_cache(query.forge);
     let mut has_seeds = false;
     let seed_item_trees = matches!(
@@ -289,16 +304,8 @@ fn visit_owners<E: From<CatalogError>>(
             _ => ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?
                 .with_marker_reuse(query.entry.provenance_mode(), selection),
         };
-        let ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
-        parallel::deliver(
-            query,
-            &inputs,
-            &texts,
-            ordered,
-            window,
-            &mut summary,
-            &mut visit,
-        )?;
+        let mut ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
+        deliver(&inputs, &texts, &mut ordered, &mut summary)?;
     }
     summary.availability = query.availability(summary.row_count);
     scope::finish_coverage(&mut summary.coverage);

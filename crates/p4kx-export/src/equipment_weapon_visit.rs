@@ -15,7 +15,6 @@ use crate::catalog_queries::{
     DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
-use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -143,10 +142,7 @@ impl Query<'_> {
     ) -> Result<WeaponSourceVisitSummary, E> {
         let sources = TextSources::read_languages(self.archive, &[])?;
         let texts = Texts::parse(&sources)?;
-        let options = ReadOptions {
-            alignment: AlignmentOptions::default(),
-            item_filter: None,
-        };
+        let options = self.read_options(Family::WeaponSources, None)?;
         let mut owner_count = 0_usize;
         let mut row_count = 0_usize;
         let coverage = Plan::visit_items::<E>(

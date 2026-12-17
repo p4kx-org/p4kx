@@ -57,6 +57,10 @@ pub struct Loadout {
     pub(crate) ports: Vec<LoadoutPort>,
 }
 
+#[path = "loadout_authored_target.rs"]
+mod authored_target;
+pub(crate) use authored_target::AuthoredTarget;
+
 /// One item port and what the Default Loadout attaches to it.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +70,8 @@ pub struct LoadoutPort {
     pub(crate) name_proof: Option<crate::catalog_read::original::AuthoredEntryPath>,
     #[serde(skip)]
     pub(crate) attachment_port_inventory_complete: bool,
+    #[serde(skip)]
+    pub(crate) authored_target: Option<AuthoredTarget>,
     /// The port name, as the Loadout or the port definition spells it.
     pub(crate) name: SourcedValue<String>,
     /// Where the attachment comes from: `loadout` (the Entity's own Default Loadout), `override`

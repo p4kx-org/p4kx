@@ -10,7 +10,7 @@ use crate::shading::shaded_layers;
 use crate::texture_make::Outcome;
 use crate::texture_origins::{TextureMaterialSource, TexturePaletteUse};
 use crate::texture_plan::{
-    BaseImage, Failure, MetallicRoughnessImage, SlotImages, TextureSet, Wanted,
+    BaseImage, Failure, LayerUse, MetallicRoughnessImage, SlotImages, TextureSet, Wanted,
 };
 use crate::texture_report::{TextureFallback, TextureRole};
 
@@ -22,6 +22,7 @@ pub(crate) struct Wish {
     pub(crate) slot: Slot,
     pub(crate) name: String,
     pub(crate) jobs: Wanted,
+    pub(crate) layers: LayerUse,
     pub(crate) specular_colour: Option<usize>,
     /// The plain normal image of a material whose layered normal image is its normal job: the
     /// material is drawn with it when the layered one could not be made.
@@ -33,7 +34,7 @@ impl Wish {
     /// Returns the job whose normal image the material is drawn with: its own, or the fallback
     /// when `outcomes` made no image for it.
     fn normal_job(&self, outcomes: &[Outcome]) -> Option<usize> {
-        let [_, normal, _] = self.jobs;
+        let [_, normal, _, _] = self.jobs;
         match (normal, self.fallback) {
             (Some(job), Some(fallback)) if outcomes.get(job).is_some_and(|o| o.image.is_none()) => {
                 Some(fallback)
@@ -45,25 +46,31 @@ impl Wish {
 
 /// Returns the images the material of `wish` is drawn with, `drawn` being its normal job.
 fn slot_images(wish: &Wish, drawn: Option<usize>, made: &[(Option<usize>, Outcome)]) -> SlotImages {
-    let [base, _, packed] = wish.jobs;
+    let [base, _, packed, emissive] = wish.jobs;
     let of = |job: Option<usize>| job.and_then(|job| made.get(job));
+    let metallic_roughness = of(packed).and_then(|(index, outcome)| {
+        Some(MetallicRoughnessImage {
+            image: (*index)?,
+            roughness: outcome.roughness,
+            metallic: outcome.metallic,
+        })
+    });
+    let intact_base = of(base).and_then(|(_, outcome)| outcome.intact_base);
     SlotImages {
+        sampled_colour: None,
+        intact_base,
+        primary_roughness: None,
         base: of(base).and_then(|(index, outcome)| {
             Some(BaseImage {
                 image: (*index)?,
-                tinted: outcome.tinted,
-                layered: outcome.layered,
+                colour: outcome.colour,
+                minimum_alpha: outcome.minimum_alpha,
             })
         }),
+        emissive: of(emissive).and_then(|(index, _)| *index),
         normal: of(drawn).and_then(|(index, _)| *index),
         specular_colour: of(wish.specular_colour).and_then(|(index, _)| *index),
-        metallic_roughness: of(packed).and_then(|(index, outcome)| {
-            Some(MetallicRoughnessImage {
-                image: (*index)?,
-                roughness: outcome.roughness,
-                metallic: outcome.metallic,
-            })
-        }),
+        metallic_roughness,
     }
 }
 
@@ -117,6 +124,22 @@ fn layer_palette(material: &Material, layers: &[usize]) -> bool {
     })
 }
 
+fn used_jobs(wanted: &[Wish], drawn: &[Option<usize>], outcomes: &[Outcome]) -> Vec<bool> {
+    let mut used = vec![false; outcomes.len()];
+    for (wish, normal) in wanted.iter().zip(drawn) {
+        let [base, _, packed, emissive] = wish.jobs;
+        for job in [base, *normal, packed, emissive, wish.specular_colour]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(used) = used.get_mut(job) {
+                *used = true;
+            }
+        }
+    }
+    used
+}
+
 impl TextureSet {
     /// Makes the set of the images `outcomes` hold that the materials of `wanted` use, and lists
     /// what they could not use.
@@ -125,22 +148,11 @@ impl TextureSet {
         outcomes: Vec<Outcome>,
         authors: &[Option<(usize, Slot, &Material)>],
     ) -> Self {
-        let mut used = vec![false; outcomes.len()];
         let drawn: Vec<Option<usize>> = wanted
             .iter()
             .map(|wish| wish.normal_job(&outcomes))
             .collect();
-        for (wish, normal) in wanted.iter().zip(&drawn) {
-            let [base, _, packed] = wish.jobs;
-            for job in [base, *normal, packed, wish.specular_colour]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(used) = used.get_mut(job) {
-                    *used = true;
-                }
-            }
-        }
+        let used = used_jobs(wanted, &drawn, &outcomes);
         let mut set = Self::default();
         let mut made: Vec<(Option<usize>, Outcome)> = Vec::with_capacity(outcomes.len());
         for (job, (mut outcome, used)) in outcomes.into_iter().zip(&used).enumerate() {
@@ -160,13 +172,17 @@ impl TextureSet {
         }
         let mut reported = Reported::new();
         for (wish, drawn) in wanted.iter().zip(drawn) {
-            let [base, normal, packed] = wish.jobs;
-            set.slots
-                .insert((wish.part, wish.slot), slot_images(wish, drawn, &made));
+            let [base, normal, packed, emissive] = wish.jobs;
+            let slots = match wish.layers {
+                LayerUse::Material => &mut set.slots,
+                LayerUse::Primary => &mut set.unworn,
+            };
+            slots.insert((wish.part, wish.slot), slot_images(wish, drawn, &made));
             let made_failures = [
                 base,
                 normal,
                 packed,
+                emissive,
                 wish.specular_colour,
                 drawn.filter(|job| Some(*job) != normal),
             ]

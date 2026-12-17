@@ -113,6 +113,8 @@ pub mod contract_locations;
 pub mod contract_scenarios;
 #[path = "contract_template_context_query.rs"]
 pub mod contract_template_context;
+#[path = "crafting_global_query.rs"]
+pub mod crafting;
 #[path = "location_entity_query.rs"]
 mod location_entity_declarations;
 #[path = "location_vocabulary_query.rs"]
@@ -131,6 +133,8 @@ pub mod mission_properties;
 mod mission_types;
 #[path = "npc_spawn_definition_query.rs"]
 pub mod npc_spawns;
+#[path = "quality_query.rs"]
+pub mod quality;
 #[path = "reputation_query.rs"]
 mod reputation;
 #[path = "reputation_reward_amount_query.rs"]
@@ -138,21 +142,17 @@ mod reputation_reward_amounts;
 #[path = "reputation_trigger_query.rs"]
 mod reputation_triggers;
 
-#[path = "quality_query.rs"]
-pub mod quality;
-
-#[path = "crafting_global_query.rs"]
-pub mod crafting;
-
 /// Canonical original equipment definitions, attachment constraints and bounds.
 #[path = "equipment_query.rs"]
 pub mod equipment;
-
-#[path = "starmap_name_owner_scan.rs"]
-pub(crate) mod starmap_name_owners;
+pub mod part_index;
+pub mod ship_index;
+pub mod slot_owner;
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
+#[path = "starmap_name_owner_scan.rs"]
+pub(crate) mod starmap_name_owners;
 
 #[path = "catalog_language_query.rs"]
 pub mod localization;
@@ -303,7 +303,10 @@ pub use location_entity_declarations::{
     LocationEntityDeclarationSnapshot, with_location_entity_declarations,
     with_location_entity_declarations_from,
 };
-pub use manufacturers::{ManufacturerSnapshot, with_manufacturers, with_manufacturers_from};
+pub use manufacturers::{
+    ManufacturerName, ManufacturerNameSnapshot, ManufacturerSnapshot, with_manufacturers,
+    with_manufacturers_from,
+};
 pub use mission_localities::{
     MissionLocalityDefinition, MissionLocalitySnapshot, with_mission_localities,
     with_mission_localities_from,

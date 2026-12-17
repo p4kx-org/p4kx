@@ -242,6 +242,7 @@ pub(crate) fn minimal_catalog() -> Value {
             "facilityInstances": absent_table(),
             "facilityInteriorCoverage": [],
             "containerInstances": absent_table(),
+            "locationInventories": absent_table(),
             "locationPhysicsGrids": absent_table(),
             "unresolvedContainerLinks": absent_table()
         },
@@ -255,6 +256,7 @@ pub(crate) fn minimal_catalog() -> Value {
         "provenance": {"sources": [], "uses": []},
 
         "paints": [{
+            "appearance": {"logoGuid": null, "paletteSlots": []},
             "itemGuid": "30000000-0000-4000-8000-000000000001",
             "shipGuids": ["90000000-0000-4000-8000-000000000001"],
             "fieldOrigins": {"/itemGuid": {

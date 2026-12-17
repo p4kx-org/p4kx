@@ -24,12 +24,17 @@ mod classes;
 mod entities;
 mod streams;
 
+pub(super) enum LibraryChoice {
+    Entity(String),
+    Included(Arc<str>),
+}
+
 /// A model part waiting for its model: where to look for the file, outermost layer first.
 pub(super) struct Placement {
     pub(super) part: usize,
     pub(super) chain: Arc<[usize]>,
     pub(super) container: Arc<str>,
-    pub(super) library: Option<String>,
+    pub(super) library: Option<LibraryChoice>,
     pub(super) palette: Option<PaletteRef>,
 }
 

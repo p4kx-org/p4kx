@@ -81,6 +81,19 @@ impl CatalogQuerySession<'_> {
 }
 
 impl ParsedCatalogQueries<'_> {
+    pub(crate) fn visit_item_definitions_with_cargo<E: From<CatalogError>>(
+        &self,
+        cancel: Option<&CancelToken>,
+        mut visit: impl FnMut(u32, &ItemDefinitionSnapshot<'_>) -> Result<(), E>,
+    ) -> Result<EquipmentVisitSummary, E> {
+        self.visit_equipment_owners::<Definitions<true>, E>(
+            CatalogRecordSelection::All,
+            EntityScope::Items(None),
+            cancel,
+            |index, snapshot| visit(index, &snapshot),
+        )
+    }
+
     /// Visits selected Item definitions in physical order using this parsed DataForge.
     ///
     /// # Errors

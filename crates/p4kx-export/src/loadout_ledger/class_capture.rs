@@ -102,7 +102,10 @@ impl Capture<'_> {
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
         let state = self.lock()?;
-        let mut original = state.classes.name(selection, name)?;
+        let mut original = state.classes.name(selection)?.clone();
+        if original.value() != name {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
         let selected = match (original.original_xml(), xml_use) {
             (Some(source), Some(usage)) => Some(state.graph.selected_xml_use(usage, source)?),
             (None, None) => None,

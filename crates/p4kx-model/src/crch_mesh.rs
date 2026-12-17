@@ -233,6 +233,9 @@ fn bare_mesh(
         influences: None,
         uvs: Vec::new(),
         second_uvs: None,
+        non_finite_primary_uvs: 0,
+        repaired_primary_uvs: Vec::new(),
+        repaired_secondary_only_uvs: Vec::new(),
         non_finite_uvs: 0,
         indices,
     }

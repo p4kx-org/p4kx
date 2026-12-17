@@ -9,7 +9,7 @@ use p4kx_extraction::SourceLocation;
 use crate::cdf_attribute_position::CdfCoordinateDomain;
 use crate::loadout_xml::{Node, Scope};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CdfMaterial {
     pub(crate) sources: Option<Arc<CdfModelSources>>,
 }

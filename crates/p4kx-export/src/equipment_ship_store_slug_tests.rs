@@ -10,6 +10,29 @@ use super::{CatalogLanguageSelection, CatalogQuerySession, StoreSlugs};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn check_combined(
+    parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
+    mapping: &StoreSlugs,
+) -> TestResult {
+    let (expected, stale) = parsed.with_store_mapping(mapping, None, None, |snapshot| {
+        (
+            serde_json::to_value(snapshot.rows()),
+            snapshot.summary().stale.clone(),
+        )
+    })?;
+    parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {
+        assert_eq!(ships.rows().len(), 2, "complete physical Ship list");
+        assert_eq!(
+            serde_json::to_value(rows)?,
+            expected?,
+            "all curated identities"
+        );
+        assert_eq!(summary.stale, stale, "retired and reactivated targets");
+        Ok(())
+    })??;
+    Ok(())
+}
+
 #[test]
 fn distinct_store_identities_resolve_to_one_physical_ship() -> TestResult {
     const MAPPING: &str = r#"{"format":1,"ships":[
@@ -21,6 +44,7 @@ fn distinct_store_identities_resolve_to_one_physical_ship() -> TestResult {
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
+    check_combined(&parsed, &mapping)?;
     parsed.with_store_mapping(&mapping, None, None, |scope| -> TestResult {
         let [standard, edition] = scope.rows() else {
             return Err("one physical Ship must retain both Store identity rows".into());
@@ -60,6 +84,7 @@ fn retired_scope_keeps_missing_owners_and_checks_reappearing_guid_aliases() -> T
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
+    check_combined(&parsed, &mapping)?;
     parsed.with_store_mapping(&mapping, None, None, |scope| -> TestResult {
         let [active, retired] = scope.rows() else {
             return Err("both the active and absent retired mapping must be visible".into());

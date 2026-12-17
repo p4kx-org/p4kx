@@ -102,6 +102,19 @@ every texture and `--no-vertex-colours` leaves the vertex colours out of the mes
 `--interior` adds the Entity's Interior as for `entity glb --interior` (ADR-0086), see
 [Interiors and lights](#interiors-and-lights).
 
+For a rigid hull, the Assembly can use finer geometry from the same model
+where simplification exposes the lining through the paint. Both layers
+can belong to one mesh or to a panel and its insert. The ARGO MPUV cargo
+container also uses finer geometry when all four step supports are missing
+and the complete supports are present at level 0. At level 3 the Assembly
+can recover a complete group of landing covers on the Hyun or paired rear
+engine mounts and nacelles on the MOLE and MOTH from level 2. This requires
+matching model identity, hierarchy, materials and bones, valid meshes and
+enough space for the whole group. In a vertex map,
+`selectedLod` identifies the model level. Use `geometryLod` and `geometryChunk`
+together with the source references to locate the mesh in the Archive. A chunk
+number alone can refer to different data at different levels.
+
 A creature Entity whose skeleton the Archive holds is written as one skinned rig mesh, see
 [Creatures](#creatures); without its skeleton it is written as static meshes, without bones or
 weights. The package holds no animations; `entity glb --animations` writes them (ADR-0307).
@@ -410,6 +423,39 @@ file's `materials` array, the `index` of the matching entry in the manifest's `m
 the mesh. Blender can create separate materials for primitives with and without vertex colours
 that use the same glTF slot. The add-on applies the slot's description to every material with
 the matching index. `p4kx entity glb` files omit this package property.
+For a [runtime screen](model-materials.md) without a
+static image, a supported inactive glass display uses its darker `BackColour`
+for both the material preview and Principled base colour. A static emission
+image keeps its own mapping.
+
+For a signal-only `Monitor` on dense glass, the importer approximates the
+missing signal as a switched-off screen in Workbench and the material graph.
+For a paired-noise `Ping` effect it uses the authored colour and emission
+without the animated field. Both approximations produce an import warning.
+The original texture bindings and parameters remain in the material description.
+
+For a pulsing `UIMesh` button or scrolling `VFX_Transparent` strip, the
+importer checks the shader inputs and available image channels. When the
+source specifies zero reflection, it sets Principled Specular IOR Level
+to zero. The image, opacity and static emission remain connected.
+
+For a strip with constant U translation (oscillator type 2), the importer
+approximates motion with a simple driver on the Mapping node. The image
+and its opacity move together. The U offset starts at the authored value
+on the first scene frame and advances by rate × amplitude × U tiling per
+second. The driver uses the active scene's frame rate and frame rate base.
+A button pulse or a strip with additional rotation, phase or V motion
+keeps its static preview and emits a warning. The GLB stays static.
+
+Mesh materials can also carry `extras.p4kx_static_overlay` set to `true`. This marks a
+surface with zero static coverage, such as a runtime projection or a temporary camera
+helper. The add-on keeps the primitive and gives it a transparent material even if the
+slot has no material description.
+A material with `extras.p4kx_inferred_colour` set to `true` uses its glTF base
+colour for a [verified surface with a missing slot](model-materials.md#static-previews-of-unresolved-ship-surfaces).
+The importer retains that graph and records the original description ID in
+`p4kx_material` when available. Both flags leave the source material IDs and
+fallback cause intact. Without either flag the ordinary slot mapping applies.
 The package preflight rejects a static mesh whose explicit slot tag differs from its GLB
 material array index. Older meshes with missing tags can still use the name fallback.
 
@@ -517,6 +563,11 @@ uses the regular PNG decoder, with its normal texture selection and source recei
 [DDS alpha semantics investigation](https://github.com/p4kx-org/p4kx/issues/1137) covers legacy
 premultiplied formats and alpha projection across consumers.
 
+For a masked `HardSurface` without its own diffuse, mask, stencil or blend map, the
+importer can take opacity from a single `Primary` layer. Its unique `TexSlot1` diffuse
+image must declare `alpha` as `opacity`. The shader uses the colour tile's UV transform
+and retains pixels at or above the material's alpha threshold.
+
 The optional texture container does not change texture ids, reuse of material inputs, or the
 selected mip policy. The standalone texture tools can export arrays, cubes and volumes. The
 Blender material slot uses a single 2D image. Older add-ons can read PNG packages and warn on
@@ -532,6 +583,13 @@ and exactly those of the file: **no palette is applied**; the description says w
 entry the material takes and the mesh says which palette it has. A reader that cannot interpret a
 shader still has every value the file holds.
 
+For opaque `Cloth` with a diffuse image, a tangent normal map and the two
+fibre parameters, the add-on approximates fibre reflection with Principled
+Sheen. The maximum linear channel of `FiberReflectance` sets its weight.
+Dividing the RGB channels by that weight gives the tint. A zero weight
+disables the sheen. Roughness is `1 − FiberSmoothness`. This leaves the base
+colour and the normal map's smoothness channel independent of the sheen.
+
 | Field | Meaning |
 | --- | --- |
 | `id`, `name` | The id, and the name in the file (empty when it has none). |
@@ -543,7 +601,7 @@ shader still has every value the file holds.
 | `diffuse`, `specular`, `emissive` | Linear colours. `emissive` counts times `glow`. |
 | `shininess`, `opacity`, `alpha_test`, `glow` | Scalars of the file (`shininess` from 0 to 255). |
 | `alpha_mode` | `opaque`, `mask` (`alpha_test` above 0) or `blend` (`opacity` below 1, or a glass or decal shader): derived from the fields above. |
-| `reads_vertex_colours` | (1.4) `true` when the material reads the vertex colours of its mesh: `GlassPBR` with `PER_VERTEX_TINT`, or a layered surface without a blend map (`_blend`, `_mask`, `_opac`) that has a layer to blend over its base ([ADR-0253](adr/0253-glass-with-per-vertex-tint-takes-its-colour-from-the-vertex-colours.md)). The GLB meshes of the package carry `COLOR_0` on the primitives of such materials only ([ADR-0318](adr/0318-the-glb-writes-vertex-colours-for-tinted-glass-only-and-the-package-also-for-layer-shares.md)); a plain GLB carries it for tinted glass only. Absent in 1.3 and older; the add-on then applies the rule it had before. |
+| `reads_vertex_colours` | (1.4) `true` when the material reads the vertex colours of its mesh: `GlassPBR` with `PER_VERTEX_TINT`, or a layered surface without a blend or opacity mask that has a layer to blend over its base ([ADR-0253](adr/0253-glass-with-per-vertex-tint-takes-its-colour-from-the-vertex-colours.md)). The GLB meshes of the package carry `COLOR_0` on the primitives of such materials only ([ADR-0318](adr/0318-the-glb-writes-vertex-colours-for-tinted-glass-only-and-the-package-also-for-layer-shares.md)); a plain GLB carries it for tinted glass only. Absent in 1.3 and older; the add-on then applies the rule it had before. |
 | `layer_shares` | (1.5) One number per entry of `layers`: the share the layer has without a blend map or vertex colours, by position and `WearBlendBase` (the rule the GLB shades by, [ADR-0097](adr/0097-layered-materials-are-drawn-as-the-blend-of-their-layer-files.md)). The first layer weighs `1 - WearBlendBase`, the others `WearBlendBase` between them; a layer without a `material` has 0 and the rest are renormalised. When nothing has weight, the first layer takes everything if it has a `material`, else all shares are 0 and the material keeps its own colours. Absent without layers and in 1.4 and older; the add-on then applies the same rule itself. |
 | `stencil` | (1.6) How a stencil decal, a `MeshDecal` with `STENCIL_MAP` in its `gen_mask`, is drawn: `drawn`, `colour` and `opacity`. The motif is the texture with the usage `stencil`, which exists only when no diffuse map is there. `drawn` is `false` when the decal has nothing to draw: its motif is a livery's emblem the game fills in at run time (`$TintPaletteDecal`), or its stencil and diffuse maps were not written; the GLB leaves the first kind out and the add-on draws nothing for both. `colour` (`StencilDiffuseColor`, linear; absent when the file gives none, and `diffuse` counts) and `opacity` (`StencilOpacity` from 0 to 1, 1 when absent), which multiplies the material's `opacity`, are stated for a decal drawn by its stencil map only; one with a diffuse map is drawn by that map, as any decal. Absent for any other material and in 1.5 and older, which draw a decal by its diffuse colour and map only. See [ADR-0100](adr/0100-the-add-on-builds-material-node-trees-from-the-package-descriptions-by-a-pure-mapping.md) and ADR-0298. |
 | `palette` | `primary`, `secondary` or `tertiary` for the first layer with a `PaletteTint` from 1 to 3, or `glass` for tint-palette glass. For a file-backed stencil motif, `StencilTintOverride` strictly between 1.5 and 2.5 selects `decal` (1.7). All other positive values select `primary`. The field is absent when the material selects no palette entry. |
@@ -559,7 +617,8 @@ placeholder such as `$TintPaletteDecal` or `$RenderToTexture`, which has no file
 `texture`, the id in `textures`, absent for a placeholder and for a texture that could not be
 written. `usage` is derived from the suffix of the file name, the last `_` part that is not a plain
 number (`aegs_ext_detail_01.tif` has `detail`, ADR-0222): `_ddna` and `_ddn` normal, `_spec`
-specular, `_mask`/`_opac` mask, `_blend` blend, `_detail` detail, `_wear` wear, `_ao` occlusion,
+specular, `_mask`/`_opac` mask, `_blend` blend (also `_blendmap` and `_blendmap_diff` for
+[declared four-way masks](model-materials.md) on `LayerBlend_V2` in `TexSlot12`), `_detail` detail, `_wear` wear, `_ao` occlusion,
 `_displ`/`_disp` displacement, `_gloss` gloss; `_id`, `_scalp`, `_dir`, `_dirm` and `_hal` are
 `other`, even in `TexSlot1`, except that the `_scalp` map of a hair cap, a `HairPBR` material with
 `HAIR_CAP` in its `gen_mask`, is a `mask`; its `file` is the map of the body folder of its library,
@@ -571,6 +630,16 @@ masks when the material's `palette` is `decal`, ADR-0310; for other files it is 
 child with the tiling `TileU`/`TileV`, the offset `OffsetU`/`OffsetV` and the rotation of the
 slot's UVs) are as in the file. Which UV set a slot samples is decided by the shader and its
 `gen_mask`; the package does not guess it.
+
+For an `Illum` material with `%BLENDLAYER` and no `MatLayers` entries, the `_diff` image
+in `TexSlot9` supplies the second finish. It keeps `usage: other` so it cannot replace the
+base image in `TexSlot1`. Both slots use the colour rendition and retain their own UV
+settings even when they share an image. The package leaves the blend weight unspecified.
+
+For opaque, fully metallic finishes with a dark diffuse colour and a neutral reflection,
+the add-on can use the shared colour image multiplied by the reflection colour. Both
+finishes must use the same static colour and normal samples. The Solid view averages
+the tinted image only when the mesh supplies UVs and the GLB factors match the material.
 
 A **layer** is another material blended into the surface: `name`, `path` (the layer file, with its
 extension), `sub_material` (`Submtl`, the name of the sub-material in a layer file that has a
@@ -584,6 +653,191 @@ refer to each other's descriptions. A layer whose file is missing, unreadable (a
 `Data` included) or lacks the named sub-material has no `material` and is listed in `issues`.
 Layers are followed through 8 files; the layers of the eighth stay without a `material` and one
 issue says so.
+
+For an unpainted Layer on a HardSurface with `USE_SPECULAR_MAPS`, the add-on can use
+one unambiguous `TexSlot6` tile ending in `_spec_colored` or `_specular` for reflection
+when no explicit specular binding exists. The slot keeps its original `other` usage.
+Its specular rendition preserves the DDS transfer through `encoding`. The add-on resolves
+the tile per binding so a painted use of the same layer keeps its own palette.
+
+For layered `HardSurface` materials with `MACRO_NORMAL_MAP`, the add-on combines
+the parent normal from `TexSlot3` with the layer normals. The parent uses
+`MacroTiling`. The layers supply the roughness. If the parent map is unavailable,
+the layer normals remain active.
+
+A single unmasked, untinted primary layer can declare neutral white diffuse and
+specular factors to multiply two source images. If both references are present
+but resolve to no image, and the parent has no competing texture or palette,
+the importer preserves the dielectric finish and opacity of the GLB.
+
+The add-on can use the diffuse alpha of a HardSurface primary layer for an
+alpha-tested cutout. The image must declare opacity and have no competing
+mask. A second Wear layer is compatible when both layers resolve, the parent
+has full opacity, `WEAR_LAYER` and `PARALLAX_OCCLUSION_MAPPING` are set,
+`WearBlendBase` is explicitly zero and the layer shares are 1 and 0.
+A parent macro occlusion map must load with no alpha of its own for this
+case. The primary UV transform also applies to the alpha channel. Samples
+at the cutoff survive. Active wear and competing masks retain their own
+coverage rules.
+
+In Solid view, the importer samples the parent macro occlusion image when
+it multiplies a constant palette colour matching the GLB factor. The
+Gladiator's grey hull panels use this finish. The importer keeps a custom
+swatch and leaves the shader graph intact. A live colour input, active wear,
+a stencil or an atlas rules out this approximation.
+
+For nonmetallic paint with neutral specular colour, Solid view can sample
+the primary diffuse tile when the shader multiplies it by the GLB colour
+and wear is explicitly disabled. On the dark panel of the Aurora ES, both
+layers select the same palette entry and the tile supplies all colour detail.
+
+On the Hornet F7CM hull, the unbound wear layer shares the primary coat's
+opaque `TexSlot1` image. For vertex-blended HardSurface paint with a wear
+layer and an explicit `DetailDiffuse` parameter, the parent enables the
+layer's `TexSlot7` detail overlay with `USE_DETAIL_MAPS`. Without that flag
+the palette colour uses only the tinted image. This keeps the white detail
+channel from brightening the F7CM. On a vertex wear blend with only macro
+colour and normal maps, zero `DetailDiffuse` disables the overlay for that
+layer while leaving wear and macro shading intact. For a shared image or a
+dielectric palette coat with active detail, Solid samples the red overlay
+using the layer's UV scale and each image's transform. Missing active colour inputs or conflicting
+maps leave the GLB colour in place. Custom swatches are preserved.
+
+Some intact hard-surface panels, including the Apollo's, have an opaque
+colour tile and a packed detail image. Using a saturated red channel
+as an overlay brightens the entire panel. For dielectric vertex paint with
+no parent maps, zero wear and no second detail map, the importer checks
+the primary tile's data image. If red reaches 255 and never falls below
+254, while green and alpha both vary across their midpoint, the shader
+and Solid view omit just the colour overlay. The paint can use a palette
+entry or an explicit tint. A white colour tile, an ordinary white detail
+image or a detail image with a red pattern retains its usual treatment.
+
+For a coloured reflection below the metalness ramp, the importer checks
+that both layers share one opaque diffuse image and that wear and detail
+are inactive. On the Heartseeker Mk I, the red panel uses its tinted
+image. On the Mk II, the reflection equals or exceeds the tint in all
+three channels. The shader and Solid view use this reflection colour
+directly. The shader retains the layer's normal and roughness.
+
+A new PNG package can carry an optional `extras.p4kx_solid` object on
+an indexed mesh material. Its `colour` is a linear RGB sample for Solid
+view. The original `factor` (linear RGB) and `metallic` value must match
+the material before the add-on can use the sample. Editing those values
+or the viewport colour disables the substitution. Existing face sampling
+takes precedence for finishes with known UV or vertex inputs.
+
+The exporter samples decoded images while writing PNGs. It keeps up to
+1,024 tiles of at most 128 by 128 RGBA pixels per package (64 MiB).
+Straight colour takes precedence over packed channels for a shared path.
+Direct DDS output does not supply a tile. The importer requires an opaque
+image-driven surface, matching material indices and complete UVs without
+vertex colours. Missing samples leave the usual paint rules in effect.
+Shader factors and texture files are independent of this extra colour.
+
+On unlayered opaque metal, a single macro image can carry the base colour
+when both tint and reflection are white. The shader keeps that image
+connected at full metallic strength. For bare metal whose base colour comes
+from a tinted reflection map, Solid samples the reflection directly at the
+face centres.
+
+A surface pattern can have its own UV set, a separate sticker or a neutral
+stencil override. In these cases the exporter can sample the opaque
+underlying paint without blending the pattern into the base image. A mask
+that blends coats still prevents this substitution.
+
+A dedicated `TexSlot1` occlusion map can shade two coats that share a
+palette entry. With a matching height map it can also shade a single
+active coat when wear is zero. Opaque dielectric panels with one palette
+layer can use this map with or without a parallax texture. Solid and the
+node graph apply the parent UV scale to the shading map. For these
+single active coats, the importer reads a normalized `DetailDiffuse` as
+the overlay strength on the primary tile. Zero leaves the tile unchanged.
+
+An `Illum` cutout with an RGB-only diffuse image can have full coverage.
+For a matching dielectric tint, cutoff and mapped detail layer, the importer
+samples the tinted RGB image and the red detail channel at face centres.
+An actual alpha input or incomplete texture binding disables this rule.
+
+The GLB writer checks primary texture coordinates per primitive. If a
+referenced vertex needed a repair, the primitive keeps its triangles and
+omits `TEXCOORD_0`. Other primitives in the same mesh can still use their
+own coordinates. A finite pair of zeros is valid.
+
+Blender can fill missing coordinates when another primitive supplies a UV
+layer. The importer checks the GLB bindings before sampling a Solid swatch.
+If any primitive sharing a material slot lacks `TEXCOORD_0`, a finish that
+requires an image keeps its GLB colour. A nonfinite face centre contributes
+neither its texture sample nor its wear weight. Constant paint and other
+material slots remain independent.
+
+For black wear over a macro-shaded coat and wear over constant white metal,
+Solid view follows the shader's inverse red vertex mask when the node graph
+confirms the channel and strength. When neither finish uses an image,
+vertex wear also works on meshes without UV layers. Missing vertex
+colours retain the material's baseline.
+
+On `Illum` surfaces with `BLENDLAYER` and no separate layer descriptions, the
+shader and Solid view use `TexSlot4` for the primary reflection. If that map is
+unavailable, the primary specular colour still applies. The secondary reflection
+in `TexSlot10` stays in the material description. The primary normal map uses
+`TexSlot2` when available and `TexSlot3` otherwise. File order does not select
+between these slots.
+
+For a dark, neutral `Illum` coating on metal with only a diffuse tile and a
+normal map, a coloured reflection in the transition between dielectric and
+metal leaves the diffuse tint in place. The shader and Solid view multiply
+the tile by that tint. The plain material uses the same tint without the tile.
+
+In Solid view, unpainted metal grilles with an `Illum` shader can derive
+their display colour from the reflection map. This requires an opacity
+channel, a unit specular multiplier, black diffuse and no vertex tint.
+The material graph keeps its existing colour and alpha connections.
+
+For mesh-sampled finishes, the importer averages linear colours by local
+surface area across all meshes sharing a material. It samples every face
+centre up to 128 faces per mesh and material slot. For larger sets it
+chooses one centre per equal-area interval and varies the position within
+each interval to avoid picking only one of two alternating UV regions.
+Faces with zero or invalid area and samples below the diffuse alpha cutoff
+do not contribute. The importer blends vertex wear before averaging.
+
+On a two-layer surface with solid nonmetallic paint, a neutral wear layer can depend
+on both a diffuse and a specular image. If the source names both images and neither
+can be read, the importer keeps the primary finish. A mask, an explicit secondary
+palette tint or either available image preserves the usual blend.
+
+A `HardSurface` primitive with `STENCIL_MAP`, a positive `UseUV2ForStencil` and a file
+in `TexSlot7` can carry `TEXCOORD_1` in the packaged GLB. The writer requires complete
+UV streams and a second set that varies over the primitive's indices. A repaired vertex
+in either set disqualifies only the primitives that use it. If only the second set
+needs repair, the primary texture coordinates remain available. All values in a shared
+accessor must be finite.
+These coordinates let artists inspect the stencil placement in Blender. The importer
+keeps the underlying paint because the mask's colour mixing rules are unknown.
+This stencil is separate from the stencil decals described below.
+
+For a separate UV2 pattern with all three stencil tints overridden to white,
+Solid can sample the two underlying palette colours. The importer checks that
+the shader blends the tinted diffuse images by inverse vertex red and that
+the material is opaque. It averages the resulting colour over the material's
+faces. Custom swatches and graphs with other colour inputs are left alone.
+
+For opaque panels without a stencil, the plain mesh can use a coloured
+metallic reflection when every contributing coat uses the same paint
+and the preview needs no image sample. This includes a single brushed
+metal coat with a black diffuse input and a normal map. A zero-weight
+wear layer with no palette binding can sit over that coat. An active
+layer with a different paint keeps its separate contribution.
+
+For opaque iridescent paint, the plain mesh and the shader can use the
+same coloured palette reflection as the textured preview. This requires
+a primary coat and a wear or secondary coat with a known weight. Both
+contributing coats must use the same paint. A layer with zero weight can
+use a different binding when the damage map is enabled. The three stencil
+colours must be white, or one uniform grey over black paint with only
+the stencil image. A separate macro map can shade the reflected colour.
+Stickers and multicoloured stencils retain their own material rules.
 
 For Corbel's `LayerBlend_V2` shell, follow `material` to the child description.
 Its `parameters` retain the raw `TintMode` tokens in order, including repeats.
@@ -966,8 +1220,11 @@ The optional `preview` is evaluated only for a complete material with an explici
 shader permutation, a unique named texture slot and finite authored colour and positive Glow.
 Blender samples that slot with its own UV transforms, multiplies the scene-linear RGB by the
 authored tint once, and supplies the Glow value to the shader's emission strength.
-The surface retains its normal alpha coverage rules. A missing image uses the ordinary flat
-material emission. Dynamic Entity links and shader-specific coverage controls such as
+The surface retains its normal alpha coverage rules. For a HardSurface material with
+`MACRO_EMISSIVE_MAP`, the unique `TexSlot14` image controls emission across all layers.
+`EmissiveTiling` multiplies both UV scales independently of the surface's `MacroTiling`.
+If the mask is unavailable, the surface stays unlit by this source. Other missing static preview
+images use the ordinary flat material emission. Dynamic Entity links and shader-specific controls such as
 `AlphaGlowCutoff` remain authored data.
 
 ### Source vertex maps

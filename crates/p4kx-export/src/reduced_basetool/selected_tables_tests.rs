@@ -65,7 +65,7 @@ fn selected_tables_publish_only_complete_fixed_selection_and_actual_row_counts()
     );
     for (path, selection, count) in [
         ("definitions.blueprints", "all", 2),
-        ("loadouts", "shipAndVehicleRoots", 0),
+        ("loadouts", "all", 0),
         ("placements.starmapPlacements", "boundStarmapObjects", 0),
     ] {
         assert!(
@@ -107,7 +107,7 @@ fn selected_tables_refuse_misplaced_duplicate_excluded_or_missing_payloads() -> 
         matches!(
             staged.finish(),
             Err(ReducedError::IncompleteScope(
-                "configurations.attachableModifiers"
+                "configurations.ammoContainers"
             ))
         ),
         "the first uncovered leaf blocks composition"

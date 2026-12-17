@@ -4,7 +4,7 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, FieldOrigin, SourceInventory};
 
 use super::super::EquipmentDependencyCoverage;
-use super::{ObservedPaintFleet, Paint, owners};
+use super::{ObservedPaintFleet, Paint, PaintLinkSelection, owners};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::{
@@ -139,18 +139,14 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(PaintCompatibilityRow<'_>) -> Result<(), E>,
     ) -> Result<PaintCompatibilityVisitSummary, E> {
-        self.project_fallible(cancel, |archive, entry, forge| {
-            let origins = entry.records(archive)?;
-            let input = OriginalCatalogInput::new(forge, &origins);
-            visit_scope(archive, &input, selection, cancel, visit)
-        })
+        self.visit_paint_links(PaintLinkSelection::Paints(selection), cancel, visit)
     }
 }
 
-fn visit_scope<'source, E: From<CatalogError>>(
+pub(super) fn visit_scope<'source, E: From<CatalogError>>(
     archive: &'source Archive,
     input: &'source OriginalCatalogInput<'source, 'source>,
-    selection: CatalogRecordSelection,
+    selection: PaintLinkSelection,
     cancel: Option<&CancelToken>,
     mut visit: impl FnMut(PaintCompatibilityRow<'_>) -> Result<(), E>,
 ) -> Result<PaintCompatibilityVisitSummary, E> {
@@ -158,27 +154,35 @@ fn visit_scope<'source, E: From<CatalogError>>(
         mut candidates,
         origin: paint_inputs,
         records: paint_records,
-    } = owners::read(input, selection, OwnerScope::Observed, cancel)?;
-    let row_count = candidates.len();
-    let (availability, fleet) = if candidates.is_empty() {
-        let availability = if paint_inputs.source_set_complete() {
-            DatasetAvailability::Absent
-        } else {
-            DatasetAvailability::Unavailable
-        };
-        (availability, None)
+    } = owners::read(input, selection.owners(), OwnerScope::Observed, cancel)?;
+    candidates.retain(|owner| selection.selects_appearance(owner.inputs.appearance.as_deref()));
+    let mut row_count = 0;
+    let fleet = if candidates.is_empty() {
+        None
     } else {
         let paints = ordered_candidates(&mut candidates)?;
         let fleet = ObservedPaintFleet::read(archive, input, cancel)?;
         fleet.visit(&paints, cancel, |record_index, projected| {
-            visit(PaintCompatibilityRow {
+            let row = PaintCompatibilityRow {
                 record_index,
                 projected,
-            })
+            };
+            if matches!(selection, PaintLinkSelection::Vehicle(_)) && !selection.matches(&row) {
+                return Ok(());
+            }
+            row_count += 1;
+            visit(row)
         })?;
-        (DatasetAvailability::Available, Some(fleet))
+        Some(fleet)
     };
     let fleet_complete = fleet.as_ref().is_none_or(|fleet| fleet.complete);
+    let availability = if row_count > 0 {
+        DatasetAvailability::Available
+    } else if paint_inputs.source_set_complete() && fleet_complete {
+        DatasetAvailability::Absent
+    } else {
+        DatasetAvailability::Unavailable
+    };
     let (ship_records, vehicle_dependencies, tag_inputs) = match fleet {
         Some(fleet) => (
             Some(fleet.records),
@@ -220,7 +224,11 @@ fn ordered_candidates<'owner, 'source>(
                 &owner.inputs.tags,
                 &owner.inputs.required_tags,
             )
-            .map(|candidate| candidate.with_compatibility_origin(&owner.inputs.origin))
+            .map(|candidate| {
+                candidate
+                    .with_compatibility_origin(&owner.inputs.origin)
+                    .with_appearance(owner.inputs.appearance.as_ref())
+            })
         })
         .collect()
 }

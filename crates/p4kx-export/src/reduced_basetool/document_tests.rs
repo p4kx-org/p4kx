@@ -15,6 +15,8 @@ use crate::{BasetoolCatalogOptions, CatalogError, CatalogFile, CatalogOptions};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[path = "document_component_tests.rs"]
+mod component_rows;
 #[path = "document_attachment_tests.rs"]
 mod unresolved_attachments;
 #[path = "document_vehicle_tests.rs"]
@@ -93,7 +95,13 @@ fn verify_document(root: &Value) -> TestResult {
         .and_then(Value::as_array)
         .ok_or("selected coverage")?;
     for (path, selection) in [
-        ("loadouts", "shipAndVehicleRoots"),
+        ("loadouts", "all"),
+        ("configurations.ammoContainers", "all"),
+        ("configurations.explosives", "missileItems"),
+        ("configurations.miningLasers", "miningLaserItems"),
+        ("configurations.missileConfigurations", "all"),
+        ("configurations.resourceContainers", "fuelTankOwners"),
+        ("definitions.missionLocalities", "contractLocalities"),
         ("placements.starmapPlacements", "boundStarmapObjects"),
     ] {
         assert!(

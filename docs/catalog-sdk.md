@@ -139,6 +139,21 @@ corresponding catalog fields. For `source.build.publicPatch`, call
 `PublicPatches::of(build)` on the launcher-log snapshot supplied to the exporter.
 This lookup requires the same change number.
 
+Use all four manifest fields in cache keys, including the full `source.build.buildId`.
+Hotfixes can reuse both the version and the change number. The eight-character
+prefix in the comparison view is for display only. When retaining a copy of
+`Game2.dcb`, also record the checksum of its bytes and the checksum algorithm.
+For the archive's declared checksum, locate the entry with
+`DataForgeEntry::locate(archive)` and store both `entry.checksum().name()`
+and `entry.checksum().hex()`. The directory's SHA-256 covers stored bytes,
+whereas its CRCs cover decoded bytes. Hash a standalone copy separately.
+
+On `CatalogError::ArchiveChanged`, discard staged output and reopen the archive,
+its DataForge entry and any query sessions. Full catalog builders check the
+input before projection and around serialization. A caller-owned stream can
+already contain bytes on error. Use `CatalogFile::commit_if_current` with the
+watch for the original archive to check again before publishing the file.
+
 The complete Catalog replay on LIVE 13220821 and PTU 13248297 verifies the
 channel, size, modification time and four manifest Build fields against the
 same receipt and the installed Archive. The installed Launcher logs had no
@@ -450,6 +465,111 @@ Use `catalog_queries::weather::with_electrical_behaviors` for the canonical
 Record index. The query shares the catalog's source projection for lightning effects and
 their ordered target modes. Reuse a parsed session or an already decoded DataForge Entry
 for repeated lookups. [Weather configurations](catalog-weather.md)
+
+## Water interactions
+
+Use `catalog_queries::equipment::water::with_water_wakes` and
+`with_thruster_water_effects` for `configurations.waterWakes` and
+`configurations.thrusterWaterEffects`. Both accept `CatalogRecordSelection`.
+For an interactive inspection, keep a parsed session and call its methods of the same name.
+
+```powershell
+p4kx catalog $archive --filter argo_atls_geo_ikti_ntls --provenance full --out wakes.json
+p4kx catalog $archive --filter aegs_avenger_thruster --out thruster.json
+```
+
+Each row identifies its owner by GUID, record path and physical record index.
+`componentOrdinal` indexes the full `StaticEntityClassData` array from zero.
+Several wake entries can share one owner. A thruster's `cutoffSpeed` belongs to the
+thruster item. Select that item's path or GUID when querying its water effect.
+
+`speedRange`, `foamRange` and `hitDepthRange` keep their authored minimum and maximum.
+`foamNoiseStrength`, `foamWidthExponent` and `waterSimSize` are individual numbers.
+Read each source state before using its value. An older archive can contain a wake or
+thruster entry with absent fields. A present zero retains its floating-point bits.
+
+## Actor and canvas queries
+
+The following session methods also have free functions in
+`catalog_queries::equipment::component_definitions::environment`.
+Each accepts the same record selection as the water queries.
+
+| Method | Configuration | Data |
+| --- | --- | --- |
+| `with_actor_force_reactions` | `actorForceReactions` | Sustained wind-to-lean range and wind impulse settings |
+| `with_actor_movement_modifiers` | `actorMovementModifiers` | Smoothing, angles, force thresholds and slowdown multiplier |
+| `with_actor_status_effects` | `actorStatusEffects` | Stats, effect setups, statuses and ordered triggers |
+| `with_canvas_bindings` | `canvasBindings` | Scene and library widgets, export flags, ordered operations and bindings |
+| `with_canvas_styles` | `canvasStyles` | Brand, default, embedded and inline rules, scene and library widgets, ordered style tags |
+| `with_ui_styles` | `uiStyles` | Reusable style entries, colors and text modifiers |
+| `with_ui_external_colors` | `uiExternalColors` | Reusable color definitions and their concrete variants |
+
+Follow `actorStats[i].effectSetup.actorStatuses[j].statusEffectTriggers[k].value`
+through the sourced values to inspect `baseDamage`, `minDamage` and `damageFalloff`.
+The trigger type and the concrete value type describe how the source stores the effect.
+The catalog reports authored values. Applying them to a player requires runtime context.
+
+For a canvas, preserve the indices in `scene[i].styleTags[j]` while reading each slot's
+state. An explicit `null` occupies a slot. Filtering it out changes the position of
+subsequent tags. Use a present reference's GUID to compare targets across builds.
+
+## Interactions, cockpit displays and UI owners
+
+Open a `CatalogQuerySession` and call `parsed(cancel)?` once for several calls.
+Each method accepts a `CatalogRecordSelection`, cancellation token and callback.
+Use physical record indices within a single DataForge. Inspect each reference's status
+before following it. A GUID can still be present when the target is missing.
+
+| Session method | Free function module under `catalog_queries::equipment` | Table under `configurations` |
+| --- | --- | --- |
+| `with_interaction_condition_presets` | `interactions` | `interactionConditionPresets` |
+| `with_seat_dashboards` | `dashboards` | `seatDashboards` |
+| `with_display_view_lists` | `component_definitions::displays` | `displayViewLists` |
+| `with_display_views` | `component_definitions::displays` | `displayViews` |
+| `with_ui_owners` | `ui_owners` | `uiOwners` |
+
+Read `SharedInteraction::condition_list()` on each present interaction. Its
+`preset_list()` contains ordered references. Resolve each distinct physical index
+once, then reuse the results at every referenced slot. Keep inline conditions and
+hiding predicates separate. The preset rows expose `conditions`, `conditionToHideParams`,
+the concrete `sourceType` and the inherited `conditionDisplay`. Inspect
+`additionalFields` for subtype-specific data, including nested predicates.
+A present condition can have no fields of its own.
+
+For cockpit displays, follow `mfdParams.value.availableViews` to a list. For each
+entry in `views`, keep all `masterModeViews` positions, including repeated references
+and explicit nulls. Resolve the linked display name through `texts.gameTexts` with
+the requested languages. A filtered catalog includes resolved lists and views of
+selected dashboards and presets of selected interactions. The selective SDK calls
+read each table independently.
+
+`uiOwners` reports `loadDistance` at each component ordinal. A present zero is distinct
+from an absent distance. Query `with_canvas_bindings` for `scene` and `library` names,
+`exportNode` flags and ordered `operations`. Keep the operation type, path and weak
+links with each binding. Match canvas tables by their physical source index.
+`with_canvas_styles` remains independent of the operation list.
+
+### Following a canvas style
+
+1. Query the canvas by GUID or physical Record index. Read `style`, the ordered
+   `brandStyles` and `defaultStyles`. Each brand keeps its own `brandIdentifier`
+   and optional `sharedStyles` link. Preserve repeated entries and null slots.
+2. Follow present style links with `with_ui_styles`. Match their resolved indices
+   within the same archive. An unresolved link retains its GUID and status.
+   Inspect `entries`, the canvas's `embeddedStyles` and each widget's `inlineStyles`.
+3. Read each rule's `conditionsList`, `modifiers` and `transitions` in order.
+   Each concrete condition or action exposes `sourceType` and `additionalFields`.
+   Start at `roots` and follow each field's `value.valueIndex` into that unit's `values`.
+   Struct fields and array elements point to their children in the same list.
+   Keep the array position even when a child is null. A record reference carries
+   the target GUID and resolution status, including for nested modifier operands.
+4. Use `with_ui_external_colors` for a referenced external color. Inspect the
+   concrete color's members in its own `additionalFields` arena.
+
+A path-filtered catalog includes shared styles selected by its canvases and
+external colors used by their rules and style definitions. Each physical
+definition appears once. The three SDK queries select their own rows independently.
+The Basetool profile omits these UI tables.
 
 ## Particle libraries
 
@@ -1010,6 +1130,54 @@ reached as default equipment. For a complete parts index, run the all-Item defin
 Compare ordered identities, coverage and the emitted business data before switching a
 consumer from resolved loadouts to declarations. Stage the cache until all requested visits
 succeed.
+
+### Build a compact equipment index
+
+Use one `CatalogQuerySession` and call `session.parsed(None)?` once per Archive.
+Choose the methods on that parsed view independently.
+They return typed data without running the facility interior projection, building a
+Catalog JSON document or writing a file. Select only the languages the application
+uses, including any fallback language. Only the name readers need localization.
+
+| Method | Selection | Values available to the callback |
+| --- | --- | --- |
+| `with_manufacturer_names` | `CatalogRecordSelection` | Physical index, GUID and full name. Resolve the name with `snapshot.public_name(id)`. The protected text table stays empty. |
+| `with_ship_index` | `CatalogRecordSelection` | Ship and vehicle identity, class, name, manufacturer reference, attachment tags, playability, cargo SCU, completeness and grid issues. |
+| `with_ship_index_and_store_slugs` | All ships and vehicles | The same index, Store slug rows and a mapping summary, resolved from the same physical identities. |
+| `visit_part_index` | `ItemDefinitionSelection` | One physical index and borrowed part per visit, including class, GUID, localized name, type, subtype, size, grade and the two authored tag strings. |
+| `visit_slot_owners_parallel` | `LoadoutOwnerSelection` and a nonzero window | Owner identity, dependency status and a borrowed slice of resolved slots with fit rules, flags and factory attachments. |
+
+Choose `with_ship_index_and_store_slugs` when both results are needed. It
+uses the embedded mapping and the index's coverage. Filter for playability
+after mapping so aliases and retired identities can be checked against the
+whole Build. Use `with_ship_store_slugs` for a separate Store query.
+
+Both index calls resolve the factory Loadout and follow the container and port
+dependencies needed for cargo capacity. The index skips the exporter's vehicle
+totals and measurement evidence for mass and running gear. The resolver still
+parses vehicle XML to follow port selections. The slot visitor resolves its
+own Loadout tree.
+Sharing a parsed session avoids parsing DataForge again. It does not share the
+resolved tree between these queries.
+
+For a complete refresh select `CatalogRecordSelection::All`, wrapped in
+`ItemDefinitionSelection::Records` and `LoadoutOwnerSelection::Records` for the
+two visits. This includes standalone Items with ports. For a detail page, use
+`RecordIndex` or the two visitors' `RecordIndices` batches. Never reuse physical
+indices across Builds. Several Records can share a GUID.
+
+Join each slot owner by kind and physical index within the same Archive. Each
+slot's `parent` points to an earlier position in the same slice. A root has no
+parent. Repeated port names are distinct occurrences. `slots == None` means the
+owner emitted no Loadout row. A present empty slice means a row with no ports.
+Copy only the values the application retains before returning from each visit.
+
+Keep missing translations, incomplete cargo and unresolved dependencies distinct
+from zero values. Check field coverage, batch misses and dependency coverage
+before publishing a staged cache. A window of 32 bounds read-ahead independently
+of the thread count. The [installed refresh test](../crates/p4kx-export/tests/real_archive/real_archive_equipment_index.rs)
+shows the combined Store read, checks owner joins and compares selected values
+with the fuller SDK readers.
 
 ## Declared ship and item equipment
 
@@ -3448,6 +3616,10 @@ Use `equipment::with_weapon_sources`, its decoded-Entry form or the correspondin
 methods with one physical Item Record index. The snapshot contains the authored rows of
 `configurations.weaponActions`, `configurations.ammoContainers` and `declarations.ammoBindings`
 for that Item, with the same values, states and encryption markers as the Catalog.
+For weapon components with ports the query also resolves the immediate loadout
+and reads the mounted container declarations. Consult the
+[default attachment evidence](catalog-basetool-scope.md#default-attachment-evidence)
+on each `weaponMagazineSlots` value to check placement coverage.
 
 Use `equipment::visit_weapon_sources` and its decoded-Entry, session or parsed forms for a
 full or GUID-scoped scan. It calls the visitor in physical Record order with one owner index
@@ -4194,6 +4366,9 @@ Both retained runs verified the frame hash and a stable Archive. These
 measurements cover the dedicated interaction visitor.
 
 ## Paint compatibility
+
+Use [Paint links](catalog-paint-links.md) to select Paints by vehicle, logo
+or palette GUID and inspect the original palette slots on each row.
 
 Family tags can make a concrete paint fit several base models and their variants.
 Use the full list of compatible Ship GUIDs even when a finish has a model-specific selector.

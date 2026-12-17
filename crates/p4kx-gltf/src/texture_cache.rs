@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
+use crate::layer_plan::LayerMaps;
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_plan::Job;
 
@@ -35,12 +36,20 @@ fn primary_paths(job: &Job) -> impl Iterator<Item = &str> {
     [&job.diffuse, &job.normal, &job.specular]
         .into_iter()
         .flatten()
+        .chain(job.decal_mask())
         .map(|source| source.path.as_str())
         .chain(
             job.layered
                 .iter()
                 .flat_map(move |layered| layered.size_sources(maps))
                 .map(|(_, source)| source.path.as_str()),
+        )
+        .chain(
+            job.layered
+                .iter()
+                .filter(move |_| maps == LayerMaps::Diffuse)
+                .filter_map(|layered| layered.macro_ao.as_ref())
+                .map(|(source, _)| source.path.as_str()),
         )
 }
 
@@ -168,6 +177,14 @@ impl<'l> SourceStore<'l> {
         let size = self.loader.dimensions(path, self.mip);
         self.sizes.insert(path.to_owned(), size.clone());
         size
+    }
+
+    /// Returns whether a source failed at its header or its actual decode.
+    pub(crate) fn load_failed(&self, decoded: &Decoded, path: &str) -> bool {
+        decoded.get(path).map_or_else(
+            || self.sizes.get(path).is_some_and(Result::is_err),
+            Result::is_err,
+        )
     }
 
     /// Returns the pixels the distinct textures `paths` decode together, by their headers; a

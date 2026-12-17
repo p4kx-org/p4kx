@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::loadout_reference::LoadoutReference;
+use crate::node_geometry::PortFlags;
 use crate::plan::Action;
 use crate::resolver::LoadoutResolver;
 use crate::spec::{LoadoutSpec, TargetSpec};
@@ -11,7 +12,12 @@ use crate::{Attachment, LoadoutError, MAX_LOADOUT_DEPTH, PortNode, PortSource, P
 impl LoadoutResolver<'_> {
     /// Applies the change of the plan to the port entered last, if it has one, and returns
     /// whether it holds what the plan says now.
-    pub(crate) fn change(&mut self, node: &mut PortNode, walk: &mut Walk) -> bool {
+    pub(crate) fn change(
+        &mut self,
+        node: &mut PortNode,
+        walk: &mut Walk,
+        flags: PortFlags<'_>,
+    ) -> bool {
         let Some(plan) = walk.plan.as_mut() else {
             return false;
         };
@@ -37,6 +43,8 @@ impl LoadoutResolver<'_> {
                     None,
                     None,
                     walk,
+                    &flags.words(node),
+                    None,
                 );
                 node.source = PortSource::Replaced;
                 node.origin = None;
@@ -89,12 +97,14 @@ impl LoadoutResolver<'_> {
                 visibility: PortVisibility::default(),
                 origin: Some(entry.origin.clone()),
             };
-            if !self.change(&mut node, walk) {
+            if !self.change(&mut node, walk, PortFlags::default()) {
                 node.attachment = self.attach(
                     &entry.target,
                     entry.loadout.as_ref(),
                     entry.xml_use.as_ref(),
                     walk,
+                    &[],
+                    None,
                 );
                 if matches!(node.attachment, Attachment::Empty) {
                     node.nested = self.nested_ports(entry.loadout.as_ref(), walk, issues);

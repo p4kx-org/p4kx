@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::fmt::Write as _;
+use p4kx_model::{DIFFUSE_SLOT, Material, TextureRole as Role};
 
-use p4kx_model::{DIFFUSE_SLOT, Material, texture_suffix_lowercase as suffix};
-
+use crate::shading::preview;
 use crate::shading::{Shaded, shaded_layers};
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_report::TextureRole;
 use crate::texture_roles::{Source, canonical, layer_gloss_sources, sources_of};
 
-#[path = "layer_plan/maps.rs"]
+mod cutout;
+mod fingerprint;
 mod maps;
-pub(crate) use self::maps::LayerMap;
+pub(crate) mod primary;
+pub use self::cutout::uses_layer_cutout;
+pub(crate) use self::maps::{
+    LayerMap, emission_offset, emission_scale, export_layers, macro_scale,
+};
 use self::maps::{repeats, selected_specular};
 
 /// The most layers one baked image blends; the others keep out of it.
@@ -23,11 +27,10 @@ pub(crate) const MAX_BAKED_LAYERS: usize = 8;
 /// and the fourth where no channel is set.
 pub(crate) const BASE_LAYERS: usize = 4;
 
-const MASK_SUFFIX: &str = "blend";
-
 /// One layer of a layered material as the image bake sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LayerPlan {
+    pub(crate) cutout: bool,
     pub(crate) gloss: Vec<(Source, [f32; 2])>,
     pub(crate) finish: Option<SurfaceFinish>,
     pub(crate) roughness: f32,
@@ -41,12 +44,21 @@ pub(crate) struct LayerPlan {
     pub(crate) normal: Option<(Source, [f32; 2])>,
     /// The selected child specular map and its UV repeats.
     pub(crate) specular_map: Option<(Source, [f32; 2])>,
+    /// Keeps the diffuse tint when the reflection image has a unit scale and cannot be read.
+    pub(crate) diffuse_if_unreflected: bool,
     /// The layer's diffuse colour times its tint, which the diffuse map multiplies.
     pub(crate) colour: [f32; 3],
     /// The layer's specular colour, which its colour moves towards by its metalness.
     pub(crate) specular: [f32; 3],
     /// How metallic the layer is: its colour moves towards its specular colour by this much.
     pub(crate) metal: f32,
+}
+
+impl LayerPlan {
+    /// Returns whether every reflection texel is metallic, even when its luminance is low.
+    pub(crate) fn forces_metallic_reflectance(&self) -> bool {
+        self.diffuse.is_none() && (preview::black(self.colour) || self.metal >= 1.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,15 +75,18 @@ pub(crate) struct Layered {
     /// The blend mask of the material: its red, green and blue channel choose the first three of
     /// the [`BASE_LAYERS`] in that order of precedence, the rest the fourth.
     pub(crate) mask: Option<Source>,
+    pub(crate) macro_ao: Option<(Source, [f32; 2])>,
     /// The texture files of the blend mask and the layers that have no safe path, with their role.
     pub(crate) refused: Vec<(TextureRole, String)>,
 }
 
-/// Returns the blend mask of `material`: its texture whose name ends in `_blend`.
+/// Returns the first static blend map selected by the material.
 fn mask_of(material: &Material, refused: &mut Vec<(TextureRole, String)>) -> Option<Source> {
     let file = material.textures.iter().find_map(|texture| {
         let file = texture.file.as_str();
-        (!file.trim_start().starts_with('$') && suffix(file) == MASK_SUFFIX).then_some(file)
+        (!file.trim_start().starts_with('$')
+            && material.texture_role(&texture.map, file) == Role::Blend)
+            .then_some(file)
     })?;
     let source = canonical(file).map(|path| Source {
         path,
@@ -85,8 +100,15 @@ fn mask_of(material: &Material, refused: &mut Vec<(TextureRole, String)>) -> Opt
     source
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayerTarget {
+    Export,
+    Preview,
+}
+
 fn plan_of(
     material: &Material,
+    target: LayerTarget,
     shaded: &Shaded,
     refused: &mut Vec<(TextureRole, String)>,
 ) -> Option<LayerPlan> {
@@ -100,16 +122,14 @@ fn plan_of(
             (source, tiling)
         })
     };
-    let normal_slot = surface
-        .textures
-        .iter()
-        .find(|texture| {
-            found
-                .normal
-                .as_ref()
-                .is_some_and(|n| n.file == texture.file)
-        })
-        .map_or(DIFFUSE_SLOT, |texture| texture.map.as_str());
+    let slot_for = |source: &Source| {
+        surface
+            .textures
+            .iter()
+            .find(|slot| slot.file == source.file)
+            .map_or(DIFFUSE_SLOT, |slot| slot.map.as_str())
+    };
+    let normal_slot = found.normal.as_ref().map_or(DIFFUSE_SLOT, slot_for);
     let gloss = (if shaded.layer.finish.is_some() {
         layer_gloss_sources(material, &surface.textures, refused)
     } else {
@@ -117,23 +137,23 @@ fn plan_of(
     })
     .into_iter()
     .map(|source| {
-        let tiling = repeats(
-            layer,
-            &surface.textures,
-            surface
-                .textures
-                .iter()
-                .find(|slot| slot.file == source.file)
-                .map_or(DIFFUSE_SLOT, |slot| slot.map.as_str()),
-        );
+        let tiling = repeats(layer, &surface.textures, slot_for(&source));
         (source, tiling)
     })
     .collect();
-    let specular_map = found
-        .diffuse
-        .as_ref()
-        .and_then(|_| selected_specular(material, layer, surface, refused));
+    let cutout = shaded.at == 0 && uses_layer_cutout(material);
+    let specular_map = selected_specular(material, layer, surface, target, refused);
+    // A zero diffuse multiplier leaves bare metal with only its reflectance, even in dark texels.
+    if target == LayerTarget::Preview
+        && !cutout
+        && specular_map.is_some()
+        && preview::black(surface.diffuse)
+        && shaded.layer.metal >= 1.0
+    {
+        found.diffuse = None;
+    }
     Some(LayerPlan {
+        cutout,
         gloss,
         finish: shaded.layer.finish,
         roughness: shaded.layer.roughness,
@@ -142,6 +162,7 @@ fn plan_of(
         diffuse: tiled(found.diffuse, DIFFUSE_SLOT),
         normal: tiled(found.normal, normal_slot),
         specular_map,
+        diffuse_if_unreflected: false,
         colour: shaded.layer.diffuse,
         specular: shaded.layer.specular,
         metal: shaded.layer.metal,
@@ -153,43 +174,98 @@ fn plan_of(
 ///
 /// `None` when the material has no such layer or none of them has a diffuse or a normal map.
 pub(crate) fn layered_of(material: &Material) -> Option<Layered> {
-    let shaded = shaded_layers(material)?;
+    layers_for(material, LayerTarget::Export)
+}
+
+fn layers_for(material: &Material, target: LayerTarget) -> Option<Layered> {
+    let shaded =
+        if target == LayerTarget::Preview || material.shader.eq_ignore_ascii_case("HardSurface") {
+            preview::painted_layers(material)
+        } else {
+            shaded_layers(material)
+        }?;
     let mut refused = Vec::new();
     let mask = mask_of(material, &mut refused);
     let mut layers: Vec<LayerPlan> = shaded
         .iter()
         .filter(|layer| layer.share > 0.0 || (mask.is_some() && layer.at < BASE_LAYERS))
-        .filter_map(|layer| plan_of(material, layer, &mut refused))
+        .filter_map(|layer| plan_of(material, target, layer, &mut refused))
         .collect();
     layers.truncate(MAX_BAKED_LAYERS);
+    if mask.is_none()
+        && let [base] = layers.as_mut_slice()
+    {
+        base.diffuse_if_unreflected = base.specular_map.is_some()
+            && base.diffuse.is_some()
+            && preview::white(base.specular)
+            && !preview::black(base.colour)
+            && crate::shading::unpainted_dark_tile(material);
+    }
+    if target == LayerTarget::Preview
+        && let [base] = layers.as_mut_slice()
+        && base.diffuse.is_none()
+        && base.specular_map.is_none()
+        && let Some((source, scale)) = primary::macro_map(material)
+        && scale.to_bits() != 1.0_f32.to_bits()
+    {
+        // A non-unit macro shades the complete coat, including its metallic contribution.
+        base.diffuse = Some((source, [scale; 2]));
+        base.colour = preview::painted_shading(material).colour;
+        base.metal = 0.0;
+    }
     let mapped = layers.iter().any(|layer| {
         layer.diffuse.is_some()
+            || layer.specular_map.is_some()
             || layer.normal.is_some()
             || layer.finish.is_some_and(|_| !layer.gloss.is_empty())
     });
     mapped.then_some(Layered {
         layers,
         mask,
+        macro_ao: None,
         refused,
     })
 }
 
-/// Returns whether the textures mode draws the layers' diffuse maps of `material`: it has no
-/// diffuse map of its own and a layer whose file was read has one.
+/// Returns whether the texture export bakes the material's layered colour maps.
 #[must_use]
 pub fn draws_layer_diffuse(material: &Material) -> bool {
-    diffuse_layers(material).is_some()
+    let source = sources_of(&material.textures, false).diffuse;
+    export_layers(material, source.as_ref()).is_some_and(|plan| plan.has_diffuse())
 }
 
-/// Returns the layers of `material` whose diffuse maps its base colour image is blended of.
-pub(crate) fn diffuse_layers(material: &Material) -> Option<Layered> {
-    if sources_of(&material.textures, false).diffuse.is_some() {
+/// Selects the base layers for the interactive viewer.
+pub(crate) fn preview_layers(material: &Material) -> Option<Layered> {
+    if !maps::uses_macro_ao(material) && sources_of(&material.textures, false).diffuse.is_some() {
         return None;
     }
-    layered_of(material).filter(Layered::has_diffuse)
+    let mut plan = layers_for(material, LayerTarget::Preview).filter(Layered::has_colour_map)?;
+    if maps::uses_macro_ao(material)
+        && ((material.layers.len() == 2 && plan.cutout())
+            || primary::weathered_panel(material)
+            || primary::polished(material, &plan.layers))
+    {
+        plan.macro_ao = Some(
+            if let Some(own) = sources_of(&material.textures, false).diffuse {
+                let scale = macro_scale(material, &own)?;
+                (own, [scale; 2])
+            } else {
+                maps::dedicated_ao(material)?
+            },
+        );
+    }
+    Some(plan)
 }
 
 impl Layered {
+    pub(crate) fn cutout(&self) -> bool {
+        self.layers.first().is_some_and(|layer| layer.cutout)
+    }
+
+    pub(crate) fn has_colour_map(&self) -> bool {
+        self.has_diffuse() || self.has_specular_map()
+    }
+
     /// Returns whether a layer has a diffuse map.
     pub(crate) fn has_diffuse(&self) -> bool {
         self.layers.iter().any(|layer| layer.diffuse.is_some())
@@ -274,80 +350,6 @@ impl Layered {
                     .is_some_and(|(source, _)| source.gloss)
                     || !layer.gloss.is_empty()
             })
-    }
-
-    pub(crate) fn finish_fingerprint(&self) -> String {
-        let mut text = self.fingerprint(true);
-        let has_specular = self.has_specular_map();
-        for layer in &self.layers {
-            let _ = write!(
-                text,
-                "|finish={:?}:{:x}",
-                layer.finish,
-                layer.roughness.to_bits()
-            );
-            if has_specular {
-                layer.append_specular_fingerprint(&mut text);
-                let _ = write!(text, "|metal={:x}", layer.metal.to_bits());
-            }
-            for (source, tiling) in &layer.gloss {
-                let _ = write!(
-                    text,
-                    "|gloss={}:{:x}:{:x}",
-                    source.identity(),
-                    tiling[0].to_bits(),
-                    tiling[1].to_bits()
-                );
-            }
-        }
-        if has_specular {
-            self.append_decode_dependencies(&mut text);
-        }
-        text
-    }
-
-    /// Returns a text that is equal for equal blends of the diffuse or normal maps; the key of
-    /// the image.
-    pub(crate) fn fingerprint(&self, normal: bool) -> String {
-        let mut text = String::new();
-        if let Some(mask) = &self.mask {
-            let _ = write!(text, "mask={}", mask.identity());
-        }
-        for layer in &self.layers {
-            let map = if normal {
-                &layer.normal
-            } else {
-                &layer.diffuse
-            };
-            let (path, tiling) = map
-                .as_ref()
-                .map_or((String::new(), [0.0; 2]), |(source, tiling)| {
-                    (source.identity(), *tiling)
-                });
-            let _ = write!(
-                text,
-                "|{}:{}:{:x}:{:x}:{:x}",
-                layer.at,
-                path,
-                tiling[0].to_bits(),
-                tiling[1].to_bits(),
-                layer.share.to_bits(),
-            );
-            if !normal {
-                let _ = write!(
-                    text,
-                    ":{:x?}:{:x?}:{:x}",
-                    layer.colour.map(f32::to_bits),
-                    layer.specular.map(f32::to_bits),
-                    layer.metal.to_bits(),
-                );
-                layer.append_specular_fingerprint(&mut text);
-            }
-        }
-        if !normal && self.has_specular_map() {
-            self.append_decode_dependencies(&mut text);
-        }
-        text
     }
 
     /// Writes the share each layer has at a texel into `shares`, one per layer in order: the

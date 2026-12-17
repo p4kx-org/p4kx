@@ -17,6 +17,7 @@ from typing import Any
 
 from .material_emission import StaticEmission, parse_emission
 
+_ILLUM_BLEND_SLOTS = {"normal": ("texslot2", "texslot3"), "specular": ("texslot4",)}
 _MATERIAL_ID = re.compile(r"^x[0-9]{4,}$")
 _PALETTE_ID = re.compile(r"^p[0-9]{4,}$")
 _TEXTURE_ID = re.compile(r"^t[0-9]{4,}$")
@@ -46,8 +47,18 @@ DIELECTRIC: Colour = (0.04, 0.04, 0.04)
 
 
 @dataclass(frozen=True, slots=True)
+class UOscillator:
+    """The authored U-coordinate oscillator and its motion parameters."""
+
+    kind: float
+    rate: float
+    amplitude: float
+    isolated: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class TextureSlot:
-    """One texture slot of a material: its usage, the texture id and the UV tiling and offset."""
+    """A texture binding, UV transform and optional U-coordinate animation."""
 
     slot: str
     file: str
@@ -55,6 +66,7 @@ class TextureSlot:
     texture: str | None
     tiling: tuple[float, float] = (1.0, 1.0)
     offset: tuple[float, float] = (0.0, 0.0)
+    u_oscillator: UOscillator | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,12 +168,30 @@ class MaterialDesc:
     emission: StaticEmission | None = None
 
     def slot(self, usage: str) -> TextureSlot | None:
-        """Returns the first texture slot of ``usage`` that has a written texture."""
+        """Returns a written texture for the primary finish of this material."""
+        if (
+            usage in _ILLUM_BLEND_SLOTS and "BLENDLAYER" in self.gen_mask
+            and not self.layers and self.shader.casefold() == "illum"
+        ):
+            for name in _ILLUM_BLEND_SLOTS[usage]:
+                for slot in self.textures:
+                    if slot.usage == usage and slot.texture and slot.slot.casefold() == name:
+                        return slot
+            return None
         return next((s for s in self.textures if s.usage == usage and s.texture), None)
 
     def number(self, name: str) -> float | None:
         """Returns the shader parameter ``name`` as a finite number, or ``None``."""
         return _number(self.parameters.get(name))
+
+    def first_component(self, name: str) -> float | None:
+        """Reads a scalar or the first channel of a colour, matching public parameters by ASCII case."""
+        key = name.lower()
+        for field_name in self.parameters:
+            if field_name.isascii() and field_name.lower() == key:
+                colour = self.colour_parameter(field_name)
+                return colour[0] if colour is not None else self.number(field_name)
+        return None
 
     def colour_parameter(self, name: str) -> Colour | None:
         """Returns the shader parameter ``name`` as a colour (``r,g,b``), or ``None``.
@@ -276,29 +306,36 @@ def _slot(item: object) -> TextureSlot | None:
         return None
     usage = item.get("usage")
     texture = item.get("texture")
-    tiling, offset = _tex_mod(_list(item.get("elements")))
+    transform = _tex_mod(_list(item.get("elements")))
     return TextureSlot(
         slot=_string(item.get("slot")),
         file=_string(item.get("file")),
         usage=usage if usage in USAGES else "other",
         texture=texture if isinstance(texture, str) and _TEXTURE_ID.fullmatch(texture) else None,
-        tiling=tiling,
-        offset=offset,
+        tiling=(_float(transform.get("TileU"), 1.0), _float(transform.get("TileV"), 1.0)),
+        offset=(_float(transform.get("OffsetU"), 0.0), _float(transform.get("OffsetV"), 0.0)),
+        u_oscillator=_u_oscillator(transform),
     )
 
 
-def _tex_mod(elements: list[Any]) -> tuple[tuple[float, float], tuple[float, float]]:
+def _tex_mod(elements: list[Any]) -> dict[str, str]:
     for element in elements:
-        if not isinstance(element, dict) or element.get("name") != "TexMod":
-            continue
-        values = _parameters(element.get("attributes"))
-        tiling = (_float(_number(values.get("TileU")), 1.0), _float(_number(values.get("TileV")), 1.0))
-        offset = (
-            _float(_number(values.get("OffsetU")), 0.0),
-            _float(_number(values.get("OffsetV")), 0.0),
-        )
-        return tiling, offset
-    return (1.0, 1.0), (0.0, 0.0)
+        if isinstance(element, dict) and element.get("name") == "TexMod":
+            return _parameters(element.get("attributes"))
+    return {}
+
+
+def _u_oscillator(transform: dict[str, str]) -> UOscillator | None:
+    kind = _number(transform.get("TexMod_UOscillatorType"))
+    if kind is None:
+        return None
+    rate = _number(transform.get("TexMod_UOscillatorRate"))
+    amplitude = _number(transform.get("TexMod_UOscillatorAmplitude"))
+    if rate is None or amplitude is None:
+        return None
+    other_motion = ("TexMod_RotateType", "TexMod_VOscillatorType", "TexMod_UOscillatorPhase")
+    isolated = all(_number(transform.get(key, "0")) == 0.0 for key in other_motion)
+    return UOscillator(kind, rate, amplitude, isolated)
 
 
 def _layer(item: object) -> Layer | None:

@@ -11,9 +11,14 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .glb_material_slots import TileTint, ViewportFactor, collect_viewport_colours
 from .glb_preflight import check_glb
 from .manifest_fields import PackageError
+from .material_panel import single_palette_tile
+from .material_surface import BuildContext
+from .material_tiles import illum_tile
 from .package_paths import resolve_file
+from .viewport_rgb_mask import rgb_mask_tint
 
 if TYPE_CHECKING:
     from .package import Mesh, Package
@@ -33,11 +38,12 @@ class MeshProblem:
 
 @dataclass(frozen=True, slots=True)
 class MeshPreflight:
-    """Validated paths and problems for the meshes the add-on uses."""
+    """Validated mesh paths, solid-view colours and import problems."""
 
     paths: dict[str, Path]
     problems: tuple[MeshProblem, ...]
     incomplete_counts: tuple[str, ...]
+    viewport_colours: dict[str, dict[int, ViewportFactor]]
 
 
 def preflight_meshes(package: Package) -> MeshPreflight:
@@ -55,27 +61,57 @@ def _preflight(package: Package, mesh_ids: Iterable[str]) -> MeshPreflight:
     paths: dict[str, Path] = {}
     problems: list[MeshProblem] = []
     incomplete: list[str] = []
+    colours: dict[str, dict[int, ViewportFactor]] = {}
+    alpha = {texture.id: texture.alpha for texture in package.textures.values()}
     for mesh_id in sorted(mesh_ids):
+        mesh = package.meshes[mesh_id]
         try:
-            path, counts_complete = _preflight_mesh(package.root, package.meshes[mesh_id])
-            paths[mesh_id] = path
+            tints = _tile_tints(package, mesh, alpha)
+            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, mesh, tints)
             if not counts_complete:
                 incomplete.append(mesh_id)
         except PackageError as error:
             problems.append(MeshProblem(mesh_id, str(error)))
-    return MeshPreflight(paths, tuple(problems), tuple(incomplete))
+    return MeshPreflight(paths, tuple(problems), tuple(incomplete), colours)
 
 
-def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool]:
+def _tile_tints(package: Package, mesh: Mesh, alpha: dict[str, str]) -> dict[int, TileTint]:
+    """Binds plain GLB tile factors to their authored material slots."""
+    palette = package.palettes.get(mesh.palette_id) if mesh.palette_id else None
+    if mesh.rig is not None:
+        return {}
+    context = BuildContext(package.material_descriptions, palette, alpha, loadable=package.textures.__contains__)
+    tints = {}
+    for slot in mesh.materials:
+        desc = context.materials.get(slot.material or "")
+        if not desc:
+            continue
+        if palette and (paint := single_palette_tile(desc, context)):
+            entry, _ = paint
+            tints[slot.index] = TileTint(entry.tint, 0.0)
+        elif tile := illum_tile(desc, context):
+            tints[slot.index] = tile.plain
+        elif tint := rgb_mask_tint(desc, context):
+            tints[slot.index] = tint
+    return tints
+
+
+def _preflight_mesh(
+    root: Path, mesh: Mesh, tile_tints: dict[int, TileTint],
+) -> tuple[Path, bool, dict[int, ViewportFactor]]:
     path = resolve_file(root, mesh.file)
     if not path.is_file():
         raise PackageError(f"{path.name} is missing or is not a regular file.")
     rig = mesh.rig
     verified_sha256 = None
+    colours: dict[int, ViewportFactor] = {}
     if rig is not None and (mount_origins := rig.worn_mount_provenance) is not None:
         info = check_glb(path, inspect_json=partial(mount_origins.inspect, bones=rig.bones))
         mount_origins.check_artifact(path, info.bytes)
         verified_sha256 = mount_origins.sha256
+    elif rig is None:
+        inspect = partial(collect_viewport_colours, colours, tile_tints=tile_tints)
+        info = check_glb(path, inspect_json=inspect)
     else:
         info = check_glb(path)
     if rig is not None and rig.body_zones is not None:
@@ -98,7 +134,7 @@ def _preflight_mesh(root: Path, mesh: Mesh) -> tuple[Path, bool]:
     counts_complete = (
         info.geometry is not None and mesh.vertices is not None and mesh.triangles is not None
     )
-    return path, counts_complete
+    return path, counts_complete, colours
 
 
 def _check_count(path: Path, name: str, declared: int | None, actual: int) -> None:

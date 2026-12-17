@@ -1,8 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use super::{Lod, Mesh, Submesh};
+use super::{Lod, Mesh, Model, Submesh};
 use crate::{MaterialStatus, MeshOrigin};
+
+impl Model {
+    /// Returns the material IDs the submeshes of every level of detail use, ascending.
+    #[must_use]
+    pub fn material_ids(&self) -> Vec<u16> {
+        let mut ids: Vec<u16> = self
+            .lods
+            .iter()
+            .flat_map(|lod| &lod.meshes)
+            .flat_map(|mesh| &mesh.submeshes)
+            .map(|submesh| submesh.material_id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+}
 
 impl Lod {
     /// Returns the material IDs of geometry-bearing submeshes in mesh order, with repeats.
@@ -25,11 +42,43 @@ impl Lod {
     }
 }
 
+fn avoids_repairs(indices: &[u32], repairs: &[u32]) -> bool {
+    repairs.is_empty()
+        || indices
+            .iter()
+            .all(|index| repairs.binary_search(index).is_err())
+}
+
 impl Mesh {
     /// Returns the physical IVO source that supplied the mesh's stream vertices.
     #[must_use]
     pub const fn origin(&self) -> Option<MeshOrigin> {
         self.origin
+    }
+
+    /// Checks primary UVs for a nonempty slice of this mesh's triangle indices.
+    /// Pass mesh-local indices before applying any vertex offset.
+    #[must_use]
+    pub fn has_intact_primary_uvs(&self, indices: &[u32]) -> bool {
+        if indices.is_empty()
+            || self.uvs.len() != self.positions.len()
+            || self.non_finite_primary_uvs != self.repaired_primary_uvs.len()
+        {
+            return false;
+        }
+        avoids_repairs(indices, &self.repaired_primary_uvs)
+    }
+
+    /// Checks that both decoded UV sets cover these mesh-local indices without repairs.
+    #[must_use]
+    pub fn has_intact_uv_pair(&self, indices: &[u32]) -> bool {
+        self.second_uvs
+            .as_ref()
+            .is_some_and(|uvs| uvs.len() == self.positions.len())
+            && self.has_intact_primary_uvs(indices)
+            && self.non_finite_uvs
+                == self.repaired_primary_uvs.len() + self.repaired_secondary_only_uvs.len()
+            && avoids_repairs(indices, &self.repaired_secondary_only_uvs)
     }
 
     /// Returns the nonempty index range of this submesh when the mesh carries geometry.

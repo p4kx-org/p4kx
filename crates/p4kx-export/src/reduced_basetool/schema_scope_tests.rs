@@ -7,10 +7,127 @@ use super::{TestResult, basetool_catalog_schema, fixture};
 
 const INVENTORIES: &str = "placements.locationInventories";
 
+const ADDITIONS: [&str; 6] = [
+    "configurations.ammoContainers",
+    "configurations.explosives",
+    "configurations.miningLasers",
+    "configurations.missileConfigurations",
+    "configurations.resourceContainers",
+    "definitions.missionLocalities",
+];
+
+fn remove_table(catalog: &mut Value, path: &str) -> TestResult {
+    let (parent, name) = path.split_once('.').ok_or("nested path")?;
+    catalog[parent]
+        .as_object_mut()
+        .ok_or("section")?
+        .remove(name)
+        .ok_or("expected selected table")?;
+    Ok(())
+}
+
+fn remove_manifests(catalog: &mut Value, path: &str) -> TestResult {
+    catalog["exportHealth"]["scope"]
+        .as_array_mut()
+        .ok_or("scope")?
+        .retain(|entry| entry != path);
+    catalog["completeness"]
+        .as_array_mut()
+        .ok_or("coverage")?
+        .retain(|entry| entry["path"] != path);
+    Ok(())
+}
+
+fn legacy() -> TestResult<Value> {
+    let mut document = fixture()?;
+    let catalog = &mut document["catalog"];
+    for path in ADDITIONS {
+        remove_table(catalog, path)?;
+        remove_manifests(catalog, path)?;
+    }
+    set_loadout_selection(catalog, "shipAndVehicleRoots")?;
+    Ok(document)
+}
+
+fn set_loadout_selection(catalog: &mut Value, selection: &str) -> TestResult {
+    let entry = catalog["completeness"]
+        .as_array_mut()
+        .ok_or("coverage")?
+        .iter_mut()
+        .find(|row| row["path"] == "loadouts")
+        .ok_or("loadouts")?;
+    entry["selection"] = json!(selection);
+    Ok(())
+}
+
+#[test]
+fn legacy_profiles_require_ship_only_coverage() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = legacy()?;
+    for (inventories, scope_len, coverage_len) in [(true, 77, 66), (false, 76, 65)] {
+        let catalog = &mut document["catalog"];
+        if !inventories {
+            remove_table(catalog, INVENTORIES)?;
+            remove_manifests(catalog, INVENTORIES)?;
+        }
+        let scope = catalog["exportHealth"]["scope"].as_array().ok_or("scope")?;
+        let coverage = catalog["completeness"].as_array().ok_or("coverage")?;
+        assert_eq!(scope.len(), scope_len, "legacy scope length");
+        assert_eq!(coverage.len(), coverage_len, "legacy coverage length");
+        assert!(validator.is_valid(&document), "legacy {scope_len} paths");
+        let mut invalid = document.clone();
+        set_loadout_selection(&mut invalid["catalog"], "all")?;
+        assert!(
+            !validator.is_valid(&invalid),
+            "mixed legacy {scope_len} paths"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let document = fixture()?;
+    let catalog = &document["catalog"];
+    for (path, selection) in [
+        ("configurations.ammoContainers", "all"),
+        ("configurations.explosives", "missileItems"),
+        ("configurations.miningLasers", "miningLaserItems"),
+        ("configurations.missileConfigurations", "all"),
+        ("configurations.resourceContainers", "fuelTankOwners"),
+        ("definitions.missionLocalities", "contractLocalities"),
+        ("loadouts", "all"),
+    ] {
+        let row = catalog["completeness"]
+            .as_array()
+            .ok_or("coverage")?
+            .iter()
+            .find(|row| row["path"] == path)
+            .ok_or("expected coverage entry")?;
+        assert_eq!(row["selection"], selection, "selection for {path}");
+    }
+    for path in ADDITIONS {
+        let mut missing = document.clone();
+        remove_table(&mut missing["catalog"], path)?;
+        assert!(!validator.is_valid(&missing), "missing {path}");
+        remove_manifests(&mut missing["catalog"], path)?;
+        assert!(!validator.is_valid(&missing), "partial extension {path}");
+        let mut old = legacy()?;
+        let (section, name) = path.split_once('.').ok_or("nested path")?;
+        old["catalog"][section][name] = catalog[section][name].clone();
+        assert!(
+            !validator.is_valid(&old),
+            "unexpected {path} in legacy scope"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn v1_table_presence_selects_the_exact_scope_and_coverage_together() -> TestResult {
     let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
-    let current = fixture()?;
+    let current = legacy()?;
     for table in [true, false] {
         for scope in [true, false] {
             for coverage in [true, false] {

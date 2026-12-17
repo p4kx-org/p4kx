@@ -4,15 +4,18 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use p4kx_assembly::{ArchiveFiles, Entities, VehicleImplementation};
-use p4kx_extraction::{Record, RecordTree};
+use p4kx_extraction::{CancelToken, Record, RecordTree};
 
-use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins};
+use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_v3::authored_fields::ship_source_read::ShipAggregateOperands;
+use crate::export_ledger::ExportLedger;
+use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins, VehicleProjection};
 use crate::paint_port::VehiclePorts;
 use crate::ship_base::{
-    ShipCargoObservation, ShipLoadoutRead, ShipRead, ShipReader, StandaloneLoadoutCapture,
-    VehicleReadParts,
+    ShipCargoObservation, ShipCargoSource, ShipLoadoutRead, ShipRead, ShipReader,
+    StandaloneLoadoutCapture, VehicleReadParts,
 };
-use crate::{CatalogFailure, CatalogReadFailure};
+use crate::{CatalogError, CatalogFailure, CatalogReadFailure, ExportAccountingError};
 
 #[cfg(test)]
 mod tests;
@@ -37,7 +40,7 @@ struct ObservedReader<'f> {
 
 pub(crate) struct CatalogRead<'f> {
     pub(crate) read: Result<ShipRead, CatalogReadFailure<'f>>,
-    pub(crate) ledger: crate::export_ledger::ExportLedger,
+    pub(crate) ledger: ExportLedger,
     pub(crate) aggregates: Option<crate::loadout::ledger::ShipAggregateValues>,
     pub(crate) loadout_origins: Option<Vec<LoadoutPlacementOrigins>>,
 }
@@ -104,21 +107,25 @@ impl<'f> ShipPool<'f> {
         result
     }
 
-    /// Captures actual resolver and cargo dependencies while reusing their physical cache proofs.
-    pub(crate) fn read_catalog(
+    fn acquire_reader(
         &self,
-        operands: &crate::catalog_v3::authored_fields::ship_source_read::ShipAggregateOperands,
-        record: &Record<'f>,
-        tree: &RecordTree<'f>,
-        sources: &crate::export_ledger::ExportLedger,
-        input: &'f crate::build::original_input::OriginalCatalogInput<'f, 'f>,
-        cancel: Option<&p4kx_extraction::CancelToken>,
-    ) -> Result<CatalogRead<'f>, crate::CatalogError> {
-        let taken = crate::export_evidence_lock::lock(&self.observed)?.pop();
-        let mut observed = taken.unwrap_or_else(|| {
+        sources: &ExportLedger,
+        input: &'f OriginalCatalogInput<'f, 'f>,
+        cancel: Option<&CancelToken>,
+        projection: VehicleProjection,
+    ) -> Result<ObservedReader<'f>, CatalogError> {
+        // Cached XML evidence depends on the fields observed when the vehicle was parsed.
+        let mut readers = crate::export_evidence_lock::lock(&self.observed)?;
+        let index = readers
+            .iter()
+            .rposition(|item| item.capture.vehicle_projection() == projection);
+        let taken = index.map(|index| readers.swap_remove(index));
+        drop(readers);
+        let observed = taken.unwrap_or_else(|| {
             let capture = Capture::for_input(input, sources, cancel, crate::Kind::Ships);
             let capture = Arc::new(
                 capture
+                    .with_vehicle_projection(projection)
                     .with_standalone_loadout(self.standalone_loadout)
                     .with_vehicle_paint_ports(self.vehicle_paint_ports),
             );
@@ -136,6 +143,47 @@ impl<'f> ShipPool<'f> {
         });
         observed.capture.check_input(input)?;
         observed.capture.seed_proofs(sources)?;
+        Ok(observed)
+    }
+
+    /// Collects cargo capacity and its dependencies without measuring the vehicle.
+    pub(crate) fn read_index_cargo(
+        &self,
+        operands: &ShipAggregateOperands,
+        record: &Record<'f>,
+        tree: &RecordTree<'f>,
+        ledger: &mut ExportLedger,
+        input: &'f OriginalCatalogInput<'f, 'f>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Result<ShipCargoSource, CatalogReadFailure<'f>>, CatalogError> {
+        let mut observed = self.acquire_reader(ledger, input, cancel, VehicleProjection::Cargo)?;
+        observed.capture.begin_vehicle(record, operands)?;
+        let mut observation = ShipCargoObservation::new(&observed.capture);
+        let read = observed
+            .reader
+            .read_observed_cargo(record, tree, &mut observation);
+        let cargo = observed
+            .capture
+            .finish_cargo(record, read.as_ref().ok(), observation)?;
+        ledger.merge(observed.capture.finish()?);
+        crate::export_evidence_lock::lock(&self.observed)?.push(observed);
+        match read {
+            Err(error) => Ok(Err(error)),
+            Ok(_) => Ok(Ok(cargo.ok_or(ExportAccountingError::UnobservedFailure)?)),
+        }
+    }
+
+    /// Captures actual resolver and cargo dependencies while reusing their physical cache proofs.
+    pub(crate) fn read_catalog(
+        &self,
+        operands: &ShipAggregateOperands,
+        record: &Record<'f>,
+        tree: &RecordTree<'f>,
+        sources: &ExportLedger,
+        input: &'f OriginalCatalogInput<'f, 'f>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<CatalogRead<'f>, CatalogError> {
+        let mut observed = self.acquire_reader(sources, input, cancel, VehicleProjection::Full)?;
         observed.capture.begin_vehicle(record, operands)?;
         let mut physics_used = false;
         let mut cargo = ShipCargoObservation::new(&observed.capture);

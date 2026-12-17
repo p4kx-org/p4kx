@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use p4kx_extraction::Guid;
 
@@ -90,6 +90,7 @@ pub(crate) struct Collected<'f> {
     pub(crate) item_components: ItemComponentRows<'f>,
     pub(crate) item_health: StagedCatalogTable,
     pub(crate) entity_configurations: EntityConfigurationRows<'f>,
+    pub(crate) interaction_presets: BTreeSet<u32>,
     pub(crate) ships: Vec<Ship<'f>>,
     pub(crate) ship_base_facts: Vec<crate::catalog_projections::ship_base_facts::ShipBaseFacts>,
     pub(crate) commodities: Vec<Commodity<'f>>,
@@ -185,6 +186,7 @@ impl<'f> Collected<'f> {
             item_components: ItemComponentRows::default(),
             item_health: StagedCatalogTable::empty(DatasetAvailability::Absent),
             entity_configurations: EntityConfigurationRows::default(),
+            interaction_presets: BTreeSet::new(),
             ships: Vec::new(),
             ship_base_facts: Vec::new(),
             commodities: Vec::new(),

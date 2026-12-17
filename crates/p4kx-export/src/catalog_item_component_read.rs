@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use p4kx_extraction::{CancelToken, DataForge, DataType, RecordTree, TreeBuilder, Value};
 
-use super::item_definition::ItemDefinition;
+use super::item_definition::{DefinitionFields, ItemDefinition};
 use super::{Component, ItemComponentsRead, ItemEquipmentFamily, OrdnanceOutput, resolution};
 use crate::CatalogError;
 use crate::catalog_number_capture::CapturedNumber;
@@ -28,9 +28,9 @@ use crate::template_field_capture::TemplateFieldCapture;
 #[path = "catalog_item_equipment_read.rs"]
 mod equipment;
 pub(crate) use equipment::{
-    read_degradation, read_distortion, read_emp, read_explosives, read_hacking_chips, read_health,
-    read_jump_drives, read_missile_configurations, read_quantum_drives,
-    read_quantum_interdiction_generators, read_shield_generators,
+    read_ammo_containers, read_degradation, read_distortion, read_emp, read_explosives,
+    read_hacking_chips, read_health, read_jump_drives, read_missile_configurations,
+    read_quantum_drives, read_quantum_interdiction_generators, read_shield_generators,
 };
 
 /// Canonical authored weapon and ammunition components of one physical Item.
@@ -71,6 +71,7 @@ pub(crate) fn read<'source, T>(
                 projection,
                 &numbers,
                 &mut result.notes,
+                DefinitionFields::Presentation,
             )?;
             result.rows.numbers = numbers.into_inner();
             let projected = project(&definition, originals, &mut result)?;

@@ -160,7 +160,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     ) -> Result<SourcedValue<GameTextRef>, CatalogError> {
         key.try_map(|key| {
             self.register(Domain::GameText, key, record_index, field)?;
-            Ok(GameTextRef(identifier(Domain::GameText, key)))
+            Ok(GameTextRef(game_text_identifier(key)))
         })
     }
 
@@ -195,7 +195,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     ) -> Result<SourcedValue<GameTextRef>, CatalogError> {
         key.map(&self.origins().uses, |key, payload, selector| {
             self.register_uses(Domain::GameText, key, payload, selector)?;
-            Ok(GameTextRef(identifier(Domain::GameText, key)))
+            Ok(GameTextRef(game_text_identifier(key)))
         })
     }
 
@@ -247,7 +247,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
             observed.selector,
             Lookup::from_projection(&translations),
         )?;
-        Ok((GameTextRef(identifier(Domain::GameText, key.text)), value))
+        Ok((GameTextRef(game_text_identifier(key.text)), value))
     }
 
     fn register_uses(
@@ -321,6 +321,10 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         drop(state);
         Ok(())
     }
+}
+
+pub(crate) fn game_text_identifier(key: &str) -> String {
+    identifier(Domain::GameText, key)
 }
 
 fn identifier(domain: Domain, key: &str) -> String {

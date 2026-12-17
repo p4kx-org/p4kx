@@ -571,7 +571,13 @@ With `--materials textures` the textures of all parts are embedded at the mip `-
 parts use it), `texture_pixels` their pixels, `textured_materials` the materials that have a
 texture, and `texture_fallbacks` the textures that were left out (objects with `material`,
 `role`, `file` and `reason`, as for `p4kx model glb`): their materials keep the plain colour. All
-four are 0 or empty without textures.
+four are 0 or empty with `--materials sampled` (the default) or `--materials colours`.
+With `--materials sampled`, primitives using different regions of one diffuse atlas
+can produce distinct GLB materials from the same source slot. This can affect
+`shared_materials`. For cutouts, the colour comes from texels passing the alpha test
+at mip 4. A missing opacity channel or an empty selection leaves the plain colour
+in place. The export embeds no images, so `shared_textures` also stays 0 and
+unavailable samples produce no `texture_fallbacks`.
 `default_material_ids` and `hidden_primitives` are summed over all models as for
 `p4kx model glb`. `bones` and `skinned_meshes` count the bones written as nodes and the meshes
 that carry bone weights: a creature Entity whose root geometry holds a skeleton is written with its

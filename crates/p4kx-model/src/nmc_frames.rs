@@ -17,6 +17,7 @@ const LOCAL_TRANSFORM_AT: usize = 48;
 const SCALE_AT: usize = LOCAL_TRANSFORM_AT + 48;
 const PARENT_AT: usize = 116;
 const GEOMETRY_TYPE_AT: usize = PARENT_AT + size_of::<u16>();
+const LOCAL_BOUNDS_AT: usize = GEOMETRY_TYPE_AT + size_of::<u16>();
 const COUNT_AT: usize = 4;
 
 const STORED_ID_AT: usize = SCALE_AT + 3 * size_of::<u32>();
@@ -132,6 +133,13 @@ impl NmcFrame<'_> {
     #[must_use]
     pub fn geometry_type(&self) -> u16 {
         u16::from_le_bytes(bytes_at(self.bytes, self.padding + GEOMETRY_TYPE_AT))
+    }
+
+    /// Reads the local minimum and maximum corners following the geometry type.
+    pub(crate) fn local_bounds(&self) -> [[f32; 3]; 2] {
+        let [min_x, min_y, min_z, max_x, max_y, max_z] =
+            words(self.bytes, self.padding + LOCAL_BOUNDS_AT).map(f32::from_bits);
+        [[min_x, min_y, min_z], [max_x, max_y, max_z]]
     }
 
     /// Returns the original row-major words of the local affine field.

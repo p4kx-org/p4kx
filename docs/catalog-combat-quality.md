@@ -186,6 +186,11 @@ zero and false values. Missing operands supply no numeric default.
 - For `beam`, read `kind.value.damagePerSecond` and `kind.value.damagePerSecondUnit`
   on the matched action node. A `channels` payload contains individual channel cells.
   A `parameters` payload retains `damageTotal`. Other payloads supply no typed amount.
+  The same `kind.value` carries `fullDamageRange` and `zeroDamageRange` as independent
+  sourced quantities. `fullDamageRangeUnit` and `zeroDamageRangeUnit` are both `metres`.
+  Each cell keeps its source state and encryption indicator. A present zero is distinct
+  from an absent field. An unreadable field fails the completeness check for the reduced
+  dataset. Consumers can encounter earlier catalogs without these four properties.
 
 ## Ship scenario
 

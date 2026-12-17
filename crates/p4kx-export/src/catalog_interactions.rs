@@ -221,6 +221,20 @@ impl<'source> InteractionConfiguration<'source> {
 }
 
 impl InteractionConfiguration<'_> {
+    pub(super) fn preset_indices(&self) -> impl Iterator<Item = u32> {
+        self.interactable()
+            .and_then(SourcedValue::value)
+            .and_then(|owner| owner.shared_interactions().value())
+            .into_iter()
+            .flatten()
+            .filter_map(SourcedValue::value)
+            .filter_map(|interaction| interaction.condition_list().value())
+            .filter_map(|conditions| conditions.preset_list().value())
+            .flatten()
+            .filter_map(SourcedValue::value)
+            .filter_map(|link| link.resolved_index())
+    }
+
     pub(super) fn stage(&self, rows: &mut OrderedComponentRows<'_>) -> Result<(), CatalogError> {
         rows.append(self.owner.key(), self)
     }

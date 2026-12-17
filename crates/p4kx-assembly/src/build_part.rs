@@ -1,13 +1,71 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_model::Transform;
+use std::sync::Arc;
 
-use super::{RenderedGeometry, SelectedLibrary};
+use p4kx_extraction::ModelArchiveSource;
+use p4kx_model::{Model, Transform};
+
+use super::SelectedLibrary;
+use crate::assembly::ModelDefinition;
+use crate::build_library_name::LibrarySource;
+use crate::build_models::Loaded;
 use crate::build_place::PlacedPart;
+use crate::build_zones::BodyCut;
 use crate::flatten::Draft;
+use crate::geometry::GeometrySelectors;
 use crate::palette::ChosenPalette;
-use crate::{AttachedModel, Part};
+use crate::{AttachedModel, Issue, Part};
+
+#[derive(Default)]
+pub(super) struct RenderedGeometry {
+    model: Option<Arc<Model>>,
+    sources: Arc<[ModelArchiveSource]>,
+    definition: ModelDefinition,
+    selectors: GeometrySelectors,
+}
+
+pub(super) fn rendered_geometry(
+    cut: Option<&BodyCut>,
+    index: usize,
+    draft: &Draft<'_>,
+    model: Option<&Loaded>,
+    material_source: Option<LibrarySource>,
+    issues: &mut Vec<Issue>,
+) -> RenderedGeometry {
+    let Some(loaded) = model else {
+        return RenderedGeometry::default();
+    };
+    let rendered = cut.map_or_else(
+        || Arc::clone(&loaded.model),
+        |cut| cut.model_of(index, draft, loaded, issues),
+    );
+    let sources = model_inputs(loaded, &rendered);
+    let selectors = draft
+        .geometry
+        .map_or_else(GeometrySelectors::default, |geometry| {
+            geometry.selectors(material_source == Some(LibrarySource::Geometry))
+        });
+    RenderedGeometry {
+        definition: ModelDefinition::of(loaded, &rendered, material_source),
+        model: Some(rendered),
+        sources,
+        selectors,
+    }
+}
+
+fn model_inputs(loaded: &Loaded, rendered: &Model) -> Arc<[ModelArchiveSource]> {
+    if std::ptr::eq(loaded.model.as_ref(), rendered) {
+        Arc::clone(&loaded.archive_sources)
+    } else {
+        loaded
+            .archive_sources
+            .iter()
+            .filter(|source| source.supplies(rendered))
+            .cloned()
+            .collect()
+    }
+}
 
 pub(super) fn build_part(
     draft: &Draft<'_>,

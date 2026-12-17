@@ -19,6 +19,15 @@ use crate::support::{Fixture, TestResult, fixture, glb_options};
 #[path = "package_glow_authored_only.rs"]
 mod authored_only;
 
+#[path = "package_display.rs"]
+mod display;
+
+#[path = "package_illum_blend.rs"]
+mod illum_blend;
+
+#[path = "package_macro_emission.rs"]
+mod macro_emission;
+
 const MODEL_PATH: &str = "Objects/Test/glow.cgf";
 
 #[test]
@@ -43,16 +52,30 @@ fn owner_glow_declaration_and_original_primitive_binding_are_published_by_the_pa
 }
 
 fn glow_fixture(properties: &[&str]) -> Result<Fixture, Box<dyn Error>> {
+    let library=br#"<Material><SubMaterials><Material/><Material Shader="Illum" MtlFlags="1024"/><Material Shader="HardSurface" StringGenMask="%EMITTANCE_MAP" Glow="2" Emissive="0.2,0.4,0.8" Opacity="0.45"><Textures><Texture Map="TexSlot14" File="objects/test/emission.dds"/></Textures></Material></SubMaterials></Material>"#;
+    fixture_with_materials(properties, library)
+}
+
+fn fixture_with_materials(properties: &[&str], library: &[u8]) -> Result<Fixture, Box<dyn Error>> {
+    let image = TestEntry::stored(
+        "Data/Objects/Test/emission.dds",
+        emission_dds([128, 64, 32, 255])?,
+    );
+    fixture_with_image(properties, library, image)
+}
+
+fn fixture_with_image(
+    properties: &[&str],
+    library: &[u8],
+    image: TestEntry,
+) -> Result<Fixture, Box<dyn Error>> {
     let model = TestModel::cube().with_material_library("glow");
     fixture(vec![
         TestEntry::stored(r"Data\Game2.dcb", database(properties)),
         TestEntry::stored(format!("Data/{MODEL_PATH}"), model.cgf()),
         TestEntry::stored("Data/Objects/Test/glow.cgfm", model.cgfm()),
-        TestEntry::stored("Data/Objects/Test/emission.dds", emission_dds([128, 64, 32, 255])?),
-        TestEntry::stored(
-            r"Data\Objects\Test\glow.cgf.mtl",
-            br#"<Material><SubMaterials><Material/><Material Shader="Illum" MtlFlags="1024"/><Material Shader="HardSurface" StringGenMask="%EMITTANCE_MAP" Glow="2" Emissive="0.2,0.4,0.8" Opacity="0.45"><Textures><Texture Map="TexSlot14" File="objects/test/emission.dds"/></Textures></Material></SubMaterials></Material>"#,
-        ).encrypted(),
+        image,
+        TestEntry::stored(r"Data\Objects\Test\glow.cgf.mtl", library).encrypted(),
     ])
 }
 

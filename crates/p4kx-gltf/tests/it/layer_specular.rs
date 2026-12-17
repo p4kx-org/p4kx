@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_gltf::{TextureLoadError, TextureRole, layered_base_key, layered_base_texture};
-use p4kx_model::{TintEntry, TintPalette};
+use p4kx_gltf::{Scene, SceneNode, ScenePart, TextureLoadError, TextureRole, layered_base_key};
+use p4kx_model::{TintEntry, TintPalette, Transform};
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use crate::layer_textures::{base_of, export, image, status, uniform, unused};
-use crate::scene_support::TestResult;
-use crate::textures::support::{Stub, material, near, packed_image};
+use crate::scene_support::{TestResult, read_cube, write};
+use crate::textures::support::{Stub, material, near, packed_image, textured};
+
+mod colour_samples;
+mod cutout;
+mod display;
+mod macro_ao;
+mod macro_emission;
+mod missing_maps;
+mod monitor;
+mod ping;
+mod plastic_display;
+mod preview;
+mod projection;
+mod reflection;
+mod sampled_atlas;
+mod sampled_cutout;
+mod sampled_palette;
+mod tinted_panel;
 
 const NAME: &str = "FixtureLayered";
 const DIFFUSE: &str = "objects/test/layer_diff.dds";
@@ -25,9 +42,13 @@ fn parent(shader: &str, flags: &str) -> TestMtlMaterial {
 }
 
 fn files(shader: &str, slot: &str, path: &str) -> Vec<(&'static str, Vec<u8>)> {
+    layer_files(shader, slot, path, 1.0)
+}
+
+fn layer_files(shader: &str, slot: &str, path: &str, diffuse: f32) -> Vec<(&'static str, Vec<u8>)> {
     let mut child = TestMtlMaterial::new("LayerFixture")
         .shader(shader)
-        .diffuse([1.0; 3])
+        .diffuse([diffuse; 3])
         .specular([1.0; 3])
         .texture("TexSlot1", "Objects/Test/layer_diff.tif");
     if !path.is_empty() {
@@ -47,6 +68,33 @@ fn stub() -> Result<Stub, Box<dyn std::error::Error>> {
         .sized()
         .with(DIFFUSE, &uniform(DIFFUSE_PIXEL)?)
         .with(SPECULAR, &image([dark, bright, bright, dark])?))
+}
+
+#[test]
+fn glb_neutral_palette_keeps_the_layer_reflectance_map() -> TestResult {
+    let model = read_cube()?;
+    let resolved = status(
+        &cube_materials(preview::painted_hull()),
+        files("Layer", "TexSlot6", ORIGINAL_SPECULAR),
+    );
+    for (specular, expected) in [(1.0, REFLECTED_PIXEL), (0.04, DIFFUSE_PIXEL)] {
+        let entry = TintEntry {
+            tint: [1.0; 3],
+            specular: [specular; 3],
+            glossiness: 255.0,
+        };
+        let palette = TintPalette::new("paint", [entry; 3], [1.0; 3]);
+        let part = ScenePart::new(&model, &resolved).with_palette(&palette);
+        let mut scene = Scene::new();
+        scene.push(SceneNode::new("hull", None, Transform::IDENTITY).with_part(part))?;
+        let (glb, _) = write(&scene, &textured(), &stub()?)?;
+        let base = base_of(&glb, NAME)?;
+        assert!(
+            near(base.pixel(1, 0), expected),
+            "paint specular {specular}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -112,8 +160,8 @@ fn check_preview(
         .library()
         .and_then(|library| library.materials.first())
         .ok_or("selected plain material")?;
-    let preview =
-        layered_base_texture(material, loader, 0).ok_or("native preview's layered bake")?;
+    let preview = p4kx_gltf::layered_base_texture(material, loader, 0)
+        .ok_or("native preview's layered bake")?;
     assert_ne!(
         layered_base_key(material),
         layered_base_key(plain),
@@ -229,6 +277,7 @@ fn missing_child_specular_reports_the_original_declaration_and_keeps_the_flat_fi
 {
     let parent = parent("HardSurface", FLAG);
     let loader = stub()?.failing(SPECULAR, TextureLoadError::NotFound);
+    check_diffuse_preview(&loader)?;
     let (control, _) = export(
         &cube_materials(parent.clone()),
         files("Layer", "", ""),
@@ -265,53 +314,6 @@ fn missing_child_specular_reports_the_original_declaration_and_keeps_the_flat_fi
     Ok(())
 }
 
-#[test]
-fn a_selected_palette_keeps_its_authored_base_colour_projection() -> TestResult {
-    let hard = TestMtlMaterial::new(NAME)
-        .shader("HardSurface")
-        .string_gen_mask(FLAG)
-        .layer_with(&[
-            ("Name", "Primary"),
-            ("Path", "layers/primary.mtl"),
-            ("PaletteTint", "1"),
-        ]);
-    let entry = TintEntry {
-        tint: [0.2, 0.3, 0.4],
-        specular: [0.05; 3],
-        glossiness: 102.0,
-    };
-    let palette = TintPalette::new("fixture", [entry; 3], [1.0; 3]);
-    let selected = |path| {
-        let resolved = status(
-            std::slice::from_ref(&hard),
-            files("Layer", "TexSlot6", path),
-        );
-        let authored = resolved.library()?.materials.first()?;
-        palette.apply(authored)
-    };
-    let with_map = selected(ORIGINAL_SPECULAR).ok_or("painted layer with authored map")?;
-    let without_map = selected("").ok_or("painted layer without authored map")?;
-    let loader = stub()?;
-    let render = |material| {
-        layered_base_texture(material, &loader, 0)
-            .map(|loaded| loaded.image)
-            .ok_or("the painted base colour image")
-    };
-    assert_eq!(
-        render(&with_map)?,
-        render(&without_map)?,
-        "the palette's existing base projection ignores the separate specular lobe"
-    );
-    assert!(
-        loader
-            .calls()
-            .iter()
-            .all(|(path, _)| !path.eq_ignore_ascii_case(SPECULAR)),
-        "the painted layer does not sample this specular map into base colour"
-    );
-    Ok(())
-}
-
 const LAYER_DECODE_PIXELS: u32 = 1 << 27;
 
 #[test]
@@ -332,6 +334,24 @@ fn optional_specular_budget_preserves_usable_diffuse_in_glb_and_preview() -> Tes
     Ok(())
 }
 
+fn check_diffuse_preview(loader: &Stub) -> TestResult {
+    let resolved = status(
+        &[parent("HardSurface", FLAG)],
+        files("Layer", "TexSlot6", ORIGINAL_SPECULAR),
+    );
+    let material = resolved
+        .library()
+        .and_then(|library| library.materials.first())
+        .ok_or("layered material")?;
+    let image = p4kx_gltf::layered_base_texture(material, loader, 0).ok_or("preview image")?;
+    assert_eq!(
+        image.image.pixels().first_chunk::<4>(),
+        Some(&DIFFUSE_PIXEL),
+        "a missing or over-budget reflectance map must leave the diffuse colour visible"
+    );
+    Ok(())
+}
+
 fn check_diffuse_budget_fallback(loader: &Stub, reason: &str) -> TestResult {
     let hard = parent("HardSurface", FLAG);
     let selected_files = || files("Layer", "TexSlot6", ORIGINAL_SPECULAR);
@@ -340,7 +360,7 @@ fn check_diffuse_budget_fallback(loader: &Stub, reason: &str) -> TestResult {
         files("Layer", "", ""),
         loader,
     )?;
-    let (glb, summary) = export(&cube_materials(hard.clone()), selected_files(), loader)?;
+    let (glb, summary) = export(&cube_materials(hard), selected_files(), loader)?;
     let base = base_of(&glb, NAME)?;
     let control = base_of(&control, NAME)?;
     assert_eq!(
@@ -371,7 +391,7 @@ fn check_diffuse_budget_fallback(loader: &Stub, reason: &str) -> TestResult {
         failure.reason.contains(reason),
         "distinct diagnostic for {reason}"
     );
-    check_preview(hard, loader, &base)?;
+    check_diffuse_preview(loader)?;
     assert!(
         loader
             .calls()

@@ -28,6 +28,7 @@ pub(crate) type Companion = (String, ChunkFile<Vec<u8>>);
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Rig<'a> {
     pub(crate) nodes: Option<usize>,
+    pub(crate) frames: Option<crate::NmcFrames<'a>>,
     pub(crate) bones: &'a [Bone],
     pub(crate) position_box: PositionBox,
 }
@@ -44,8 +45,8 @@ pub(crate) fn build<B: AsRef<[u8]>>(
     let mut read = Vec::new();
     let nmc = nmc::read_file_nodes(file, &mut read, capture.nodes)
         .map_err(|error| corrupt(name, error.index, "NodeMeshCombo")(error.source))?;
-    let (nodes, material_indices) = nmc.map_or((None, Vec::new()), |nmc| {
-        (Some(nmc.nodes), nmc.material_indices)
+    let (nodes, material_indices, frames) = nmc.map_or((None, Vec::new(), None), |nmc| {
+        (Some(nmc.nodes), nmc.material_indices, nmc.frames)
     });
     let bones = skeleton_source::read_model_skeleton(
         name,
@@ -56,6 +57,7 @@ pub(crate) fn build<B: AsRef<[u8]>>(
         capture.primary_skeleton,
     )?;
     let rig = Rig {
+        frames,
         nodes: nodes.as_ref().map(Vec::len),
         bones: &bones,
         position_box,
@@ -321,6 +323,11 @@ pub(crate) fn read_meshes(
     }
     for mesh in &mut meshes {
         mesh.origin = Some(origin);
+    }
+    if origin.lod != 0
+        && let Some(frames) = rig.frames
+    {
+        crate::nmc_lod::recover_local_space(frames, &mut meshes);
     }
     Ok(meshes)
 }

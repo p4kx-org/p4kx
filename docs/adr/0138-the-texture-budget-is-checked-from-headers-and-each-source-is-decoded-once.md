@@ -4,7 +4,7 @@ Decided for issue #379 (follow-up of the review of #377). Builds on ADR-0042 (te
 
 ## Decision
 
-**Budget before decode.** ADR-0042 caps a GLB at 256 images and 2^29 pixels. The cap was checked
+**Budget before decode.** ADR-0042 caps a GLB at 512 images and 2^29 pixels. The cap was checked
 only after an image had been decoded and encoded, so a model whose images all exceeded it still
 decoded up to four of them at a time and each of its textures, which peaks near 3 GiB.
 `TextureLoader` has a second method, `dimensions(path, mip)`, that returns the size `load` would

@@ -148,14 +148,19 @@ fn a_non_finite_texture_coordinate_reads_as_zero() -> TestResult {
     let skin = TestModel::two_bone_skin().with_uv(0, [f32::NAN, f32::INFINITY]);
     let model = read(&skin)?;
 
-    let uvs = &mesh(&model)?.uvs;
+    let mesh = mesh(&model)?;
+    let uvs = &mesh.uvs;
     assert_eq!(
         uvs.first(),
         Some(&[0.0, 0.0]),
         "a NaN and an infinity read as 0"
     );
     assert_eq!(uvs.get(1), Some(&[1.0, 0.0]), "the others are as stored");
-    assert_eq!(mesh(&model)?.non_finite_uvs, 1, "one vertex is counted");
+    assert_eq!(
+        mesh.non_finite_primary_uvs, 1,
+        "both components of vertex 0"
+    );
+    assert_eq!(mesh.non_finite_uvs, 1, "one vertex is counted");
     Ok(())
 }
 
@@ -171,10 +176,29 @@ fn a_vertex_with_bad_coordinates_in_both_sets_is_counted_once() -> TestResult {
     }
     let skin = base
         .with_uv(0, [f32::NAN, f32::INFINITY])
+        .with_uv(1, [0.25, f32::NEG_INFINITY])
         .with_second_uvs(second);
     let model = read(&skin)?;
 
-    assert_eq!(mesh(&model)?.non_finite_uvs, 2, "vertices 0 and 2");
+    let mesh = mesh(&model)?;
+    assert_eq!(mesh.non_finite_primary_uvs, 2, "vertices 0 and 1");
+    assert_eq!(
+        mesh.non_finite_uvs, 3,
+        "vertex 0 in both sets, 1 and 2 in one each"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_non_finite_second_set_leaves_the_primary_count_at_zero() -> TestResult {
+    let base = TestModel::two_bone_skin().with_normals(TestNormals::None);
+    let second = vec![[0.25, f32::NEG_INFINITY]; base.vertices().len()];
+    let model = read(&base.with_second_uvs(second))?;
+
+    let mesh = mesh(&model)?;
+    assert_eq!(mesh.non_finite_primary_uvs, 0);
+    assert_eq!(mesh.non_finite_uvs, mesh.positions.len());
+    assert!(mesh.has_intact_primary_uvs(&mesh.indices));
     Ok(())
 }
 
@@ -182,7 +206,9 @@ fn a_vertex_with_bad_coordinates_in_both_sets_is_counted_once() -> TestResult {
 fn a_mesh_with_finite_coordinates_counts_none() -> TestResult {
     let model = read(&TestModel::two_bone_skin())?;
 
-    assert_eq!(mesh(&model)?.non_finite_uvs, 0);
+    let mesh = mesh(&model)?;
+    assert_eq!(mesh.non_finite_primary_uvs, 0);
+    assert_eq!(mesh.non_finite_uvs, 0);
     Ok(())
 }
 

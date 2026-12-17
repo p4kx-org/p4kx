@@ -85,6 +85,7 @@ mod build_library_name;
 mod build_models;
 mod build_palettes;
 mod build_place;
+mod build_shell;
 mod build_zones;
 mod catalogue;
 mod cdf;
@@ -198,6 +199,8 @@ mod vehicle;
 mod vehicle_cache_lifetime;
 mod vehicle_paint;
 mod walk;
+#[path = "interior_check/bounds.rs"]
+mod world_box;
 mod xml;
 mod xml_port_replacement;
 
@@ -264,8 +267,8 @@ pub use interior::{
 };
 #[cfg(feature = "verification")]
 pub use interior_check::{
-    AnimatedPart, ContainerFit, HULL_SLACK, Hardpoint, HardpointFit, HardpointKind, InteriorFit,
-    Misfit, ROOM_VOLUME_SHARE, WorldBox,
+    AnimatedPart, ContainerFit, Hardpoint, HardpointFit, HardpointKind, InteriorFit, Misfit,
+    ROOM_VOLUME_SHARE,
 };
 pub use issue::IssueKind;
 pub use issue_record::Issue;
@@ -353,6 +356,7 @@ pub use vehicle::{
     VehicleStructureEvidence, VehicleThresholdKind, VehicleThresholdUse, VehicleTotalFieldPresence,
     VehicleTotalFieldUse, VehicleTotalMetric, VehicleTotals, VehicleXmlSite, WheelSettings,
 };
+pub use world_box::{HULL_SLACK, WorldBox};
 pub use xml_port_replacement::{XmlPortReplacement, XmlPortSelection};
 
 /// The deepest element nesting of a vehicle implementation or patch file that is read; deeper

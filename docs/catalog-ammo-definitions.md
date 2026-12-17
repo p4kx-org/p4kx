@@ -112,6 +112,15 @@ original subtree in a local `roots` and `values` arena. Condition values keep
 their original provenance and text classifications. This declaration records
 the source slots and condition inputs for consumers to interpret.
 
+Each `weaponMagazineSlots.value` also carries `defaultAttachments`,
+`defaultAttachmentsComplete` and `unplacedAttachments`. Join the mounted
+Record to the owning component's slots by exact Record index. The
+[default attachment evidence](catalog-basetool-scope.md#default-attachment-evidence)
+describes the tagged `declaredContainer` and the reasons that prevent placement.
+A filtered Catalog can lack a mounted target's component data. The
+`outsideScope` reason identifies this gap without inferring an ammunition
+choice from a different target.
+
 `projections.weaponMagazineResolutions` records the primary route actually
 consulted by the existing weapon view. The row identifies the first
 applicable weapon component by physical owner and slot. An own container

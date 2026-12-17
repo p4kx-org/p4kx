@@ -91,6 +91,36 @@ fn all_visits_preserve_physical_order_and_scope_tag_failures() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn catalog_templates_keep_occurrences_and_exclude_other_owners() -> TestResult {
+    let (forge, index) = super::repeated_locations_and_empty_broker()?;
+    let forge = forge
+        .record(generator_query::generator())
+        .record(template::leftover());
+    let (_folder, archive) = super::open(&forge)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let summary = parsed.visit_contract_location_queries(
+        ContractLocationBatch::CatalogTemplates,
+        None,
+        |row| -> TestResult {
+            assert_eq!(row.record_index, index, "only the admitted Template");
+            let direct = parsed.with_contract_location_queries(
+                ContractLocationSelection::owner(index),
+                None,
+                |snapshot| evidence(&snapshot),
+            )??;
+            assert_eq!(evidence(row)?, direct, "preserve each source occurrence");
+            Ok(())
+        },
+    )?;
+    assert_eq!(summary.owner_count, 1, "one admitted Template");
+    assert_eq!(summary.row_count, 1, "one content GUID");
+    assert_eq!(summary.occurrence_count, 2, "both location properties");
+    Ok(())
+}
+
 fn malformed_database() -> TestResult<(DataForgeBuilder, u32)> {
     let tags = tag_records();
     let first = u32::try_from(tags.len())?;

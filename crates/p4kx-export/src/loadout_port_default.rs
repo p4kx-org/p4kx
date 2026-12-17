@@ -60,6 +60,7 @@ impl LoadoutPort {
             name,
             name_proof: None,
             attachment_port_inventory_complete: false,
+            authored_target: None,
             source: "",
             min_size: size.clone(),
             max_size: size,

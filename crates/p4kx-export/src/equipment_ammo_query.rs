@@ -4,13 +4,40 @@
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::snapshot::EquipmentSnapshot;
-use super::{read, weapon_rows};
+use super::{read, record_query, weapon_rows};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
 pub use crate::catalog_v3::ammo_definition::{AmmoDefinition, AmmoSelection};
+use crate::catalog_v3::catalog_ammo_containers::AmmoContainer;
+use crate::catalog_v3::catalog_item_components::ItemEquipmentFamily;
+
+record_query::item_component!(
+    ContainerRows, 'source, AmmoContainer<'source>, ItemEquipmentFamily::AmmoContainers,
+    read_ammo_containers
+);
+
+impl ParsedCatalogQueries<'_> {
+    pub(crate) fn with_ammo_containers<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(EquipmentSnapshot<'_, AmmoContainer<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.project(cancel, |archive, entry, forge| {
+            read::with_parsed::<ContainerRows, T>(
+                archive,
+                entry,
+                forge,
+                CatalogRecordSelection::All,
+                self.languages(),
+                cancel,
+                inspect,
+            )
+        })
+    }
+}
 
 /// Selected original ammunition definitions and their source and text context.
 pub type AmmoDefinitionSnapshot<'source> = EquipmentSnapshot<'source, AmmoDefinition<'source>>;

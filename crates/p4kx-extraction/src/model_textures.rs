@@ -5,7 +5,9 @@ use std::error::Error;
 
 use p4kx_gltf::{LoadedTexture, TextureLoadError, TextureLoader};
 use p4kx_texture::{DdsPngEncoding, DdsTransfer, DxgiFormat, TextureFormat};
+use sha2::{Digest as _, Sha256};
 
+use crate::archive_material_reference::asset_path as archive_path;
 use crate::path_index::PathIndex;
 use crate::texture_preview::ObservedPreviewImage;
 use crate::{ConversionError, DdsSourceInfo, Texture};
@@ -14,6 +16,9 @@ use crate::{ConversionError, DdsSourceInfo, Texture};
 mod ddna_dds;
 #[path = "model_texture_dds.rs"]
 mod dds;
+#[cfg(test)]
+#[path = "model_texture_directory_tests.rs"]
+mod directory_tests;
 #[path = "model_texture_mip.rs"]
 mod mip_selection;
 #[path = "model_texture_origins.rs"]
@@ -149,6 +154,37 @@ impl<'a> ArchiveTextures<'_, 'a> {
 }
 
 impl TextureLoader for ArchiveTextures<'_, '_> {
+    fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
+        let base = archive_path(path);
+        let header = dds::unique(self.index, &base).ok()??;
+        if !header.is_sha256_verified()
+            || dds::unique(self.index, &format!("{base}.a"))
+                .ok()?
+                .is_some()
+        {
+            return None;
+        }
+        let mut digest = Sha256::new();
+        digest.update(header.sha256()?);
+        let mut ended = false;
+        // A 32-bit DDS extent has at most 32 distinct mip levels.
+        for part in 1..=u32::BITS {
+            let name = format!("{base}.{part}");
+            if dds::unique(self.index, &format!("{name}a")).ok()?.is_some() {
+                return None;
+            }
+            if let Some(entry) = dds::unique(self.index, &name).ok()? {
+                if ended || !entry.is_sha256_verified() {
+                    return None;
+                }
+                digest.update(entry.sha256()?);
+            } else {
+                ended = true;
+            }
+        }
+        Some(digest.finalize().into())
+    }
+
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError> {
         let observed = self.load_observed(path, mip)?;
         let (association, split) = observed.decoded.inputs.source_alpha();
@@ -186,10 +222,6 @@ fn loaded_texture(
     } else {
         Ok(loaded)
     }
-}
-
-fn archive_path(path: &str) -> String {
-    format!("Data\\{}", path.replace('/', "\\"))
 }
 
 /// Returns whether pixels of `format` have an alpha channel that holds data.

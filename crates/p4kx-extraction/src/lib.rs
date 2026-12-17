@@ -88,6 +88,7 @@ pub mod material_source_info;
 mod material_source_mapping;
 mod material_source_owned;
 mod material_xml_info;
+mod model_api;
 mod model_chunk_source_info;
 mod model_companions;
 mod model_geometry_scope;
@@ -254,15 +255,7 @@ pub use localization::{
     LocalizationNote, LocalizationScope, LocalizationSet, ObservedLocalization,
 };
 pub use material_source_info::*;
-pub use model_chunk_source_info::{
-    MODEL_CHUNK_SOURCE_INFO_VERSION, ModelChunkLayoutInfo, ModelChunkSourceInfo, ModelChunkSpanInfo,
-};
-pub use model_info::{BoneInfo, ChunkInfo, ChunkJson, LodInfo, MeshInfo, ModelInfo, NodeInfo};
-pub use model_info_animations::{AnimationInfo, UnreadInfo};
-pub use model_info_materials::*;
-pub use model_source::GlbGeometryPublication;
-pub use model_source::{ArchiveDefaultMaterial, ArchiveDefaultMaterialState, ModelSource};
-pub use model_textures::{ArchiveTextures, MAX_MODEL_TEXTURE_PIXELS};
+pub use model_api::*;
 pub use observed_file_origin::{ObservedFileOrigin, ObservedFileRead, read_observed_file};
 pub use observed_verification::{
     ObservedVerification, VerificationObservation, VerificationOutcome,
@@ -318,12 +311,6 @@ pub use p4kx_dataforge::{
 };
 pub use p4kx_foundation::{ArchiveKey, ArchiveKeyError};
 pub use p4kx_gfx as gfx;
-pub use p4kx_gltf::{
-    AnimationSummary, GlbOptions, GlbSummary, GltfError, LoadedTexture, MAX_TEXTURE_IMAGES,
-    MAX_TEXTURE_PIXELS, MaterialMode, TextureFallback, TextureLoadError, TextureLoader,
-    TextureRole, base_colour_factor, diffuse_texture_path, draws_layer_diffuse, layered_base_key,
-    layered_base_texture, layered_base_textures, texture_path,
-};
 pub use p4kx_guard::{
     ArchiveWriteProtection, CreatedOutputFile, Installation, OwnedDirectoryPermit, OwnedFileToken,
     OwnedOutputCleanupError, OwnedOutputError, RuntimeEnvironment, RuntimePrerequisiteError,
@@ -338,7 +325,6 @@ pub use p4kx_localization::{
     OwnedTextSet, PLACEHOLDER_KEYS, ParseLanguageError, TextSet, decode_line_breaks, display_text,
     is_placeholder_key,
 };
-pub use p4kx_model as model;
 pub use p4kx_texture::MAX_HEADER_LEN as MAX_DDS_HEADER_LEN;
 pub use p4kx_texture::{
     BlockLayout, DdsDx10Fields, DdsHeader, DdsHeaderField, DdsLegacyFields, DdsPixelFormatFields,

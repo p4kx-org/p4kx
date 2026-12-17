@@ -15,8 +15,7 @@ use p4kx_extraction::{
 };
 use thiserror::Error;
 
-use crate::cli_entity::EntityGlbArgs;
-use crate::cli_entity::EntityMaterialsArg;
+use crate::cli_entity::{EntityGlbArgs, EntityMaterialsArg};
 use crate::entity_glb_animation::print_animations;
 use crate::entity_glb_json::GlbReport;
 use crate::entity_glb_report::print_report;
@@ -95,14 +94,16 @@ fn write(
     protection: &ArchiveWriteProtection,
     cancel: &CancelToken,
 ) -> Result<GlbSummary> {
-    let mode = match args.materials {
-        EntityMaterialsArg::Colours => MaterialMode::Colours,
-        EntityMaterialsArg::Textures => MaterialMode::Textures,
-    };
-    let mut options = GlbOptions::default()
+    let options = GlbOptions::default()
         .with_lod(args.lod)
-        .with_materials(mode)
         .with_texture_mip(args.texture_mip);
+    let mut options = match args.materials {
+        EntityMaterialsArg::Colours => options.with_materials(MaterialMode::Colours),
+        EntityMaterialsArg::Sampled => options
+            .with_materials(MaterialMode::Colours)
+            .with_colour_samples(),
+        EntityMaterialsArg::Textures => options.with_materials(MaterialMode::Textures),
+    };
     if args.no_vertex_colours {
         options = options.without_vertex_colours();
     }

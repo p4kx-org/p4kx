@@ -3,7 +3,6 @@
 
 use p4kx_dataforge::{RecordTree, StructValue};
 
-use crate::geometry::AppearanceOnlyVariant;
 use crate::loadout_path::PathRead;
 use crate::loadout_reference::LoadoutReference;
 use crate::read::indexed_struct_items;
@@ -17,7 +16,6 @@ pub(crate) struct VehicleSpec {
     pub(crate) landing_system: Option<LoadoutReference>,
     pub(crate) component: usize,
     pub(crate) attach_tags: Box<str>,
-    pub(crate) appearance_only: Vec<AppearanceOnlyVariant>,
 }
 
 impl PartialEq for VehicleSpec {
@@ -26,7 +24,6 @@ impl PartialEq for VehicleSpec {
             && self.source.modification == other.source.modification
             && self.landing_system == other.landing_system
             && self.attach_tags == other.attach_tags
-            && self.appearance_only == other.appearance_only
     }
 }
 
@@ -69,7 +66,6 @@ pub(super) fn read_vehicle(
     VehicleSpec {
         component: ordinal,
         attach_tags: attach_tags.into(),
-        appearance_only: Vec::new(),
         source: read_vehicle_source(component, tree, paths),
         landing_system: match component
             .field("landingSystem")

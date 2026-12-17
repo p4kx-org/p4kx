@@ -19,7 +19,26 @@ importer that ships with Blender must be enabled. Optional DDS textures written 
   tints what lies behind it, decals (stencil decals cut out by their stencil map, in the livery's
   primary decal colour), holograms and alpha modes, with the node groups `P4KX Layer Blend v1`
   and `P4KX Wear v1` shared by all materials. The glTF materials are matched by their `p4kx_index` custom
-  property. Unknown shaders and 1.0 packages get a basic setup (diffuse, normal map, specular, alpha); unknown shaders also a warning.
+  property. The add-on multiplies a HardSurface macro occlusion map into the resolved paint once.
+  It keeps surfaces marked `p4kx_static_overlay` transparent, including runtime displays without
+  a static image. Unknown shaders and 1.0 packages get a basic setup (diffuse, normal map,
+  specular, alpha). Unknown shaders also produce a warning.
+  In Workbench, select Material as the colour source to preview solid paint.
+  The importer uses the shader base colour or the indexed GLB paint factor.
+  For texture-driven finishes it samples up to 128 face centres per mesh
+  slot and weighs them by the local surface area they represent. It combines
+  diffuse colour, reflection and supported detail or macro shading in linear
+  light. Samples below the alpha cutoff are excluded. A constant metal base
+  can also use its vertex wear weights.
+  For other opaque paints, the importer can use a linear colour sampled
+  from the package images and stored in the indexed GLB material's
+  `p4kx_solid` extras. This requires matching paint factors, available
+  images and primary UVs on every primitive using the slot.
+  Glass uses the area-weighted vertex tint and the GLB alpha factor.
+  Active thin films also use the vertex alpha. These solid-view settings
+  leave the shader inputs unchanged.
+  One solid colour cannot show wear patterns, cutouts or decals.
+  Use Material Preview or a rendered view to see the shader nodes in action.
 - Builds the Interior of a package written with `--interior`, or of one written by
   `p4kx interior package` on its own: containers and models as empties
   and instances, lights as Blender point, spot and sun lights (mapping in

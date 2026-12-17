@@ -13,6 +13,11 @@ pub(super) fn projected_titles() -> Value {
 
 pub(super) fn contracts() -> Value {
     let annotated_choice = json!({"type": "object", "required": ["diagnostic"]});
+    let selected_title = diagnostic_cell(
+        "present",
+        json!({"type": "string", "minLength": 1}),
+        json!({"type": ["boolean", "null"]}),
+    );
     table(&json!({
         "allOf": [
             title_rule(false),
@@ -22,7 +27,13 @@ pub(super) fn contracts() -> Value {
                     required_property("canBeShared", &annotated_choice),
                     required_property("illegal", &annotated_choice)
                 ]},
-                "then": {"required": ["titleDiagnostic"]},
+                "then": {"anyOf": [
+                    {"required": ["titleDiagnostic"]},
+                    {
+                        "required": ["title", "templateGuid"],
+                        "properties": {"title": selected_title, "templateGuid": {"type": "null"}}
+                    }
+                ]},
                 "properties": {
                     "canBeShared": template_choice(),
                     "illegal": template_choice()

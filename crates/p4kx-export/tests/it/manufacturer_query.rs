@@ -3,7 +3,7 @@
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ManufacturerSnapshot,
-    with_manufacturers,
+    ParsedCatalogQueries, with_manufacturers,
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
@@ -58,19 +58,78 @@ fn manufacturers_match_the_catalog_and_resolve_both_text_domains() -> TestResult
         verify_texts(&snapshot, &catalog)
     })??;
 
+    verify_selections(&parsed, &catalog)
+}
+
+fn verify_missing_localization(parsed: &ParsedCatalogQueries<'_>) -> TestResult {
+    parsed.with_manufacturer_names(
+        CatalogRecordSelection::RecordIndex(1),
+        None,
+        |snapshot| -> TestResult {
+            let [row] = snapshot.rows.as_slice() else {
+                return Err("manufacturer with no localization".into());
+            };
+            assert_eq!(row.record_index, 1, "unlocalized Record");
+            assert!(row.name.is_none(), "no invented name");
+            assert!(snapshot.public_names.is_empty(), "no public-name rows");
+            assert!(snapshot.game_texts.is_empty(), "no protected text");
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
+fn verify_selections(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
+    verify_missing_localization(parsed)?;
     let guid = fixture::guid(fixture::MAKER).parse()?;
     for selection in [
         CatalogRecordSelection::Guid(guid),
         CatalogRecordSelection::RecordIndex(0),
     ] {
+        parsed.with_manufacturer_names(selection, None, |snapshot| -> TestResult {
+            let [row] = snapshot.rows.as_slice() else {
+                return Err("one manufacturer name".into());
+            };
+            assert_eq!(row.guid, guid, "selected GUID");
+            assert_eq!(row.record_index, 0, "physical Record index");
+            let name = row
+                .name
+                .as_ref()
+                .and_then(|id| snapshot.public_name(id))
+                .ok_or("full name")?;
+            assert_eq!(
+                snapshot.public_names.len(),
+                1,
+                "only the full name is projected"
+            );
+            assert_eq!(
+                &serde_json::to_value(name)?,
+                fixture::text(catalog, "publicNames", "name")?,
+                "matches the canonical public name"
+            );
+            assert!(
+                snapshot.game_texts.is_empty(),
+                "no manufacturer descriptions"
+            );
+            assert_marker_inventory(&snapshot.source_inventory);
+            Ok(())
+        })??;
         parsed.with_manufacturers(selection, None, |snapshot| {
             let [row] = snapshot.rows.as_slice() else {
                 return Err("one manufacturer Record".into());
             };
-            assert_eq!(row.source().guid().value(), Some(&guid));
-            assert_eq!(row.source().record_index().value(), Some(&0));
-            assert_eq!(&serde_json::to_value(row)?, fixture::row(&catalog)?);
-            verify_texts(&snapshot, &catalog)
+            assert_eq!(row.source().guid().value(), Some(&guid), "definition GUID");
+            assert_eq!(
+                row.source().record_index().value(),
+                Some(&0),
+                "definition index"
+            );
+            assert_eq!(
+                &serde_json::to_value(row)?,
+                fixture::row(catalog)?,
+                "canonical manufacturer definition"
+            );
+            verify_texts(&snapshot, catalog)
         })??;
     }
     Ok(())
@@ -183,6 +242,11 @@ fn out_of_family_manufacturer_lookup_leaves_locked_locales_unread() -> TestResul
         CatalogRecordSelection::RecordIndex(1),
         CatalogRecordSelection::RecordIndex(u32::MAX),
     ] {
+        parsed.with_manufacturer_names(selection, None, |snapshot| {
+            assert!(snapshot.rows.is_empty());
+            assert_eq!(snapshot.available_languages, []);
+            assert!(snapshot.public_names.is_empty());
+        })?;
         parsed.with_manufacturers(selection, None, |snapshot| {
             assert!(snapshot.rows.is_empty());
             assert_eq!(
@@ -200,6 +264,12 @@ fn out_of_family_manufacturer_lookup_leaves_locked_locales_unread() -> TestResul
     ));
     let cancel = CancelToken::new();
     cancel.cancel();
+    assert!(matches!(
+        parsed.with_manufacturer_names(CatalogRecordSelection::All, Some(&cancel), |_| panic!(
+            "cancelled name query"
+        )),
+        Err(CatalogError::Cancelled)
+    ));
     assert!(matches!(
         parsed.with_manufacturers(CatalogRecordSelection::All, Some(&cancel), |_| panic!(
             "cancelled query"

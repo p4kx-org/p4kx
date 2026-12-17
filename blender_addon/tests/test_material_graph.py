@@ -225,7 +225,13 @@ def test_alpha_modes() -> None:
     )
     mask = single([raw], alpha={"t0001": "opacity"})
     alpha = mask.linked("bsdf", "Alpha")
-    assert alpha is not None and mask.node(alpha.key).props["operation"] == "GREATER_THAN"
+    assert alpha is not None and mask.node(alpha.key).props["operation"] == "SUBTRACT"
+    assert mask.node(alpha.key).inputs[0] == 1.0
+    below = mask.linked(alpha.key, 1)
+    assert below is not None and mask.node(below.key).props["operation"] == "LESS_THAN"
+    assert mask.node(below.key).inputs[1] == 0.5
+    source = mask.linked(below.key, 0)
+    assert source is not None and source.socket == "Alpha"
 
 
 def test_a_hair_cap_is_blended_by_its_density_map() -> None:

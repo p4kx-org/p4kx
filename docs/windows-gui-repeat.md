@@ -16,7 +16,7 @@ settings. A null entry in `identity.graphics` means the driver clears the variab
 | `dx12` | `dx12` | unset | Skip the probe, require Direct3D 12 and keep its default HWND presentation |
 | `visual` | `dx12` | `Visual` | Keep Direct3D 12 and request a DirectComposition visual for presentation |
 
-The pinned egui-wgpu 0.38.0 reads backend options from the environment.
+The pinned egui-wgpu 0.38.1 reads backend options from the environment.
 P4KX changes the backend selection in `crates/p4kx-gui/src/window.rs`.
 In wgpu-types 30.0.1, `Dx12SwapchainKind::from_env` accepts `Visual`.
 The DX12 surface implementation in wgpu-hal 30.0.1 selects the corresponding

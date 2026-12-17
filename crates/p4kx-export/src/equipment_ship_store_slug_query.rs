@@ -4,15 +4,17 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter};
 
 use super::read::Query;
+use crate::catalog_queries::ship_index::ShipIndexSnapshot;
 use crate::catalog_queries::unlocalized_record_query::plan::Plan;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     ParsedCatalogQueries,
 };
+use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::ship::ShipIdentity;
 use crate::ship_store_slugs::StoreSlugs;
-use crate::{CatalogError, Kind, StoreSlugSummary};
+use crate::{CatalogError, ExportAccountingError, Kind, StoreSlugSummary};
 
 pub use crate::contract_store_slugs::ShipStoreSlug;
 
@@ -121,6 +123,48 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ShipStoreSlugSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.with_store_mapping(&StoreSlugs::embedded()?, filter, cancel, inspect)
+    }
+
+    /// Resolves Store slugs over the complete compact Ship index in a single Ship pass.
+    /// Both results share the index's coverage. Check it before relying on missing targets.
+    ///
+    /// # Errors
+    /// Returns mapping, identity, source, Archive-change or cancellation errors.
+    pub fn with_ship_index_and_store_slugs<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipIndexSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        checkpoint(cancel)?;
+        self.with_index_mapping(&StoreSlugs::embedded()?, cancel, inspect)
+    }
+
+    fn with_index_mapping<T>(
+        &self,
+        mapping: &StoreSlugs,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipIndexSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        self.with_ship_index(CatalogRecordSelection::All, cancel, |snapshot| {
+            let identities = snapshot
+                .rows()
+                .iter()
+                .map(|row| {
+                    let guid = row
+                        .guid()
+                        .value()
+                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                    let class = row
+                        .class_name()
+                        .value()
+                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                    Ok::<_, CatalogError>((*guid, *class))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let resolved = mapping.resolve(identities, false);
+            checkpoint(cancel)?;
+            Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
+        })?
     }
 
     fn with_store_mapping<T>(

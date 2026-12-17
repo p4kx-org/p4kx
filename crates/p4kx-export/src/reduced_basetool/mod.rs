@@ -14,6 +14,7 @@ use crate::CatalogError;
 use crate::CatalogFile;
 use crate::catalog_rows::spool::RowSpoolError;
 
+mod ammo_containers;
 mod ammo_definitions;
 mod api;
 mod attachable_modifiers;
@@ -27,6 +28,7 @@ mod blueprints;
 mod bounded_output;
 mod cargo_globals;
 mod cargo_grids;
+mod cargo_measurements;
 mod cargo_placements;
 mod cell;
 mod commodities;
@@ -36,6 +38,7 @@ mod contract_scenarios;
 mod contract_scope;
 mod contracts;
 mod crafting_global;
+mod damage;
 mod damage_resistance_macros;
 mod declared_attachment_constraints;
 mod declared_equipment;
@@ -55,7 +58,10 @@ mod jump_point_configuration;
 mod location_inventories;
 mod manufacturer;
 mod manufacturer_definitions;
+mod mining_lasers;
+mod missile_tables;
 mod mission_boards;
+mod mission_localities;
 mod mission_titles;
 mod number;
 mod plan;
@@ -69,6 +75,7 @@ mod reputation_contexts;
 mod reputation_perks;
 mod reputation_ranks;
 mod resource_components;
+mod resource_containers;
 mod resource_density;
 mod resource_groups;
 mod resource_properties;
@@ -136,6 +143,8 @@ mod factions_tests;
 mod gameplay_properties_tests;
 #[cfg(test)]
 mod installed_selection_tests;
+#[cfg(test)]
+pub(crate) mod item_definitions_fixture;
 #[cfg(test)]
 mod item_definitions_tests;
 #[cfg(test)]

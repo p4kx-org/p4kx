@@ -11,6 +11,7 @@ use super::{
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
+use crate::catalog_v3::catalog_ammo_containers::AmmoContainer;
 use crate::catalog_v3::catalog_durability::{
     Degradation, Distortion, Durability, DurabilityComponent,
 };
@@ -25,6 +26,22 @@ use crate::catalog_v3::catalog_shield_generator::ShieldGenerator;
 use crate::record_observation::RecordObservation;
 use crate::source_value_catalog;
 use crate::{CatalogError, ExportAccountingError};
+
+pub(crate) fn read_ammo_containers<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<ScopedSourceRead<Vec<AmmoContainer<'source>>>, CatalogError> {
+    read(
+        tree,
+        projection,
+        admission,
+        cancel,
+        ItemEquipmentFamily::AmmoContainers,
+        |rows| rows.ammo_containers,
+    )
+}
 
 pub(crate) fn read_emp<'source>(
     tree: &RecordTree<'source>,

@@ -173,7 +173,7 @@ impl Scene {
 /// bone weights is bound by its weights; in a model without any, the meshes are bound rigidly to
 /// the helper bones that drive their nodes.
 fn parts_of(model: &Model, lod: &Lod) -> (Option<Arc<Skeleton>>, Vec<Part>) {
-    let world = world_transforms(&model.nodes);
+    let world = rigid_lod::placements(&model.nodes, lod);
     let skeleton = Skeleton::of(model.bones_of(lod)).map(Arc::new);
     let bones = skeleton
         .as_ref()
@@ -265,6 +265,7 @@ fn cell(rows: &Rows, row: usize, column: usize) -> f32 {
 
 mod armour;
 mod part;
+pub(super) mod rigid_lod;
 mod skin;
 #[cfg(test)]
 mod tests;

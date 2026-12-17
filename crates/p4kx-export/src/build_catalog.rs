@@ -4,7 +4,7 @@
 use std::io::{self, Write};
 use std::ops::ControlFlow;
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, DataForgeEntry};
 
 use crate::catalog_output::{Compression, emit};
 use crate::contract::Catalog;
@@ -35,6 +35,7 @@ mod resource_projection;
 /// # Errors
 ///
 /// Returns an input, projection, accounting or cancellation error when the catalog cannot be built.
+/// Returns [`CatalogError::ArchiveChanged`] if the archive or its build changed since opening.
 /// Returns [`CatalogError::IncompleteExport`] when normal publication is unsafe.
 pub fn build_catalog<'run, 'inputs: 'run>(
     archive: &Archive,
@@ -66,6 +67,7 @@ pub(crate) fn read_archive_entry(
     run: CatalogRun<'_, '_>,
 ) -> Result<DataForgeEntry, CatalogError> {
     run.check_cancelled()?;
+    ArchiveWatch::new(archive).check()?;
     run.begin(CatalogStage::ReadDataForge);
     let cancel = run.options.cancel;
     DataForgeEntry::read_until(archive, &|| cancel.is_some_and(CancelToken::is_cancelled))
@@ -146,7 +148,14 @@ fn assemble<R>(
     run: CatalogRun<'_, '_>,
     emit: impl FnOnce(&Catalog<'_>) -> Result<R, CatalogError>,
 ) -> Result<(Parts, R), CatalogError> {
-    match super::assembly::assemble(archive, entry, run, emit)? {
+    let watch = ArchiveWatch::new(archive);
+    watch.check()?;
+    let result = super::assembly::assemble(archive, entry, run, |catalog| {
+        watch.check()?;
+        emit(catalog)
+    });
+    watch.check()?;
+    match result? {
         ControlFlow::Continue(built) => Ok(built),
         ControlFlow::Break(refusal) => Err(CatalogError::IncompleteExport(refusal.freeze(run)?)),
     }

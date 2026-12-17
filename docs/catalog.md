@@ -257,6 +257,16 @@ the shared provenance tables and references into them.
 | `definitions.flareLibraries` | Physical lens flare libraries, ordered effect elements, typed parameters and directory-only texture links with per-value provenance ([contract](catalog-flare-libraries.md)) |
 | `configurations.radarAudio` | Authored radar audio XML with physical identity, typed fields and original sound event tokens. [Radar audio](catalog-radar-audio.md) |
 | `configurations.electricalBehaviors` | Original electrical behaviour Records with ordered lightning effects and target modes. [Weather configurations](catalog-weather.md) |
+| `configurations.waterWakes` | Physical wake slots, speed, foam and hit depth ranges, noise, width and simulation size. [Water interactions](catalog-sdk.md#water-interactions) |
+| `configurations.thrusterWaterEffects` | Water interaction cutoff speed on the original thruster item. |
+| `configurations.actorForceReactions` | Sustained wind, lean and impulse settings. [Actor and canvas queries](catalog-sdk.md#actor-and-canvas-queries) |
+| `configurations.actorMovementModifiers` | Wind thresholds for movement slowdown and sprinting. |
+| `configurations.actorStatusEffects` | Ordered stats, status effects, triggers and damage values. |
+| `configurations.interactionConditionPresets` | Shared activation and hiding predicates with inherited display parameters. [Interaction queries](catalog-sdk.md#interactions-cockpit-displays-and-ui-owners) |
+| `configurations.seatDashboards`, `configurations.displayViewLists`, `configurations.displayViews` | Dashboard links, ordered display groups with nullable slots and localized view definitions. |
+| `configurations.uiOwners`, `configurations.canvasBindings` | Authored component load distances, scene and library widgets, export flags and ordered operations. |
+| `configurations.canvasStyles` | Style links, brand and default rules, embedded rules and the inline styles and nullable style tags of scene and library widgets. |
+| `configurations.uiStyles`, `configurations.uiExternalColors` | Shared style entries, color definitions and text modifiers. [Following a canvas style](catalog-sdk.md#following-a-canvas-style) |
 | `definitions.manufacturers` | Source-family availability and directly sourced Manufacturer rows in GUID order, including typed Localization and canonical text references ([contract](catalog-manufacturer-types.md)) |
 | `items` | The items, ordered by GUID |
 | `ships` | The ships and ground vehicles, ordered by GUID |
@@ -314,6 +324,7 @@ the shared provenance tables and references into them.
 | `paints` | The paints, each the `itemGuid` of an entry of `items` with the ships it fits, ordered by `itemGuid` |
 | `loadouts` | The ports of every ship and of every item that has ports, with the Entity the Default Loadout attaches to each, ordered by `entityGuid` |
 | `definitions.starmapObjects` | Authored starmap objects with original links, presentation and navigation settings, ordered by GUID and physical Record index |
+| `placements.locationInventories` | [Location registrations](catalog-location-inventories.md), impound flags and explicit inventory redirects. |
 | `placements.starmapPlacements` | The selected world placement of each physical starmap object |
 | `placements.jumpEndpoints` | Each evidenced jump endpoint occurrence, its local and world poses and the physical SOCPAK gate declarations. [Jump points](catalog-jump-points.md) |
 | `projections.jumpConnections` | Availability of authoritative endpoint relationships in the admitted declaration scope. [Jump points](catalog-jump-points.md) |
@@ -469,31 +480,21 @@ Both schemas reject false for that state. Full additionally requires
 (`RequestedP4ChangeNum` of the build manifest). It is a decimal integer written as a string; a
 consumer compares it as a number, never as text.
 
-- **Within a Channel it is monotonic.** Every Build a Channel published has a higher change number
-  than the one before, so a consumer may refuse a catalog whose `changeNumber` is lower than that of
-  the last applied catalog of the same Channel. The same number means the same Build; re-applying it
-  is safe.
-- **HOTFIX** is a Channel of its own and monotonic too. A HOTFIX Build later becomes the LIVE Build
-  unchanged, so HOTFIX and LIVE then share one change number, one `buildId` and one `version`. A
-  HOTFIX Build lies between the LIVE Builds around it, and the LIVE Build that replaces it is the
-  same or higher, so ordering a HOTFIX catalog against a LIVE one by `changeNumber` is also sound
-  as long as equal numbers count as the same Build.
-- **Across Channels it orders the code, not the time of publication.** PTU, EPTU and TECH-PREVIEW
-  Builds come from other branches: a LIVE Build with a lower change number can be published after a
-  PTU Build with a higher one. A consumer keeps one last-applied `changeNumber` per
-  `source.channel` and does not compare numbers of different Channels. A Build promoted to another
-  Channel keeps its number, so it is never rejected there.
-- **`buildId` does not order.** It is a random version-4 UUID. It identifies a Build for equality
-  only.
-- **`version` does not order well.** The first three parts follow the Builds, but the fourth is a
-  counter of the build farm, so a later Build can carry a lower fourth part than an earlier one.
-  Use it for display, not for order.
+- **Cache identity.** Keep a separate cache per `source.channel`. Compare all four manifest
+  fields (`branch`, `version`, `changeNumber` and the full `buildId`) before reusing a catalog.
+  A hotfix can keep the version and change number while changing the Build ID and game data.
+  If either manifest is missing, these fields cannot establish equality. See the
+  [SDK guide](catalog-sdk.md) for archive checks and standalone DataForge checksums.
+- **Ordering within a Channel.** A lower change number can flag an older catalog or a rollback.
+  A tie gives no publication order. When IDs differ at the same change number, check the installed
+  manifest to choose the current Build and refresh the cache if its identity changed.
+- **Ordering across Channels.** Publication times differ across branches. Track each Channel
+  separately, including HOTFIX and LIVE. A Build promoted unchanged can appear on both.
+- **Display.** The version's final component is a build farm counter that can decrease.
+  The Build ID is a UUID with no chronological order. Its short prefix is for display only.
 
-Evidence for the rule is in the pull request that closed p4kx-org/p4kx#402: launcher log lines
-(`SC <CHANNEL> <version>-<tag>.<change>`, the same lines as for `source.build.publicPatch`) with no
-inversion in any Channel, and the installed manifests. The logs rotate, so the claim covers the
-Builds the log kept; a rollback of a Channel to an older change would break it and would show as a
-lower number than the last applied one.
+The retained launcher logs and installed manifests show no decrease within a Channel.
+Log rotation limits that observation to the Builds in those logs.
 
 ### Entities
 

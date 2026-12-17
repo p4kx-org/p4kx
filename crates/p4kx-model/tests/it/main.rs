@@ -21,6 +21,7 @@ mod interior;
 mod layer_cache;
 mod layer_library;
 mod layer_surfaces;
+mod lod_space;
 mod lods;
 mod material_authored;
 mod material_authored_complete_elements;

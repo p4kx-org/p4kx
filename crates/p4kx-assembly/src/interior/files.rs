@@ -86,6 +86,22 @@ pub(crate) fn is_plain(path: &str) -> bool {
         })
 }
 
+/// Resolves a model below the current container's full mount path to its local folder.
+pub(super) fn mounted_model(archive: &Archive, path: &str) -> Option<String> {
+    let origin = archive.container_input_origin()?;
+    let entry = path_key(origin.entry().path());
+    let mount = entry.strip_suffix(".socpak")?;
+    let (_, folder) = mount.rsplit_once('\\')?;
+    let authored = path_key(path);
+    let suffix = authored.strip_prefix(mount)?.strip_prefix('\\')?;
+    // The mount boundary can contain both the folder's and the model's separator.
+    let suffix = suffix.strip_prefix('\\').unwrap_or(suffix);
+    if !is_plain(mount) || suffix.starts_with('\\') || !is_plain(suffix) {
+        return None;
+    }
+    Some(format!("{folder}\\{suffix}"))
+}
+
 /// Finds the first existing candidate within the current Archive.
 pub(super) fn find_first<'archive>(
     index: &PathIndex<'archive>,

@@ -171,12 +171,13 @@ fn metal_mix([red, green, blue]: [f32; 3], reflected: [f32; 3], tints: Tints) ->
 /// colour by that texel's metalness, because a metal's colour is its specular colour and its
 /// diffuse colour is dark. The tints are applied in linear light only when there is a specular
 /// map; without, the material's diffuse colour multiplies the texture as a factor. The alpha
-/// channel is kept only when `keep_alpha` is set, otherwise opaque.
+/// channel is taken from the coverage mask when present, else kept only for `keep_alpha`.
 pub(crate) fn base_colour(
     diffuse: &LoadedTexture,
     specular: Option<&LoadedTexture>,
     tints: Tints,
     keep_alpha: bool,
+    mask: Option<&RgbaImage>,
 ) -> Result<RgbaImage, TextureError> {
     let diffuse_transfer = diffuse.decoded_transfer();
     let diffuse_decode = colour_decoder(diffuse_transfer);
@@ -203,7 +204,11 @@ pub(crate) fn base_colour(
                 }
                 None => rgb,
             };
-            *target = [red, green, blue, if keep_alpha { alpha } else { OPAQUE }];
+            let coverage = mask.map_or(if keep_alpha { alpha } else { OPAQUE }, |mask| {
+                let [r, g, b, _] = sampled(mask, (x, y), size);
+                encode_share(luminance([r, g, b].map(unit)))
+            });
+            *target = [red, green, blue, coverage];
         }
     })
 }

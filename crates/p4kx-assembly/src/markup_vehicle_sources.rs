@@ -21,15 +21,7 @@ pub(super) fn original_sites(
         || scope.observes_vehicle_port_attributes()
         || scope.observes_vehicle_paint_ports();
     if selection {
-        origins.set_element(scope.vehicle_element_site(node));
-        retain(
-            &mut origins,
-            node,
-            scope,
-            attributes,
-            "name",
-            MissingAttribute::Element,
-        );
+        retain_element(&mut origins, node, scope, attributes);
     }
     retain(
         &mut origins,
@@ -77,6 +69,35 @@ pub(super) fn original_sites(
         }
     }
     origins
+}
+
+fn retain_element(
+    origins: &mut AttributeOrigins,
+    node: Node<'_, '_>,
+    scope: &Scope<'_, '_>,
+    attributes: &[(String, String)],
+) {
+    origins.set_element(scope.vehicle_element_site(node));
+    retain(
+        origins,
+        node,
+        scope,
+        attributes,
+        "name",
+        MissingAttribute::Element,
+    );
+    if scope.observes_vehicle_totals() && node.name().eq_ignore_ascii_case("Vehicle") {
+        for name in ["itemPortTags", "requiredItemTags"] {
+            retain(
+                origins,
+                node,
+                scope,
+                attributes,
+                name,
+                MissingAttribute::Element,
+            );
+        }
+    }
 }
 
 fn may_supply_running_gear(

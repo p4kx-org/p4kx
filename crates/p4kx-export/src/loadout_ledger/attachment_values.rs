@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::{Attachment, EntityNode, Target, Unresolved};
+use p4kx_assembly::{Attachment, EntityNode, LoadoutError, Target, Unresolved};
 use p4kx_extraction::{
     FieldOrigin, SourceScope, SourceUse, SourceUseRole, SourceValue, SourcedValue,
 };
 
 use super::Capture;
 use crate::catalog_read::original::OriginalDatum;
+use crate::contract_loadout::AuthoredTarget;
 use crate::guid_text::CatalogGuid;
 use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
@@ -24,6 +25,48 @@ enum AttachmentContext {
 }
 
 impl Capture<'_> {
+    pub(crate) fn authored_target(
+        &self,
+        attachment: &Attachment,
+    ) -> Result<Option<AuthoredTarget>, CatalogError> {
+        let reference = |guid| AuthoredTarget::Reference {
+            ambiguous: self
+                .input
+                .is_some_and(|input| input.forge().records_by_guid(guid).nth(1).is_some()),
+        };
+        Ok(match attachment {
+            Attachment::Empty => None,
+            Attachment::Unresolved(unresolved) => match unresolved.target() {
+                Target::Reference(guid) => Some(reference(*guid)),
+                Target::ClassName(_) => Some(AuthoredTarget::Class {
+                    spelling: None,
+                    ambiguous: matches!(unresolved.error(), LoadoutError::AmbiguousClass { .. }),
+                }),
+                Target::Unreadable => None,
+            },
+            Attachment::Entity(child) => {
+                let Some(target) = child.attachment_target() else {
+                    return Ok(None);
+                };
+                if let Some(class) = target.class_selection() {
+                    let state = self.lock()?;
+                    let name = state.classes.name(class)?.value();
+                    let spelling = (name != child.class_name()).then(|| name.into());
+                    drop(state);
+                    Some(AuthoredTarget::Class {
+                        spelling,
+                        ambiguous: child
+                            .issues()
+                            .iter()
+                            .any(|issue| matches!(issue, LoadoutError::AmbiguousClass { .. })),
+                    })
+                } else {
+                    target.selection().map(|_| reference(target.guid()))
+                }
+            }
+        })
+    }
+
     pub(super) fn standalone_attachment_values(
         &self,
         attachment: &Attachment,

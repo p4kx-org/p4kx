@@ -247,7 +247,7 @@ fn mesh_owners(owners: &mut Owners, layout: &Layout<'_>, mesh: &MeshLayout) {
             RiggedBufferSource::Surface(mesh.part),
         );
     }
-    for index in [mesh.uvs, mesh.colours]
+    for index in [mesh.uvs, mesh.stencil_uvs, mesh.colours]
         .into_iter()
         .flatten()
         .chain(mesh.primitives.iter().map(|primitive| primitive.indices))

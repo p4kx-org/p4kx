@@ -3,7 +3,9 @@
 
 mod budget;
 mod build;
+mod display_pair;
 pub(crate) mod lookup;
+mod overlay;
 mod placement;
 
 use p4kx_extraction::ModelArchiveSource;

@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
-use p4kx_assembly::{Assembly, EntityInterior, GearPoseInput, INTERIOR_NODE};
-use p4kx_extraction::model::{MaterialStatus, Model, TintPalette};
+use p4kx_assembly::{Assembly, EntityInterior, GearPoseInput, INTERIOR_NODE, InteriorPart};
+use p4kx_extraction::model::{MaterialStatus, Model, ModelFile, TintPalette};
+use p4kx_extraction::{ModelArchiveSource, ObservedEntryBinding};
 
 use super::AssemblyPieceSource;
 use crate::scene::Rows;
@@ -26,7 +28,7 @@ pub(super) struct Piece<'a> {
     pub(super) world: Rows,
     pub(super) materials: &'a MaterialStatus,
     pub(super) palette: Option<&'a TintPalette>,
-    pub(super) interior: bool,
+    pub(super) interior_anchor: Option<[f32; 3]>,
 }
 
 /// Lists the pieces of `assembly`: its parts, then the bone attachments of the parts, each below
@@ -42,12 +44,12 @@ pub(super) fn pieces_of(assembly: &Assembly) -> Vec<Piece<'_>> {
             name: part.name().to_owned(),
             path: Cow::Borrowed(part.path()),
             parent: part.parent(),
-            model: part.model(),
+            model: part.model().filter(|_| !part.is_placeholder_box()),
             gear_pose: part.gear_pose_input(),
             world: part.world().rows,
             materials: part.materials(),
             palette: part.palette(),
-            interior: false,
+            interior_anchor: None,
         })
         .collect();
     for (ordinal, (index, attached)) in assembly.attached_models().enumerate() {
@@ -68,7 +70,7 @@ pub(super) fn pieces_of(assembly: &Assembly) -> Vec<Piece<'_>> {
             world: part.world().then(attached.local()).rows,
             materials: attached.materials(),
             palette: part.palette(),
-            interior: false,
+            interior_anchor: None,
         });
     }
     if let Some(interior) = assembly.interior() {
@@ -77,11 +79,32 @@ pub(super) fn pieces_of(assembly: &Assembly) -> Vec<Piece<'_>> {
     pieces
 }
 
+/// Shares one mesh per physical interior model at this level of detail across containers.
+fn interior_model<'a>(
+    part: &'a InteriorPart,
+    models: &mut HashMap<(ObservedEntryBinding, u32), &'a Model>,
+) -> Option<&'a Model> {
+    let model = part.model()?;
+    let [lod] = model.lods.as_slice() else {
+        return Some(model);
+    };
+    // The primary entry selects the archive layer for all its geometry companions.
+    let origin = part
+        .model_archive_sources()
+        .iter()
+        .find(|source| source.file() == ModelFile::Model)
+        .and_then(ModelArchiveSource::origin);
+    Some(origin.map_or(model, |origin| {
+        *models.entry((origin.binding(), lod.level)).or_insert(model)
+    }))
+}
+
 fn push_containers<'a>(
     pieces: &mut Vec<Piece<'a>>,
     assembly: &'a Assembly,
     interior: &'a EntityInterior,
 ) {
+    let mut models = HashMap::new();
     for (container_ordinal, container) in interior.containers().iter().enumerate() {
         let base = pieces.len();
         let owner = assembly.parts().get(container.part());
@@ -105,12 +128,12 @@ fn push_containers<'a>(
                 parent: part
                     .parent()
                     .map_or(owner_index, |parent| Some(base + parent)),
-                model: part.model(),
+                model: interior_model(part, &mut models),
                 gear_pose: None,
                 world: anchor.then(part.world()).rows,
                 materials: part.materials(),
                 palette: part.palette(),
-                interior: true,
+                interior_anchor: Some(anchor.translation()),
             });
         }
     }

@@ -18,7 +18,8 @@ fn base(specular: [f32; 3]) -> [u8; 3] {
     };
     let diffuse = LoadedTexture::new(pixel(DARK_DIFFUSE), false);
     let specular = LoadedTexture::new(pixel(LIGHT_MAP), false);
-    let image = base_colour(&diffuse, Some(&specular), tints, false).expect("a base colour image");
+    let image =
+        base_colour(&diffuse, Some(&specular), tints, false, None).expect("a base colour image");
     let [red, green, blue, _] = texel(&image, 0, 0);
     [red, green, blue]
 }

@@ -1,53 +1,92 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use crate::build;
 use crate::geometry_choice::GeometryChoice;
+use crate::node_body::is_head_type;
 use crate::port::PortDefinition;
-use crate::resolver::LoadoutResolver;
-use crate::{Attachment, Geometry, GeometryVariant, PortNode, VehicleImplementation};
+use crate::spec::EntitySpec;
+use crate::{EntityNode, GeometryVariant, PortNode, VehicleImplementation};
 
-impl LoadoutResolver<'_> {
-    /// Gives the Entity on `node` the sub-geometry its port's flags choose, if there is one; the
-    /// geometry it had stays as the fallback. `shared` are the flags the port container of the
-    /// Entity that owns the port gives all its ports.
-    pub(crate) fn choose_sub_geometry(
-        &mut self,
-        node: &mut PortNode,
-        vehicle: Option<&VehicleImplementation>,
-        shared: &[String],
-    ) {
-        let Attachment::Entity(child) = &mut node.attachment else {
-            return;
+/// Vehicle and container flags available when selecting a model at one port.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PortFlags<'a> {
+    pub(crate) vehicle: Option<&'a VehicleImplementation>,
+    shared: &'a [String],
+}
+
+impl<'a> PortFlags<'a> {
+    /// A head shares the character's name with all its face parts.
+    pub(crate) fn new(spec: &'a EntitySpec, vehicle: Option<&'a VehicleImplementation>) -> Self {
+        let shared = if is_head_type(spec.classification.item_type_text()) {
+            spec.port_flags.as_slice()
+        } else {
+            &[]
         };
-        let words = flag_words(node.definition.as_deref(), vehicle, &node.name, shared);
-        let Some(mut tagged) = self.tagged_geometry(child, &words) else {
-            return;
-        };
-        if let Some(main) = &child.geometry {
-            if tagged.material.is_none() {
-                tagged.inherit_material(main);
-            }
-            tagged.inherit_palette(Some(main));
-            if tagged.path.eq_ignore_ascii_case(&main.path) {
-                child.geometry = Some(tagged);
-                child.choice = GeometryChoice::Flag;
-                return;
-            }
-        }
-        child.choice = GeometryChoice::Flag;
-        child.fallback = child.geometry.replace(tagged);
+        Self { vehicle, shared }
     }
 
-    /// Returns the geometry of the [`select_variant`] of the Entity `node` for the flag `words`
-    /// of its port.
-    fn tagged_geometry(&mut self, node: &crate::EntityNode, words: &[&str]) -> Option<Geometry> {
-        if words.is_empty() {
-            return None;
-        }
-        let spec = self.spec_of(node)?;
-        let spec = spec.as_ref().as_ref().ok()?;
-        select_variant(&spec.variants, words).map(|variant| variant.geometry().clone())
+    pub(crate) fn words<'p>(&'p self, node: &'p PortNode) -> Vec<&'p str> {
+        flag_words(
+            node.definition.as_deref(),
+            self.vehicle,
+            &node.name,
+            self.shared,
+        )
     }
+}
+
+/// A direct attachment of a distinct, more specific model from the same Record.
+pub(crate) struct Refinement<'a> {
+    pub(crate) record_index: u32,
+    pub(crate) variant: &'a GeometryVariant,
+}
+
+/// Returns a variant that retains every parent tag and adds a tag from the child port.
+pub(crate) fn refine<'a>(
+    spec: &'a EntitySpec,
+    parent: &GeometryVariant,
+    definition: &PortDefinition,
+) -> Option<Refinement<'a>> {
+    let mut words = flag_words(Some(definition), None, "", &[]);
+    if words.is_empty() {
+        return None;
+    }
+    words.extend(parent.tags().iter().map(String::as_str));
+    let variant = select_variant(&spec.variants, &words)?;
+    let retains_parent = parent.tags().iter().all(|tag| {
+        variant
+            .tags()
+            .iter()
+            .any(|other| other.eq_ignore_ascii_case(tag))
+    });
+    if !retains_parent
+        || distinct(variant.tags()) <= distinct(parent.tags())
+        || build::file_key(variant.geometry().path()) == build::file_key(parent.geometry().path())
+    {
+        return None;
+    }
+    Some(Refinement {
+        record_index: spec.record_index?,
+        variant,
+    })
+}
+
+/// Applies the selected model, keeping the main geometry as a fallback for a distinct path.
+pub(crate) fn apply_variant(child: &mut EntityNode, variant: &GeometryVariant) {
+    let mut tagged = variant.geometry().clone();
+    child.choice = GeometryChoice::Flag;
+    if let Some(main) = &child.geometry {
+        if tagged.material.is_none() {
+            tagged.inherit_material(main);
+        }
+        tagged.inherit_palette(Some(main));
+        if tagged.path.eq_ignore_ascii_case(&main.path) {
+            child.geometry = Some(tagged);
+            return;
+        }
+    }
+    child.fallback = child.geometry.replace(tagged);
 }
 
 /// Returns the variant whose tags are all among `words`, ignoring ASCII case; of several, the one

@@ -35,7 +35,7 @@ enum RefusedCompanion {
 }
 
 /// Fetches the companions of a model Entry from the Entries in the same folder of the Archive and
-/// its material library from below the `Data` folder.
+/// its material library from the corresponding archive mount.
 pub(crate) struct ArchiveCompanions<'i, 'a> {
     pub(crate) index: &'i PathIndex<'a>,
     pub(crate) folder: &'i str,
@@ -138,7 +138,7 @@ impl<'a> ArchiveCompanions<'_, 'a> {
                 (entry_path, MAX_CHUNK_FILE_LEN)
             }
             CompanionPath::Material(library) => (
-                format!("Data\\{}.mtl", library.replace('/', "\\")),
+                archive_material_reference::library_path(library),
                 MAX_MATERIAL_LEN,
             ),
             _ => return Ok(None),

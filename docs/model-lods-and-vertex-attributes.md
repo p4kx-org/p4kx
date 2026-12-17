@@ -80,9 +80,9 @@ half floats per vertex, as the first set is, 316,111,489 of them are finite, 97.
 they were uncorrelated with the normals of the tangent frames of the 17,902 chunks. Of the first
 2,000 triangles of each chunk 55 % have an area in this set. So the stream is a second UV set, the
 one lightmaps and detail layers use, and `Mesh::second_uvs` holds it (ADR-0114). It is never the
-only normal source of a chunk, so it is no longer a normal source. The GLB writer does not write
-it: no material the writer emits samples a second set, and `TEXCOORD_1` would grow every such
-mesh by 8 bytes per vertex.
+only normal source of a chunk. Standalone GLBs omit the second set. [Blender packages](blender-package.md)
+preserve it for primitives whose HardSurface stencil requests it. The extra accessor costs
+8 bytes per vertex on each mesh that uses it.
 
 `real_archive/second_uvs.rs` repeats the survey (`the_four_byte_second_normal_stream_holds_half_float_texture_coordinates`)
 and checks the model reader on a sample of models.

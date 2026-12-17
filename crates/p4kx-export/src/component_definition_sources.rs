@@ -3,6 +3,16 @@
 
 use p4kx_extraction::{CancelToken, DataForge, RecordTree};
 
+use super::catalog_independent_configurations::actor_environment::{
+    self, ActorForceReactions, ActorMovementModifiers, ActorStatusEffects,
+};
+use super::catalog_independent_configurations::canvas_bindings::CanvasBindings;
+use super::catalog_independent_configurations::canvas_styles::style_rules;
+use super::catalog_independent_configurations::canvas_styles::ui_styles::{
+    self, UiExternalColor, UiStyle,
+};
+use super::catalog_independent_configurations::canvas_styles::{self, CanvasStyles};
+use super::catalog_independent_configurations::cockpit_displays::{self, DisplayViewList};
 use super::catalog_independent_configurations::electrical_behavior::{
     ElectricalBehavior, SOURCE_TYPE as ELECTRICAL_BEHAVIOR,
 };
@@ -14,6 +24,7 @@ use super::catalog_independent_configurations::{
     TurretHealthModifier, observe_modifier_types,
 };
 use super::catalog_jump_drive::{FLIGHT_PARAMS, TUNNEL_FORCES};
+use super::interaction_conditions::presets::{self, InteractionConditionPreset};
 pub use super::jump_drive_definitions::JumpDriveDefinition;
 use super::referenced_definition_read;
 use crate::CatalogError;
@@ -76,6 +87,55 @@ macro_rules! direct_definition {
     };
 }
 
+direct_definition!(
+    ActorForceReactionsRecords,
+    ActorForceReactions,
+    &[actor_environment::FORCE_REACTIONS],
+    ActorForceReactions
+);
+direct_definition!(
+    ActorMovementModifiersRecords,
+    ActorMovementModifiers,
+    &[actor_environment::MOVEMENT_MODIFIERS],
+    ActorMovementModifiers
+);
+direct_definition!(
+    ActorStatusEffectsRecords,
+    ActorStatusEffects,
+    &[actor_environment::STATUS_EFFECTS],
+    ActorStatusEffects
+);
+direct_definition!(
+    CanvasBindingRecords,
+    CanvasBindings,
+    &[canvas_styles::SOURCE_TYPE],
+    CanvasBindings
+);
+direct_definition!(
+    InteractionConditionPresetRecords,
+    InteractionConditionPreset,
+    &[presets::SOURCE_TYPE],
+    InteractionConditionPreset
+);
+direct_definition!(
+    DisplayViewLists,
+    DisplayViewList,
+    &[cockpit_displays::LIST],
+    DisplayViewLists
+);
+direct_definition!(UiStyleRecords, UiStyle, &[style_rules::STYLE], UiStyles);
+direct_definition!(
+    UiExternalColorRecords,
+    UiExternalColor,
+    &[ui_styles::EXTERNAL],
+    UiExternalColors
+);
+direct_definition!(
+    CanvasStyleRecords,
+    CanvasStyles,
+    &[canvas_styles::SOURCE_TYPE],
+    CanvasStyles
+);
 direct_definition!(
     ElectricalBehaviors,
     ElectricalBehavior,

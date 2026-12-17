@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::num::NonZeroU64;
 
-use super::assembly::AssemblyPipelines;
+use super::assembly_pipelines::AssemblyPipelines;
 use super::device::guarded;
 use super::hologram::HologramPipelines;
 use super::resources::VERTEX_STRIDE;

@@ -6,6 +6,8 @@ use p4kx_model::{LayerSurface, Material, MaterialLayer};
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_pixels::metal_share;
 
+pub(crate) mod preview;
+
 const METAL_SPECULAR: f32 = 0.5;
 const DARK_DIFFUSE: f32 = 0.2;
 const TEXTURE_GLOSS_ROUGHNESS: f32 = 0.5;
@@ -13,17 +15,11 @@ const MAX_SHININESS: f32 = 255.0;
 
 const TEXTURE_GLOSS_SHADERS: [&str; 3] = ["HardSurface", "LayerBlend_V2", "Layer"];
 
-/// How a material is shaded without textures: the colours, whether it is a metal and how rough it
-/// is.
-///
-/// The GLB writer and the viewers take their plain colours from here, so that what is seen is
-/// what is exported.
+/// The base colours, metal classification and roughness of a material without textures.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shading {
-    /// The base colour, linear, clamped to 0 to 1: the specular colour of a metal, else the
-    /// diffuse colour; for a layered material the weighted blend of the layers' colours, each
-    /// moving from its tinted diffuse towards its specular colour by its metal share.
+    /// The linear base colour after combining diffuse and reflected light, clamped to 0 to 1.
     pub colour: [f32; 3],
     /// Whether the surface is a metal.
     pub metal: bool,
@@ -47,16 +43,59 @@ pub struct Shading {
 /// layers.
 #[must_use]
 pub fn shading(material: &Material) -> Shading {
-    layered(material).unwrap_or_else(|| plain(material))
+    shaded_layers(material).map_or_else(|| plain(material), mix_layers)
+}
+
+impl Shading {
+    /// Returns the flat colour when mapped layers use neutral image multipliers.
+    pub(crate) fn flat_colour(&self, material: &Material) -> [f32; 3] {
+        if !self.metal
+            && preview::white(self.colour)
+            && crate::airlock_trim::has_flat_panel_colour(material)
+        {
+            return unit(material.diffuse);
+        }
+        if !self.metal || !preview::white(self.specular) || !unpainted_dark_tile(material) {
+            return self.colour;
+        }
+        let source = crate::texture_roles::sources_of(&material.textures, false).diffuse;
+        if crate::layer_plan::export_layers(material, source.as_ref()).is_some_and(|plan| {
+            plan.layers
+                .first()
+                .is_some_and(|tile| tile.diffuse_if_unreflected)
+        }) {
+            self.diffuse
+        } else {
+            self.colour
+        }
+    }
+}
+
+pub(crate) fn unpainted_dark_tile(material: &Material) -> bool {
+    let Some(layer) = crate::layer_plan::primary::sole_layer(material) else {
+        return false;
+    };
+    !preview::has_paint(layer)
+        && layer
+            .surface
+            .as_ref()
+            .is_some_and(|s| luminance(s.diffuse) < DARK_DIFFUSE)
 }
 
 fn plain(material: &Material) -> Shading {
-    let metal = is_metal(material);
-    let colour = if metal {
-        material.specular
-    } else {
-        stencil_colour(material).unwrap_or(material.diffuse)
-    };
+    let partial = crate::colour_samples::partial_metal_share(material);
+    let metal = partial.map_or_else(|| is_metal(material), |share| share >= 0.5);
+    let colour = partial.map_or_else(
+        || {
+            if metal {
+                return material.specular;
+            }
+            stencil_colour(material)
+                .or_else(|| display_colour(material))
+                .unwrap_or(material.diffuse)
+        },
+        |share| material.specular.map(|value| value * share),
+    );
     Shading {
         colour: colour.map(|channel| channel.clamp(0.0, 1.0)),
         metal,
@@ -64,6 +103,50 @@ fn plain(material: &Material) -> Shading {
         diffuse: material.diffuse,
         specular: material.specular,
     }
+}
+
+fn display_colour(material: &Material) -> Option<[f32; 3]> {
+    if !material.layers.is_empty() || material.tinted {
+        return None;
+    }
+    if crate::runtime_effects::signal_only_monitor(material) {
+        // With the runtime signal off, the screen's white multiplier receives black.
+        return Some([0.0; 3]);
+    }
+    let background = material.display_background()?;
+    if preview::white(material.diffuse) {
+        return Some(background);
+    }
+    let [red, green, blue] = material.diffuse.map(f32::to_bits);
+    let neutral = red == green && green == blue;
+    let darkest = material.diffuse.into_iter().fold(f32::INFINITY, f32::min);
+    if material.palette.is_some()
+        || !(neutral || inactive_glass_display(material))
+        || background.iter().any(|&value| value >= darkest)
+    {
+        return None;
+    }
+    let runtime = material.textures.iter().any(|slot| {
+        slot.map.eq_ignore_ascii_case("TexSlot9")
+            && slot.file.trim().eq_ignore_ascii_case("$RenderToTexture")
+    });
+    runtime.then_some(background)
+}
+
+fn inactive_glass_display(material: &Material) -> bool {
+    material.surface_type.eq_ignore_ascii_case("glass_thin")
+        && material.opacity >= 1.0
+        && material.alpha_test == 0.0
+        && preview::black(material.emissive)
+        && material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "EMISSIVE_MAP")
+        && material
+            .public_params
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("EmissiveOpacity"))
+            .is_some_and(|(_, value)| value.trim().parse::<f32>() == Ok(0.0))
 }
 
 /// Returns the colour of the motif of a stencil decal drawn by its stencil map that takes its own
@@ -101,7 +184,11 @@ pub(crate) fn is_metal(material: &Material) -> bool {
         && (is_named_metal(material) || luminance(material.diffuse) < DARK_DIFFUSE)
 }
 
-fn is_named_metal(material: &Material) -> bool {
+pub(crate) fn is_dark_metal(material: &Material) -> bool {
+    luminance(unit(material.diffuse)) < DARK_DIFFUSE && is_metal(material)
+}
+
+pub(crate) fn is_named_metal(material: &Material) -> bool {
     material
         .surface_type
         .get(..5)
@@ -114,6 +201,7 @@ pub(crate) fn uses_plain_diffuse(material: &Material) -> bool {
         !is_named_metal(material)
     } else {
         stencil_colour(material).is_none()
+            && crate::colour_samples::partial_metal_share(material).is_none()
     }
 }
 
@@ -191,8 +279,8 @@ fn mix(into: &mut [f32; 3], from: [f32; 3], share: f32) {
 /// `None` when the material is shaded by its own colours.
 pub(crate) fn shaded_layers(material: &Material) -> Option<Vec<Shaded>> {
     let layers = &material.layers;
-    let sampled_finish = material.shader.eq_ignore_ascii_case("HardSurface")
-        && layers.iter().any(|layer| layer.palette_entry.is_some());
+    let hard_surface = material.shader.eq_ignore_ascii_case("HardSurface");
+    let sampled_finish = hard_surface && layers.iter().any(|layer| layer.palette_entry.is_some());
     let shares =
         material.layer_shares(|at| layers.get(at).is_some_and(|layer| layer.surface.is_some()))?;
     Some(
@@ -201,18 +289,22 @@ pub(crate) fn shaded_layers(material: &Material) -> Option<Vec<Shaded>> {
             .zip(shares)
             .enumerate()
             .filter_map(|(at, (layer, share))| {
+                let mut shaded = shade(layer, layer.surface.as_ref()?, sampled_finish);
+                if hard_surface && preview::uses_diffuse_fallback(layer, &shaded) {
+                    shaded.metal = 0.0;
+                    shaded.colour = shaded.diffuse;
+                }
                 Some(Shaded {
                     at,
                     share,
-                    layer: shade(layer, layer.surface.as_ref()?, sampled_finish),
+                    layer: shaded,
                 })
             })
             .collect(),
     )
 }
 
-fn layered(material: &Material) -> Option<Shading> {
-    let shaded = shaded_layers(material)?;
+fn mix_layers(shaded: Vec<Shaded>) -> Shading {
     let mut mixed = Shading {
         colour: [0.0; 3],
         metal: false,
@@ -233,7 +325,7 @@ fn layered(material: &Material) -> Option<Shading> {
     }
     mixed.colour = mixed.colour.map(|channel| channel.clamp(0.0, 1.0));
     mixed.metal = metal_total >= 0.5;
-    Some(mixed)
+    mixed
 }
 
 #[cfg(test)]

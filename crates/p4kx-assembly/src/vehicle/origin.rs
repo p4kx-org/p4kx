@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::EntryOrigin;
 
 use super::aggregate_evidence::Checkpoint;
@@ -33,6 +35,8 @@ impl ValueOrigin {
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct DeclarationOrigins {
+    pub(super) item_port_tags: Option<Arc<VehicleAttributeEvidence>>,
+    pub(super) required_item_tags: Option<Arc<VehicleAttributeEvidence>>,
     pub(super) aggregate: Option<VehicleAggregateEvidence>,
     pub(super) totals_observed: bool,
     pub(super) threshold_behaviors: Vec<Option<super::threshold::BehaviorEvidence>>,
@@ -63,6 +67,24 @@ impl PartialEq for DeclarationOrigins {
 }
 
 impl VehicleImplementation {
+    /// Borrows the effective vehicle-wide item port tags and their attribute evidence.
+    #[must_use]
+    pub fn item_port_tags_source(&self) -> (Option<&str>, Option<&VehicleAttributeEvidence>) {
+        (
+            self.item_port_tags.as_deref(),
+            self.declarations.item_port_tags.as_deref(),
+        )
+    }
+
+    /// Borrows the effective tags required of items and their attribute evidence.
+    #[must_use]
+    pub fn required_item_tags_source(&self) -> (Option<&str>, Option<&VehicleAttributeEvidence>) {
+        (
+            self.required_item_tags.as_deref(),
+            self.declarations.required_item_tags.as_deref(),
+        )
+    }
+
     /// Borrows the successfully applied explicit patch operation and its original path attribute.
     #[must_use]
     pub fn explicit_patch_source(&self) -> Option<(&LoadoutFileObservation, &VehicleXmlSite)> {

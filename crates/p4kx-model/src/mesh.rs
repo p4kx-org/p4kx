@@ -124,6 +124,9 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
                 influences: skin.streams.bone_map.map(|_| Vec::new()),
                 uvs: Vec::new(),
                 second_uvs: skin.streams.second_uvs.map(|_| Vec::new()),
+                non_finite_primary_uvs: 0,
+                repaired_primary_uvs: Vec::new(),
+                repaired_secondary_only_uvs: Vec::new(),
                 non_finite_uvs: 0,
                 indices: Vec::with_capacity(indices),
                 submeshes: Vec::with_capacity(group.len()),
@@ -174,12 +177,15 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
 
     fn push_vertex(&mut self, vertex: usize) -> Result<u32, CorruptChunk> {
         let local = u32::try_from(self.mesh.positions.len()).unwrap_or(UNUSED);
-        let (position, uv, mut repaired) = self.skin.streams.vertices.vertex(vertex)?;
+        let (position, uv, repaired) = self.skin.streams.vertices.vertex(vertex)?;
         self.mesh.positions.push(position);
         self.mesh
             .source
             .push(u32::try_from(vertex).unwrap_or(UNUSED));
         self.mesh.uvs.push(uv);
+        if repaired {
+            self.mesh.repaired_primary_uvs.push(local);
+        }
         if let (Some(stream), Some(normals)) = (&self.skin.streams.normals, &mut self.mesh.normals)
         {
             normals.push(stream.normal(vertex)?);
@@ -195,9 +201,10 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
         {
             let (second, second_repaired) = stream.uv(vertex)?;
             second_uvs.push(second);
-            repaired |= second_repaired;
+            if second_repaired && !repaired {
+                self.mesh.repaired_secondary_only_uvs.push(local);
+            }
         }
-        self.mesh.non_finite_uvs += usize::from(repaired);
         if let Some(colours) = &mut self.mesh.colours {
             colours.push(self.skin.streams.vertices.colour(vertex)?);
         }
@@ -210,6 +217,9 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
     }
 
     fn finish(mut self, remap: &mut [u32]) -> Mesh {
+        self.mesh.non_finite_primary_uvs = self.mesh.repaired_primary_uvs.len();
+        self.mesh.non_finite_uvs =
+            self.mesh.non_finite_primary_uvs + self.mesh.repaired_secondary_only_uvs.len();
         if self.mesh.normals.is_none() && !self.mesh.indices.is_empty() {
             self.mesh.normals = Some(smooth_normals(&self.mesh.positions, &self.mesh.indices));
             self.mesh.normals_computed = true;

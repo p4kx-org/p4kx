@@ -94,13 +94,12 @@ impl<'source> RoomFrame<'source> {
                 let helper = helper.ok_or(RoomTransformUnavailable::Unsupported)?;
                 inputs.extend_from_slice(&helper.inputs);
                 let helper = helper.value?;
-                let anchor = helper.transform();
                 if !helper.uses_offset() {
-                    return Ok(anchor);
+                    return Ok(helper.transform());
                 }
                 inputs.extend_from_slice(&room.room_offset.inputs);
-                return anchor
-                    .then(&room.room_offset.transform?)
+                return helper
+                    .place_offset(room.room_offset.transform?)
                     .finite()
                     .ok_or(RoomTransformUnavailable::Invalid);
             }

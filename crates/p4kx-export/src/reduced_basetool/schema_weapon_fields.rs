@@ -5,9 +5,16 @@ use p4kx_extraction::DecimalU64;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Value, json};
 
-use super::TABLE;
+use super::{TABLE, closed_object, diagnostic_cell};
+use crate::catalog_queries::equipment::{DistanceUnit, DpsUnit};
+use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments;
+use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments::DeclaredContainer;
+use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments::UnplacedReason;
 use crate::catalog_v3::catalog_item_alignment::PhysicalPort;
 
+const BEAM: &str = "BasetoolBeamInputs";
+const LASER: &str = "BasetoolMiningLaser";
+const MODIFIER: &str = "BasetoolMiningModifier";
 const MODEL: &str = "BasetoolModeInputs";
 const SELECTION: &str = "BasetoolSelectionInputs";
 
@@ -15,29 +22,54 @@ pub(super) fn definitions(
     generator: &mut SchemaGenerator,
     state: &Schema,
     guid: &Schema,
-) -> [(String, Value); 2] {
+) -> [(String, Value); 5] {
     let inputs = Inputs {
         state,
         ordinal: generator.subschema_for::<DecimalU64>(),
     };
     let port = generator.subschema_for::<PhysicalPort>();
     [
+        (BEAM.to_owned(), inputs.beam()),
+        (LASER.to_owned(), inputs.laser(guid)),
+        (MODIFIER.to_owned(), inputs.modifier()),
         (MODEL.to_owned(), inputs.model()),
-        (SELECTION.to_owned(), inputs.selection(guid, &port)),
+        (
+            SELECTION.to_owned(),
+            inputs.selection(guid, &port, generator),
+        ),
     ]
 }
 
+pub(super) fn lasers() -> Value {
+    table(&json!({"$ref": format!("#/$defs/{LASER}")}))
+}
+
+pub(super) fn actions() -> Value {
+    let kind = tagged(
+        "beam",
+        &json!({
+            "required": ["value"],
+            "properties": {"value": {"$ref": format!("#/$defs/{BEAM}")}}
+        }),
+    );
+    let node = json!({"properties": {"kind": kind}});
+    table(&json!({"properties": {"actionNodes": {"type": "array", "items": node}}}))
+}
+
 pub(super) fn modes() -> Value {
-    table("model", MODEL)
+    projection("model", MODEL)
 }
 
 pub(super) fn selections() -> Value {
-    table("selection", SELECTION)
+    projection("selection", SELECTION)
 }
 
-fn table(field: &str, definition: &str) -> Value {
+fn projection(field: &str, definition: &str) -> Value {
     let payload = json!({"properties": {"value": {"$ref": format!("#/$defs/{definition}")}}});
-    let row = json!({"properties": {(field): payload}});
+    table(&json!({"properties": {(field): payload}}))
+}
+
+fn table(row: &Value) -> Value {
     json!({"allOf": [
         {"$ref": TABLE},
         {"properties": {"rows": {"items": row}}}
@@ -75,18 +107,70 @@ impl Inputs<'_> {
     }
 
     fn number(&self, kind: &str) -> Value {
-        self.cell(&json!({
+        self.cell(&super::float(kind))
+    }
+
+    fn modifier(&self) -> Value {
+        self.cell(&closed_object([
+            ("sourceType", self.cell(&json!({"type": "string"}))),
+            ("value", self.number("f32")),
+        ]))
+    }
+
+    fn laser(&self, guid: &Schema) -> Value {
+        let owner = |value| diagnostic_cell("present", value, json!({"type": ["boolean", "null"]}));
+        let index = || owner(json!({"type": "integer", "minimum": 0, "maximum": u32::MAX}));
+        let flag = || self.cell(&json!({"type": "boolean"}));
+        let modifier = || json!({"$ref": format!("#/$defs/{MODIFIER}")});
+        let modifiers = closed_object([
+            ("isOptimalRateGood", flag()),
+            ("laserInstability", modifier()),
+            ("optimalChargeWindowSizeModifier", modifier()),
+            ("resistanceModifier", modifier()),
+            ("shatterdamageModifier", modifier()),
+            ("clusterFactorModifier", modifier()),
+            ("optimalChargeWindowRateModifier", modifier()),
+            ("catastrophicChargeWindowRateModifier", modifier()),
+        ]);
+        let filter = closed_object([("filterModifier", modifier())]);
+        closed_object([
+            ("ownerGuid", owner(json!(guid))),
+            ("ownerRecordIndex", index()),
+            ("componentOrdinal", index()),
+            ("throttleLerpSpeed", self.number("f32")),
+            ("throttleMinimum", self.number("f32")),
+            ("usesPowerThrottle", flag()),
+            ("miningLaserModifiers", self.cell(&modifiers)),
+            ("filterParams", self.cell(&filter)),
+        ])
+    }
+
+    fn beam(&self) -> Value {
+        let text = self.cell(&json!({"type": "string"}));
+        let damage = self.cell(&json!({
             "type": "object",
-            "required": ["type", "finite"],
+            "required": ["sourceType", "type"],
+            "properties": {"sourceType": text, "type": {"type": "string"}}
+        }));
+        let range = self.number("f32");
+        let unit = json!({"const": DistanceUnit::Metres});
+        json!({
+            "type": "object",
+            "required": ["hitType", "damagePerSecond", "damagePerSecondUnit"],
             "properties": {
-                "type": {"const": kind},
-                "finite": {"type": ["number", "null"]},
-                "nonFinite": {"type": "string"}
+                "hitType": text,
+                "damagePerSecond": damage,
+                "damagePerSecondUnit": {"const": DpsUnit::DamagePointsPerSecond},
+                "fullDamageRange": range, "fullDamageRangeUnit": unit,
+                "zeroDamageRange": range, "zeroDamageRangeUnit": unit
             },
-            "if": {"properties": {"finite": {"type": "null"}}},
-            "then": {"required": ["nonFinite"]},
-            "else": {"not": {"required": ["nonFinite"]}}
-        }))
+            "dependentRequired": {
+                "fullDamageRange": ["fullDamageRangeUnit", "zeroDamageRange", "zeroDamageRangeUnit"],
+                "fullDamageRangeUnit": ["fullDamageRange"],
+                "zeroDamageRange": ["fullDamageRange"],
+                "zeroDamageRangeUnit": ["zeroDamageRange"]
+            }
+        })
     }
 
     fn model(&self) -> Value {
@@ -171,7 +255,7 @@ impl Inputs<'_> {
         })
     }
 
-    fn selection(&self, guid: &Schema, port: &Schema) -> Value {
+    fn selection(&self, guid: &Schema, port: &Schema, generator: &mut SchemaGenerator) -> Value {
         let index = self.index();
         let secondary = self.cell(&json!({
             "type": "object", "required": ["conditionState"],
@@ -179,11 +263,23 @@ impl Inputs<'_> {
         }));
         let mount = json!({
             "type": "object",
-            "required": ["port", "portName", "attachmentGuid", "magazineRecordIndex", "ammoRecordIndex"],
+            "required": ["port", "portName", "attachmentGuid", "magazineRecordIndex", "ammoRecordIndex", "declaredContainer"],
             "properties": {
                 "port": port, "portName": self.cell(&json!({"type": "string"})),
                 "attachmentGuid": self.cell(&json!(guid)),
-                "magazineRecordIndex": index, "ammoRecordIndex": index
+                "magazineRecordIndex": index, "ammoRecordIndex": index,
+                "declaredContainer": generator.subschema_for::<DeclaredContainer>()
+            }
+        });
+        let unplaced = json!({
+            "type": "object",
+            "required": ["portName", "entityClassName", "entityClassReference", "reasons"],
+            "properties": {
+                "portName": nullable(&self.cell(&json!({"type": "string"}))),
+                "entityClassName": nullable(&self.cell(&json!({"type": "string"}))),
+                "entityClassReference": nullable(&self.cell(&json!(guid))),
+                "reasons": {"type": "array", "minItems": 1, "uniqueItems": true,
+                    "items": generator.subschema_for::<UnplacedReason>()}
             }
         });
         tagged(
@@ -196,11 +292,14 @@ impl Inputs<'_> {
                     "magazineRecordIndex": index, "ammoRecordIndex": index,
                     "secondaryMagazines": self.cell(&json!({"type": "array", "items": secondary})),
                     "defaultAttachments": {"type": "array", "items": mount},
-                    "defaultAttachmentsComplete": {"type": "boolean"}
+                    "defaultAttachmentsComplete": {"type": "boolean"},
+                    "unplacedAttachments": {"type": "array", "items": unplaced}
                 },
+                "allOf": [weapon_attachments::coverage_rule()],
                 "dependentRequired": {
-                    "defaultAttachments": ["defaultAttachmentsComplete"],
-                    "defaultAttachmentsComplete": ["defaultAttachments"]
+                    "defaultAttachments": ["defaultAttachmentsComplete", "unplacedAttachments"],
+                    "defaultAttachmentsComplete": ["defaultAttachments", "unplacedAttachments"],
+                    "unplacedAttachments": ["defaultAttachments", "defaultAttachmentsComplete"]
                 }
             }),
         )

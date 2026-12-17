@@ -154,6 +154,19 @@ pub(crate) fn unused() -> TestMtlMaterial {
 }
 
 #[test]
+fn declared_blendmap_files_select_the_same_four_layers_as_blend() -> TestResult {
+    for name in ["hull_blendmap", "hull_blendmap_diff"] {
+        let mapped = hull("hull", false, 4, "0")
+            .string_gen_mask("%BLEND_MAP")
+            .texture("TexSlot12", &format!("Objects/Test/{name}.tif"));
+        let images = stub()?.with(&format!("objects/test/{name}.dds"), &mask()?);
+        let (glb, _) = export(&[unused(), mapped, unused()], four_layers(), &images)?;
+        check_masked_layers(&glb)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn the_blend_mask_chooses_the_layer_of_each_texel() -> TestResult {
     let (glb, _) = export(
         &[
@@ -165,8 +178,11 @@ fn the_blend_mask_chooses_the_layer_of_each_texel() -> TestResult {
         &stub()?,
     )?;
 
-    let base = base_of(&glb, "hull")?;
+    check_masked_layers(&glb)
+}
 
+fn check_masked_layers(glb: &CheckedGlb) -> TestResult {
+    let base = base_of(glb, "hull")?;
     assert_eq!((base.width, base.height), (2, 2), "the mask's size");
     assert!(
         near(base.pixel(1, 0), [200, 50, 0, 255]),
@@ -181,7 +197,7 @@ fn the_blend_mask_chooses_the_layer_of_each_texel() -> TestResult {
         "blue: the third layer"
     );
     assert!(near(base.pixel(0, 0), grey(100)), "black: the fourth layer");
-    let [red, green, blue, _] = material(&glb, "hull")?
+    let [red, green, blue, _] = material(glb, "hull")?
         .pbr_metallic_roughness()
         .base_color_factor();
     assert_eq!([red, green, blue], [1.0; 3], "the colours are in the image");

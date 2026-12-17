@@ -182,10 +182,11 @@ pub(crate) fn add_loadouts<'f>(
         entities,
         wanted,
         &known,
-        crate::loadout::SelectedSources {
+        &mut crate::loadout::SelectedSources {
             ledger: &collected.ledger,
             alignment: &collected.entity_configurations.alignment,
             has_selected_items: !collected.items.is_empty(),
+            ammo_bindings: &mut collected.item_components.ammo_bindings,
         },
         input,
         cancel,

@@ -5,12 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::merge::port_key;
+use crate::node_geometry::{self, Refinement};
 use crate::port::PortDefinition;
 use crate::resolver_observation::Observation;
 use crate::spec::{EntitySpec, EntrySpec, LoadoutOrigin, LoadoutSpec, TargetSpec};
 use crate::{
-    LoadoutPath, LoadoutXmlClassUse, PortSource, RecordLoadoutEffect, RecordPortSelection,
-    VehicleImplementation,
+    GeometryVariant, LoadoutPath, LoadoutXmlClassUse, PortSource, RecordLoadoutEffect,
+    RecordPortSelection, VehicleImplementation,
 };
 
 /// One port of an Entity before it is resolved.
@@ -23,6 +24,23 @@ pub(super) struct Pending<'s> {
     pub(super) loadout: Option<&'s LoadoutSpec>,
     pub(super) origin: Option<&'s LoadoutOrigin>,
     pub(super) xml_use: Option<&'s LoadoutXmlClassUse>,
+}
+
+impl Pending<'_> {
+    /// Only a terminal override can name a second model of the immediate parent Record.
+    pub(super) fn refinement<'a>(
+        &self,
+        spec: &'a EntitySpec,
+        parent: &GeometryVariant,
+    ) -> Option<Refinement<'a>> {
+        if self.source != PortSource::Override
+            || self.loadout.is_some()
+            || !matches!(self.target, TargetSpec::Reference(reference) if reference.guid() == spec.guid)
+        {
+            return None;
+        }
+        node_geometry::refine(spec, parent, self.definition.as_deref()?)
+    }
 }
 
 /// Returns the ports of an Entity in order: the merged Loadout entries, then the defined ports

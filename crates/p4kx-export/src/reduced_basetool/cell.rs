@@ -33,6 +33,16 @@ impl<T> Cell<T> {
     }
 }
 
+impl<T> From<SourcedValue<T>> for Cell<T> {
+    fn from(source: SourcedValue<T>) -> Self {
+        Self {
+            state: source.state(),
+            contains_encrypted_source: source.origin().contains_encrypted_source(),
+            value: source.into_value(),
+        }
+    }
+}
+
 impl<'source, T> From<&'source SourcedValue<T>> for Cell<&'source T> {
     fn from(source: &'source SourcedValue<T>) -> Self {
         Self {

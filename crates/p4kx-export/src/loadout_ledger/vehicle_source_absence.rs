@@ -30,6 +30,7 @@ pub(crate) struct MissingVehicleSource {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ShipVehicleField {
+    Tags,
     Kind,
     Metric,
 }
@@ -64,6 +65,7 @@ impl MissingVehicleSource {
             return false;
         }
         match field {
+            ShipVehicleField::Tags => true,
             ShipVehicleField::Kind => {
                 matches!(
                     cell.state(),

@@ -9,7 +9,7 @@ use p4kx_model::{Bone, Influences};
 use super::{RigPiece, document, instances_of, plan_animations, remap};
 use crate::GltfError;
 use crate::animations::push_animations;
-use crate::glb::{GlbOptions, GlbSummary, MaterialMode, write_file};
+use crate::glb::{GlbOptions, GlbSummary, write_file};
 use crate::glb_plan::{summarise, texture_set};
 use crate::layout::{Layout, Rigging};
 use crate::mesh_vertex_map::{self, MeshVertexMap, ObserveMesh};
@@ -18,7 +18,6 @@ use crate::rig_animation::RigAnimation;
 use crate::rig_emission::RiggedGlbEmission;
 use crate::skin::inverse_binds;
 use crate::texture_loader::TextureLoader;
-use crate::texture_plan::TextureSet;
 
 /// Writes `pieces` worn on `skeleton` with `animations` as one GLB file to `out`, taking the
 /// textures from `textures`; see [`super::write_rigged_glb_with`].
@@ -172,7 +171,7 @@ fn write_rigged<'m>(
                 influences: Some(own.as_slice()),
                 morphs: pieces.get(part).map_or(&[], |piece| piece.morphs),
             };
-            layout.add_part(part, lod, options.vertex_colours, &instance.plan, rigging);
+            layout.add_part(part, lod, options, &instance.plan, rigging);
         }
     }
     let drawn_nodes: usize = instances
@@ -180,10 +179,7 @@ fn write_rigged<'m>(
         .map(|instance| instance.model.nodes.len())
         .sum();
     let plans = plan_animations(skeleton, pieces, animations, &mut layout);
-    let mut images = match options.materials {
-        MaterialMode::Textures => texture_set(&layout, &instances, options.texture_mip, textures),
-        MaterialMode::Colours => TextureSet::default(),
-    };
+    let mut images = texture_set(&mut layout, &instances, options, textures);
     layout.push_images(images.images.iter().map(|image| image.png.len() as u64));
     let (mut root, materials) = document(skeleton, pieces, &instances, &layout, &images);
     if let Some(buffer) = root.buffers.first().map(|_| json::Index::new(0)) {

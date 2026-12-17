@@ -10,6 +10,7 @@ pub(super) const fn uses_model(case: Case) -> bool {
         case,
         Case::HelperFrame
             | Case::HelperAtOrigin
+            | Case::HelperRepeatsRotation
             | Case::MissingHelper
             | Case::AmbiguousHelper
             | Case::AmbiguousModel
@@ -37,8 +38,13 @@ fn helper_model(case: Case) -> p4kx_testkit::TestModel {
         Case::HelperFrame | Case::AmbiguousHelper => {
             nodes.push(node("Fixture_Room_Bone", Some(0), [0.0, 7.0, 0.0], 2));
         }
-        Case::HelperAtOrigin => {
-            nodes.push(node("Fixture_Room_Bone", Some(0), [-5.0, 0.0, 0.0], 2));
+        Case::HelperAtOrigin | Case::HelperRepeatsRotation => {
+            let mut helper = node("Fixture_Room_Bone", Some(0), [-5.0, 0.0, 0.0], 2);
+            if matches!(case, Case::HelperRepeatsRotation) {
+                helper.local[1] = [0.0, -0.315_433_9, 0.948_947_55, 0.0];
+                helper.local[2] = [0.0, -0.948_947_55, -0.315_433_9, 0.0];
+            }
+            nodes.push(helper);
         }
         _ => {}
     }

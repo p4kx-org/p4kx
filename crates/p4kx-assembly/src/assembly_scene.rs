@@ -8,10 +8,33 @@ use p4kx_gltf::{
     GlbOptions, GlbSummary, GltfError, MeshVertexMap, Scene, SceneNode, ScenePart, TextureLoader,
     write_scene_glb_observed,
 };
-use p4kx_model::Model;
+use p4kx_model::{MaterialStatus, Model};
 
 use crate::paint_provenance::glb_paint_extras;
-use crate::{Assembly, CreatureAnimations, PaintAppearanceValues, creature_rig};
+use crate::{Assembly, CreatureAnimations, PaintAppearanceValues, Part, creature_rig};
+
+impl Part {
+    /// Returns whether this attachment consists only of unassigned `TempBox` proxies.
+    #[must_use]
+    pub fn is_placeholder_box(&self) -> bool {
+        const BOX_TRIANGLES: usize = 6 * 2;
+        let Some(model) = self.model() else {
+            return false;
+        };
+        self.parent().is_some()
+            && matches!(self.materials(), MaterialStatus::Unnamed)
+            && !model.lods.is_empty()
+            && model.lods.iter().all(|lod| {
+                lod.triangle_count() == BOX_TRIANGLES
+                    && lod.meshes.iter().all(|mesh| {
+                        model
+                            .nodes
+                            .get(mesh.node)
+                            .is_some_and(|node| node.name.eq_ignore_ascii_case("TempBox"))
+                    })
+            })
+    }
+}
 
 impl Assembly {
     pub(crate) fn scene(&self) -> Result<Scene<'_>, GltfError> {
@@ -129,7 +152,8 @@ impl Assembly {
         for part in &self.parts {
             let mut node = SceneNode::new(part.name.clone(), part.parent, part.local);
             if let Some(model) = &part.model {
-                let drawn = ScenePart::new(model, part.materials());
+                let drawn = ScenePart::new(model, part.materials())
+                    .with_placeholder_box(part.is_placeholder_box());
                 let drawn = fallback.map_or(drawn, |material| drawn.with_fallback(material));
                 node = node.with_part(
                     part.palette()
@@ -142,7 +166,7 @@ impl Assembly {
         for (index, attached) in self.attached_models() {
             let drawn = ScenePart::new(&attached.model, attached.materials());
             let drawn = fallback.map_or(drawn, |material| drawn.with_fallback(material));
-            let palette = self.parts.get(index).and_then(crate::Part::palette);
+            let palette = self.parts.get(index).and_then(Part::palette);
             let node = SceneNode::new(attached.name.clone(), Some(index), attached.local)
                 .with_part(palette.map_or(drawn, |palette| drawn.with_palette(palette)));
             let index = scene.push(node)?;

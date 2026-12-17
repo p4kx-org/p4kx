@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::TestResult;
+
+pub(super) fn missing_template_diagnostic() -> Value {
+    json!({
+        "kind": "verifiedMissingTemplateTarget",
+        "targetGuid": {
+            "state": "present",
+            "value": "11111111-1111-1111-1111-111111111111",
+            "containsEncryptedSource": true
+        }
+    })
+}
 
 pub(super) fn array<'a>(data: &'a Value, name: &str) -> TestResult<&'a [Value]> {
     data.get(name)

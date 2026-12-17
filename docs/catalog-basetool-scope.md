@@ -6,13 +6,14 @@ rows inherit the dataset choice. The dataset notes narrow the retained fields
 below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
-published paths below and the scope recorded in each document. Including the
-location inventory table, the scope covers 77 paths and 66 completeness entries.
+published paths below and the scope recorded in each document. The current scope covers
+83 paths and 72 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
-does not establish an empty dataset. The schema also accepts the complete
-76-path, 65-entry profile without location inventories. The table, scope and
-coverage must agree. Update pinned strict validators before importing the
+does not establish an empty dataset. The schema also accepts the two complete
+profiles with `shipAndVehicleRoots` Loadouts, with location inventories
+(77 paths and 66 entries) or without them (76 paths and 65 entries). The
+tables, scope and coverage must agree. Update pinned strict validators before importing the
 extended profile.
 
 ## Export and import
@@ -48,11 +49,15 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 77 accepted dataset and container
-  paths. `catalog.completeness` lists the 66 staged data leaves in scope order
-  with `path`, emitted `rows` and `selection`. The selection is `all`,
-  `shipAndVehicleRoots` for Loadouts or `boundStarmapObjects` for Starmap
-  Placements. The text and pledge snapshots, source metadata and section
+  `catalog.exportHealth.scope` lists all 83 accepted dataset and container
+  paths. `catalog.completeness` lists the 72 staged data leaves in scope order
+  with `path`, emitted `rows` and `selection`. The selection is `all` unless
+  the table has a narrower scope.
+  `contractLocalities` selects referenced mission localities, `fuelTankOwners`
+  selects resource containers on fuel tank Records, `miningLaserItems`
+  selects lasers with matching physical Item definitions, `missileItems` selects
+  the matching subset of `explosives`, and `boundStarmapObjects` selects bound
+  Starmap Placements. The text and pledge snapshots, source metadata and section
   containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
   `declarations`, `definitions`, `placements` and `projections` have
@@ -62,7 +67,16 @@ checks LIVE eligibility and selected completeness before applying the upload.
   where an emitted relationship uses them. Compute selected projections with
   their canonical inputs, including inputs whose datasets are omitted.
 - Publish only referenced `texts.publicNames` and `texts.gameTexts` in English
-  and German. Preserve protected game-text classification, typed media
+  and German. Each Loadout port's `displayNameKey` counts as a game-text
+  reference on Ship and Item roots and at every nesting depth. Skip the
+  `@LOC_EMPTY` placeholder. Join the key, including its leading `@`, to
+  `texts.gameTexts[].key.value`. Read `translations.value.en` and
+  `translations.value.de` independently. An unavailable translation can have
+  an absent `sourceText` and `displayText`. For example, on LIVE 13220821
+  `@port_NameMissileRackSlot01` has an English entry only. A consumer can
+  choose the English label or the port's technical name for display when
+  the requested language has no entry.
+  Preserve protected game-text classification, typed media
   references where selected and `containsEncryptedSource`'s three states.
 - Keep canonical sourced `value`, `state` and `containsEncryptedSource` cells.
   Omit the detailed proof inventory, source-use lists and closure flags.
@@ -130,15 +144,26 @@ unknowns independently of whether a value is available.
 | Dataset | Retained scope |
 | --- | --- |
 | `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
-| `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
-| `loadouts` | Ship and vehicle roots with recursively resolved installed-part slots. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. Exclude standalone Item roots and `sourceConstraints`. |
+| `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, `itemPortTags`, `requiredItemTags`, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
+| `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, tags and required tags, resolved item GUID and class, source, unresolved state and issues. For a resolved attachment with a physical target, `itemRecordIndex` carries the target Record index as a sourced cell at any depth. Empty and unresolved ports omit it. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
 | `shipStorePledges` | Snapshot identity, RSI ID, slug, store name, manufacturer code, production status and the other pledge fields. |
 | `shipStoreSlugs` | Slug, RSI ID, store name, class name, Ship GUID and retirement state. |
 | `shops` | Shop key, entity and starmap identities, system, entity and registry names, location, kind, brand, commodity exchange, inventory and container links. Omit `body` and `defaultValue`. |
 | `contractScenarios` | Reputation faction and reward tiers with Blueprint Pool links. |
 
-An affected Ship `vehicleKind`, `mass`, `massBasis` or `hullHealth` cell may
+For a Ship Loadout, match `sourceRecordIndex.value` to `ships[].recordIndex.value`.
+The Ship's `itemPortTags` and `requiredItemTags` report the root `Vehicle`
+attributes after selecting the vehicle modification. Each sourced cell holds
+a list of whitespace-separated tags in source order. A declared empty
+attribute yields `present` with `[]`. An omitted attribute yields `absent`.
+An unavailable implementation yields `unreadable` with a null value.
+Port-local `portTags` and `requiredTags` remain separate. The declarations
+alone do not establish whether the game propagates a vehicle tag to ports
+on mounted Items. The export leaves that inheritance undecided.
+
+An affected Ship `itemPortTags`, `requiredItemTags`, `vehicleKind`, `mass`,
+`massBasis` or `hullHealth` cell may
 also carry `missingSource` in format version 1. Its `kind` is
 `vehicleImplementation` for the authored implementation and `vehiclePatch`
 for an explicitly authored Modification patch. Its nonempty `paths` lists
@@ -171,25 +196,40 @@ to report its canonical coverage for these Loadouts.
 
 | Dataset | Retained scope |
 | --- | --- |
+| `ammoContainers` | Each physical Item container with `ownerGuid`, `ownerRecordIndex`, `componentOrdinal` and the sourced `initialAmmoCount`, `maxAmmoCount` and `maxRestockCount` cells. Preserve repeated components, zero counts and absence. |
 | `attachableModifiers` | Salvage multipliers and extraction efficiency, including ordered modifiers under item-port traversal, and source types for untyped entries. |
 | `blueprintTiers` | Every tier, craft time, required and optional material costs, quantity distinctions, resource and item links, count, quality, options, slot debug name, quantity context, modifier property GUIDs and ranges. Research and unlock data are optional. |
 | `cargoLoadingGlobals` | Base loading and unloading times, box-size times by SCU and cargo-deck loading time per SCU. |
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
 | `craftingGlobal` | Dismantle resource blacklist. Entity-class blacklist and default-known blueprints are optional. |
 | `durability` | Item health. |
+| `explosives` | Only the matching `missileConfigurations` slots. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
 | `facilities` | CargoGrid kind, SCU capacity, `miningOnly` and `invisible`. Keep the physical configuration keys used by placement links. |
 | `itemAttachmentConstraints` | Authored rules used for fitting parts, including restrictions on types, sizes and tags. |
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
 | `itemRadars` | Aim-assist minimum and maximum assignment distances. |
 | `jumpPointConfigurations` | Original largest admitted ship size link and the verified `largestShipSizeCode` when available. |
+| `miningLasers` | All ship and personal mining laser components on exported Items. Test and template Records outside the Item catalog are excluded. Join `ownerGuid` to `definitions.items` by `guid`. Use `ownerRecordIndex` and `componentOrdinal` to distinguish physical components. Keep `throttleLerpSpeed`, `throttleMinimum`, `usesPowerThrottle`, `miningLaserModifiers` and `filterParams`. |
+| `missileConfigurations` | Join to `explosives` by `ownerRecordIndex` and `componentOrdinal` with the same `ownerGuid`. Keep `guidance` (`linearSpeed`, `boostPhaseDuration`, `fuelTankSize`) and `targeting` (`trackingSignalType`, `lockTime`, `lockRangeMin`, `lockRangeMax`, `lockingAngle`). |
 | `missionBoards` | Board type and faction links. |
 | `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
 | `resourceComponents` | Resource state names, deltas and power ranges. |
+| `resourceContainers` | Fuel tank owners only. Match a resolved port's `itemRecordIndex` and `itemGuid` to `ownerRecordIndex` and `ownerGuid` in the same catalog. If the index is missing, use a GUID only when it identifies a single owner. Leave conflicting or ambiguous matches unresolved. Keep the component ordinal. Preserve `capacity` with its unit `kind`, `sourceType` and `centiSCU`, `microSCU` or `standardCargoUnits` amount. Keep ordered `inclusiveResources` and `inclusiveGroups` links. Count each mounted occurrence separately. No derived total. |
 | `shieldGenerators` | Maximum health, regeneration, delays, decay, four reserve ratios, stun parameters and ordered absorption and resistance ranges. |
 | `shopCommodityGlobals` | Automated loading base and box-size prices by SCU. |
 | `suitArmor` | Damage-resistance macro link. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
 | `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+
+### Mining laser values
+
+`miningLaserModifiers.value` includes `isOptimalRateGood`, `laserInstability`,
+`optimalChargeWindowSizeModifier`, `optimalChargeWindowRateModifier`,
+`resistanceModifier`, `shatterdamageModifier`, `clusterFactorModifier`
+and `catastrophicChargeWindowRateModifier`. The ore filter uses
+`filterParams.value.filterModifier`. Each numeric modifier retains its
+`sourceType` and numeric `value` cells. Inspect the outer cell state before
+reading them. Absence, a null reference and a present zero are distinct.
 
 ## Declarations
 
@@ -219,8 +259,9 @@ selected data.
 | `factionReputations` | Name, display name, description, background, unique Boolean entityLawful as lawful, NPC status, allies, enemies, alliance and hostility rules, reputation UI context and perk reward links. |
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
-| `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. |
+| `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
 | `manufacturers` | Code, names and description. |
+| `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
 | `reputationPerks` | Perks by scope and standing. |
 | `reputationScopes` | Names, description, initial reputation, ceiling and ordered standings. |
@@ -231,6 +272,18 @@ selected data.
 | `starmapAmenities` | Name. |
 | `starmapObjects` | Names, description, type, parent, size, visibility, obstruction/arrival/adoption radii, travel block, amenities, jurisdiction and affiliation. |
 | `starmapTypes` | Name, classification, quantum destination validity and obstacle policy. |
+
+### Cargo container measurements
+
+Read the two sourced measurements on a Cargo attachment under
+`definitions.items.rows[].components.value[].value.value`. The volume keeps
+`sourceType` and the authored unit. The `kind` selects `standardCargoUnits`
+for `standardCargoUnit`, `centiSCU` for `centiCargoUnit` or `microSCU` for
+`microCargoUnit`. A `base` or `unknownUnit` carries no inferred quantity.
+Dimensions use `x`, `y` and `z` in metres. Compare these axes with the grid's
+item size limits and interior dimensions. For example, the 32 SCU processed
+goods container measures 2.5 × 10 × 2.5 m. Other attachment types and older
+exports can omit the pair.
 
 ## Placements and projections
 
@@ -324,10 +377,56 @@ Older documents can omit this field. Resolve `magazineRecordIndex` against
 - `defaultAttachments[]` lists resolved direct mounts with a unique container
   and a verified target. Each carries its physical `port`, `portName`,
   `attachmentGuid`, `magazineRecordIndex` and `ammoRecordIndex`. These indexes
-  describe the default module. They do not prove which action runs. A false
-  `defaultAttachmentsComplete` indicates incomplete coverage, including
-  unresolved or ambiguous attachments. Keep any observed entries. An empty
-  list alone says nothing about runtime selection.
+  describe the default module. They do not prove which action runs.
+
+### Default attachment evidence
+
+Each mount's `declaredContainer.type` compares its magazine **Record index**
+with the declarations of this physical weapon component.
+
+| Type | Meaning |
+| --- | --- |
+| `primary` | Matches `ammoContainerRecord`. On an `attachmentMagazine` row the mount stands in for the ignored primary container. |
+| `secondary` | Matches a secondary declaration. `declaredContainer.slotIndex` is the zero-based position in the original array, including empty and conditional slots. |
+| `none` | No resolved declaration names this Record. |
+
+The primary match takes precedence. For repeated secondary matches the first
+position wins. The full ordered list remains in `secondaryMagazines`. Neither
+a similar class name nor shared ammunition establishes a match. On LIVE
+change 13220821 the salvage repair tool mounts Record 81934 on
+`magazine_attach` (`primary`) and Record 81928 on `canister_attach` (`none`).
+The latter's `_filled` variant has a different Record index.
+
+Keep the observed mounts even when `defaultAttachmentsComplete` is false.
+In that case `unplacedAttachments[]` contains at least one entry. Each has
+the available `portName` cell, the authored `entityClassName` or
+`entityClassReference` cell and a nonempty `reasons` array. Unavailable
+selectors are JSON null. Empty ports and resolved items without a container
+do not by themselves create a gap. Complete coverage has an empty list.
+
+| Reason | Interpretation |
+| --- | --- |
+| `undeclaredPort` | The source loadout names a port absent from the item's declarations. |
+| `unknownEntity` | The authored class or Reference has no matching Entity in this Build. |
+| `ambiguousEntity` | The authored selector matches multiple physical Records. |
+| `ambiguousContainer` | The target declares multiple container components. |
+| `unresolvedAmmo` | The container's primary ammunition link has no resolved target. |
+| `outsideScope` | The export does not include the mounted target's component data. |
+| `unreadable` | The exporter lacks readable evidence for the entry or its placement. If the owner inventory itself is incomplete and no entry can be identified, all three identity fields are null. |
+
+The first five reasons describe source data. The last two describe export
+coverage. Reasons can coexist. For example, on LIVE change 13220821
+`grin_multitool_01_default_grapple` names `grapple_attach` and
+`grin_multitool_01_grapple`. The same entry carries both `undeclaredPort`
+and `unknownEntity`. Its three empty neighbours add no diagnostics.
+
+The full Catalog carries the same evidence in the `value` of each
+`weaponMagazineSlots` row of `declarations.ammoBindings`, using sourced
+cells. The reduced Catalog uses its compact cells. Older documents can
+omit `declaredContainer` and `unplacedAttachments`. Treat a missing field
+as unknown.
+
+### Weapon combat bases
 
 `projections.weaponCombatBases` keeps each root mode and the projectable
 children under its `modeIndex`. Join the component and the
@@ -352,11 +451,15 @@ Leave these quantities unknown. A zero value would be a different observation.
 
 ## Canonical readers and reduced references
 
-- Resolve Ship and Vehicle roots with `visit_loadout_owners(Ships)`. Project
-  nested port cells from the resolved Loadout so their value states and
-  encryption markers survive. Feed the same root and port traversal to the
-  CargoGrid placement join. Keep the physical owner, component ordinal and
+- Resolve all Loadout roots in catalog order. Project nested port cells from
+  the resolved Loadout so their value states and encryption markers survive.
+  Only Ship and Vehicle roots feed the CargoGrid placement join, default mount
+  counts and ship base facts. Keep the physical owner, component ordinal and
   port path required to identify each mounted grid.
+- On standalone Items, `xml_loadout` in `issues` indicates a verified absent
+  default XML file or include. Keep declared ports and the diagnostic, including
+  an empty port list if necessary. The default occupants are unknown in this
+  case. Unreadable or malformed XML still prevents publication.
 - Read the starmap systems once for placements and jump endpoints. Use the
   complete inventory survey for endpoint/partner evidence. Only bound Object
   Records enter the placement table. Preserve endpoint and connection
@@ -443,11 +546,11 @@ encryption marker incorporates all contributing inputs.
 
 ## Internal Ship equipment producer slice
 
-A single resolved Ship-root visitor feeds the nested Loadout rows and the
-CargoGrid placement join. The CargoGrid definition survey includes unmounted
-grids. The placement uses the host Record index, installed port ordinals and
-physical configuration owner. Repeated mounts of one grid definition remain
-separate occurrences.
+A single visitor writes nested Loadout rows for Ship and Item roots. Only Ship
+roots feed the CargoGrid placement join and the default mount index. The
+CargoGrid definition survey includes unmounted grids. The placement uses the
+host Record index, installed port ordinals and physical configuration owner.
+Repeated mounts of one grid definition remain separate occurrences.
 
 Canonical Ship base facts supply the original cargo total and capacities per
 mount. `cargo.scuComplete` checks the reached cargo grids, explicitly typed
@@ -662,21 +765,34 @@ source references and fields outside the selected contract.
 
 ## Mission title diagnostics
 
-A scalar authored `template` reference with no matching Record in the
-same DataForge retains the contract and title rows under
-`projections.contracts` and `projections.missionTitles`. Both have the same
-optional `titleDiagnostic.kind = "verifiedMissingTemplateTarget"` and
-`titleDiagnostic.targetGuid` cell with the authored GUID and its encryption
-marker. The title keeps its canonical `unreadable` state and null value,
-with no translations or protected text references. The diagnostic applies
-when the missing Template is the sole failed title selector and no usable
-title was selected. The same verified template can be the sole failed
-default selector for the contract's `canBeShared` or `illegal` choice.
-Each affected choice gets a `diagnostic` equal to its row's
-`titleDiagnostic` and preserves its own unreadable value and layer cells,
-including their independent encryption markers. Other incomplete fields
-prevent complete publication. These diagnostics are additive in reduced
-format version 1.
+The producer verifies a missing template by checking the authored scalar
+`template` reference against the same DataForge. It retains the contract
+and title rows under `projections.contracts` and `projections.missionTitles`.
+Each diagnostic has `kind = "verifiedMissingTemplateTarget"` and a
+`targetGuid` cell with the authored GUID and its encryption marker.
+
+When the contract supplies a readable title, both rows keep the selected
+title key and omit `titleDiagnostic`. The mission title keeps its translations
+and protected text references. The missing template can be the sole failed
+selector for `canBeShared`, `illegal`, or both. Each affected choice carries
+its own `diagnostic`. A choice with a usable override keeps its selected
+value and layer and has no diagnostic. The contract's `templateGuid` is null.
+
+When the missing template is the sole failed title selector and no usable
+title was selected, both rows carry the same `titleDiagnostic`. The title
+keeps its canonical `unreadable` state and null value, with no translations
+or protected text references. If that same template is the only failed
+default selector for `canBeShared` or `illegal`, each affected choice
+carries a `diagnostic` equal to its row's `titleDiagnostic`.
+
+Each diagnosed choice keeps its `value` and `layer` cells in the
+`unreadable` state with null values and independent encryption markers.
+The structural schema validates each diagnostic and its associated cells.
+The producer verifies that all diagnostics for a contract refer to the
+same authored target.
+Other incomplete fields prevent publication. The reduced format stays at
+version 1 with catalog schema version 3. Regenerate the structural schema
+to validate a choice diagnostic independently of a title diagnostic.
 
 ## Internal reputation and mission-board producer slice
 

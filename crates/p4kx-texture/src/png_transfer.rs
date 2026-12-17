@@ -50,6 +50,12 @@ impl DdsPngEncoding {
                 _ => {}
             }
         }
+        Self::preserve_colour(transfer)
+    }
+
+    /// Retains the transfer of already decoded colour samples.
+    #[must_use]
+    pub const fn preserve_colour(transfer: DdsTransfer) -> Self {
         Self {
             transfer,
             transform: DdsPngTransform::PreserveColourTransfer,

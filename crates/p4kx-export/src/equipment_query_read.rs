@@ -290,6 +290,12 @@ impl<'query> Query<'query> {
         item_filter: Option<&'options Filter>,
     ) -> Result<ReadOptions<'options>, CatalogError> {
         Ok(ReadOptions {
+            loadouts: super::loadout_query::read::Query {
+                archive: self.archive,
+                entry: self.entry,
+                forge: self.forge,
+                cancel: self.cancel,
+            },
             alignment: if matches!(
                 family,
                 Family::Attachments | Family::ItemPorts | Family::DeclaredEquipment
@@ -351,12 +357,7 @@ pub(super) fn project_owner<'source, P: Projector>(
     checkpoint(cancel)?;
     let admission = RecordObservation::capture(projection.original(), &owner.record)?;
     let read = P::read(forge, &owner.tree, projection, &admission, options, cancel)?;
-    if !read.selection_complete
-        || read
-            .notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-    {
+    if read.blocks_projection() {
         coverage.incomplete_fields.push(owner.record.index());
     }
     Ok(read.value)

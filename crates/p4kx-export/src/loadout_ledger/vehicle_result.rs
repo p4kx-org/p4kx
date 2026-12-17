@@ -18,7 +18,7 @@ use super::vehicle_source_absence::MissingVehicleSource;
 use super::vehicle_stage::PendingVehicle;
 use crate::catalog_read::original::{EntryCapture, RecordSubjectKey};
 use crate::ship_base::{
-    Hull, Mass, MeasurementOrigins, ShipCargoObservation, ShipCargoSource, ShipRead,
+    Cargo, Hull, Mass, MeasurementOrigins, ShipCargoObservation, ShipCargoSource, ShipRead,
     ThresholdOrigins, VehicleKindPath,
 };
 use crate::{CatalogError, ExportAccountingError, MassBasis, VehicleKind};
@@ -29,6 +29,7 @@ mod scope_tests;
 
 /// The direct vehicle measurements and the independently resolved Cargo.
 pub(crate) struct ShipAggregateValues {
+    pub(crate) tags: super::VehicleTags,
     pub(crate) vehicle: ShipVehicleValues,
     pub(crate) cargo: ShipCargoSource,
     pub(crate) thresholds: Option<Box<ThresholdOrigins>>,
@@ -52,6 +53,7 @@ pub(crate) struct ShipVehicleValues {
 }
 
 struct BoundVehicleValues {
+    tags: super::VehicleTags,
     values: ShipVehicleValues,
     selection: FieldOrigin,
 }
@@ -66,6 +68,23 @@ struct MeasuredVehicle<'read> {
 }
 
 impl Capture<'_> {
+    pub(crate) fn finish_cargo(
+        &self,
+        record: &Record<'_>,
+        read: Option<&Cargo>,
+        observation: ShipCargoObservation<'_, '_>,
+    ) -> Result<Option<ShipCargoSource>, CatalogError> {
+        let Some(pending) = self.take_vehicle(record, read.is_some())? else {
+            return Ok(None);
+        };
+        let input = self
+            .input
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        let cargo = read.ok_or(ExportAccountingError::UnobservedFailure)?;
+        let membership = pending.cargo_membership(input, self.cancel.as_ref())?;
+        observation.finish(cargo, &membership).map(Some)
+    }
+
     pub(crate) fn finish_vehicle(
         &self,
         archive: &Archive,
@@ -116,6 +135,7 @@ impl Capture<'_> {
         };
         Ok(Some(ShipAggregateValues {
             vehicle: vehicle.values,
+            tags: vehicle.tags,
             cargo,
             implementation_origins,
             hull_parts_origin,
@@ -248,6 +268,7 @@ fn bind_values(
         &[&common, &hull_values],
     )?;
     Ok(BoundVehicleValues {
+        tags: super::vehicle_tags::bind(pending, uses, &selected_inputs)?,
         values: ShipVehicleValues {
             vehicle_kind,
             mass: mass_value,

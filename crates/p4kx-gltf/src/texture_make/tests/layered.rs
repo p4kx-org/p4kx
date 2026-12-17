@@ -60,6 +60,7 @@ fn layered_job(with_mask: bool) -> Job {
 
 fn layered_job_of(prefix: &str, with_mask: bool) -> Job {
     let layer = |at: usize, share: f32| LayerPlan {
+        cutout: false,
         gloss: Vec::new(),
         finish: None,
         roughness: 0.5,
@@ -71,11 +72,13 @@ fn layered_job_of(prefix: &str, with_mask: bool) -> Job {
         )),
         normal: None,
         specular_map: None,
+        diffuse_if_unreflected: false,
         colour: [1.0; 3],
         specular: [0.0; 3],
         metal: 0.0,
     };
     let layered = Layered {
+        macro_ao: None,
         layers: vec![layer(0, 1.0), layer(1, 0.0)],
         mask: with_mask.then(|| source("objects/m_blend.dds".to_owned(), false)),
         refused: Vec::new(),
@@ -91,6 +94,31 @@ fn layered_job_of(prefix: &str, with_mask: bool) -> Job {
         tints: TINTS,
         layered: Some(layered),
     }
+}
+
+#[test]
+fn a_late_base_colour_gets_the_last_image_before_an_early_normal() {
+    let mut jobs = normal_jobs(1);
+    jobs.push(layered_job(false));
+    let (ordered, origins) = crate::layer_jobs::base_colours_first(jobs, &mut []);
+    let outcomes = run(
+        &ordered,
+        0,
+        &Squares::new(2).sized(),
+        Budget {
+            images: 1,
+            pixels: u64::MAX,
+        },
+    );
+
+    assert_eq!(origins, [1, 0], "the original author order is recoverable");
+    assert!(
+        outcomes
+            .iter()
+            .map(|job| job.image.is_some())
+            .eq([true, false]),
+        "the image budget only covers the layered colour",
+    );
 }
 
 #[test]
@@ -324,7 +352,7 @@ fn an_oversized_finish_dependency_demotes_specular_for_both_jobs()
     };
     let mut store = SourceStore::new(&LayerBudgetHeaders, 0, 0);
     for original in [&base, &pack] {
-        let prepared = store.admit_layer_specular(original);
+        let prepared = store.admit_layer_maps(original);
         let expected = prepared
             .job()
             .layered

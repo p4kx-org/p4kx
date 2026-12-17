@@ -25,6 +25,8 @@ use crate::template_field_capture::TemplateFieldCapture;
 mod aggregate;
 #[path = "ship_source_fields.rs"]
 pub(super) mod fields;
+#[path = "ship_index_fields.rs"]
+pub(crate) mod index;
 #[path = "ship_insurance_source.rs"]
 mod insurance;
 #[path = "ship_playability_inputs.rs"]

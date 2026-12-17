@@ -9,11 +9,16 @@ from .graph_spec import GraphBuilder, Ref
 from .material_model import WHITE, Colour, MaterialDesc
 from .material_surface import (
     GLASS_BSDF_SHARE,
-    GLTF_COLOUR_ATTRIBUTE,
+    PER_VERTEX_TINT,
     TINT_STRENGTH,
     BuildContext,
     reads_vertex_colours,
+    vertex_tint,
 )
+
+FILM_FLAGS = frozenset({"THIN_FILM", "USE_TINT_PALETTE", PER_VERTEX_TINT})
+# glTF glass coverage per face before the vertex alpha is applied.
+FILM_ALPHA = 0.3
 
 
 class GlassSurface:
@@ -23,13 +28,10 @@ class GlassSurface:
     context: BuildContext
     builder: GraphBuilder
 
-    def _glass_base_colour(self, colour: Ref | Colour) -> Ref | Colour:
-        """Returns the Base Color of glass: the palette's glass colour if named, then the tint.
-
-        The palette colour is faded towards white by ``GlassTintStrength`` (default 1). Glass that
-        reads the vertex colours (``PER_VERTEX_TINT``) then multiplies the colour by them.
-        """
+    def _glass_inputs(self, colour: Ref | Colour) -> tuple[Ref | Colour, Ref | None]:
+        """Returns the tinted glass colour and vertex coverage for active palette films."""
         desc, b = self.desc, self.builder
+        tinted_film = False
         if desc.palette == "glass" and self.context.palette:
             given = desc.number(TINT_STRENGTH)
             strength = 1.0 if given is None else min(max(given, 0.0), 1.0)
@@ -37,21 +39,29 @@ class GlassSurface:
             if strength < 1.0:
                 r, g, bl = colour
                 colour = (1.0 - strength * (1.0 - r), 1.0 - strength * (1.0 - g), 1.0 - strength * (1.0 - bl))
+            tinted_film = (
+                colour != WHITE
+                and FILM_FLAGS.issubset(desc.gen_mask)
+                and "REFRACTION" not in desc.gen_mask
+                and (desc.number("ThinFilmStrength") or 0.0) > 0.0
+                and desc.alpha_test == 0.0
+            )
         if not reads_vertex_colours(desc):
-            return colour
-        node = b.add("ShaderNodeVertexColor", props={"layer_name": GLTF_COLOUR_ATTRIBUTE})
-        vertex = Ref(node, "Color")
-        return vertex if colour == WHITE else b.mix(vertex, colour, 1.0, blend="MULTIPLY")
+            return colour, None
+        tinted, alpha = vertex_tint(b, colour)
+        return tinted, alpha if tinted_film else None
 
-    def _glass_surface(self, bsdf: str, colour: Ref | Colour, opacity: Ref | float | None) -> Ref:
-        """Returns the glass shader: a tinted transparent surface with a share of the Principled BSDF.
-
-        EEVEE draws nothing behind a blended surface through Transmission, but a Transparent BSDF
-        multiplies what is behind it by its colour, as the game's glass colour does. The mix is
-        ``GLASS_BSDF_SHARE`` of ``bsdf`` and the rest transparent in ``colour``, so dark glass
-        dims the scene behind it instead of hiding it. ``opacity`` fades the result to clear.
-        """
+    def _glass_surface(
+        self, bsdf: str, colour: Ref | Colour, opacity: Ref | float | None, film_alpha: Ref | None
+    ) -> Ref:
+        """Uses vertex coverage on tinted films and transparent tint on ordinary glass."""
         b = self.builder
+        if film_alpha is not None and opacity is None:
+            # Consecutive film faces would multiply the dark tint twice and obscure the frame.
+            b.put(bsdf, "Alpha", b.math("MULTIPLY", film_alpha, FILM_ALPHA))
+            return Ref(bsdf, "BSDF")
+        b.spec.node(bsdf).inputs["Transmission Weight"] = 1.0
+        b.spec.node(bsdf).inputs["IOR"] = 1.45
         tint = b.add("ShaderNodeBsdfTransparent")
         b.put(tint, "Color", colour)
         glass = b.add("ShaderNodeMixShader", inputs={"Fac": GLASS_BSDF_SHARE})

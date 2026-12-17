@@ -9,6 +9,8 @@ use std::fmt;
 pub enum TextureRole {
     /// The diffuse map, glTF's base colour texture.
     Diffuse,
+    /// A static display's sRGB emission pattern.
+    Emissive,
     /// The normal map, whose alpha channel may hold the smoothness.
     Normal,
     /// The specular map, which supplies metalness or dielectric reflectance.
@@ -23,6 +25,7 @@ impl TextureRole {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Diffuse => "diffuse",
+            Self::Emissive => "emissive",
             Self::Normal => "normal",
             Self::Specular => "specular",
             Self::Gloss => "gloss",

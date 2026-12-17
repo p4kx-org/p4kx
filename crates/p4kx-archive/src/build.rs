@@ -11,7 +11,7 @@ use crate::BuildManifestObservation;
 use crate::build_manifest_origin::MANIFEST_NAME;
 
 /// The Build of an Archive as stated in its Channel's `build_manifest.id`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Build {
     branch: String,
     version: String,
@@ -107,6 +107,17 @@ impl Build {
     #[must_use]
     pub fn build_id(&self) -> &str {
         &self.id
+    }
+
+    /// Returns up to eight characters of the build identifier for display only.
+    #[must_use]
+    pub fn short_build_id(&self) -> &str {
+        const PREFIX_LEN: usize = 8;
+        self.id
+            .char_indices()
+            .nth(PREFIX_LEN)
+            .and_then(|(end, _)| self.id.get(..end))
+            .unwrap_or(&self.id)
     }
 }
 

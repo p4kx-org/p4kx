@@ -15,7 +15,7 @@ use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_projections::{CatalogProjections, ship_base_facts};
 use crate::catalog_read::original::EntryCapture;
 use crate::catalog_table::CatalogTable;
-use crate::catalog_v3::catalog_independent_configurations;
+use crate::catalog_v3::catalog_independent_configurations as configurations;
 use crate::catalog_v3::catalog_resource_network_read::resource_network_global;
 use crate::catalog_v3::industry_modules::{self, dismantle_process_definition as dismantle};
 use crate::catalog_v3::inventory_container_definition::table as inventory_table;
@@ -92,13 +92,8 @@ pub(super) fn assemble<R>(
     let jump_owners = placements.join_jump_operators(&entities, &input, options.cancel)?;
     let jump_connections = CatalogTable::empty(placements.jump_connection_availability());
     run.begin(CatalogStage::ReadIndependentConfigurations);
-    let independent = catalog_independent_configurations::read(
-        &forge,
-        &projection,
-        options,
-        &mut collected,
-        &jump_owners,
-    )?;
+    let independent =
+        configurations::read(&forge, &projection, options, &mut collected, &jump_owners)?;
     parts::collect_loose_xml_sources(archive, &entry_capture, &mut collected, run, &origins.uses)?;
     run.begin(CatalogStage::ProjectWeaponAnimation);
     let weapon_animation =
@@ -120,7 +115,10 @@ pub(super) fn assemble<R>(
         &forge,
         &input,
         &mut placements,
-        &independent.tables.flight,
+        crate::catalog_v3::catalog_placements::PlacementSources {
+            flight: &independent.tables.flight,
+            location_inventories: independent.location_inventories,
+        },
         run,
     )?;
     let health = parts::export_health(&mut collected, &kinds, &input, run)?;

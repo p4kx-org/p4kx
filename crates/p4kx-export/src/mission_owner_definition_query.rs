@@ -39,7 +39,7 @@ pub(in crate::build::catalog_queries) fn read_owners<'source>(
     Ok(plan)
 }
 
-fn admits(
+pub(in crate::build::catalog_queries) fn admits(
     record: &Record<'_>,
     kind: Kind,
     selection: CatalogRecordSelection,

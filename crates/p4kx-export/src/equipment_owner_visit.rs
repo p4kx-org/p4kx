@@ -32,6 +32,16 @@ pub struct EquipmentVisitSummary {
 }
 
 impl EquipmentVisitSummary {
+    pub(in super::super) fn with_incomplete_fields(mut self, mut indices: Vec<u32>) -> Self {
+        if !indices.is_empty() {
+            indices.append(&mut self.coverage.incomplete_fields);
+            indices.sort_unstable();
+            indices.dedup();
+            self.coverage.incomplete_fields = indices;
+        }
+        self
+    }
+
     /// Returns the availability of the authored family.
     #[must_use]
     pub const fn availability(&self) -> DatasetAvailability {

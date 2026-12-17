@@ -30,31 +30,43 @@
 //! armour on a body: the bones once, one skin, and the bones of each piece matched to the
 //! skeleton by name. [`write_rigged_glb_with`] adds the textures of the materials.
 
+mod airlock_trim;
 mod animations;
+mod atlas_colour;
 mod axes;
 mod block_data;
+mod colour_samples;
+mod display_material;
+mod display_ranges;
 mod document;
+mod empty_decal;
 mod error;
 mod factory_bow_reflectance;
 mod glb;
 mod glb_json;
 mod glb_options;
 mod glb_plan;
+mod indexed_surface;
 mod instance;
 mod layer_bake;
+mod layer_fallback;
 mod layer_finish;
 mod layer_jobs;
 mod layer_make;
 mod layer_plan;
+mod layer_sample;
 mod layer_sampling;
 mod layer_smoothness;
 mod layer_view;
 mod layout;
+mod mapped_emission;
 mod material_alpha;
 mod material_index;
+mod material_textures;
 mod materials;
 mod mesh_primitive_map;
 mod mesh_vertex_map;
+mod missing_slot_preview;
 mod morphs;
 mod nodes;
 mod package_support;
@@ -63,6 +75,7 @@ mod rig_addresses;
 mod rig_animation;
 mod rig_emission;
 mod rig_mount;
+mod runtime_effects;
 mod scene;
 mod scene_glb_observer;
 mod scene_light;
@@ -82,18 +95,33 @@ mod texture_pixels;
 mod texture_plan;
 mod texture_report;
 mod texture_roles;
+mod viewport_colours;
+mod viewport_tiles;
 
 pub use animations::AnimationSummary;
+pub use atlas_colour::{ATLAS_MIP, atlas_colour};
+pub use colour_samples::{
+    COLOUR_SAMPLE_MIP, CUTOUT_MIP, is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas,
+};
+pub use display_material::{display_material_id, display_needs_geometry};
+pub use display_ranges::DisplayRanges;
+pub use empty_decal::empty_decal_slot;
 pub use error::GltfError;
 pub use glb::{
     GlbOptions, GlbSummary, MaterialMode, VertexColours, write_glb, write_glb_animated,
     write_glb_animated_with, write_glb_animated_with_fallback, write_glb_observed, write_glb_with,
 };
-pub use layer_plan::draws_layer_diffuse;
-pub use layer_view::{layered_base_key, layered_base_texture, layered_base_textures};
+pub use layer_fallback::VertexWear;
+pub use layer_plan::{draws_layer_diffuse, uses_layer_cutout};
+pub use layer_sample::LayerSample;
+pub use layer_view::{
+    layered_base_key, layered_base_samples, layered_base_texture, layered_base_textures,
+    layered_sample_key,
+};
 pub use materials::base_colour_factor;
 pub use mesh_primitive_map::{MeshPrimitiveMap, PrimitiveMaterialSource};
 pub use mesh_vertex_map::{MeshVertexMap, write_scene_glb_observed};
+pub use missing_slot_preview::MissingSlotPreview;
 pub use morphs::MorphTarget;
 pub use package_support::{
     DrawnMaterial, NodeTransform, TextureFile, drawn_materials, drawn_materials_with_fallback,
@@ -115,6 +143,7 @@ pub use scene_glb_observer::{
     EmittedSceneWrapper, SceneGlbObservation, write_scene_glb_observing_wrappers,
 };
 pub use scene_light::{SceneLight, SceneLightKind};
+pub use shading::preview::{PreviewLighting, preview_base, preview_lighting, preview_needs_sample};
 pub use shading::{Shading, shading};
 pub use texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 pub use texture_origins::{
@@ -123,3 +152,4 @@ pub use texture_origins::{
 pub use texture_plan::{MAX_TEXTURE_IMAGES, MAX_TEXTURE_PIXELS};
 pub use texture_report::{TextureFallback, TextureRole};
 pub use texture_roles::diffuse_texture_path;
+pub use viewport_tiles::{ViewportTile, ViewportTiles};

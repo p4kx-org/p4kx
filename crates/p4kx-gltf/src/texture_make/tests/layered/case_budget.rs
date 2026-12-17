@@ -21,8 +21,8 @@ fn case_distinct_inputs_with_different_decode_budgets_cannot_share_a_layered_ima
                 large.key, small.key,
                 "exact base, finish and optional paths participate in both keys"
             );
-            let refused = store.admit_layer_specular(large);
-            let admitted = store.admit_layer_specular(small);
+            let refused = store.admit_layer_maps(large);
+            let admitted = store.admit_layer_maps(small);
             let [failure] = refused.failures.as_slice() else {
                 return Err("exact lowercase source exhausts the available budget".into());
             };

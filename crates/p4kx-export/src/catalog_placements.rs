@@ -10,6 +10,7 @@ use super::facility_instance::FacilityInstance;
 use super::facility_loadout_placements::{
     self, InstalledConfiguration, InteriorRoomCoverage, LoadoutPlacements,
 };
+use super::location_inventory_definition::LocationInventory;
 use super::resource_network_placements::{
     ResourceNetworkPlacementTables, StagedResourceNetworkPlacementTables,
 };
@@ -33,7 +34,8 @@ use crate::starmap_containers::unresolved::UnresolvedContainerLink;
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(crate) struct CatalogPlacements {
+pub(crate) struct CatalogPlacements<'source> {
+    location_inventories: CatalogTable<LocationInventory<'source>>,
     #[serde(flatten)]
     #[schemars(with = "ResourceNetworkPlacementTables")]
     resource_network: StagedResourceNetworkPlacementTables,
@@ -53,7 +55,12 @@ pub(crate) struct CatalogPlacements {
     location_physics_grids: StagedCatalogTable,
 }
 
-impl CatalogPlacements {
+pub(crate) struct PlacementSources<'tables, 'source> {
+    pub(crate) flight: &'tables FlightConfigurationTables<'source>,
+    pub(crate) location_inventories: CatalogTable<LocationInventory<'source>>,
+}
+
+impl CatalogPlacements<'_> {
     pub(crate) fn staged_row_bytes(&self) -> u128 {
         u128::from(self.resource_network.stored_bytes())
             + u128::from(self.container_instances.stored_bytes())
@@ -81,9 +88,9 @@ impl<'source> Collected<'source> {
         forge: &DataForge<'_>,
         input: &OriginalCatalogInput<'_, '_>,
         placements: &mut Placements,
-        flight: &FlightConfigurationTables<'_>,
+        sources: PlacementSources<'_, 'source>,
         run: CatalogRun<'_, '_>,
-    ) -> Result<(CatalogPlacements, ResourceTopologyTables<'source>), CatalogError> {
+    ) -> Result<(CatalogPlacements<'source>, ResourceTopologyTables<'source>), CatalogError> {
         let origins = input.origins();
         let options = run.options;
         run.begin(CatalogStage::ResolveCargoCapacities);
@@ -107,7 +114,7 @@ impl<'source> Collected<'source> {
             &self.loadouts,
             facility_loadout_placements::ConfigurationSources {
                 entities: &self.entity_configurations,
-                flight,
+                flight: sources.flight,
             },
             input,
             run,
@@ -118,6 +125,7 @@ impl<'source> Collected<'source> {
         let starmap = std::mem::take(&mut self.starmap_objects);
         let (availability, spools) = placements.take_spools();
         let placements = CatalogPlacements {
+            location_inventories: sources.location_inventories,
             resource_network: topology.placements,
             starmap_placements: starmap_placement::table(forge, starmap, origins)?,
             facility_instances,

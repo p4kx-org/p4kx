@@ -1,4 +1,4 @@
-# VerseKit integration guide for P4KX 0.5.0
+# VerseKit integration guide for P4KX 0.5.x
 
 Use this guide to migrate an embedded 0.4.2 reader and decide which additional
 game data is worth reading. VerseKit 5.9.0 still pins 0.4.2. The maintainer
@@ -7,6 +7,10 @@ also tested selective readers on a separate integration. The reported LIVE
 a consumer can choose independently.
 
 ## Keep the refresh small
+
+For the ten-table slot and Contract index, start with the
+[compact 0.5.3 queries](#compact-slot-and-parts-queries-for-053).
+The wider set below covers 0.5.2 readers and additional detail pages.
 
 Open one [CatalogQuerySession](catalog-sdk.md#reuse-an-archive-session) per
 Archive refresh and reuse its parsed view wherever available. The table uses
@@ -33,15 +37,102 @@ cover specific Builds and a small digest cache. Measure application-owned
 indices separately when budgeting a refresh. An application benchmark is
 optional feedback.
 
+### Compact slot and parts queries for 0.5.3
+
+Seven calls on one parsed view cover the ten index tables when the summary
+pool is sufficient. For a wider index, choose an eighth call based on the
+scope below. All three paths skip facility interior placements and Catalog
+JSON.
+Select English for rank names. Keep the localization keys and inspect all
+standings when checking for ambiguous thresholds.
+
+| Data | SDK call | Result |
+| --- | --- | --- |
+| `ships`, `shipStoreSlugs` | `with_ship_index_and_store_slugs` | Index rows and Store mappings before filtering for playability |
+| `items` | `visit_part_index` | All physical Item definitions, including standalone parts |
+| `loadouts` | `visit_slot_owners_parallel` | Resolved slot trees for all Ship and Item owners |
+| `manufacturers` | `with_manufacturer_names` | Identities and public names |
+| `contracts`, `contractLocationQueries` | `with_contract_summaries` | Contract links and the shared pool of authored queries |
+| `missionLocationTemplates` | `with_mission_location_templates` | Template rows and tag references |
+| `reputationScopes`, `reputationStandings` | `with_reputation(ReputationSelection::ranks(), …)` | Scopes, standings and their links |
+
+Use the typed fields directly. The summaries carry index data. Read a full
+Contract with `with_contract` only for a detail page. For the ship index alone,
+use `with_ship_index`.
+
+For effective location queries, follow each summary row's `location_queries`
+links by `query_guid` into the snapshot's `location_queries` pool. The pool
+also contains declarations from generator property sets that no selected row
+references. Keep the parent and optional sub-contract GUID, variable, token
+and level with each link. A query GUID identifies the serialized rule.
+Reading an exclusion distance in `rangeKm` can change this GUID or split one
+rule into several. Rebuild the pool and its links together when upgrading
+the reader. Read `scoped_location` separately via `property_set_guids` and
+`ContractSummaries::location_set`.
+
+If the cache also needs queries declared by admitted Contract Templates, use
+`parsed.visit_contract_location_queries(ContractLocationBatch::CatalogTemplates, None, visit)`.
+Inspect `coverage` and `failures` before copying the needed fields from each
+borrowed snapshot. Merge `rows` with the summary pool by content GUID and
+preserve the Contract links. Keep `with_mission_location_templates` for the
+separate `missionLocationTemplates` table. Compare the union with the cache
+on each Build. This selection makes no claim about arbitrary Catalog filters.
+
+For resource sites, call
+`parsed.read_mining_locations(MiningLocationOptions::new(Language::English, None))`
+from the same session using `p4kx_export::mining_locations::MiningLocationOptions`.
+This replaces a separate unfiltered Catalog read for that projection.
+Check placement coverage, unreadable fields, resource types and provider
+links before publishing the cache. With enough memory, overlap this call
+with the slot visit and measure elapsed time through the final cache write.
+
+For every physical declaration, use
+`parsed.visit_contract_location_queries(ContractLocationBatch::All, None, visit)`.
+This includes physical mission owners outside the summaries, even development
+records. Check each snapshot's `coverage` and `failures`. Deduplicate `rows` by
+content GUID across owners and keep `occurrences` for the owner links.
+The [physical declarations](catalog-contract-queries.md) can include shadowed
+and development records. Their inclusion does not establish global Catalog
+admission or the effective locations of an individual Contract.
+
+On 0.5.2, `visit_loadouts` uses a one-owner window. Use
+`visit_loadout_owners_parallel` with `LoadoutOwnerSelection::Records(CatalogRecordSelection::All)`
+to try a wider window and `with_ship_store_slugs` for the separate mapping.
+Try a window of 32 first and measure memory and time together. The compact
+visitor retains the same resolution work. If memory permits, start independent
+reads concurrently and join the staged rows after every reader succeeds.
+See the [compact equipment guide](catalog-sdk.md#build-a-compact-equipment-index)
+for selections, ownership rules and the installed check.
+
+Use English and German if a missing English name falls back to German. Keep the
+two tag strings on each part separate. To reproduce the consumer's paint
+matching, form the offered set from the ship attachment tags, port tags and
+required port tags. Check both sets of requirements. Use `visit_item_ports`
+for declarations absent from a resolved Loadout. Keep specialized mining
+readers for mining details outside this selection.
+
 ### Check coverage before replacing the slot cache
 
 Use `summary.owners_with_incomplete_dependencies` to count affected physical
 owners, including those that emitted no row. Check `summary.dependencies_complete`
 as well. Incomplete Archive coverage can make it false even when the count
-is zero. To flag individual entries, retain the physical Record index and
-`owner.dependencies.is_complete()` before testing `owner.row`. An unresolved
-owner can still emit a row. Show a partial result explicitly or keep the last
-complete generation when a page requires complete data.
+is zero. `summary.coverage.incomplete_fields` lists physical Record indices.
+Check each owner's coverage before reading its slots.
+
+For `visit_part_index`, check `summary.coverage()` separately. A missing
+translation can flag a part that still has a usable GUID and class. Keep
+that identity when displaying a fallback label. For ship capacity, check
+both `cargo_scu().value()` and `cargo_scu_complete()`. A partial total
+can be present even if some grids could not be counted.
+
+| Callback | Coverage | Resolved data |
+| --- | --- | --- |
+| `visit_slot_owners_parallel` | `owner.dependencies_complete` | `owner.slots` |
+| `visit_loadout_owners_parallel` | `owner.dependencies.is_complete()` | `owner.row` |
+
+An unresolved owner can still emit a row. For compact slots, `None` means no
+row and `Some(&[])` means a row with no ports. Show partial results explicitly
+or keep the last complete generation when a page requires complete data.
 
 Two fresh processes on LIVE `13220821` at `af7ace0c1` counted all owners in
 the callback without requesting languages. Both reported an available dataset,
@@ -55,11 +146,14 @@ the Archive was opened yielded these results.
 
 Four of the 2,913 affected owners emitted no row. The other 2,909 emitted a
 row with incomplete dependencies. The configured run still reported 226
-incomplete field positions. Track field states separately from dependency
+Record indices with incomplete fields. Track field states separately from dependency
 coverage. These counts describe one installation. They cannot establish
 another application's configuration.
 
 ### Speed up a complete slot refresh
+
+Use this path on 0.5.2 or when full owner and Item details are required.
+For the compact index, use `visit_slot_owners_parallel` and `visit_part_index`.
 
 For a background refresh, use the parsed session's
 `visit_loadout_owners_parallel(selection, window, cancel, visit)`. Pass
@@ -112,6 +206,13 @@ the complete Item scan when the index includes parts absent from stock
 Loadouts. No SDK call changes are required for the XML savings.
 
 ### Run independent queries together
+
+For the compact index, share one parsed session. Start three scoped tasks
+for the Ship and Store lookup, the Item index, and the mission queries.
+Read manufacturer names and then visit slot owners on the calling thread.
+The Rayon pool handles work inside the queries. Its size excludes these
+application threads. Join all tasks and verify coverage before publishing.
+The following measurements cover the wider refresh.
 
 The [overlapping refresh](catalog-partitioning.md#overlapping-independent-sdk-queries)
 took 64.5 s on LIVE with eight Rayon workers and a window of 32. This

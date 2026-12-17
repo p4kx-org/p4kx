@@ -15,7 +15,7 @@ use super::number::Number;
 use crate::CatalogError;
 #[cfg(test)]
 use crate::ExportAccountingError;
-use crate::catalog_queries::equipment::{DpsUnit, FireRateUnit, WeaponActions};
+use crate::catalog_queries::equipment::{FireRateUnit, WeaponActions};
 #[cfg(test)]
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_query_session::checkpoint;
@@ -31,6 +31,10 @@ use crate::resource_float::ResourceFloat32;
 mod beams;
 
 use beams::{Beam, Tractor};
+
+#[cfg(test)]
+#[path = "weapon_beam_witness.rs"]
+mod beam_witness;
 
 #[cfg(test)]
 #[path = "weapon_actions_tests.rs"]
@@ -137,7 +141,7 @@ enum Kind<'read> {
     Single(Rate<'read>),
     Rapid(Rate<'read>),
     Burst(Rate<'read>),
-    Beam(Beam<'read>),
+    Beam(Box<Beam<'read>>),
     TractorBeam(Box<Tractor>),
     Mining {
         scanning_always_active: Cell<&'read bool>,
@@ -184,7 +188,7 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Single(_) => Self::Single(Rate::read(kind)?),
             WeaponActionKind::Rapid(_) => Self::Rapid(Rate::read(kind)?),
             WeaponActionKind::Burst(_) => Self::Burst(Rate::read(kind)?),
-            WeaponActionKind::Beam(beam) => Self::Beam(Beam::read(beam)?),
+            WeaponActionKind::Beam(beam) => Self::Beam(Box::new(Beam::read(beam)?)),
             WeaponActionKind::TractorBeam(beam) => {
                 Self::TractorBeam(Box::new(Tractor::read(beam)?))
             }

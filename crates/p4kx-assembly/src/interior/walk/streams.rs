@@ -3,7 +3,7 @@
 
 use p4kx_model::Transform;
 
-use super::{Todo, Walker, container_part};
+use super::{LibraryChoice, Todo, Walker, container_part};
 use crate::IssueKind;
 use crate::interior::InteriorPartKind;
 use crate::interior::files::{file_name, stem};
@@ -52,6 +52,11 @@ impl Walker<'_> {
                     let name = stem(path).to_owned();
                     let mut placed =
                         Placed::new(name, InteriorPartKind::Model, Some(path), object.transform);
+                    placed.material = object
+                        .material
+                        .and_then(|index| objects.materials.get(index))
+                        .cloned()
+                        .map(LibraryChoice::Included);
                     placed.palette = object
                         .palette
                         .and_then(|index| objects.palettes.get(index))

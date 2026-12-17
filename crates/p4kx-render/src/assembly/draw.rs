@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use super::frustum::Frustum;
-use super::{AssemblyScene, Item, MIN_PART_PIXELS, PartDraw};
+use super::{AssemblyScene, Item, MIN_PART_PIXELS, PartDraw, SurfacePass};
 use crate::Matrix;
 use crate::scene::next_serial;
 
@@ -36,6 +36,22 @@ fn items_of<'a>(scene: &'a AssemblyScene, draw: &PartDraw) -> &'a [Item] {
 const fn instance(draw: &PartDraw, item: &Item) -> Instance {
     let [first, second, third] = draw.world;
     [first, second, third, item.colour]
+}
+
+fn compatible_tint(
+    scene: &AssemblyScene,
+    run: &GroupDraw,
+    instances: &[Instance],
+    item: &Item,
+) -> bool {
+    // All instances in a run share one GPU blend constant.
+    scene
+        .groups()
+        .get(run.group as usize)
+        .is_none_or(|group| group.pass != SurfacePass::TintedPane)
+        || instances
+            .get(run.first as usize)
+            .is_some_and(|first| first[3].map(f32::to_bits) == item.colour.map(f32::to_bits))
 }
 
 /// What one frame draws: the parts that are not hidden, inside the view and large enough, as
@@ -194,7 +210,8 @@ impl DrawList {
                 Some(run)
                     if run.group == entry.item.group
                         && run.first.saturating_add(run.count) == first
-                        && scene.is_translucent(run.group) =>
+                        && scene.is_translucent(run.group)
+                        && compatible_tint(scene, run, &self.instances, entry.item) =>
                 {
                     run.count += 1;
                 }
@@ -247,5 +264,39 @@ impl DrawList {
     #[must_use]
     pub const fn small_parts(&self) -> usize {
         self.small
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DrawList;
+    use crate::Camera;
+    use crate::assembly::{AssemblyScene, synthetic};
+
+    fn pane_runs(scene: &AssemblyScene) -> Vec<u32> {
+        let camera = Camera::framing(scene.bounds());
+        let list = DrawList::of(scene, &[], &camera.uniforms(1.0).view_proj, 500.0);
+        list.draws()
+            .iter()
+            .filter(|run| run.group == 0)
+            .map(|run| run.count)
+            .collect()
+    }
+
+    #[test]
+    fn tinted_panes_only_share_runs_with_the_same_transmission() {
+        let mut scene = synthetic::tinted_panes([0.3, 0.8, 0.6, 0.1], false, false);
+        let shared = pane_runs(&scene);
+        assert!(shared.iter().any(|&count| count > 1));
+        for (index, item) in scene
+            .items
+            .iter_mut()
+            .filter(|item| item.group == 0)
+            .enumerate()
+        {
+            item.colour[0] = f32::from(u8::try_from(index).expect("few panes")) / 255.0;
+        }
+        let separate = pane_runs(&scene);
+        assert_eq!(separate, vec![1; shared.iter().sum::<u32>() as usize]);
     }
 }

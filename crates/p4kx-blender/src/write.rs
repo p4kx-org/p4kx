@@ -22,7 +22,7 @@ use crate::package_scene_provenance::{self, SceneFields};
 use crate::package_summary;
 use crate::plan::MeshPlan;
 use crate::stage::Staging;
-use crate::textures;
+use crate::textures::{self, WrittenTextures};
 use crate::{PackageError, PackageResult, PackageSummary, PackageWriteContext, meshes};
 
 /// What the package records about where the Assembly comes from and how it was chosen.
@@ -202,7 +202,10 @@ fn write_scene_files(
         context,
     )?;
     context.check()?;
-    let outcomes = textures::write_all(
+    let WrittenTextures {
+        outcomes,
+        viewport_tiles,
+    } = textures::write_all(
         &collected.wanted,
         textures,
         options.texture_mip,
@@ -215,10 +218,9 @@ fn write_scene_files(
         options,
         &staging.join(MESHES_FOLDER),
         context,
-        fallback
-            .as_deref()
-            .and_then(ArchiveDefaultMaterial::material),
+        meshes::MeshMaterials::new(fallback.as_deref(), textures, &viewport_tiles),
     )?;
+    drop(viewport_tiles);
     context.check()?;
     let mut authored_files = collected.library_sources.write_authored(staging, context)?;
     let inputs = Inputs {

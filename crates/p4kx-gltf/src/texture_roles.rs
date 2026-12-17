@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+mod blend;
+
 use p4kx_model::{
     DIFFUSE_SLOT, Material, TextureRole as MaterialTextureRole, TextureSlot, is_diffuse_map,
     texture_suffix_lowercase as suffix,
 };
 
+pub(crate) use self::blend::{shared_reflection_diffuse, shares_blend_specular};
 use crate::material_alpha::is_hair_cards;
 use crate::texture_report::TextureRole;
 
+pub(crate) const REFUSED: &str = "the path is not a safe texture path";
 const DATA_PREFIX: &str = "data/";
 const SOURCE_EXTENSIONS: [&str; 7] = ["tif", "tiff", "tga", "png", "bmp", "jpg", "dds"];
 const NORMAL_SLOTS: [&str; 2] = ["TexSlot2", "TexSlot3"];
@@ -30,7 +34,7 @@ pub(crate) struct Sources {
 }
 
 /// One texture file of a material.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Source {
     /// The path as the loader takes it: below `Data`, `/` as separator, `.dds`.
     pub(crate) path: String,
@@ -66,7 +70,9 @@ pub(crate) fn sources(material: &Material) -> Sources {
 /// `opacity_maps`, a stencil decal has its [stencil map](Material::stencil_texture) there too,
 /// red channel as the opacity.
 pub(crate) fn sources_with(material: &Material, opacity_maps: bool) -> Sources {
-    if material.is_hair_cap() {
+    if crate::runtime_effects::uses_animated_noise(material) {
+        Sources::default()
+    } else if material.is_hair_cap() {
         collect(&material.textures, Some(SCALP_SUFFIX))
     } else if opacity_maps && let Some(stencil) = material.stencil_texture() {
         stencil_sources(&material.textures, stencil)
@@ -199,11 +205,52 @@ pub(crate) fn layer_gloss_sources(
         .collect()
 }
 
+pub(crate) fn plain_illum(material: &Material) -> bool {
+    material.shader.eq_ignore_ascii_case("Illum")
+        && !material.tinted
+        && material.palette.is_none()
+        && !material.is_glass()
+}
+
+pub(crate) fn illum_reflectance(material: &Material) -> bool {
+    plain_illum(material)
+        && material
+            .string_gen_mask
+            .split('%')
+            .any(|flag| flag == "SPECULAR_MAP")
+}
+
+pub(crate) fn reflects_without_diffuse(material: &Material) -> bool {
+    illum_reflectance(material)
+        && !material
+            .textures
+            .iter()
+            .any(|slot| slot.map == DIFFUSE_SLOT)
+}
+
+/// Uses the primary metal map even when a secondary blend supplies its own diffuse texture.
+pub(crate) fn bare_metal_specular(material: &Material) -> Option<String> {
+    if !reflects_without_diffuse(material) {
+        return None;
+    }
+    Some(sources(material).specular?.path)
+}
+
+/// Returns a file only for a single binding of the requested slot.
+pub(crate) fn unique_file<'m>(material: &'m Material, name: &str) -> Option<&'m str> {
+    let mut slots = material.textures.iter().filter(|slot| slot.map == name);
+    let slot = slots.next()?;
+    slots.next().is_none().then_some(&slot.file)
+}
+
 /// Returns the path of the diffuse map of `material` as a [`TextureLoader`](crate::TextureLoader)
 /// takes it, the texture the GLB writer draws the base colour from, or `None` when the material
 /// has none a loader can use.
 #[must_use]
 pub fn diffuse_texture_path(material: &Material) -> Option<String> {
+    if crate::colour_samples::partial_metal_share(material).is_some() {
+        return None;
+    }
     sources(material).diffuse.map(|source| source.path)
 }
 

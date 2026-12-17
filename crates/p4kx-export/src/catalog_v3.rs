@@ -248,7 +248,7 @@ pub(crate) mod component_definition_sources;
 #[path = "interactable_configuration.rs"]
 pub(crate) mod interactable_configuration;
 #[path = "interaction_conditions.rs"]
-mod interaction_conditions;
+pub(crate) mod interaction_conditions;
 #[path = "interaction_point.rs"]
 pub(crate) mod interaction_point;
 #[path = "interaction_source.rs"]

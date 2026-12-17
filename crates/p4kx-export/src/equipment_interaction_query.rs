@@ -14,11 +14,19 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_entity_configurations;
 use crate::record_observation::RecordObservation;
 
+pub use super::component_definitions::interaction_conditions::{
+    InteractionConditionPresetSnapshot, with_interaction_condition_presets,
+    with_interaction_condition_presets_from,
+};
 pub use crate::catalog_v3::catalog_interactions::{
     CarryableEquip, CarryableGrip, CarryableGripContainer, CarryableGripOffset, CarryableHandGrip,
     CarryableParameters, CarryableStates, InteractionConfiguration,
 };
 pub use crate::catalog_v3::interactable_configuration::InteractableConfiguration;
+pub use crate::catalog_v3::interaction_conditions::InteractionConditions;
+pub use crate::catalog_v3::interaction_conditions::presets::{
+    InteractionCondition, InteractionConditionDisplay, InteractionConditionPreset,
+};
 pub use crate::catalog_v3::interaction_point::InteractionPoint;
 pub use crate::catalog_v3::interaction_state::InteractionState;
 pub use crate::catalog_v3::interaction_state_edges::InteractionTagList;

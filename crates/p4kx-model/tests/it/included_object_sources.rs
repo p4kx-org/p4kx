@@ -70,6 +70,69 @@ fn preserves_per_chunk_path_slots_and_layouts() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn material_selectors_are_local_to_their_chunk_and_distinct_from_palettes() -> TestResult {
+    let first = TestSoc::new()
+        .model("a.cgf")
+        .material("m/a")
+        .object_with_selectors(0, SOC_IDENTITY, 0, 0)
+        .object_with_selectors(0, SOC_IDENTITY, 1, 0)
+        .object(0, SOC_IDENTITY);
+    let second = TestSoc::new()
+        .model("b.cgf")
+        .material("m/b")
+        .material("m/c")
+        .palette("Tint")
+        .object_with_selectors(0, SOC_IDENTITY, 1, 0)
+        .object_with_selectors(0, SOC_IDENTITY, 0x0101, 0);
+    let bytes = TestChunkFile::crch()
+        .chunk(INCLUDED_OBJECTS, 1, first.chunk())
+        .chunk(INCLUDED_OBJECTS, 1, second.chunk())
+        .bytes();
+    let file = SocEntityFile::parse(&bytes)?;
+    let chunk = file
+        .included_objects_chunks()
+        .nth(1)
+        .ok_or("second chunk")?;
+    let row = chunk.tables()?.rows().nth(1).ok_or("second placement")?;
+    let IncludedObjectKind::Placement(raw) = row.kind() else {
+        return Err("placement row".into());
+    };
+    assert_eq!(raw.material_index(), 0x0101);
+    let offset = row.range().start + 170;
+    assert_eq!(raw.material_index_range(), offset..offset + 2);
+    let preview = IncludedObjects::read(&bytes)?.ok_or("preview")?;
+    let materials = preview
+        .objects
+        .iter()
+        .map(|object| {
+            object
+                .material
+                .and_then(|slot| preview.materials.get(slot))
+                .map(AsRef::as_ref)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(materials, [Some("m/a"), None, None, Some("m/c"), None]);
+    assert_eq!(
+        preview.objects.last().ok_or("last object")?.palette,
+        Some(0)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unverified_layout_does_not_assign_a_material() -> TestResult {
+    let bytes = TestSoc::new()
+        .layout(14)
+        .model("a.cgf")
+        .material("m/a")
+        .object_with_selectors(0, SOC_IDENTITY, 0, 0)
+        .bytes();
+    let preview = IncludedObjects::read(&bytes)?.ok_or("preview")?;
+    assert_eq!(preview.objects.first().ok_or("object")?.material, None);
+    Ok(())
+}
+
 const PRECISE: [[f64; 4]; 3] = [
     [1.0, 0.0, 0.0, 1.0 + f64::EPSILON],
     [0.0, 1.0, 0.0, 0.0],

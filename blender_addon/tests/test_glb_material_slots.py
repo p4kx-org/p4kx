@@ -64,3 +64,54 @@ def test_correct_tags_pair_repeated_material_names_in_output_slot_order() -> Non
     manifest_slots = [(0, "duplicate"), (1, "duplicate")]
     blender_materials = [("duplicate", 1), ("duplicate.001", 0)]
     assert pair_by_index(manifest_slots, blender_materials) == {0: ["duplicate.001"], 1: ["duplicate"]}
+
+
+@pytest.mark.parametrize(
+    ("vertex_colour", "extra", "pbr", "expected"),
+    [
+        (True, {}, {}, {0: (0.25, 0.5, 0.75)}),
+        (False, {}, {}, {}),
+        (False, {}, {"baseColorFactor": [1.0] * 4}, {0: (1.0, 1.0, 1.0)}),
+        (False, {"alphaMode": "MASK"}, {"baseColorFactor": [1.0] * 4}, {}),
+        (False, {"alphaMode": "MASK", "alphaCutoff": 0.36}, {"baseColorFactor": [1.0] * 4}, {0: (1.0,) * 3}),
+        (False, {"alphaMode": "MASK", "alphaCutoff": 0.36}, {}, {}),
+        (False, {}, {"baseColorFactor": [1.0] * 4, "baseColorTexture": {"index": 0}}, {}),
+        (True, {"extras": {}}, {}, {}),
+        (True, {"alphaMode": "BLEND"}, {}, {}),
+        (True, {"alphaMode": "MASK"}, {}, {}),
+        (True, {"alphaMode": "MASK", "alphaCutoff": 1.0}, {}, {0: (0.25, 0.5, 0.75)}),
+        (True, {"alphaMode": "MASK", "alphaCutoff": 1.0}, {"baseColorFactor": [1.0] * 4}, {0: (1.0,) * 3}),
+        (True, {"alphaMode": "BLEND"}, {"baseColorFactor": [0.2, 0.3, 0.4, 0.3]}, {0: (0.2, 0.3, 0.4)}),
+        (False, {"alphaMode": "BLEND"}, {"baseColorFactor": [1, 1, 1, 0.3]}, {}),
+        (True, {"alphaMode": "BLEND"}, {"baseColorFactor": [1, 1, 1, 0]}, {}),
+        (True, {"alphaMode": "MASK", "alphaCutoff": 1.1}, {}, {}),
+        (False, {"alphaMode": "MASK", "alphaCutoff": 1.0}, {}, {}),
+        (True, {}, {"baseColorTexture": {"index": 0}}, {}),
+        (True, {}, {"baseColorFactor": [0.25, 0.5, 0.75, 0.5]}, {}),
+        (True, {}, {"baseColorFactor": [True, 0.5, 0.75, 1]}, {}),
+        (True, {}, {"baseColorFactor": [2, 0.5, 0.75, 1]}, {}),
+    ],
+)
+def test_preflight_preserves_indexed_factors_with_valid_coverage(
+    tmp_path: Path, vertex_colour: bool, extra: dict, pbr: dict, expected: dict
+) -> None:
+    data = manifest()
+    scene = write_package(tmp_path, data)
+    mesh = data["meshes"][0]
+    attributes = {"POSITION": 0, "TEXCOORD_0": 0, **({"COLOR_0": 0} if vertex_colour else {})}
+    material = {
+        "extras": {"p4kx_index": 0},
+        "pbrMetallicRoughness": {"baseColorFactor": [0.25, 0.5, 0.75, 1], **pbr},
+        **extra,
+    }
+    external = {
+        "meshes": [{"primitives": [{"attributes": attributes, "material": 0}]}],
+        "materials": [material],
+    }
+    (tmp_path / mesh["file"]).write_bytes(glb(mesh["id"], ["tint"], external=external))
+    preflight = mesh_preflight.preflight_meshes(package.load_package(scene))
+    factors = preflight.viewport_colours[mesh["id"]]
+    assert {key: factor.colour for key, factor in factors.items()} == expected
+    for factor in factors.values():
+        assert factor.alpha_mode == material.get("alphaMode", "OPAQUE").lower()
+        assert factor.alpha == material["pbrMetallicRoughness"]["baseColorFactor"][3]

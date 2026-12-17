@@ -11,7 +11,7 @@ use crate::texture_cache::Decoded;
 use crate::texture_loader::LoadedTexture;
 use crate::texture_make::{Made, Outcome, encode, load as load_texture};
 use crate::texture_origins::{TextureComponents, TexturePaletteUse, TextureReadUse};
-use crate::texture_plan::{Failure, Job};
+use crate::texture_plan::{BaseColour, Failure, Job};
 use crate::texture_report::TextureRole;
 use crate::texture_roles::Source;
 
@@ -63,6 +63,7 @@ pub(super) fn loaded_maps(
 
 pub(crate) struct LayerImage {
     pub(crate) image: RgbaImage,
+    pub(crate) has_alpha: bool,
     sources: Vec<TextureReadUse>,
     material_layers: Vec<usize>,
 }
@@ -74,22 +75,21 @@ fn uses<'image>(
     layers: &'image [Option<Arc<LoadedTexture>>],
     sampled_maps: usize,
     extra_colour: impl Iterator<Item = &'image LoadedTexture>,
-    colour: bool,
+    components: Option<TextureComponents>,
 ) -> Vec<TextureReadUse> {
     let sampled = sampled_textures(layers, sampled_maps);
-    let sources = mask.into_iter().chain(own).map(|image| (image, false));
+    let sources = mask.into_iter().chain(own).map(|image| (image, None));
     let sources = sources
-        .chain(sampled.map(|image| (image, colour)))
-        .chain(extra_colour.map(|image| (image, true)));
+        .chain(sampled.map(|image| (image, components)))
+        .chain(extra_colour.map(|image| (image, Some(TextureComponents::Color))));
     let mut size_used = false;
     let mut sources: Vec<_> = sources
-        .map(|(image, colour)| {
+        .map(|(image, components)| {
             size_used |= std::ptr::eq(image, sized_by);
-            if colour {
-                image.colour_contribution(TextureComponents::Color)
-            } else {
-                image.contribution(TextureComponents::Color)
-            }
+            components.map_or_else(
+                || image.contribution(TextureComponents::Color),
+                |channels| image.colour_contribution(channels),
+            )
         })
         .collect();
     if !size_used {
@@ -132,6 +132,28 @@ pub(crate) fn bake_base(
         layered.mask.as_ref(),
         failures,
     );
+    let ao = load(
+        decoded,
+        TextureRole::Diffuse,
+        layered.macro_ao.as_ref().map(|(source, _)| source),
+        failures,
+    );
+    if layered.cutout() && layered.macro_ao.is_some() {
+        let parent = ao.as_deref()?;
+        if parent.uses_opacity() {
+            // A parent with its own coverage remains the direct base map.
+            return Some(
+                crate::texture_pixels::base_colour(parent, None, job.tints, true, None).map(
+                    |image| LayerImage {
+                        image,
+                        has_alpha: true,
+                        sources: vec![parent.colour_contribution(TextureComponents::ColorAndAlpha)],
+                        material_layers: Vec::new(),
+                    },
+                ),
+            );
+        }
+    }
     let loaded = loaded_maps(layered, decoded, LayerMap::Diffuse, failures);
     let specular = loaded_maps(layered, decoded, LayerMap::Specular, failures);
     let sized_by = mask
@@ -141,6 +163,7 @@ pub(crate) fn bake_base(
         layered,
         &loaded,
         &specular,
+        ao.as_deref(),
         mask.as_deref(),
         sized_by,
     ))
@@ -150,6 +173,7 @@ fn bake_base_maps(
     layered: &Layered,
     diffuse: &[Option<Arc<LoadedTexture>>],
     specular: &[Option<Arc<LoadedTexture>>],
+    ao: Option<&LoadedTexture>,
     mask: Option<&LoadedTexture>,
     sized_by: &LoadedTexture,
 ) -> Result<LayerImage, TextureError> {
@@ -171,12 +195,14 @@ fn bake_base_maps(
         layered,
         &diffuse_maps,
         &specular_maps,
+        ao,
         mask.map(|mask| &mask.image),
         size,
     )?;
     let sampled_specular = sampled_textures(specular, pixels.sampled_specular);
     Ok(LayerImage {
         image: pixels.image,
+        has_alpha: diffuse_maps.has_opacity(),
         material_layers: used_positions(layered, pixels.used_layers),
         sources: uses(
             sized_by,
@@ -184,8 +210,12 @@ fn bake_base_maps(
             None,
             diffuse,
             pixels.sampled_maps,
-            sampled_specular,
-            true,
+            sampled_specular.chain(ao),
+            Some(if diffuse_maps.has_opacity() {
+                TextureComponents::ColorAndAlpha
+            } else {
+                TextureComponents::Color
+            }),
         ),
     })
 }
@@ -198,12 +228,13 @@ pub(crate) fn make_base(
     failures: &mut Vec<Failure>,
 ) -> Made {
     let made = bake_base(job, decoded, failures)?;
-    outcome.tinted = true;
-    outcome.layered = true;
     Some(made.map_err(|error| error.to_string()).and_then(|baked| {
+        if !baked.material_layers.is_empty() {
+            outcome.colour = BaseColour::Layered;
+            outcome.palette_use = TexturePaletteUse::Layers;
+        }
         outcome.texture_sources = baked.sources;
         outcome.material_layers = baked.material_layers;
-        outcome.palette_use = TexturePaletteUse::Layers;
         encode(&baked.image, DdsTransfer::Srgb)
     }))
 }
@@ -255,7 +286,7 @@ pub(crate) fn make_normal(
                 &loaded,
                 pixels.sampled_maps,
                 std::iter::empty(),
-                false,
+                None,
             );
             outcome.material_layers = used_positions(layered, pixels.used_layers);
             encode(&pixels.image, DdsTransfer::Linear)

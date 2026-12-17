@@ -70,6 +70,8 @@ mod vehicle_result;
 mod vehicle_source_absence;
 #[path = "loadout_ledger/vehicle_stage.rs"]
 mod vehicle_stage;
+#[path = "loadout_ledger/vehicle_tags.rs"]
+mod vehicle_tags;
 
 pub(super) use attachment_values::AttachmentValues;
 pub(crate) use port_vehicle_sources::{
@@ -78,6 +80,7 @@ pub(crate) use port_vehicle_sources::{
 pub(crate) use standalone_placement::LoadoutPlacementOrigins;
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
 pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};
+pub(crate) use vehicle_tags::VehicleTags;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
@@ -174,11 +177,18 @@ pub(crate) struct Capture<'f> {
     catalog_docking: bool,
     raw_mount_flags: MountFlagCapture,
     standalone_loadout: bool,
+    vehicle_projection: VehicleProjection,
     vehicle_paint_ports: bool,
     state: Mutex<State>,
     complete_inspections: Option<&'f CompleteInspections<'f>>,
     rejections: Option<&'f ResolverRejections>,
     cancel: Option<CancelToken>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VehicleProjection {
+    Full,
+    Cargo,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -231,6 +241,15 @@ impl<'f> Capture<'f> {
     pub(crate) const fn with_standalone_loadout(mut self, enabled: bool) -> Self {
         self.standalone_loadout = enabled;
         self
+    }
+
+    pub(crate) const fn with_vehicle_projection(mut self, projection: VehicleProjection) -> Self {
+        self.vehicle_projection = projection;
+        self
+    }
+
+    pub(crate) const fn vehicle_projection(&self) -> VehicleProjection {
+        self.vehicle_projection
     }
 
     pub(crate) const fn with_vehicle_paint_ports(mut self, enabled: bool) -> Self {
@@ -290,6 +309,7 @@ impl<'f> Capture<'f> {
             catalog_docking: false,
             raw_mount_flags: MountFlagCapture::Normalized,
             standalone_loadout: false,
+            vehicle_projection: VehicleProjection::Full,
             vehicle_paint_ports: false,
             state: Mutex::new(State::new(source)),
             complete_inspections: None,

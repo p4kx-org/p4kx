@@ -40,7 +40,7 @@ pub(super) fn archive_with_dangling_title(
     root: &Path,
     unreadable_broker: bool,
 ) -> TestResult<Archive> {
-    let mut row = dangling_contract(AUTHORED_FLAGS);
+    let mut row = dangling_contract(false, AUTHORED_FLAGS);
     if unreadable_broker {
         row = row.value("missionBrokerEntry", TestValue::Reference(MISSING_BROKER));
     }
@@ -48,11 +48,18 @@ pub(super) fn archive_with_dangling_title(
 }
 
 pub(super) fn archive_with_missing_template_defaults(root: &Path) -> TestResult<Archive> {
-    archive_with_contract(root, dangling_contract(&[]))
+    archive_with_contract(root, dangling_contract(false, &[]))
 }
 
-fn dangling_contract(flags: &[(&str, bool)]) -> TestInstance {
-    contract(21, false, flags).value("template", TestValue::Reference(MISSING_TEMPLATE))
+pub(super) fn archive_with_title_and_missing_template(
+    root: &Path,
+    flags: &[(&str, bool)],
+) -> TestResult<Archive> {
+    archive_with_contract(root, dangling_contract(true, flags))
+}
+
+fn dangling_contract(include_title: bool, flags: &[(&str, bool)]) -> TestInstance {
+    contract(21, include_title, flags).value("template", TestValue::Reference(MISSING_TEMPLATE))
 }
 
 fn archive_with_contract(root: &Path, second: TestInstance) -> TestResult<Archive> {

@@ -9,14 +9,23 @@ use crate::cdf::is_character_definition;
 use crate::geometry_choice::GeometryChoice;
 use crate::paint_provenance::{MaterialPreference, PaintSelection, VariantSource};
 use crate::read;
-use crate::spec::{EntitySpec, VehicleSpec};
+use crate::spec::EntitySpec;
 use crate::{
-    Attachment, EntityNode, Geometry, IssueKind, LoadoutResolver, MaterialVariant, PaintPort,
-    PaintPortMatch, PaintTagIndex, PortNode, PortSource,
+    Attachment, EntityNode, Geometry, IssueKind, LoadoutResolver, PaintPort, PaintPortMatch,
+    PaintTagIndex, PortNode, PortSource,
 };
+
+#[path = "vehicle_variant.rs"]
+mod vehicle_variant;
+
+use self::vehicle_variant::VehicleVariant;
 
 #[path = "vehicle_paint_sources.rs"]
 mod sources;
+
+#[cfg(test)]
+#[path = "vehicle_attachment_palette_tests.rs"]
+mod tests;
 
 pub(crate) use sources::record_header;
 
@@ -64,7 +73,7 @@ pub(crate) const fn is_paint_type(kind: &str) -> bool {
 }
 
 impl LoadoutResolver<'_> {
-    /// Prepares the root vehicle's fitted paint for model assembly.
+    /// Applies fitted paint or matching vehicle modification palettes for model assembly.
     #[must_use]
     pub const fn with_vehicle_appearance(mut self) -> Self {
         self.vehicle_appearance = true;
@@ -75,11 +84,16 @@ impl LoadoutResolver<'_> {
         self.vehicle_appearance && self.observation.is_none()
     }
 
-    pub(crate) fn prepare_vehicle_paint(&self, spec: &EntitySpec, root: &mut EntityNode) {
-        if self.captures_vehicle_appearance()
-            && let Some(appearance) = self.vehicle_paint(spec, root)
-        {
+    pub(crate) fn prepare_vehicle_paint(&mut self, spec: &EntitySpec, root: &mut EntityNode) {
+        if !self.captures_vehicle_appearance() {
+            return;
+        }
+        if let Some(appearance) = self.vehicle_paint(spec, root) {
             root.paint_appearance = Some(Box::new(appearance));
+        } else if let Some(vehicle) = &spec.vehicle
+            && !vehicle.source.modification.is_empty()
+        {
+            self.match_attachment_palettes(root, &vehicle.source.modification);
         }
     }
 
@@ -103,7 +117,7 @@ impl LoadoutResolver<'_> {
                         None
                     };
                     let selector = paint.selector()?;
-                    let appearance = choose_hull(spec, vehicle, selector)?;
+                    let appearance = choose_hull(spec, selector)?;
                     Ok((
                         appearance.geometry,
                         Arc::new(PaintSelection {
@@ -188,61 +202,37 @@ struct HullAppearance {
     material_preference: MaterialPreference,
 }
 
-fn choose_hull(
-    spec: &EntitySpec,
-    vehicle: &VehicleSpec,
-    selector: &str,
-) -> Result<HullAppearance, &'static str> {
-    const AMBIGUOUS: &str = "the appearance tag selects more than one source variant";
-    let model_variants = spec.variants.iter().map(|variant| {
-        (
-            variant.tags(),
-            variant.geometry(),
-            variant.geometry().variant_position(),
-            variant.tag_locations.as_ref(),
-        )
-    });
-    let appearance_only = vehicle.appearance_only.iter().map(|variant| {
-        (
-            variant.tags.as_slice(),
-            &variant.geometry,
-            variant.position.clone(),
-            variant.tag_locations.as_ref(),
-        )
-    });
-    let mut geometries = model_variants
-        .chain(appearance_only)
-        .filter(|(tags, _, _, _)| {
-            !tags.is_empty() && tags.iter().all(|tag| tag.eq_ignore_ascii_case(selector))
-        })
-        .map(|(_, geometry, position, tag_locations)| (geometry, position, tag_locations));
-    let geometry = geometries.next();
-    let material = MaterialVariant::select_unique(&spec.material_variants, &[selector])
-        .map_err(|_| AMBIGUOUS)?;
-    if geometries.next().is_some() || (geometry.is_some() && material.is_some()) {
-        return Err(AMBIGUOUS);
-    }
-    if let Some((geometry, position, tag_locations)) = geometry {
-        let (draw, material_preference) = prepare_fitted_geometry(geometry, spec.geometry.as_ref());
-        return Ok(HullAppearance {
-            geometry: draw,
-            variant: VariantSource::geometry(position, tag_locations.into()),
-            material_preference,
-        });
-    }
-    if let Some(variant) = material {
-        let mut draw = spec
-            .geometry
-            .clone()
-            .ok_or("the material variant has no base geometry")?;
-        draw.apply_material_variant(&variant);
-        return Ok(HullAppearance {
-            geometry: draw,
-            variant: VariantSource::material(variant.location(), variant.tag_locations()),
-            material_preference: MaterialPreference::Geometry,
-        });
-    }
-    Err("the appearance tag selects no source variant")
+fn choose_hull(spec: &EntitySpec, selector: &str) -> Result<HullAppearance, &'static str> {
+    let (geometry, position, tags) = match VehicleVariant::select(spec, selector)? {
+        VehicleVariant::Model(model) => (
+            model.geometry(),
+            model.geometry().variant_position(),
+            &model.tag_locations,
+        ),
+        VehicleVariant::Appearance(appearance) => (
+            &appearance.geometry,
+            appearance.position.clone(),
+            &appearance.tag_locations,
+        ),
+        VehicleVariant::Material(variant) => {
+            let mut draw = spec
+                .geometry
+                .clone()
+                .ok_or("the material variant has no base geometry")?;
+            draw.apply_material_variant(&variant);
+            return Ok(HullAppearance {
+                geometry: draw,
+                variant: VariantSource::material(variant.location(), variant.tag_locations()),
+                material_preference: MaterialPreference::Geometry,
+            });
+        }
+    };
+    let (draw, material_preference) = prepare_fitted_geometry(geometry, spec.geometry.as_ref());
+    Ok(HullAppearance {
+        geometry: draw,
+        variant: VariantSource::geometry(position, tags.clone()),
+        material_preference,
+    })
 }
 
 fn prepare_fitted_geometry(

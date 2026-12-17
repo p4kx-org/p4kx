@@ -242,7 +242,12 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
                     ledger,
                 )?;
                 self.item_ammunition(tree, trees, admission, originals, read, ledger)?;
-                crate::item::item(tree, definition, originals, &self.projection)
+                let (mut item, line) =
+                    crate::item::item(tree, definition, originals, &self.projection)?;
+                if crate::paint::is_paint(&item) {
+                    item.paint.appearance = Some(crate::paint::PaintAppearance::read(originals)?);
+                }
+                Ok((item, line))
             },
         )
     }

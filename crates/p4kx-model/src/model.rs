@@ -168,8 +168,13 @@ pub struct Mesh {
     pub uvs: Vec<[f32; 2]>,
     /// The second texture coordinates, one per vertex, or `None` when the mesh stores none.
     pub second_uvs: Option<Vec<[f32; 2]>>,
-    /// The number of vertices with a texture coordinate, of either set, that was not a finite
-    /// number in the file and reads as 0.
+    /// The number of vertices with a non-finite UV component read as zero in the first set.
+    pub non_finite_primary_uvs: usize,
+    // Mesh-local vertex indices in strictly increasing order.
+    pub(crate) repaired_primary_uvs: Vec<u32>,
+    // Sorted secondary repairs excluding vertices already counted in the primary set.
+    pub(crate) repaired_secondary_only_uvs: Vec<u32>,
+    /// The number of vertices with a non-finite UV component read as zero in either set.
     pub non_finite_uvs: usize,
     /// The triangle list: three vertex indices per triangle, every one below the vertex count.
     pub indices: Vec<u32>,
@@ -373,21 +378,6 @@ impl Model {
             .iter()
             .enumerate()
             .filter(|(_, chunk)| chunk.usage == ChunkUsage::Unknown)
-    }
-
-    /// Returns the material IDs the submeshes of every level of detail use, ascending.
-    #[must_use]
-    pub fn material_ids(&self) -> Vec<u16> {
-        let mut ids: Vec<u16> = self
-            .lods
-            .iter()
-            .flat_map(|lod| &lod.meshes)
-            .flat_map(|mesh| &mesh.submeshes)
-            .map(|submesh| submesh.material_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
     }
 }
 

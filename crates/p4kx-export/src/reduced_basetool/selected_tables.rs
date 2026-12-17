@@ -246,14 +246,20 @@ struct Coverage {
 #[serde(rename_all = "camelCase")]
 pub(super) enum Selection {
     All,
-    ShipAndVehicleRoots,
+    ContractLocalities,
+    FuelTankOwners,
+    MiningLaserItems,
+    MissileItems,
     BoundStarmapObjects,
 }
 
 impl Selection {
     pub(super) fn for_path(path: &'static str) -> Self {
         match path {
-            "loadouts" => Self::ShipAndVehicleRoots,
+            super::mining_lasers::PATH => Self::MiningLaserItems,
+            super::missile_tables::EXPLOSIVES => Self::MissileItems,
+            super::mission_localities::PATH => Self::ContractLocalities,
+            super::resource_containers::PATH => Self::FuelTankOwners,
             "placements.starmapPlacements" => Self::BoundStarmapObjects,
             _ => Self::All,
         }

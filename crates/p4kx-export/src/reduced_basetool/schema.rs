@@ -12,7 +12,6 @@ use super::blueprints::PRESENTATIONS;
 use super::contracts;
 use super::entities::{ITEMS, SHIPS};
 use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
-use super::location_inventories;
 use super::mission_titles;
 use super::plan;
 use super::selected_tables::is_staged_dataset;
@@ -23,6 +22,8 @@ use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
 
+#[path = "schema_cargo_occupancy.rs"]
+mod cargo_occupancy;
 #[path = "schema_jumps.rs"]
 mod jumps;
 #[path = "schema_scope.rs"]
@@ -68,14 +69,16 @@ pub fn basetool_catalog_schema() -> Value {
     let guid = generator.subschema_for::<CatalogGuid>();
     let counts = generator.subschema_for::<MountCounts>();
     let vehicle = generator.subschema_for::<VehicleMountCounts>();
-    let projections = weapon_fields::definitions(&mut generator, &state, &guid);
+    let weapon_definitions = weapon_fields::definitions(&mut generator, &state, &guid);
     let mut definitions = generator.definitions().clone();
-    definitions.extend(projections);
+    definitions.extend(weapon_definitions);
+    definitions.extend(cargo_occupancy::definitions());
     definitions.insert(
         MOUNT_EDITABILITY.to_owned(),
         mount_editability(&counts, &vehicle),
     );
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
+    definitions.insert("BasetoolLoadoutPort".to_owned(), loadout_port());
     definitions.insert(jumps::DIAGNOSTIC.to_owned(), jumps::diagnostic());
     definitions.insert(
         BLUEPRINT_PRODUCT_DIAGNOSTIC.to_owned(),
@@ -104,14 +107,19 @@ pub fn basetool_catalog_schema() -> Value {
             ("completeness", scope::completeness()),
         ],
     );
+    envelope(&definitions, &catalog)
+}
+
+fn envelope(definitions: &Map<String, Value>, catalog: &Value) -> Value {
     json!({
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs, resolved Loadout Record indices and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
+        "allOf": [{"properties": {"catalog": scope::profiles()}}],
         "properties": {
             "format": {"const": plan::FORMAT},
             "formatVersion": {"const": plan::FORMAT_VERSION},
@@ -152,20 +160,11 @@ fn catalog(
             properties.insert(path, rows());
         }
     }
-    let inventory = location_inventories::PATH.split_once('.');
     for (section, datasets) in sections {
-        let optional = inventory
-            .filter(|(name, _)| *name == section)
-            .map(|(_, key)| key);
-        properties.insert(section, closed_object_except(datasets, optional));
+        let schema = closed_object_except(datasets, |name| scope::optional(section, name));
+        properties.insert(section, schema);
     }
     let mut catalog = closed_object(properties);
-    if let (Some((section, dataset)), Value::Object(fields)) = (inventory, &mut catalog) {
-        fields.insert(
-            "allOf".to_owned(),
-            json!([scope::for_inventories(section, dataset)]),
-        );
-    }
     jumps::require_paired_diagnostics(&mut catalog);
     catalog
 }
@@ -175,9 +174,12 @@ fn table_for(path: &str) -> Value {
         ENDPOINTS => jumps::endpoints(),
         CONNECTIONS => jumps::connections(),
         PRESENTATIONS => blueprint_presentation_table(),
+        super::item_definitions::PATH => cargo_occupancy::items(),
         super::shops::RESOLUTIONS => shop_diagnostics::resolutions(),
         mission_titles::PATH => template_diagnostics::projected_titles(),
         contracts::PATH => template_diagnostics::contracts(),
+        super::mining_lasers::PATH => weapon_fields::lasers(),
+        super::weapon_actions::PATH => weapon_fields::actions(),
         super::weapon_combat_bases::PATH => weapon_fields::modes(),
         super::weapon_projectile_ammo_selections::PATH => weapon_fields::selections(),
         _ => json!({"$ref": TABLE}),
@@ -231,6 +233,21 @@ fn guid_target_diagnostic(kind: &str, guid: &Schema) -> Value {
     ])
 }
 
+fn float(kind: &str) -> Value {
+    json!({
+        "type": "object",
+        "required": ["type", "finite"],
+        "properties": {
+            "type": {"const": kind},
+            "finite": {"type": ["number", "null"]},
+            "nonFinite": {"type": "string"}
+        },
+        "if": {"properties": {"finite": {"type": "null"}}},
+        "then": {"required": ["nonFinite"]},
+        "else": {"not": {"required": ["nonFinite"]}}
+    })
+}
+
 fn diagnostic_cell(state: &str, value: Value, encryption: Value) -> Value {
     closed_object([
         ("state", json!({"const": state})),
@@ -270,6 +287,28 @@ fn mount_editability(counts: &Schema, vehicle: &Schema) -> Value {
 }
 
 fn ship_rows(missing_source: &Schema) -> Value {
+    let tags = json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["state", "value", "containsEncryptedSource"],
+        "properties": {
+            "state": {"enum": ["present", "absent", "unreadable"]},
+            "value": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
+            "containsEncryptedSource": {"type": ["boolean", "null"]},
+            "missingSource": missing_source
+        },
+        "dependentSchemas": {
+            "missingSource": {
+                "properties": {"containsEncryptedSource": {"enum": [true, null]}},
+                "if": {"properties": {"missingSource": {"properties": {
+                    "kind": {"const": "vehicleImplementation"}
+                }}}},
+                "then": {"properties": {"state": {"const": "unreadable"}}}
+            }
+        },
+        "if": {"properties": {"state": {"const": "present"}}},
+        "then": {"properties": {"value": {"type": "array"}}},
+        "else": {"properties": {"value": {"type": "null"}}}
+    });
     let cell = json!({
         "if": {"type": "object", "required": ["missingSource"]},
         "then": {
@@ -281,7 +320,13 @@ fn ship_rows(missing_source: &Schema) -> Value {
         "type": "array",
         "items": {
             "type": "object",
+            "dependentRequired": {
+                "itemPortTags": ["requiredItemTags"],
+                "requiredItemTags": ["itemPortTags"]
+            },
             "properties": {
+                "itemPortTags": tags,
+                "requiredItemTags": tags,
                 "vehicleKind": cell,
                 "mass": cell,
                 "massBasis": cell,
@@ -291,12 +336,28 @@ fn ship_rows(missing_source: &Schema) -> Value {
     })
 }
 
+fn ports() -> Value {
+    json!({"type": "array", "items": {"$ref": "#/$defs/BasetoolLoadoutPort"}})
+}
+
+fn loadout_port() -> Value {
+    let index = diagnostic_cell(
+        "present",
+        json!({"type": "integer", "minimum": 0, "maximum": u32::MAX}),
+        json!({"type": ["boolean", "null"]}),
+    );
+    json!({
+        "type": "object",
+        "properties": {"itemRecordIndex": index, "ports": ports()}
+    })
+}
+
 fn loadout_rows(missing_source: &Schema) -> Value {
     json!({
         "type": "array",
         "items": {
             "type": "object",
-            "properties": {"portInventoryMissingSource": missing_source}
+            "properties": {"portInventoryMissingSource": missing_source, "ports": ports()}
         }
     })
 }
@@ -306,21 +367,18 @@ fn rows() -> Value {
 }
 
 fn closed_object(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
-    closed_object_except(properties, None)
+    closed_object_except(properties, |_| false)
 }
 
 fn closed_object_except(
     properties: impl IntoIterator<Item = (&'static str, Value)>,
-    optional: Option<&str>,
+    optional: impl Fn(&str) -> bool,
 ) -> Value {
     let properties: Map<_, _> = properties
         .into_iter()
         .map(|(name, property)| (name.to_owned(), property))
         .collect();
-    let required: Vec<_> = properties
-        .keys()
-        .filter(|name| Some(name.as_str()) != optional)
-        .collect();
+    let required: Vec<_> = properties.keys().filter(|name| !optional(name)).collect();
     json!({
         "type": "object",
         "properties": properties,

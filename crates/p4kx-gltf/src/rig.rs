@@ -225,7 +225,12 @@ fn instances_of<'m>(pieces: &[RigPiece<'m>], options: &GlbOptions) -> (Vec<Insta
                 lod,
                 wrapper: None,
                 plan: lod.map_or_else(MaterialPlan::empty, |lod| {
-                    MaterialPlan::with_fallback(piece.materials.library(), lod, piece.fallback)
+                    MaterialPlan::with_fallback(
+                        piece.materials.library(),
+                        lod,
+                        piece.fallback,
+                        None,
+                    )
                 }),
                 twin: None,
             }

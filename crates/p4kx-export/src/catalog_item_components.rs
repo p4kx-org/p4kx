@@ -28,10 +28,10 @@ use crate::source_fields::FieldError;
 mod component_read;
 pub use component_read::WeaponSource;
 pub(crate) use component_read::{
-    read, read_degradation, read_distortion, read_emp, read_explosives, read_hacking_chips,
-    read_health, read_jump_drives, read_magazine_resolution, read_missile_configurations,
-    read_projectile_ammo, read_quantum_drives, read_quantum_interdiction_generators,
-    read_shield_generators, read_weapon_source,
+    read, read_ammo_containers, read_degradation, read_distortion, read_emp, read_explosives,
+    read_hacking_chips, read_health, read_jump_drives, read_magazine_resolution,
+    read_missile_configurations, read_projectile_ammo, read_quantum_drives,
+    read_quantum_interdiction_generators, read_shield_generators, read_weapon_source,
 };
 
 #[path = "equipment_item_definition_read.rs"]
@@ -285,6 +285,7 @@ pub(super) enum OrdnanceOutput {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ItemEquipmentFamily {
+    AmmoContainers,
     Emp,
     Explosives,
     MissileConfigurations,
@@ -299,6 +300,7 @@ pub(crate) enum ItemEquipmentFamily {
 impl ItemEquipmentFamily {
     pub(crate) const fn source_types(self) -> &'static [&'static str] {
         match self {
+            Self::AmmoContainers => &[catalog_ammo_containers::SOURCE_TYPE],
             Self::Emp => &[catalog_emp::SOURCE_TYPE],
             Self::Explosives => catalog_explosives::SOURCE_TYPES,
             Self::MissileConfigurations => &[catalog_missile_configuration::SOURCE_TYPE],
@@ -317,7 +319,8 @@ impl ItemEquipmentFamily {
         }
         matches!(
             (self, component),
-            (Self::Emp, Component::Emp)
+            (Self::AmmoContainers, Component::AmmoContainer)
+                | (Self::Emp, Component::Emp)
                 | (Self::Explosives, Component::Explosive(_))
                 | (
                     Self::MissileConfigurations,

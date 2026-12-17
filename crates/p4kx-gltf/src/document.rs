@@ -15,12 +15,14 @@ use crate::animations::{AnimationPlan, push_animations};
 use crate::block_data::BlockData;
 use crate::instance::{Content, Instance, MaterialIds, materials};
 use crate::layout::{Block, Layout, MeshLayout};
+use crate::material_index::MaterialIndex;
 use crate::morphs::{mesh_extras, primitive_targets, push_targets};
 use crate::nodes::{Skeleton, push_nodes};
 use crate::scene_nodes::{SceneSkin, push_scene_nodes};
 use crate::scene_rig::SceneRig;
 use crate::texture_make::image_transfer_extras;
 use crate::texture_plan::TextureSet;
+use crate::viewport_colours;
 
 pub(crate) const GENERATOR: &str = concat!("P4KX ", env!("CARGO_PKG_VERSION"));
 const PNG_MIME: &str = "image/png";
@@ -37,7 +39,7 @@ pub(crate) fn document(
     layout: &Layout<'_>,
     textures: &TextureSet,
     animations: &[AnimationPlan],
-) -> (Root, usize) {
+) -> (Root, MaterialIndex) {
     let Content {
         wrappers,
         instances,
@@ -62,7 +64,7 @@ pub(crate) fn document(
     });
     let image_textures =
         buffer.map_or_default(|buffer| push_images(&mut root, buffer, layout, textures));
-    let (materials, shared_materials) =
+    let (materials, mut material_index) =
         materials(&mut root, layout, instances, textures, &image_textures);
     let (node_meshes, skinned) = buffer.map_or_else(
         || empty_nodes(instances),
@@ -89,7 +91,8 @@ pub(crate) fn document(
             push_animations(&mut root, buffer, layout, animations);
         }
     }
-    (root, shared_materials)
+    viewport_colours::collect(&root, &mut material_index, content, &materials);
+    (root, material_index)
 }
 
 /// Returns the skeleton of the scene when `rig` is given and a mesh is skinned, after writing the
@@ -283,31 +286,23 @@ fn push_mesh(
     let mut attributes = BTreeMap::new();
     let block = |index: usize| layout.blocks.get(index).copied();
     if let Some(positions) = block(mesh.positions) {
-        let accessor = push_accessor(
-            root,
-            buffer,
-            &positions,
-            Some((mesh.min.as_slice(), mesh.max.as_slice())),
-        );
+        let bounds = (mesh.min.as_slice(), mesh.max.as_slice());
+        let accessor = push_accessor(root, buffer, &positions, Some(bounds));
         attributes.insert(Valid(Semantic::Positions), accessor);
     }
-    if let Some(normals) = mesh.normals.and_then(block) {
-        let accessor = push_accessor(root, buffer, &normals, None);
-        attributes.insert(Valid(Semantic::Normals), accessor);
-    }
-    if let Some(uvs) = mesh.uvs.and_then(block) {
-        let accessor = push_accessor(root, buffer, &uvs, None);
-        attributes.insert(Valid(Semantic::TexCoords(0)), accessor);
-    }
-    if let Some(tangents) = mesh.tangents.and_then(block) {
-        let accessor = push_accessor(root, buffer, &tangents, None);
-        attributes.insert(Valid(Semantic::Tangents), accessor);
+    for (index, semantic) in [
+        (mesh.normals, Semantic::Normals),
+        (mesh.uvs, Semantic::TexCoords(0)),
+        (mesh.tangents, Semantic::Tangents),
+    ] {
+        if let Some(data) = index.and_then(block) {
+            attributes.insert(Valid(semantic), push_accessor(root, buffer, &data, None));
+        }
     }
     push_skin_attributes(root, buffer, layout, mesh, &mut attributes);
-    let colours = mesh
-        .colours
-        .and_then(block)
-        .map(|colours| push_accessor(root, buffer, &colours, None));
+    let mut accessor = |data: Block<'_>| push_accessor(root, buffer, &data, None);
+    let colours = mesh.colours.and_then(block).map(&mut accessor);
+    let stencil_uvs = mesh.stencil_uvs.and_then(block).map(accessor);
     let targets = push_targets(root, buffer, layout, mesh);
     let primitives = mesh
         .primitives
@@ -315,10 +310,16 @@ fn push_mesh(
         .filter_map(|primitive| {
             let indices = block(primitive.indices)?;
             let mut attributes = attributes.clone();
+            if !primitive.primary_uvs {
+                attributes.remove(&Valid(Semantic::TexCoords(0)));
+            }
             if let Some(colours) = colours.filter(|_| primitive.colours) {
                 attributes.insert(Valid(Semantic::Colors(0)), colours);
             }
-            let usage = mesh.material_use(primitive);
+            if let Some(uvs) = stencil_uvs.filter(|_| primitive.stencil_uvs) {
+                attributes.insert(Valid(Semantic::TexCoords(1)), uvs);
+            }
+            let usage = primitive.material_use();
             Some(Primitive {
                 attributes,
                 indices: Some(push_accessor(root, buffer, &indices, None)),

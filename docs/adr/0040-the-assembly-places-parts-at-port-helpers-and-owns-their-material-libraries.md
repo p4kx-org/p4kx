@@ -30,6 +30,33 @@ the port is used (the vehicle XML ports of #289 have no definition, and the name
 are the node names); failing that the part sits at the parent's origin, and a helper that was
 named but not found is an issue. An offset helper in the part's own model is undone.
 
+A docked vehicle on a bare `itemport_vehicle_attach` Entity port can supply the mating
+frame itself. This requires origin placement, no named helpers and zero port translation
+and rotation. The parent socket selects the `hardpoint_docking_collar` or
+`hardpoint_docking_port` family. For a unique matching node on the child, compose
+the parent socket frame with a half turn about local Z and the inverse of the child's
+full docking frame. Local Y then faces the other port and both Z axes agree.
+The Constellation's independent `hardpoint_merlin_snap` frame checks the resulting
+pose where present.
+
+When a named helper is missing, a port-named node can repeat the declared offset. On the
+Constellation Phoenix GS the fallback node has the same rotation as the offset and its
+translation is one hundredth of the offset in parent model space. Composing the two would
+turn the part twice and move it from the tail to above the cockpit. The Assembly uses the
+declared pose once when both the rotation and the scaled translation match within `1e-5`
+and a translation component exceeds that tolerance after scaling.
+
+When no helper is named, the port node and offset can instead describe the same full-scale
+pose, as on the Hyun. The declared pose is used once if the translation is nonzero and the
+two bases agree within 0.002 per component. Translation components must agree within 0.1%
+of the largest absolute declared component, capped at 0.02 m. A resolved helper, a rotation
+alone or a distinct offset keeps the ordinary composition rule.
+
+A missing named Entity helper can fall back to a translation-only socket. Two nonzero
+coordinates must agree within 1 mm and any axial clearance must fit within 1% of the
+largest absolute declared coordinate, capped at 0.2 m. The socket then identifies the
+same mount and the declared pose supplies both position and rotation.
+
 ADR-0321 validates the Ang3 convention above against the ports of the LIVE ships and pins it with
 multi-axis tests; a real ship whose weapons sit wrongly is the signal to revisit it, in
 `placement.rs` only.
@@ -50,6 +77,47 @@ without their library (`Model::read_without_materials`, `MaterialStatus::Skipped
 distinct library is read once per Assembly, a bare name relative to the model's folder, and shared
 by every part that uses it. A `Part` holds its own `MaterialStatus`. A Loadout entry has no field
 that names a library (ADR-0150).
+
+## Painted shells and inner geometry
+
+Simplifying a rigid shell can put its lining in front of the paint. The Assembly
+can take complete meshes from a finer level of the same root CGA. It retains the
+selected level, node transforms and material library. Each mesh keeps its own
+geometry level, chunk and Archive source. The viewer, GLB writer and Blender
+package use the same Assembly.
+
+The comparison uses opaque paint and internal damage materials in six orthographic
+views. It requires a fourfold reduction in exposed samples on comparable rays and
+fewer exposed samples overall, counting gaps in the shell. Two layouts qualify.
+
+- For separate parts, the Assembly takes the unambiguous parent and its direct
+  `DMG_` child together and measures both in the parent's frame.
+- For two layers in one mesh, only nearby, outward-facing layers on aligned
+  panels establish a reversal. At least three quarters of the projected paint
+  area must remain. At least half the larger footprint must overlap within one
+  grid cell in depth. The comparison also checks the combined exposure of the
+  lining and any separate inserts that stay at the selected level.
+
+Both layouts preserve the original material slots. All finer meshes must use
+populated slots, have valid primary UVs and fit the remaining Assembly vertex
+budget. Level zero is unchanged.
+
+The Golem OX cargo bed and its markings form one group. In level three both
+meshes use an opaque internal tile. Level two replaces that slot with a masked
+grate on the bed and a masked light on its markings. All other slots must
+survive. The Assembly compares the opaque support frame in plan because the
+thin sides would otherwise have the same weight as the load surface. At least
+three quarters of the projected area must remain and at least half the larger
+footprint must overlap within one cell in depth. The frame must close more
+two-by-two patches than it opens. The group uses the budget left after the
+covers and keeps both coarse meshes if either replacement fails.
+
+The 600i front roof keeps the selected outer shell. Levels one through three
+can omit the inner surface that is visible through the bay from below. The
+Assembly takes only the missing child from level zero when all four opaque
+material roles remain distinct and the child fits the vertex budget. The
+same depth comparison used for a lined deck checks the child against the
+retained shell in its parent frame. The garage and its lift remain separate.
 
 ## Limits and failures
 

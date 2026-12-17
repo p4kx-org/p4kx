@@ -159,7 +159,7 @@ fn keep_nearest_lod(model: &mut Model, level: u32) {
 
 /// Supplies the models and material libraries an Assembly is built from.
 ///
-/// The Assembly calls it from several threads at once, once per distinct file.
+/// The Assembly calls it from several threads at once, once per distinct file and detail level.
 pub trait ModelProvider: Sync {
     /// Reads the model at `path`, a path below `Data` as an Entity Record spells it, at the level
     /// of detail `lod`, or at the nearest lower level the model has, or at its lowest level when

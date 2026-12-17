@@ -4,22 +4,20 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use p4kx_extraction::{ArchiveMaterialRead, ModelArchiveSource};
-use p4kx_model::{MaterialStatus, Model, Transform};
+use p4kx_extraction::ArchiveMaterialRead;
+use p4kx_model::{MaterialStatus, Transform};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use crate::assembly::ModelDefinition;
 use crate::build_attachments::attached;
 use crate::build_gear::load_models;
 use crate::build_hidden::hide_worn;
 use crate::build_library_name::{self, LibrarySource};
 use crate::build_models::{Loaded, choose_models};
 use crate::build_palettes::Palettes;
-use crate::build_place::{place, under_skin};
+use crate::build_place::{PlacedPart, place, under_skin};
 use crate::build_zones::BodyCut;
 use crate::creature_rig;
 use crate::flatten::{Draft, flatten};
-use crate::geometry::GeometrySelectors;
 use crate::placement::{is_character_item, is_unskinned};
 use crate::{
     Assembly, AssemblyError, AssemblyOptions, EntityNode, Issue, IssueKind, ModelProvider,
@@ -28,7 +26,7 @@ use crate::{
 
 #[path = "build_part.rs"]
 mod part;
-use part::build_part;
+use part::{build_part, rendered_geometry};
 
 pub(crate) type Library = Arc<ArchiveMaterialRead>;
 pub(crate) type Libraries = HashMap<String, Library>;
@@ -38,8 +36,9 @@ impl Assembly {
     /// attached Entity, its geometry placed at its port.
     ///
     /// The models are read at the level of detail in `options`, each distinct file once and in
-    /// parallel; a material library the Entity's geometry names replaces the one the model names,
-    /// and each library is read once. A part whose Entity or geometry cannot be resolved is left
+    /// parallel. Entity materials take precedence unless a rigid attachment needs slots beyond
+    /// the Entity's table and its model supplies a complete table. Each library is read once.
+    /// A part whose Entity or geometry cannot be resolved is left
     /// out or kept without a model, and the [`Issue`] says why. The number of parts, their depth
     /// and the vertices of their models are limited by [`MAX_ASSEMBLY_PARTS`](crate::MAX_ASSEMBLY_PARTS),
     /// [`MAX_ASSEMBLY_DEPTH`](crate::MAX_ASSEMBLY_DEPTH) and [`MAX_ASSEMBLY_VERTICES`](crate::MAX_ASSEMBLY_VERTICES).
@@ -83,13 +82,11 @@ impl Assembly {
     ) -> Result<Self, AssemblyError> {
         let mut flat = flatten(tree, options.max_parts);
         hide_worn(&mut flat);
-        let mut issues = flat.issues;
-        let mut drafts = flat.drafts;
+        let (mut drafts, mut issues) = (flat.drafts, flat.issues);
         let loaded = load_models(&mut drafts, models, options, &mut issues)?;
-        let chosen = choose_models(&drafts, &loaded, options.max_vertices, &mut issues);
-        let libraries = read_libraries(&drafts, &chosen, models);
+        let (chosen, spare) = choose_models(&drafts, &loaded, options.max_vertices, &mut issues);
+        let mut libraries = read_libraries(&drafts, &chosen, models);
         let unnamed = Arc::new(ArchiveMaterialRead::unobserved(MaterialStatus::Unnamed));
-        let shared = (&libraries, &unnamed);
         let mut reported = HashSet::new();
         let mut characters = HashSet::new();
         let mut palettes = Palettes::new(palettes).with_geometry_origin(tree.forge_origin.as_ref());
@@ -97,16 +94,16 @@ impl Assembly {
         let cut = BodyCut::of(tree, &drafts, &chosen, policy, &mut issues);
         let mut parts: Vec<Part> = Vec::with_capacity(drafts.len());
         for (index, (draft, model)) in drafts.iter().zip(&chosen).enumerate() {
-            let library = materials_of(draft, *model, shared, &mut reported, &mut issues);
+            let selected = model.and_then(|loaded| {
+                build_library_name::resolve(draft, loaded, options.lod, &mut libraries, models)
+            });
+            let shared = (&libraries, &unnamed);
+            let library = materials_of(draft, selected, shared, &mut reported, &mut issues);
             note_character(draft, *model, &mut characters, &mut issues);
             let attachments = attached(draft, *model, &library, shared, &mut reported, &mut issues);
             let (palette, unresolved) = palettes.of_part(index, draft, *model, &library.materials);
             issues.extend(unresolved.into_iter().map(|kind| issue(draft, kind)));
-            let rig = under_skin(draft, &parts)
-                .then(|| creature_rig::anchor_skeleton(&parts, &issues, options.lod))
-                .flatten();
-            let prop = is_prop(draft, *model, options.lod);
-            let placement = place(draft, &parts, *model, rig, prop, &mut issues);
+            let placement = place_part(draft, &parts, *model, options.lod, &mut issues);
             let world = world_of(draft, &parts, &placement.local);
             let geometry = rendered_geometry(
                 cut.as_ref(),
@@ -126,6 +123,8 @@ impl Assembly {
                 attachments,
             ));
         }
+        drop(loaded);
+        crate::build_shell::restore(parts.first_mut(), models, spare)?;
         creature_rig::note_fit(&parts, options.lod, &mut issues);
         creature_rig::note_loadout(tree, &mut issues);
 
@@ -145,59 +144,29 @@ impl Assembly {
     }
 }
 
-#[derive(Default)]
-struct RenderedGeometry {
-    model: Option<Arc<Model>>,
-    sources: Arc<[ModelArchiveSource]>,
-    definition: ModelDefinition,
-    selectors: GeometrySelectors,
-}
-
-fn rendered_geometry(
-    cut: Option<&BodyCut>,
-    index: usize,
+fn place_part(
     draft: &Draft<'_>,
+    parts: &[Part],
     model: Option<&Loaded>,
-    material_source: Option<LibrarySource>,
+    level: u32,
     issues: &mut Vec<Issue>,
-) -> RenderedGeometry {
-    let Some(loaded) = model else {
-        return RenderedGeometry::default();
-    };
-    let rendered = cut.map_or_else(
-        || Arc::clone(&loaded.model),
-        |cut| cut.model_of(index, draft, loaded, issues),
-    );
-    let sources = model_inputs(loaded, &rendered);
-    let selectors = draft
-        .geometry
-        .map_or_else(GeometrySelectors::default, |geometry| {
-            geometry.selectors(material_source == Some(LibrarySource::Geometry))
-        });
-    RenderedGeometry {
-        definition: ModelDefinition::of(loaded, &rendered, material_source),
-        model: Some(rendered),
-        sources,
-        selectors,
-    }
-}
-
-fn model_inputs(loaded: &Loaded, rendered: &Model) -> Arc<[ModelArchiveSource]> {
-    if std::ptr::eq(loaded.model.as_ref(), rendered) {
-        Arc::clone(&loaded.archive_sources)
-    } else {
-        loaded
-            .archive_sources
-            .iter()
-            .filter(|source| source.supplies(rendered))
-            .cloned()
-            .collect()
-    }
+) -> PlacedPart {
+    let rig = under_skin(draft, parts)
+        .then(|| creature_rig::anchor_skeleton(parts, issues, level))
+        .flatten();
+    place(
+        draft,
+        parts,
+        model,
+        rig,
+        is_prop(draft, model, level),
+        issues,
+    )
 }
 
 /// Returns whether the part is a prop: an Entity that is no character item and whose model at the
 /// level `level` of detail has no skinned mesh, so no weights that follow the skeleton.
-fn is_prop(draft: &Draft<'_>, model: Option<&Loaded>, level: u32) -> bool {
+pub(crate) fn is_prop(draft: &Draft<'_>, model: Option<&Loaded>, level: u32) -> bool {
     !is_character_item(draft.node.attach_type())
         && model.is_some_and(|loaded| is_unskinned(&loaded.model, level))
 }
@@ -218,14 +187,13 @@ pub(crate) struct SelectedLibrary {
 /// Returns the materials a part draws with, noting a library that has a problem once.
 fn materials_of(
     draft: &Draft<'_>,
-    model: Option<&Loaded>,
+    selected: Option<build_library_name::Resolved>,
     libraries: (&Libraries, &Library),
     reported: &mut HashSet<String>,
     issues: &mut Vec<Issue>,
 ) -> SelectedLibrary {
-    let selected = model.and_then(|loaded| build_library_name::choose(draft, loaded));
     let source = selected.as_ref().map(|selected| selected.source);
-    let key = selected.map(|selected| library_key_of(selected.name, selected.entry));
+    let key = selected.map(|selected| selected.key);
     let materials = materials_for(draft, key, libraries, reported, issues);
     SelectedLibrary { materials, source }
 }

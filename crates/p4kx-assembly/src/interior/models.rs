@@ -4,14 +4,21 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use p4kx_extraction::{ArchiveDefaultMaterial, ArchiveMaterialRead, ModelArchiveSource};
-use p4kx_model::{Lod, MaterialStatus, Model};
+use p4kx_extraction::{ArchiveDefaultMaterial, ModelArchiveSource};
+use p4kx_model::Model;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
+mod hull;
+mod libraries;
+
+pub(crate) use hull::RoomHull;
+
+use self::libraries::Libraries;
 use super::classes::ClassLookup;
+use super::files::{mounted_model, path_key};
 use super::walk::{Placement, Walked};
-use super::{InteriorOptions, InteriorPart, InteriorProgress, InteriorWatch};
-use crate::build::{file_key, library_key_of};
+use super::{InteriorOptions, InteriorPart, InteriorProgress, InteriorWatch, model_vertices};
+use crate::build::file_key;
 use crate::build_palettes::Palettes;
 use crate::{ArchiveModels, AssemblyError, Issue, IssueKind, ModelFailure, ModelProvider};
 
@@ -33,12 +40,8 @@ enum Outcome {
     NotRead,
 }
 
-fn vertices(model: &Model) -> usize {
-    model.lods.iter().map(Lod::vertex_count).max().unwrap_or(0)
-}
-
 /// Reads the model of every model part and the material library it draws with, each distinct
-/// file once and in parallel, looking in the part's container first and then in the containers
+/// file once per detail level and in parallel, looking in the part's container first and then in the containers
 /// around it; fills the parts in and lists what could not be read. The models of the first layer,
 /// the game's Archive, are read through `shared` when given.
 pub(super) fn attach(
@@ -47,6 +50,7 @@ pub(super) fn attach(
     watch: &InteriorWatch<'_>,
     classes: Option<&dyn ClassLookup>,
     shared: Option<&dyn ModelProvider>,
+    hull: Option<RoomHull>,
 ) -> Result<Option<Arc<ArchiveDefaultMaterial>>, AssemblyError> {
     let providers: Vec<ArchiveModels<'_>> = (0..walked.layers.len())
         .filter_map(|layer| walked.layers.get(layer))
@@ -60,13 +64,25 @@ pub(super) fn attach(
             files.push((key.clone(), path.clone()));
         }
     }
-    let outcomes = read_models(&files, &providers, (options, watch), shared)?;
-    let chosen = chosen_libraries(&walked.placements, &resolved, &outcomes);
-    let libraries = read_libraries(&outcomes, &chosen, &providers, watch)?;
+    let mut outcomes = read_models(&files, &providers, (options, watch), shared)?;
+    let root = providers
+        .first()
+        .map(|provider| provider as &dyn ModelProvider);
+    let libraries = Libraries::read(&walked.placements, &resolved, &outcomes, &providers, watch)?;
+    if let (Some(hull), Some(provider)) = (hull, shared.or(root)) {
+        let issues = hull.select_levels(
+            walked,
+            &resolved,
+            &mut outcomes,
+            (provider, &libraries),
+            options.max_vertices,
+            watch,
+        )?;
+        walked.issues.extend(issues);
+    }
     let mut fill = Fill {
         outcomes,
         libraries,
-        unnamed: Arc::new(ArchiveMaterialRead::unobserved(MaterialStatus::Unnamed)),
         palettes: Palettes::new(classes.map(ClassLookup::palettes)),
         max_vertices: options.max_vertices,
         reported: HashSet::new(),
@@ -81,9 +97,6 @@ pub(super) fn attach(
         }
     }
     walked.issues.extend(fill.issues);
-    let root = providers
-        .first()
-        .map(|provider| provider as &dyn ModelProvider);
     let Some(root) = root else { return Ok(None) };
     Ok(super::default_material::resolve(
         &walked.parts,
@@ -94,8 +107,7 @@ pub(super) fn attach(
 /// The models and libraries that were read, and the issues found while handing them to parts.
 struct Fill<'p> {
     outcomes: HashMap<Key, Outcome>,
-    libraries: HashMap<Key, Arc<ArchiveMaterialRead>>,
-    unnamed: Arc<ArchiveMaterialRead>,
+    libraries: Libraries,
     palettes: Palettes<'p>,
     max_vertices: usize,
     reported: HashSet<(String, String)>,
@@ -128,11 +140,7 @@ impl Fill<'_> {
             Some(Outcome::Loaded(loaded)) => {
                 part.model = Some(Arc::clone(&loaded.model));
                 part.model_archive_sources = Arc::clone(&loaded.archive_sources);
-                let library = library_key(key.0, loaded, placement.library.as_deref());
-                part.materials = library
-                    .as_ref()
-                    .and_then(|key| self.libraries.get(key))
-                    .map_or_else(|| Arc::clone(&self.unnamed), Arc::clone);
+                part.materials = self.libraries.for_placement(key.0, loaded, placement);
                 let (palette, palette_issues) = self.palettes.of_named_observed(
                     placement.palette.as_ref(),
                     (&part.materials.status, part.materials.origins.library()),
@@ -143,9 +151,9 @@ impl Fill<'_> {
                 }
                 let materials = part.materials();
                 let problem = materials.problem().or_else(|| materials.layer_problem());
-                match (library, problem) {
-                    (Some(_), Some(reason)) => IssueKind::MaterialLibrary { reason },
-                    _ => return,
+                match problem {
+                    Some(reason) => IssueKind::MaterialLibrary { reason },
+                    None => return,
                 }
             }
             Some(Outcome::Failed { missing: true, .. }) => IssueKind::GeometryMissing { path },
@@ -161,8 +169,7 @@ impl Fill<'_> {
     }
 }
 
-/// Returns for every placement the layer that holds its model and the path as the part spells it;
-/// `None` when no layer holds it.
+/// Returns the source layer and readable model path for each placement, if present.
 fn resolve(
     walked: &Walked<'_>,
     providers: &[ArchiveModels<'_>],
@@ -183,19 +190,37 @@ fn resolve(
             else {
                 return Ok(None);
             };
-            let file = file_key(path);
             let last = placement.chain.last().copied().unwrap_or_default();
-            let layer = *cache.entry((last, file.clone())).or_insert_with(|| {
-                placement
-                    .chain
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&layer| providers.get(layer).is_some_and(|p| p.contains(path)))
-            });
-            Ok(layer.map(|layer| ((layer, file), path.to_owned())))
+            let mut find = |candidate: &str| {
+                let file = file_key(candidate);
+                let layer =
+                    *cache.entry((last, file.clone())).or_insert_with(|| {
+                        placement.chain.iter().rev().copied().find(|&layer| {
+                            providers.get(layer).is_some_and(|p| p.contains(candidate))
+                        })
+                    });
+                layer.map(|layer| ((layer, file), candidate.to_owned()))
+            };
+            Ok(find(path)
+                .or_else(|| without_repeated_data(path).and_then(find))
+                .or_else(|| {
+                    let provider = providers.get(last)?;
+                    let local = mounted_model(provider.archive, path)?;
+                    let entry = provider.entry_of(&local)?;
+                    (path_key(&entry) == local).then_some(((last, local), entry))
+                }))
         })
         .collect()
+}
+
+fn without_repeated_data(path: &str) -> Option<&str> {
+    let path = path.trim_start_matches(['/', '\\']);
+    let (first, rest) = path.split_once(['/', '\\'])?;
+    let (second, relative) = rest.split_once(['/', '\\'])?;
+    (first.eq_ignore_ascii_case("data")
+        && second.eq_ignore_ascii_case("data")
+        && super::files::is_plain(path))
+    .then_some(relative)
 }
 
 /// Reads the models of `wave` in parallel; once `watch` asks to stop, the files not yet read come
@@ -250,7 +275,7 @@ fn read_models(
                     archive_sources,
                     ..
                 }) => {
-                    let count = vertices(&model);
+                    let count = model_vertices(&model);
                     if total.saturating_add(count) > options.max_vertices {
                         Outcome::NotRead
                     } else {
@@ -283,77 +308,4 @@ fn read_models(
         total: files.len(),
     });
     Ok(outcomes)
-}
-
-/// Returns the key of the library a part draws with: `chosen`, the one its entity or class Record
-/// names, else the one its model names.
-fn library_key(layer: usize, loaded: &Loaded, chosen: Option<&str>) -> Option<Key> {
-    let name = chosen.or(loaded.model.material_library.as_deref())?;
-    Some((layer, library_key_of(name, &loaded.entry)))
-}
-
-/// Returns the libraries the placements choose themselves, for the models that were read.
-fn chosen_libraries<'a>(
-    placements: &'a [Placement],
-    resolved: &[Option<(Key, String)>],
-    outcomes: &'a HashMap<Key, Outcome>,
-) -> Vec<(Key, &'a str, &'a str)> {
-    placements
-        .iter()
-        .zip(resolved)
-        .filter_map(|(placement, found)| {
-            let name = placement.library.as_deref()?;
-            let (key, _) = found.as_ref()?;
-            let Some(Outcome::Loaded(loaded)) = outcomes.get(key) else {
-                return None;
-            };
-            Some((
-                library_key(key.0, loaded, Some(name))?,
-                loaded.entry.as_str(),
-                name,
-            ))
-        })
-        .collect()
-}
-
-fn read_libraries(
-    outcomes: &HashMap<Key, Outcome>,
-    chosen: &[(Key, &str, &str)],
-    providers: &[ArchiveModels<'_>],
-    watch: &InteriorWatch<'_>,
-) -> Result<HashMap<Key, Arc<ArchiveMaterialRead>>, AssemblyError> {
-    let mut seen = HashSet::new();
-    let named = outcomes.iter().filter_map(|(key, outcome)| match outcome {
-        Outcome::Loaded(loaded) => {
-            let library = library_key(key.0, loaded, None)?;
-            let name = loaded.model.material_library.as_deref()?;
-            Some((library, loaded.entry.as_str(), name))
-        }
-        _ => None,
-    });
-    let wanted: Vec<(Key, &str, &str)> = named
-        .chain(
-            chosen
-                .iter()
-                .map(|(key, entry, name)| (key.clone(), *entry, *name)),
-        )
-        .filter(|(key, _, _)| seen.insert(key.clone()))
-        .collect();
-    let libraries = wanted
-        .par_iter()
-        .filter_map(|(key, entry, name)| {
-            if watch.is_cancelled() {
-                return None;
-            }
-            let provider = providers.get(key.0)?;
-            Some((
-                key.clone(),
-                Arc::new(provider.library_observed(entry, name)),
-            ))
-        })
-        .collect();
-    if watch.is_cancelled() {
-        return Err(AssemblyError::Cancelled);
-    }
-    Ok(libraries)
 }

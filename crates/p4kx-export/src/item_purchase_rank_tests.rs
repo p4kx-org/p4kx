@@ -8,7 +8,7 @@ use p4kx_testkit::{
 };
 
 use super::definition_read;
-use super::item_definition::PURCHASABLE;
+use super::item_definition::{DefinitionFields, PURCHASABLE};
 use super::read_item_purchase_rank;
 use crate::build::original_input::test_support;
 use crate::catalog_projection::CatalogProjection;
@@ -116,6 +116,7 @@ fn check_full_playability<'source>(
         &tree,
         projection,
         &admission,
+        DefinitionFields::Presentation,
         None,
         |definition, originals| crate::item::source(&tree, definition, originals, projection),
     )?;

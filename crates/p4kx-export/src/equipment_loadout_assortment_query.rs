@@ -131,12 +131,7 @@ fn project<T>(
         checkpoint(cancel)?;
         let admission = RecordObservation::capture(&input, &owner.record)?;
         let read = loadout_assortment_definition::read(&owner.tree, &input, &admission, cancel)?;
-        if !read.selection_complete
-            || read
-                .notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
-        {
+        if read.blocks_projection() {
             coverage.incomplete_fields.push(owner.record.index());
         }
         rows.push(read.value);

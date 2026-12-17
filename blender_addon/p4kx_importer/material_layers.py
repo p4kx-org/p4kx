@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
-from .graph_groups import LAYER_BLEND, WEAR
+from dataclasses import replace
+
+from .graph_groups import LAYER_BLEND, MACRO_NORMAL, WEAR
 from .graph_spec import Ref
+from .material_layer_fallback import Resolved, intact_base
 from .material_model import Colour, Layer, MaterialDesc
 from .material_surface import (
     MASKED_LAYERS,
@@ -16,9 +19,90 @@ from .material_surface import (
     reads_vertex_colours,
 )
 
-Resolved = tuple[int, Layer, MaterialDesc]
 # A weight sum at or below this is no weight at all (``f32::EPSILON`` of the Rust writer).
 WEIGHT_EPSILON = 1.1920929e-07
+MAX_MACRO_TILING = 4096.0
+
+
+def macro_tiling(desc: MaterialDesc, parameter: str = "MacroTiling") -> float:
+    """Returns the parent map's positive UV scale within the glTF bake limit."""
+    for name in desc.parameters:
+        if name.casefold() == parameter.casefold():
+            value = desc.number(name)
+            return min(value, MAX_MACRO_TILING) if value is not None and value > 0.0 else 1.0
+    return 1.0
+
+
+def _layer_inputs(desc: MaterialDesc) -> MaterialDesc:
+    """Excludes HardSurface stencil and breakup masks from layer blending."""
+    if desc.shader.casefold() != "hardsurface" or "STENCIL_MAP" not in desc.gen_mask:
+        return desc
+    stencil = {"texslot7"}
+    if desc.number("StencilBreakupTiling") is not None:
+        stencil.add("texslot8")
+    textures = tuple(
+        slot for slot in desc.textures if slot.usage != "mask" or slot.slot.casefold() not in stencil
+    )
+    if len(textures) == len(desc.textures):
+        return desc
+    # Infer legacy vertex use before excluding the stencil from layer sampling.
+    return replace(desc, textures=textures, stated_vertex_colours=reads_vertex_colours(desc))
+
+
+def _inactive_detail(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> bool:
+    strength = source.number("DetailDiffuse")
+    if "USE_DETAIL_MAPS" not in parent.gen_mask:
+        return bool(layer.palette) and strength is not None
+    if strength != 0 or parent.gen_mask != {
+        "MACRO_AO_MAP", "MACRO_NORMAL_MAP", "VERTCOLORS", "WEAR_LAYER", "USE_DAMAGE_MAP", "USE_DETAIL_MAPS",
+    }:
+        return False
+    return (
+        reads_vertex_colours(parent) and len(parent.textures) == 2
+        and tuple(binding.name.casefold() for binding in parent.layers) == ("primary", "wear")
+        and {(t.slot.casefold(), t.usage) for t in parent.textures} == {("texslot1", "diffuse"), ("texslot3", "normal")}
+    )
+
+
+def layer_maps(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
+    """Resolves the colour inputs enabled by this layer binding."""
+    if (
+        parent.shader.casefold() == "hardsurface" and source.shader.casefold() == "layer"
+        and {"VERTCOLORS", "WEAR_LAYER"} <= parent.gen_mask
+        and _inactive_detail(parent, layer, source)
+    ):
+        detail = source.slot("detail")
+        if detail and detail.slot.casefold() == "texslot7":
+            source = replace(source, textures=tuple(slot for slot in source.textures if slot is not detail))
+    return _layer_reflectance(parent, layer, source)
+
+
+def _layer_reflectance(parent: MaterialDesc, layer: Layer, source: MaterialDesc) -> MaterialDesc:
+    """Resolves an unclassified colour reflection map only for this unpainted layer binding."""
+    if (
+        parent.shader.casefold() != "hardsurface"
+        or "USE_SPECULAR_MAPS" not in parent.gen_mask
+        or layer.palette
+        or source.shader.casefold() != "layer"
+        or source.slot("specular")
+    ):
+        return source
+    slots = [slot for slot in source.textures if slot.slot == "TexSlot6"]
+    if len(slots) != 1:
+        return source
+    tile = slots[0]
+    path = tile.file.strip()
+    if (
+        tile.usage != "other"
+        or not tile.texture
+        or path.startswith("$")
+        or not path.rsplit(".", 1)[0].casefold().endswith(("_spec_colored", "_specular"))
+    ):
+        return source
+    textures = tuple(
+        replace(slot, usage="specular") if slot is tile else slot for slot in source.textures
+    )
+    return replace(source, textures=textures)
 
 
 class LayerBlending:
@@ -32,15 +116,55 @@ class LayerBlending:
             for at, layer in enumerate(desc.layers)
             if layer.material in context.materials
         ]
-        resolved = [(at, layer, context.usable(layer_desc)) for at, layer, layer_desc in resolved]
+        resolved = [
+            (at, layer, context.usable(layer_maps(desc, layer, layer_desc)))
+            for at, layer, layer_desc in resolved
+        ]
         if not resolved:
             return self._base()
-        if desc.slot("blend"):
-            return self._by_precedence(resolved)
-        if not (desc.slot("mask") or reads_vertex_colours(desc)):
-            return self._by_position(resolved)
+        self.desc = desc = _layer_inputs(desc)
+        diffuse = desc.slot("diffuse")
+        hard_surface = desc.shader.casefold() == "hardsurface"
+        macro = hard_surface and "MACRO_AO_MAP" in desc.gen_mask
+        own_colour = diffuse is not None and not macro
+        use_channels = not desc.slot("blend") and (desc.slot("mask") or reads_vertex_colours(desc))
+        if intact := intact_base(desc, resolved, context):
+            surface = self._layer_surface(*intact)
+        elif desc.slot("blend"):
+            surface = self._by_precedence(resolved)
+        elif use_channels:
+            surface = self._by_channels(resolved, own_colour)
+        else:
+            surface = self._by_position(resolved)
+        if surface is None:
+            return self._base()
+        if hard_surface and "MACRO_NORMAL_MAP" in desc.gen_mask and not (use_channels and own_colour):
+            surface = self._with_macro_normal(surface)
+        # The macro map shades the resolved paint without occupying a blend channel.
+        if macro and (shade := diffuse or self.shading.occlusion):
+            image = Ref(self._image(shade, macro_tiling(desc)), "Color")
+            return surface._replace(colour=self.builder.mix(surface.colour, image, 1.0, blend="MULTIPLY"))
+        if diffuse and not use_channels:
+            return surface._replace(colour=self._base().colour)
+        return surface
+
+    def _with_macro_normal(self, surface: Surface) -> Surface:
+        """Combines the parent's normal with the blended layers without replacing their finish."""
+        slot = self.desc.slot("normal")
+        if not slot or slot.slot.casefold() != "texslot3":
+            return surface
+        macro = self._normal_map(slot, self._image(slot, macro_tiling(self.desc)))
+        if surface.normal is None:
+            return surface._replace(normal=macro)
+        node = self.builder.add("ShaderNodeGroup", group=MACRO_NORMAL)
+        self.builder.link(surface.normal, node, "Layer Normal")
+        self.builder.link(macro, node, "Macro Normal")
+        return surface._replace(normal=Ref(node, "Normal"))
+
+    def _by_channels(self, resolved: list[Resolved], own_colour: bool) -> Surface:
+        desc = self.desc
         pairs = [(layer, layer_desc) for _, layer, layer_desc in resolved]
-        if desc.slot("diffuse"):
+        if own_colour:
             foundation = self._base()
         else:
             foundation = self._layer_surface(*pairs[0])
@@ -60,7 +184,7 @@ class LayerBlending:
             current = self._blend(current, self._worn_surface(layer, layer_desc, wear), channel)
         return current
 
-    def _by_precedence(self, resolved: list[Resolved]) -> Surface:
+    def _by_precedence(self, resolved: list[Resolved]) -> Surface | None:
         """Blends the base layers of a blend mask by precedence, then the layers after them.
 
         A base layer is one of the first ``MASKED_LAYERS`` positions of ``MatLayers``. Red takes the
@@ -71,7 +195,7 @@ class LayerBlending:
         desc = self.desc
         base = [item for item in resolved if item[0] < MASKED_LAYERS]
         if not base:
-            return self._base()
+            return self._by_position(resolved)
         wear = self._wear_for([layer for _, layer, _ in resolved])
         surfaces = [self._worn_surface(layer, layer_desc, wear) for _, layer, layer_desc in base]
         current = surfaces[-1]
@@ -88,11 +212,9 @@ class LayerBlending:
             if share > 0.0:
                 above = self._worn_surface(layer, layer_desc, wear)
                 current = self._blend(current, above, min(share / mass, 1.0))
-        if desc.slot("diffuse"):
-            current = current._replace(colour=self._base().colour)
         return current
 
-    def _by_position(self, resolved: list[Resolved]) -> Surface:
+    def _by_position(self, resolved: list[Resolved]) -> Surface | None:
         """Blends the layers by their position weights, for a material without a blend source.
 
         The first layer weighs ``1 - WearBlendBase`` and the others ``WearBlendBase`` between them
@@ -101,7 +223,7 @@ class LayerBlending:
         """
         weights = self._position_weights([at for at, _, _ in resolved])
         if weights is None:
-            return self._base()
+            return None
         wear = self._wear_for([layer for _, layer, _ in resolved])
         surfaces = [self._worn_surface(layer, layer_desc, wear) for _, layer, layer_desc in resolved]
         current, mass = surfaces[0], weights[0]
@@ -109,8 +231,6 @@ class LayerBlending:
             if weight > 0.0:
                 mass += weight
                 current = self._blend(current, surface, min(weight / mass, 1.0))
-        if self.desc.slot("diffuse"):
-            current = current._replace(colour=self._base().colour)
         return current
 
     def _position_weights(self, present: list[int]) -> list[float] | None:

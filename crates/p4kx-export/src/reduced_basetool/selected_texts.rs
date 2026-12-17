@@ -12,6 +12,10 @@ use crate::catalog_queries::{CatalogPublicName, FactionText};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef, TextForms};
 
+#[path = "port_labels.rs"]
+mod port_labels;
+pub(super) use self::port_labels::PortLabels;
+
 #[derive(Default)]
 pub(super) struct TextRefs<'source> {
     names: BTreeSet<&'source str>,
@@ -138,8 +142,6 @@ fn add_rows<'read, 'source: 'read, R: 'read, K: AsRef<str> + 'read>(
     key: impl Fn(&R) -> &str,
     cancel: Option<&CancelToken>,
 ) -> Result<(), ReducedError> {
-    use std::collections::btree_map::Entry;
-
     for text in canonical {
         checkpoint(cancel)?;
         let id = text
@@ -148,19 +150,29 @@ fn add_rows<'read, 'source: 'read, R: 'read, K: AsRef<str> + 'read>(
             .map(&key)
             .ok_or(ReducedError::IncompleteScope("texts"))?;
         if selected.remove(id) {
-            let reduced = TextRow::project(&text, id);
-            match rows.entry(id.to_owned()) {
-                Entry::Occupied(mut row) => row.get_mut().join(&reduced)?,
-                Entry::Vacant(row) => {
-                    row.insert(reduced);
-                }
-            }
+            add_row(rows, id.to_owned(), TextRow::project(&text, id))?;
         }
     }
     if !selected.is_empty() {
         return Err(ReducedError::IncompleteScope("texts"));
     }
     Ok(())
+}
+
+fn add_row(
+    rows: &mut BTreeMap<String, TextRow>,
+    id: String,
+    incoming: TextRow,
+) -> Result<(), ReducedError> {
+    use std::collections::btree_map::Entry;
+
+    match rows.entry(id) {
+        Entry::Occupied(mut row) => row.get_mut().join(&incoming),
+        Entry::Vacant(row) => {
+            row.insert(incoming);
+            Ok(())
+        }
+    }
 }
 
 #[derive(Serialize)]

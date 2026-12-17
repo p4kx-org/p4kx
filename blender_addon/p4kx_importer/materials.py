@@ -14,14 +14,20 @@ from typing import Any
 
 import bpy
 
+from .glb_material_slots import ViewportFactor
 from .graph_groups import group_spec
 from .graph_spec import GraphSpec, Socket
-from .material_graph import BuildContext, build_graph
+from .image_pixels import has_unused_detail_red, minimum_alpha
+from .material_graph import BuildContext, build_graph, transparent_surface
+from .material_inferred import shared_paint
 from .material_basic import basic_description
 from .material_model import Palette
 from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
+from .material_panel import opaque_macro_maps
 from .package import Mesh, Package, PackageError, Texture, resolve_file
 from .package_digests import file_sha256
+from .viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
+from .viewport_samples import BaseCoat, VertexWear, fill_viewport_colours
 
 _COLOUR_SPACE_NAMES = {
     "srgb": "sRGB",
@@ -39,7 +45,10 @@ class ImageCache:
 
     def __init__(self, package: Package) -> None:
         self._package = package
+        self._macro_maps = opaque_macro_maps(package.material_descriptions.values())
         self._images: dict[str, bpy.types.Image | None] = {}
+        self._minimum_alpha: dict[str, float | None] = {}
+        self._unused_detail_red: dict[str, bool] = {}
 
     def get(self, texture_id: str) -> bpy.types.Image | None:
         """Returns the image of a texture, or ``None`` when its file cannot be loaded."""
@@ -51,6 +60,21 @@ class ImageCache:
     def loads(self, texture_id: str) -> bool:
         """Returns whether the file of a texture loads; loads it on the first call."""
         return self.get(texture_id) is not None
+
+    def lowest_opacity(self, texture_id: str) -> float | None:
+        """Caches the minimum image alpha independently of material-specific cutoffs."""
+        if texture_id not in self._minimum_alpha:
+            image = self.get(texture_id)
+            self._minimum_alpha[texture_id] = minimum_alpha(image) if image is not None else None
+        return self._minimum_alpha[texture_id]
+
+    def unused_detail_red(self, texture_id: str) -> bool:
+        """Checks a packed data map once across all paint bindings in the package."""
+        if texture_id not in self._unused_detail_red:
+            texture = self._package.textures.get(texture_id)
+            image = self.get(texture_id) if texture and texture.encoding == "data" else None
+            self._unused_detail_red[texture_id] = image is not None and has_unused_detail_red(image)
+        return self._unused_detail_red[texture_id]
 
     def _load(self, texture: Texture) -> bpy.types.Image | None:
         try:
@@ -68,12 +92,19 @@ class ImageCache:
             self._package.warnings.append(f"Texture {texture.id} could not be loaded.")
             return None
         image.colorspace_settings.name = _COLOUR_SPACE_NAMES[texture.encoding or texture.colour_space]
-        image.alpha_mode = _ALPHA_MODES[texture.alpha]
+        # Cycles otherwise multiplies RGB by the unused alpha of a straight image.
+        packed = texture.alpha == "opacity" and texture.id in self._macro_maps
+        image.alpha_mode = "CHANNEL_PACKED" if packed else _ALPHA_MODES[texture.alpha]
         return image
 
 
 def apply_materials(
-    created: Iterable[bpy.types.Material], package: Package, mesh: Mesh, images: ImageCache
+    created: Iterable[bpy.types.Material],
+    package: Package,
+    mesh: Mesh,
+    images: ImageCache,
+    viewport_colours: dict[int, ViewportFactor],
+    objects: Iterable[bpy.types.Object],
 ) -> None:
     """Builds the node trees of the glTF materials one mesh import created.
 
@@ -82,6 +113,9 @@ def apply_materials(
     on the basic material graph when available.
     """
     materials = {material.name: material for material in created}
+    for material in materials.values():
+        if material.get("p4kx_static_overlay") is True:
+            build_tree(material, transparent_surface(), images)
     pairs = pair_by_index(
         [(entry.index, entry.name) for entry in mesh.materials],
         [(name, index_of(m.get(INDEX_PROPERTY))) for name, m in materials.items()],
@@ -89,11 +123,22 @@ def apply_materials(
     context = _context(
         package, images, package.palettes.get(mesh.palette_id) if mesh.palette_id else None
     )
+    coats: dict[bpy.types.Material, BaseCoat | VertexWear] = {}
+    glass: dict[bpy.types.Material, TintedGlass] = {}
     for entry in mesh.materials:
-        names = pairs.get(entry.index)
+        description = package.material_descriptions.get(entry.material or "")
+        names = []
+        for name in pairs.get(entry.index, ()):
+            material = materials[name]
+            if material.get("p4kx_static_overlay") is True or material.get("p4kx_inferred_colour") is True:
+                if material.get("p4kx_inferred_colour") is True:
+                    _apply_inferred(material, mesh, context, images)
+                if description is not None:
+                    material["p4kx_material"] = description.id
+            else:
+                names.append(name)
         if not names:
             continue
-        description = package.material_descriptions.get(entry.material or "")
         if description is not None:
             spec = build_graph(description, context)
         elif entry.textures:
@@ -103,8 +148,38 @@ def apply_materials(
         for warning in spec.warnings:
             if warning not in package.warnings:
                 package.warnings.append(warning)
+        factor = viewport_colours.get(entry.index) if description is not None else None
         for name in names:
-            build_tree(materials[name], spec, images)
+            material = materials[name]
+            build_tree(material, spec, images)
+            if factor is None or index_of(material.get(INDEX_PROPERTY)) != entry.index:
+                continue
+            paint = viewport_paint(material, description, context, spec, factor)
+            if isinstance(paint, (BaseCoat, VertexWear)):
+                coats[material] = paint
+            elif isinstance(paint, TintedGlass):
+                glass[material] = paint
+    fill_viewport_colours(objects, coats, images.get)
+    fill_glass_colours(objects, glass)
+
+
+def _apply_inferred(
+    material: bpy.types.Material, mesh: Mesh, context: BuildContext, images: ImageCache,
+) -> None:
+    sources = material.get("p4kx_panel_sources")
+    if sources is None or material.node_tree is None:
+        return
+    nodes = material.node_tree.nodes
+    shader = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if shader is None:
+        return
+    roughness = shader.inputs["Roughness"]
+    metallic = shader.inputs["Metallic"]
+    if roughness.is_linked or metallic.is_linked:
+        return
+    graph = shared_paint(sources, mesh, context, roughness.default_value, metallic.default_value)
+    if graph is not None:
+        build_tree(material, graph, images)
 
 
 def build_tree(material: bpy.types.Material, spec: GraphSpec, images: ImageCache) -> None:
@@ -150,11 +225,29 @@ def _populate(tree: bpy.types.NodeTree, spec: GraphSpec, images: ImageCache) -> 
     for node_spec in spec.nodes:
         for socket, value in node_spec.inputs.items():
             _set_default(_socket(nodes[node_spec.key].inputs, socket), value)
+        if node_spec.u_per_second is not None:
+            _scroll_u(nodes[node_spec.key].inputs["Location"], node_spec.u_per_second)
     for link in spec.links:
         source = _socket(nodes[link.source.key].outputs, link.source.socket)
         target = _socket(nodes[link.target.key].inputs, link.target.socket)
         tree.links.new(source, target)
     _layout(nodes, spec)
+
+
+def _scroll_u(location: bpy.types.NodeSocket, speed: float) -> None:
+    """Drives the U offset in scene seconds from the first frame."""
+    origin = float(location.default_value[0])
+    driver = location.driver_add("default_value", 0).driver
+    driver.type = "SCRIPTED"
+    for name, path in (("start", "frame_start"), ("base", "render.fps_base"), ("fps", "render.fps")):
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = "CONTEXT_PROP"
+        target = variable.targets[0]
+        target.context_property = "ACTIVE_SCENE"
+        target.data_path = path
+    # Only numeric literals enter the simple expression, never package text.
+    driver.expression = f"{origin!r} + (frame - start) * base / fps * {float(speed)!r}"
 
 
 def _socket(sockets: Any, selector: Socket) -> bpy.types.NodeSocket:
@@ -207,4 +300,6 @@ def _context(package: Package, images: ImageCache, palette: Palette | None = Non
             for texture in package.textures.values()
             if texture.ddna is not None
         },
+        images.lowest_opacity,
+        images.unused_detail_red,
     )

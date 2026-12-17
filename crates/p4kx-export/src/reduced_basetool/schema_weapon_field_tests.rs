@@ -29,6 +29,15 @@ fn absent() -> Value {
 fn accepts_legacy_tag_only_rows_and_unknown_alternatives() -> TestResult {
     let mut document = fixture()?;
     document["catalog"]["source"]["toolVersion"] = json!("0.5.1");
+    document["catalog"]["configurations"]["weaponActions"]["rows"] = json!([{
+        "actionNodes": [
+            {"kind": {"type": "beam", "value": {
+                "hitType": absent(), "damagePerSecond": absent(),
+                "damagePerSecondUnit": "damagePointsPerSecond"
+            }}},
+            {"kind": {"type": "future", "value": []}}
+        ]
+    }]);
     let projections = &mut document["catalog"]["projections"];
     projections["weaponCombatBases"]["rows"] = json!([
         {"model": present(json!({"type": "charge"}))},
@@ -50,6 +59,63 @@ fn accepts_legacy_tag_only_rows_and_unknown_alternatives() -> TestResult {
         .validate(&document)
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[test]
+fn validates_beam_range_cells_and_units_on_action_nodes() -> TestResult {
+    let mut document = fixture()?;
+    let zero = present(json!({"type": "f32", "finite": 0.0}));
+    let unreadable = json!({"state": "unreadable", "value": null, "containsEncryptedSource": true});
+    let beam = |full: Value, cutoff: Value| {
+        json!({"kind": {"type": "beam", "value": {
+            "hitType": present("Laser"),
+            "damagePerSecond": present(json!({"sourceType": absent(), "type": "base"})),
+            "damagePerSecondUnit": "damagePointsPerSecond",
+            "fullDamageRange": full, "fullDamageRangeUnit": "metres",
+            "zeroDamageRange": cutoff, "zeroDamageRangeUnit": "metres"
+        }}})
+    };
+    document["catalog"]["configurations"]["weaponActions"]["rows"] = json!([{
+        "actionNodes": [beam(json!(zero), unreadable), beam(absent(), absent())]
+    }]);
+    let mut invalid = vec![
+        ("0/actionNodes/0/kind", json!({"type": "beam"})),
+        ("0/actionNodes/0/kind/value/hitType/value", json!(1)),
+        ("0/actionNodes/0/kind/value/damagePerSecond", json!(0)),
+        (
+            "0/actionNodes/0/kind/value/damagePerSecondUnit",
+            json!("metres"),
+        ),
+        (
+            "0/actionNodes/0/kind/value/fullDamageRange/value/type",
+            json!("f64"),
+        ),
+        (
+            "0/actionNodes/0/kind/value/fullDamageRangeUnit",
+            json!("km"),
+        ),
+        ("0/actionNodes/0/kind/value/zeroDamageRange/value", json!(0)),
+        (
+            "0/actionNodes/0/kind/value/zeroDamageRangeUnit",
+            Value::Null,
+        ),
+        ("0/actionNodes/1/kind/value/zeroDamageRange", Value::Null),
+    ];
+    for field in [
+        "fullDamageRange",
+        "fullDamageRangeUnit",
+        "zeroDamageRange",
+        "zeroDamageRangeUnit",
+    ] {
+        let mut partial = beam(absent(), absent());
+        partial["kind"]["value"]
+            .as_object_mut()
+            .ok_or("beam object")?
+            .remove(field)
+            .ok_or("beam range property")?;
+        invalid.push(("0/actionNodes/0", partial));
+    }
+    check(&mut document, "configurations/weaponActions", invalid)
 }
 
 #[test]
@@ -86,7 +152,7 @@ fn validates_optional_mode_values_and_nullable_children() -> TestResult {
     ]);
     check(
         &mut document,
-        "weaponCombatBases",
+        "projections/weaponCombatBases",
         [
             ("0/model/value/values", Value::Null),
             ("0/model/value/values/chargeTime/value/finite", json!("0")),
@@ -115,20 +181,24 @@ fn validates_optional_mode_values_and_nullable_children() -> TestResult {
     )
 }
 
-#[test]
-fn validates_optional_declaration_details_and_attachment_coverage() -> TestResult {
+fn declaration_fixture() -> Result<Value, Box<dyn Error>> {
     let mut document = fixture()?;
     let mount = json!({
         "port": {"ownerRecordIndex": 3, "componentOrdinal": 1, "portOrdinal": 0},
         "portName": present("fixture"),
         "attachmentGuid": present("12345678-0000-0000-0000-000000000001"),
-        "magazineRecordIndex": present(5), "ammoRecordIndex": absent()
+        "magazineRecordIndex": present(5), "ammoRecordIndex": present(7),
+        "declaredContainer": {"type": "secondary", "slotIndex": 0}
     });
     let declaration = json!({
         "type": "otherMagazineRoute", "reason": "attachmentMagazine",
         "shouldIgnorePrimaryAmmoContainer": present(false),
         "secondaryMagazines": present([present(json!({"conditionState": "absent"}))]),
-        "defaultAttachments": [mount], "defaultAttachmentsComplete": false
+        "defaultAttachments": [mount], "defaultAttachmentsComplete": false,
+        "unplacedAttachments": [{
+            "portName": present("undeclared"), "entityClassName": present("missing"),
+            "entityClassReference": null, "reasons": ["undeclaredPort", "unknownEntity"]
+        }]
     });
     document["catalog"]["projections"]["weaponProjectileAmmoSelections"]["rows"] = json!([
         {"selection": present(declaration)},
@@ -136,9 +206,55 @@ fn validates_optional_declaration_details_and_attachment_coverage() -> TestResul
             "directAmmoRecordIndex": present(7), "linkedAmmoRecordIndex": present(7),
             "magazineRecordIndex": present(5), "ammoRecordIndex": present(7)}))}
     ]);
+    Ok(document)
+}
+
+#[test]
+fn validates_placement_reasons_and_exact_container_matches() -> TestResult {
     check(
-        &mut document,
-        "weaponProjectileAmmoSelections",
+        &mut declaration_fixture()?,
+        "projections/weaponProjectileAmmoSelections",
+        [
+            (
+                "0/selection/value/defaultAttachments/0/declaredContainer",
+                json!({"type": "secondary"}),
+            ),
+            (
+                "0/selection/value/defaultAttachments/0/declaredContainer",
+                json!({"type": "secondary", "slotIndex": -1}),
+            ),
+            (
+                "0/selection/value/defaultAttachments/0/declaredContainer",
+                json!({"type": "primary", "slotIndex": 0}),
+            ),
+            (
+                "0/selection/value/defaultAttachments/0/declaredContainer",
+                json!({"type": "other"}),
+            ),
+            ("0/selection/value/defaultAttachmentsComplete", json!(true)),
+            ("0/selection/value/unplacedAttachments", json!([])),
+            ("0/selection/value/unplacedAttachments/0/reasons", json!([])),
+            (
+                "0/selection/value/unplacedAttachments/0/reasons",
+                json!(["other"]),
+            ),
+            (
+                "0/selection/value/unplacedAttachments/0/reasons",
+                json!(["unknownEntity", "unknownEntity"]),
+            ),
+            (
+                "0/selection/value/unplacedAttachments/0/entityClassReference",
+                json!(present("bad")),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn validates_optional_declaration_details_and_attachment_coverage() -> TestResult {
+    check(
+        &mut declaration_fixture()?,
+        "projections/weaponProjectileAmmoSelections",
         [
             ("0/selection/value/reason", json!(false)),
             ("0/selection/value/defaultAttachments", json!({})),
@@ -181,7 +297,7 @@ fn check(
         .validate(document)
         .map_err(|error| error.to_string())?;
     for (field, invalid) in mutations {
-        let path = format!("/catalog/projections/{table}/rows/{field}");
+        let path = format!("/catalog/{table}/rows/{field}");
         let original = mem::replace(
             document.pointer_mut(&path).ok_or("schema fixture")?,
             invalid,

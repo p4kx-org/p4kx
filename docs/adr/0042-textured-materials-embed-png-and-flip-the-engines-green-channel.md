@@ -26,16 +26,29 @@ chunk of the GLB.
   factor untouched (a dark diffuse colour would otherwise export a black dielectric). Only
   what the heuristic of the plain colours takes for a metal is treated so; any other material
   with a diffuse map and no specular map is a dielectric whose diffuse colour is the factor.
+- **Constant primary reflection.** An opaque, unpainted `Illum` metal blend with a black
+  primary diffuse multiplier and no reflection map can still reflect light. For identical
+  diffuse and normal tiles in both finishes and a single blend mask, use the primary
+  neutral specular colour times its metal share when that share is strictly between zero
+  and one. The diffuse tile contributes zero. Keep the fractional metalness, normals and
+  roughness. The secondary mask's coverage is unknown.
+- **Shared metal reflection.** An opaque, unpainted Illum blend on an explicit metal surface
+  can have a dark neutral diffuse colour and a stronger chromatic specular tint. When both
+  layers use the same reflection map and meet the preview's metal criteria, the exported
+  surface uses that tinted image at full metalness. Dark texels describe dim reflections.
+  The image cache distinguishes these surfaces from luminance-based blends.
 - **Roles by slot and name.** `TexSlot1` `_diff`, `TexSlot2` or `TexSlot3` `_ddna`/`_ddn`,
   `TexSlot4` `_spec`; the second layer, detail, displacement and tint maps are #127. The `.tif`
   name of the `.mtl` file is the `.dds` Entry; diffuse and specular bytes are sRGB although the
   format says `UNORM`.
 - **PNG in the GLB, once.** One file is easier to move than a GLB with images next to it, and an
   image is made once per key (its sources and the colours that go into it) however many
-  materials use it, which is the sharing #126 extends across models. At most 256 images and
+  materials use it, which is the sharing #126 extends across models. At most 512 images and
   2^29 pixels per file and 2^26 pixels per texture, so that a ship cannot exhaust memory or the
   4 GiB of a GLB; what does not fit is left out and listed. ADR-0138 checks the per-file budget
-  from the texture headers before decoding.
+  from the texture headers before decoding. A complete ship with separate colour, finish
+  and normal maps can need more than 400 small images. The 512-image limit accommodates
+  those sets while keeping the pixel and per-texture limits independent of the image count.
 - **A texture is a status, not an error.** A texture that is missing, has an unsafe path, cannot
   be decoded or does not fit leaves the material its plain colour and is listed in the summary
   (`GlbSummary::texture_fallbacks`, `p4kx model glb` in text and `--json`), like a missing

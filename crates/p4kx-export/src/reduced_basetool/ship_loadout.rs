@@ -10,7 +10,7 @@ use crate::loadout::ledger::MissingVehicleSource;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ShipLoadout<'source> {
+pub(super) struct ReducedLoadout<'source> {
     source_record_index: Cell<&'source u32>,
     entity_guid: Cell<CatalogGuid>,
     entity_kind: Cell<EntityKind>,
@@ -20,7 +20,7 @@ pub(super) struct ShipLoadout<'source> {
     ports: Vec<Port<'source>>,
 }
 
-impl<'source> From<&'source Loadout> for ShipLoadout<'source> {
+impl<'source> From<&'source Loadout> for ReducedLoadout<'source> {
     fn from(loadout: &'source Loadout) -> Self {
         Self {
             source_record_index: loadout.source_record_index().into(),
@@ -49,6 +49,8 @@ struct Port<'source> {
     tags: Cell<&'source [String]>,
     required_tags: Cell<&'source [String]>,
     item_guid: Cell<&'source CatalogGuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item_record_index: Option<Cell<&'source u32>>,
     item_class_name: Cell<&'source str>,
     source: &'static str,
     unresolved: Option<&'static str>,
@@ -68,6 +70,10 @@ impl<'source> From<&'source LoadoutPort> for Port<'source> {
             tags: Cell::from(port.source_port_tags()).map(Vec::as_slice),
             required_tags: Cell::from(port.source_required_tags()).map(Vec::as_slice),
             item_guid: port.source_item_guid().into(),
+            item_record_index: port
+                .source_constraints()
+                .attachment()
+                .map(|item| item.target_record_index().into()),
             item_class_name: Cell::from(port.source_item_class_name()).map(String::as_str),
             source: port.source(),
             unresolved: port.unresolved(),

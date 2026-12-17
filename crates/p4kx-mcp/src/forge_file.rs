@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use p4kx_extraction::{DataForge, DataForgeOrigin, DataForgeSource, FileStamp};
 
-use crate::archives::Opened;
+use crate::archives::{InputVersion, Opened};
 use crate::error::ToolError;
 use crate::forge_state::ForgeState;
 use crate::query_selection_sources::SelectionReceipt;
@@ -52,16 +51,20 @@ pub(crate) enum ForgeSource {
 }
 
 impl ForgeSource {
-    /// Returns the path, size and modification time of the input as it was opened, which bind a
-    /// cursor to this version of it.
-    pub(crate) fn version(&self) -> (&Path, u64, Option<SystemTime>) {
+    /// Returns the input identity that binds a cursor to this DataForge source.
+    pub(crate) fn version(&self) -> InputVersion<'_> {
         match self {
             Self::Archive(opened) => opened.version(),
             Self::File(file) => {
                 let (len, modified) = file
                     .stamp
                     .map_or((0, None), |stamp| (stamp.size(), stamp.modified()));
-                (&file.path, len, modified)
+                InputVersion {
+                    path: &file.path,
+                    len,
+                    modified,
+                    build: None,
+                }
             }
         }
     }

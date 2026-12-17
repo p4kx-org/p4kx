@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value};
+use p4kx_extraction::{
+    DataType, SourceUseRole, SourceValue, SourceValueState, SourcedValue, Value,
+};
 
 use super::{Fact, Observed};
 use crate::CatalogError;
 use crate::catalog_read::original::OriginalValuePart;
 use crate::resource_float::ResourceFloat32;
 use crate::source_fields::FieldError;
+
+/// Gives the projection state used to retain an original array with a rejected slot.
+pub(in crate::catalog_v3) fn complete_array_state<T>(
+    array: &SourcedValue<Vec<SourcedValue<T>>>,
+) -> SourceValueState {
+    if let Some(slots) = array.value()
+        && let Some(rejected) = slots
+            .iter()
+            .map(SourcedValue::state)
+            .find(|state| !matches!(state, SourceValueState::Present | SourceValueState::Null))
+    {
+        return rejected;
+    }
+    array.state()
+}
 
 impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> {
     /// Retains each authored Boolean slot with its own source evidence.

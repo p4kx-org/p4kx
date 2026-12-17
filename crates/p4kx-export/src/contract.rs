@@ -78,7 +78,7 @@ pub(crate) struct Catalog<'a> {
     /// Ordered authored declarations from selected physical Records.
     pub(crate) declarations: crate::catalog_v3::catalog_declarations::CatalogDeclarations<'a>,
     /// Physical and derived placements linked to canonical definitions.
-    pub(crate) placements: crate::catalog_v3::catalog_placements::CatalogPlacements,
+    pub(crate) placements: crate::catalog_v3::catalog_placements::CatalogPlacements<'a>,
     /// Explicit derived choices using the canonical definitions' source facts.
     pub(crate) projections: CatalogProjections<'a>,
     /// Physical source observations and actual contribution uses.

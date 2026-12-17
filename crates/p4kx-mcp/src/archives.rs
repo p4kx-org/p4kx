@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use p4kx_assembly::audio::{ArchiveAudio, AudioIndex};
 use p4kx_channels::ChannelKind;
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeOrigin, DataForgeSource, EntryTree, FileStamp, PathIndex,
+    Archive, Build, DataForge, DataForgeOrigin, DataForgeSource, EntryTree, FileStamp, PathIndex,
     PathKeys, is_dataforge_file,
 };
 
@@ -25,6 +25,15 @@ use crate::query_selection_sources::SelectionReceipt;
 
 /// How many opened Archives stay in memory.
 const CAPACITY: usize = 2;
+
+/// Cursor identity for an opened archive or a standalone DataForge file.
+#[derive(Hash)]
+pub(crate) struct InputVersion<'input> {
+    pub(crate) path: &'input Path,
+    pub(crate) len: u64,
+    pub(crate) modified: Option<SystemTime>,
+    pub(crate) build: Option<&'input Build>,
+}
 
 /// The Archives opened so far; an Archive whose file changed on disk is opened again.
 ///
@@ -97,18 +106,21 @@ impl Opened {
         self.notice.as_deref()
     }
 
-    /// Returns the path, size and modification time of the Archive file as it was opened, which
-    /// bind a cursor to this version of the Archive.
-    pub(crate) fn version(&self) -> (&Path, u64, Option<SystemTime>) {
-        (
-            self.archive.path(),
-            self.archive.file_len(),
-            self.archive.file_modified(),
-        )
+    /// Binds a cursor to both the archive file and its full build manifest identity.
+    pub(crate) fn version(&self) -> InputVersion<'_> {
+        InputVersion {
+            path: self.archive.path(),
+            len: self.archive.file_len(),
+            modified: self.archive.file_modified(),
+            build: self.archive.build(),
+        }
     }
 
-    fn is_version(&self, len: u64, modified: Option<SystemTime>) -> bool {
-        self.archive.file_len() == len && self.archive.file_modified() == modified
+    fn is_version(&self, stamp: FileStamp, build: Option<&Build>) -> bool {
+        let version = self.version();
+        version.len == stamp.size()
+            && version.modified == stamp.modified()
+            && version.build == build
     }
 
     /// Returns the folder tree, building it on first use.
@@ -239,11 +251,11 @@ impl Archives {
 
     fn opened(&self, path: &Path) -> Result<Arc<Opened>, ToolError> {
         let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if let Some(opened) = self.cached(&key) {
+        if let Some(opened) = self.cached(&key, path) {
             return Ok(opened);
         }
         let opening = self.opening.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(opened) = self.cached(&key) {
+        if let Some(opened) = self.cached(&key, path) {
             return Ok(opened);
         }
         let archive = Archive::open(path).map_err(|source| ToolError::Open {
@@ -261,16 +273,16 @@ impl Archives {
         Ok(opened)
     }
 
-    fn cached(&self, key: &Path) -> Option<Arc<Opened>> {
-        let metadata = std::fs::metadata(key).ok()?;
-        let len = metadata.len();
-        let modified = metadata.modified().ok();
+    fn cached(&self, key: &Path, path: &Path) -> Option<Arc<Opened>> {
+        let stamp = FileStamp::of(key).ok()?;
+        // The manifest sits next to the requested path, including when it is a symlink.
+        let build = Build::read_from(path.parent()?).ok()?;
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         kept.alive.retain(|(_, weak)| weak.strong_count() > 0);
         if let Some(index) = kept
             .recent
             .iter()
-            .position(|(known, opened)| known == key && opened.is_version(len, modified))
+            .position(|(known, opened)| known == key && opened.is_version(stamp, build.as_ref()))
         {
             let item = kept.recent.remove(index);
             let opened = Arc::clone(&item.1);
@@ -281,7 +293,7 @@ impl Archives {
             (known == key)
                 .then(|| weak.upgrade())
                 .flatten()
-                .filter(|opened| opened.is_version(len, modified))
+                .filter(|opened| opened.is_version(stamp, build.as_ref()))
         })?;
         kept.recent.retain(|(known, _)| known != key);
         kept.recent
@@ -293,81 +305,4 @@ impl Archives {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::error::Error;
-    use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-
-    use p4kx_testkit::{ArchiveBuilder, TestEntry, other_test_key, test_key};
-
-    use super::Archives;
-
-    fn archive(dir: &Path, name: &str) -> Result<PathBuf, Box<dyn Error>> {
-        let path = dir.join(name);
-        ArchiveBuilder::new()
-            .entry(TestEntry::stored("a.txt", name.as_bytes().to_vec()))
-            .write_to(&path)?;
-        Ok(path)
-    }
-
-    #[test]
-    fn an_evicted_archive_that_is_still_in_use_is_reused() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let (a, b, c) = (
-            archive(dir.path(), "a.p4k")?,
-            archive(dir.path(), "b.p4k")?,
-            archive(dir.path(), "c.p4k")?,
-        );
-        let archives = Archives::default();
-        let in_use = archives.get(&a)?;
-        archives.get(&b)?;
-        archives.get(&c)?;
-
-        let again = archives.get(&a)?;
-        let spelled = archives.get(&dir.path().join(".").join("a.p4k"))?;
-
-        assert!(Arc::ptr_eq(&in_use, &again), "not opened a second time");
-        assert!(Arc::ptr_eq(&in_use, &spelled), "whatever the spelling");
-        Ok(())
-    }
-
-    #[test]
-    fn an_evicted_archive_nobody_holds_is_opened_again() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let (a, b, c) = (
-            archive(dir.path(), "a.p4k")?,
-            archive(dir.path(), "b.p4k")?,
-            archive(dir.path(), "c.p4k")?,
-        );
-        let archives = Archives::default();
-        let first = Arc::downgrade(&archives.get(&a)?);
-        archives.get(&b)?;
-        archives.get(&c)?;
-
-        assert!(first.upgrade().is_none(), "dropped with nobody holding it");
-        assert_eq!(
-            archives.get(&a)?.archive().entries().len(),
-            1,
-            "opened anew"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_kept_audio_index_built_with_the_key_is_reused() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let path = archive(dir.path(), "a.p4k")?;
-        let opened = Archives::default().get(&path)?;
-        opened.archive().set_key(test_key());
-
-        let first = opened.audio_index();
-        opened.archive().set_key(other_test_key());
-        let second = opened.audio_index();
-
-        assert!(
-            Arc::ptr_eq(&first, &second),
-            "complete, so never read again"
-        );
-        Ok(())
-    }
-}
+mod tests;

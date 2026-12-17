@@ -9,7 +9,7 @@ use p4kx_assembly::{Assembly, EntityNode, LoadoutResolver, Placement, PortDefini
 use p4kx_dataforge::DataForge;
 use p4kx_extraction::Archive;
 use p4kx_gltf::GlbOptions;
-use p4kx_testkit::{DataForgeBuilder, TestEntity, TestPort, entity_schema};
+use p4kx_testkit::{DataForgeBuilder, TestEntity, TestEntry, TestModel, TestNode, TestPort};
 
 use crate::assembly_support::{assemble, fixture};
 
@@ -20,7 +20,7 @@ fn resolve(ports: Vec<TestPort>) -> Result<EntityNode, Box<dyn Error>> {
         TestEntity::new(0x1000, "TEST_Ship", "entities/test_ship.xml"),
         TestEntity::port,
     );
-    let bytes = entity_schema(DataForgeBuilder::new())
+    let bytes = p4kx_testkit::entity_schema(DataForgeBuilder::new())
         .record(ship.record())
         .build();
     let forge = DataForge::open(&bytes)?;
@@ -142,5 +142,104 @@ fn verify_glb_socket(assembly: &Assembly) -> TestResult {
             .all(|(actual, wanted)| (actual - wanted).abs() < 1e-5),
         "the full socket transform reaches GLB: {matrix:?}"
     );
+    Ok(())
+}
+
+const SENSOR_POSITION: [f32; 3] = [0.0, -30.0, 5.0];
+const SENSOR_TURN: [f32; 3] = [0.0, 0.0, 180.0];
+
+fn sensor_entries(node_turn: [f32; 3]) -> Vec<TestEntry> {
+    const SENSOR: u128 = 2;
+    const LOCAL: [f32; 3] = [0.0, 2.7, -0.95];
+    const FULL: [f32; 3] = [0.0, -27.0, 4.0];
+    let sensor = TestEntity::new(SENSOR, "TEST_Sensor", "entities/sensor.xml");
+    let mut ship =
+        TestEntity::new(1, "TEST_Ship", "entities/ship.xml").geometry("objects/ship.cgf", None);
+    let mut nodes = vec![TestNode {
+        name: "body".into(),
+        parent: None,
+        local: p4kx_assembly::offset_transform([0.0, -3.0, 1.0], [0.0; 3]).rows,
+        kind: 2,
+    }];
+    for (name, helper, position, rotation, local) in [
+        ("duplicate", "absent", SENSOR_POSITION, SENSOR_TURN, LOCAL),
+        ("rotated", "absent", SENSOR_POSITION, [0.0; 3], LOCAL),
+        ("shifted", "absent", [0.0, -20.0, 5.0], SENSOR_TURN, LOCAL),
+        ("explicit", "explicit", SENSOR_POSITION, SENSOR_TURN, LOCAL),
+        ("unnamed", "", SENSOR_POSITION, SENSOR_TURN, LOCAL),
+        ("zero", "absent", [0.0; 3], SENSOR_TURN, [0.0, 3.0, -1.0]),
+        ("full", "", SENSOR_POSITION, node_turn, [0.0, -27.01, 4.0]),
+        ("other_turn", "", SENSOR_POSITION, [0.0; 3], FULL),
+        ("other_pose", "", [0.0, -30.5, 5.0], SENSOR_TURN, FULL),
+        ("named", "named", SENSOR_POSITION, SENSOR_TURN, FULL),
+        ("fallback", "missing", SENSOR_POSITION, SENSOR_TURN, FULL),
+        ("origin", "", [0.0; 3], SENSOR_TURN, [0.0, 3.0, -1.0]),
+    ] {
+        ship = ship.port(
+            TestPort::new(name)
+                .helper(helper, position, rotation)
+                .default_item(SENSOR),
+        );
+        nodes.push(TestNode {
+            name: name.into(),
+            parent: Some(0),
+            local: p4kx_assembly::offset_transform(local, node_turn).rows,
+            kind: 2,
+        });
+    }
+    let forge = p4kx_testkit::entity_schema(DataForgeBuilder::new())
+        .record(ship.record())
+        .record(sensor.record())
+        .build();
+    let model = TestModel::cube().with_nodes(nodes).helpers_only();
+    vec![
+        TestEntry::stored("Data/Game2.dcb", forge),
+        TestEntry::stored("Data/objects/ship.cgf", model.cgf()),
+    ]
+}
+
+#[test]
+fn an_unrotated_port_can_repeat_the_full_node_translation() -> TestResult {
+    let fixture = fixture(sensor_entries([0.0; 3]))?;
+    let archive = Archive::open(&fixture.path)?;
+    let assembly = assemble(&archive, "TEST_Ship", 0)?;
+    let port = assembly.part_at("full").ok_or("sensor")?;
+    assert_eq!(port.placement(), &Placement::PortNode);
+    assert_eq!(port.world().translation(), SENSOR_POSITION);
+    Ok(())
+}
+
+#[test]
+fn a_fallback_node_can_repeat_the_declared_port_pose() -> TestResult {
+    let fixture = fixture(sensor_entries(SENSOR_TURN))?;
+    let archive = Archive::open(&fixture.path)?;
+    let assembly = assemble(&archive, "TEST_Ship", 0)?;
+
+    for (name, position, rotation) in [
+        ("duplicate", SENSOR_POSITION, SENSOR_TURN),
+        ("rotated", [0.0, 29.7, 5.05], SENSOR_TURN),
+        ("shifted", [0.0, 19.7, 5.05], [0.0; 3]),
+        ("explicit", [0.0, 29.7, 5.05], [0.0; 3]),
+        ("unnamed", [0.0, 29.7, 5.05], [0.0; 3]),
+        ("zero", [0.0; 3], [0.0; 3]),
+        ("full", SENSOR_POSITION, SENSOR_TURN),
+        ("other_turn", [0.0, 0.0, 10.0], SENSOR_TURN),
+        ("other_pose", [0.0, 0.5, 10.0], [0.0; 3]),
+        ("named", [0.0, 0.0, 10.0], [0.0; 3]),
+        ("fallback", [0.0, 0.0, 10.0], [0.0; 3]),
+        ("origin", [0.0; 3], [0.0; 3]),
+    ] {
+        let actual = assembly.part_at(name).ok_or("sensor")?.world();
+        let wanted = p4kx_assembly::offset_transform(position, rotation);
+        assert!(
+            actual
+                .rows
+                .iter()
+                .flatten()
+                .zip(wanted.rows.into_iter().flatten())
+                .all(|(a, b)| (a - b).abs() < 1e-5),
+            "{name} sensor has {actual:?}, expected {wanted:?}"
+        );
+    }
     Ok(())
 }

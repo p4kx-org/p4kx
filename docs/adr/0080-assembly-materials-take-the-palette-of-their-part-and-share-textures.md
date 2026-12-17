@@ -11,6 +11,14 @@ produces a diagnostic and resolution continues. Assembly parts then try the near
 palette and the material library's `DefaultPalette`. Paint items attached to a Paint port
 choose their authored variant by the flags of that port (ADR-0208).
 
+For direct attachments using their main geometry, the vehicle's appearance selector can
+identify a unique attachment variant. Adopt its palette only when it matches the hull
+palette. Keep the attachment model, so left and right doors stay on their respective sides.
+
+**Material IDs.** If the entity's multi-material table cannot address the model's material
+IDs, use the model's own table only when it covers all those IDs. A single material applies
+to the whole model. Empty slots in an otherwise complete table keep their authored meaning.
+
 **Which materials take it.** A material takes the palette entry of its first `MatLayers` layer
 with a `PaletteTint` of 1, 2 or 3 (primary, secondary, tertiary), and a `GlassPBR` material whose
 generation mask names `USE_TINT_PALETTE` takes the glass colour. Palette colours are sRGB bytes

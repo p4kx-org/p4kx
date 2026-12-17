@@ -5,6 +5,9 @@ use std::num::NonZeroU64;
 
 use p4kx_model::{MAX_INFLUENCES, Material};
 
+use crate::TextureLoader;
+use crate::missing_slot_preview::PreviewImages;
+
 /// How an export writes the materials.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -26,9 +29,7 @@ pub enum MaterialMode {
 pub enum VertexColours {
     /// None.
     Off,
-    /// The materials whose colour they are
-    /// ([tinted glass](Material::tints_by_vertex_colours)); viewers multiply the base colour by
-    /// them.
+    /// [Glass and wear maps](Material::tints_by_vertex_colours) that multiply vertex RGB into the base colour.
     #[default]
     Tints,
     /// Those and the layered surfaces whose layer shares they are, for consumers that read them as
@@ -48,6 +49,13 @@ impl VertexColours {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColourSampling {
+    None,
+    MissingSlots,
+    All,
+}
+
 /// The choices of a GLB export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -65,9 +73,11 @@ pub struct GlbOptions {
     /// are kept and their weights scaled to add up to 1. At most 4 writes `JOINTS_0` and
     /// `WEIGHTS_0` only, for viewers that ignore the second set.
     pub max_influences: usize,
-    /// Whether every glTF material gets the `extras` `{"p4kx_index": <index>}`, its index in the
-    /// file; the rigged writers ignore it.
+    /// Writes each material's `p4kx_index` and marks static overlays with `p4kx_static_overlay`.
+    /// The rigged writers ignore this flag.
     pub material_indices: bool,
+    pub(crate) sampling: ColourSampling,
+    pub(crate) stencil_uvs: bool,
     pub(crate) json_byte_budget: Option<NonZeroU64>,
 }
 
@@ -80,12 +90,37 @@ impl Default for GlbOptions {
             vertex_colours: VertexColours::Tints,
             max_influences: MAX_INFLUENCES,
             material_indices: false,
+            sampling: ColourSampling::None,
+            stencil_uvs: false,
             json_byte_budget: None,
         }
     }
 }
 
 impl GlbOptions {
+    pub(crate) fn preview_images<'a>(&self, loader: &'a dyn TextureLoader) -> PreviewImages<'a> {
+        if self.materials == MaterialMode::Textures || self.sampling != ColourSampling::None {
+            PreviewImages::Pixels(loader, self.texture_mip)
+        } else {
+            PreviewImages::Directory(loader)
+        }
+    }
+
+    pub(crate) fn package_previews(&self) -> bool {
+        self.sampling == ColourSampling::MissingSlots
+            && self.materials == MaterialMode::Colours
+            && self.material_indices
+    }
+
+    /// Uses plain indexed materials with image reads limited to verified missing-slot previews.
+    #[must_use]
+    pub const fn with_package_previews(mut self) -> Self {
+        self.materials = MaterialMode::Colours;
+        self.material_indices = true;
+        self.sampling = ColourSampling::MissingSlots;
+        self
+    }
+
     /// Returns the options with the level of detail `lod`.
     #[must_use]
     pub const fn with_lod(mut self, lod: u32) -> Self {
@@ -97,6 +132,13 @@ impl GlbOptions {
     #[must_use]
     pub const fn with_materials(mut self, materials: MaterialMode) -> Self {
         self.materials = materials;
+        self
+    }
+
+    /// Samples opaque metal layers and diffuse tiles for plain colours without embedding images.
+    #[must_use]
+    pub const fn with_colour_samples(mut self) -> Self {
+        self.sampling = ColourSampling::All;
         self
     }
 
@@ -128,6 +170,13 @@ impl GlbOptions {
         if matches!(self.vertex_colours, VertexColours::Tints) {
             self.vertex_colours = VertexColours::TintsAndShares;
         }
+        self
+    }
+
+    /// Includes usable `TEXCOORD_1` data on primitives whose `HardSurface` stencil requests it.
+    #[must_use]
+    pub const fn with_stencil_uvs(mut self) -> Self {
+        self.stencil_uvs = true;
         self
     }
 

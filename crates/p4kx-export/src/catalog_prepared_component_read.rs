@@ -5,10 +5,7 @@ use std::cell::OnceCell;
 
 use p4kx_extraction::{CancelToken, DataForge, PointerProbe};
 
-use super::{
-    COMPONENTS, ComponentKind, ComponentPlan, ComponentRead, ComponentSelection, Projection,
-    read_in,
-};
+use super::{ComponentKind, ComponentPlan, ComponentRead, ComponentSelection, Projection, read_in};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
@@ -46,11 +43,13 @@ impl<'source> PreparedComponent<'source> {
         let probe = if selection.unclassified_role.is_some() {
             self.strict_probe.get_or_init(|| {
                 self.forge
-                    .strict_pointer_probe(COMPONENTS, self.kind.source_type)
+                    .strict_pointer_probe(self.kind.array_field(), self.kind.source_type)
             })
         } else {
-            self.export_probe
-                .get_or_init(|| self.forge.pointer_probe(COMPONENTS, self.kind.source_type))
+            self.export_probe.get_or_init(|| {
+                self.forge
+                    .pointer_probe(self.kind.array_field(), self.kind.source_type)
+            })
         };
         read_in(
             self.forge,

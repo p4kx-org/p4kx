@@ -116,6 +116,10 @@ impl ArchiveTextureReads<'_, '_> {
 }
 
 impl TextureLoader for ArchiveTextureReads<'_, '_> {
+    fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
+        self.textures.dds_directory_digest(path)
+    }
+
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError> {
         let opened = self.textures.load_observed(path, mip)?;
         let decoded = opened.decoded;

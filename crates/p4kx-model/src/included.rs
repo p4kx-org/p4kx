@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_chunks::ChunkFile;
 use p4kx_foundation::ParseError;
 use thiserror::Error;
 
 use crate::Transform;
 use crate::included_object_row::{self, IncludedObjectKind, IncludedPlacement};
-use crate::included_objects_chunk::{self, IncludedObjectTables};
+use crate::included_objects_chunk::{self, IncludedObjectTables, IncludedPathSlot};
 
 /// The most model paths one `.soc` file lists.
 pub const MAX_INCLUDED_MODELS: usize = 1 << 16;
 
 /// The most placed objects one `.soc` file lists.
 pub const MAX_INCLUDED_OBJECTS: usize = 1 << 20;
+
+const MATERIAL_SELECTOR_LAYOUT: u32 = 15;
 
 /// A failure to read the included objects of a `.soc` file.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -61,12 +65,14 @@ pub struct IncludedObject {
     /// The transform from the model's space to the container's, in `CryEngine` coordinates, Z up
     /// and in metres.
     pub transform: Transform,
+    /// The selected slot in [`IncludedObjects::materials`] for layout 15, if in range.
+    pub material: Option<usize>,
     /// The position of the tint palette in [`IncludedObjects::palettes`], if the object has one.
     pub palette: Option<usize>,
 }
 
 /// The models a `.soc` file places: the `IncludedObjects` chunk (`CrCh` type `0x0010`) with the
-/// model paths and tint palettes it lists and one [`IncludedObject`] per placement.
+/// model paths, material libraries, tint palettes and one [`IncludedObject`] per placement.
 ///
 /// The record length depends on the layout word of the object table. Records of kind 16 are
 /// skipped and counted; records of a kind whose length is not known end the list. Objects that
@@ -77,6 +83,8 @@ pub struct IncludedObject {
 pub struct IncludedObjects {
     /// The model paths, as the file spells them: below `Data`, usually `.cgf` files.
     pub models: Vec<String>,
+    /// The material library paths in table order, with invalid UTF-8 slots left empty.
+    pub materials: Vec<Arc<str>>,
     /// The Record paths of the tint palettes.
     pub palettes: Vec<String>,
     /// The placed models in file order.
@@ -115,12 +123,15 @@ impl IncludedObjects {
 
     fn joined(mut self, other: Self) -> Self {
         let models = self.models.len();
+        let materials = self.materials.len();
         let palettes = self.palettes.len();
         self.models.extend(other.models);
+        self.materials.extend(other.materials);
         self.palettes.extend(other.palettes);
         self.objects
             .extend(other.objects.into_iter().map(|object| IncludedObject {
                 model: object.model + models,
+                material: object.material.map(|material| material + materials),
                 palette: object.palette.map(|palette| palette + palettes),
                 ..object
             }));
@@ -140,17 +151,16 @@ fn preview(tables: &IncludedObjectTables<'_>) -> Result<IncludedObjects, Include
             available,
         });
     }
-    let models = tables
-        .models()
-        .map(|slot| String::from_utf8_lossy(slot.path_bytes()).trim().to_owned())
-        .collect();
-    let palettes = tables
-        .palettes()
-        .map(|slot| String::from_utf8_lossy(slot.path_bytes()).trim().to_owned())
+    let path =
+        |slot: IncludedPathSlot<'_>| String::from_utf8_lossy(slot.path_bytes()).trim().to_owned();
+    let materials = tables
+        .materials()
+        .map(|slot| Arc::from(str::from_utf8(slot.path_bytes()).unwrap_or_default().trim()))
         .collect();
     let mut result = IncludedObjects {
-        models,
-        palettes,
+        models: tables.models().map(path).collect(),
+        materials,
+        palettes: tables.palettes().map(path).collect(),
         ..IncludedObjects::default()
     };
     if tables.byte_len() == 0 {
@@ -167,9 +177,7 @@ fn preview(tables: &IncludedObjectTables<'_>) -> Result<IncludedObjects, Include
     for row in tables.rows() {
         match row.kind() {
             IncludedObjectKind::Placement(placement) => {
-                if let Some(object) =
-                    preview_object(placement, result.models.len(), result.palettes.len())
-                {
+                if let Some(object) = preview_object(placement, &result, layout) {
                     result.objects.push(object);
                 } else {
                     result.invalid += 1;
@@ -206,21 +214,24 @@ pub(crate) const fn check(
 
 fn preview_object(
     placement: IncludedPlacement<'_>,
-    models: usize,
-    palettes: usize,
+    tables: &IncludedObjects,
+    layout: u32,
 ) -> Option<IncludedObject> {
     let model = usize::from(placement.model_index());
-    if model >= models {
+    if model >= tables.models.len() {
         return None;
     }
     let rows = placement
         .transform_words()
         .map(|row| row.map(f64::from_bits));
     let transform = Transform::from_rows_f64(rows).filter(Transform::is_plausible_placement)?;
+    let material = usize::from(placement.material_index());
     let palette = usize::from(placement.palette_byte());
     Some(IncludedObject {
         model,
         transform,
-        palette: (palette < palettes).then_some(palette),
+        material: (layout == MATERIAL_SELECTOR_LAYOUT && material < tables.materials.len())
+            .then_some(material),
+        palette: (palette < tables.palettes.len()).then_some(palette),
     })
 }

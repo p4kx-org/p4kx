@@ -237,7 +237,9 @@ impl Capture<'_> {
         if !original.has_complete_coordinates() || unavailable_inputs {
             membership.incomplete();
         }
+        let tags = super::vehicle_tags::capture(state, pending, &caller, entries, implementation)?;
         Ok(SelectedVehicle {
+            tags,
             caller,
             membership,
             rolling: rolling.origin(entries.source_uses()),
@@ -271,7 +273,7 @@ fn rolling_part_proof(
     Ok(proof)
 }
 
-fn bind_sites<'site>(
+pub(super) fn bind_sites<'site>(
     state: &State,
     pending: &PendingVehicle,
     caller: &VehicleCaller,

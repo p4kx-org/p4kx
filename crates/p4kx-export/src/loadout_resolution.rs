@@ -103,11 +103,12 @@ pub(crate) struct Wanted {
     pub(crate) kind: EntityKind,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct SelectedSources<'rows, 'source> {
     pub(crate) ledger: &'rows ExportLedger,
     pub(crate) alignment: &'rows ItemAlignmentRows<'source>,
     pub(crate) has_selected_items: bool,
+    pub(crate) ammo_bindings:
+        &'rows mut [crate::catalog_v3::catalog_ammo_bindings::AmmoBinding<'source>],
 }
 
 /// Shared origin seed and physical configuration reader for a resolved Loadout scan.
@@ -261,7 +262,7 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         }
     };
     let issues = reader.take_issues();
-    if want.kind == EntityKind::Item && ports.is_empty() {
+    if want.kind == EntityKind::Item && ports.is_empty() && !reader.retains_portless_item(&issues) {
         return Ok(None);
     }
     let root = match capture.root_values(&record, want.kind) {

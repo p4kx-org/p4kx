@@ -77,7 +77,7 @@ fn stage<'source>(
     let mut texts = SelectedTexts::default();
     let equipment = stage_equipment::stage(&parsed, scratch, cancel, &mut tables, &mut texts)?;
     stage_economy::stage(archive, &parsed, scratch, cancel, &mut tables, &mut texts)?;
-    stage_navigation::stage(
+    let objects = stage_navigation::stage(
         &parsed,
         scratch,
         cancel,
@@ -85,7 +85,7 @@ fn stage<'source>(
         &mut tables,
         &mut texts,
     )?;
-    stage_missions::stage(&parsed, scratch, cancel, &mut tables, &mut texts)?;
+    stage_missions::stage(&parsed, scratch, cancel, &mut tables, &mut texts, &objects)?;
     stage_weapons::stage(
         &parsed,
         scratch,

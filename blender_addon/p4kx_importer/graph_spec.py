@@ -33,6 +33,7 @@ class NodeSpec:
     texture: str | None = None
     group: str | None = None
     label: str = ""
+    u_per_second: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

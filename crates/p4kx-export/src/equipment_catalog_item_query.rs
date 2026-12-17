@@ -16,6 +16,7 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_item_components::definition_read;
+use crate::catalog_v3::catalog_item_components::item_definition::DefinitionFields;
 use crate::record_observation::RecordObservation;
 use crate::texts::Texts;
 use crate::variant_use_sets::VariantSourceUseSets;
@@ -219,6 +220,7 @@ impl Projector for Items {
             tree,
             projection,
             admission,
+            DefinitionFields::Presentation,
             cancel,
             |definition, originals| item::item(tree, definition, originals, projection),
         )?;

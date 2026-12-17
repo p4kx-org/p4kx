@@ -14,6 +14,8 @@ use p4kx_testkit::{
     check_glb,
 };
 
+mod transmission;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const NO_DRAW: u32 = 0x400;

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from .graph_spec import GraphBuilder, GraphSpec, Ref
 
 LAYER_BLEND = "P4KX Layer Blend v1"
+MACRO_NORMAL = "P4KX Macro Normal v1"
 WEAR = "P4KX Wear v1"
 
 GROUP_INPUT = "group_input"
@@ -79,6 +80,38 @@ def layer_blend() -> GroupSpec:
     )
 
 
+def macro_normal() -> GroupSpec:
+    """Adds the two tangent-plane slopes and reconstructs the normal component (ADR-0147)."""
+    builder = GraphBuilder("group")
+    builder.add("NodeGroupInput", key=GROUP_INPUT)
+    builder.add("NodeGroupOutput", key=GROUP_OUTPUT)
+    normal = Ref(builder.add("ShaderNodeNewGeometry"), "Normal")
+
+    def vector(operation: str, a: Ref, b: Ref | None = None) -> Ref:
+        key = builder.add("ShaderNodeVectorMath", props={"operation": operation})
+        builder.link(a, key, 0)
+        if b is not None:
+            builder.link(b, key, "Scale" if operation == "SCALE" else 1)
+        return Ref(key, "Value" if operation == "DOT_PRODUCT" else "Vector")
+
+    # Normal Map nodes return world vectors. Remove their shared normal axis before adding depth.
+    total = vector("ADD", Ref(GROUP_INPUT, "Layer Normal"), Ref(GROUP_INPUT, "Macro Normal"))
+    slope = vector("SUBTRACT", total, vector("PROJECT", total, normal))
+    squared = vector("DOT_PRODUCT", slope, slope)
+    depth = builder.math("SQRT", builder.math("SUBTRACT", 1.0, squared, clamp=True))
+    result = vector("NORMALIZE", vector("ADD", slope, vector("SCALE", normal, depth)))
+    builder.link(result, GROUP_OUTPUT, "Normal")
+    return GroupSpec(
+        MACRO_NORMAL,
+        (
+            ("Layer Normal", "NodeSocketVector", (0.0, 0.0, 1.0)),
+            ("Macro Normal", "NodeSocketVector", (0.0, 0.0, 1.0)),
+        ),
+        (("Normal", "NodeSocketVector"),),
+        builder.spec,
+    )
+
+
 def wear() -> GroupSpec:
     """Wear: a colour tinted by the wear tint where the wear factor is high."""
     builder = GraphBuilder("group")
@@ -103,6 +136,8 @@ def group_spec(name: str) -> GroupSpec:
     """Returns the description of the shared group ``name``."""
     if name == LAYER_BLEND:
         return layer_blend()
+    if name == MACRO_NORMAL:
+        return macro_normal()
     if name == WEAR:
         return wear()
     raise KeyError(name)

@@ -21,6 +21,8 @@ pub enum TextOwner {
     ItemRecoveryPolicy,
     /// Localized subtype names and effect descriptions of consumables.
     ConsumableSubtypes,
+    /// Localized names of cockpit display views.
+    DisplayViews,
     /// Localized display names of physical item port definitions.
     ItemPorts,
     /// Localized game-mode and loadout preset labels.
@@ -35,6 +37,7 @@ impl TextOwner {
             Self::Catalog(kind) => kind.name(),
             Self::ItemRecoveryPolicy => "configurations.itemRecoveryPolicy",
             Self::ConsumableSubtypes => "definitions.consumableSubtypes",
+            Self::DisplayViews => "configurations.displayViews",
             Self::ItemPorts => "configurations.itemPorts",
             Self::SpawnLoadoutPresets => "queries.spawnLoadoutPresets",
         }
@@ -190,6 +193,7 @@ impl KindTextCoverage {
         let owners = Kind::ALL.into_iter().map(TextOwner::Catalog).chain([
             TextOwner::ItemRecoveryPolicy,
             TextOwner::ConsumableSubtypes,
+            TextOwner::DisplayViews,
             TextOwner::ItemPorts,
             TextOwner::SpawnLoadoutPresets,
         ]);

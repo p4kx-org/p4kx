@@ -303,7 +303,7 @@ fn every_ship_of_an_assignment_is_a_catalog_ship() -> TestResult {
 }
 
 #[test]
-fn paints_are_ordered_by_item_guid_and_reference_the_item_only() -> TestResult {
+fn paints_are_ordered_by_item_guid_and_keep_visual_links_explicit() -> TestResult {
     let (_, catalog) = build(None)?;
     let paints = catalog["paints"].as_array().ok_or("paints")?;
     let guids: Vec<&str> = paints
@@ -321,8 +321,13 @@ fn paints_are_ordered_by_item_guid_and_reference_the_item_only() -> TestResult {
     fields.sort_unstable();
     assert_eq!(
         fields,
-        ["fieldOrigins", "itemGuid", "shipGuids"],
-        "name and record stay on the item; no description, no media"
+        ["appearance", "fieldOrigins", "itemGuid", "shipGuids"],
+        "name and record stay on the item"
+    );
+    let empty = serde_json::json!({"logoGuid": null, "paletteSlots": []});
+    assert!(
+        paints.iter().all(|paint| paint["appearance"] == empty),
+        "no logo or palette is inferred from a paint name"
     );
     Ok(())
 }

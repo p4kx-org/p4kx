@@ -19,6 +19,7 @@ use crate::catalog_v3::catalog_entity_configurations::{
     ResourceTopologyKind, VEHICLE_ARMOR_TYPES, VehicleArmor,
 };
 use crate::catalog_v3::catalog_item_alignment::{ATTACHABLE, AlignmentOptions, CONTAINER};
+use crate::catalog_v3::catalog_item_components::item_definition::DefinitionFields;
 use crate::catalog_v3::catalog_item_components::{ItemEquipmentFamily, definition_read};
 use crate::catalog_v3::inventory_entity_configurations::{
     BOUNDS_SOURCE_TYPES, STORAGE_SOURCE_TYPES,
@@ -165,6 +166,7 @@ impl Family {
 }
 
 pub(super) struct ReadOptions<'query> {
+    pub(super) loadouts: super::loadout_query::read::Query<'query>,
     pub(super) alignment: AlignmentOptions<'query>,
     pub(super) item_filter: Option<&'query Filter>,
 }
@@ -192,12 +194,12 @@ pub(super) trait Projector {
     }
 }
 
-pub(super) struct Definitions;
+pub(super) struct Definitions<const INCLUDE_CARGO: bool = false>;
 pub(super) struct ItemSources;
 pub(super) struct Attachments;
 pub(super) struct Bounds;
 
-impl Projector for Definitions {
+impl<const INCLUDE_CARGO: bool> Projector for Definitions<INCLUDE_CARGO> {
     type Row<'source> = ItemDefinition<'source>;
     const FAMILY: Family = Family::Definitions;
 
@@ -209,7 +211,12 @@ impl Projector for Definitions {
         _: &ReadOptions<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<ScopedSourceRead<Vec<Self::Row<'source>>>, CatalogError> {
-        let read = definition_read::read(tree, projection, admission, cancel)?;
+        let fields = if INCLUDE_CARGO {
+            DefinitionFields::WithCargoOccupancy
+        } else {
+            DefinitionFields::Presentation
+        };
+        let read = definition_read::read(tree, projection, admission, fields, cancel)?;
         Ok(read.map(|row| vec![row]))
     }
 }
@@ -230,6 +237,7 @@ impl Projector for ItemSources {
             tree,
             projection,
             admission,
+            DefinitionFields::Presentation,
             cancel,
             |definition, originals| crate::item::source(tree, definition, originals, projection),
         )?;

@@ -202,6 +202,7 @@ fn item<'a>(
         geometry: Some(&model.name),
         drawn: Some(Drawn {
             model,
+            placeholder_box: false,
             model_sources: sources,
             materials: &loaded.status,
             material_entry: Some(&loaded.original),

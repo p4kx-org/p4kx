@@ -3,11 +3,7 @@
 
 use super::{HardpointKind, InteriorFit};
 
-/// How far in metres a room model of the root Entity may protrude beyond its model's box.
-///
-/// Every root container of the real ships measured lies inside the box; a cockpit container
-/// moved 3 m along the hull protrudes by about 3 m.
-pub const HULL_SLACK: f32 = 1.0;
+use crate::HULL_SLACK;
 
 /// A rule a correct placement of the containers breaks. The fields named `controller` and `grid`
 /// index [`InteriorFit::hardpoints`]; `container` indexes [`InteriorFit::containers`].

@@ -8,17 +8,16 @@ use p4kx_extraction::CancelToken;
 use serde::Serialize;
 
 use super::ReducedError;
+use super::cargo_measurements::Dimensions;
 use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
-use super::number::Number;
 use crate::catalog_queries::equipment::{
     CapacityStatus, ComponentOwner, Facility, InventoryContainerDefinition, InventoryContainerType,
 };
 use crate::catalog_queries::{DatasetAvailability, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_v3::facility_instance::FacilityConfiguration;
-use crate::catalog_v3::inventory_dimensions::InventoryVector3;
 
 pub(super) const PATH: &str = "configurations.facilities";
 
@@ -193,21 +192,4 @@ struct Row<'source> {
 struct GridCapacity<'source> {
     scu: Cell<&'source f64>,
     status: CapacityStatus,
-}
-
-#[derive(Serialize)]
-struct Dimensions {
-    x: Cell<Number<'static>>,
-    y: Cell<Number<'static>>,
-    z: Cell<Number<'static>>,
-}
-
-impl From<&InventoryVector3<'_>> for Dimensions {
-    fn from(vector: &InventoryVector3<'_>) -> Self {
-        Self {
-            x: Cell::from(vector.x()).map(Number::from),
-            y: Cell::from(vector.y()).map(Number::from),
-            z: Cell::from(vector.z()).map(Number::from),
-        }
-    }
 }

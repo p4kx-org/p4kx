@@ -213,10 +213,11 @@ pub(crate) fn write_side(out: &mut impl Write, label: &str, side: &Side<'_>) -> 
         || UNKNOWN.to_owned(),
         |build| {
             format!(
-                "{} ({}, change {})",
+                "{} ({}, change {}, ID {})",
                 build.version(),
                 build.branch(),
-                build.change_number()
+                build.change_number(),
+                build.short_build_id()
             )
         },
     );

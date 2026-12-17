@@ -42,6 +42,12 @@ free functions from `catalog_queries::contract_locations`.
 - `ContractLocationBatch::All` visits physical Record order. It includes
   directly selectable development leftovers, empty owners and unreadable
   headers that might belong to a mission family. It skips unrelated Records.
+- `ContractLocationBatch::CatalogTemplates` visits Contract Templates in
+  physical order using the same admission rules as the full Template context.
+  It includes empty owners and possibly matching unreadable headers. It skips
+  Generators, Brokers and development leftovers. Availability covers only
+  the Contract Template family. The visitor reads location declarations
+  without projecting other spawn pools or looking up localized text.
 - `ContractLocationBatch::Selected(&requests)` delivers one snapshot per
   `ContractLocationSelection`, preserving request order, duplicates, missing
   indices and per-owner content filters.

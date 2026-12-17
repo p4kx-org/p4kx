@@ -80,7 +80,7 @@ size of the image is reserved from the header of the blend map or the first laye
 be read, and a layered job whose sources together exceed 2^27 pixels by their headers is refused
 before anything is decoded (a source whose size is not told counts for the whole limit, one whose
 header cannot be read for nothing, as it cannot be decoded), so no job decodes more than the limit.
-A map without pixels counts as not loaded. The budget of 256 images and 2^29 pixels of ADR-0042 is
+A map without pixels counts as not loaded. The budget of 512 images and 2^29 pixels of ADR-0042 is
 unchanged; a refusal for the image count says so in its own reason, and a layered image is named
 by the texture that sizes it followed by `(layered base colour image of N layers)` or
 `(layered normal image of N layers)`. The normal images of layered materials are made
@@ -113,7 +113,7 @@ textures` on LIVE: 15 images (13.5 million pixels) before, 31 (30.2 million) aft
 mip; the nine layered materials of the shirt, pants, boots and jacket that `layers_without_diffuse`
 listed are drawn from their layers (the pockets, panels, knee pads, zip and cuff stripes the blend
 map chooses appear), and none is listed. `p4kx entity glb AEGS_Gladius --materials textures
---texture-mip 2`: 165 images before, 256 (the cap) after; of the materials, 130 had a texture
+--texture-mip 2`: 165 images before, 256 (the cap for that measurement) after; of the materials, 130 had a texture
 before and 186 have after; the hull panels show their seams and the fine layer structure, and the
 normal images of 87 later layered materials, and the plain fallback of one of them, are refused for
 the cap with the reason that the image count is spent; no other image is refused.
@@ -124,9 +124,8 @@ The vertex colours of a ship (`%VERTCOLORS`), which choose between the `Primary`
 layer in the game, are still multiplied into the colour by viewers, as before; the hulls look
 as they did apart from the seams and the structure, until those are read as shares. The wear map,
 the layers' own `_blend`, the detail map (`TexSlot7`) and `TexSlot13` are not drawn. A large
-Entity such as a whole ship with every part reaches the 256 images and refuses the later normal
-images; a higher mip does not help, only fewer parts or a later change of the cap. Several layers
-decoded for one image are the cost: at mip 0 a layered material can hold nine 2048 pixel maps.
+Entity can reach either budget. A coarser mip reduces the pixel count but leaves the
+image count unchanged. At mip 0 a layered material can hold nine 2048 pixel maps.
 
 ## Considered Options
 

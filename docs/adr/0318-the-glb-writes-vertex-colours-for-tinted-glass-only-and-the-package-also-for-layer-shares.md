@@ -28,6 +28,18 @@ GLB cannot be right.
 - **GLB.** `COLOR_0` is written on the primitives of tinted glass only, so no viewer tints a hull
   with mask data. `GlbOptions::vertex_colours` is `VertexColours::Tints` by default; `with_layer_vertex_colours`
   makes it `TintsAndShares`, which also writes them for layered surfaces, for a consumer that reads them as shares.
+- **Flat paint.** For solid dielectric paint beneath one unmasked
+  neutral wear layer with diffuse and specular maps, the secondary weight
+  is proportional to one minus vertex red. When every referenced red
+  byte is 255, the colour GLB uses just the base paint. Evaluate the
+  range per primitive because a slot can span worn and intact areas.
+  In a textured GLB, a primitive without intact primary UVs uses the same
+  solid paint and roughness. Neighbouring primitives with intact UVs can
+  still use the textures of that slot. If the vertex colours leave wear
+  active but the range lacks usable primary UVs, both viewer modes use
+  the same flat layer mix as the GLB for this paint.
+  In sampled mode, two failed map reads also leave the base intact.
+  A size limit cannot establish a missing map.
 - **Package.** The package writers (entity, interior, character and creature meshes) set that option, so
   the package meshes carry `COLOR_0` on exactly the primitives of `reads_vertex_colours`, as
   before; the format, the manifest and the add-on do not change.

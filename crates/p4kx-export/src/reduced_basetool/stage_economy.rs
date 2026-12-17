@@ -9,7 +9,7 @@ use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::{
     ReducedError, cargo_globals, commodities, crafting_global, resource_components,
-    resource_groups, resource_types, shops,
+    resource_containers, resource_groups, resource_types, shops,
 };
 use crate::catalog_queries::ParsedCatalogQueries;
 
@@ -37,5 +37,6 @@ pub(super) fn stage(
     tables.table(resource_groups::MEMBERS, resources.groups.members)?;
     tables.table(resource_groups::PARENTS, resources.groups.parents)?;
     tables.table(crafting_global::PATH, resources.crafting_global)?;
-    tables.table(resource_components::PATH, resources.components)
+    tables.table(resource_components::PATH, resources.components)?;
+    tables.table(resource_containers::PATH, resources.containers)
 }

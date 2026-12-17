@@ -15,18 +15,26 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 #[path = "weapon_actions_fixture.rs"]
 mod fixture;
 
-#[test]
-fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical_slots()
--> TestResult {
+fn table(ranges: fixture::Ranges) -> TestResult<Value> {
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(ranges)).encrypted())
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    let table = serde_json::to_value(collect(&session.parsed(None)?, scratch.path(), None)?)?;
+    Ok(serde_json::to_value(collect(
+        &session.parsed(None)?,
+        scratch.path(),
+        None,
+    )?)?)
+}
+
+#[test]
+fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical_slots()
+-> TestResult {
+    let table = table(fixture::Ranges::Present)?;
     let rows = table
         .get("rows")
         .and_then(Value::as_array)
@@ -170,6 +178,57 @@ fn verify_tractor(primary: &Value) -> TestResult {
     }
     assert!(tractor.pointer("/kind/value/maxAngle").is_none());
     assert!(tractor.pointer("/kind/value/authored").is_none());
+    Ok(())
+}
+
+#[test]
+fn reduced_beam_ranges_retain_their_units_and_states() -> TestResult {
+    for (ranges, expected) in [
+        (fixture::Ranges::Present, [Some(0.0), Some(23.5)]),
+        (fixture::Ranges::Absent, [None, None]),
+    ] {
+        let data = table(ranges)?;
+        let primary = data.pointer("/rows/0").ok_or("primary component")?;
+        let parallel = action(primary, primary, "/fireActions/value/2/value")?;
+        let beam = action(primary, parallel, "/kind/value/weaponActions/value/0/value")?;
+        let params = beam.pointer("/kind/value").ok_or("beam fields")?;
+        for (field, number) in ["fullDamageRange", "zeroDamageRange"]
+            .into_iter()
+            .zip(expected)
+        {
+            assert_eq!(
+                params.get(format!("{field}Unit")).and_then(Value::as_str),
+                Some("metres")
+            );
+            let cell = params.get(field).ok_or("missing range cell")?;
+            if let Some(value) = number {
+                assert_eq!(cell.get("state").and_then(Value::as_str), Some("present"));
+                assert_eq!(
+                    cell.pointer("/value/finite").and_then(Value::as_f64),
+                    Some(value)
+                );
+                assert_eq!(
+                    cell.get("containsEncryptedSource"),
+                    Some(&Value::Bool(true))
+                );
+            } else {
+                assert_eq!(cell.get("state").and_then(Value::as_str), Some("absent"));
+                assert_eq!(cell.get("value"), Some(&Value::Null));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_beam_range_cannot_be_published_as_absent() -> TestResult {
+    let Err(error) = table(fixture::Ranges::WrongType) else {
+        return Err("unreadable range was published".into());
+    };
+    assert!(matches!(
+        error.downcast_ref::<super::ReducedError>(),
+        Some(super::ReducedError::IncompleteScope(super::PATH))
+    ));
     Ok(())
 }
 

@@ -6,6 +6,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::authored_fields::Observed;
+use super::catalog_ammo_bindings::weapon_attachments;
+use super::catalog_ammo_bindings::weapon_attachments::FullReport;
 use super::item_component_owner::ComponentOwner;
 use crate::CatalogError;
 use crate::catalog_record_reference::CatalogRecordReference;
@@ -22,7 +24,7 @@ const CONDITION_BASE: &str = "SWeaponConditionBase";
 /// The authored primary and ordered secondary magazine slots of one physical weapon component.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[schemars(transform = every_field_required)]
+#[schemars(transform = weapon_attachments::require_report)]
 pub struct WeaponMagazineSlots<'source> {
     #[serde(flatten)]
     owner: ComponentOwner,
@@ -30,6 +32,8 @@ pub struct WeaponMagazineSlots<'source> {
     ammo_container_record: SourcedValue<Box<SourceRecordReference<'source>>>,
     secondary_ammo_containers: SourcedValue<Vec<SourcedValue<SecondaryMagazine<'source>>>>,
     should_ignore_primary_ammo_container: SourcedValue<bool>,
+    #[serde(flatten)]
+    pub(crate) attachments: FullReport,
 }
 
 impl<'source> WeaponMagazineSlots<'source> {
@@ -40,6 +44,7 @@ impl<'source> WeaponMagazineSlots<'source> {
     ) -> Result<Self, CatalogError> {
         Ok(Self {
             owner,
+            attachments: FullReport::default(),
             ammo_container_record: source.record_link_to(
                 PRIMARY_MAGAZINE_FIELD,
                 MAGAZINE_TARGET,

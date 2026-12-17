@@ -63,18 +63,23 @@ impl<'rows> PortReader<'rows> {
         node: &EntityNode,
         capture: &Capture<'_>,
     ) -> Result<Option<ReportableLoadoutIssues>, CatalogError> {
-        if root != EntityKind::Ship || self.issues.is_empty() {
+        if self.issues.is_empty() {
             return Ok(None);
         }
         self.reduced_issues.as_mut().zip(self.archive).map_or_else(
             || Ok(None),
-            |(reduced, archive)| reduced.finish(node, archive, capture),
+            |(reduced, archive)| reduced.finish(root, node, archive, capture),
         )
     }
 
     /// Returns the codes of the issues found so far, sorted, and forgets them.
     pub(crate) fn take_issues(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.issues).into_iter().collect()
+    }
+
+    /// Reduced coverage must inspect even a portless Item when resolution raised an issue.
+    pub(crate) const fn retains_portless_item(&self, issues: &[&str]) -> bool {
+        self.reduced_issues.is_some() && !issues.is_empty()
     }
 
     pub(crate) fn finish_owner(&mut self) -> Result<(), CatalogError> {
@@ -161,6 +166,7 @@ impl<'rows> PortReader<'rows> {
             source,
             visibility,
             source_constraints,
+            authored_target: capture.authored_target(port.attachment())?,
             ..shape
         };
         self.read_attachment(port, &mut shape, capture, target)?;

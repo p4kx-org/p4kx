@@ -200,6 +200,126 @@ fn load_with(grey: Option<bool>) -> Result<(Vec<Material>, Vec<String>), Box<dyn
 }
 
 #[test]
+fn full_strength_normal_decals_require_a_confirmed_neutral_pom_pair() -> TestResult {
+    let mask = TestMtlMaterial::new("relief")
+        .shader("Illum")
+        .string_gen_mask("%NORMAL_MAP%USE_DAMAGE_MAP%VERTCOLORS%DECAL%DECAL_OPACITY_MAP")
+        .diffuse([1.0; 3])
+        .alpha_test(0.01)
+        .public_param("DecalDiffuseOpacity", "1");
+    let pair = mask
+        .clone()
+        .texture("TexSlot2", "atlas/panel_POM_ddna.tif")
+        .texture("TexSlot1", "atlas/panel_pom_diff.tif");
+    let plain = mask.public_param("DecalAlphaMult", "1");
+    let relief = pair.clone().public_param("DecalAlphaMult", "1");
+    let library = TestMtl::multi(&[
+        relief.clone(),
+        plain
+            .clone()
+            .texture("TexSlot1", "atlas/pom_panel_diff.tif")
+            .texture("TexSlot2", "atlas/pom_panel_ddna.tif"),
+        pair.public_param("DecalAlphaMult", "10"),
+        relief.clone().diffuse([0.3, 0.1, 0.9]),
+        relief.clone().public_param("ETintModeType", "2"),
+        relief.texture("TexSlot3", "panel_spec.tif"),
+        plain
+            .clone()
+            .texture("TexSlot1", "atlas/label_diff.tif")
+            .texture("TexSlot2", "atlas/label_ddna.tif"),
+        plain
+            .clone()
+            .texture("TexSlot1", "atlas/panel_pom_diff.tif")
+            .texture("TexSlot2", "other/panel_pom_ddna.tif"),
+        plain
+            .texture("TexSlot1", "atlas/panel_pom_diff.tif")
+            .texture("TexSlot3", "atlas/panel_pom_ddna.tif"),
+    ]);
+    for grey in [None, Some(false), Some(true)] {
+        let mut resolver = Resolver {
+            library: library.cryxml(),
+            grey,
+            asked: Vec::new(),
+        };
+        let status = MaterialStatus::load(Some("objects/test/hull"), &mut resolver);
+        let materials = &status.library().ok_or("missing library")?.materials;
+        assert_eq!(
+            resolver.asked,
+            ["atlas/panel_pom_diff.tif", "atlas/pom_panel_diff.tif"]
+        );
+        for (index, material) in materials.iter().enumerate() {
+            assert_eq!(
+                material.is_static_overlay("hull"),
+                index < 2 && grey == Some(true),
+                "slot {index}, {grey:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn parallax_decals_without_displacement_require_a_neutral_atlas_and_depth() -> TestResult {
+    const FLAGS: &str =
+        "%DECAL%DECAL_OPACITY_MAP%NORMAL_MAP%SPECULAR_MAP%PARALLAX_OCCLUSION_MAPPING";
+    let layer = |flags: &str, depth: &str, specular: &str| {
+        TestMtlMaterial::new("relief")
+            .shader("Illum")
+            .string_gen_mask(flags)
+            .diffuse([1.0; 3])
+            .alpha_test(0.04)
+            .public_param("DecalDiffuseOpacity", "1")
+            .public_param("DecalAlphaMult", "1")
+            .public_param("PomDisplacement", depth)
+            .texture("TexSlot4", specular)
+            .texture("TexSlot2", "atlas/panel_pom_ddna.tif")
+    };
+    let panel = |flags: &str, depth: &str, specular: &str| {
+        layer(flags, depth, specular).texture("TexSlot1", "atlas/panel_pom_diff.tif")
+    };
+    let specular = "atlas/panel_pom_spec.tif";
+    let file = TestMtl::multi(&[
+        panel(FLAGS, "0.005", specular),
+        layer(FLAGS, "0.005", "metal/base_spec.tif").texture("TexSlot1", "atlas/panel_pom.tif"),
+        layer(FLAGS, "0.005", "metal/base_spec.tif").texture("TexSlot1", "other/panel_pom.tif"),
+        layer(FLAGS, "0.005", "metal/plain.tif").texture("TexSlot1", "atlas/panel_pom.tif"),
+        panel(FLAGS, "0.005", "other/panel_pom_spec.tif"),
+        panel(FLAGS, "0", specular),
+        panel(FLAGS, "0.005", specular).diffuse([0.3, 0.1, 0.7]),
+        panel(
+            "%DECAL%DECAL_OPACITY_MAP%NORMAL_MAP%SPECULAR_MAP",
+            "0.005",
+            specular,
+        ),
+        panel(
+            "%DECAL%DECAL_OPACITY_MAP%NORMAL_MAP%PARALLAX_OCCLUSION_MAPPING",
+            "0.005",
+            specular,
+        ),
+    ]);
+    for grey in [None, Some(false), Some(true)] {
+        let mut resolver = Resolver {
+            library: file.cryxml(),
+            grey,
+            asked: Vec::new(),
+        };
+        let status = MaterialStatus::load(Some("objects/test/hull"), &mut resolver);
+        let materials = &status.library().ok_or("missing library")?.materials;
+        assert_eq!(
+            resolver.asked,
+            ["atlas/panel_pom_diff.tif", "atlas/panel_pom.tif"]
+        );
+        for (index, material) in materials.iter().enumerate() {
+            assert_eq!(
+                material.is_static_overlay("hull"),
+                index < 2 && grey == Some(true)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_resolver_judges_the_diffuse_map_of_a_candidate_only() -> TestResult {
     let (materials, asked) = load_with(Some(true))?;
     assert_eq!(

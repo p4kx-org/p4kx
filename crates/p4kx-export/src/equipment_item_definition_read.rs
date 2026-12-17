@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use p4kx_extraction::{CancelToken, RecordTree, SourceValueState};
 
-use super::item_definition::ItemDefinition;
+use super::item_definition::{DefinitionFields, ItemDefinition};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
@@ -17,9 +17,10 @@ pub(crate) fn read<'source>(
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
+    fields: DefinitionFields,
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<ItemDefinition<'source>>, CatalogError> {
-    let read = with_definition(tree, projection, admission, cancel, |_, _| Ok(()))?;
+    let read = with_definition(tree, projection, admission, fields, cancel, |_, _| Ok(()))?;
     Ok(read.map(|(definition, ())| definition))
 }
 
@@ -27,6 +28,7 @@ pub(crate) fn with_definition<'source, T>(
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
+    fields: DefinitionFields,
     cancel: Option<&CancelToken>,
     inspect: impl FnOnce(
         &ItemDefinition<'source>,
@@ -39,7 +41,9 @@ pub(crate) fn with_definition<'source, T>(
     let capture = TemplateFieldCapture::new(&originals, input, admission)?;
     let numbers = RefCell::new(Vec::new());
     let mut notes = Vec::new();
-    let row = ItemDefinition::read(tree, &originals, &capture, projection, &numbers, &mut notes)?;
+    let row = ItemDefinition::read(
+        tree, &originals, &capture, projection, &numbers, &mut notes, fields,
+    )?;
     let components = row.components();
     let selection_complete = matches!(
         components.state(),

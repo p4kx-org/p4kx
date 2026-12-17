@@ -16,6 +16,7 @@ use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, Origi
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
 use crate::catalog_v3::authored_fields::authored_manufacturer::AuthoredManufacturer;
 use crate::catalog_v3::authored_fields::locale_input::AuthoredLocaleInput;
+use crate::catalog_v3::inventory_item_occupancy::CargoOccupancy;
 use crate::guid_text::{CatalogGuid, GuidText};
 use crate::resource_float::ResourceFloat32;
 use crate::resource_number::ResourceNumber;
@@ -26,6 +27,8 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[path = "item_localization_read.rs"]
 mod localization_read;
+#[path = "part_index_read.rs"]
+pub(crate) mod part_index_read;
 #[path = "item_definition_staging.rs"]
 mod staging;
 #[path = "item_storage_read.rs"]
@@ -33,10 +36,17 @@ pub(crate) mod storage;
 #[path = "item_definition_views.rs"]
 mod views;
 
+use self::part_index_read::PartFit;
 pub(crate) use self::staging::{ItemDefinitionStaging, StagedItemDefinitions};
 
 const PHYSICS: &str = "SEntityPhysicsControllerParams";
 pub(super) const PURCHASABLE: &str = "SCItemPurchasableParams";
+
+#[derive(Clone, Copy)]
+pub(crate) enum DefinitionFields {
+    Presentation,
+    WithCargoOccupancy,
+}
 
 /// Original Item identity and independently authored presentation and physical fields.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -87,6 +97,9 @@ pub struct ItemAttachmentPresentation<'source> {
     manufacturer: AuthoredManufacturer<'source>,
     localization: SourcedValue<ItemLocalization<'source>>,
     weapon_motion: Option<WeaponAttachmentMotion<'source>>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) cargo_occupancy: Option<Box<CargoOccupancy<'source>>>,
 }
 
 /// Separate public-name and protected-description references from an attachment.
@@ -171,13 +184,14 @@ impl<'source> ItemDefinition<'source> {
         projection: &CatalogProjection<'_, 'source>,
         numbers: &RefCell<Vec<CapturedNumber>>,
         notes: &mut Vec<FieldError>,
+        fields: DefinitionFields,
     ) -> Result<Self, CatalogError> {
         Ok(Self {
             header: CanonicalRecordHeader::read(tree, projection.origins())?,
             components: read_components(originals, |fact| {
                 let source =
                     Observed::new(originals, projection.original(), fact, capture, numbers);
-                read_component(source, projection, notes)
+                read_component(source, projection, notes, fields)
             })?,
         })
     }
@@ -245,11 +259,13 @@ fn read_component<'source>(
     source: Observed<'_, '_, '_, 'source>,
     projection: &CatalogProjection<'_, 'source>,
     notes: &mut Vec<FieldError>,
+    fields: DefinitionFields,
 ) -> Result<Option<ItemDefinitionComponent<'source>>, CatalogError> {
     let body = match source.source_type()? {
         item_attachment::COMPONENT => ItemDefinitionComponentKind::Attachment(
             AttachmentDefinition::read(source, notes, |definition, notes| {
-                ItemAttachmentPresentation::read(definition, projection, notes).map(Box::new)
+                ItemAttachmentPresentation::read(definition, projection, notes, fields)
+                    .map(Box::new)
             })?,
         ),
         PHYSICS => {
@@ -280,19 +296,27 @@ impl<'source> ItemAttachmentPresentation<'source> {
         definition: &AttachmentDefinition<'_, '_, '_, 'source>,
         projection: &CatalogProjection<'_, 'source>,
         notes: &mut Vec<FieldError>,
+        fields: DefinitionFields,
     ) -> Result<Self, CatalogError> {
-        let item_type = definition.item_type(notes)?;
-        let tags = definition.tags(notes)?;
+        let fit = PartFit::read(definition, notes)?;
         let source = definition.observed();
-        let weapon_motion = WeaponAttachmentMotion::read(&item_type, &tags);
+        let cargo_occupancy = match (fields, fit.item_type.value()) {
+            (DefinitionFields::WithCargoOccupancy, Some(kind))
+                if kind.eq_ignore_ascii_case("Cargo") =>
+            {
+                Some(Box::new(CargoOccupancy::read(source, notes)?))
+            }
+            _ => None,
+        };
         Ok(Self {
-            item_type,
-            item_subtype: source.borrowed_label("SubType", notes)?,
-            size: source.authored_number("Size", notes)?,
-            tags,
-            required_tags: definition.required_tags(notes)?,
-            weapon_motion,
-            grade: source.authored_number("Grade", notes)?,
+            cargo_occupancy,
+            weapon_motion: WeaponAttachmentMotion::read(&fit.item_type, &fit.tags),
+            item_type: fit.item_type,
+            item_subtype: fit.item_subtype,
+            size: fit.size,
+            tags: fit.tags,
+            required_tags: fit.required_tags,
+            grade: fit.grade,
             manufacturer: AuthoredManufacturer::read(source, "Manufacturer", notes)?,
             localization: localization_read::read(source, projection, notes)?,
         })

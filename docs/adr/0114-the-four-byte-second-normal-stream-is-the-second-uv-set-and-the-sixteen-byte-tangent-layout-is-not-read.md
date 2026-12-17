@@ -24,15 +24,15 @@ The survey of the mesh chunks (docs/model-lods-and-vertex-attributes.md) shows:
   stream. The stream is no longer a normal source.
 - The 16-byte `TANGENTS` layout is removed. A chunk that holds one has the stream skipped like any
   unknown tag; its normals come from another stream or are absent.
-- The GLB writer does not write `second_uvs` as `TEXCOORD_1`. No material it writes samples a
-  second set, so the attribute would only add 8 bytes per vertex. The GLB of every model stays
-  byte-identical to the one before, except for the meshes whose only normal source was one of the
-  two streams, and the survey finds none.
+- Standalone GLBs keep the first UV set. The Blender package opts into `TEXCOORD_1` for
+  `HardSurface` primitives that request a second set for a file-backed stencil. Their
+  material descriptions preserve the stencil separately from the GLB's base colour.
+  Primitives on one mesh share the extra accessor, which costs eight bytes per vertex.
 
 ## Consequences
 
 - A front-end that needs lightmap or detail coordinates reads them from the model.
-- If a later material mapping samples a second set, the writer adds `TEXCOORD_1` for exactly
-  those materials.
+- A missing, incomplete or repaired UV stream cannot supply the extra accessor. A primitive
+  with constant secondary coordinates has no second binding even on a shared mesh.
 - Should an Archive ever hold the 16-byte layout, the survey test of the stream counts shows it
   and a new decision is needed.

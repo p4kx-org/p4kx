@@ -21,7 +21,46 @@ const AIM: &str = "SWeaponActionAimSimpleParams";
 const DAMAGE: &str = "DamageBase";
 const INFO: &str = "DamageInfo";
 
-pub(super) fn database() -> Vec<u8> {
+#[derive(Clone, Copy)]
+pub(super) enum Ranges {
+    Present,
+    Absent,
+    WrongType,
+}
+
+fn beam(ranges: Ranges) -> (TestStruct, TestValue) {
+    let schema = TestStruct::new(BEAM)
+        .parent(ACTION)
+        .field("hitType", TestType::String)
+        .field("damagePerSecond", pointer(DAMAGE));
+    let instance = TestInstance::new(BEAM)
+        .value("hitType", TestValue::text("Laser"))
+        .value(
+            "damagePerSecond",
+            TestValue::Struct(
+                TestInstance::new(INFO).value("DamageEnergy", TestValue::Single(12.5)),
+            ),
+        );
+    let (schema, instance) = match ranges {
+        Ranges::Present => (
+            schema
+                .field("fullDamageRange", TestType::Single)
+                .field("zeroDamageRange", TestType::Single),
+            instance
+                .value("fullDamageRange", TestValue::Single(0.0))
+                .value("zeroDamageRange", TestValue::Single(23.5)),
+        ),
+        Ranges::Absent => (schema, instance),
+        Ranges::WrongType => (
+            schema.field("zeroDamageRange", TestType::String),
+            instance.value("zeroDamageRange", TestValue::text("invalid")),
+        ),
+    };
+    (schema, TestValue::Struct(instance))
+}
+
+pub(super) fn database(ranges: Ranges) -> Vec<u8> {
+    let (schema, action) = beam(ranges);
     with_tools(
         DataForgeBuilder::new()
             .version(8)
@@ -55,12 +94,7 @@ pub(super) fn database() -> Vec<u8> {
                     .parent(ACTION)
                     .array("weaponActions", pointer(ACTION)),
             )
-            .structure(
-                TestStruct::new(BEAM)
-                    .parent(ACTION)
-                    .field("hitType", TestType::String)
-                    .field("damagePerSecond", pointer(DAMAGE)),
-            )
+            .structure(schema)
             .structure(TestStruct::new(DAMAGE))
             .structure(
                 TestStruct::new(INFO)
@@ -76,7 +110,10 @@ pub(super) fn database() -> Vec<u8> {
             "EntityClassDefinition.FixtureWeapon",
             "libs/foundry/records/entities/scitem/fixture/weapon.xml",
         )
-        .value("Components", TestValue::Array(vec![primary(), secondary()])),
+        .value(
+            "Components",
+            TestValue::Array(vec![primary(action), secondary()]),
+        ),
     )
     .build()
 }
@@ -126,17 +163,7 @@ fn secondary() -> TestValue {
     ])
 }
 
-fn primary() -> TestValue {
-    let beam = TestValue::Struct(
-        TestInstance::new(BEAM)
-            .value("hitType", TestValue::text("Laser"))
-            .value(
-                "damagePerSecond",
-                TestValue::Struct(
-                    TestInstance::new(INFO).value("DamageEnergy", TestValue::Single(12.5)),
-                ),
-            ),
-    );
+fn primary(beam: TestValue) -> TestValue {
     let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
         "weaponActions",
         TestValue::Array(vec![beam, TestValue::Null]),

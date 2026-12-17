@@ -303,8 +303,39 @@ def main() -> None:
         check_invalid_package_mesh(Path(folder) / "invalid_mesh")
         check_layered_material(Path(folder) / "layered")
         check_glass_tint()
+        check_tinted_film()
+        check_strip_motion(loaded)
 
     print("smoke test passed")
+
+
+def check_strip_motion(loaded: package.Package) -> None:
+    """Checks the mapping driver against the scene clock with automatic scripts disabled."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.frame_start = 7
+    bpy.ops.mesh.primitive_plane_add()
+    material = bpy.data.materials.new("Strip")
+    bpy.context.object.data.materials.append(material)
+    builder = material_graph.GraphBuilder("surface")
+    key = builder.add("ShaderNodeMapping", inputs={"Location": (0.25, 0.5, 0.0)})
+    mapping = builder.spec.node(key)
+    mapping.u_per_second = 0.15
+    images = materials.ImageCache(loaded)
+    materials.build_tree(material, builder.spec, images)
+    tree = material.node_tree
+    driver = tree.animation_data.drivers[0].driver
+    check(driver.is_simple_expression, "strip motion requires only simple arithmetic")
+    location = next(n for n in tree.nodes if n.type == "MAPPING").inputs["Location"]
+    for fps, base, frame, expected in ((24, 1, 7, 0.25), (24, 1, 31, 0.4), (60, 1, 67, 0.4), (30, 1.001, 37, 0.40015)):
+        scene.render.fps = fps
+        scene.render.fps_base = base
+        scene.frame_set(frame)
+        u, v, _ = location.default_value
+        check(driver.is_valid and abs(u - expected) < 1e-6 and v == 0.5, f"strip offset at {fps} fps: {u}, {v}")
+    mapping.u_per_second = None
+    materials.build_tree(material, builder.spec, images)
+    check(not tree.animation_data or not tree.animation_data.drivers, "static rebuild removes the strip driver")
 
 
 def check_invalid_package_mesh(folder: Path) -> None:
@@ -407,11 +438,33 @@ def check_glass_tint() -> None:
     check(all(link.is_valid for link in plain.node_tree.links), "the plain glass has no invalid link")
 
 
+def check_tinted_film() -> None:
+    """Checks the glass tint and coverage when the mesh lacks a colour attribute."""
+    loaded = package.parse_manifest(synthetic_materials.manifest_11(), Path("."))
+    descriptions = material_model.parse_materials([synthetic_materials.thin_film()], [])
+    context = material_graph.BuildContext(descriptions, loaded.palettes["p0001"], {})
+    spec = material_graph.build_graph(descriptions["x0001"], context)
+    film = bpy.data.materials.new("film")
+    materials.build_tree(film, spec, materials.ImageCache(loaded))
+    bsdf = next(n for n in film.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    alpha = bsdf.inputs["Alpha"].links[0].from_node
+    check(alpha.inputs[0].links[0].from_socket.name == "Alpha", "film reads vertex alpha")
+    glass_tint.drop_tint_without_colours([film], [])
+    check(not alpha.inputs[0].is_linked and alpha.inputs[0].default_value == 1.0, "neutral vertex alpha")
+    check(abs(alpha.inputs[1].default_value - 0.3) < 1e-6, "film retains its coverage")
+    colour = tuple(round(v, 4) for v in bsdf.inputs["Base Color"].default_value[:3])
+    check(colour == (0.2, 0.3, 0.4), "film retains its glass palette tint")
+
+
 def check_layered_material(folder: Path) -> None:
     """Imports a 1.1 package and checks the node tree of a layered, tinted material."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addon_utils.enable("io_scene_gltf2", default_set=False)
     manifest = synthetic_materials.manifest_11()
+    manifest["textures"].append(synthetic_materials.texture(7, "linear", "none"))
+    panel = manifest["materials"][0]
+    panel["gen_mask"].append("MACRO_NORMAL_MAP")
+    panel["textures"].append(synthetic_materials.slot("TexSlot3", "normal", "t0007"))
     gun = manifest["meshes"][0]
     gun["triangles"] = 2
     scene = synthetic.write_package(folder, manifest)
@@ -423,8 +476,16 @@ def check_layered_material(folder: Path) -> None:
         synthetic.glb(
             gun["id"],
             [entry["name"] for entry in gun["materials"]],
-            external={"meshes": [{"primitives": primitives}]},
-            extras=True,
+            external={
+                "meshes": [{"primitives": primitives}],
+                "materials": [
+                    {
+                        "name": gun["materials"][0]["name"],
+                        "pbrMetallicRoughness": {"baseColorFactor": [0.125, 0.25, 0.5, 1.0]},
+                        "extras": {"p4kx_index": 0},
+                    }
+                ],
+            },
         )
     )
     loaded = package.load_package(scene)
@@ -442,6 +503,7 @@ def check_layered_material(folder: Path) -> None:
     check(len(slot_materials) == 2, "one glTF slot yields two drawn Blender materials")
     for variant in slot_materials:
         check(variant.get("p4kx_index") == 0, "each variant retains the same physical slot index")
+        check(tuple(variant.diffuse_color) == (0.125, 0.25, 0.5, 1.0), "both variants show the linear slot colour")
         check(variant.get("p4kx_material") == "x0001", "both drawn variants use the authored description")
         check(
             any(node.type == "GROUP" and node.node_tree.name == "P4KX Layer Blend v1"
@@ -454,7 +516,7 @@ def check_layered_material(folder: Path) -> None:
     check(material.get("p4kx_material") == "x0001", "description id is kept")
     nodes = material.node_tree.nodes
     groups = {n.node_tree.name for n in nodes if n.type == "GROUP"}
-    check(groups == {"P4KX Layer Blend v1", "P4KX Wear v1"}, f"groups: {groups}")
+    check(groups == {"P4KX Layer Blend v1", "P4KX Wear v1", "P4KX Macro Normal v1"}, f"groups: {groups}")
 
     def group_count(prefix: str) -> int:
         return len([g for g in bpy.data.node_groups if g.name.startswith(prefix)])
@@ -474,9 +536,16 @@ def check_layered_material(folder: Path) -> None:
     check((0.8, 0.09, 0.08) in tints, f"palette tint on the first layer: {tints}")
     bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     source = bsdf.inputs["Normal"].links[0].from_node
-    check(source.type == "GROUP", f"normal comes from the blend group: {source.type}")
+    check(source.node_tree.name == "P4KX Macro Normal v1", "normal combines macro and layer detail")
+    check(all(link.is_valid for link in source.node_tree.links), "valid macro normal connections")
+    detail = source.inputs["Macro Normal"].links[0].from_node
+    check(detail.type == "NORMAL_MAP" and detail.space == "TANGENT", "tangent macro normal")
+    image = detail.inputs["Color"].links[0].from_node.image
+    check(Path(image.filepath).name == "t0007.png", "macro normal uses the parent texture")
+    check(len(image.pixels[:4]) == 4 and image.has_data, "readable macro normal image")
     metallic = bsdf.inputs["Metallic"].links[0].from_node
     check(metallic.type == "GROUP", f"metallic comes from the blend group: {metallic.type}")
+    check(source.inputs["Layer Normal"].links[0].from_node == metallic, "layer normals follow the blend")
 
     second = bpy.data.materials["Box_mat2"]
     check(second.get("p4kx_material") == "x0001", "second material pairs by index")
@@ -490,8 +559,12 @@ def check_layered_material(folder: Path) -> None:
     check(unknown_bsdf.inputs["Specular IOR Level"].is_linked, "specular level from the map")
     check(unknown_bsdf.inputs["Base Color"].is_linked, "base colour mixed with the specular map")
 
+    edited = next(iter(slot_materials))
+    edited.diffuse_color = (0.5, 0.25, 0.125, 1.0)
     importer.import_package(bpy.context, package.load_package(scene))
+    check(tuple(edited.diffuse_color) == (0.5, 0.25, 0.125, 1.0), "a second import preserves the edited colour")
     check(group_count("P4KX Layer Blend") == 1, "a second import reuses the blend group")
+    check(group_count("P4KX Macro Normal") == 1, "a second import reuses the macro normal group")
     check(group_count("P4KX Wear") == 1, "a second import reuses the wear group")
 
 

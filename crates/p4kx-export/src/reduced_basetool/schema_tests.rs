@@ -11,6 +11,8 @@ use super::basetool_catalog_schema;
 use crate::contract::SCHEMA_VERSION;
 use crate::ship_store_pledge::ship_store_pledges;
 
+#[path = "schema_cargo_occupancy_tests.rs"]
+mod cargo_occupancy_tests;
 #[path = "schema_jump_tests.rs"]
 mod jump_tests;
 #[path = "schema_scope_tests.rs"]
@@ -85,7 +87,7 @@ fn rejects_wrong_profile_metadata_scope_and_unavailable_tables() -> TestResult {
             "/catalog/texts/publicNames/0/translations/value/en/sourceText/value",
             Value::Null,
         ),
-        (&loadouts_path, json!("all")),
+        (&loadouts_path, json!("shipAndVehicleRoots")),
     ] {
         let mut malformed = document.clone();
         *malformed
@@ -136,6 +138,26 @@ fn validates_optional_missing_vehicle_source_diagnostics() -> TestResult {
             !validator.is_valid(&document),
             "the diagnostic has a known source and paths"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn loadout_ports_validate_physical_targets_at_every_depth() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let nested = json!({
+        "itemRecordIndex": {"state": "present", "value": 0, "containsEncryptedSource": null}
+    });
+    *document
+        .pointer_mut("/catalog/loadouts")
+        .ok_or("fixture loadouts")? = json!([{"ports": [{"ports": [nested]}]}]);
+    assert!(validator.is_valid(&document));
+    for invalid in [Value::Null, json!(-1), json!(u64::from(u32::MAX) + 1)] {
+        *document
+            .pointer_mut("/catalog/loadouts/0/ports/0/ports/0/itemRecordIndex/value")
+            .ok_or("nested target")? = invalid;
+        assert!(!validator.is_valid(&document));
     }
     Ok(())
 }

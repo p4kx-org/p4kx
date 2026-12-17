@@ -22,6 +22,7 @@ use crate::{CatalogError, ExportAccountingError};
 mod alignment;
 #[path = "authored_array.rs"]
 mod array;
+pub(super) use array::complete_array_state;
 #[path = "authored_float_fields.rs"]
 mod float_fields;
 #[path = "harvest_provider_fields.rs"]

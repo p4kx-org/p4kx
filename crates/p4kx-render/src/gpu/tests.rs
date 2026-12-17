@@ -58,6 +58,7 @@ fn a_ready_future_returns_its_output() {
 #[cfg(windows)]
 #[test]
 fn the_software_instance_sees_only_the_direct3d_12_backend() {
+    let _warp = super::probe::exclusive_warp();
     let guard = arm("the_software_instance_sees_only_dx12");
     guard.phase("enumerate adapters");
 
@@ -96,6 +97,8 @@ fn no_adapter(test: &str) {
 
 #[test]
 fn a_buffer_the_device_refuses_fails_in_the_error_scope_instead_of_panicking() {
+    #[cfg(windows)]
+    let _warp = super::probe::exclusive_warp();
     let guard = arm("a_buffer_the_device_refuses");
     let Some((device, queue)) = device_limited_to(1024, &guard) else {
         return no_adapter("a_buffer_the_device_refuses");
@@ -116,6 +119,8 @@ fn a_buffer_the_device_refuses_fails_in_the_error_scope_instead_of_panicking() {
 
 #[test]
 fn a_buffer_within_the_limit_is_created_and_written_without_an_error() {
+    #[cfg(windows)]
+    let _warp = super::probe::exclusive_warp();
     let guard = arm("a_buffer_within_the_limit");
     let Some((device, queue)) = device_limited_to(1024, &guard) else {
         return no_adapter("a_buffer_within_the_limit");
