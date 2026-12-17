@@ -26,34 +26,7 @@ use super::side_pods::SidePods;
 use super::spoiler::Spoiler;
 use super::stern::Stern;
 use super::upper_flaps::UpperFlaps;
-use super::{hierarchy, hole, lining, pair, split_panel, steps, windscreen};
-
-fn covers(model: &Model, coarse: &Lod) -> Option<BTreeSet<usize>> {
-    let shin = hierarchy::unique(model, "anim_foot_shin002")?;
-    let upper = hierarchy::child(model, shin, "anim_foot_shin_upper")?;
-    let plate = hierarchy::child(model, shin, "geo_lg_upper_plate")?;
-    let guard = hierarchy::unique(model, "anim_outer_guard_rotate")?;
-    let outer = hierarchy::child(model, guard, "geo_outer_guard_rotate")?;
-    for index in [plate, outer] {
-        let node = model.nodes.get(index)?;
-        if node.property("class") != Some("AnimatedJoint")
-            || node.property("detach") != Some("True")
-        {
-            return None;
-        }
-    }
-    let parts = [
-        plate,
-        outer,
-        upper,
-        hierarchy::child(model, shin, "anim_foot_shin_lower")?,
-        hierarchy::child(model, upper, "anim_foot_shin_upper_fold")?,
-    ];
-    parts
-        .iter()
-        .all(|&id| pair::mesh(coarse, id).is_none())
-        .then(|| parts.into())
-}
+use super::{gatac, hierarchy, hole, lining, pair, split_panel, steps, windscreen};
 
 fn piston(model: &Model, parent: usize, part: &str) -> Option<(usize, usize)> {
     let joint = hierarchy::child(model, parent, &format!("{part}_Anim"))?;
@@ -166,6 +139,7 @@ pub(super) enum Group {
     OpenSkin(usize),
     Finish(usize),
     Supports(BTreeSet<usize>),
+    Guards(gatac::Guards),
     Shoulder(Shoulder),
     Insert {
         node: usize,
@@ -227,8 +201,10 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         let panels = wing_shells(model, coarse).unwrap_or_default();
         return Some(Group::Railen { panels, body });
     }
-    let nodes = covers(model, coarse)
-        .or_else(|| mounts(model, coarse))
+    if let Some(guards) = gatac::Guards::find(model, coarse) {
+        return Some(Group::Guards(guards));
+    }
+    let nodes = mounts(model, coarse)
         .or_else(|| wing_shells(model, coarse))
         .or_else(|| split_panel::nacelles(model, coarse))?;
     for &index in &nodes {
@@ -309,9 +285,7 @@ impl Group {
             }
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
             Self::Arms(arms) => return arms.restored(model, coarse, fine, library, spare),
-            Self::Covers(covers) => {
-                return covers.replacements(model, coarse, fine, library, spare);
-            }
+            Self::Covers(set) => return set.replacements(model, coarse, fine, library, spare),
             Self::Delta(delta) => return delta.replacements(model, coarse, fine, library, spare),
             Self::Deck(deck) => return deck.replacements(model, coarse, fine, library, spare),
             Self::Terrapin(flaps) => {
@@ -331,6 +305,7 @@ impl Group {
                     include(BTreeSet::from([node]));
                 }
             }
+            Self::Guards(set) => return set.restore(model, coarse, fine, library, spare),
             Self::Supports(nodes) => {
                 include(nodes);
                 deck::extend_mounts(&mut selected, model, coarse, fine, library, spare);
@@ -347,6 +322,21 @@ impl Group {
         }
         (!selected.is_empty()).then_some(selected)
     }
+}
+
+pub(super) fn with_skin(
+    mut required: BTreeSet<usize>,
+    spare: usize,
+    cost: impl Fn(&BTreeSet<usize>) -> Option<usize>,
+    skin: impl FnOnce() -> Option<BTreeSet<usize>>,
+) -> Option<BTreeSet<usize>> {
+    let remaining = spare.checked_sub(cost(&required)?)?;
+    if let Some(extra) = skin()
+        && cost(&extra).is_some_and(|count| count <= remaining)
+    {
+        required.extend(extra);
+    }
+    Some(required)
 }
 
 pub(super) fn cost(

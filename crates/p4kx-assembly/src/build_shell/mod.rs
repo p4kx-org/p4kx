@@ -17,6 +17,7 @@ mod fan;
 mod flap;
 mod foredeck;
 mod freelancer;
+mod gatac;
 mod hierarchy;
 mod hole;
 mod lining;

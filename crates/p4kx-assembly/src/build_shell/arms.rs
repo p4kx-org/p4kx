@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::contact::Surface;
-use super::{hierarchy, pair, supports};
+use super::{gatac, hierarchy, pair, supports};
 
 const IRONCLAD: [&str; 2] = [
     "objects/spaceships/ships/drak/ironclad/drak_ironclad_ext.mtl",
@@ -16,10 +16,15 @@ const IRONCLAD: [&str; 2] = [
 ];
 const TYILUI: &str = "Objects/Spaceships/Ships/GAMA/tyilui/exterior/gama_tyilui_ext";
 
+enum Skin {
+    Stern(usize),
+    Connection,
+}
+
 pub(super) struct Arms {
     roots: BTreeSet<usize>,
     plate: usize,
-    hull: Option<usize>,
+    skin: Skin,
 }
 
 impl Arms {
@@ -42,7 +47,7 @@ impl Arms {
                 ]
                 .into(),
                 plate,
-                hull: Some(body),
+                skin: Skin::Stern(body),
             }
         } else {
             return None;
@@ -67,7 +72,7 @@ impl Arms {
                 joint("anim_hinge_bottom_right", "geo_arm_bottom_right")?,
             ]
             .into(),
-            hull: None,
+            skin: Skin::Connection,
             plate: joint("geo_connection_plating_a", "geo_surround_plating_a")?,
         })
     }
@@ -100,15 +105,15 @@ impl Arms {
             return None;
         }
         self.roots.insert(self.plate);
-        let cost = |nodes| supports::cost(nodes, model, coarse, fine, library);
-        let remaining = spare.checked_sub(cost(&self.roots)?)?;
-        if let Some(body) = self.hull
-            && let Some(skin) = stern(model, coarse, fine, library, body)
-            && cost(&skin).is_some_and(|extra| extra <= remaining)
-        {
-            self.roots.extend(skin);
-        }
-        Some(self.roots)
+        supports::with_skin(
+            self.roots,
+            spare,
+            |nodes| supports::cost(nodes, model, coarse, fine, library),
+            || match self.skin {
+                Skin::Stern(body) => stern(model, coarse, fine, library, body),
+                Skin::Connection => gatac::connection(model, coarse, fine, library),
+            },
+        )
     }
 }
 

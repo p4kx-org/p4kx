@@ -23,12 +23,34 @@ mod lining;
 mod recessed;
 mod source_checks;
 
-const GUARDS: &[&str] = &[
+const HYUN: &[&str] = &[
     "geo_lg_upper_plate",
     "anim_foot_shin_lower",
     "anim_foot_shin_upper",
     "anim_foot_shin_upper_fold",
     "geo_outer_guard_rotate",
+    "geo_thruster_body_left",
+    "geo_thruster_body_right",
+    "geo_arm_flap_01_body_left",
+    "geo_arm_flap_01_body_right",
+];
+const TYILUI: &[&str] = &[
+    "geo_arm_bottom_left",
+    "geo_arm_bottom_right",
+    "geo_arm_top_left",
+    "geo_arm_top_right",
+    "geo_surround_plating_a",
+    "geo_connection_plating_a",
+    "geo_rear",
+    "geo_metal_framing_rear_d",
+    "dbr_sliding_mechanism_stone_hold_left_lower",
+    "dbr_sliding_mechanism_stone_plate_left_lower",
+    "dbr_sliding_mechanism_stone_hold_left_upper",
+    "dbr_sliding_mechanism_stone_plate_left_upper",
+    "dbr_sliding_mechanism_stone_hold_right_lower",
+    "dbr_sliding_mechanism_stone_plate_right_lower",
+    "dbr_sliding_mechanism_stone_hold_right_upper",
+    "dbr_sliding_mechanism_stone_plate_right_upper",
 ];
 const WINGS: &[&str] = &[
     "dbr_wing_top_right_piece_003",
@@ -51,7 +73,7 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
     let models = ArchiveModels::new(&archive);
     let argo = argo::ArgoShells::new();
     for (entity, level, names) in [
-        ("GAMA_Hyun", 3, GUARDS),
+        ("GAMA_Hyun", 3, HYUN),
         ("GAMA_Railen", 3, WINGS),
         ("GLSN_Shiv", 2, &["dbr_Body_Right_addon"][..]),
         ("GLSN_Shiv", 3, &super::split_panel::NACELLES[..]),
@@ -71,25 +93,24 @@ fn supports_keep_original_geometry_and_sources() -> Result<(), Box<dyn Error>> {
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn tyilui_arm_roots_and_plating_share_the_same_detail_level() -> Result<(), Box<dyn Error>> {
+    check_hull_sections("GAMA_Tyilui", TYILUI)
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn hyun_retains_both_engine_shells_and_landing_covers() -> Result<(), Box<dyn Error>> {
+    check_hull_sections("GAMA_Hyun", HYUN)
+}
+
+fn check_hull_sections(ship: &str, names: &[&str]) -> Result<(), Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let files = ArchiveFiles::new(&archive);
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let models = ArchiveModels::new(&archive);
-    let assembly = joints::hull(&mut resolver, &models, "GAMA_Tyilui", 3)?;
-    check_sources(
-        assembly.root().ok_or("root")?,
-        &models,
-        3,
-        &[
-            "geo_arm_bottom_left",
-            "geo_arm_bottom_right",
-            "geo_arm_top_left",
-            "geo_arm_top_right",
-            "geo_surround_plating_a",
-        ],
-    )
+    let assembly = joints::hull(&mut resolver, &models, ship, 3)?;
+    check_sources(assembly.root().ok_or("root")?, &models, 3, names)
 }
 
 fn check_sources(

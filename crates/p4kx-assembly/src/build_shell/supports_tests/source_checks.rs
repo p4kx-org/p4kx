@@ -74,6 +74,10 @@ fn required_nodes(raw: &Model, names: &[&str]) -> Result<BTreeSet<usize>, Box<dy
 fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
     if names.contains(&"tail_wing_right") {
         Some(&["dmg_body"])
+    } else if names == super::TYILUI {
+        super::TYILUI.get(..5)
+    } else if names == super::HYUN {
+        super::HYUN.get(..5)
     } else if names == super::recessed::IRONCLAD {
         Some(&["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"])
     } else if names.contains(&"Pod_damage") {
