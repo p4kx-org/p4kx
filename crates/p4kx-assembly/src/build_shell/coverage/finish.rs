@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks visible finishes against their reflections across the hull.
+//! Checks visible finishes against the corresponding hull surfaces.
 
 use p4kx_model::{Mesh, Transform};
 
@@ -47,6 +47,37 @@ fn visible(
         })
         .collect(),
     )
+}
+
+/// Checks that a coarse tile hides a nearby underside finish present at both levels.
+pub(in crate::build_shell) fn covered_underside(
+    panel: &Section<'_>,
+    tile: impl Fn(u16) -> bool,
+    skin: impl Fn(u16) -> bool,
+    opaque: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let frame = &panel.frame;
+    let grid = Grid::new(panel.reference_bounds(&skin)?, Layout::Combined);
+    let bottom = |[_, z]: Depth| z;
+    let overlay = visible(frame, panel.coarse, &grid, bottom, &tile, &opaque)?;
+    let shell = visible(frame, panel.coarse, &grid, bottom, &skin, &|id| {
+        !tile(id) && opaque(id)
+    })?;
+    let reference = visible(frame, panel.fine, &grid, bottom, skin, &opaque)?;
+    let rays = overlay.into_iter().zip(shell).zip(reference);
+    let mut matched = 0;
+    for ((outer, old), new) in rays {
+        if !outer.is_finite() {
+            continue;
+        }
+        for gap in [outer - old, outer - new] {
+            if gap <= grid.tolerance || gap > grid.separation {
+                return Some(false);
+            }
+        }
+        matched += 1;
+    }
+    Some(matched >= super::MIN_COMPARISONS)
 }
 
 pub(in crate::build_shell) fn mirrored(

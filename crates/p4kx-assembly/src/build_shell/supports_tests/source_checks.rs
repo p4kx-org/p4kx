@@ -74,6 +74,8 @@ fn first_group(names: &[&str]) -> Option<&'static [&'static str]> {
         Some(&["Pod", "Pod_damage"])
     } else if names.contains(&"spoiler_mid") {
         Some(&["spoiler_mid", "spoiler_mid_guts"])
+    } else if names == super::joints::ASGARD {
+        super::joints::ASGARD.split_last().map(|(_, flaps)| flaps)
     } else if names == super::joints::TERRAPIN {
         Some(&["Flap_Top_left", "Flap_Top_right"])
     } else {

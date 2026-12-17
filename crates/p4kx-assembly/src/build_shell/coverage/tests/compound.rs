@@ -212,6 +212,33 @@ fn recess_requires_a_visible_back_wall_behind_the_rim() -> Result<(), Box<dyn Er
 }
 
 #[test]
+fn overlay_needs_the_same_close_skin_underneath_in_both_levels() -> Result<(), Box<dyn Error>> {
+    let patch = |depth| -> Result<Mesh, Box<dyn Error>> {
+        let mut mesh = panel(depth, 0., 0)?;
+        mesh.submeshes.first_mut().ok_or("tile")?.material_id = 1;
+        Ok(mesh)
+    };
+    let covered = |current: &Mesh, target: &Mesh| {
+        crate::build_shell::coverage::finish::covered_underside(
+            &section(current, target, 0.),
+            |id| id == 1,
+            |id| id == 0,
+            |_| true,
+        )
+    };
+    let protruding = patch(-0.005)?;
+    let skin = panel(0., 1., 0)?;
+    assert_eq!(covered(&protruding, &skin), Some(true));
+    assert_eq!(covered(&protruding, &protruding), Some(false));
+    assert_eq!(covered(&patch(0.005)?, &skin), Some(false));
+    assert_eq!(covered(&patch(-0.1)?, &skin), Some(false));
+    assert_eq!(covered(&panel(-0.005, 0., 1)?, &skin), Some(false));
+    let recessed = panel(0.1, 1., 0)?;
+    assert_eq!(covered(&protruding, &recessed), Some(false));
+    Ok(())
+}
+
+#[test]
 fn mirrored_finishes_require_two_visible_coincident_surfaces() -> Result<(), Box<dyn Error>> {
     let coat = |slot| -> Result<Mesh, Box<dyn Error>> {
         let mut mesh = panel(0., 1., slot)?;

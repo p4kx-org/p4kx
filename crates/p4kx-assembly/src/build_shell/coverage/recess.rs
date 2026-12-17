@@ -4,24 +4,7 @@
 //! Checks the rear depth of an opening relative to its original rim.
 
 use super::compound::Section;
-use super::{Coverage, Faces, Grid, Layout, WorldBox, world_box};
-
-fn rim_bounds(section: &Section<'_>, rim: impl Fn(u16) -> bool) -> Option<WorldBox> {
-    let mesh = section.fine;
-    let mut bounds = None;
-    for range in &mesh.submeshes {
-        if rim(range.material_id) {
-            for &index in mesh.submesh_indices(range)? {
-                let point = *mesh.positions.get(usize::try_from(index).ok()?)?;
-                WorldBox::grow(
-                    &mut bounds,
-                    world_box::transform_point(&section.frame, point),
-                );
-            }
-        }
-    }
-    bounds
-}
+use super::{Coverage, Faces, Grid, Layout, WorldBox};
 
 pub(in crate::build_shell) fn open(
     section: &Section<'_>,
@@ -30,7 +13,7 @@ pub(in crate::build_shell) fn open(
     inner: impl Fn(u16) -> bool,
 ) -> Option<bool> {
     // The central quarter of the width and height lies inside the rim, clear of its bevel.
-    let bounds = rim_bounds(section, rim)?;
+    let bounds = section.reference_bounds(rim)?;
     let [min_x, min_y, min_z] = bounds.min();
     let [max_x, max_y, max_z] = bounds.max();
     let inset = |a: f32, b: f32| (b - a).mul_add(3. / 8., a);

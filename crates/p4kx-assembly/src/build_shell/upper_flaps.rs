@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Keeps the two upper flaps and their supporting wing skins at a common detail level.
+//! Keeps the upper wing flaps with their supporting skins and checks the tail underside.
 
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
-use super::{coverage, hierarchy, pair};
+use super::{coverage, hierarchy, pair, panels, supports};
 use crate::world_box::node_chain;
 
 const EXTERIOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext";
+const COLLECTOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext_wikelo_a.mtl";
 const FLAP: &str = "Tertiary_rough_textured_painted";
 const SKIN: &str = "Primairy_painted_tile_2";
 
@@ -64,12 +65,16 @@ impl Side {
     }
 }
 
-pub(super) struct UpperFlaps([Side; 2]);
+pub(super) struct UpperFlaps {
+    tail: usize,
+    sides: [Side; 2],
+}
 
 impl UpperFlaps {
     pub(super) fn matches(model: &Model, library: &MaterialLibrary) -> bool {
         model.name.eq_ignore_ascii_case("anvl_asgard.cga")
-            && library.path.eq_ignore_ascii_case(EXTERIOR)
+            && (library.path.eq_ignore_ascii_case(EXTERIOR)
+                || library.path.eq_ignore_ascii_case(COLLECTOR))
     }
 
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
@@ -81,26 +86,60 @@ impl UpperFlaps {
         sides
             .iter()
             .all(|side| side.intact(model, coarse, library))
-            .then_some(Self(sides))
+            .then_some(Self { tail, sides })
     }
 
-    pub(super) fn restored(
+    fn tail_cost(
+        &self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+    ) -> Option<usize> {
+        let tile = |id| pair::two_sided(library, id, "Primairy_painted_tile");
+        let skin = |id| pair::two_sided(library, id, "paint_cream_2");
+        let panel =
+            panels::checked_section(model, self.tail, coarse, fine, library, |old, new| {
+                tile(old) && skin(new)
+            })?;
+        if panel
+            .fine
+            .submeshes
+            .iter()
+            .any(|range| tile(range.material_id))
+            || !coverage::finish::covered_underside(&panel, tile, skin, |id| {
+                pair::opaque(library, id).is_some()
+            })?
+        {
+            return None;
+        }
+        panel.extra_vertices()
+    }
+
+    pub(super) fn restore(
         self,
         model: &Model,
         coarse: &Lod,
         fine: &Lod,
         library: &MaterialLibrary,
+        spare: usize,
     ) -> Option<BTreeSet<usize>> {
-        for side in &self.0 {
+        let mut nodes = BTreeSet::new();
+        for side in &self.sides {
             if !side.intact(model, fine, library) || !side.restored(model, coarse, fine, library)? {
                 return None;
             }
+            nodes.extend([side.wing, side.flap]);
         }
-        Some(
-            self.0
-                .into_iter()
-                .flat_map(|side| [side.wing, side.flap])
-                .collect(),
-        )
+        let cost = supports::cost(&nodes, model, coarse, fine, library)?;
+        let remaining = spare.checked_sub(cost)?;
+        if let Some(extra) = self.tail_cost(model, coarse, fine, library) {
+            if extra <= remaining {
+                nodes.insert(self.tail);
+            }
+        } else if library.path.eq_ignore_ascii_case(COLLECTOR) {
+            return None;
+        }
+        Some(nodes)
     }
 }

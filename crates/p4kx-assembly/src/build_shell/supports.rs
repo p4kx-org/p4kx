@@ -288,7 +288,7 @@ impl Group {
         match self {
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
-            Self::UpperFlaps(flaps) => include(flaps.restored(model, coarse, fine, library)?),
+            Self::UpperFlaps(flaps) => return flaps.restore(model, coarse, fine, library, spare),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),
             Self::OpenSkin(node) => {
                 let body = hole::restored(model, node, coarse, fine, library)?;

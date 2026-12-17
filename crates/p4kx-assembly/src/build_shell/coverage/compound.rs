@@ -14,6 +14,19 @@ pub(in crate::build_shell) struct Section<'a> {
 }
 
 impl Section<'_> {
+    pub(super) fn reference_bounds(&self, include: impl Fn(u16) -> bool) -> Option<WorldBox> {
+        let mut bounds = None;
+        for range in &self.fine.submeshes {
+            if include(range.material_id) {
+                for &index in self.fine.submesh_indices(range)? {
+                    let point = *self.fine.positions.get(usize::try_from(index).ok()?)?;
+                    WorldBox::grow(&mut bounds, world_box::transform_point(&self.frame, point));
+                }
+            }
+        }
+        bounds
+    }
+
     pub(in crate::build_shell) const fn extra_vertices(&self) -> Option<usize> {
         self.fine
             .positions
