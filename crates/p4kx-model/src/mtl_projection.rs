@@ -175,6 +175,7 @@ impl Material {
                 | "DIRT"
                 | "NORMAL_MAP"
                 | "PER_VERTEX_CURVATURE"
+                | "SCREENSPACE_LIGHTING"
                 | "SECOND_UVS"
                 | "SURFACE_WATER_RTT"
                 | "THIN_FILM"

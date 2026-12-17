@@ -23,7 +23,12 @@ fn thin_glass(name: &str, gloss: &str) -> TestMtlMaterial {
 #[test]
 fn clear_panes_transmit_light_and_keep_their_blended_fallback() -> TestResult {
     let exterior = thin_glass("outer", "1");
-    let interior = thin_glass("inner", "1").opacity(0.2);
+    let interior = thin_glass("inner", "1")
+        .string_gen_mask(
+            "%SCREENSPACE_LIGHTING%REFRACTION%PER_VERTEX_CURVATURE%SECOND_UVS%SURFACE_WATER_RTT",
+        )
+        .texture("TexSlot6", "glass_canopy_wear.tif")
+        .opacity(0.2);
     let file = TestMtl::multi(&[super::matte("unused"), exterior, interior]).cryxml();
     let (glb, _) = super::export(Some(file))?;
     let root = glb.document.as_json();
@@ -107,6 +112,8 @@ fn transmission_excludes_frosted_masked_and_luminous_surfaces() -> TestResult {
             .string_gen_mask("%REFRACTION"),
         pane().surface_type("glass_dense"),
         pane().string_gen_mask("%NO_REFRACTION"),
+        pane().string_gen_mask("%SCREENSPACE_LIGHTING"),
+        pane().string_gen_mask("%SCREENSPACE_LIGHTING%REFRACTION%BLEND_MASK"),
         pane().string_gen_mask("%REFRACTION%PER_VERTEX_TINT"),
         pane().string_gen_mask("%REFRACTION%BLEND_MASK"),
         pane().string_gen_mask("%REFRACTION%MONITOREFFECTS_VIDEO"),

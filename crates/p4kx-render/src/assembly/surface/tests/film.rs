@@ -45,12 +45,17 @@ fn only_clear_one_sided_panes_reject_back_faces() {
     let mut glass = Material::engine_default();
     glass.shader = "GlassPBR".to_owned();
     glass.surface_type = "glass_thin".to_owned();
-    glass.string_gen_mask = "%NORMAL_MAP%REFRACTION%THIN_FILM".to_owned();
     glass.public_params = vec![("RefractionGloss".to_owned(), "1".to_owned())];
-    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        let surface = super::surface_of(&glass, mode).expect("one-sided pane");
-        assert_eq!(surface.pass, SurfacePass::RefractivePane);
-        assert!(surface.pass.is_translucent());
+    for flags in [
+        "%NORMAL_MAP%REFRACTION%THIN_FILM",
+        "%SCREENSPACE_LIGHTING%REFRACTION%PER_VERTEX_CURVATURE%SECOND_UVS%SURFACE_WATER_RTT",
+    ] {
+        glass.string_gen_mask = flags.to_owned();
+        for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+            let surface = super::surface_of(&glass, mode).expect("one-sided pane");
+            assert_eq!(surface.pass, SurfacePass::RefractivePane);
+            assert!(surface.pass.is_translucent());
+        }
     }
     glass.flags.0 |= TWO_SIDED;
     let both = super::surface_of(&glass, ModelMaterials::Colours).expect("two-sided pane");
