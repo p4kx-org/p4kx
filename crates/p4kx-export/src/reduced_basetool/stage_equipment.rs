@@ -12,8 +12,8 @@ use super::selected_texts::SelectedTexts;
 use super::{
     attachable_modifiers, cargo_grids, cargo_placements, damage_resistance_macros,
     declared_attachment_constraints, declared_ports, durability, entities, item_definitions,
-    manufacturer_definitions, shield_generators, ship_cargo, ship_equipment, suit_armor,
-    vehicle_armor, wearable_fields,
+    manufacturer_definitions, mining_lasers, shield_generators, ship_cargo, ship_equipment,
+    suit_armor, vehicle_armor, wearable_fields,
 };
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::ship_store_pledge::ShipStorePledges;
@@ -50,6 +50,10 @@ pub(super) fn stage(
     tables.table(cargo_placements::PATH, ships.cargo_placements)?;
     tables.table(ship_cargo::PATH, ships.ship_base_facts)?;
 
+    tables.table(
+        mining_lasers::PATH,
+        mining_lasers::collect(parsed, scratch, cancel, &entities.item_targets)?,
+    )?;
     stage_configurations(parsed, scratch, cancel, tables)?;
     Ok(Equipment {
         ship_store_pledges: entities.ship_store_pledges,

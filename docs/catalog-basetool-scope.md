@@ -7,7 +7,7 @@ below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
 published paths below and the scope recorded in each document. The current scope covers
-82 paths and 71 completeness entries.
+83 paths and 72 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
 does not establish an empty dataset. The schema also accepts the two complete
@@ -49,12 +49,13 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 82 accepted dataset and container
-  paths. `catalog.completeness` lists the 71 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 83 accepted dataset and container
+  paths. `catalog.completeness` lists the 72 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all` unless
   the table has a narrower scope.
   `contractLocalities` selects referenced mission localities, `fuelTankOwners`
-  selects resource containers on fuel tank Records, `missileItems` selects
+  selects resource containers on fuel tank Records, `miningLaserItems`
+  selects lasers with matching physical Item definitions, `missileItems` selects
   the matching subset of `explosives`, and `boundStarmapObjects` selects bound
   Starmap Placements. The text and pledge snapshots, source metadata and section
   containers use the overall scope.
@@ -208,6 +209,7 @@ to report its canonical coverage for these Loadouts.
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
 | `itemRadars` | Aim-assist minimum and maximum assignment distances. |
 | `jumpPointConfigurations` | Original largest admitted ship size link and the verified `largestShipSizeCode` when available. |
+| `miningLasers` | All ship and personal mining laser components on exported Items. Test and template Records outside the Item catalog are excluded. Join `ownerGuid` to `definitions.items` by `guid`. Use `ownerRecordIndex` and `componentOrdinal` to distinguish physical components. Keep `throttleLerpSpeed`, `throttleMinimum`, `usesPowerThrottle`, `miningLaserModifiers` and `filterParams`. |
 | `missileConfigurations` | Join to `explosives` by `ownerRecordIndex` and `componentOrdinal` with the same `ownerGuid`. Keep `guidance` (`linearSpeed`, `boostPhaseDuration`, `fuelTankSize`) and `targeting` (`trackingSignalType`, `lockTime`, `lockRangeMin`, `lockRangeMax`, `lockingAngle`). |
 | `missionBoards` | Board type and faction links. |
 | `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
@@ -218,6 +220,16 @@ to report its canonical coverage for these Loadouts.
 | `suitArmor` | Damage-resistance macro link. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
 | `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+
+### Mining laser values
+
+`miningLaserModifiers.value` includes `isOptimalRateGood`, `laserInstability`,
+`optimalChargeWindowSizeModifier`, `optimalChargeWindowRateModifier`,
+`resistanceModifier`, `shatterdamageModifier`, `clusterFactorModifier`
+and `catastrophicChargeWindowRateModifier`. The ore filter uses
+`filterParams.value.filterModifier`. Each numeric modifier retains its
+`sourceType` and numeric `value` cells. Inspect the outer cell state before
+reading them. Absence, a null reference and a present zero are distinct.
 
 ## Declarations
 
@@ -247,7 +259,7 @@ selected data.
 | `factionReputations` | Name, display name, description, background, unique Boolean entityLawful as lawful, NPC status, allies, enemies, alliance and hostility rules, reputation UI context and perk reward links. |
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
-| `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. |
+| `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
 | `manufacturers` | Code, names and description. |
 | `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
@@ -260,6 +272,18 @@ selected data.
 | `starmapAmenities` | Name. |
 | `starmapObjects` | Names, description, type, parent, size, visibility, obstruction/arrival/adoption radii, travel block, amenities, jurisdiction and affiliation. |
 | `starmapTypes` | Name, classification, quantum destination validity and obstacle policy. |
+
+### Cargo container measurements
+
+Read the two sourced measurements on a Cargo attachment under
+`definitions.items.rows[].components.value[].value.value`. The volume keeps
+`sourceType` and the authored unit. The `kind` selects `standardCargoUnits`
+for `standardCargoUnit`, `centiSCU` for `centiCargoUnit` or `microSCU` for
+`microCargoUnit`. A `base` or `unknownUnit` carries no inferred quantity.
+Dimensions use `x`, `y` and `z` in metres. Compare these axes with the grid's
+item size limits and interior dimensions. For example, the 32 SCU processed
+goods container measures 2.5 × 10 × 2.5 m. Other attachment types and older
+exports can omit the pair.
 
 ## Placements and projections
 

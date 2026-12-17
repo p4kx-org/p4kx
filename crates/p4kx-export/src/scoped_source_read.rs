@@ -18,6 +18,14 @@ impl<T> ScopedSourceRead<T> {
         }
     }
 
+    pub(crate) fn blocks_projection(&self) -> bool {
+        !self.selection_complete
+            || self
+                .notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
+    }
+
     pub(crate) fn map<U>(self, convert: impl FnOnce(T) -> U) -> ScopedSourceRead<U> {
         ScopedSourceRead {
             value: convert(self.value),

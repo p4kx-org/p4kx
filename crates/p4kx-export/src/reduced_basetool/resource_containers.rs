@@ -8,16 +8,16 @@ use p4kx_extraction::{CancelToken, SourcedValue};
 use serde::Serialize;
 
 use super::ReducedError;
+use super::cargo_measurements::Capacity;
 use super::cell::Cell;
 use super::completeness;
-use super::component::{Component, ComponentKey};
-use super::number::Number;
+use super::component::{self, Component, ComponentKey};
 use super::record_link::RecordLink;
 use super::record_targets::RecordTargets;
-use crate::catalog_queries::equipment::fuel::{ResourceCapacity, ResourceContainer};
+use crate::catalog_queries::equipment::fuel::ResourceContainer;
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_reference;
-use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
+use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::guid_text::CatalogGuid;
 use crate::source_value_catalog::SourceRecordReference;
 use crate::{CatalogError, Kind};
@@ -37,23 +37,16 @@ pub(super) fn collect(
 ) -> Result<StagedCatalogTable, ReducedError> {
     let owners = tank_owners(parsed, cancel)?;
     parsed.with_resource_containers(CatalogRecordSelection::All, cancel, |snapshot| {
-        completeness::inventory(PATH, snapshot.availability(), snapshot.coverage())?;
-        let mut output = StagedCatalogRows::new(scratch, cancel);
-        let mut selected = 0;
-        for row in snapshot.rows() {
+        component::stage_filtered(PATH, &snapshot, scratch, cancel, |row| {
             let key = ComponentKey::read(row.owner(), PATH)?;
             let Some(guid) = owners.get(&key.record) else {
-                continue;
+                return Ok(None);
             };
             if *guid != key.guid {
                 return Err(ReducedError::IncompleteScope(PATH));
             }
-            selected += 1;
-            output.append(&Container::read(row, resources, groups)?)?;
-        }
-        let table = output.finish(snapshot.availability())?;
-        completeness::rows(PATH, selected, table.len())?;
-        Ok(table)
+            Container::read(row, resources, groups).map(Some)
+        })
     })?
 }
 
@@ -98,7 +91,7 @@ impl<'read> Container<'read> {
     ) -> Result<Self, ReducedError> {
         Ok(Self {
             owner: original.owner().into(),
-            capacity: completeness::cell(PATH, &original.capacity)?.try_map(Capacity::read)?,
+            capacity: Capacity::cell(PATH, &original.capacity)?,
             inclusive_resources: links(
                 &original.inclusive_resources,
                 Kind::ResourceTypes,
@@ -119,61 +112,4 @@ fn links<'read>(
             catalog_reference::actual_kind(source_type) == Some(kind)
         })
     })
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Capacity<'read> {
-    source_type: Cell<&'read str>,
-    #[serde(flatten)]
-    amount: Amount<'read>,
-}
-
-#[derive(Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-enum Amount<'read> {
-    Base,
-    CentiCargoUnit {
-        #[serde(rename = "centiSCU")]
-        centi_scu: Cell<&'read i32>,
-    },
-    MicroCargoUnit {
-        #[serde(rename = "microSCU")]
-        micro_scu: Cell<&'read i32>,
-    },
-    StandardCargoUnit {
-        standard_cargo_units: Cell<Number<'static>>,
-    },
-    UnknownUnit,
-}
-
-impl<'read> Capacity<'read> {
-    fn read(original: &'read ResourceCapacity<'_>) -> Result<Self, ReducedError> {
-        let amount = match original {
-            ResourceCapacity::Base { .. } => Amount::Base,
-            ResourceCapacity::CentiCargoUnit { centi_scu, .. } => Amount::CentiCargoUnit {
-                centi_scu: completeness::cell(PATH, centi_scu)?,
-            },
-            ResourceCapacity::MicroCargoUnit { micro_scu, .. } => Amount::MicroCargoUnit {
-                micro_scu: completeness::cell(PATH, micro_scu)?,
-            },
-            ResourceCapacity::StandardCargoUnit {
-                standard_cargo_units,
-                ..
-            } => Amount::StandardCargoUnit {
-                standard_cargo_units: completeness::cell(PATH, standard_cargo_units)?
-                    .map(Number::from),
-            },
-            ResourceCapacity::UnknownUnit { .. } => Amount::UnknownUnit,
-        };
-        Ok(Self {
-            source_type: completeness::cell(PATH, original.source().source_type())?
-                .map(|name| *name),
-            amount,
-        })
-    }
 }

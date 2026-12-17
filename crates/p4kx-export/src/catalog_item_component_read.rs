@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use p4kx_extraction::{CancelToken, DataForge, DataType, RecordTree, TreeBuilder, Value};
 
-use super::item_definition::ItemDefinition;
+use super::item_definition::{DefinitionFields, ItemDefinition};
 use super::{Component, ItemComponentsRead, ItemEquipmentFamily, OrdnanceOutput, resolution};
 use crate::CatalogError;
 use crate::catalog_number_capture::CapturedNumber;
@@ -71,6 +71,7 @@ pub(crate) fn read<'source, T>(
                 projection,
                 &numbers,
                 &mut result.notes,
+                DefinitionFields::Presentation,
             )?;
             result.rows.numbers = numbers.into_inner();
             let projected = project(&definition, originals, &mut result)?;

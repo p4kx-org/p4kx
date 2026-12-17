@@ -248,6 +248,7 @@ pub(super) enum Selection {
     All,
     ContractLocalities,
     FuelTankOwners,
+    MiningLaserItems,
     MissileItems,
     BoundStarmapObjects,
 }
@@ -255,6 +256,7 @@ pub(super) enum Selection {
 impl Selection {
     pub(super) fn for_path(path: &'static str) -> Self {
         match path {
+            super::mining_lasers::PATH => Self::MiningLaserItems,
             super::missile_tables::EXPLOSIVES => Self::MissileItems,
             super::mission_localities::PATH => Self::ContractLocalities,
             super::resource_containers::PATH => Self::FuelTankOwners,

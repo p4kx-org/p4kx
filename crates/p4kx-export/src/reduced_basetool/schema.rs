@@ -22,6 +22,8 @@ use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
 
+#[path = "schema_cargo_occupancy.rs"]
+mod cargo_occupancy;
 #[path = "schema_jumps.rs"]
 mod jumps;
 #[path = "schema_scope.rs"]
@@ -70,6 +72,7 @@ pub fn basetool_catalog_schema() -> Value {
     let weapon_definitions = weapon_fields::definitions(&mut generator, &state, &guid);
     let mut definitions = generator.definitions().clone();
     definitions.extend(weapon_definitions);
+    definitions.extend(cargo_occupancy::definitions());
     definitions.insert(
         MOUNT_EDITABILITY.to_owned(),
         mount_editability(&counts, &vehicle),
@@ -104,6 +107,10 @@ pub fn basetool_catalog_schema() -> Value {
             ("completeness", scope::completeness()),
         ],
     );
+    envelope(&definitions, &catalog)
+}
+
+fn envelope(definitions: &Map<String, Value>, catalog: &Value) -> Value {
     json!({
         "$schema": DRAFT,
         "$defs": definitions,
@@ -167,9 +174,11 @@ fn table_for(path: &str) -> Value {
         ENDPOINTS => jumps::endpoints(),
         CONNECTIONS => jumps::connections(),
         PRESENTATIONS => blueprint_presentation_table(),
+        super::item_definitions::PATH => cargo_occupancy::items(),
         super::shops::RESOLUTIONS => shop_diagnostics::resolutions(),
         mission_titles::PATH => template_diagnostics::projected_titles(),
         contracts::PATH => template_diagnostics::contracts(),
+        super::mining_lasers::PATH => weapon_fields::lasers(),
         super::weapon_actions::PATH => weapon_fields::actions(),
         super::weapon_combat_bases::PATH => weapon_fields::modes(),
         super::weapon_projectile_ammo_selections::PATH => weapon_fields::selections(),
@@ -224,6 +233,21 @@ fn guid_target_diagnostic(kind: &str, guid: &Schema) -> Value {
     ])
 }
 
+fn float(kind: &str) -> Value {
+    json!({
+        "type": "object",
+        "required": ["type", "finite"],
+        "properties": {
+            "type": {"const": kind},
+            "finite": {"type": ["number", "null"]},
+            "nonFinite": {"type": "string"}
+        },
+        "if": {"properties": {"finite": {"type": "null"}}},
+        "then": {"required": ["nonFinite"]},
+        "else": {"not": {"required": ["nonFinite"]}}
+    })
+}
+
 fn diagnostic_cell(state: &str, value: Value, encryption: Value) -> Value {
     closed_object([
         ("state", json!({"const": state})),
@@ -271,6 +295,15 @@ fn ship_rows(missing_source: &Schema) -> Value {
             "value": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
             "containsEncryptedSource": {"type": ["boolean", "null"]},
             "missingSource": missing_source
+        },
+        "dependentSchemas": {
+            "missingSource": {
+                "properties": {"containsEncryptedSource": {"enum": [true, null]}},
+                "if": {"properties": {"missingSource": {"properties": {
+                    "kind": {"const": "vehicleImplementation"}
+                }}}},
+                "then": {"properties": {"state": {"const": "unreadable"}}}
+            }
         },
         "if": {"properties": {"state": {"const": "present"}}},
         "then": {"properties": {"value": {"type": "array"}}},

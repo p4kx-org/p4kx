@@ -55,7 +55,85 @@ pub(crate) fn authored_manufacturer() -> DataForgeBuilder {
     ))
 }
 
-fn schema(manufacturer_type: TestType) -> DataForgeBuilder {
+pub(super) fn cargo() -> DataForgeBuilder {
+    let standard = TestInstance::new("SStandardCargoUnit")
+        .value("standardCargoUnits", TestValue::Single(32.0));
+    let micro = TestInstance::new("SMicroCargoUnit").value("microSCU", TestValue::Int32(125));
+    let components = vec![
+        container("Cargo", TestValue::Struct(standard)),
+        container("CargoGrid", TestValue::Null),
+        container("Cargo", TestValue::Struct(micro)),
+        container("Cargo", TestValue::Null),
+    ];
+    component_schema()
+        .structure(
+            TestStruct::new(ATTACH_DEF)
+                .field("Type", TestType::String)
+                .field(
+                    "inventoryOccupancyVolume",
+                    TestType::StrongPointer("SBaseCargoUnit".into()),
+                )
+                .field("inventoryOccupancyDimensions", class("Vec3")),
+        )
+        .structure(TestStruct::new("SBaseCargoUnit"))
+        .structure(
+            TestStruct::new("SStandardCargoUnit")
+                .parent("SBaseCargoUnit")
+                .field("standardCargoUnits", TestType::Single),
+        )
+        .structure(
+            TestStruct::new("SMicroCargoUnit")
+                .parent("SBaseCargoUnit")
+                .field("microSCU", TestType::Int32),
+        )
+        .structure(
+            TestStruct::new("Vec3")
+                .field("x", TestType::Single)
+                .field("y", TestType::Single)
+                .field("z", TestType::Single),
+        )
+        .record(item(HIGH, "FixtureCargo", components))
+}
+
+pub(super) fn malformed_cargo() -> DataForgeBuilder {
+    let definition = TestInstance::new(ATTACH_DEF)
+        .value("Type", TestValue::text("Cargo"))
+        .value("inventoryOccupancyVolume", TestValue::text("32"));
+    component_schema()
+        .structure(
+            TestStruct::new(ATTACH_DEF)
+                .field("Type", TestType::String)
+                .field("inventoryOccupancyVolume", TestType::String),
+        )
+        .record(item(
+            HIGH,
+            "FixtureMalformedCargo",
+            vec![attached(definition)],
+        ))
+}
+
+fn container(kind: &str, volume: TestValue) -> TestValue {
+    let dimensions = TestInstance::new("Vec3")
+        .value("x", TestValue::Single(2.5))
+        .value("y", TestValue::Single(10.0))
+        .value("z", TestValue::Single(2.5));
+    let definition = TestInstance::new(ATTACH_DEF)
+        .value("Type", TestValue::text(kind))
+        .value("inventoryOccupancyVolume", volume)
+        .value(
+            "inventoryOccupancyDimensions",
+            TestValue::Struct(dimensions),
+        );
+    attached(definition)
+}
+
+fn attached(definition: TestInstance) -> TestValue {
+    TestValue::Struct(
+        TestInstance::new(ATTACHMENT).value("AttachDef", TestValue::Struct(definition)),
+    )
+}
+
+fn component_schema() -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
         .structure(
@@ -68,6 +146,10 @@ fn schema(manufacturer_type: TestType) -> DataForgeBuilder {
                 .parent(COMPONENT)
                 .field("AttachDef", class(ATTACH_DEF)),
         )
+}
+
+fn schema(manufacturer_type: TestType) -> DataForgeBuilder {
+    component_schema()
         .structure(
             TestStruct::new(ATTACH_DEF)
                 .field("Type", TestType::String)
@@ -134,9 +216,7 @@ fn attachment(grade: i32, manufacturer: TestValue, short_name: TestValue) -> Tes
         .value("RequiredTags", TestValue::text("fixture required tags"))
         .value("Manufacturer", manufacturer)
         .value("Localization", TestValue::Struct(localization));
-    TestValue::Struct(
-        TestInstance::new(ATTACHMENT).value("AttachDef", TestValue::Struct(definition)),
-    )
+    attached(definition)
 }
 
 fn physics() -> TestValue {

@@ -21,12 +21,14 @@ const GUIDANCE: &str = "SGuidanceAndControlParams";
 const TARGETING: &str = "STargetingParams";
 const EXPLOSION: &str = "ExplosionParams";
 
-#[test]
-fn selected_component_rows_preserve_physical_slots_and_cell_states() -> TestResult {
+#[path = "mining_laser_tests.rs"]
+mod mining_lasers;
+
+fn component_document(data: Vec<u8>) -> TestResult<Value> {
     let scratch = tempfile::tempdir()?;
     let input = scratch.path().join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", data).encrypted())
         .write_to(&input)?;
     let archive = Archive::open_with_key(input, Some(test_key()))?;
     let output = scratch.path().join("catalog.json.zst");
@@ -43,6 +45,12 @@ fn selected_component_rows_preserve_physical_slots_and_cell_states() -> TestResu
     jsonschema::validator_for(&schema)?
         .validate(&root)
         .map_err(|error| error.to_string())?;
+    Ok(root)
+}
+
+#[test]
+fn selected_component_rows_preserve_physical_slots_and_cell_states() -> TestResult {
+    let root = component_document(database())?;
     let tables = &root["catalog"]["configurations"];
     let rows = tables["ammoContainers"]["rows"]
         .as_array()

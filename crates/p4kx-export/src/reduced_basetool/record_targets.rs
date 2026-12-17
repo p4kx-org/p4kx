@@ -56,8 +56,12 @@ impl RecordTargets {
         Ok(())
     }
 
+    pub(super) fn contains_index(&self, index: u32) -> bool {
+        self.records.contains_key(&index)
+    }
+
     pub(super) fn verify_index(&self, path: &'static str, index: u32) -> Result<(), ReducedError> {
-        if !self.records.contains_key(&index) {
+        if !self.contains_index(index) {
             return Err(ReducedError::UnresolvedRecordLink { path, index });
         }
         Ok(())

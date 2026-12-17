@@ -20,6 +20,91 @@ use crate::catalog_queries::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn cargo_occupancy_keeps_units_and_physical_dimensions_per_container() -> TestResult {
+    with_queries(&fixture::cargo(), |parsed, scratch| {
+        let reduced = item_definitions::collect(
+            parsed,
+            scratch,
+            None,
+            &mut SelectedTexts::default(),
+            &RecordTargets::default(),
+        )?;
+        let wire = serde_json::to_value(reduced.table)?;
+        let [item] = rows(&wire)? else {
+            return Err("expected one cargo owner".into());
+        };
+        let components = &item["components"]["value"];
+        let standard = &components[0]["value"]["value"];
+        let grid = &components[1]["value"]["value"];
+        let micro = &components[2]["value"]["value"];
+        let empty = &components[3]["value"]["value"];
+        let number = |finite: f32| present(json!({"type": "f32", "finite": finite}));
+        assert_eq!(
+            standard["inventoryOccupancyVolume"],
+            present(json!({
+                "kind": "standardCargoUnit", "sourceType": present("SStandardCargoUnit"),
+                "standardCargoUnits": number(32.0)
+            }))
+        );
+        assert_eq!(
+            standard["inventoryOccupancyDimensions"],
+            present(json!({"x": number(2.5), "y": number(10.0), "z": number(2.5)}))
+        );
+        assert!(
+            grid.get("inventoryOccupancyVolume").is_none()
+                && grid.get("inventoryOccupancyDimensions").is_none(),
+            "a CargoGrid is not a cargo container"
+        );
+        assert_eq!(
+            micro["inventoryOccupancyVolume"],
+            present(json!({
+                "kind": "microCargoUnit", "sourceType": present("SMicroCargoUnit"),
+                "microSCU": present(125)
+            }))
+        );
+        assert_eq!(empty["inventoryOccupancyVolume"]["state"], "null");
+        assert_eq!(
+            empty["inventoryOccupancyDimensions"],
+            standard["inventoryOccupancyDimensions"]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn malformed_cargo_occupancy_only_blocks_the_projection_that_selects_it() -> TestResult {
+    with_queries(&fixture::malformed_cargo(), |parsed, scratch| {
+        parsed.with_item_definitions(CatalogRecordSelection::All, None, |snapshot| {
+            assert_eq!(snapshot.rows().len(), 1);
+            assert!(
+                snapshot.coverage().incomplete_fields.is_empty(),
+                "ordinary item definitions do not select inventory occupancy"
+            );
+        })?;
+        let result = item_definitions::collect(
+            parsed,
+            scratch,
+            None,
+            &mut SelectedTexts::default(),
+            &RecordTargets::default(),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(ReducedError::IncompleteScope(item_definitions::PATH))
+            ),
+            "a string cannot be published as a sourced cargo amount"
+        );
+        Ok(())
+    })
+}
+
+fn present(value: impl Into<Value>) -> Value {
+    let value = value.into();
+    json!({"state": "present", "value": value, "containsEncryptedSource": true})
+}
+
+#[test]
 fn reduced_item_definitions_keep_canonical_order_physical_slots_and_text_domains() -> TestResult {
     with_queries(&fixture::database(), |parsed, scratch| {
         let mut texts = SelectedTexts::default();

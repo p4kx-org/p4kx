@@ -5,7 +5,8 @@ use serde_json::{Map, Value, json};
 
 use super::super::selected_tables::{Selection, is_staged_dataset};
 use super::super::{
-    ammo_containers, location_inventories, missile_tables, mission_localities, resource_containers,
+    ammo_containers, location_inventories, mining_lasers, missile_tables, mission_localities,
+    resource_containers,
 };
 use super::{CONNECTIONS, closed_object, plan};
 
@@ -43,8 +44,9 @@ pub(super) fn profiles() -> Value {
     ]})
 }
 
-const ADDITIONS: [&str; 5] = [
+const ADDITIONS: [&str; 6] = [
     ammo_containers::PATH,
+    mining_lasers::PATH,
     missile_tables::EXPLOSIVES,
     missile_tables::CONFIGS,
     resource_containers::PATH,

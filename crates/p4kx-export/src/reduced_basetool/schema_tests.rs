@@ -11,6 +11,8 @@ use super::basetool_catalog_schema;
 use crate::contract::SCHEMA_VERSION;
 use crate::ship_store_pledge::ship_store_pledges;
 
+#[path = "schema_cargo_occupancy_tests.rs"]
+mod cargo_occupancy_tests;
 #[path = "schema_jump_tests.rs"]
 mod jump_tests;
 #[path = "schema_scope_tests.rs"]

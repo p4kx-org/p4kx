@@ -98,6 +98,7 @@ fn verify_document(root: &Value) -> TestResult {
         ("loadouts", "all"),
         ("configurations.ammoContainers", "all"),
         ("configurations.explosives", "missileItems"),
+        ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),
         ("configurations.resourceContainers", "fuelTankOwners"),
         ("definitions.missionLocalities", "contractLocalities"),

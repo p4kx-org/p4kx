@@ -36,6 +36,14 @@ fn vehicle_tags_distinguish_empty_missing_and_unavailable() -> TestResult {
     let schema = super::super::super::schema::basetool_catalog_schema();
     let validator = jsonschema::validator_for(&schema)?;
     let mut invalid = document;
+    invalid["catalog"]["ships"][0]["itemPortTags"]["containsEncryptedSource"] = json!(false);
+    assert!(!validator.is_valid(&invalid));
+    invalid["catalog"]["ships"][0]["itemPortTags"]["containsEncryptedSource"] = Value::Null;
+    invalid["catalog"]["ships"][0]["itemPortTags"]["state"] = json!("present");
+    invalid["catalog"]["ships"][0]["itemPortTags"]["value"] = json!([]);
+    assert!(!validator.is_valid(&invalid));
+    invalid["catalog"]["ships"][0]["itemPortTags"]["state"] = json!("unreadable");
+    invalid["catalog"]["ships"][0]["itemPortTags"]["value"] = Value::Null;
     let row = invalid["catalog"]["ships"][1]
         .as_object_mut()
         .ok_or("ship row")?;

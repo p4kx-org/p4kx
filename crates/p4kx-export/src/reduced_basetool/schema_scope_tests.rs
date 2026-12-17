@@ -7,9 +7,10 @@ use super::{TestResult, basetool_catalog_schema, fixture};
 
 const INVENTORIES: &str = "placements.locationInventories";
 
-const ADDITIONS: [&str; 5] = [
+const ADDITIONS: [&str; 6] = [
     "configurations.ammoContainers",
     "configurations.explosives",
+    "configurations.miningLasers",
     "configurations.missileConfigurations",
     "configurations.resourceContainers",
     "definitions.missionLocalities",
@@ -92,6 +93,7 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
     for (path, selection) in [
         ("configurations.ammoContainers", "all"),
         ("configurations.explosives", "missileItems"),
+        ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),
         ("configurations.resourceContainers", "fuelTankOwners"),
         ("definitions.missionLocalities", "contractLocalities"),

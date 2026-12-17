@@ -5,7 +5,7 @@ use p4kx_extraction::DecimalU64;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Value, json};
 
-use super::TABLE;
+use super::{TABLE, closed_object, diagnostic_cell};
 use crate::catalog_queries::equipment::{DistanceUnit, DpsUnit};
 use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments;
 use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments::DeclaredContainer;
@@ -13,6 +13,8 @@ use crate::catalog_v3::catalog_ammo_bindings::weapon_attachments::UnplacedReason
 use crate::catalog_v3::catalog_item_alignment::PhysicalPort;
 
 const BEAM: &str = "BasetoolBeamInputs";
+const LASER: &str = "BasetoolMiningLaser";
+const MODIFIER: &str = "BasetoolMiningModifier";
 const MODEL: &str = "BasetoolModeInputs";
 const SELECTION: &str = "BasetoolSelectionInputs";
 
@@ -20,7 +22,7 @@ pub(super) fn definitions(
     generator: &mut SchemaGenerator,
     state: &Schema,
     guid: &Schema,
-) -> [(String, Value); 3] {
+) -> [(String, Value); 5] {
     let inputs = Inputs {
         state,
         ordinal: generator.subschema_for::<DecimalU64>(),
@@ -28,12 +30,18 @@ pub(super) fn definitions(
     let port = generator.subschema_for::<PhysicalPort>();
     [
         (BEAM.to_owned(), inputs.beam()),
+        (LASER.to_owned(), inputs.laser(guid)),
+        (MODIFIER.to_owned(), inputs.modifier()),
         (MODEL.to_owned(), inputs.model()),
         (
             SELECTION.to_owned(),
             inputs.selection(guid, &port, generator),
         ),
     ]
+}
+
+pub(super) fn lasers() -> Value {
+    table(&json!({"$ref": format!("#/$defs/{LASER}")}))
 }
 
 pub(super) fn actions() -> Value {
@@ -99,18 +107,42 @@ impl Inputs<'_> {
     }
 
     fn number(&self, kind: &str) -> Value {
-        self.cell(&json!({
-            "type": "object",
-            "required": ["type", "finite"],
-            "properties": {
-                "type": {"const": kind},
-                "finite": {"type": ["number", "null"]},
-                "nonFinite": {"type": "string"}
-            },
-            "if": {"properties": {"finite": {"type": "null"}}},
-            "then": {"required": ["nonFinite"]},
-            "else": {"not": {"required": ["nonFinite"]}}
-        }))
+        self.cell(&super::float(kind))
+    }
+
+    fn modifier(&self) -> Value {
+        self.cell(&closed_object([
+            ("sourceType", self.cell(&json!({"type": "string"}))),
+            ("value", self.number("f32")),
+        ]))
+    }
+
+    fn laser(&self, guid: &Schema) -> Value {
+        let owner = |value| diagnostic_cell("present", value, json!({"type": ["boolean", "null"]}));
+        let index = || owner(json!({"type": "integer", "minimum": 0, "maximum": u32::MAX}));
+        let flag = || self.cell(&json!({"type": "boolean"}));
+        let modifier = || json!({"$ref": format!("#/$defs/{MODIFIER}")});
+        let modifiers = closed_object([
+            ("isOptimalRateGood", flag()),
+            ("laserInstability", modifier()),
+            ("optimalChargeWindowSizeModifier", modifier()),
+            ("resistanceModifier", modifier()),
+            ("shatterdamageModifier", modifier()),
+            ("clusterFactorModifier", modifier()),
+            ("optimalChargeWindowRateModifier", modifier()),
+            ("catastrophicChargeWindowRateModifier", modifier()),
+        ]);
+        let filter = closed_object([("filterModifier", modifier())]);
+        closed_object([
+            ("ownerGuid", owner(json!(guid))),
+            ("ownerRecordIndex", index()),
+            ("componentOrdinal", index()),
+            ("throttleLerpSpeed", self.number("f32")),
+            ("throttleMinimum", self.number("f32")),
+            ("usesPowerThrottle", flag()),
+            ("miningLaserModifiers", self.cell(&modifiers)),
+            ("filterParams", self.cell(&filter)),
+        ])
     }
 
     fn beam(&self) -> Value {
