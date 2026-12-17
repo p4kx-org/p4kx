@@ -90,7 +90,7 @@ pub(super) const ASGARD_WINGS: &[&str] = &[
     "decal_wing_upper_right",
 ];
 
-pub(super) const ASGARD_GROUPS: [&[&str]; 3] = [
+pub(super) const ASGARD_GROUPS: [&[&str]; 4] = [
     &["Tail"],
     &[
         "Engine_RL_Split",
@@ -106,6 +106,7 @@ pub(super) const ASGARD_GROUPS: [&[&str]; 3] = [
         "DM_Engine_FR_Split",
         "Lights_Engine_FR_Split",
     ],
+    &["Nose_Shell", "dmg_Nose"],
 ];
 
 #[test]

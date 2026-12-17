@@ -53,7 +53,7 @@ pub(super) fn replacements(
             left.checked_sub(original.checked_sub(current)?)
         })
     };
-    for group in [nacelles, nose, underside] {
+    for group in [nacelles, nose, underside, front_legs, upper_vents, deck] {
         if let Some(nodes) = group(model, coarse, fine, library)
             && let Some(spare) = charge(&nodes, remaining)
         {
@@ -134,4 +134,89 @@ fn underside(
         group.insert(flap);
     }
     Some(group)
+}
+
+fn structure(library: &MaterialLibrary, id: u16) -> bool {
+    lining(library, id)
+        || library.material(id).is_some_and(|m| {
+            m.name == "Damage_Internal_Structure"
+                && m.shader.eq_ignore_ascii_case("Illum")
+                && m.flags.two_sided()
+                && pair::masked(m)
+        })
+}
+
+fn front_legs(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let body = hierarchy::unique(model, "body")?;
+    let leg = |side: &str| {
+        let name = format!("Front_{side}_leg");
+        let shell = hierarchy::child(model, body, &name)?;
+        let liner = hierarchy::child(model, shell, &format!("dmg_{name}"))?;
+        Some([
+            panels::section(model, shell, coarse, fine, library)?,
+            panels::section(model, liner, coarse, fine, library)?,
+        ])
+    };
+    let legs = [leg("left")?, leg("right")?];
+    compound::paired(
+        &legs,
+        |id| pair::two_sided(library, id, "Panel_LF_Metal_A"),
+        |id| structure(library, id),
+        [Outside::Upper; 2],
+    )?
+    .then(|| legs.iter().flatten().map(|s| s.fine.node).collect())
+}
+
+fn upper_vents(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let mut group = BTreeSet::new();
+    for (side, pivot) in [
+        ("left", "pivot_vent_flap_left"),
+        ("right", "pivot_vent_flap_top_right"),
+    ] {
+        let parent = hierarchy::unique(model, pivot)?;
+        let flap = hierarchy::child(model, parent, &format!("mesh_vent_flap_top_{side}"))?;
+        let lining = hierarchy::child(model, parent, &format!("dmg_vent_flap_top_{side}"))?;
+        let skin = panels::section(model, flap, coarse, fine, library)?;
+        panels::section(model, lining, coarse, fine, library)?;
+        if !compound::outward(
+            &[skin],
+            |id| pair::two_sided(library, id, "Panel_LF_Metal_A"),
+            |id| pair::two_sided(library, id, "Ext_Panel_Tile_Paint_Dark_B"),
+            Outside::Upper,
+        )? {
+            return None;
+        }
+        group.extend([flap, lining]);
+    }
+    Some(group)
+}
+
+fn deck(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let [shell, backing] = Pair::named(model, "body", "dmg_body")?.nodes();
+    let pair = [
+        panels::section(model, shell, coarse, fine, library)?,
+        panels::section(model, backing, coarse, fine, library)?,
+    ];
+    compound::backed(
+        &pair,
+        |id| pair::opaque(library, id).is_some(),
+        |id| structure(library, id),
+        Outside::Upper,
+    )?
+    .then_some([shell, backing].into())
 }

@@ -16,6 +16,42 @@ const AVENGER: [&str; 2] = [
 const PITBULL: &str = "objects/spaceships/ships/drak/pitbull/exterior/drak_pitbull_ext";
 const TIP: &str = "Panel_LF_Paint_Tertiary_C";
 
+fn hornet_body(model: &Model, library: &MaterialLibrary) -> Option<usize> {
+    let (root, paints): (&str, &[&str]) = if model.name.eq_ignore_ascii_case("ANVL_Hornet.cga") {
+        (
+            "ANVL_Hornet",
+            &[
+                "objects/spaceships/ships/anvl/hornet/anvl_hornet",
+                r"objects\spaceships\ships\anvl\hornet\f7c_r\anvl_hornet_f7c_r.mtl",
+                r"objects\spaceships\ships\anvl\hornet\f7c_s\anvl_hornet_f7c_s.mtl",
+                r"objects\spaceships\ships\anvl\hornet\f7c\anvl_hornet_f7c_wildfire.mtl",
+            ],
+        )
+    } else if model.name.eq_ignore_ascii_case("ANVL_Hornet_F7CM.cga") {
+        (
+            "ANVL_Hornet_F7CM",
+            &[
+                r"objects\spaceships\ships\anvl\hornet\f7cm\anvl_hornet_f7cm.mtl",
+                r"objects\spaceships\ships\anvl\hornet\f7cm\anvl_hornet_f7cm_valentines.mtl",
+            ],
+        )
+    } else if model.name.eq_ignore_ascii_case("ANVL_Hornet_F7A_MK1.cga") {
+        (
+            "ANVL_Hornet_F7A_MK1",
+            &["objects/spaceships/ships/anvl/hornet/f7a_mk1/anvl_hornet_f7_mk1_a.mtl"],
+        )
+    } else {
+        return None;
+    };
+    if !paints
+        .iter()
+        .any(|path| library.path.eq_ignore_ascii_case(path))
+    {
+        return None;
+    }
+    hierarchy::child(model, hierarchy::unique(model, root)?, "Body")
+}
+
 pub(super) enum OpenSkin {
     Triangle(usize),
     Nose(usize),
@@ -28,13 +64,8 @@ impl OpenSkin {
         if coarse.level != 3 {
             return None;
         }
-        if model.name.eq_ignore_ascii_case("ANVL_Hornet_F7A_MK1.cga")
-            && library.path.eq_ignore_ascii_case(
-                "objects/spaceships/ships/anvl/hornet/f7a_mk1/anvl_hornet_f7_mk1_a.mtl",
-            )
-        {
-            let root = hierarchy::unique(model, "ANVL_Hornet_F7A_MK1")?;
-            return hierarchy::child(model, root, "Body").map(Self::Inset);
+        if let Some(body) = hornet_body(model, library) {
+            return Some(Self::Inset(body));
         }
         if model.name.eq_ignore_ascii_case("AEGS_Avenger.cga")
             && AVENGER

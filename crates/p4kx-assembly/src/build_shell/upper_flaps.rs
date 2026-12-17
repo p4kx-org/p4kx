@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Checks the upper wing flaps, tail underside and nacelle skins.
+//! Checks the upper wing flaps, tail underside, nacelle skins and nose roof.
 
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Model};
 
 use self::engines::Mount;
+use super::coverage::compound::{self, Outside};
 use super::{coverage, hierarchy, pair, panels, supports};
 use crate::world_box::node_chain;
 
@@ -18,6 +19,7 @@ const COLLECTOR: &str = "objects/spaceships/ships/anvl/asgard/anvl_asgard_ext_wi
 const FLAP: &str = "Tertiary_rough_textured_painted";
 const SKIN: &str = "Primairy_painted_tile_2";
 const TILE: &str = "Primairy_painted_tile";
+const PLASTIC: &str = "Secondary_rough_textured_plastic";
 
 struct Side {
     flap: usize,
@@ -71,9 +73,12 @@ impl Side {
         library: &MaterialLibrary,
     ) -> Option<usize> {
         let carries_trim = |lod| {
-            Some(pair::mesh(lod, self.decal)?.submeshes.iter().any(|s| {
-                pair::opaque(library, s.material_id) == Some("Secondary_rough_textured_plastic")
-            }))
+            Some(
+                pair::mesh(lod, self.decal)?
+                    .submeshes
+                    .iter()
+                    .any(|s| pair::opaque(library, s.material_id) == Some(PLASTIC)),
+            )
         };
         if carries_trim(coarse)? || !carries_trim(fine)? {
             return None;
@@ -165,6 +170,44 @@ impl UpperFlaps {
         panel.extra_vertices()
     }
 
+    fn nose_roof(
+        &self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<[usize; 2]> {
+        let nose = hierarchy::unique(model, "Nose")?;
+        if model.nodes.get(self.tail)?.parent != Some(nose) {
+            return None;
+        }
+        let shell = hierarchy::child(model, nose, "Nose_Shell")?;
+        let inside = hierarchy::child(model, nose, "dmg_Nose")?;
+        let lining = panels::section(model, inside, coarse, fine, library)?;
+        let paint = panels::checked_section(model, shell, coarse, fine, library, |old, new| {
+            pair::two_sided(library, old, PLASTIC)
+                && pair::two_sided(library, new, "Secondary_painted_tile")
+        })?;
+        let cost = paint
+            .extra_vertices()?
+            .checked_add(lining.extra_vertices()?)?;
+        if cost > spare {
+            return None;
+        }
+        let tile = |id| pair::two_sided(library, id, TILE);
+        let backing = |id| {
+            library.material(id).is_some_and(|m| {
+                m.name == "internal_pom_alpha"
+                    && m.shader.eq_ignore_ascii_case("Illum")
+                    && m.flags.two_sided()
+                    && pair::masked(m)
+            })
+        };
+        compound::backed(&[paint, lining], tile, backing, Outside::Upper)?
+            .then_some([shell, inside])
+    }
+
     pub(super) fn restore(
         self,
         model: &Model,
@@ -194,12 +237,15 @@ impl UpperFlaps {
         } else if library.path.eq_ignore_ascii_case(COLLECTOR) {
             return None;
         }
-        let wings = self.sides.map(|side| side.wing);
+        let wings = self.sides.each_ref().map(|side| side.wing);
         for mount in [Mount::Wings(wings), Mount::Nose] {
             if let Some((engines, spare)) = mount.restore(model, coarse, fine, library, remaining) {
                 remaining = spare;
                 nodes.extend(engines);
             }
+        }
+        if let Some(roof) = self.nose_roof(model, coarse, fine, library, remaining) {
+            nodes.extend(roof);
         }
         Some(nodes)
     }

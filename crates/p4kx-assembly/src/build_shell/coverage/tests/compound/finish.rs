@@ -93,6 +93,16 @@ fn mirrored_recess_requires_two_visible_inward_shifts_within_one_cell() -> Resul
         )
     };
     assert_eq!(inset(&coat(0.03, 1)?), Some(true));
+    let mut strip = coat(0.03, 1)?;
+    for [x, y, _] in &mut strip.positions {
+        *x *= 0.06;
+        *y *= 0.1;
+    }
+    assert_eq!(inset(&strip), Some(true));
+    for [_, y, _] in &mut strip.positions {
+        *y *= 0.25;
+    }
+    assert_eq!(inset(&strip), Some(false));
     for depth in [-0.03, 0., 0.0005, 0.1] {
         assert_eq!(inset(&coat(depth, 1)?), Some(false), "depth {depth}");
     }

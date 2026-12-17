@@ -94,7 +94,13 @@ pub(in crate::build_shell) fn mirrored(
     opaque: impl Fn(u16) -> bool,
 ) -> Option<bool> {
     let bounds = bounds(panel)?;
-    let grid = Grid::new(bounds, Layout::Lined);
+    let grid = match change {
+        DepthChange::Flush => Grid::new(bounds, Layout::Lined),
+        // Narrow recessed strips need two samples per axis within a standard cell.
+        DepthChange::Recessed => {
+            Grid::with_resolution(bounds, Layout::Lined, 2 * super::COMBINED_RESOLUTION)
+        }
+    };
     if f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance {
         return Some(false);
     }

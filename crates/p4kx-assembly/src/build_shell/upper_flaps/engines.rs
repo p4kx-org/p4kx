@@ -7,10 +7,9 @@ use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
+use super::PLASTIC;
 use crate::build_shell::coverage::compound::{self, Outside};
 use crate::build_shell::{hierarchy, pair, panels};
-
-const PLASTIC: &str = "Secondary_rough_textured_plastic";
 
 fn carries(mesh: &Mesh, library: &MaterialLibrary, role: &str) -> bool {
     mesh.submeshes.iter().any(|s| {
