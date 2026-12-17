@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_model::{Lod, Model};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::{Loaded, Models, Outcome};
 use crate::build::issue;
@@ -59,10 +59,53 @@ fn split_arm(model: &Model, lod: &Lod) -> bool {
         })
 }
 
+fn wheel_panel(model: &Model, lod: &Lod) -> Option<u16> {
+    let [mesh] = lod.meshes.as_slice() else {
+        return None;
+    };
+    let [panel] = mesh.submeshes.as_slice() else {
+        return None;
+    };
+    let name = &model.nodes.get(mesh.node)?.name;
+    (lod.level == 3
+        && mesh.origin()?.lod == lod.level
+        && panel.index_count > 0
+        && panel.index_count == mesh.indices.len()
+        && (name.eq_ignore_ascii_case("AEGS_Avenger_LandingGear_Front")
+            || name.eq_ignore_ascii_case("AEGS_Avenger_LandingGear_Back")))
+    .then_some(panel.material_id)
+}
+
+// A simplified wheel uses the black panel finish for the whole strut and tyre.
+fn wheel_finishes(library: &MaterialLibrary, panel: u16, mesh: &Mesh) -> bool {
+    let has_role = |id, role: &str| {
+        library.material(id).is_some_and(|material| {
+            material.name.eq_ignore_ascii_case(role)
+                && material.is_surface_shader()
+                && !material.hidden()
+                && material.opacity > 0.0
+        })
+    };
+    let uses_panel = mesh
+        .submeshes
+        .iter()
+        .any(|sub| sub.material_id == panel && sub.index_count > 0);
+    uses_panel
+        && has_role(panel, "Black_Panels")
+        && ["aluminium", "pipes_cables", "powderpaint_dark"]
+            .iter()
+            .all(|role| {
+                mesh.submeshes
+                    .iter()
+                    .any(|sub| sub.index_count > 0 && has_role(sub.material_id, role))
+            })
+}
+
 #[derive(Clone, Copy)]
 enum Repair {
     PrimaryUvs,
     Articulation,
+    Wheel(u16),
 }
 
 impl Repair {
@@ -80,7 +123,7 @@ impl Repair {
         if missing_link(&gear.model, lod) || split_arm(&gear.model, lod) {
             return Some(Self::Articulation);
         }
-        None
+        wheel_panel(&gear.model, lod).map(Self::Wheel)
     }
 
     fn replacement(
@@ -92,7 +135,7 @@ impl Repair {
     ) -> Result<Option<Loaded>, ModelFailure> {
         let mut next_level = match self {
             Self::PrimaryUvs => Some(0),
-            Self::Articulation => coarse.level.checked_sub(1),
+            Self::Articulation | Self::Wheel(_) => coarse.level.checked_sub(1),
         };
         while let Some(level) = next_level {
             let base = Loaded::from_provided(provider.model(path, level)?);
@@ -105,6 +148,23 @@ impl Repair {
             let complete = match self {
                 Self::PrimaryUvs => coarse.meshes.len() == fine.meshes.len(),
                 Self::Articulation => !missing_link(&base.model, fine),
+                Self::Wheel(panel) => {
+                    let (Some(name), [mesh]) = (
+                        gear.model.material_library.as_deref(),
+                        fine.meshes.as_slice(),
+                    ) else {
+                        break;
+                    };
+                    if fine.level != level || mesh.origin().is_none_or(|origin| origin.lod != level)
+                    {
+                        break;
+                    }
+                    let materials = provider.library(&gear.entry, name);
+                    let intact = materials
+                        .library()
+                        .is_some_and(|library| wheel_finishes(library, panel, mesh));
+                    return Ok(intact.then_some(base));
+                }
             };
             if complete {
                 return Ok(Some(base));
@@ -201,3 +261,6 @@ pub(crate) fn restore(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
