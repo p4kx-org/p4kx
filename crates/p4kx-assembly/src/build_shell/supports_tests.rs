@@ -51,6 +51,7 @@ const TYILUI: &[&str] = &[
     "dbr_sliding_mechanism_stone_plate_right_lower",
     "dbr_sliding_mechanism_stone_hold_right_upper",
     "dbr_sliding_mechanism_stone_plate_right_upper",
+    "body",
 ];
 const WINGS: &[&str] = &[
     "dbr_wing_top_right_piece_003",

@@ -105,15 +105,24 @@ impl Arms {
             return None;
         }
         self.roots.insert(self.plate);
-        supports::with_skin(
-            self.roots,
-            spare,
-            |nodes| supports::cost(nodes, model, coarse, fine, library),
-            || match self.skin {
-                Skin::Stern(body) => stern(model, coarse, fine, library, body),
-                Skin::Connection => gatac::connection(model, coarse, fine, library),
-            },
-        )
+        let cost = |nodes: &BTreeSet<usize>| supports::cost(nodes, model, coarse, fine, library);
+        match self.skin {
+            Skin::Stern(body) => supports::with_skin(self.roots, spare, cost, || {
+                stern(model, coarse, fine, library, body)
+            }),
+            Skin::Connection => {
+                let roots = self.roots.len();
+                let plated = supports::with_skin(self.roots, spare, cost, || {
+                    gatac::connection(model, coarse, fine, library)
+                })?;
+                if plated.len() == roots {
+                    return Some(plated);
+                }
+                supports::with_skin(plated, spare, cost, || {
+                    gatac::body(model, coarse, fine, library)
+                })
+            }
+        }
     }
 }
 

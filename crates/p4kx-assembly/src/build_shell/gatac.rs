@@ -117,6 +117,16 @@ pub(super) fn connection(
     Some(group)
 }
 
+pub(super) fn body(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+) -> Option<BTreeSet<usize>> {
+    let hull = hierarchy::unique(model, "body")?;
+    fills_gap(model, hull, coarse, fine, library).then(|| [hull].into())
+}
+
 fn housings(
     model: &Model,
     coarse: &Lod,

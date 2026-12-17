@@ -118,18 +118,25 @@ pub(super) fn budget(
     if names.contains(&"Front_Bot") {
         return argo_budget(raw, selected, fine, lib, complete, select);
     }
+    let exact = |nodes: &BTreeSet<usize>| -> Result<usize, Box<dyn Error>> {
+        let limit = supports::cost(nodes, raw, selected, fine, lib).ok_or("group cost")?;
+        assert_eq!(&select(limit), nodes);
+        Ok(limit)
+    };
     let mut partial = select(added.checked_sub(1).ok_or("empty group")?);
+    if names == super::TYILUI {
+        assert!(complete.remove(&hierarchy::unique(raw, "body").ok_or("body")?));
+        assert_eq!(partial, complete);
+        partial = select(exact(&complete)?.checked_sub(1).ok_or("plating budget")?);
+    }
     let expected = if let Some(first) = first_group(names) {
         required_nodes(raw, first)?
     } else if names == super::joints::STINGRAY {
         let wings = required_nodes(raw, &["body", "wing_left", "wing_right"])?;
         assert_eq!(partial, wings);
-        let cost = supports::cost(&wings, raw, selected, fine, lib).ok_or("wing set")?;
-        assert_eq!(select(cost), wings);
+        exact(&wings)?;
         let cover = required_nodes(raw, &["body", "flap_component_bay"])?;
-        let limit = supports::cost(&cover, raw, selected, fine, lib).ok_or("cover")?;
-        assert_eq!(select(limit), cover);
-        partial = select(limit.checked_sub(1).ok_or("cover budget")?);
+        partial = select(exact(&cover)?.checked_sub(1).ok_or("cover budget")?);
         required_nodes(raw, &["body"])?
     } else if names.iter().any(|n| n.starts_with("mesh_door_fan_")) {
         assert!(complete.remove(&hierarchy::unique(raw, "Nose").ok_or("nose")?));
@@ -140,9 +147,7 @@ pub(super) fn budget(
             assert!(wings.remove(&hierarchy::unique(raw, part).ok_or("hull section")?));
         }
         assert_eq!(partial, wings);
-        let cost = supports::cost(&wings, raw, selected, fine, lib).ok_or("wings cost")?;
-        assert_eq!(select(cost), wings);
-        partial = select(cost.checked_sub(1).ok_or("wings")?);
+        partial = select(exact(&wings)?.checked_sub(1).ok_or("wings")?);
         required_nodes(raw, &["WingFlap_Right", "Wingflap_Left"])?
     } else if names == super::WINGS {
         assert!(complete.remove(&hierarchy::unique(raw, "body").ok_or("body")?));
