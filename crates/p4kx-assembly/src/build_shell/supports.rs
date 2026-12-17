@@ -308,7 +308,7 @@ impl Group {
                 include([body].into());
             }
             Self::Fairing(part) => part.restore(model, coarse, fine, library, include),
-            Self::Arms(arms) => include(arms.restored(model, fine, library)?),
+            Self::Arms(arms) => return arms.restored(model, coarse, fine, library, spare),
             Self::Covers(covers) => {
                 return covers.replacements(model, coarse, fine, library, spare);
             }

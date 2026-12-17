@@ -5,10 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_model::{Lod, MaterialLibrary, Model};
+use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
 use super::contact::Surface;
-use super::{hierarchy, pair};
+use super::{hierarchy, pair, supports};
 
 const IRONCLAD: [&str; 2] = [
     "objects/spaceships/ships/drak/ironclad/drak_ironclad_ext.mtl",
@@ -19,6 +19,7 @@ const TYILUI: &str = "Objects/Spaceships/Ships/GAMA/tyilui/exterior/gama_tyilui_
 pub(super) struct Arms {
     roots: BTreeSet<usize>,
     plate: usize,
+    hull: Option<usize>,
 }
 
 impl Arms {
@@ -32,7 +33,8 @@ impl Arms {
                 .iter()
                 .any(|path| library.path.eq_ignore_ascii_case(path))
         {
-            let plate = hierarchy::child(model, hierarchy::unique(model, "body")?, "body_mid")?;
+            let body = hierarchy::unique(model, "body")?;
+            let plate = hierarchy::child(model, body, "body_mid")?;
             Self {
                 roots: [
                     hierarchy::child(model, plate, "vtol_nacelle_left")?,
@@ -40,6 +42,7 @@ impl Arms {
                 ]
                 .into(),
                 plate,
+                hull: Some(body),
             }
         } else {
             return None;
@@ -64,6 +67,7 @@ impl Arms {
                 joint("anim_hinge_bottom_right", "geo_arm_bottom_right")?,
             ]
             .into(),
+            hull: None,
             plate: joint("geo_connection_plating_a", "geo_surround_plating_a")?,
         })
     }
@@ -87,13 +91,68 @@ impl Arms {
     pub(super) fn restored(
         mut self,
         model: &Model,
+        coarse: &Lod,
         fine: &Lod,
         library: &MaterialLibrary,
+        spare: usize,
     ) -> Option<BTreeSet<usize>> {
         if !self.matches(model, fine, library, true) {
             return None;
         }
         self.roots.insert(self.plate);
+        let cost = |nodes| supports::cost(nodes, model, coarse, fine, library);
+        let remaining = spare.checked_sub(cost(&self.roots)?)?;
+        if let Some(body) = self.hull
+            && let Some(skin) = stern(model, coarse, fine, library, body)
+            && cost(&skin).is_some_and(|extra| extra <= remaining)
+        {
+            self.roots.extend(skin);
+        }
         Some(self.roots)
     }
+}
+
+fn stern(
+    model: &Model,
+    coarse: &Lod,
+    fine: &Lod,
+    library: &MaterialLibrary,
+    body: usize,
+) -> Option<BTreeSet<usize>> {
+    let finish = |mesh: &Mesh, name| {
+        mesh.submeshes
+            .iter()
+            .any(|s| s.index_count > 0 && pair::opaque(library, s.material_id) == Some(name))
+    };
+    let current = pair::mesh(coarse, body)?;
+    let source = pair::mesh(fine, body)?;
+    if current.origin()?.lod != coarse.level
+        || model.nodes.get(body)?.is_helper()
+        || finish(current, "Panel_LF_Tile_Yellow")
+        || !finish(source, "Panel_LF_Tile_Yellow")
+    {
+        return None;
+    }
+    let panels = hierarchy::child(model, body, "body_pieces_dbrs")?;
+    let mut nodes = BTreeSet::from([body]);
+    for name in [
+        "dbr_engine_fairing_018",
+        "dbr_engine_fairing_043",
+        "dbr_rear_lower_detatch_panel_004",
+        "dbr_rear_lower_detatch_panel_003",
+        "dbr_rear_lower_detatch_panel_01",
+        "dbr_rear_lower_detatch_panel_02",
+    ] {
+        let id = hierarchy::child(model, panels, name)?;
+        let panel = pair::mesh(fine, id)?;
+        if model.nodes.get(id)?.is_helper()
+            || pair::mesh(coarse, id).is_some()
+            || !finish(panel, "Panel_LF_Paint_Secondary_A")
+            || !finish(panel, "Damage_Internal_Structure")
+        {
+            return None;
+        }
+        nodes.insert(id);
+    }
+    Some(nodes)
 }

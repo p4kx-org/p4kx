@@ -10,6 +10,19 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use super::{joints, joints::hull, source_checks};
 use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
+pub(super) const IRONCLAD: &[&str] = &[
+    "body_mid",
+    "vtol_nacelle_left",
+    "vtol_nacelle_right",
+    "body",
+    "dbr_engine_fairing_018",
+    "dbr_engine_fairing_043",
+    "dbr_rear_lower_detatch_panel_004",
+    "dbr_rear_lower_detatch_panel_003",
+    "dbr_rear_lower_detatch_panel_01",
+    "dbr_rear_lower_detatch_panel_02",
+];
+
 fn check(
     resolver: &mut LoadoutResolver<'_>,
     models: &ArchiveModels<'_>,
@@ -54,9 +67,8 @@ fn recessed_hull_surfaces_keep_the_original_sections() -> Result<(), Box<dyn Err
     let underside = ["Pod", "Pod_damage", "Body_Panels_02", "Body_Damage"];
     verify("BANU_Defender", 3, 2, &underside)?;
     verify("DRAK_Cutlass_Red", 3, 2, &["Body"])?;
-    let gondolas = ["body_mid", "vtol_nacelle_left", "vtol_nacelle_right"];
     for ship in ["DRAK_Ironclad", "DRAK_Ironclad_Assault"] {
-        verify(ship, 3, 2, &gondolas)?;
+        verify(ship, 3, 2, IRONCLAD)?;
     }
     for ship in ["MRAI_Pulse", "MRAI_Pulse_LX", "MRAI_Pulse_Collector_Civ"] {
         verify(ship, 3, 2, &["nose", "dmg_body_front"])?;
