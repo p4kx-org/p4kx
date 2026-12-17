@@ -10,7 +10,7 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use super::{joints, joints::hull, source_checks};
 use crate::{ArchiveFiles, ArchiveModels, LoadoutResolver, ModelProvider};
 
-pub(super) const PULSE_GROUPS: [&[&str]; 3] = [
+pub(super) const PULSE_GROUPS: [&[&str]; 4] = [
     &["nose", "dmg_body_front"],
     &[
         "component_housing_mesh",
@@ -22,6 +22,14 @@ pub(super) const PULSE_GROUPS: [&[&str]; 3] = [
         "body_spoiler_lower_mesh",
         "dmg_body_spoiler_lower_mesh",
         "body_spoiler_lower_sponsors",
+    ],
+    &[
+        "body_spoiler_upper_left_mesh",
+        "dmg_body_spoiler_upper_mesh_a_debris",
+        "body_spoiler_upper_left_sponsor",
+        "body_spoiler_upper_right_mesh",
+        "dmg_body_spoiler_upper_mesh_a",
+        "body_spoiler_upper_right_sponsor",
     ],
 ];
 

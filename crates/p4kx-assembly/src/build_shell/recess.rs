@@ -3,6 +3,8 @@
 
 //! Retains paired recesses and underside panels in rigid hulls.
 
+mod pulse;
+
 use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
@@ -87,101 +89,6 @@ fn lining(library: &MaterialLibrary, id: u16) -> bool {
     })
 }
 
-struct PulseCover {
-    panel: Pair,
-    sponsor: usize,
-    plug: Option<usize>,
-}
-
-impl PulseCover {
-    fn housing(model: &Model, body: usize) -> Option<Self> {
-        let joint = hierarchy::child(model, body, "component_housing")?;
-        let panel = Pair::named(
-            model,
-            "component_housing_mesh",
-            "dmg_component_housing_mesh",
-        )?;
-        let [shell, _] = panel.nodes();
-        if model.nodes.get(shell)?.parent != Some(joint) {
-            return None;
-        }
-        Some(Self {
-            panel,
-            sponsor: hierarchy::child(model, shell, "component_housing_sponsor")?,
-            plug: Some(hierarchy::child(
-                model,
-                shell,
-                "component_housing_plug_mesh",
-            )?),
-        })
-    }
-
-    fn spoiler(model: &Model, body: usize) -> Option<Self> {
-        let panel = Pair::named(
-            model,
-            "body_spoiler_lower_mesh",
-            "dmg_body_spoiler_lower_mesh",
-        )?;
-        let [shell, _] = panel.nodes();
-        if model.nodes.get(shell)?.parent != Some(body) {
-            return None;
-        }
-        Some(Self {
-            panel,
-            sponsor: hierarchy::child(model, shell, "body_spoiler_lower_sponsors")?,
-            plug: None,
-        })
-    }
-
-    fn cost(
-        &self,
-        model: &Model,
-        coarse: &Lod,
-        fine: &Lod,
-        library: &MaterialLibrary,
-        spare: usize,
-    ) -> Option<usize> {
-        let section = |node| panels::section(model, node, coarse, fine, library);
-        let [shell, inner] = self.panel.nodes();
-        let parts = [section(shell)?, section(inner)?];
-        let print = section(self.sponsor)?;
-        let [range] = print.fine.submeshes.as_slice() else {
-            return None;
-        };
-        let material = library.material(range.material_id)?;
-        if range.index_count == 0 || material.name != "sponsors" || !pair::masked(material) {
-            return None;
-        }
-        let mut cost = print.extra_vertices()?;
-        for part in &parts {
-            cost = cost.checked_add(part.extra_vertices()?)?;
-        }
-        if let Some(node) = self.plug {
-            let plug = pair::mesh(fine, node)?;
-            let [surface] = plug.submeshes.as_slice() else {
-                return None;
-            };
-            if pair::mesh(coarse, node).is_some()
-                || model.nodes.get(node)?.is_helper()
-                || plug.origin()?.lod != fine.level
-                || !pair::usable(plug, library)
-                || pair::opaque(library, surface.material_id) != Some("Panel_Tile_Paint_Dark_A")
-            {
-                return None;
-            }
-            cost = cost.checked_add(plug.positions.len())?;
-        }
-        (cost <= spare
-            && compound::backed(
-                &parts,
-                |id| pair::opaque(library, id) == Some("tintable"),
-                |id| lining(library, id),
-                Outside::Upper,
-            )?)
-        .then_some(cost)
-    }
-}
-
 impl Recess {
     pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Self> {
         if !matches!(coarse.level, 2 | 3) {
@@ -257,7 +164,7 @@ impl Recess {
         mut spare: usize,
     ) -> Option<BTreeSet<usize>> {
         let mut selected = BTreeSet::new();
-        let pulse = matches!(self, Self::Underside(_)) && coarse.level == 3;
+        let restore_pulse = matches!(self, Self::Underside(_)) && coarse.level == 3;
         let other = self.adjacent(model);
         for group in [Some(self), other].into_iter().flatten() {
             if let Some(cost) = group.restored(model, coarse, fine, library, spare) {
@@ -265,19 +172,8 @@ impl Recess {
                 spare -= cost;
             }
         }
-        if pulse && let Some(body) = hierarchy::unique(model, "body") {
-            let covers = [
-                PulseCover::housing(model, body),
-                PulseCover::spoiler(model, body),
-            ];
-            for cover in covers.into_iter().flatten() {
-                if let Some(cost) = cover.cost(model, coarse, fine, library, spare) {
-                    selected.extend(cover.panel.nodes());
-                    selected.insert(cover.sponsor);
-                    selected.extend(cover.plug);
-                    spare -= cost;
-                }
-            }
+        if restore_pulse {
+            pulse::restore(model, coarse, fine, library, spare, &mut selected);
         }
         (!selected.is_empty()).then_some(selected)
     }
