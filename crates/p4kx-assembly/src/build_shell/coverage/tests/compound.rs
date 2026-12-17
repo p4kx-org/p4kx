@@ -354,3 +354,30 @@ fn overlapping_skin_masks_hidden_lining_at_the_seam() -> Result<(), Box<dyn Erro
     assert_eq!(visible(0.5), Some(true));
     Ok(())
 }
+
+#[test]
+fn port_finish_requires_the_same_exposed_stern_surface() -> Result<(), Box<dyn Error>> {
+    let grey = panel(0., 1., 0)?;
+    let matches = |target: &Mesh| {
+        let mut part = section(&grey, target, 0.);
+        part.frame.rows.rotate_right(1);
+        crate::build_shell::coverage::finish::port_stern(
+            &part,
+            |id| id == 0,
+            |id| id == 1,
+            |_| true,
+        )
+    };
+    let mut paint = panel(0., 1., 1)?;
+    assert_eq!(matches(&paint), Some(true));
+    assert_eq!(matches(&grey), Some(false));
+    assert_eq!(matches(&panel(0.1, 1., 1)?), Some(false));
+    paint.submeshes.first_mut().ok_or("port face")?.material_id = 2;
+    assert_eq!(matches(&paint), Some(false));
+    let mut bow = panel(0., 1., 1)?;
+    for point in &mut bow.positions {
+        point[0] += 0.5;
+    }
+    assert_eq!(matches(&bow), Some(false));
+    Ok(())
+}

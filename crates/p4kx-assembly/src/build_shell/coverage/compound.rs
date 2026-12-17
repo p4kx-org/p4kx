@@ -207,7 +207,7 @@ pub(in crate::build_shell) enum Outside {
 }
 
 impl Outside {
-    fn plane(self, coverage: &Coverage) -> &[super::Depth] {
+    pub(super) fn plane(self, coverage: &Coverage) -> &[super::Depth] {
         let [xy, yz, _] = &coverage.planes;
         match self {
             Self::Upper | Self::Lower => xy,
@@ -215,7 +215,7 @@ impl Outside {
         }
     }
 
-    const fn depth(self, [positive, negative]: super::Depth) -> f64 {
+    pub(super) const fn depth(self, [positive, negative]: super::Depth) -> f64 {
         match self {
             Self::Upper | Self::Right => positive,
             Self::Lower | Self::Left => negative,

@@ -5,8 +5,8 @@
 
 use p4kx_model::{Mesh, Transform};
 
-use super::compound::Section;
-use super::{Coverage, Depth, Faces, Grid, Layout, WorldBox, world_box};
+use super::compound::{Outside, Section};
+use super::{Coverage, Faces, Grid, Layout, WorldBox, world_box};
 
 fn bounds(panel: &Section<'_>) -> Option<WorldBox> {
     let points = panel
@@ -26,7 +26,7 @@ fn visible(
     frame: &Transform,
     mesh: &Mesh,
     grid: &Grid,
-    depth: impl Fn(Depth) -> f64,
+    outside: Outside,
     finish: impl Fn(u16) -> bool,
     opaque: &impl Fn(u16) -> bool,
 ) -> Option<Vec<f64>> {
@@ -35,11 +35,11 @@ fn visible(
     let rest = Coverage::of(mesh, grid, frame, Faces::Both, &|id| {
         !finish(id) && opaque(id)
     })?;
-    let rays = coat.planes.first()?.iter().zip(rest.planes.first()?);
+    let rays = outside.plane(&coat).iter().zip(outside.plane(&rest));
     Some(
         rays.map(|(&paint, &base)| {
-            let surface = depth(paint);
-            if surface > depth(base) + grid.tolerance {
+            let surface = outside.depth(paint);
+            if surface > outside.depth(base) + grid.tolerance {
                 surface
             } else {
                 f64::NEG_INFINITY
@@ -58,7 +58,7 @@ pub(in crate::build_shell) fn covered_underside(
 ) -> Option<bool> {
     let frame = &panel.frame;
     let grid = Grid::new(panel.reference_bounds(&skin)?, Layout::Combined);
-    let bottom = |[_, z]: Depth| z;
+    let bottom = Outside::Lower;
     let overlay = visible(frame, panel.coarse, &grid, bottom, &tile, &opaque)?;
     let shell = visible(frame, panel.coarse, &grid, bottom, &skin, &|id| {
         !tile(id) && opaque(id)
@@ -91,7 +91,7 @@ pub(in crate::build_shell) fn mirrored(
     if f64::from(bounds.min()[0] + bounds.max()[0]).abs() > grid.tolerance {
         return Some(false);
     }
-    let bottom = |[_, z]: Depth| z;
+    let bottom = Outside::Lower;
     let before = visible(&panel.frame, panel.coarse, &grid, bottom, original, &opaque)?;
     let after = visible(
         &panel.frame,
@@ -129,7 +129,7 @@ pub(in crate::build_shell) fn asymmetric(
     for value in lateral {
         *value = -*value;
     }
-    let top = |[z, _]: Depth| z;
+    let top = Outside::Upper;
     let candidate =
         |frame: &Transform, mesh: &Mesh| visible(frame, mesh, &grid, top, &replacement, &opaque);
     let before = visible(&right.frame, right.coarse, &grid, top, original, &opaque)?;
@@ -149,4 +149,34 @@ pub(in crate::build_shell) fn asymmetric(
         }
     }
     Some(confirmed(matched, paired))
+}
+
+/// Requires coincident, exposed finishes on the port side of the aft quarter.
+pub(in crate::build_shell) fn port_stern(
+    panel: &Section<'_>,
+    original: impl Fn(u16) -> bool,
+    replacement: impl Fn(u16) -> bool,
+    opaque: impl Fn(u16) -> bool,
+) -> Option<bool> {
+    let hull = bounds(panel)?;
+    let [x, y, z] = hull.max();
+    let [_, aft, _] = hull.min();
+    let region = WorldBox::around([hull.min(), [x, aft + (y - aft) / 4.0, z]])?;
+    // The thin strip spans only a few rows of the side projection.
+    let grid = Grid::with_resolution(region, Layout::Combined, 2 * super::COMBINED_RESOLUTION);
+    let frame = &panel.frame;
+    let before = visible(frame, panel.coarse, &grid, Outside::Left, original, &opaque)?;
+    let after = visible(
+        frame,
+        panel.fine,
+        &grid,
+        Outside::Left,
+        replacement,
+        &opaque,
+    )?;
+    let matches = before
+        .into_iter()
+        .zip(after)
+        .filter(|(a, b)| (a - b).abs() <= grid.tolerance);
+    Some(matches.count() >= super::MIN_COMPARISONS)
 }

@@ -143,6 +143,7 @@ fn shell_finish(mesh: &Mesh, library: &MaterialLibrary) -> bool {
 
 pub(super) enum Group {
     Arms(Arms),
+    Cabin(lining::Cabin),
     UpperFlaps(UpperFlaps),
     Dorsal(Dorsal),
     Terrapin(Panels),
@@ -200,14 +201,9 @@ pub(super) fn find(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Op
         .or_else(|| Foredeck::find(model, coarse, library).map(Group::Foredeck))
         .or_else(|| Stern::find(model, coarse, library).map(Group::Stern))
         .or_else(|| Cladding::find(model, coarse, library).map(Group::Cladding))
+        .or_else(|| lining::missing(model, coarse, library).map(Group::Cabin))
     {
         return Some(group);
-    }
-    if let Some(node) = lining::missing(model, coarse, library) {
-        return Some(Group::Insert {
-            node,
-            accepts: lining::complete,
-        });
     }
     if UpperFlaps::matches(model, library) {
         return UpperFlaps::find(model, coarse, library).map(Group::UpperFlaps);
@@ -287,6 +283,7 @@ impl Group {
         };
         match self {
             Self::Nose(nose) => return nose.replacements(model, coarse, fine, library, spare),
+            Self::Cabin(cabin) => return cabin.replacements(model, coarse, fine, library, spare),
             Self::Cladding(skin) => return skin.replacements(model, coarse, fine, library, spare),
             Self::UpperFlaps(flaps) => return flaps.restore(model, coarse, fine, library, spare),
             Self::Finish(id) => return panels::finish(model, id, coarse, fine, library, spare),

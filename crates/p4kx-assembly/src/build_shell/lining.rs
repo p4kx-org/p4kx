@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Matches the rigid cockpit lining behind the two 85X canopy panes.
+//! Matches the 85X cockpit lining and the finish along the port stern.
+
+use std::collections::BTreeSet;
 
 use p4kx_model::{Lod, MaterialLibrary, Mesh, Model};
 
-use super::{hierarchy, pair, windscreen};
+use super::{coverage, hierarchy, pair, panels, supports, windscreen};
 
 const EXTERIOR: &str = "Objects/Spaceships/Ships/ORIG/85X/ORIG_85x";
 const LINING: &str = "internals_POM";
 const TRIM: &str = "interior_gubs";
 
-pub(super) fn missing(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<usize> {
+pub(super) struct Cabin {
+    body: usize,
+    lining: usize,
+}
+
+pub(super) fn missing(model: &Model, coarse: &Lod, library: &MaterialLibrary) -> Option<Cabin> {
     if !model.name.eq_ignore_ascii_case("ORIG_85x.cga")
         || !library.path.eq_ignore_ascii_case(EXTERIOR)
     {
@@ -47,7 +54,7 @@ pub(super) fn missing(model: &Model, coarse: &Lod, library: &MaterialLibrary) ->
     ["glass", "glass_interior"]
         .iter()
         .all(|name| windscreen::has_pane(glass, library, name))
-        .then_some(lining)
+        .then_some(Cabin { body, lining })
 }
 
 pub(super) fn complete(mesh: &Mesh, library: &MaterialLibrary) -> bool {
@@ -67,4 +74,36 @@ pub(super) fn complete(mesh: &Mesh, library: &MaterialLibrary) -> bool {
         }
     }
     lining && trim
+}
+
+impl Cabin {
+    pub(super) fn replacements(
+        self,
+        model: &Model,
+        coarse: &Lod,
+        fine: &Lod,
+        library: &MaterialLibrary,
+        spare: usize,
+    ) -> Option<BTreeSet<usize>> {
+        let lining = pair::mesh(fine, self.lining)?;
+        if !complete(lining, library) {
+            return None;
+        }
+        let mut selected = BTreeSet::from([self.lining]);
+        let remaining =
+            spare.checked_sub(supports::cost(&selected, model, coarse, fine, library)?)?;
+        if let Some(shell) = panels::section(model, self.body, coarse, fine, library)
+            && shell.fine.origin() == lining.origin()
+            && shell.extra_vertices().is_some_and(|cost| cost <= remaining)
+            && coverage::finish::port_stern(
+                &shell,
+                |id| pair::two_sided(library, id, "Grey"),
+                |id| pair::two_sided(library, id, "Dark"),
+                |id| pair::opaque(library, id).is_some(),
+            ) == Some(true)
+        {
+            selected.insert(self.body);
+        }
+        Some(selected)
+    }
 }
