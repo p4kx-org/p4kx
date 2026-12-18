@@ -18,6 +18,8 @@ mod audio_playback;
 mod audio_preview;
 mod audio_preview_origins;
 mod banking;
+mod catalog_basetool_model;
+mod catalog_basetool_window;
 mod catalog_location_configuration;
 mod catalog_model;
 mod catalog_publication;

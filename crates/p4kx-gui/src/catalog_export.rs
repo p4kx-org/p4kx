@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+mod basetool_run;
 mod job;
 mod name;
 mod refusal;
+mod run;
+mod standard_run;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
-use p4kx_export::{CatalogPhase, CatalogProgress, CatalogPublicationMode, CatalogSummary, Filter};
+use p4kx_export::{
+    BasetoolCatalogSummary, CatalogPhase, CatalogProgress, CatalogPublicationMode, CatalogSummary,
+    Filter,
+};
 
 pub use job::{CatalogExport, CatalogExportStatus};
-pub(crate) use job::{refused, refused_gzip, start};
-pub(crate) use name::{is_gzip, normalised_catalog_file};
+pub(crate) use job::{refused, refused_gzip, refused_name, start, start_basetool};
+pub(crate) use name::{is_gzip, is_json_zst, normalised_catalog_file};
 
 use crate::read_gate::ReadGate;
 
@@ -23,6 +29,18 @@ pub(crate) const MARKER_CATALOG_FILE: &str = "p4kx-catalog.markers.json.zst";
 
 /// The distinct filename proposed for explicitly requested diagnostic catalogs.
 pub const DIAGNOSTIC_CATALOG_FILE: &str = "p4kx-catalog.diagnostic.json.zst";
+
+/// The proposed file name for the reduced Basetool catalog.
+pub const BASETOOL_CATALOG_FILE: &str = "p4kx-basetool-catalog.json.zst";
+
+/// The catalog a job writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogProfile {
+    /// The P4KX catalog, published under the given policy.
+    Standard(CatalogPublicationMode),
+    /// The reduced Basetool catalog, written only when every selected dataset is complete.
+    Basetool,
+}
 
 /// The selection and publication policy of one catalog job.
 #[derive(Debug, Default)]
@@ -74,6 +92,27 @@ impl CatalogExportSummary {
     /// Returns what the catalog holds: the counts per kind, the texts and the size.
     #[must_use]
     pub const fn summary(&self) -> &CatalogSummary {
+        &self.summary
+    }
+}
+
+/// The outcome of a reduced Basetool catalog that was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BasetoolExportSummary {
+    file: PathBuf,
+    summary: BasetoolCatalogSummary,
+}
+
+impl BasetoolExportSummary {
+    /// Returns the catalog file written.
+    #[must_use]
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    /// Returns the format, its version and the decoded and compressed sizes.
+    #[must_use]
+    pub const fn summary(&self) -> &BasetoolCatalogSummary {
         &self.summary
     }
 }

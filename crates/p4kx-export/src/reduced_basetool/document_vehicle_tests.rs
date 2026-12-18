@@ -214,6 +214,7 @@ fn assert_refused(folder: &Path, archive: &Archive, expected: &str) -> TestResul
     .err()
     .ok_or("the independent source failure must refuse publication")?;
     assert_eq!(error.to_string(), expected);
+    assert!(error.is_refusal(), "an incomplete scope is a refusal");
     assert!(
         !factory_called,
         "the failed input never reaches publication"

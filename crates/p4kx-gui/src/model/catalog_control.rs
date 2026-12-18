@@ -7,10 +7,13 @@ use std::sync::Arc;
 use p4kx_extraction::{ProvenanceMode, is_same_file};
 
 use super::Model;
-use crate::catalog_export::{is_gzip, normalised_catalog_file, refused, refused_gzip, start};
+use crate::catalog_export::{
+    is_gzip, is_json_zst, normalised_catalog_file, refused, refused_gzip, refused_name, start,
+    start_basetool,
+};
 #[cfg(feature = "test-hooks")]
 use crate::hold::Pause;
-use crate::{CatalogExport, CatalogExportOptions, RecordTreeStatus};
+use crate::{CatalogExport, CatalogExportOptions, CatalogProfile, EntryIndex, RecordTreeStatus};
 
 /// The P4KX catalog of the window: the running or finished catalog.
 #[derive(Debug, Default)]
@@ -60,38 +63,70 @@ impl Model {
         provenance_mode: ProvenanceMode,
         wake: impl Fn() + Send + 'static,
     ) -> bool {
-        if self.check_archive() || !self.catalog_available() {
-            return false;
-        }
-        let Some(browser) = &self.browser else {
+        let profile = CatalogProfile::Standard(options.publication_mode);
+        let Some((index, file)) = self.catalog_target(file, profile) else {
             return false;
         };
-        let file = normalised_catalog_file(file);
         if is_gzip(&file) {
             self.catalog.run = Some(refused_gzip(file, options.publication_mode));
             return false;
         }
-        if is_same_file(&file, browser.archive_index().path()) {
-            self.catalog.run = Some(refused(file, options.publication_mode));
-            return false;
-        }
-        let index = Arc::clone(browser.shared_index());
         #[cfg(feature = "test-hooks")]
-        let run = start(
-            &index,
-            file,
-            options,
-            provenance_mode,
-            wake,
-            self.catalog
-                .gate
-                .take()
-                .map_or_else(Pause::default, Pause::at),
-        );
+        let run = start(&index, file, options, provenance_mode, wake, self.pause());
         #[cfg(not(feature = "test-hooks"))]
         let run = start(&index, file, options, provenance_mode, wake);
         self.catalog.run = Some(run);
         true
+    }
+
+    /// Starts the reduced Basetool catalog of the open Archive and calls `wake` when it ends.
+    /// Normalizes the filename like [`Model::start_catalog`] and refuses a name that does not
+    /// end in `.json.zst`; a refusal writes nothing.
+    pub fn start_basetool_catalog(
+        &mut self,
+        file: PathBuf,
+        wake: impl Fn() + Send + 'static,
+    ) -> bool {
+        let Some((index, file)) = self.catalog_target(file, CatalogProfile::Basetool) else {
+            return false;
+        };
+        if !is_json_zst(&file) {
+            self.catalog.run = Some(refused_name(file));
+            return false;
+        }
+        #[cfg(feature = "test-hooks")]
+        let run = start_basetool(&index, file, wake, self.pause());
+        #[cfg(not(feature = "test-hooks"))]
+        let run = start_basetool(&index, file, wake);
+        self.catalog.run = Some(run);
+        true
+    }
+
+    /// Returns the index of the open Archive and the normalised `file` when a catalog can start
+    /// there; keeps the refusal of a `file` that is the open Archive.
+    fn catalog_target(
+        &mut self,
+        file: PathBuf,
+        profile: CatalogProfile,
+    ) -> Option<(Arc<EntryIndex>, PathBuf)> {
+        if self.check_archive() || !self.catalog_available() {
+            return None;
+        }
+        let browser = self.browser.as_ref()?;
+        let file = normalised_catalog_file(file);
+        if is_same_file(&file, browser.archive_index().path()) {
+            self.catalog.run = Some(refused(file, profile));
+            return None;
+        }
+        Some((Arc::clone(browser.shared_index()), file))
+    }
+
+    #[cfg(feature = "test-hooks")]
+    fn pause(&mut self) -> Pause {
+        self.catalog
+            .gate
+            .take()
+            .map_or_else(Pause::default, Pause::at)
     }
 
     /// Makes the next P4KX catalog wait once it started building, until the returned hold is

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::catalog_export::{CATALOG_FILE, DIAGNOSTIC_CATALOG_FILE, MARKER_CATALOG_FILE};
+use crate::catalog_export::{
+    BASETOOL_CATALOG_FILE, CATALOG_FILE, DIAGNOSTIC_CATALOG_FILE, MARKER_CATALOG_FILE,
+};
 use crate::{ComparisonSide, QueryExportFormat};
 
 /// A dialog the host shows for the window.
@@ -35,6 +37,8 @@ pub enum Dialog {
     FullCatalogFile,
     /// Picks the file of an explicitly requested diagnostic P4KX catalog.
     DiagnosticCatalogFile,
+    /// Picks the file the reduced Basetool catalog is written to.
+    BasetoolCatalogFile,
     /// Picks the GLB file a model is exported to.
     ModelFile,
     /// Picks the GLB file an Entity is exported to.
@@ -59,6 +63,7 @@ impl Dialog {
             Self::CatalogFile => Some(MARKER_CATALOG_FILE),
             Self::FullCatalogFile => Some(CATALOG_FILE),
             Self::DiagnosticCatalogFile => Some(DIAGNOSTIC_CATALOG_FILE),
+            Self::BasetoolCatalogFile => Some(BASETOOL_CATALOG_FILE),
             _ => None,
         }
     }

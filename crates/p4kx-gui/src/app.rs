@@ -195,6 +195,11 @@ impl App {
                     move || ctx.request_repaint(),
                 );
             }
+            Some((Dialog::BasetoolCatalogFile, path)) => {
+                let ctx = ui.ctx().clone();
+                self.model
+                    .start_basetool_catalog(path, move || ctx.request_repaint());
+            }
             Some((Dialog::ComparisonArchive(side), path)) => {
                 self.model.comparison_mut().set_archive(side, path);
             }

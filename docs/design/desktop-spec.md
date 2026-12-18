@@ -323,7 +323,7 @@ wie der Tab „Text". Schlägt die Umwandlung fehl, steht der Grund in `color-da
 „Text" und „Hex" zeigen die Daten weiter. „Kopieren" kopiert im Tab „XML" das umgewandelte XML.
 
 **D.20 P4KX-Katalog im Export-Menü ohne eigenen Dialog.** Unter „Record-Export …“ stehen
-drei Einträge. Sie sind gesperrt, solange DataForge fehlt, das Laden fehlgeschlagen ist oder
+vier Einträge. Sie sind gesperrt, solange DataForge fehlt, das Laden fehlgeschlagen ist oder
 bereits ein Katalog erstellt wird. Jeder Eintrag öffnet den Speichern-Dialog des Systems (D.3).
 
 | Menüeintrag | Dateivorschlag | Format |
@@ -331,6 +331,15 @@ bereits ein Katalog erstellt wird. Jeder Eintrag öffnet den Speichern-Dialog de
 | P4KX-Katalog … | `p4kx-catalog.markers.json.zst` | Marker |
 | P4KX-Katalog mit vollständigen Herkunftsbelegen … | `p4kx-catalog.json.zst` | Vollständige Herkunft |
 | P4KX-Diagnosekatalog … | `p4kx-catalog.diagnostic.json.zst` | Marker |
+| Basetool-Katalog … | `p4kx-basetool-catalog.json.zst` | Reduziertes Basetool-Format v1 |
+
+Der Basetool-Katalog nutzt dieselben Fenster in derselben Form. Seine Titel nennen ihn
+ausdrücklich. Er hat keine Record-Zählung, darum zeigt der Fortschritt beim Bauen den Spinner
+mit „Baue den Basetool-Katalog …“ statt des Balkens. Die Zusammenfassung zeigt in `color-gray-1`
+Format und Version, die komprimierte und die entpackte Größe in Dezimaleinheiten und die Datei.
+Verweigert der Erzeuger die Veröffentlichung, nennt das Gefahrenfenster „Basetool-Katalog
+abgelehnt“ die nicht bestandene Prüfung in `color-danger-text`. Ein Name ohne `.json.zst` startet
+nichts und wird im Gefahrenfenster erklärt. Neue Farben, Maße und Bauteile gibt es nicht.
 
 Der Export beginnt nach der Dateiauswahl. Die Diagnosefreigabe gilt nur für diesen Auftrag.
 

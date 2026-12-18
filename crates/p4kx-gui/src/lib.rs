@@ -83,8 +83,9 @@ pub use audio::{
 };
 pub use browser::{Browser, EntryRow, EntryRowKind, HitLine, TreeNode, TreeRow};
 pub use catalog_export::{
-    CATALOG_FILE, CatalogExport, CatalogExportOptions, CatalogExportProgress, CatalogExportStage,
-    CatalogExportStatus, CatalogExportSummary, DIAGNOSTIC_CATALOG_FILE,
+    BASETOOL_CATALOG_FILE, BasetoolExportSummary, CATALOG_FILE, CatalogExport,
+    CatalogExportOptions, CatalogExportProgress, CatalogExportStage, CatalogExportStatus,
+    CatalogExportSummary, CatalogProfile, DIAGNOSTIC_CATALOG_FILE,
 };
 pub use channel_list::ChannelList;
 pub use characters::{
@@ -177,13 +178,13 @@ pub use sounds::{
 };
 pub use tags::{TagRow, TagsStatus, TagsTab, TagsView};
 pub use texts::{
-    AboutText, ArchiveKeyText, AssemblyExportText, AudioText, CatalogText, ChangeExtractionText,
-    CharacterText, ComparisonText, ContainerText, ContentSearchText, DataForgeText, DiffText,
-    EntityText, ExtractionText, FolderConversionText, GroupText, ImageText, IncomingText,
-    LocalizationText, ModelExportText, ModelInfoText, ModelText, OutputTargetText, ProtectionText,
-    QueryText, RecordChangeText, RecordExportText, RecordLanguageText, RecordSearchText,
-    RecordText, RenameText, SchemaText, ScrollText, SoundsText, TagsText, Text, Texts, UiText,
-    XmlText,
+    AboutText, ArchiveKeyText, AssemblyExportText, AudioText, BasetoolText, CatalogText,
+    ChangeExtractionText, CharacterText, ComparisonText, ContainerText, ContentSearchText,
+    DataForgeText, DiffText, EntityText, ExtractionText, FolderConversionText, GroupText,
+    ImageText, IncomingText, LocalizationText, ModelExportText, ModelInfoText, ModelText,
+    OutputTargetText, ProtectionText, QueryText, RecordChangeText, RecordExportText,
+    RecordLanguageText, RecordSearchText, RecordText, RenameText, SchemaText, ScrollText,
+    SoundsText, TagsText, Text, Texts, UiText, XmlText,
 };
 pub use ui_tab::{
     ContentRow, Fact, FileList, MAX_CONTENT_ROWS, Note, ReportLine, RowDetail, ShipList, ShipPick,

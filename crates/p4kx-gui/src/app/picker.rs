@@ -10,7 +10,8 @@ use crate::dialog::Dialog;
 use crate::output_target::ParentTicket;
 use crate::ui_file_dialog::UiFileDialog;
 use crate::{
-    CatalogText, CharacterText, ComparisonText, Model, QueryExportFormat, QueryText, Text,
+    BasetoolText, CatalogText, CharacterText, ComparisonText, Model, QueryExportFormat, QueryText,
+    Text,
 };
 
 #[derive(Debug)]
@@ -76,6 +77,7 @@ struct Filters {
     export: String,
     catalog: String,
     catalog_compressed: String,
+    basetool: String,
     chf: String,
 }
 
@@ -92,6 +94,7 @@ impl Filters {
             }),
             catalog: texts.get(CatalogText::FileFilter),
             catalog_compressed: texts.get(CatalogText::FileFilterCompressed),
+            basetool: texts.get(BasetoolText::FileFilter),
             chf: texts.get(CharacterText::ChfFilter),
         }
     }
@@ -121,6 +124,10 @@ fn pick(
         Dialog::CatalogFile | Dialog::FullCatalogFile | Dialog::DiagnosticCatalogFile => picker
             .add_filter(filters.catalog_compressed, &["zst"])
             .add_filter(filters.catalog, &["json"])
+            .set_file_name(dialog.catalog_file_name()?)
+            .save_file(),
+        Dialog::BasetoolCatalogFile => picker
+            .add_filter(filters.basetool, &["zst"])
             .set_file_name(dialog.catalog_file_name()?)
             .save_file(),
         Dialog::ModelFile | Dialog::AssemblyFile | Dialog::CharacterFile => model_file.save(picker),

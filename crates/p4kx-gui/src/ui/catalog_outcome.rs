@@ -2,42 +2,41 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use egui::{Id, Ui};
-use fluent_bundle::FluentValue;
 use p4kx_export::{
     CatalogPublicationMode, CatalogSummary, DECOMPRESSED_LIMIT, ExportHealth, SizeWarning,
     UPLOAD_LIMIT,
 };
 
+use super::basetool_outcome;
 use super::catalog_health;
 use super::catalog_lines::{Notice, failure_line, kinds, languages, notices, playability, sizes};
+use super::catalog_progress::running_window;
+use super::catalog_wording::Wording;
 use super::extraction::{group_label, number};
-use super::extraction_outcome::{decorate, list_row, ratio};
+use super::extraction_outcome::list_row;
 use super::record_export_outcome::{list_rows, outcome_window};
-use crate::theme::desktop::{MODAL_GROUP_GAP, MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::palette;
 use crate::theme::tokens::SPACE_3;
-use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
-use crate::widgets::indicator;
-use crate::widgets::placement;
 use crate::{
-    CatalogExport, CatalogExportProgress, CatalogExportStage, CatalogExportStatus,
-    CatalogExportSummary, CatalogText as T, ExtractionText, Language, Model, Texts, format,
+    BasetoolText, CatalogExport, CatalogExportStatus, CatalogExportSummary, CatalogText as T,
+    Language, Model, Text, Texts, format,
 };
 
-const REFRESH: Duration = Duration::from_millis(100);
-const WINDOW: &str = "catalog-run";
 const OUTCOME: &str = "catalog-outcome";
 
-/// Shows the progress of a running P4KX catalog, or its outcome once it ended.
+/// Shows the progress of a running catalog, or its outcome once it ended.
 pub(super) fn show(ui: &Ui, model: &mut Model) {
     let Some(run) = model.catalog() else {
         return;
     };
     let texts = model.texts();
+    let wording = Wording::of(run.profile());
+    let path = || ("path", run.shown_file().into());
+    let failure = |text: Text| failure_window(ui, texts, wording, texts.format(text, &[path()]));
     let mut cancel = false;
     let mut close = false;
     match run.status() {
@@ -47,35 +46,33 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         CatalogExportStatus::Finished(summary) => {
             close = finished_window(ui, texts, run, summary);
         }
+        CatalogExportStatus::BasetoolFinished(summary) => {
+            close = basetool_outcome::finished_window(ui, texts, (run.id(), summary));
+        }
         CatalogExportStatus::Cancelled => {
             close = outcome_window(
                 ui,
                 texts,
-                (OUTCOME, T::CancelledTitle.into(), Tone::Normal),
+                (OUTCOME, wording.cancelled_title, Tone::Normal),
                 |ui| {
-                    ui.colored_label(palette::WARNING, texts.get(T::Cancelled));
+                    ui.colored_label(palette::WARNING, texts.get(wording.cancelled));
                 },
             );
         }
-        CatalogExportStatus::IsArchive => {
-            let text = texts.format(T::IsArchive, &[("path", run.shown_file().into())]);
-            close = failure_window(ui, texts, text);
-        }
-        CatalogExportStatus::GzipNotSupported => {
-            let text = texts.format(T::GzipNotSupported, &[("path", run.shown_file().into())]);
-            close = failure_window(ui, texts, text);
-        }
+        CatalogExportStatus::IsArchive => close = failure(wording.is_archive),
+        CatalogExportStatus::GzipNotSupported => close = failure(T::GzipNotSupported.into()),
+        CatalogExportStatus::NotJsonZst => close = failure(BasetoolText::NotJsonZst.into()),
         CatalogExportStatus::Incomplete(health) => {
             close = incomplete_window(ui, texts, health);
         }
-        CatalogExportStatus::Failed(reason) => {
-            let path = ("path", run.shown_file().into());
-            let text = match reason {
-                Some(reason) => texts.format(T::Failed, &[path, ("reason", reason.into())]),
-                None => texts.format(T::Stopped, &[path]),
-            };
-            close = failure_window(ui, texts, text);
+        CatalogExportStatus::Refused(reason) => {
+            close = basetool_outcome::refused_window(ui, texts, reason);
         }
+        CatalogExportStatus::Failed(Some(reason)) => {
+            let text = texts.format(wording.failed, &[path(), ("reason", reason.into())]);
+            close = failure_window(ui, texts, wording, text);
+        }
+        CatalogExportStatus::Failed(None) => close = failure(wording.stopped),
     }
     if cancel {
         model.cancel_catalog();
@@ -128,102 +125,15 @@ fn incomplete_window(ui: &Ui, texts: &Texts, health: &ExportHealth) -> bool {
 
 /// Shows the danger window of a catalog that wrote nothing, saying why; returns whether it was
 /// closed.
-fn failure_window(ui: &Ui, texts: &Texts, text: String) -> bool {
+fn failure_window(ui: &Ui, texts: &Texts, wording: Wording, text: String) -> bool {
     outcome_window(
         ui,
         texts,
-        (OUTCOME, T::FailedTitle.into(), Tone::Danger),
+        (OUTCOME, wording.failed_title, Tone::Danger),
         |ui| {
             ui.colored_label(palette::DANGER_TEXT, text);
         },
     )
-}
-
-/// Shows the non-modal progress window; returns whether Cancel was pressed.
-fn running_window(
-    ui: &Ui,
-    texts: &Texts,
-    run: &CatalogExport,
-    progress: CatalogExportProgress,
-) -> bool {
-    let mut cancel = false;
-    let cancelling = run.is_cancelled();
-    let title = texts.get(
-        if run.publication_mode() == CatalogPublicationMode::DiagnosticPartial {
-            T::DiagnosticRunningTitle
-        } else {
-            T::RunningTitle
-        },
-    );
-    let path = run.shown_file();
-    let shown = placement::window(ui.ctx(), &title, Tone::Normal)
-        .id(Id::unique(WINDOW))
-        .collapsible(false)
-        .resizable(false)
-        .default_width(MODAL_WIDTH)
-        .show(ui.ctx(), |ui| {
-            frames::head(ui, (&title, Tone::Normal), false, None);
-            cancel = running(ui, texts, (progress, path), cancelling);
-        });
-    decorate(ui, shown, Tone::Normal);
-    ui.ctx().request_repaint_after(REFRESH);
-    cancel
-}
-
-fn running(
-    ui: &mut Ui,
-    texts: &Texts,
-    (progress, path): (CatalogExportProgress, &str),
-    cancelling: bool,
-) -> bool {
-    match progress.stage {
-        CatalogExportStage::Reading => {
-            waiting(ui, &texts.get(T::Reading));
-            ui.add_space(SPACE_3);
-        }
-        CatalogExportStage::Building if progress.total == 0 => {
-            waiting(ui, &texts.get(T::Reading));
-            ui.add_space(SPACE_3);
-        }
-        CatalogExportStage::Writing => {
-            waiting(ui, &texts.format(T::Writing, &[("path", path.into())]));
-            ui.add_space(SPACE_3);
-        }
-        CatalogExportStage::Building => {
-            let fraction = ratio(progress.done as u64, progress.total as u64);
-            let percent = (fraction * 100.0).floor();
-            let line = if progress.crafting {
-                T::CraftingProgress
-            } else {
-                T::Progress
-            };
-            ui.label(texts.format(
-                line,
-                &[
-                    ("done", number(texts, progress.done.min(progress.total))),
-                    ("total", number(texts, progress.total)),
-                    ("percent", FluentValue::from(f64::from(percent))),
-                ],
-            ));
-            ui.add_space(SPACE_3);
-            let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-            indicator::progress(ui, fraction, cancelling, width);
-        }
-    }
-    frames::foot_rule(ui);
-    if cancelling {
-        waiting(ui, &texts.get(ExtractionText::Cancelling));
-        false
-    } else {
-        frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
-    }
-}
-
-fn waiting(ui: &mut Ui, text: &str) {
-    ui.horizontal(|ui| {
-        indicator::spinner(ui, SPINNER_INLINE);
-        ui.label(text);
-    });
 }
 
 /// Returns the texts of the near and over warning of the upload size; a plain JSON catalog also

@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use super::{
-    AboutText, ArchiveKeyText, AssemblyExportText, AudioText, CatalogText, ChangeExtractionText,
-    CharacterText, ComparisonText, ContainerText, ContentSearchText, DataForgeText, DiffText,
-    EntityText, ExtractionText, FolderConversionText, GroupText, ImageText, IncomingText,
-    LocalizationText, ModelExportText, ModelInfoText, ModelText, OutputTargetText, ProtectionText,
-    QueryText, RecordChangeText, RecordExportText, RecordLanguageText, RecordText, RenameText,
-    SchemaText, ScrollText, SoundsText, TagsText, Text, UiText, XmlText,
+    AboutText, ArchiveKeyText, AssemblyExportText, AudioText, BasetoolText, CatalogText,
+    ChangeExtractionText, CharacterText, ComparisonText, ContainerText, ContentSearchText,
+    DataForgeText, DiffText, EntityText, ExtractionText, FolderConversionText, GroupText,
+    ImageText, IncomingText, LocalizationText, ModelExportText, ModelInfoText, ModelText,
+    OutputTargetText, ProtectionText, QueryText, RecordChangeText, RecordExportText,
+    RecordLanguageText, RecordText, RenameText, SchemaText, ScrollText, SoundsText, TagsText, Text,
+    UiText, XmlText,
 };
 use crate::Language;
 
@@ -114,6 +115,7 @@ impl Text {
             .chain(ContainerText::ALL.map(Self::Container))
             .chain(RecordExportText::ALL.map(Self::RecordExport))
             .chain(CatalogText::ALL.map(Self::Catalog))
+            .chain(BasetoolText::ALL.map(Self::Basetool))
             .chain(RecordText::ALL.map(Self::Record))
             .chain(IncomingText::ALL.map(Self::Incoming))
             .chain(RecordLanguageText::ALL.map(Self::RecordLanguage))
@@ -233,6 +235,7 @@ impl Text {
             Self::Container(text) => text.id(),
             Self::RecordExport(text) => text.id(),
             Self::Catalog(text) => text.id(),
+            Self::Basetool(text) => text.id(),
             Self::Record(text) => text.id(),
             Self::RecordLanguage(text) => text.id(),
             Self::Localization(text) => text.id(),

@@ -17,9 +17,9 @@ use crate::widgets::indicator::brand;
 use crate::widgets::text::caps;
 use crate::widgets::toggle;
 use crate::{
-    AboutText, ArchiveKeyText, AssemblyExportText, CatalogText, ExtractionScope, ExtractionText,
-    FolderConversionText, KeyReason, Language, Model, ModelExportText, RecordExportText,
-    RecordLanguageText, RecordTextChoice, Text, Texts,
+    AboutText, ArchiveKeyText, AssemblyExportText, BasetoolText, CatalogText, ExtractionScope,
+    ExtractionText, FolderConversionText, KeyReason, Language, Model, ModelExportText,
+    RecordExportText, RecordLanguageText, RecordTextChoice, Text, Texts,
 };
 
 /// Shows the header: the brand and the menus.
@@ -240,7 +240,7 @@ fn archive_menu(ui: &mut Ui, model: &Model, requests: &mut Requests) -> Option<P
 }
 
 /// Shows the Export menu; returns the export that was picked, and asks for the catalog file when
-/// P4KX catalog was picked.
+/// a catalog was picked.
 fn export_menu(ui: &mut Ui, model: &Model, requests: &mut Requests) -> Option<Pick> {
     let texts = model.texts();
     let title = texts.get(RecordExportText::Menu);
@@ -269,9 +269,13 @@ fn export_menu(ui: &mut Ui, model: &Model, requests: &mut Requests) -> Option<Pi
             picked = Some(Pick::InteriorExport);
         }
         for (label, dialog) in [
-            (CatalogText::Action, Dialog::CatalogFile),
-            (CatalogText::FullAction, Dialog::FullCatalogFile),
-            (CatalogText::DiagnosticAction, Dialog::DiagnosticCatalogFile),
+            (Text::from(CatalogText::Action), Dialog::CatalogFile),
+            (CatalogText::FullAction.into(), Dialog::FullCatalogFile),
+            (
+                CatalogText::DiagnosticAction.into(),
+                Dialog::DiagnosticCatalogFile,
+            ),
+            (BasetoolText::Action.into(), Dialog::BasetoolCatalogFile),
         ] {
             let catalog = Button::new(entry(&texts.get(label)));
             if ui.add_enabled(model.catalog_available(), catalog).clicked() {
