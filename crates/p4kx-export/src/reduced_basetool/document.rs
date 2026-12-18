@@ -4,7 +4,7 @@
 use std::io;
 use std::path::Path;
 
-use p4kx_extraction::{Archive, ArchiveWatch};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry};
 use serde::Serialize;
 
 use super::ReducedError;
@@ -62,16 +62,17 @@ impl Document<'_> {
 
 fn stage<'source>(
     archive: &'source Archive,
+    entry: Option<&'source DataForgeEntry>,
     scratch: &Path,
     options: &CatalogOptions<'source>,
 ) -> Result<Document<'source>, ReducedError> {
     let demand = archive.key_demand().scope();
     let cancel = options.cancel;
-    let session = CatalogQuerySession::open(
-        archive,
-        CatalogLanguageSelection::Selected(&plan::LOCALES),
-        cancel,
-    )?;
+    let languages = CatalogLanguageSelection::Selected(&plan::LOCALES);
+    let session = match entry {
+        Some(entry) => CatalogQuerySession::from_entry(archive, entry, languages, cancel)?,
+        None => CatalogQuerySession::open(archive, languages, cancel)?,
+    };
     let parsed = session.parsed(cancel)?;
     let mut tables = SelectedTables::default();
     let mut texts = SelectedTexts::default();
@@ -118,15 +119,18 @@ fn stage<'source>(
     })
 }
 
+/// Stages, measures and writes the document; `entry` is the decoded DataForge of `archive`, read
+/// from it when `None`.
 pub(super) fn prepare<'output>(
     archive: &Archive,
+    entry: Option<&DataForgeEntry>,
     scratch: &Path,
     options: &CatalogOptions<'_>,
     create: impl FnOnce() -> io::Result<CatalogFile<'output>>,
 ) -> Result<(CatalogFile<'output>, Sizes), ReducedError> {
     let watch = ArchiveWatch::new(archive);
     watch.check().map_err(CatalogError::from)?;
-    let document = stage(archive, scratch, options)?;
+    let document = stage(archive, entry, scratch, options)?;
     let cancel = options.cancel;
     let limits = Limits::default();
     let decoded = bounded_output::measure(&document, limits.decoded, cancel)

@@ -598,7 +598,8 @@ for the detailed evidence, including source-use references, when the report supp
   The single Zstandard frame is limited to 64,000,000 compressed bytes and its JSON
   to 1,000,000,000 decoded bytes. With `--json`, stdout reports the format, version
   and both byte counts. Use `p4kx catalog schema --profile basetool` for its
-  structural schema. [Basetool export scope](catalog-basetool-scope.md)
+  structural schema. The window writes the same file with **Export › Basetool catalog…**
+  ([help](user-help.md#creating-the-p4kx-catalog)). [Basetool export scope](catalog-basetool-scope.md)
 - `p4kx ships <archive> --out <file> [--format json|ndjson] [--filter <filter>]
   [--exported-at <seconds>]` writes the base data of every ship
   ([docs/ship-base-data.md](ship-base-data.md)): hull mass and hit points summed from the

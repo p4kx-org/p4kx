@@ -306,6 +306,17 @@ applies only to that job. Check `catalog.exportHealth` in this marker document b
 Keep previously stored entities when incomplete input leaves them out. A healthy filtered
 export can be published normally and covers only its selection.
 
+**Export › Basetool catalog…** writes the reduced Basetool catalog, the input of the Basetool
+import. It is the same file as `p4kx catalog basetool <archive> --out <file.json.zst>`. The save
+dialog proposes `p4kx-basetool-catalog.json.zst`. The file is always one zstd frame, so the name
+must end in `.json.zst`; `foo.zst` becomes `foo.json.zst`, and any other name is refused before
+anything runs. The export shares the progress window, **Cancel** and the DataForge already read
+with the other catalogs, and only one catalog export runs at a time. The summary reports the
+format, its version, the compressed and decoded size and the file. When the selected data fails
+a check of the reduced profile, for example an incomplete dataset or an unresolved Record link,
+the window says the export was refused and names the check. A refused, failed or cancelled
+export leaves an existing file unchanged. See the [Basetool export scope](catalog-basetool-scope.md).
+
 ## Searching the contents
 
 The **Search** tab finds a text inside the Archive, not only in paths and names. Type the text,

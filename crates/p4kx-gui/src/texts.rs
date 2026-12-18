@@ -10,6 +10,7 @@ mod about_text;
 mod archive_key_text;
 mod assembly_export_text;
 mod audio_text;
+mod basetool_text;
 mod catalog_text;
 mod change_extraction_text;
 mod character_text;
@@ -48,6 +49,7 @@ pub use about_text::AboutText;
 pub use archive_key_text::ArchiveKeyText;
 pub use assembly_export_text::AssemblyExportText;
 pub use audio_text::AudioText;
+pub use basetool_text::BasetoolText;
 pub use catalog_text::CatalogText;
 pub use change_extraction_text::ChangeExtractionText;
 pub use character_text::CharacterText;
@@ -278,6 +280,8 @@ pub enum Text {
     RecordExport(RecordExportText),
     /// A text of the P4KX catalog windows.
     Catalog(CatalogText),
+    /// A text of the Basetool catalog windows.
+    Basetool(BasetoolText),
     /// A text of the Record preview.
     Record(RecordText),
     /// A text of the `"Referenced by`" tab of the Record preview.

@@ -107,7 +107,7 @@ mod wearable_fields;
 
 pub use self::api::{
     BasetoolCatalogError, BasetoolCatalogOptions, BasetoolCatalogSummary,
-    write_basetool_catalog_file,
+    write_basetool_catalog_file, write_basetool_catalog_file_from,
 };
 pub use self::schema::basetool_catalog_schema;
 

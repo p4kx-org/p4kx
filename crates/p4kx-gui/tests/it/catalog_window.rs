@@ -22,12 +22,12 @@ use p4kx_gui::ui::{self, Dialog};
 use p4kx_gui::{CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Language, Model};
 use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry};
 
-struct Window {
-    model: Model,
-    dialog: Option<Dialog>,
+pub(crate) struct Window {
+    pub(crate) model: Model,
+    pub(crate) dialog: Option<Dialog>,
 }
 
-fn harness(model: Model) -> Harness<'static, Window> {
+pub(crate) fn harness(model: Model) -> Harness<'static, Window> {
     let mut harness = Harness::builder()
         .with_context_setup(p4kx_gui::theme::apply)
         .with_size([1400.0, 900.0])
@@ -47,14 +47,14 @@ fn harness(model: Model) -> Harness<'static, Window> {
     harness
 }
 
-fn pick(harness: &mut Harness<'_, Window>, menu: &str, entry: &str) {
+pub(crate) fn pick(harness: &mut Harness<'_, Window>, menu: &str, entry: &str) {
     harness.get_by_role_and_label(Role::Button, menu).click();
     harness.run_quiet();
     harness.get_by_label(entry).click();
     harness.run_quiet();
 }
 
-fn wait_for_the_end(harness: &mut Harness<'_, Window>) -> TestResult {
+pub(crate) fn wait_for_the_end(harness: &mut Harness<'_, Window>) -> TestResult {
     wait_for(harness, "the catalog to end", |harness| {
         harness
             .state()

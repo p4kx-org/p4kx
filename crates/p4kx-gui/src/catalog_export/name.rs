@@ -49,6 +49,15 @@ pub(crate) fn is_gzip(file: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
 }
 
+/// Returns whether the name of `file` ends in `.json.zst`, ignoring case, with a stem before it.
+pub(crate) fn is_json_zst(file: &Path) -> bool {
+    file.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.len() > JSON.len() + ZST.len() && ends_with_ignoring_case(name, ".json.zst")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +96,22 @@ mod tests {
             normalised_catalog_file(PathBuf::from("a.zst/b.zst")),
             Path::new("a.zst/b.json.zst")
         );
+    }
+
+    #[test]
+    fn only_a_named_json_zst_file_is_json_zst() {
+        for name in ["foo.json.zst", "foo.JSON.ZST", "a.b.json.zst"] {
+            assert!(is_json_zst(Path::new(name)), "{name}");
+        }
+        for name in [
+            "foo.json",
+            "foo.zst",
+            "foo.json.gz",
+            ".json.zst",
+            "json.zst",
+        ] {
+            assert!(!is_json_zst(Path::new(name)), "{name}");
+        }
     }
 
     #[test]

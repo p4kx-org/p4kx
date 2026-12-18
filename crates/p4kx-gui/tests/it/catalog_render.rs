@@ -25,7 +25,8 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use p4kx_export::CatalogPublicationMode;
 use p4kx_gui::{
-    CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Language, Model, ui,
+    BASETOOL_CATALOG_FILE, CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Language,
+    Model, ui,
 };
 
 const SIZES: [[f32; 2]; 2] = [[1280.0, 800.0], [640.0, 400.0]];
@@ -161,6 +162,55 @@ fn the_progress_window_of_a_building_catalog_is_drawn_at_both_sizes_in_both_lang
             let cancel = if tag == "en" { "Cancel" } else { "Abbrechen" };
             shoot(&mut harness, ("running", tag, size), cancel)?;
             drop(hold);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_basetool_catalog_windows_are_drawn_at_both_sizes_in_both_languages() -> TestResult {
+    for (language, tag) in LANGUAGES {
+        let (cancel, close) = if tag == "en" {
+            ("Cancel", "Close")
+        } else {
+            ("Abbrechen", "Schließen")
+        };
+        for size in SIZES {
+            for (fixture, scene) in [(makers(), "summary"), (cataloging::unreadable(), "refused")] {
+                let (_dir, mut model, out) = opened(&fixture)?;
+                model.set_language(language);
+                let hold = model.hold_catalog();
+                model.start_basetool_catalog(out.join(BASETOOL_CATALOG_FILE), || {});
+                let Some(mut harness) = window(model, size) else {
+                    return Ok(());
+                };
+                wait_for(&mut harness, "the Basetool catalog to build", |harness| {
+                    harness.state().catalog().is_some_and(|run| {
+                        matches!(
+                            run.status(),
+                            CatalogExportStatus::Running(progress)
+                                if progress.stage == CatalogExportStage::Building
+                        )
+                    })
+                })?;
+                harness.run_steps(3);
+                if scene == "summary" {
+                    shoot(&mut harness, ("basetool-running", tag, size), cancel)?;
+                }
+                drop(hold);
+                wait_for(&mut harness, "the Basetool catalog to end", |harness| {
+                    harness
+                        .state()
+                        .catalog()
+                        .is_some_and(|run| !run.is_running())
+                })?;
+                harness.run_steps(3);
+                shoot(
+                    &mut harness,
+                    (&format!("basetool-{scene}"), tag, size),
+                    close,
+                )?;
+            }
         }
     }
     Ok(())

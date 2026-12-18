@@ -4,7 +4,7 @@
 use crate::QueryExportFormat;
 use crate::dialog::Dialog;
 
-pub(crate) const OUTPUT_DIALOGS: [Dialog; 12] = [
+pub(crate) const OUTPUT_DIALOGS: [Dialog; 13] = [
     Dialog::ModelFile,
     Dialog::AssemblyFile,
     Dialog::AssemblyPackage,
@@ -14,6 +14,7 @@ pub(crate) const OUTPUT_DIALOGS: [Dialog; 12] = [
     Dialog::CatalogFile,
     Dialog::FullCatalogFile,
     Dialog::DiagnosticCatalogFile,
+    Dialog::BasetoolCatalogFile,
     Dialog::ComparisonReport,
     Dialog::QueryExport(QueryExportFormat::Csv),
     Dialog::QueryExport(QueryExportFormat::Json),

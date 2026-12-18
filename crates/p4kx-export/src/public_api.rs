@@ -65,7 +65,7 @@ pub use crate::record_export::{
 pub use crate::record_summary::{RecordExportReceipt, RecordExportSummary};
 pub use crate::reduced_basetool::{
     BasetoolCatalogError, BasetoolCatalogOptions, BasetoolCatalogSummary, basetool_catalog_schema,
-    write_basetool_catalog_file,
+    write_basetool_catalog_file, write_basetool_catalog_file_from,
 };
 pub use crate::selection::{
     EXCLUDED_TOKENS, Kind, KindRule, SHIP_EXCLUDED_TOKENS, is_kind_leftover,

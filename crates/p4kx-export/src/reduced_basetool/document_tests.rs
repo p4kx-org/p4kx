@@ -5,7 +5,7 @@ use std::fs::File;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{Archive, ArchiveWatch, CancelToken};
+use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, DataForgeEntry};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct};
 use serde_json::{Value, json};
 
@@ -29,7 +29,7 @@ fn reduced_document_publishes_every_accepted_dataset_with_the_recorded_boundarie
     let watch = ArchiveWatch::new(&archive);
     let output = scratch.path().join("catalog.json.zst");
     let options = CatalogOptions::new(UNIX_EPOCH);
-    let (file, sizes) = document::prepare(&archive, scratch.path(), &options, || {
+    let (file, sizes) = document::prepare(&archive, None, scratch.path(), &options, || {
         CatalogFile::create(&output)
     })?;
     assert!(
@@ -126,7 +126,7 @@ fn cancelled_reduced_document_preserves_the_preceding_generation() -> TestResult
     cancel.cancel();
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.cancel = Some(&cancel);
-    let result = document::prepare(&archive, scratch.path(), &options, || {
+    let result = document::prepare(&archive, None, scratch.path(), &options, || {
         CatalogFile::create(&output)
     });
     assert!(
@@ -173,6 +173,65 @@ fn reduced_sdk_retires_staged_output_when_the_build_changes() -> TestResult {
         preceding,
         "the changed source leaves the previous generation in place"
     );
+    Ok(())
+}
+
+#[test]
+fn a_decoded_dataforge_entry_writes_the_frame_of_the_archive_read() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive = empty_archive(scratch.path())?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let options = BasetoolCatalogOptions::new(UNIX_EPOCH);
+    let watch = ArchiveWatch::new(&archive);
+    let read = scratch.path().join("read.json.zst");
+    let decoded = scratch.path().join("decoded.json.zst");
+    let (read_summary, file) =
+        crate::write_basetool_catalog_file(&archive, &options, scratch.path(), || {
+            CatalogFile::create(&read)
+        })?;
+    file.commit_if_current(&watch)?;
+    let (decoded_summary, file) = crate::write_basetool_catalog_file_from(
+        &archive,
+        &entry,
+        &options,
+        scratch.path(),
+        || CatalogFile::create(&decoded),
+    )?;
+    file.commit_if_current(&watch)?;
+    assert_eq!(read_summary, decoded_summary, "the same measured sizes");
+    assert_eq!(
+        std::fs::read(read)?,
+        std::fs::read(decoded)?,
+        "the same frame"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dataforge_entry_of_another_archive_publishes_nothing() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let other = tempfile::tempdir()?;
+    let archive = empty_archive(scratch.path())?;
+    let entry = DataForgeEntry::read(&empty_archive(other.path())?)?;
+    let output = scratch.path().join("catalog.json.zst");
+    let error = crate::write_basetool_catalog_file_from(
+        &archive,
+        &entry,
+        &BasetoolCatalogOptions::new(UNIX_EPOCH),
+        scratch.path(),
+        || CatalogFile::create(&output),
+    )
+    .err()
+    .ok_or("a foreign DataForge must not publish")?;
+    assert!(!error.is_refusal(), "a source mismatch is not a refusal");
+    assert!(
+        matches!(
+            error.into_catalog_error(),
+            Ok(CatalogError::SourceOriginMismatch)
+        ),
+        "the typed origin error is kept"
+    );
+    assert!(!output.exists(), "nothing is created");
     Ok(())
 }
 

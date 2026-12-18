@@ -6,63 +6,71 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::SystemTime;
 
-use p4kx_export::{
-    CancelToken, CatalogError, CatalogFile, CatalogOptions, CatalogProgress,
-    CatalogPublicationMode, CatalogSummary, Compression, ExportHealth, StarmapTraversalBudget,
-    write_catalog_file_from,
-};
-use p4kx_extraction::{ArchiveWriteProtection, ProvenanceMode, SourceInventory, is_same_file};
+use p4kx_export::{CancelToken, CatalogPublicationMode, ExportHealth};
+use p4kx_extraction::{ProvenanceMode, SourceInventory};
 
 use super::refusal::Refusal;
+use super::run::Run;
 use super::{
-    CatalogExportOptions, CatalogExportProgress, CatalogExportStage, CatalogExportSummary, Shared,
+    BasetoolExportSummary, CatalogExportOptions, CatalogExportProgress, CatalogExportSummary,
+    CatalogProfile, Shared,
 };
 use crate::EntryIndex;
-use crate::forge_cache::ReadFailure;
 use crate::model::describe;
 
-/// Where a P4KX catalog stands.
+/// Where a catalog stands.
 #[derive(Debug, Clone, Copy)]
 pub enum CatalogExportStatus<'a> {
     /// The catalog is being created; the progress so far.
     Running(CatalogExportProgress),
-    /// The catalog file was written.
+    /// The P4KX catalog file was written.
     Finished(&'a CatalogExportSummary),
+    /// The Basetool catalog file was written.
+    BasetoolFinished(&'a BasetoolExportSummary),
     /// The catalog was cancelled; no file was written.
     Cancelled,
     /// The chosen file is the open Archive; nothing was written.
     IsArchive,
     /// The chosen file ends in `.gz`, which is not written; nothing was written.
     GzipNotSupported,
+    /// The chosen file of a Basetool catalog does not end in `.json.zst`; nothing was written.
+    NotJsonZst,
     /// Selected data could not be read or projected; normal publication wrote nothing.
     Incomplete(&'a ExportHealth),
+    /// The Basetool catalog failed a publication check, for the reason given; nothing was
+    /// written.
+    Refused(&'a str),
     /// The catalog could not be created, for the reason given, or it stopped without a result.
     Failed(Option<&'a str>),
 }
 
-enum Outcome {
+/// How a catalog thread ended.
+pub(super) enum Outcome {
     Written(Box<CatalogExportSummary>),
+    WrittenBasetool(BasetoolExportSummary),
     Incomplete(Refusal),
+    Refused(String),
     Cancelled,
     IsArchive,
+    Failed(String),
 }
-
-type RunResult = Result<Outcome, String>;
 
 #[derive(Debug)]
 enum State {
-    Running(Receiver<RunResult>),
+    Running(Receiver<Outcome>),
     Finished(Box<CatalogExportSummary>),
+    BasetoolFinished(BasetoolExportSummary),
     Cancelled,
     IsArchive,
     GzipNotSupported,
+    NotJsonZst,
     Incomplete(Refusal),
+    Refused(String),
     Failed(Option<String>),
 }
 
-/// A P4KX catalog created on a background thread, or its outcome.
+/// A catalog created on a background thread, or its outcome.
 #[derive(Debug)]
 pub struct CatalogExport {
     id: u64,
@@ -70,7 +78,7 @@ pub struct CatalogExport {
     shown: String,
     cancel: CancelToken,
     shared: Arc<Shared>,
-    publication_mode: CatalogPublicationMode,
+    profile: CatalogProfile,
     state: State,
 }
 
@@ -80,7 +88,7 @@ impl CatalogExport {
         cancel: CancelToken,
         shared: Arc<Shared>,
         state: State,
-        publication_mode: CatalogPublicationMode,
+        profile: CatalogProfile,
     ) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         Self {
@@ -89,7 +97,7 @@ impl CatalogExport {
             file,
             cancel,
             shared,
-            publication_mode,
+            profile,
             state,
         }
     }
@@ -112,10 +120,20 @@ impl CatalogExport {
         &self.shown
     }
 
-    /// Returns the publication policy explicitly selected for this job.
+    /// Returns the catalog this job writes.
+    #[must_use]
+    pub const fn profile(&self) -> CatalogProfile {
+        self.profile
+    }
+
+    /// Returns the publication policy explicitly selected for this job; a Basetool catalog is
+    /// published normally.
     #[must_use]
     pub const fn publication_mode(&self) -> CatalogPublicationMode {
-        self.publication_mode
+        match self.profile {
+            CatalogProfile::Standard(mode) => mode,
+            CatalogProfile::Basetool => CatalogPublicationMode::Normal,
+        }
     }
 
     /// Returns where the catalog stands.
@@ -124,27 +142,34 @@ impl CatalogExport {
         match &self.state {
             State::Running(_) => CatalogExportStatus::Running(self.shared.progress()),
             State::Finished(summary) => CatalogExportStatus::Finished(summary),
+            State::BasetoolFinished(summary) => CatalogExportStatus::BasetoolFinished(summary),
             State::Cancelled => CatalogExportStatus::Cancelled,
             State::IsArchive => CatalogExportStatus::IsArchive,
             State::GzipNotSupported => CatalogExportStatus::GzipNotSupported,
+            State::NotJsonZst => CatalogExportStatus::NotJsonZst,
             State::Incomplete(report) => CatalogExportStatus::Incomplete(report.health()),
+            State::Refused(reason) => CatalogExportStatus::Refused(reason),
             State::Failed(reason) => CatalogExportStatus::Failed(reason.as_deref()),
         }
     }
 
-    /// Borrows the immutable inventory retained by a completed or refused catalog result.
+    /// Borrows the immutable inventory retained by a completed or refused P4KX catalog.
     #[must_use]
     pub fn source_inventory(&self) -> Option<&SourceInventory> {
         match &self.state {
             State::Finished(summary) => Some(summary.summary().source_inventory()),
             State::Incomplete(report) => Some(report.inventory()),
             State::Running(_)
+            | State::BasetoolFinished(_)
             | State::Cancelled
             | State::IsArchive
             | State::GzipNotSupported
+            | State::NotJsonZst
+            | State::Refused(_)
             | State::Failed(_) => None,
         }
     }
+
     /// Returns whether the catalog is still being created.
     #[must_use]
     pub const fn is_running(&self) -> bool {
@@ -199,13 +224,15 @@ impl CatalogExport {
     }
 }
 
-fn ended(outcome: Option<RunResult>) -> State {
+fn ended(outcome: Option<Outcome>) -> State {
     match outcome {
-        Some(Ok(Outcome::Written(summary))) => State::Finished(summary),
-        Some(Ok(Outcome::Cancelled)) => State::Cancelled,
-        Some(Ok(Outcome::IsArchive)) => State::IsArchive,
-        Some(Ok(Outcome::Incomplete(report))) => State::Incomplete(report),
-        Some(Err(reason)) => State::Failed(Some(reason)),
+        Some(Outcome::Written(summary)) => State::Finished(summary),
+        Some(Outcome::WrittenBasetool(summary)) => State::BasetoolFinished(summary),
+        Some(Outcome::Cancelled) => State::Cancelled,
+        Some(Outcome::IsArchive) => State::IsArchive,
+        Some(Outcome::Incomplete(report)) => State::Incomplete(report),
+        Some(Outcome::Refused(reason)) => State::Refused(reason),
+        Some(Outcome::Failed(reason)) => State::Failed(Some(reason)),
         None => State::Failed(None),
     }
 }
@@ -221,24 +248,52 @@ pub(crate) fn start(
     wake: impl Fn() + Send + 'static,
     #[cfg(feature = "test-hooks")] pause: crate::hold::Pause,
 ) -> CatalogExport {
-    let cancel = CancelToken::new();
-    let shared = Arc::new(Shared::default());
-    let (sender, result) = mpsc::channel();
-    let publication_mode = options.publication_mode;
-    let job = Job {
-        index: Arc::clone(index),
-        file: file.clone(),
-        cancel: cancel.clone(),
-        shared: Arc::clone(&shared),
-        options,
-        provenance_mode,
+    let profile = CatalogProfile::Standard(options.publication_mode);
+    let run = Run::new(
+        index,
+        file,
         #[cfg(feature = "test-hooks")]
         pause,
-    };
+    );
+    spawn(run, profile, wake, move |run| {
+        run.standard(&options, provenance_mode)
+    })
+}
+
+/// Creates the reduced Basetool catalog of the Archive of `index` into `file` on a background
+/// thread, sharing the DataForge cache of `index` like [`start`], and calls `wake` from that
+/// thread once the catalog ended.
+pub(crate) fn start_basetool(
+    index: &Arc<EntryIndex>,
+    file: PathBuf,
+    wake: impl Fn() + Send + 'static,
+    #[cfg(feature = "test-hooks")] pause: crate::hold::Pause,
+) -> CatalogExport {
+    let run = Run::new(
+        index,
+        file,
+        #[cfg(feature = "test-hooks")]
+        pause,
+    );
+    spawn(run, CatalogProfile::Basetool, wake, Run::basetool)
+}
+
+fn spawn(
+    run: Run,
+    profile: CatalogProfile,
+    wake: impl Fn() + Send + 'static,
+    body: impl FnOnce(&Run) -> Outcome + Send + 'static,
+) -> CatalogExport {
+    let (sender, result) = mpsc::channel();
+    let (file, cancel, shared) = (
+        run.file.clone(),
+        run.cancel.clone(),
+        Arc::clone(&run.shared),
+    );
     let spawned = thread::Builder::new()
         .name("p4kx-catalog".to_owned())
         .spawn(move || {
-            if sender.send(job.run()).is_ok() {
+            if sender.send(body(&run)).is_ok() {
                 wake();
             }
         });
@@ -246,108 +301,28 @@ pub(crate) fn start(
         Ok(_handle) => State::Running(result),
         Err(error) => State::Failed(Some(describe(&error))),
     };
-    CatalogExport::new(file, cancel, shared, state, publication_mode)
+    CatalogExport::new(file, cancel, shared, state, profile)
 }
 
 /// Returns the outcome of a catalog refused because `file` is the open Archive.
-pub(crate) fn refused(file: PathBuf, mode: CatalogPublicationMode) -> CatalogExport {
-    CatalogExport::new(
-        file,
-        CancelToken::new(),
-        Arc::default(),
-        State::IsArchive,
-        mode,
-    )
+pub(crate) fn refused(file: PathBuf, profile: CatalogProfile) -> CatalogExport {
+    ended_before_start(file, State::IsArchive, profile)
 }
 
-/// Returns the outcome of a catalog refused because `file` ends in `.gz`.
+/// Returns the outcome of a P4KX catalog refused because `file` ends in `.gz`.
 pub(crate) fn refused_gzip(file: PathBuf, mode: CatalogPublicationMode) -> CatalogExport {
-    CatalogExport::new(
+    ended_before_start(
         file,
-        CancelToken::new(),
-        Arc::default(),
         State::GzipNotSupported,
-        mode,
+        CatalogProfile::Standard(mode),
     )
 }
 
-struct Job {
-    index: Arc<EntryIndex>,
-    file: PathBuf,
-    cancel: CancelToken,
-    shared: Arc<Shared>,
-    options: CatalogExportOptions,
-    provenance_mode: ProvenanceMode,
-    #[cfg(feature = "test-hooks")]
-    pause: crate::hold::Pause,
+/// Returns the outcome of a Basetool catalog refused because `file` does not end in `.json.zst`.
+pub(crate) fn refused_name(file: PathBuf) -> CatalogExport {
+    ended_before_start(file, State::NotJsonZst, CatalogProfile::Basetool)
 }
 
-impl Job {
-    fn run(&self) -> RunResult {
-        if is_same_file(&self.file, self.index.path()) {
-            return Ok(Outcome::IsArchive);
-        }
-        let archive = self.index.entries_archive().map_err(|e| e.to_string())?;
-        let source = self
-            .index
-            .forge()
-            .read(&self.index, || {})
-            .map_err(ReadFailure::into_reason)?;
-        if !self.shared.gate.leave_reading() {
-            return Ok(Outcome::Cancelled);
-        }
-        self.shared.enter(CatalogExportStage::Building);
-        #[cfg(feature = "test-hooks")]
-        self.pause.wait(|| self.cancel.is_cancelled());
-        let progress = |progress: CatalogProgress| self.shared.report(progress);
-        let patches = crate::public_patches::current();
-        let options = CatalogOptions {
-            filter: self.options.filter.as_ref(),
-            exported_at: SystemTime::now(),
-            cancel: Some(&self.cancel),
-            progress: Some(&progress),
-            public_patches: Some(&patches),
-            starmap_budget: StarmapTraversalBudget::default(),
-            publication_mode: self.options.publication_mode,
-        };
-        let protection = match ArchiveWriteProtection::new(archive.path(), self.cancel.flag()) {
-            Ok(protection) => protection,
-            Err(error) if error.is_cancelled() => return Ok(Outcome::Cancelled),
-            Err(error) => return Err(describe(&error)),
-        };
-        let created = write_catalog_file_from(
-            archive,
-            &source.entry,
-            options.with_provenance_mode(self.provenance_mode),
-            Compression::for_path(&self.file),
-            || {
-                self.shared.enter(CatalogExportStage::Writing);
-                CatalogFile::create_protected(&self.file, &protection, &self.cancel)
-            },
-        );
-        let (summary, file) = match created {
-            Ok(created) => created,
-            Err(CatalogError::Cancelled) => return Ok(Outcome::Cancelled),
-            Err(error) if crate::installation::guard_cancelled(&error) => {
-                return Ok(Outcome::Cancelled);
-            }
-            Err(CatalogError::IncompleteExport(report)) => {
-                return Ok(Outcome::Incomplete(Refusal::new(report)));
-            }
-            Err(error) => return Err(describe(&error)),
-        };
-        self.complete(summary, file)
-    }
-
-    fn complete(&self, summary: CatalogSummary, file: CatalogFile<'_>) -> RunResult {
-        match file.commit_if_current(self.index.watch()) {
-            Ok(()) => {}
-            Err(CatalogError::Cancelled) => return Ok(Outcome::Cancelled),
-            Err(error) => return Err(describe(&error)),
-        }
-        Ok(Outcome::Written(Box::new(CatalogExportSummary {
-            file: self.file.clone(),
-            summary,
-        })))
-    }
+fn ended_before_start(file: PathBuf, state: State, profile: CatalogProfile) -> CatalogExport {
+    CatalogExport::new(file, CancelToken::new(), Arc::default(), state, profile)
 }

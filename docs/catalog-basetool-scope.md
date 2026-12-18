@@ -22,6 +22,9 @@ extended profile.
 p4kx catalog basetool <archive> --out <file.json.zst>
 ```
 
+In the window, **Export › Basetool catalog…** runs the same producer on the open Archive
+([help](user-help.md#creating-the-p4kx-catalog)).
+
 The command writes one Zstandard frame with the decoded content size. The output
 is limited to 64,000,000 compressed bytes and 1,000,000,000 decoded bytes,
 including the final JSON newline. The previous file remains in place until

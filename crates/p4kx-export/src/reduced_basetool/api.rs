@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use p4kx_channels::PublicPatches;
-use p4kx_extraction::{Archive, CancelToken};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -74,6 +74,24 @@ impl BasetoolCatalogError {
         )
     }
 
+    /// Returns whether the selected data failed a publication check of the reduced profile.
+    ///
+    /// The checks cover an incomplete selected scope, an unreadable Shop inventory, an
+    /// unsupported manufacturer shape, an unresolved Record link or inventory reference, and the
+    /// size limits. A refused export creates no output.
+    #[must_use]
+    pub const fn is_refusal(&self) -> bool {
+        matches!(
+            &self.0,
+            ReducedError::IncompleteScope(_)
+                | ReducedError::UnreadableInventory(_)
+                | ReducedError::UnsupportedManufacturer(_)
+                | ReducedError::UnresolvedRecordLink { .. }
+                | ReducedError::InvalidInventoryReference
+                | ReducedError::Limit { .. }
+        )
+    }
+
     /// Extracts an underlying shared catalog failure.
     ///
     /// # Errors
@@ -103,6 +121,34 @@ pub fn write_basetool_catalog_file<'output>(
     scratch: &Path,
     create: impl FnOnce() -> io::Result<CatalogFile<'output>>,
 ) -> Result<(BasetoolCatalogSummary, CatalogFile<'output>), BasetoolCatalogError> {
+    write(archive, None, options, scratch, create)
+}
+
+/// Stages a compressed Basetool Catalog from the already decoded DataForge Entry of `archive`.
+///
+/// Writes the same document as [`write_basetool_catalog_file`] without reading DataForge again.
+///
+/// # Errors
+///
+/// Returns the errors of [`write_basetool_catalog_file`], and a source origin mismatch when
+/// `entry` was not read from `archive`.
+pub fn write_basetool_catalog_file_from<'output>(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    options: &BasetoolCatalogOptions<'_>,
+    scratch: &Path,
+    create: impl FnOnce() -> io::Result<CatalogFile<'output>>,
+) -> Result<(BasetoolCatalogSummary, CatalogFile<'output>), BasetoolCatalogError> {
+    write(archive, Some(entry), options, scratch, create)
+}
+
+fn write<'output>(
+    archive: &Archive,
+    entry: Option<&DataForgeEntry>,
+    options: &BasetoolCatalogOptions<'_>,
+    scratch: &Path,
+    create: impl FnOnce() -> io::Result<CatalogFile<'output>>,
+) -> Result<(BasetoolCatalogSummary, CatalogFile<'output>), BasetoolCatalogError> {
     let mut catalog_options = CatalogOptions::new(options.exported_at);
     catalog_options.cancel = options.cancel;
     catalog_options.public_patches = options.public_patches;
@@ -113,7 +159,7 @@ pub fn write_basetool_catalog_file<'output>(
             decoded,
             compressed,
         },
-    ) = document::prepare(archive, scratch, &catalog_options, create)
+    ) = document::prepare(archive, entry, scratch, &catalog_options, create)
         .map_err(BasetoolCatalogError)?;
     Ok((
         BasetoolCatalogSummary {
