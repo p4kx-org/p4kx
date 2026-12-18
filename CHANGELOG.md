@@ -10,6 +10,16 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-18
+
+### Added
+
+- Window: **Export › Basetool catalog…** writes the reduced Basetool catalog
+  (`p4kx-basetool-catalog` format v1), the same file as `p4kx catalog basetool`. It runs in the
+  background with **Cancel**, reuses DataForge already read, and reports the format, version and
+  sizes. A refused, failed or cancelled export keeps an existing file unchanged and names the
+  reason.
+
 ## [0.5.3] - 2026-12-17
 
 ### Added

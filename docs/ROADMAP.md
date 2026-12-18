@@ -21,7 +21,8 @@ packages and the evidence needed before publication.
 | 0.5.0 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.0) | Catalog schema v3, selective SDK queries, a reduced Basetool catalog, expanded Media and Assembly exports, and [native packages for all five targets](supported-platforms.md) |
 | 0.5.1 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.1) | Character body zones, location redirects and additional equipment and contract fields in the reduced catalog |
 | 0.5.2 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.2) | Container origin checks, cargo selections, platform package names and installer fixes |
-| 0.5.3 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/23) | Targeted SDK queries, hotfix identification, expanded Basetool data, ship materials and Blender import fixes |
+| 0.5.3 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.3) | Targeted SDK queries, hotfix identification, expanded Basetool data, ship materials and Blender import fixes |
+| 0.5.4 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/24) | The reduced Basetool catalog from the window's Export menu |
 
 Each GitHub milestone tracks the remaining work for its release. The milestones M1 to M14
 below describe the completed v0.4.0 plan.
