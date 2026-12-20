@@ -91,6 +91,7 @@ function Invoke-P4kxPortalProcess {
     param($Executable,$Arguments,$Directory,$Name,$Environment,$Milliseconds,$CleanupMilliseconds)
     if($Executable -cnotin @('helper','fixture')){throw 'NATIVE SENTINEL: unexpected executable.'}
     if($Executable -ceq 'fixture'){
+        Assert-Test ($Environment.MSI_PATH_GUARD_NATIVE_REGISTRY_FIXTURE -ceq 'msi-path-guard:12:3') 'Fixture acknowledgement does not match the run and attempt.'
         $script:rawBudget=@{capture_ms=$Milliseconds;cleanup_ms=$CleanupMilliseconds}
     }
     $phase=$Arguments[0];Record-TestCommand $Executable $phase

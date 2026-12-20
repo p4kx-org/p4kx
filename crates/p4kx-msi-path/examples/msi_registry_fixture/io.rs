@@ -6,7 +6,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-use p4kx_msi_path::native_fixture::FixtureGuard;
+use msi_path_guard::native_fixture::FixtureGuard;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

@@ -139,7 +139,7 @@ $compare = Get-Content -Raw -LiteralPath (Join-Path $workflows 'windows-msi-comp
 $execute = Get-Content -Raw -LiteralPath (Join-Path $workflows 'release-windows-execute.yml')
 Assert-Comparison ($release.Contains("github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-comparison")) 'Comparison must explicitly select a Windows-only branch dispatch.'
 Assert-Comparison ($windows.Contains("if: inputs.windows-msi-source-run == ''") -and $windows.Contains("needs.build.result == 'success' && !inputs.windows-msi-comparison")) 'Reused inputs must skip production and comparison must use its own consumers.'
-Assert-Comparison ($windows.Contains('New-P4kxWindowsPackageBundle') -and $windows.Contains('P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}') -and
+Assert-Comparison ($windows.Contains('New-P4kxWindowsPackageBundle') -and $windows.Contains('MSI_PATH_GUARD_FIXTURE_SOURCE_REVISION: ${{ github.sha }}') -and
     $windows.Contains('path: ${{ env.P4KX_PACKAGE_TASK }}/native-inputs/') -and $compare.Contains('Confirm-P4kxWindowsInputInventory -Directory $bundle') -and
     !$compare.Contains('cargo build') -and !$compare.Contains('gh release download')) 'Comparisons require the exact native producer bytes.'
 Assert-Comparison ($compare.Contains('leg: [observed, synchronous]') -and $compare.Contains('fail-fast: false') -and $compare.Contains('needs: inputs')) 'Both independent callers must follow a single immutable input stage.'
