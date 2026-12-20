@@ -188,6 +188,11 @@ CPUs and package formats for that OS without external scans or publication. The 
 mutually exclusive. These scoped checks do not replace the final full release matrix from one
 source commit.
 
+On Windows AMD64 and ARM64, the producer compiles `p4kx-msi-path.exe` with a static CRT
+and the locked shared PATH library. The MSI embeds this executable in its `Binary` table.
+The [Registry fixture](msi-native-fixture.md) uses the same library version and installer
+identity. It runs only in the verification jobs and stays outside both release packages.
+
 [Windows package verification](windows-packages.md#normal-windows-verification) requires
 both native builds. Each CPU then requires four independent hosts for synthetic controls,
 portable execution, MSI PATH cases and the MSI product lifecycle. Both installer jobs

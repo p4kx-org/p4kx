@@ -3,8 +3,11 @@
 The per-user MSI must preserve the exact existence, Registry string kind and bytes of the user's
 PATH across install, repair, upgrade, uninstall and rollback. Native adversarial package checks
 show that the standard Environment-row insertion/removal cannot establish that contract. The
-private `p4kx-msi-path` helper owns one explicit insertion and retains foreign edits instead of
-normalising PATH or restoring an obsolete complete snapshot.
+private `p4kx-msi-path` adapter fixes the installer identity for both Windows architectures.
+The shared `msi-path-guard` library owns one explicit PATH insertion and preserves foreign edits.
+The workspace pins the exact library version for the executable and test fixture. `Cargo.lock`
+records the registry checksum of the shared package.
+The adapter keeps the MSI commands, Registry keys and journal format stable across upgrades.
 
 ## Ownership and invocation isolation
 
@@ -91,13 +94,17 @@ evidence must pass before release activation; pure/source checks do not establis
 
 ## Approved notification exception
 
-The owner explicitly approved only the fixed Windows notification leaf
-`crates/p4kx-msi-path/src/notification_windows.rs`, against the reviewed candidate with SHA-256
-`914C5378C5DFDB25939EB126BB8DDD4AE8670DF742FCD9378EE1F7FD1261AA05`.
-This exception does not authorise unsafe Registry access, arbitrary MSI DLL exports or additional
-native adapter leaves. The helper's library uses `#![forbid(unsafe_code)]`; only its Windows binary
-leaf expects the lint. `cargo xtask lints` enforces both boundaries and the exact manifest lint
-copy. ADR-0006's DWM exception remains independently scoped.
+The owner approved a single Windows notification module. The original reviewed candidate had
+SHA-256 `914C5378C5DFDB25939EB126BB8DDD4AE8670DF742FCD9378EE1F7FD1261AA05`.
+The shared library carries the same `notification_windows.rs` bytes as the P4KX implementation
+with own-process exclusion, SHA-256 `EBCFA0E5481FAD025CBD3CFD73B3E127C5508C7C87D34F1590E8F39AD03E6738`.
+The library denies unsafe code and limits its exception to this Windows module. The installer
+module forbids unsafe code, including in the Registry implementation.
+
+In P4KX the adapter library, executable and fixture inherit `unsafe_code = "forbid"`.
+`cargo xtask lints` checks the workspace policy, lint inheritance and local source files.
+Only the DWM module in ADR-0006 has a local exception. Review changes to the notification
+module when updating the pinned dependency.
 
 The leaf sends only `WM_SETTINGCHANGE` with wParam zero and a static NUL-terminated UTF16
 `Environment` payload. At most 1024 observed top-level windows share one 1500-ms deadline,
@@ -138,13 +145,12 @@ ordinary command-line programs retain their console subsystem.
 
 ## Integration evidence
 
-The default-off `native-fixtures` feature exposes a fixed-scope raw Registry test seam and the
-separately built `p4kx-msi-registry-fixture` Cargo example. It retains exact key/value existence,
-types and bytes, uses the production WAL decoder and requires acknowledged source-bound hosted
-runner context at capture and mutation boundaries. Both library and example roots must forbid
-unsafe code; the lint gate rejects weaker annotations in either. Its transactional compare/read-back
-contract does not establish native isolation or allocation bounds. The example is excluded from
-release payloads; [its evidence contract](../msi-native-fixture.md) requires separate native proof.
+The opt-in `native-fixtures` feature enables the shared raw Registry operations for the
+separately built `p4kx-msi-registry-fixture` Cargo example. It uses the same installer identity
+and WAL decoder as the embedded helper. It preserves exact key and value existence, types and
+bytes, and rechecks the acknowledged hosted runner and P4KX revision on capture and mutation.
+The example stays outside release payloads. Its transactional read-back checks require
+[separate native evidence](../msi-native-fixture.md) for isolation and allocation bounds.
 
 Pure memory/codec tests establish state transitions and exact-byte preservation. Native signature
 compilation establishes type compatibility only. Registry transactions and MSI lifecycle behavior,

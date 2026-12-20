@@ -8,14 +8,10 @@ the build, architecture, or the rules below change.
 ## What this is
 
 **P4KX** — a Rust desktop tool with a native Rust GUI that opens, browses and extracts the
-`Data.p4k` archive of Star Citizen. It reimplements:
-
-- the functionality of [dolkensp/unp4k](https://github.com/dolkensp/unp4k) (reading the p4k
-  archive, decompressing and decrypting its entries, and converting the CryEngine formats it
-  contains, e.g. binary XML / DataForge), and
-- the functionality of the owner's earlier reference tool, whose source code was lost. It is still
-  installed locally and serves as the behavioural reference; its behaviour is reconstructed by
-  observing the installed program, not from source.
+`Data.p4k` archive of Star Citizen. It decompresses and decrypts archive entries and converts
+CryEngine formats such as binary XML and DataForge. The owner's earlier tool is installed
+locally and serves as a behavioural reference. Its source code was lost, so contributors
+reconstruct its behaviour by observing the installed program.
 
 ## Real test data
 
@@ -127,10 +123,10 @@ a new test file goes into `tests/it/` and `main.rs` gets its `mod` line.
 - Libraries are synchronous and parallelise with rayon; tokio only in `p4kx-mcp`. The one
   exception is Sound Conversion during Extraction, which runs on plain worker threads (ADR-0022).
 - `thiserror` in libraries, `anyhow` only in binaries; no `unwrap` / `expect` outside tests.
-- `unsafe_code = "forbid"` except the `cfg(windows)` DWM leaf in `p4kx-gui` and the fixed,
-  bounded Environment-notification leaf in `p4kx-msi-path`. These frontends repeat the workspace
-  lints with only `unsafe_code = "deny"`; the MSI library explicitly forbids unsafe code.
-  `cargo xtask lints` checks the exact boundaries (ADR-0006, ADR-0354).
+- The workspace forbids unsafe code. Only `p4kx-gui` repeats the workspace lints with
+  `unsafe_code = "deny"` for the `cfg(windows)` DWM module. The `p4kx-msi-path` adapter
+  inherits the workspace lints and delegates Windows notification to the shared library.
+  `cargo xtask lints` checks the workspace policy and the DWM exception (ADR-0006, ADR-0354).
 - The look follows the P4KX theme strictly: dark only, Lato only (ADR-0006). See "GUI design
   (hard rule)" below.
 - The window opens Direct3D 12 first on Windows and falls back to the default wgpu backends;
