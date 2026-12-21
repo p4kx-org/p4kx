@@ -166,7 +166,7 @@ pub enum EntityText {
     ViewTriangles,
     /// The action that shows every hidden branch; takes `count`.
     ViewShowAll,
-    /// The parts of the Loadout the view could not resolve; takes `count`.
+    /// Assembly notices with `count`, `omissions`, `materials` and distinct material `reasons`.
     ViewIssues,
     /// The action that hides a branch in the view.
     Hide,

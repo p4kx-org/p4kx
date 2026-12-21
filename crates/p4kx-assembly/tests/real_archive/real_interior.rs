@@ -20,6 +20,13 @@ const IDRIS_FRONT: &str =
 const TOLERANCE: f64 = 0.01;
 
 fn built(path: &str) -> Result<(Interior, ContainerBounds), Box<dyn Error>> {
+    built_at(path, &InteriorOptions::default())
+}
+
+fn built_at(
+    path: &str,
+    options: &InteriorOptions,
+) -> Result<(Interior, ContainerBounds), Box<dyn Error>> {
     let archive = Archive::open_with_key(
         real_archive_path()?,
         Some(p4kx_testkit::real_archive_key()?),
@@ -42,12 +49,45 @@ fn built(path: &str) -> Result<(Interior, ContainerBounds), Box<dyn Error>> {
     let bounds = ObjectContainer::parse(&bytes)?
         .bounds
         .ok_or("the container declares no bounds")?;
-    let interior = Interior::build(
-        &[&archive, &root],
-        entry.path(),
-        &InteriorOptions::default(),
-    )?;
+    let interior = Interior::build(&[&archive, &root], entry.path(), options)?;
     Ok((interior, bounds))
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn javelin_bridge_floor_halves_meet_inside_the_frame() -> TestResult {
+    for lod in 0..=3 {
+        let (interior, _) = built_at(
+            r"Data\ObjectContainers\Ships\AEGS\Javelin\base_int_bridge_main.socpak",
+            &InteriorOptions::default().with_lod(lod),
+        )?;
+        check_floor(&interior)?;
+    }
+    Ok(())
+}
+
+fn check_floor(interior: &Interior) -> TestResult {
+    let bounds = |name: &str| {
+        let part = interior.parts().iter().find(|part| part.name() == name)?;
+        let mut bounds = None;
+        p4kx_assembly::WorldBox::grow_with_model(&mut bounds, part.model()?, part.world());
+        bounds
+    };
+    let right = bounds("aegs_javelin_bridge_floor_a").ok_or("right floor")?;
+    let left = bounds("aegs_javelin_bridge_floor_b").ok_or("left floor")?;
+    let frame = bounds("aegs_javelin_bridge_frame").ok_or("bridge frame")?;
+    assert!(
+        left.max()[1] < frame.max()[1],
+        "floor {left:?} protrudes beyond {frame:?}"
+    );
+    assert!(
+        f64::from((right.min()[0] - left.max()[0]).abs()) < TOLERANCE,
+        "bridge centre seam"
+    );
+    for (a, b) in right.max().into_iter().zip(left.max()).skip(1) {
+        assert!(f64::from((a - b).abs()) < TOLERANCE, "floor alignment");
+    }
+    Ok(())
 }
 
 fn outside(interior: &Interior, bounds: &ContainerBounds, kind: InteriorPartKind) -> Vec<String> {

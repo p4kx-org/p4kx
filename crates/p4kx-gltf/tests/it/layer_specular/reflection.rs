@@ -10,6 +10,41 @@ use crate::scene_support::TestResult;
 use crate::textures::support::{Stub, material, near};
 
 #[test]
+fn untinted_metal_with_black_diffuse_tint_uses_the_reflection_tile() -> TestResult {
+    let child = TestMtlMaterial::new("metal")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([1.0; 3])
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot6", SPECULAR);
+    let files = || vec![("layers/primary", TestMtl::single(&child).cryxml())];
+    let reflection = [210, 208, 206, 255];
+    let loader = Stub::default()
+        .sized()
+        .with(SPECULAR, &uniform(reflection)?)
+        .with(DIFFUSE, &uniform([255; 4])?);
+    let hull = TestMtlMaterial::new(NAME)
+        .shader("HardSurface")
+        .string_gen_mask("%VERTCOLORS%WEAR_LAYER%USE_DETAIL_MAPS%STENCIL_MAP")
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/primary.mtl"),
+            ("TintColor", "0,0,0"),
+            ("PaletteTint", "0"),
+        ]);
+    let resolved = status(std::slice::from_ref(&hull), files());
+    let surface = resolved
+        .library()
+        .and_then(|lib| lib.materials.first())
+        .ok_or("metal")?;
+    let image = p4kx_gltf::layered_base_texture(surface, &loader, 0).ok_or("reflection")?;
+    assert_eq!(image.image.pixels().first_chunk::<4>(), Some(&reflection));
+    let (glb, _) = export(&cube_materials(hull), files(), &loader)?;
+    assert_eq!(base_of(&glb, NAME)?.pixel(0, 0), Some(reflection));
+    Ok(())
+}
+
+#[test]
 fn a_white_reflectance_scale_is_not_the_colour_of_a_mapped_metal() -> TestResult {
     let path = "Objects/Test/trim_spec_colored.tif";
     let panel = |flags| {

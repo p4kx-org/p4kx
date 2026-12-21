@@ -1,0 +1,115 @@
+# Ship rendering verification
+
+Base `f5370279c`. The fleet sample is the 286 distinct class names returned by the
+LIVE 5.0.205.33738 (`d3a8a3b1`) ship catalogue with playability **Player** and vehicle
+kind **Spaceship**. It includes variants. The Javelin is an additional case.
+All runs used default loadouts and vehicle appearance. Resolution stopped at docked vehicles.
+
+## Coverage
+
+| Path | Settings | Checks |
+| --- | --- | --- |
+| P4KX viewer | LOD 0–3, Interior off and on, Colours and Textures, two matching angles | 9,152 non-empty 800 × 500 solid frames through the offscreen Vulkan renderer |
+| Entity GLB | LOD 1, Interior off and on, plain colours, sampled colours and textures | 1,716 writes to memory with a GLB header, triangles and materials |
+| Blender package | LOD 1, exterior, PNG and native DDS | 572 imports in Blender 5.3 with finite placements, faces and valid material indices |
+| Blender Workbench | Native DDS imports, material colours | 286 non-empty 640 × 400 renders |
+| Javelin | All eight LOD and Interior combinations | Both viewer modes and all three GLB modes, plus separate LOD 0 Blender imports |
+
+The viewer runs used the scene builder and draw path directly. The fleet sweep spans
+the investigation and the fixes. The final renderer repeated LOD 1 exteriors and
+all LODs for 30 variants selected by material properties.
+Of those 960 frames, 22 PNGs differed from the initial sweep, all in Textures
+mode on the Liberator (14) and Paladin (8).
+The PNG package audit checked 10,969 mesh GLBs and
+255,000 primitives for container structure, material indices and non-empty position
+and triangle accessors. External image references were checked separately.
+Workbench checks coverage and material assignments. Cycles spot checks covered the
+Javelin and Polaris exteriors and the Hammerhead and Idris-M with Interior.
+
+These checks sample camera positions and use mip 3 for texture exports. They do
+not establish pixel equivalence to the running game, validate every hidden face,
+or cover every paint, animation, mip and camera combination. Static exports cannot
+reproduce live camera, mirror or display feeds.
+
+## Reported cases
+
+- **Javelin bridge.** In `base_int_bridge_main.socpak`, the port upper deck was
+  15.625 m forward and 4.125 m below the matching deck. The matching halves now
+  share a transform only when the port deck protrudes and the mesh edges fit.
+  The four LODs pass the glazing and seam checks. All three LOD 0 GLBs with Interior also
+  imported directly into Blender with 50,979 objects and 4,281 meshes each. Both
+  floor halves have matching world positions in all three imports. In the
+  13,557-instance Blender import both land
+  at approximately (29.25, −59, 30.125) m. The lower deck remains separate.
+- **Javelin exterior.** The strips above `093` traced to the empty Illum overlay
+  `free_slot04` in slot 29. The hull and lettering remain visible. At the stern,
+  `mid_trim` has black diffuse tint and a reflection tile. The sampled GLB uses
+  about 0.168 linear RGB per channel and the textured GLB embeds the tile-derived
+  base colour. The plain GLB reads no images and retains the unit metallic factor
+  and white reflectance scale. Use sampled colours or textures for the tile colour.
+- **Other ships.** The 18 reported classes and comparison cases ran in both viewer
+  modes on HOTFIX 4.10.201.48085 and LIVE, 25 configurations per build. Comparisons
+  included Gladius and Valiant at matching angles, Hammerhead with and without
+  Interior, and the Idris-M cockpit deck. The Phoenix GS aft PDC follows its port
+  near (0, −30.14, 4.75) m. The roof turret is a separate mount. No detached roof
+  mount appeared at LOD 0 or 1 with either Interior setting. The Railen at LOD 1
+  with Interior off did not reproduce the protruding purple faces on this base.
+
+## Remaining source and representation limits
+
+- Javelin textured GLBs with Interior used 701, 687, 660 and 598 images at LODs
+  0 through 3. All eight textured cases had zero texture fallbacks. At LOD 0 the
+  previous image count limit caused 243 fallbacks. Across the fleet, 20 interiors
+  required more than 512 images. The maximum was 941 on the Carrack Expedition.
+  The pixel budget still applies at finer mips.
+- Missing source maps affect `GAMA_Tyilui` (damage trim), `GLSN_Basher` and
+  `GLSN_Shiv` (coil glow and wear, plus a damage map on Basher). Each exterior
+  package format reports 4, 5 and 4 missing references respectively. Textured
+  GLBs report 3, 1 and 1 fallbacks with either Interior setting. The Javelin
+  interior package also reports a missing `gen_metal_engineering_panel_plain_shiny_a_spec`
+  map. In each package format, 24 exterior imports had warnings, including
+  static effects, unavailable display signals and missing files.
+- A valid material index can point to a default material. At LOD 1 the GLB summary
+  reported default material IDs on nine exteriors and 30 ships with Interior.
+  Exterior cases include camera and lift surfaces and a temporary box. The Javelin
+  with Interior at LOD 0 had 3,073 default material IDs despite fitting the image
+  budget. Missing libraries are separate from unreadable images.
+
+## Reading assembly notices
+
+The LOD 0 Javelin with Interior produced 573 notices in this run. The screenshot
+reported 555 on an unspecified application version. Neither count measures missing
+visible meshes. No individual notice is discarded.
+
+| Notices | Meaning |
+| ---: | --- |
+| 444 | Four distinct material problems. A missing `archon_gen_internal_greeble_c` layer on pipework accounts for 260. Missing Javelin hangar, gauntlet hangar and blockout libraries account for 96, 86 and 2. |
+| 75 | Skipped content. 31 missing geometry references, 26 unresolved attachments, 17 unsupported lights and one missing exterior lights container. |
+| 54 | 25 objects without geometry, 18 vehicle class fallbacks, six integrated geometries, four missing subgeometries and one missing helper. |
+
+The renderer separately counts loaded models it cannot draw. Across all 572 LOD 1
+fleet cases, that count matched the number of models with zero source triangles
+in the selected LOD. The Javelin at LOD 0 with Interior had 41 such models,
+including seat access markers and door navigation links. These are separate
+from the assembly notices.
+
+Start with the pipe layer and the two hangar libraries when checking a new archive.
+Together they account for 442 reports. For geometry, 22 references share three
+missing thruster helper paths. Verify an alternate path against the source binding
+before using it. A similarly named asset can have different material slots or
+transforms. Keep successful fallbacks and unavailable game assets distinguishable.
+
+## Regression checks
+
+With the archive and key configured for the real-archive tests, run the following
+from the repository root.
+
+```powershell
+cargo test --locked -p p4kx-assembly --lib bridge_floor
+cargo test --locked -p p4kx-assembly --test real_archive javelin_bridge_floor -- --ignored
+cargo test --locked -p p4kx-render --test real_archive -- --ignored --test-threads=1
+cargo test --locked -p p4kx-gltf --test it layer_specular
+cargo test --locked -p p4kx-render --lib unused_ship_slots
+cargo test --locked -p p4kx-gui --test it interior_view_bar
+cargo test --locked -p p4kx-blender --lib --test it --test schema
+```

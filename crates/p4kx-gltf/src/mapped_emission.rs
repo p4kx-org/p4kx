@@ -16,8 +16,11 @@ fn active_map(material: &Material) -> Option<&str> {
     let slot = material
         .display_emission_map()
         .or_else(|| material.macro_emission_map())?;
-    (material.glow > 0.0 && material.emissive.iter().any(|&value| value > 0.0))
-        .then(|| slot.file.trim())
+    let file = slot.file.trim();
+    (!file.starts_with('$')
+        && material.glow > 0.0
+        && material.emissive.iter().any(|&value| value > 0.0))
+    .then_some(file)
 }
 
 pub(crate) fn preview_key(material: &Material) -> Option<String> {

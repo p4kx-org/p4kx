@@ -292,7 +292,13 @@ fn status(ui: &mut Ui, texts: &Texts, view: &AssemblyView) -> Option<Ask> {
     } else if let Some((colour, text)) = failure_text(texts, view) {
         line(ui, text, colour);
     } else if view.issues() > 0 {
-        let count = [("count", view.issues().to_string().into())];
+        let notices = view.notices();
+        let count = [
+            ("count", notices.total.to_string().into()),
+            ("omissions", notices.omissions.to_string().into()),
+            ("materials", notices.material_reports.to_string().into()),
+            ("reasons", notices.material_reasons.to_string().into()),
+        ];
         line(
             ui,
             texts.format(EntityText::ViewIssues, &count),

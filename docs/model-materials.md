@@ -262,6 +262,9 @@ normal map of the shader families that use layers), so the role comes from the s
 
 A textured HardSurface material with `USE_SPECULAR_MAPS` can use a static `TexSlot6`
 reflection tile ending in `_spec`, `_specular` or `_spec_colored` on an unpainted Layer.
+A fully opaque Layer with no palette, explicit `PaletteTint=0`, black tint and unit
+diffuse and specular multipliers also uses its reflection tile. The black tint removes
+the diffuse contribution even if the shared Layer file supplies a diffuse map.
 The shared layer bake uses sampled RGB reflectance for base colour and GLB metalness.
 Palette finish and LayerBlend_V2 keep their own texture selection.
 
@@ -585,7 +588,7 @@ The PNGs are embedded in the binary chunk of the GLB, one buffer view per image,
 one piece; writing them next to it would break a GLB moved on its own. An image is identified by
 what it is made of (its source files, with the colours that go into it): materials that share it
 share it in the file, and the summary counts it once. The most common sharing is the normal map
-across the materials of one ship. At most 512 images and 2^29 pixels (a 4k texture is 2^24) are
+across the materials of one ship. At most 1024 images and 2^29 pixels (a 4k texture is 2^24) are
 embedded; the images beyond are listed as over budget and their materials keep their colours. A
 single texture of more than 2^26 pixels is refused. Base colours take priority over detail
 maps. Textures are decoded a few at a time and encoded

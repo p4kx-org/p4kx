@@ -225,6 +225,33 @@ fn empty_livery_slots_do_not_cover_the_underlying_paint() {
 }
 
 #[test]
+fn unused_ship_slots_leave_the_hull_visible_in_both_modes() {
+    let slot = |name| {
+        TestMtlMaterial::new(name)
+            .flags(0x0300_0080)
+            .shader("Illum")
+            .diffuse([1.0; 3])
+            .specular([0.0; 3])
+            .emissive([0.0; 3])
+            .public_param("AlphaGlowCutoff", "0")
+    };
+    let library = materials(&TestMtl::multi(&[
+        slot("free_slot04"),
+        slot("free_slot04").texture("TexSlot1", "marking_diff.tif"),
+        slot("free_slot04").glow(1.0),
+        slot("free_slot04").diffuse([0.5; 3]),
+        slot("free_slot04").surface_type("metal"),
+        slot("white_paint"),
+    ]));
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        for id in 0..6 {
+            let surface = resolve(&piece(&library), id, mode);
+            assert_eq!(surface.surface.is_some(), id != 0, "slot {id} in {mode:?}");
+        }
+    }
+}
+
+#[test]
 fn a_painted_surface_keeps_its_diffuse_colour() {
     let paint = plain([0.3, 0.4, 0.5], [0.04; 3], "");
 

@@ -11,6 +11,7 @@ use p4kx_model::{Lod, MaterialStatus, Model, SocLight, TintPalette, Transform};
 
 use crate::Issue;
 
+mod bridge_floor;
 mod build;
 mod child_container_path;
 mod classes;
