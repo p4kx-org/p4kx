@@ -35,6 +35,7 @@ class Mesh:
     slot: int
     packed_key: int
     encrypted: bool | None
+    local_positions: tuple[Vector3, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

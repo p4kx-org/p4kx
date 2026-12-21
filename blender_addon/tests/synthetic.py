@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import zlib
@@ -242,8 +243,18 @@ def glb(
     )
 
 
-def png() -> bytes:
-    """Returns a 1x1 RGBA PNG."""
+def write_receipt(folder: Path) -> None:
+    """Bind the current synthetic package files to their SHA-256 digests."""
+    paths = (p for p in folder.rglob("*") if p.is_file() and p.name != "receipt.json")
+    files = [
+        {"path": p.relative_to(folder).as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+        for p in paths
+    ]
+    (folder / "receipt.json").write_text(json.dumps({"schema": 1, "files": files}), encoding="utf-8")
+
+
+def png(rgba: bytes = b"\xff\x80\x40\xff") -> bytes:
+    """Return one row of RGBA pixels as a PNG."""
 
     def chunk(kind: bytes, body: bytes) -> bytes:
         return (
@@ -253,8 +264,8 @@ def png() -> bytes:
             + struct.pack(">I", zlib.crc32(kind + body))
         )
 
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
-    pixels = zlib.compress(b"\x00\xff\x80\x40\xff")
+    header = struct.pack(">IIBBBBB", len(rgba) // 4, 1, 8, 6, 0, 0, 0)
+    pixels = zlib.compress(b"\x00" + rgba)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 

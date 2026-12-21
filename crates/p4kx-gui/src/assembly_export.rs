@@ -24,6 +24,12 @@ pub const ASSEMBLY_LODS: [u32; 4] = [0, 1, 2, 3];
 pub const ASSEMBLY_MATERIALS: [ModelMaterials; 2] =
     [ModelMaterials::Colours, ModelMaterials::Textures];
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct BlenderOptions {
+    pub(crate) game_shaders: bool,
+    pub(crate) system: Option<&'static str>,
+}
+
 /// The choices of an Export as GLB before it starts.
 ///
 /// The subject is an Entity with the changes made to its Loadout and whether its Interior comes
@@ -31,6 +37,7 @@ pub const ASSEMBLY_MATERIALS: [ModelMaterials; 2] =
 /// materials and the file.
 #[derive(Debug, Clone)]
 pub struct AssemblyExportSetup {
+    pub(crate) blender: BlenderOptions,
     entity: Option<Guid>,
     container: Vec<String>,
     name: String,
@@ -86,6 +93,7 @@ impl AssemblyExportSetup {
 
     fn with_settings(settings: &AssemblyExportSettings) -> Self {
         Self {
+            blender: BlenderOptions::default(),
             entity: None,
             container: Vec::new(),
             name: String::new(),
@@ -304,6 +312,7 @@ impl AssemblyExportSetup {
             },
         );
         Some(Request {
+            blender: self.blender,
             subject,
             name: self.name.clone(),
             form: self.form(),

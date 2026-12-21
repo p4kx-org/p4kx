@@ -7,12 +7,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use p4kx_extraction::{ArchiveMaterialRead, MaterialArchiveOrigins, SourceLocation};
-use p4kx_model::MaterialStatus;
+use p4kx_model::{MaterialStatus, TintPalette};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use super::Look;
 use super::jobs::{Job, issue};
 use super::read_models::Loaded;
+use super::{BodyVariant, Look};
 use crate::build::library_key_of;
 use crate::build_palettes::Palettes;
 use crate::{Issue, IssueKind, ModelProvider, PaletteRecords};
@@ -23,6 +23,7 @@ pub(super) struct Library {
     pub(super) origins: Arc<MaterialArchiveOrigins>,
     pub(super) palette: Option<PaletteApplication>,
     pub(super) look_sources: BTreeMap<usize, Vec<SourceLocation>>,
+    substitution: Option<String>,
 }
 
 impl From<ArchiveMaterialRead> for Library {
@@ -32,12 +33,14 @@ impl From<ArchiveMaterialRead> for Library {
             origins: Arc::new(read.origins),
             palette: None,
             look_sources: BTreeMap::new(),
+            substitution: None,
         }
     }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct PaletteApplication {
+    pub(super) colours: Arc<TintPalette>,
     records: PaletteRecords,
     slots: Vec<usize>,
 }
@@ -72,8 +75,9 @@ pub(super) fn drawn_with(
     if let (Some(key), Some(reason)) = (
         key,
         library
-            .status
-            .problem()
+            .substitution
+            .take()
+            .or_else(|| library.status.problem())
             .or_else(|| library.status.layer_problem()),
     ) && reported.insert(key)
     {
@@ -125,6 +129,7 @@ fn painted(
     }
     let applied = (!slots.is_empty()).then_some(PaletteApplication {
         records: palette.source.records(),
+        colours: palette.palette,
         slots,
     });
     (Arc::new(MaterialStatus::Loaded(library)), applied)
@@ -141,14 +146,56 @@ fn library_name<'a>(job: &'a Job, loaded: &'a Loaded) -> Option<&'a str> {
         .or(loaded.model.material_library.as_deref())
 }
 
+fn stock_teeth(variant: BodyVariant, entry: &str, name: &str) -> Option<String> {
+    let file = entry.rsplit(['/', '\\']).next()?;
+    let (stem, extension) = file.rsplit_once('.')?;
+    if !extension.eq_ignore_ascii_case("skin")
+        || !stem.to_ascii_lowercase().ends_with("_teeth")
+        || !name.eq_ignore_ascii_case(&format!("{stem}_material"))
+    {
+        return None;
+    }
+    let (_, _, _, rig) = crate::head_rig::RIGS
+        .iter()
+        .find(|(body, ..)| *body == variant)?;
+    Some(format!(
+        "Objects/Characters/Human/heads/{}/pu/{rig}/{rig}_teeth_material",
+        variant.code()
+    ))
+}
+
+fn read_library(
+    provider: &dyn ModelProvider,
+    variant: BodyVariant,
+    entry: &str,
+    name: &str,
+    bespoke: bool,
+) -> Library {
+    let read = provider.library_observed(entry, name);
+    if bespoke
+        && matches!(read.status, MaterialStatus::Missing { .. })
+        && let Some(stock) = stock_teeth(variant, entry, name)
+        && let Some(reason) = read.status.problem()
+    {
+        let replacement = provider.library_observed(entry, &stock);
+        if replacement.status.library().is_some() {
+            let mut library = Library::from(replacement);
+            library.substitution = Some(format!("{reason}, using {stock}"));
+            return library;
+        }
+    }
+    Library::from(read)
+}
+
 /// Reads every distinct material library the jobs draw with once, in parallel.
 pub(super) fn read_libraries(
     jobs: &[Job],
     chosen: &[Option<&Loaded>],
     provider: &dyn ModelProvider,
+    variant: BodyVariant,
 ) -> Libraries {
     let mut seen = HashSet::new();
-    let wanted: Vec<(String, &str, &str)> = jobs
+    let wanted: Vec<_> = jobs
         .iter()
         .zip(chosen)
         .filter_map(|(job, loaded)| {
@@ -156,16 +203,33 @@ pub(super) fn read_libraries(
             let name = library_name(job, loaded)?;
             let key = library_key(job, loaded)?;
             seen.insert(key.clone())
-                .then_some((key, loaded.entry.as_str(), name))
+                .then_some((key, loaded.entry.as_str(), name, job.bespoke))
         })
         .collect();
     wanted
         .par_iter()
-        .map(|(key, entry, name)| {
+        .map(|(key, entry, name, bespoke)| {
             (
                 key.clone(),
-                Library::from(provider.library_observed(entry, name)),
+                read_library(provider, variant, entry, name, *bespoke),
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BodyVariant, stock_teeth};
+
+    #[test]
+    fn only_a_matching_embedded_teeth_library_can_use_the_stock_rig() {
+        let skin = "Data/heads/actor_teeth.skin";
+        assert!(
+            stock_teeth(BodyVariant::Female, skin, "actor_teeth_material")
+                .is_some_and(|path| path.contains("/female/") && path.ends_with("_teeth_material"))
+        );
+        assert!(stock_teeth(BodyVariant::Male, skin, "other_teeth_material").is_none());
+        assert!(stock_teeth(BodyVariant::Male, skin, "folder/actor_teeth_material").is_none());
+        assert!(stock_teeth(BodyVariant::Male, "actor_eyes.skin", "actor_eyes_material").is_none());
+    }
 }

@@ -22,6 +22,7 @@ mod follow_blend;
 mod follow_joints;
 mod follow_morphs;
 mod forge_items;
+mod hand_coverage;
 mod head;
 mod head_move;
 mod hidden;
@@ -61,8 +62,8 @@ use p4kx_extraction::{
     ArchiveDefaultMaterial, EntryOrigin, MaterialArchiveOrigins, ModelArchiveSource, SourceLocation,
 };
 use p4kx_gltf::{
-    GlbOptions, GlbSummary, GltfError, MorphTarget, RigPiece, TextureLoader, write_rigged_glb,
-    write_rigged_glb_with,
+    GlbOptions, GlbSummary, GltfError, MorphTarget, RigMount, RigPiece, TextureLoader,
+    write_rigged_glb, write_rigged_glb_with,
 };
 use p4kx_model::{MaterialStatus, Model, UnresolvedLayers};
 
@@ -126,10 +127,16 @@ pub struct ArmourPart {
 }
 
 impl ArmourPart {
+    /// Returns the bone and local placement of a rigid attachment.
+    #[must_use]
+    pub fn rig_mount(&self) -> Option<RigMount> {
+        self.mount.as_ref().map(|mount| mount.frame)
+    }
+
     pub(crate) fn rig_piece(&self) -> RigPiece<'_> {
         RigPiece::new(&self.name, &self.model, &self.materials)
             .with_morphs(&self.morphs)
-            .mounted(self.mount.as_ref().map(|mount| mount.frame))
+            .mounted(self.rig_mount())
     }
 
     /// Returns the name of the part's node: `body` for the skin of the body, else the name of

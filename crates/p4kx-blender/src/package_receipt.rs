@@ -31,9 +31,9 @@ struct Generator<'a> {
 #[derive(Serialize)]
 pub(crate) struct PackageFile {
     pub(crate) path: String,
-    sha256: String,
+    pub(crate) sha256: String,
     #[serde(skip)]
-    bytes: u64,
+    pub(crate) bytes: u64,
 }
 
 impl PackageFile {
@@ -111,6 +111,8 @@ fn declared_files(manifest: &Manifest) -> impl Iterator<Item = &str> {
                 .map(|texture| texture.file.as_str()),
         )
         .chain(manifest.authored_soc.iter().map(|soc| soc.file.as_str()))
+        .chain(manifest.shader_graphs.as_deref())
+        .chain(manifest.system_sky.iter().map(|sky| sky.file.as_str()))
         .chain(manifest.material_libraries.iter().filter_map(|library| {
             library
                 .authored_file

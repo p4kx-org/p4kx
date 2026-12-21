@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_extraction::{EntryOrigin, MaterialArchiveOrigins, ModelArchiveSource, SourceLocation};
+use p4kx_model::TintPalette;
 
 use super::{Armour, ArmourPart, ShapeArchiveSources, WornMountSource};
 use crate::PaletteRecords;
@@ -36,6 +37,14 @@ impl ArmourPart {
     #[must_use]
     pub fn material_archive_origins(&self) -> &MaterialArchiveOrigins {
         &self.material_archive_origins
+    }
+
+    /// Returns the resolved palette applied to this piece's material library.
+    #[must_use]
+    pub fn palette(&self) -> Option<&TintPalette> {
+        self.palette
+            .as_ref()
+            .map(|applied| applied.colours.as_ref())
     }
 
     /// Returns the palette Records for a slot that took tint values.

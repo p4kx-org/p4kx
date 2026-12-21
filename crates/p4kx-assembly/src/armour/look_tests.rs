@@ -67,6 +67,27 @@ fn a_skin_with_a_diffuse_texture_is_rebased_by_the_ratio_of_the_skin_tones() {
 }
 
 #[test]
+fn compiled_skin_receives_the_chosen_body_colour_before_texture_rebasing() {
+    let skin = look(
+        "face",
+        vec![colour(BODY_COLOR, [255, 0, 0, 255])],
+        Vec::new(),
+    );
+    let source = library(
+        r#"<Material Name="face" Shader="HumanSkin_V2">
+          <Textures><Texture Map="TexSlot1" File="face_diff.tif"/></Textures>
+          <PublicParams SourceAverageColor="0.5,0.2,0.25" FinalSkinTone="1,1,1"/>
+        </Material>"#,
+    );
+    let status = skin.apply(&source).expect("a skin tone");
+    let face = status
+        .library()
+        .and_then(|lib| lib.material(0))
+        .expect("face");
+    assert_eq!(face.public_param("BodyColor"), Some([1.0, 0.0, 0.0]));
+}
+
+#[test]
 fn a_skin_without_a_diffuse_texture_takes_the_skin_tone() {
     let skin = look(
         "grey",
@@ -82,6 +103,24 @@ fn a_skin_without_a_diffuse_texture_takes_the_skin_tone() {
         [1.0; 3],
         "the other material is as it was"
     );
+}
+
+#[test]
+fn a_dark_iris_keeps_the_texture_brightness_and_a_black_iris_stays_finite() {
+    let eyes = library(
+        r#"<Material Name="inner" Shader="Eye">
+          <Textures><Texture Map="TexSlot1" File="eye_diff.tif"/></Textures>
+          <PublicParams IrisColor="0.25,0.25,0.25"/>
+        </Material>"#,
+    );
+    for (colour_bytes, expected) in [
+        ([32, 0, 0, 255], [1.0, 0.0, 0.0]),
+        ([0, 0, 0, 255], [0.0; 3]),
+    ] {
+        let iris = look("inner", vec![colour(EYE_COLOR, colour_bytes)], Vec::new());
+        let status = iris.apply(&eyes).expect("a textured eye");
+        assert_eq!(diffuse(&status, 0), expected);
+    }
 }
 
 #[test]

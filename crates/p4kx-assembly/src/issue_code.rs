@@ -14,6 +14,7 @@ impl IssueKind {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Unresolved(_) => "unresolved",
+            Self::VehicleMount(diagnostic) => diagnostic.code(),
             Self::NoGeometry => "no_geometry",
             Self::GeometryMissing { .. } => "geometry_missing",
             Self::SubGeometryMissing { .. } => "sub_geometry_missing",

@@ -58,6 +58,13 @@ pub(crate) fn load(
     mode: TextureMode,
     context: &PackageWriteContext<'_>,
 ) -> PackageResult<Result<Loaded, TextureLoadError>> {
+    if let Some(archive) = context.shader_source
+        && path == crate::shader_graphs::volume::HUE_TABLE
+    {
+        return Ok(crate::shader_graphs::volume::read(archive)
+            .map(|texture| (texture, None, DdsTransfer::Linear))
+            .map_err(TextureLoadError::Unreadable));
+    }
     let Some(source) = context.texture_source else {
         return Ok(loader.load(path, mip).map(|image| {
             let transfer = image.decoded_transfer();

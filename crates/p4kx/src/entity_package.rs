@@ -149,11 +149,7 @@ fn write<'a>(
     } else {
         context
     };
-    let context = if args.mesh.vertex_maps {
-        context.with_vertex_maps()
-    } else {
-        context
-    };
+    let context = args.mesh.presentation.apply(archive, context);
     Ok(write_package_with_context(
         assembly, models, &loader, &glb, info, &args.out, &context,
     )?)

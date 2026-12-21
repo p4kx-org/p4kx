@@ -115,3 +115,20 @@ def test_preflight_preserves_indexed_factors_with_valid_coverage(
     for factor in factors.values():
         assert factor.alpha_mode == material.get("alphaMode", "OPAQUE").lower()
         assert factor.alpha == material["pbrMetallicRoughness"]["baseColorFactor"][3]
+
+
+@pytest.mark.parametrize("change", [
+    {"index": True}, {"primitives": 1}, {"material": "x0002"}, {"factor": [1, 0, 0, 1]},
+    {"rgba": [1, float("nan"), 1, 1]}, {"rgba": [1, 1, 1, 2]}, {"rgba": [1, 0, True, 1]},
+])
+def test_mesh_samples_cover_every_primitive_with_a_single_binding(change):
+    from p4kx_importer.glb_material_slots import ViewportFactor, bind_samples
+
+    doc = {"meshes": [{"primitives": [{"material": 0}, {"material": 0}]}]}
+    row = {"index": 0, "material": "x0001", "primitives": 2, "factor": [1] * 4, "rgba": [0.5] * 4}
+    factors = {0: ViewportFactor((1, 1, 1), "opaque", 1)}
+    for rejected in ([{**row, **change}], [row, row]):
+        bind_samples(factors, doc, rejected, {0: "x0001", 1: "x0002"}, lambda: True)
+        assert factors[0].sample is None
+    bind_samples(factors, doc, [row], {0: "x0001"}, lambda: True)
+    assert factors[0].sample == row

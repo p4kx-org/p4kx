@@ -56,6 +56,13 @@ pub(crate) enum ColourSampling {
     All,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RigMaterials {
+    Embedded,
+    Families,
+    Sources,
+}
+
 /// The choices of a GLB export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -76,6 +83,7 @@ pub struct GlbOptions {
     /// Writes each material's `p4kx_index` and marks static overlays with `p4kx_static_overlay`.
     /// The rigged writers ignore this flag.
     pub material_indices: bool,
+    pub(crate) rig_materials: RigMaterials,
     pub(crate) sampling: ColourSampling,
     pub(crate) stencil_uvs: bool,
     pub(crate) json_byte_budget: Option<NonZeroU64>,
@@ -90,6 +98,7 @@ impl Default for GlbOptions {
             vertex_colours: VertexColours::Tints,
             max_influences: MAX_INFLUENCES,
             material_indices: false,
+            rig_materials: RigMaterials::Embedded,
             sampling: ColourSampling::None,
             stencil_uvs: false,
             json_byte_budget: None,
@@ -160,6 +169,22 @@ impl GlbOptions {
     #[must_use]
     pub const fn with_material_indices(mut self) -> Self {
         self.material_indices = true;
+        self
+    }
+
+    /// Marks character surfaces and selects scalp density for the Blender importer.
+    #[must_use]
+    pub const fn with_rig_shaders(mut self) -> Self {
+        if matches!(self.rig_materials, RigMaterials::Embedded) {
+            self.rig_materials = RigMaterials::Families;
+        }
+        self
+    }
+
+    /// Marks unambiguous rig materials with their piece and library slot.
+    #[must_use]
+    pub const fn with_rig_sources(mut self) -> Self {
+        self.rig_materials = RigMaterials::Sources;
         self
     }
 

@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use p4kx_extraction::{Archive, ArchiveWatch, ExtractOptions, Progress, extract};
+use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, ExtractOptions, Progress, extract};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, write_build_manifest};
 use tempfile::TempDir;
 
@@ -124,6 +124,30 @@ fn the_periodic_check_reads_the_disk_only_after_the_interval() -> TestResult {
         watch.check().is_err(),
         "an explicit check always reads the disk"
     );
+    Ok(())
+}
+
+#[test]
+fn cancellation_before_start_preserves_an_observed_archive_change() -> TestResult {
+    let (dir, path, archive) = opened()?;
+    let watch = ArchiveWatch::new(&archive);
+    let cancel = CancelToken::new();
+    let target = target(dir.path())?;
+    let entries: Vec<_> = archive.entries().iter().collect();
+    let options = ExtractOptions {
+        watch: Some(&watch),
+        cancel: Some(&cancel),
+        ..ExtractOptions::default()
+    };
+    patched().write_to(&path)?;
+    assert!(watch.check().is_err());
+    cancel.cancel();
+
+    let report = extract(&archive, &entries, &target, &options);
+    assert!(report.archive_changed());
+    assert_eq!(report.cancelled().len(), entries.len());
+    assert!(report.failures().is_empty());
+    assert!(fs::read_dir(&target)?.next().is_none());
     Ok(())
 }
 

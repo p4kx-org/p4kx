@@ -89,11 +89,7 @@ pub(crate) fn run(args: &InteriorPackageArgs, as_json: bool) -> Result<()> {
     let context = context
         .with_texture_container(args.mesh.texture_container())
         .with_archive_texture_source(&loader);
-    let context = if args.mesh.vertex_maps {
-        context.with_vertex_maps()
-    } else {
-        context
-    };
+    let context = args.mesh.presentation.apply(outer, context);
     let summary = write_interior_package_with_context(
         &scene, &models, &loader, &glb, &info, &args.out, &context,
     )?;

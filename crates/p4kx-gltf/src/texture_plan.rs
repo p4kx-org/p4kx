@@ -29,7 +29,9 @@ pub const MAX_TEXTURE_PIXELS: u64 = 1 << 29;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum BaseAlpha {
     Opaque,
+    Iris,
     Keep,
+    Scalp,
     Clip { cutoff_bits: u32 },
 }
 
@@ -93,6 +95,18 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    fn select_scalp_coverage(&mut self) {
+        if let Key::Base {
+            alpha,
+            opacity_source: true,
+            ..
+        } = &mut self.key
+            && *alpha == BaseAlpha::Keep
+        {
+            *alpha = BaseAlpha::Scalp;
+        }
+    }
+
     pub(crate) fn decal_mask(&self) -> Option<&Source> {
         match &self.key {
             Key::Base { mask, .. } => mask.as_deref(),
@@ -252,29 +266,37 @@ pub(crate) struct PartSlots<'a> {
     pub(crate) unworn: Vec<Slot>,
 }
 
+impl PartSlots<'_> {
+    fn layers(&self) -> impl Iterator<Item = (Slot, LayerUse)> {
+        let mixed = self.slots.iter().map(|&slot| (slot, LayerUse::Material));
+        let intact = self.unworn.iter().map(|&slot| (slot, LayerUse::Primary));
+        mixed.chain(intact)
+    }
+}
+
 impl TextureSet {
     /// Returns the images of the materials `parts` ask for, loaded at mip level `mip`.
     ///
     /// Every distinct image is made once, whatever number of materials and parts use it; a
     /// texture that cannot be loaded is left out and reported once per material name, and the
     /// material keeps its plain colour for it.
-    pub(crate) fn build(parts: &[PartSlots<'_>], mip: u32, loader: &dyn TextureLoader) -> Self {
+    pub(crate) fn build(
+        parts: &[PartSlots<'_>],
+        mip: u32,
+        loader: &dyn TextureLoader,
+        rig_shaders: bool,
+    ) -> Self {
         let mut jobs: Vec<Job> = Vec::new();
         let mut authors = Vec::new();
         let mut known: HashMap<Key, usize> = HashMap::new();
         let mut wanted: Vec<Wish> = Vec::new();
         for requested in parts {
-            let mixed = requested
-                .slots
-                .iter()
-                .map(|&slot| (slot, LayerUse::Material));
-            let intact = requested
-                .unworn
-                .iter()
-                .map(|&slot| (slot, LayerUse::Primary));
-            for (slot, layers) in mixed.chain(intact) {
+            for (slot, layers) in requested.layers() {
                 let material = requested.plan.material(slot);
-                let mut add = |job: Job| -> usize {
+                let mut add = |mut job: Job| -> usize {
+                    if rig_shaders && material.is_hair_cap() {
+                        job.select_scalp_coverage();
+                    }
                     *known.entry(job.key.clone()).or_insert_with(|| {
                         jobs.push(job);
                         authors.push((requested.part, slot, material));

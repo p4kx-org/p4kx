@@ -33,14 +33,60 @@ fn shipped(archive: &Archive, name: &str) -> Result<Vec<u8>, Box<dyn Error>> {
         .find(|entry| {
             entry
                 .path()
-                .to_ascii_lowercase()
-                .replace('\\', "/")
-                .ends_with(&format!("/{name}"))
+                .rsplit_once(['/', '\\'])
+                .is_some_and(|(_, file)| file.eq_ignore_ascii_case(name))
         })
         .ok_or_else(|| format!("the Archive ships no {name}"))?;
     let mut bytes = Vec::new();
     archive.open_entry(entry)?.read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn skin_choices_reach_the_matching_face_with_all_cosmetic_slots() -> TestResult {
+    let archive = Archive::open_with_key(real_archive_path()?, real_archive_key().ok())?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let models = ArchiveModels::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge);
+    let mut items = ForgeItems::new(&mut resolver);
+    for (name, slots) in [
+        ("masculinedefault.chf", &[5, 10][..]),
+        ("femininedefault.chf", &[5, 10, 13, 14, 15]),
+        ("recco_battaglia.chf", &[5, 10, 13, 14]),
+        ("defensecon_female_npc_03.chf", &[5, 9, 10, 13, 14, 15]),
+    ] {
+        let chf = Chf::read(&shipped(&archive, name)?)?;
+        let head = Head::dressed(&chf.character, &mut items)?;
+        let armour = Armour::build(
+            head.variant(),
+            head.pieces(),
+            &models,
+            &AssemblyOptions::default(),
+        )?;
+        let face = armour
+            .parts()
+            .iter()
+            .filter_map(|part| part.materials().library())
+            .flat_map(|library| &library.materials)
+            .find(|material| material.name.eq_ignore_ascii_case("shader_head"))
+            .ok_or_else(|| format!("{name} has no face material"))?;
+        assert!(
+            face.string_gen_mask
+                .split('%')
+                .any(|flag| flag == "CUSTOMISATION_ADVANCED")
+        );
+        for index in [5, 9, 10, 13, 14, 15] {
+            let slot = format!("TexSlot{index}");
+            let present = face
+                .textures
+                .iter()
+                .any(|map| map.map == slot && !map.file.is_empty());
+            assert_eq!(present, slots.contains(&index), "{name} {slot}");
+        }
+    }
+    Ok(())
 }
 
 #[test]

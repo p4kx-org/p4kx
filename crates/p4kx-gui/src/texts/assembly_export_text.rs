@@ -37,6 +37,12 @@ pub enum AssemblyExportText {
     WritingPackage,
     /// The title of the summary of a written package.
     SummaryTitlePackage,
+    /// Opens the completed package in a new Blender process.
+    OpenBlender,
+    /// Requirements for the presentation scene.
+    BlenderHint,
+    /// The launch error, with the system reason.
+    BlenderFailed,
     /// What the package holds; takes `parts`, `modelled`, `nodes`, `meshes`, `textures`,
     /// `materials`, `palettes`, `files`, `vertices`, `triangles` and `size`.
     SummaryPackageCounts,
@@ -78,6 +84,12 @@ pub enum AssemblyExportText {
     TextureMip,
     /// The switch of the vertex colours.
     VertexColours,
+    /// The switch for translating compiled surface shaders.
+    GameShaders,
+    /// The choice of an environment for the presentation scene.
+    Sky,
+    /// Studio lighting without a system environment.
+    Studio,
     /// The heading of the file choice.
     FileHeading,
     /// The action that opens the file dialog.
@@ -145,7 +157,7 @@ pub enum AssemblyExportText {
 
 impl AssemblyExportText {
     /// Every text, for checks of the Fluent files.
-    pub(crate) const ALL: [Self; 65] = [
+    pub(crate) const ALL: [Self; 71] = [
         Self::FormHeading,
         Self::FormGlb,
         Self::FormPackage,
@@ -159,6 +171,9 @@ impl AssemblyExportText {
         Self::RunningTitlePackage,
         Self::WritingPackage,
         Self::SummaryTitlePackage,
+        Self::OpenBlender,
+        Self::BlenderHint,
+        Self::BlenderFailed,
         Self::SummaryPackageCounts,
         Self::SummaryPackageTextures,
         Self::SetupTitle,
@@ -182,6 +197,9 @@ impl AssemblyExportText {
         Self::TextureMipHeading,
         Self::TextureMip,
         Self::VertexColours,
+        Self::GameShaders,
+        Self::Sky,
+        Self::Studio,
         Self::FileHeading,
         Self::ChooseFile,
         Self::FileNone,
@@ -231,6 +249,9 @@ impl AssemblyExportText {
             Self::RunningTitlePackage => "assembly-export-running-title-package",
             Self::WritingPackage => "assembly-export-writing-package",
             Self::SummaryTitlePackage => "assembly-export-summary-title-package",
+            Self::OpenBlender => "assembly-export-open-blender",
+            Self::BlenderHint => "assembly-export-blender-hint",
+            Self::BlenderFailed => "assembly-export-blender-failed",
             Self::SummaryPackageCounts => "assembly-export-summary-package-counts",
             Self::SummaryPackageTextures => "assembly-export-summary-package-textures",
             Self::SetupTitle => "assembly-export-title",
@@ -254,6 +275,9 @@ impl AssemblyExportText {
             Self::TextureMipHeading => "assembly-export-texture-mip-heading",
             Self::TextureMip => "assembly-export-texture-mip",
             Self::VertexColours => "assembly-export-vertex-colours",
+            Self::GameShaders => "assembly-export-game-shaders",
+            Self::Sky => "assembly-export-sky",
+            Self::Studio => "assembly-export-studio",
             Self::FileHeading => "assembly-export-file-heading",
             Self::ChooseFile => "assembly-export-choose-file",
             Self::FileNone => "assembly-export-file-none",

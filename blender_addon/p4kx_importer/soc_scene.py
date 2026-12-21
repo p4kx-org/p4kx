@@ -15,6 +15,7 @@ from typing import Any
 
 from .manifest_fields import PackageError, read_object
 from .package_paths import require_exact_asset_case, resolve_file
+from . import volumes
 
 SOC_SCENE_FILE = "authored/soc-scene.json"
 SOC_SCENE_VERSION = 1
@@ -30,6 +31,7 @@ class SocNode:
     matrix: MatrixRows | None
     origin: bool | None
     kind: str
+    fog: volumes.Fog | None = None
 
 
 def parse_ref(value: object) -> str | None:
@@ -203,6 +205,11 @@ def _add_entity(entity: dict[str, Any], parent: int, nodes: list[SocNode]) -> No
         for value in _array(entity.get("components"), "SOC components")
     ]
     ordinal = _ordinal(entity, "entity")
+    for component in entity.get("components", []):
+        if component.get("kind") == "fogVolume" and (fog := volumes.parse(component.get("fogVolume"))):
+            cell = entity.get("localTransform")
+            if (frame := _matrix(cell)) is not None:
+                nodes.append(SocNode(f"Fog {ordinal}", parent, frame, _marker(cell), "fogVolume", fog))
     class_sensor = _present(entity.get("classSensor")) is True
     if "door" in kinds or "proximitySensor" in kinds or class_sensor:
         role = "Door" if "door" in kinds else "Sensor"

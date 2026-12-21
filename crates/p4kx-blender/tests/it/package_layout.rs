@@ -164,7 +164,7 @@ fn the_manifest_states_version_source_and_axes() -> TestResult {
     let manifest = &written.manifest;
 
     assert_eq!(manifest.format, Format::P4kxBlenderPackage);
-    assert_eq!(manifest.version, "1.25");
+    assert_eq!(manifest.version, "1.26");
     assert_eq!(manifest.generator.name, "p4kx");
     assert_eq!(manifest.source.channel.as_deref(), Some("LIVE"));
     assert_eq!(

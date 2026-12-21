@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_assembly::Armour;
-use p4kx_extraction::model::{BoneMatch, Mesh};
+use p4kx_extraction::model::{BoneMatch, Mesh, Transform};
 use rayon::prelude::*;
 
 use super::skin::{UNWEIGHTED, of_mesh_matched};
@@ -54,7 +54,8 @@ impl MorphSpan {
 struct Piece<'a> {
     part: usize,
     mesh: &'a Mesh,
-    world: &'a Rows,
+    world: Rows,
+    driver: Option<usize>,
     fit: &'a BoneMatch,
 }
 
@@ -68,6 +69,7 @@ fn gather<'a>(
     armour: &'a Armour,
     worlds: &'a [Vec<Rows>],
     fits: &'a [Option<BoneMatch>],
+    skeleton: Option<&Skeleton>,
 ) -> Gathered<'a> {
     let mut gathered = Gathered {
         pieces: Vec::new(),
@@ -82,13 +84,25 @@ fn gather<'a>(
         ) else {
             continue;
         };
+        let mount = part.rig_mount().and_then(|mount| {
+            let pose = skeleton?.bind_pose(mount.bone)?;
+            let [x, y, z, w] = pose.rotation;
+            let bind = Transform::from_quaternion(
+                [w, x, y, z].map(f64::from),
+                pose.translation.map(f64::from),
+            )?;
+            Some((mount.bone, bind.then(&mount.transform)))
+        });
         for mesh in &lod.meshes {
+            let local = world.get(mesh.node).unwrap_or(&IDENTITY);
+            let rigid = mount.filter(|_| mesh.influences.is_none());
             gathered.vertices = gathered.vertices.saturating_add(mesh.positions.len());
             gathered.triangles = gathered.triangles.saturating_add(mesh.indices.len() / 3);
             gathered.pieces.push(Piece {
                 part: at,
                 mesh,
-                world: world.get(mesh.node).unwrap_or(&IDENTITY),
+                world: rigid.map_or(*local, |(_, frame)| super::multiply(&frame.rows, local)),
+                driver: rigid.map(|(bone, _)| bone),
                 fit,
             });
         }
@@ -117,8 +131,8 @@ fn joined(
             *slot = Some(MorphSpan::placed(
                 all_vertices.len(),
                 part.vertices.len(),
-                piece.world,
-                !part.skin.is_empty(),
+                &piece.world,
+                piece.driver.is_none() && !part.skin.is_empty(),
             ));
         }
         bounds.union(&part.bounds);
@@ -174,14 +188,17 @@ impl Scene {
                     .map(|lod| BoneMatch::new(bones, part.model().bones_of(lod)))
             })
             .collect();
-        let gathered = gather(armour, &worlds, &fits);
+        let gathered = gather(armour, &worlds, &fits, skeleton.as_deref());
         check_size(gathered.vertices, gathered.triangles)?;
         let built: Vec<Part> = gathered
             .pieces
             .par_iter()
             .map(|piece| {
+                if piece.driver.is_some() {
+                    return Part::rigid(piece.mesh, &piece.world, piece.driver);
+                }
                 let skin = of_mesh_matched(piece.mesh, count, piece.fit);
-                Part::with_skin(piece.mesh, piece.world, skin)
+                Part::with_skin(piece.mesh, &piece.world, skin)
             })
             .collect();
         joined(&gathered, built, (armour.parts().len(), skeleton))
@@ -228,7 +245,69 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
+    use p4kx_assembly::{ArchiveModels, Armour, AssemblyOptions, BodyVariant, LoadoutResolver};
+    use p4kx_extraction::{Archive, DataForgeEntry};
+    use p4kx_testkit::{ArchiveBuilder, MOUNT_BONE, MOUNT_COURIER, mounted_item_entries};
+
     use super::{Bounds, MorphSpan, Rows, Scene, next_serial};
+
+    #[test]
+    fn satchel_follows_its_port_bone_at_the_helper_offset() -> Result<(), Box<dyn Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Data.p4k");
+        mounted_item_entries()
+            .into_iter()
+            .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
+            .write_to(&path)?;
+        let archive = Archive::open(&path)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let forge = entry.open()?;
+        let mut resolver = LoadoutResolver::new(&forge);
+        let record = resolver.entities().find(MOUNT_COURIER)?;
+        let tree = resolver.resolve(&record)?;
+        let armour = Armour::build(
+            BodyVariant::Male,
+            &resolver.worn(&tree),
+            &ArchiveModels::new(&archive),
+            &AssemblyOptions::default(),
+        )?;
+        let (scene, spans) = Scene::from_armour(&armour)?;
+        let (index, part) = armour
+            .parts()
+            .iter()
+            .enumerate()
+            .find(|(_, part)| part.rig_mount().is_some())
+            .ok_or("no mount")?;
+        let bone = part.rig_mount().ok_or("missing port bone")?.bone;
+        let start = spans[index].ok_or("missing satchel")?.start;
+        let skin = scene.skin().ok_or("missing skin")?[start];
+        assert_eq!(&skin[..2], &u16::try_from(bone)?.to_le_bytes());
+        assert_eq!(skin[8], u8::MAX);
+        let pose = scene
+            .skeleton()
+            .and_then(|s| s.bind_pose(bone))
+            .ok_or("missing pose")?;
+        let lod = part.model().nearest_lod(armour.lod()).ok_or("no mesh")?;
+        assert_eq!(armour.skeleton().bones[bone].name, MOUNT_BONE);
+        let mesh = &lod.meshes[0];
+        // The mesh sits on the locator itself, so its local offset cancels the inverse locator.
+        assert_eq!(part.model().nodes[mesh.node].name, "satchel_loc");
+        let [x, y, z] = mesh.positions[0];
+        let offset = [x, y + 0.1, z + 0.5 + 0.2];
+        for ((value, base), delta) in scene.vertices()[start]
+            .iter()
+            .zip(pose.translation)
+            .zip(offset)
+        {
+            assert!(
+                (value - base - delta).abs() < 1e-5,
+                "{value} != {base} + {delta}"
+            );
+        }
+        Ok(())
+    }
 
     const QUARTER_TURN: Rows = [
         [0.0, -1.0, 0.0, 5.0],

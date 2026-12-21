@@ -49,6 +49,7 @@ impl TextureOutput<'_, '_> {
             pairing,
         };
         Ok(Ok(Outcome::Written {
+            png: None,
             width,
             height,
             artifact: normal,

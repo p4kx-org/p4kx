@@ -290,6 +290,9 @@ pub(super) fn number(texts: &Texts, value: usize) -> String {
 }
 
 fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid, summary: &AssemblyExportSummary) {
+    if summary.package().is_some() {
+        super::blender_open::show(ui, texts, summary.file());
+    }
     for (note, colour) in &laid.notes {
         ui.colored_label(*colour, note);
     }

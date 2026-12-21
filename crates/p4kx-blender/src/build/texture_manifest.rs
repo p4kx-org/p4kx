@@ -5,7 +5,7 @@ use crate::collect::Collected;
 use crate::manifest::{ColourSpace, TEXTURES_FOLDER, Texture};
 use crate::textures::{Outcome, id_of};
 
-pub(super) fn textures(collected: &Collected, outcomes: &[Outcome]) -> Vec<Texture> {
+pub(crate) fn textures(collected: &Collected, outcomes: &[Outcome]) -> Vec<Texture> {
     collected
         .wanted
         .iter()

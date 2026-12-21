@@ -39,7 +39,7 @@ fn archive_geometry_vertex_sidecar_binds_actual_glb_and_original_encrypted_range
     write_pair(&archive, &plain, &observed)?;
     let manifest: Manifest = serde_json::from_slice(&fs::read(observed.join("scene.json"))?)?;
     assert_eq!(
-        manifest.version, "1.25",
+        manifest.version, "1.26",
         "triangle evidence advances the additive wire"
     );
     let root = manifest.meshes.first().ok_or("root GLB")?;

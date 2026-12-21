@@ -289,4 +289,21 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     if toggle::checkbox(ui, &mut colours, &texts.get(T::VertexColours)).changed() {
         setup.set_vertex_colours(colours);
     }
+    if package {
+        toggle::checkbox(
+            ui,
+            &mut setup.blender.game_shaders,
+            &texts.get(T::GameShaders),
+        );
+        ui.add_space(MODAL_GROUP_GAP);
+        group_label(ui, &texts.get(T::Sky));
+        let skies = [None, Some("Stanton"), Some("Pyro"), Some("Nyx")];
+        let labels = skies.map(|sky| sky.map_or_else(|| texts.get(T::Studio), str::to_owned));
+        let active = skies.iter().position(|&sky| sky == setup.blender.system);
+        if let Some(index) = ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner
+            && let Some(sky) = skies.get(index)
+        {
+            setup.blender.system = *sky;
+        }
+    }
 }

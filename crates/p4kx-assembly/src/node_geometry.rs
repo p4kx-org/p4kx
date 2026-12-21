@@ -11,6 +11,7 @@ use crate::{EntityNode, GeometryVariant, PortNode, VehicleImplementation};
 /// Vehicle and container flags available when selecting a model at one port.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PortFlags<'a> {
+    pub(crate) owner: &'a str,
     pub(crate) vehicle: Option<&'a VehicleImplementation>,
     shared: &'a [String],
 }
@@ -23,7 +24,11 @@ impl<'a> PortFlags<'a> {
         } else {
             &[]
         };
-        Self { vehicle, shared }
+        Self {
+            owner: &spec.name,
+            vehicle,
+            shared,
+        }
     }
 
     pub(crate) fn words<'p>(&'p self, node: &'p PortNode) -> Vec<&'p str> {

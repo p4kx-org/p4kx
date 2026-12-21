@@ -26,6 +26,7 @@ use gltf_json::material::AlphaMode;
 mod atlas;
 mod layers;
 mod plain;
+pub(crate) mod viewport_faces;
 pub use atlas::{is_colour_atlas, primary_colour_atlas, uses_layered_colour_atlas};
 pub(crate) use layers::accepts_layers;
 use layers::sample_layers;

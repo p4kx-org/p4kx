@@ -34,8 +34,6 @@ const PORTS: [&str; 18] = [
 
 const SUB_MATERIALS: [&str; 1] = ["shader_eyeInner"];
 
-const PARAMS: [&str; 3] = ["DyeAmount", "TattooAge", "Makeup2MetalnessR"];
-
 const RIGS: [&str; 2] = [
     "protos_human_male_face_t1_pu",
     "protos_human_female_face_t1_pu",
@@ -67,8 +65,9 @@ impl NameTable {
         for name in SUB_MATERIALS {
             table.add_sub_material(name);
         }
-        for name in PARAMS {
-            table.add_param(name);
+        table.add_param("DyeAmount");
+        for (&id, (name, _)) in crate::cosmetic_parameters() {
+            table.params.insert(id, name.clone());
         }
         table.params.insert(BODY_COLOR, "BodyColor".to_owned());
         table.params.insert(EYE_COLOR, "EyeColor".to_owned());

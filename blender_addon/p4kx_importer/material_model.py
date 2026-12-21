@@ -90,6 +90,11 @@ class PaletteColours:
     specular: Colour
     glossiness: float
 
+    @property
+    def smoothness(self) -> float:
+        """Return the unit-range smoothness expected by shader nodes."""
+        return self.glossiness / 255.0
+
 
 @dataclass(frozen=True, slots=True)
 class Palette:

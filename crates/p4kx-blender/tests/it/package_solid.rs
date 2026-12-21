@@ -113,6 +113,29 @@ fn package_with_caps(
 
 fn read_mesh(folder: &Path) -> Result<CheckedGlb, Box<dyn Error>> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(folder.join("scene.json"))?)?;
+    let cache = manifest.import_cache.as_ref().ok_or("PNG facts")?;
+    assert_eq!(
+        cache.get("schema"),
+        Some(&serde_json::json!(1)),
+        "import schema"
+    );
+    let facts = cache
+        .get("textures")
+        .and_then(serde_json::Value::as_object)
+        .ok_or("texture rows")?;
+    for texture in &manifest.textures {
+        let row = facts.get(&texture.id).ok_or("facts by texture ID")?;
+        assert_eq!(
+            row.get("min_alpha"),
+            Some(&serde_json::json!(255)),
+            "opaque PNG"
+        );
+        assert_eq!(
+            row.get("unused_red"),
+            Some(&serde_json::json!(false)),
+            "colour input"
+        );
+    }
     let [mesh] = manifest.meshes.as_slice() else {
         return Err("expected one packaged cube".into());
     };

@@ -207,7 +207,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
         stencil = self.desc.stencil
         factor = entry.tint if entry else (stencil and stencil.colour) or self.desc.diffuse
         if entry:
-            smooth = entry.glossiness / 255.0
+            smooth = entry.smoothness
         elif self.desc.shader.lower() in NEUTRAL_SMOOTHNESS_SHADERS:
             smooth = NEUTRAL_SMOOTHNESS
         else:
@@ -350,7 +350,7 @@ class _Maker(LayerBlending, GlassSurface, Coverage):
     def _layer_surface(self, layer: Layer, desc: MaterialDesc) -> Surface:
         palette = self.context.palette
         entry = palette.entry(layer.palette) if palette else None
-        smooth = entry.glossiness / 255.0 if entry else NEUTRAL_SMOOTHNESS
+        smooth = entry.smoothness if entry else NEUTRAL_SMOOTHNESS
         gloss = 1.0 if layer.gloss_mult is None else layer.gloss_mult
         repeat = layer.uv_tiling or 1.0
         if self.reflection_panel and entry and reflected_layer(desc, entry):

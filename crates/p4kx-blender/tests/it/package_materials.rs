@@ -80,7 +80,7 @@ fn the_manifest_identifies_and_matches_its_schema() -> TestResult {
     let written = write()?;
     let validator = jsonschema::draft202012::new(&manifest_schema())?;
 
-    assert_eq!(written.manifest.version, "1.25");
+    assert_eq!(written.manifest.version, "1.26");
     let violations: Vec<String> = validator
         .iter_errors(&written.raw)
         .take(5)

@@ -34,6 +34,9 @@ from .manifest_fields import (
 from .material_model import MaterialDesc, Palette, parse_materials, parse_palettes
 from .node_model import Node, parse_nodes
 from .package_digests import is_sha256
+from .import_cache import Cache, verified_cache
+from .compiled import Programs, load as load_programs
+from . import environment
 from .rig_model import Rig, RigError, parse_rig
 from .soc_scene import parse_ref as parse_soc_ref
 
@@ -43,7 +46,7 @@ require_exact_asset_case = _package_paths.require_exact_asset_case
 
 FORMAT_NAME = "p4kx-blender-package"
 SUPPORTED_MAJOR = 1
-SUPPORTED_MINOR = 25
+SUPPORTED_MINOR = 26
 MANIFEST_NAME = "scene.json"
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 BLENDER_NAME_BYTES = 63
@@ -117,6 +120,10 @@ class Package:
     authored_soc: str | None = None
     collision_helpers: str | None = None
     material_sources: dict[int, str] = field(default_factory=dict)
+    cache: Cache | None = None
+    programs: Programs | None = None
+    shader_graphs: bool = False
+    system_sky: environment.Sky | None = None
 
 
 def load_package(location: Path) -> Package:
@@ -131,13 +138,18 @@ def load_package(location: Path) -> Package:
     if size > MAX_MANIFEST_BYTES:
         raise PackageError(f"{MANIFEST_NAME} is larger than {MAX_MANIFEST_BYTES} bytes.")
     try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        raw = manifest_path.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, RecursionError, ValueError) as error:
         raise PackageError(f"{MANIFEST_NAME} is not valid JSON: {error}") from error
     package = parse_manifest(data, manifest_path.parent)
     assets = chain(package.meshes.values(), package.textures.values())
     maps = (mesh.vertex_map for mesh in package.meshes.values() if mesh.vertex_map is not None)
     require_exact_asset_case(package.root, chain((asset.file for asset in assets), maps, package.material_sources.values()))
+    package.cache = verified_cache(package, data, raw)
+    package.programs = load_programs(package, data, raw)
+    package.shader_graphs = data.get("shader_graphs") == "shader-graphs.json"
+    package.system_sky = environment.read(package, data, raw)
     return package
 
 

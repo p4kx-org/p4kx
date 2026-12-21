@@ -35,6 +35,8 @@ const CHUNK_HEADER_LEN: u64 = 8;
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct GlbSummary {
+    /// Face-area samples of package materials, indexed by emitted material ordinal.
+    pub viewport_samples: Vec<crate::SlotSamples>,
     /// The number of glTF nodes.
     pub nodes: usize,
     /// The number of glTF meshes.
@@ -324,6 +326,10 @@ pub(crate) fn write_instances(
     summary.lod_fallbacks = lod_fallbacks;
     summary.shared_meshes = shared_meshes(instances, &layout);
     summary.shared_materials = material_index.shared;
+    if options.material_indices {
+        summary.viewport_samples =
+            crate::viewport_colours::samples(content, &root, &layout, &material_index);
+    }
     Ok(summary)
 }
 

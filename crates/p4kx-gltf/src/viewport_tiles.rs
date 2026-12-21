@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use p4kx_texture::{DdsPngEncoding, DdsTransfer, RgbaImage, TextureError};
 
@@ -10,12 +11,14 @@ use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 
 const TILE_SIDE: u32 = 128;
 const RGBA: usize = 4;
-const MAX_TILES: usize = 1024;
+const SAMPLE_BYTES: usize = 128 << 20;
+const TILE_BYTES: usize = (TILE_SIDE as usize).pow(2) * RGBA;
+const MAX_TILES: usize = SAMPLE_BYTES / TILE_BYTES;
 
 /// A bounded sample of a decoded package image in the consumer's RGB transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViewportTile {
-    image: RgbaImage,
+    image: Arc<RgbaImage>,
     has_alpha: bool,
     transfer: DdsTransfer,
 }
@@ -34,7 +37,7 @@ impl ViewportTile {
         let height = image.height().min(TILE_SIDE);
         if (width, height) == (image.width(), image.height()) {
             return Ok(Self {
-                image: image.clone(),
+                image: Arc::new(image.clone()),
                 has_alpha,
                 transfer,
             });
@@ -54,16 +57,39 @@ impl ViewportTile {
             }
         }
         Ok(Self {
-            image: RgbaImage::new(width, height, pixels)?,
+            image: Arc::new(RgbaImage::new(width, height, pixels)?),
             has_alpha,
             transfer,
         })
     }
 
-    fn texture(&self) -> LoadedTexture {
-        LoadedTexture::new(self.image.clone(), self.has_alpha).with_dds_transfer(
-            self.transfer,
-            DdsPngEncoding::preserve_colour(self.transfer),
+    /// Shares the original pixels when a separate stored grid would exhaust the budget.
+    pub fn share_source(&mut self, source: &Arc<RgbaImage>, budget: &mut usize) -> bool {
+        let cost = source
+            .pixels()
+            .len()
+            .saturating_sub(self.image.pixels().len());
+        let Some(left) = budget.checked_sub(cost) else {
+            return false;
+        };
+        self.image = Arc::clone(source);
+        *budget = left;
+        true
+    }
+
+    fn texture(&self) -> Result<LoadedTexture, TextureLoadError> {
+        let pixels = if self.image.width() > TILE_SIDE || self.image.height() > TILE_SIDE {
+            let tile = Self::from_image(&self.image, self.has_alpha, self.transfer)
+                .map_err(|error| TextureLoadError::Unreadable(error.to_string()))?;
+            Arc::unwrap_or_clone(tile.image)
+        } else {
+            self.image.as_ref().clone()
+        };
+        Ok(
+            LoadedTexture::new(pixels, self.has_alpha).with_dds_transfer(
+                self.transfer,
+                DdsPngEncoding::preserve_colour(self.transfer),
+            ),
         )
     }
 }
@@ -84,22 +110,49 @@ fn coordinate(cell: u32, offset: u32, size: u32) -> usize {
     (u64::from(position) * u64::from(size) / u64::from(2 * TILE_SIDE * TILE_SIDE)) as usize
 }
 
-/// Image samples shared by the indexed meshes of a package, limited to 64 MiB of pixels.
-#[derive(Debug, Default)]
+/// Image samples shared by the indexed meshes of a package, limited to 128 MiB of pixels.
+#[derive(Debug)]
 pub struct ViewportTiles {
     tiles: HashMap<String, ViewportTile>,
+    limit: usize,
+}
+
+impl Default for ViewportTiles {
+    fn default() -> Self {
+        Self {
+            tiles: HashMap::new(),
+            limit: MAX_TILES,
+        }
+    }
 }
 
 impl ViewportTiles {
+    /// Returns the sample storage left after reserving a full tile per source.
+    #[must_use]
+    pub const fn remaining_bytes(sources: usize) -> usize {
+        MAX_TILES.saturating_sub(sources) * TILE_BYTES
+    }
+
+    /// Splits one pixel budget between full grids and sparse atlas samples.
+    #[must_use]
+    pub fn with_atlas_samples(sources: usize, requested: usize) -> (Self, usize) {
+        let limit = sources.min(SAMPLE_BYTES.saturating_sub(requested) / TILE_BYTES);
+        let tiles = Self {
+            limit,
+            tiles: HashMap::new(),
+        };
+        (tiles, Self::remaining_bytes(limit))
+    }
+
     /// Returns whether another distinct image fits in the sample budget.
     #[must_use]
     pub fn accepts(&self, path: &str) -> bool {
-        self.tiles.len() < MAX_TILES && !self.contains(path)
+        self.tiles.len() < self.limit && !self.contains(path)
     }
 
     /// Retains the first sample of a canonical DDS path while the budget permits.
     pub fn insert(&mut self, path: &str, tile: ViewportTile) {
-        if self.tiles.len() < MAX_TILES && tile.image.width() > 0 && tile.image.height() > 0 {
+        if self.tiles.len() < self.limit && tile.image.width() > 0 && tile.image.height() > 0 {
             self.tiles.entry(key(path).into_owned()).or_insert(tile);
         }
     }
@@ -126,11 +179,14 @@ fn key(path: &str) -> Cow<'_, str> {
 impl TextureLoader for ViewportTiles {
     fn dimensions(&self, path: &str, _mip: u32) -> Result<Option<(u32, u32)>, TextureLoadError> {
         let image = &self.tile(path)?.image;
-        Ok(Some((image.width(), image.height())))
+        Ok(Some((
+            image.width().min(TILE_SIDE),
+            image.height().min(TILE_SIDE),
+        )))
     }
 
     fn load(&self, path: &str, _mip: u32) -> Result<LoadedTexture, TextureLoadError> {
-        Ok(self.tile(path)?.texture())
+        self.tile(path)?.texture()
     }
 }
 
@@ -141,6 +197,20 @@ mod tests {
     use super::{MAX_TILES, TILE_SIDE, ViewportTile, ViewportTiles};
     use crate::texture_loader::{TextureLoadError, TextureLoader};
     use p4kx_texture::{DdsTransfer, RgbaImage};
+
+    #[test]
+    fn grids_and_exact_samples_share_one_128_mib_limit() {
+        const LIMIT: usize = 128 << 20;
+        assert_eq!(ViewportTiles::remaining_bytes(0), LIMIT);
+        assert_eq!(ViewportTiles::remaining_bytes(1024), 64 << 20);
+        for requested in [0, 1, 16 << 20, LIMIT - 1, LIMIT, usize::MAX] {
+            let (tiles, available) = ViewportTiles::with_atlas_samples(usize::MAX, requested);
+            assert_eq!(tiles.limit * super::TILE_BYTES + available, LIMIT);
+            assert!(available >= requested.min(LIMIT));
+        }
+        let (tiles, _) = ViewportTiles::with_atlas_samples(1, 1);
+        assert_eq!(tiles.limit, 1);
+    }
 
     #[test]
     fn repeating_patterns_keep_both_colours_in_the_bounded_sample() -> Result<(), Box<dyn Error>> {
@@ -178,8 +248,13 @@ mod tests {
             })
             .collect();
         let image = RgbaImage::new(side, side, pixels)?;
-        let tile = ViewportTile::from_image(&image, false, DdsTransfer::Linear)?;
-        assert_eq!(tile.texture().mean_colour(), Some([0.5; 3]));
+        let mut tile = ViewportTile::from_image(&image, false, DdsTransfer::Linear)?;
+        assert_eq!(tile.texture()?.mean_colour(), Some([0.5; 3]));
+        let source = std::sync::Arc::new(image);
+        let mut budget = source.pixels().len() - tile.image.pixels().len();
+        assert!(tile.share_source(&source, &mut budget));
+        assert_eq!(budget, 0);
+        assert_eq!(tile.texture()?.mean_colour(), Some([0.5; 3]));
         Ok(())
     }
 

@@ -6,6 +6,7 @@
 from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
+import stat
 
 from .manifest_fields import PackageError
 
@@ -23,6 +24,20 @@ def require_exact_asset_case(root: Path, paths: Iterable[str]) -> None:
     _check_names(base, directories)
     for directory, names in directories.items():
         _check_names(resolve_file(base, directory), names)
+
+
+def sidecar(root: Path, name: str, limit: int) -> Path:
+    """Require a bounded regular file at the top level, with exact spelling."""
+    if "/" in name or "\\" in name or name in ("", ".", ".."):
+        raise PackageError("Invalid sidecar name.")
+    _check_names(root, [name])
+    path = root / name
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise PackageError(f"Redirected sidecar {name}.")
+    if info.st_size > limit:
+        raise PackageError(f"Oversized sidecar {name}.")
+    return path
 
 
 def resolve_file(root: Path, relative: str) -> Path:

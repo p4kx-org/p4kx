@@ -42,6 +42,9 @@ pub struct Rig {
     pub embedded_textures: usize,
     /// The skins worn on the skeleton, the body first.
     pub parts: Vec<RigPart>,
+    /// Material description by piece and library slot, matching GLB material extras.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub surfaces: std::collections::BTreeMap<String, String>,
     /// The animations in the GLB file, in order.
     pub animations: Vec<RigClip>,
     /// Source uses of the emitted bone links and transforms for rigid worn parts.
@@ -56,6 +59,9 @@ pub struct Rig {
 /// One skin worn on the skeleton of a Character or creature.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RigPart {
+    /// Palette of this worn part for external shader bindings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_id: Option<String>,
     /// The name of the part's node in the GLB file.
     pub name: String,
     /// Where the part comes from.

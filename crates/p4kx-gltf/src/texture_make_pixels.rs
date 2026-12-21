@@ -10,7 +10,8 @@ use super::{Made, Outcome, encode, load};
 use crate::texture_cache::Decoded;
 use crate::texture_origins::{TextureComponents, TexturePaletteUse};
 use crate::texture_pixels::{
-    MetallicRoughness, Smoothness, base_colour, metallic_roughness, normal_map, opacity_colour,
+    Coverage, MetallicRoughness, Smoothness, base_colour, metallic_roughness, normal_map,
+    opacity_colour,
 };
 use crate::texture_plan::{BaseAlpha, BaseColour, Failure, Job, Key};
 use crate::texture_report::TextureRole;
@@ -63,6 +64,43 @@ const fn base_source(role: TextureRole, combined: bool) -> BaseColour {
     }
 }
 
+fn mask_channel(scalp: bool, diffuse: &LoadedTexture) -> (Coverage, TextureComponents) {
+    if !scalp || !diffuse.uses_opacity() {
+        return (Coverage::Red, TextureComponents::Color);
+    }
+    let has_mask = diffuse
+        .image
+        .pixels()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|pixel| pixel[3] < u8::MAX);
+    if has_mask {
+        (Coverage::Alpha, TextureComponents::Alpha)
+    } else {
+        (Coverage::Red, TextureComponents::ColorAndAlpha)
+    }
+}
+
+fn make_opacity(
+    job: &Job,
+    alpha: BaseAlpha,
+    diffuse: &LoadedTexture,
+    outcome: &mut Outcome,
+) -> Result<super::EncodedImage, String> {
+    let (coverage, components) = if let Some(colours) = job.tints.decal {
+        outcome.palette_use = TexturePaletteUse::Decal;
+        (Coverage::Stencil(colours), TextureComponents::Color)
+    } else {
+        mask_channel(alpha == BaseAlpha::Scalp, diffuse)
+    };
+    outcome
+        .texture_sources
+        .push(diffuse.contribution(components));
+    let image = opacity_colour(&diffuse.image, coverage).map_err(|error| error.to_string())?;
+    encode_base(image, alpha, outcome)
+}
+
 pub(super) fn make_base(
     job: &Job,
     alpha: BaseAlpha,
@@ -77,19 +115,9 @@ pub(super) fn make_base(
         .as_ref()
         .filter(|_| role != TextureRole::Specular);
     let specular = load(decoded, TextureRole::Specular, other, failures);
-    outcome.colour = base_source(role, specular.is_some());
+    outcome.colour = base_source(role, specular.is_some() || alpha == BaseAlpha::Iris);
     if source.opacity {
-        if job.tints.decal.is_some() {
-            outcome.palette_use = TexturePaletteUse::Decal;
-        }
-        outcome
-            .texture_sources
-            .push(diffuse.contribution(TextureComponents::Color));
-        return Some(
-            opacity_colour(&diffuse.image, job.tints.decal)
-                .map_err(|error| error.to_string())
-                .and_then(|image| encode_base(image, alpha, outcome)),
-        );
+        return Some(make_opacity(job, alpha, &diffuse, outcome));
     }
     if specular.is_some() {
         outcome.palette_use = TexturePaletteUse::DiffuseAndSpecular;
@@ -103,8 +131,12 @@ pub(super) fn make_base(
     } else {
         None
     };
-    let keep_alpha = alpha != BaseAlpha::Opaque;
-    let components = if mask.is_none() && keep_alpha && diffuse.uses_opacity() {
+    let reads_alpha = match alpha {
+        BaseAlpha::Iris => diffuse.has_alpha,
+        BaseAlpha::Opaque => false,
+        _ => diffuse.uses_opacity(),
+    };
+    let components = if mask.is_none() && reads_alpha {
         TextureComponents::ColorAndAlpha
     } else {
         TextureComponents::Color
@@ -122,7 +154,7 @@ pub(super) fn make_base(
             &diffuse,
             specular.as_deref(),
             job.tints,
-            keep_alpha,
+            alpha,
             mask.as_deref().map(|texture| &texture.image),
         )
         .map_err(|error| error.to_string())

@@ -73,7 +73,7 @@ pub(crate) const fn is_paint_type(kind: &str) -> bool {
 }
 
 impl LoadoutResolver<'_> {
-    /// Applies fitted paint or matching vehicle modification palettes for model assembly.
+    /// Applies fitted paint, modification palettes and known vehicle model aliases for assembly.
     #[must_use]
     pub const fn with_vehicle_appearance(mut self) -> Self {
         self.vehicle_appearance = true;

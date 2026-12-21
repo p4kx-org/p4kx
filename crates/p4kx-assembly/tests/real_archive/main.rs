@@ -62,6 +62,7 @@ mod real_interior_census;
 mod real_interior_classes;
 mod real_interior_hardpoints;
 mod real_interior_verification;
+mod real_javelin;
 mod real_layer_textures;
 mod real_layered_materials;
 mod real_loadout_semantics;

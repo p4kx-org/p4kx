@@ -95,7 +95,9 @@ fn base_job(
     } else {
         None
     };
-    let tint = if specular.is_some() {
+    let iris = material.shader.eq_ignore_ascii_case("Eye") && !diffuse.opacity;
+    let specular = specular.filter(|_| !iris);
+    let tint = if specular.is_some() || iris {
         quantise(tints.diffuse)
     } else {
         NEUTRAL
@@ -111,7 +113,9 @@ fn base_job(
                 .decal
                 .filter(|_| diffuse.opacity)
                 .map(|colours| colours.map(quantise)),
-            alpha: if material.masked_decal_opacity().is_some() {
+            alpha: if iris {
+                BaseAlpha::Iris
+            } else if material.masked_decal_opacity().is_some() {
                 BaseAlpha::Clip {
                     cutoff_bits: material.alpha_test.to_bits(),
                 }
@@ -124,7 +128,7 @@ fn base_job(
         },
         diffuse: Some(diffuse.clone()),
         normal: None,
-        specular: found.specular.clone(),
+        specular: found.specular.as_ref().filter(|_| !iris).cloned(),
         explicit_gloss: Vec::new(),
         tints,
         layered: None,

@@ -21,7 +21,7 @@ const GUARD: &str = "scripts/loadouts/character/human/armor/npc/civilian/stanton
 const LOD: u32 = 2;
 const DARK: f32 = 0.1;
 
-fn dressed(loadout: &str) -> Result<Armour, Box<dyn Error>> {
+fn dressed(loadout: &str, variant: BodyVariant) -> Result<Armour, Box<dyn Error>> {
     let archive = Archive::open_with_key(real_archive_path()?, real_archive_key().ok())?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
@@ -31,7 +31,7 @@ fn dressed(loadout: &str) -> Result<Armour, Box<dyn Error>> {
     let tree = resolver.resolve_file(loadout)?;
     let pieces = resolver.worn(&tree);
     Ok(Armour::build_with_palettes(
-        BodyVariant::Male,
+        variant,
         &pieces,
         &models,
         &ForgePalettes::new(&forge),
@@ -42,7 +42,17 @@ fn dressed(loadout: &str) -> Result<Armour, Box<dyn Error>> {
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn the_plates_of_the_defiance_core_take_a_dark_palette_entry() -> TestResult {
-    let armour = dressed(BOSS)?;
+    let armour = dressed(BOSS, BodyVariant::Male)?;
+    let palette = |name: &str| {
+        armour
+            .parts()
+            .iter()
+            .find(|part| part.name().contains(name))
+            .and_then(|part| part.palette())
+    };
+    let undersuit = palette("hdtc_undersuit").ok_or("missing undersuit palette")?;
+    let core = palette("slaver_armor_heavy_core").ok_or("missing core palette")?;
+    assert_ne!(undersuit, core);
 
     let plates = armour
         .parts()
@@ -69,7 +79,7 @@ fn the_plates_of_the_defiance_core_take_a_dark_palette_entry() -> TestResult {
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn the_cds_guard_has_no_painted_material() -> TestResult {
-    let armour = dressed(GUARD)?;
+    let armour = dressed(GUARD, BodyVariant::Male)?;
 
     let mut checked = 0;
     for part in armour.parts() {
@@ -89,5 +99,21 @@ fn the_cds_guard_has_no_painted_material() -> TestResult {
         .filter(|issue| matches!(issue.kind(), IssueKind::Palette { .. }))
         .collect();
     assert!(palette_issues.is_empty(), "{palette_issues:?}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn battaglias_mechanical_hand_leaves_the_opposite_hand_and_wrist_visible() -> TestResult {
+    let outfit =
+        "Scripts/Loadouts/Character/Human/Clothing/PUCast/Nyx/pu_battaglia_t2_mission_givers.xml";
+    let armour = dressed(outfit, BodyVariant::Female)?;
+    let hidden = armour.body_zone_layout(LOD)?;
+    for zone in ["r_hand_zone", "r_arm05_zone"] {
+        assert!(hidden.iter().any(|name| name == zone), "{hidden:?}");
+    }
+    for zone in ["l_hand_zone", "l_arm05_zone"] {
+        assert!(!hidden.iter().any(|name| name == zone), "{hidden:?}");
+    }
     Ok(())
 }

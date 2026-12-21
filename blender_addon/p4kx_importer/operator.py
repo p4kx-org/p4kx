@@ -11,6 +11,7 @@ import bpy
 from bpy.props import BoolProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
+from . import studio
 from .importer import import_package
 from .package import PackageError, load_package
 
@@ -33,9 +34,19 @@ class IMPORT_SCENE_OT_p4kx_package(bpy.types.Operator, ImportHelper):
         max=1000.0,
     )
 
+    fog_volumes: BoolProperty(
+        name="Fog volumes",
+        description="Build local fog from placed volumes in the authored SOC companion",
+        default=False,
+    )
     collision_helpers: BoolProperty(
         name="Collision helpers",
         description="Import source collider meshes in a separate nonrendering collection",
+        default=False,
+    )
+    presentation: BoolProperty(
+        name="Presentation scene",
+        description="Open in a separate scene with a framed camera, character shading and studio lighting",
         default=False,
     )
 
@@ -43,8 +54,10 @@ class IMPORT_SCENE_OT_p4kx_package(bpy.types.Operator, ImportHelper):
         """Loads the selected package and builds its objects, or reports why it cannot."""
         try:
             package = load_package(Path(self.filepath))
-            result = import_package(
-                context, package, self.light_strength, collision_helpers=self.collision_helpers
+            load = studio.present if self.presentation else import_package
+            result = load(
+                context, package, light_strength=self.light_strength, collision_helpers=self.collision_helpers,
+                fog_volumes=self.fog_volumes,
             )
         except PackageError as error:
             self.report({"ERROR"}, str(error))

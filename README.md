@@ -71,7 +71,9 @@ Copyright (c) 2026 the P4KX contributors
   (`--var`), and draws the hologram of a vehicle.
 - **Blender package.** Writes an Entity (a creature as one skinned rig), an Interior or a Character
   as a folder (`scene.json`, GLB parts, textures) that the Blender add-on imports with node-tree
-  materials for layered surfaces, glass, stencil decals and liveries.
+  materials for layered surfaces, glass, stencil decals and liveries. Optional
+  [game shaders and system skies](docs/blender-package.md#game-shaders-and-system-skies)
+  provide view-dependent parallax and HDR lighting for the presentation scene.
 - **P4KX catalog and ship base data.** Writes the versioned JSON catalog of manufacturers,
   items, ships, commodities, blueprints, loadouts, paints, shops, the starmap, contracts with their
   templates, broker entries, spawns and hauling orders, reputation, mining, refining and loot.

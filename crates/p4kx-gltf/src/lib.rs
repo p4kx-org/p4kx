@@ -75,6 +75,7 @@ mod rig_addresses;
 mod rig_animation;
 mod rig_emission;
 mod rig_mount;
+mod rig_shaders;
 mod runtime_effects;
 mod scene;
 mod scene_glb_observer;
@@ -96,6 +97,7 @@ mod texture_plan;
 mod texture_report;
 mod texture_roles;
 mod viewport_colours;
+pub use colour_samples::viewport_faces::{FaceSample, SlotSamples, plan_viewport_uvs};
 mod viewport_tiles;
 
 pub use animations::AnimationSummary;

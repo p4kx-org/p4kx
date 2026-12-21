@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use clap::{Args, ValueEnum};
-use p4kx_blender::PackageTextureContainer;
-use p4kx_extraction::GlbOptions;
+use p4kx_blender::{PackageTextureContainer, PackageWriteContext};
+use p4kx_extraction::{Archive, GlbOptions};
 
 use crate::cli_model::lod_range;
 
@@ -24,9 +24,40 @@ pub(crate) struct PackageMeshArgs {
     /// Leaves the vertex colours out of the parts.
     #[arg(long)]
     no_vertex_colours: bool,
+    #[command(flatten)]
+    pub(crate) presentation: PresentationArgs,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct PresentationArgs {
     /// Writes source vertex maps for the package's meshes.
     #[arg(long)]
-    pub(crate) vertex_maps: bool,
+    vertex_maps: bool,
+    /// Translates supported compiled surface shaders into Blender node groups.
+    #[arg(long)]
+    game_shaders: bool,
+    /// Bakes the sky of a star system from the Archive into an EXR environment.
+    #[arg(long, value_name = "NAME")]
+    system_sky: Option<String>,
+}
+
+impl PresentationArgs {
+    pub(crate) fn apply<'a>(
+        &'a self,
+        archive: &'a Archive,
+        mut context: PackageWriteContext<'a>,
+    ) -> PackageWriteContext<'a> {
+        if self.game_shaders {
+            context = context.with_game_shaders(archive);
+        }
+        if let Some(system) = &self.system_sky {
+            context = context.with_system_sky(archive, system);
+        }
+        if self.vertex_maps {
+            context = context.with_vertex_maps();
+        }
+        context
+    }
 }
 
 impl PackageMeshArgs {

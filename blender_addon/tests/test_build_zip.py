@@ -32,6 +32,10 @@ def test_zip_holds_the_addon_at_its_root_and_is_reproducible(tmp_path: Path) -> 
     assert "blender_manifest.toml" in names
     assert "__init__.py" in names
     assert "glb-json-budget.bytes" in names
+    with zipfile.ZipFile(first) as archive:
+        notice = archive.read("LICENSE-exposure.txt").decode("utf-8")
+        assert "Copyright (c) 2026 Diogo Trindade" in notice
+        assert "Permission is hereby granted" in notice
     assert names == sorted(names)
     assert not any("__pycache__" in name for name in names)
 
@@ -57,6 +61,17 @@ def test_every_python_file_carries_the_spdx_header() -> None:
         if "__pycache__" in path.parts or ".venv" in path.parts:
             continue
         lines = path.read_text("utf-8").splitlines()
+        if path == ROOT / "p4kx_importer" / "exposure.py" or (
+            path.parent == ROOT / "p4kx_importer" / "compiled"
+            and path.stem in {"graph_emit", "graph_emit_mip", "graph_emit_pixel", "graph_layout",
+                              "shader_graph", "shader_graph_plan", "mip_chain"}
+        ):
+            assert lines[:3] == [
+                "# SPDX-License-Identifier: MIT",
+                "# SPDX-FileCopyrightText: 2026 Diogo Trindade",
+                "# SPDX-FileCopyrightText: 2026 the P4KX contributors",
+            ]
+            continue
         assert lines[:2] == [
             "# SPDX-License-Identifier: MIT OR Apache-2.0",
             "# SPDX-FileCopyrightText: 2026 the P4KX contributors",

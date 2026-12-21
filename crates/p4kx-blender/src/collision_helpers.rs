@@ -13,6 +13,7 @@ use p4kx_model::Model;
 
 use crate::collision_helper_document::{CollisionHelpers, ModelCollision, ModelInstance};
 use crate::collision_helper_model::{OriginalModels, error};
+use crate::import_cache::collision;
 use crate::package_receipt::PackageFile;
 use crate::{PackageResult, PackageWriteContext};
 
@@ -22,17 +23,18 @@ pub(crate) fn write(
     lod: u32,
     staging: &Path,
     context: &PackageWriteContext<'_>,
-) -> PackageResult<Option<PackageFile>> {
+) -> PackageResult<(Option<PackageFile>, Option<collision::Collision>)> {
     let Some(assembly) = assembly else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let Some(helpers) = capture(assembly, lod, context)? else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let file = helpers.write(staging, context)?;
     manifest.collision_helpers = Some(crate::CollisionHelperReference::new());
 
-    Ok(Some(file))
+    let derived = collision::build(&helpers, &file.sha256, file.bytes).map_err(error)?;
+    Ok((Some(file), derived))
 }
 
 fn capture(

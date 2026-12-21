@@ -29,7 +29,7 @@ pub(crate) enum CharacterAction {
     /// (--piece, --loadout), on the default body of the CHF's or the chosen variant (--body).
     /// A default head can be selected from the Archive with --default-chf. Without a head,
     /// a piece or a Loadout, the bare body is written. The materials are in the
-    /// GLB file, there are no texture files. Pieces that cannot be fitted and animations that fit
+    /// GLB file. Game shaders add external textures. Pieces that cannot be fitted and animations that fit
     /// nothing are listed in the manifest and the report.
     #[command(after_help = EXIT_CODES_HELP)]
     Package(Box<CharacterPackageArgs>),
@@ -145,9 +145,8 @@ pub(crate) struct CharacterOutputArgs {
     /// Leaves the vertex colours out of the meshes.
     #[arg(long)]
     pub(crate) no_vertex_colours: bool,
-    /// Writes a source vertex map for the rigged GLB.
-    #[arg(long)]
-    pub(crate) vertex_maps: bool,
+    #[command(flatten)]
+    pub(crate) presentation: crate::cli_package_mesh::PresentationArgs,
     /// Writes authored coverage and identifiable body and garment primitives. The default
     /// masked mode omits covered body zones. Use --body-zones=intact to keep them all.
     #[arg(

@@ -143,6 +143,24 @@ fn a_compressed_or_encrypted_container_is_decoded_in_memory() -> TestResult {
 }
 
 #[test]
+fn v2_shader_containers_at_nonzero_offsets_open_stored_or_encoded() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let pak = TestContainer::new().entry(TestEntry::deflated("fx/test.ext", "shader"));
+    let archive = open(
+        dir.path(),
+        &ArchiveBuilder::v2()
+            .entry(TestEntry::stored("Data\\a.bin", [0x51; 73]))
+            .entry(TestEntry::stored("Data\\b.pak", pak.build()))
+            .entry(TestEntry::zstd("Data\\c.pak", pak.build()).encrypted()),
+    )?;
+    for path in ["Data\\b.pak", "Data\\c.pak"] {
+        let container = archive.open_container(entry(&archive, path)?)?;
+        assert_eq!(read(&container, "fx\\test.ext")?, "shader", "{path}");
+    }
+    Ok(())
+}
+
+#[test]
 fn containers_inside_containers_are_opened_the_same_way() -> TestResult {
     let dir = tempfile::tempdir()?;
     let outer = TestContainer::new()

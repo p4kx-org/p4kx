@@ -72,7 +72,7 @@ impl<'a> CharacterScene<'a> {
 /// animations, and the manifest has one node of the kind `character` that draws it. The mesh's
 /// `rig` lists the parts, morph targets and animations. The materials of the Character are in the
 /// GLB file: plain colours with `options.materials` set to colours, otherwise the textures
-/// embedded at `options.texture_mip`; the package has no texture files. `info` supplies the
+/// embedded at `options.texture_mip`. Compiled shaders also use external textures. `info` supplies the
 /// Channel and Build the manifest records.
 ///
 /// `out` is treated as in [`write_package`](crate::write_package): checked before anything is
@@ -117,13 +117,28 @@ pub fn write_character_package_with_context(
     out: &Path,
     context: &crate::PackageWriteContext<'_>,
 ) -> PackageResult<PackageSummary> {
+    let mesh_options = if context.shader_source.is_some() {
+        options.with_rig_sources()
+    } else {
+        *options
+    };
     write_rig_package(
         out,
         character.name,
-        options,
+        &mesh_options.with_rig_shaders(),
         context,
         |options, writer, map| write_mesh(character, textures, options, writer, map, context),
-        |written| manifest(character, info, options, written),
+        |written, staging| {
+            let mut manifest = manifest(character, info, options, written);
+            let files = crate::collect::rig::write(
+                &mut manifest,
+                character.armour,
+                textures,
+                staging,
+                context,
+            )?;
+            Ok((manifest, files))
+        },
     )
 }
 
@@ -256,6 +271,7 @@ fn rig(armour: &Armour, written: &GlbSummary) -> Rig {
     Rig {
         body: Some(armour.variant().code().to_owned()),
         worn_mount_provenance: None,
+        surfaces: std::collections::BTreeMap::new(),
         body_zones: None,
         skeleton: armour.skeleton_file().to_owned(),
         bones: written.bones,
@@ -266,6 +282,7 @@ fn rig(armour: &Armour, written: &GlbSummary) -> Rig {
             .parts()
             .iter()
             .map(|part| RigPart {
+                palette_id: None,
                 name: part.name().to_owned(),
                 origin: match part.origin() {
                     PartOrigin::Body => RigPartOrigin::Body,

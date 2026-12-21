@@ -22,7 +22,19 @@ pub(crate) fn check(root: &Path) -> Result<Vec<String>> {
         let path = root.join(&relative);
         let text =
             fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        if !has_header(&text) {
+        let valid = if relative.starts_with("vendor/surface-graph/src/")
+            || relative.starts_with("vendor/effect-cache/src/")
+            || relative.starts_with("vendor/sky-sampling/src/")
+        {
+            text.lines().take(3).eq([
+                "// SPDX-License-Identifier: MIT",
+                "// SPDX-FileCopyrightText: 2026 Diogo Trindade",
+                "",
+            ])
+        } else {
+            has_header(&text)
+        };
+        if !valid {
             violations.push(format!("missing SPDX header: {relative}"));
         }
     }

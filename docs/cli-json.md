@@ -3784,8 +3784,8 @@ code staying 0: `piece_not_found` (an item whose Entity the Archive does not hav
 `geometry_missing` (its skin is not in the Archive) and `no_variant_geometry` (its Record has no
 geometry for the body variant). Three Issues leave the piece in and are notes only:
 `material_choice_unknown` (the character's base material is in no lookup table, so the piece keeps
-its own), `look_ignored` (the texture choices of a material, such as blemishes, makeup and
-tattoos, are not drawn) and `body_type_mismatch` (the body type of the character is not the one of
+its own), `look_ignored` (a texture GUID could not be resolved or its CHF slot is unsupported)
+and `body_type_mismatch` (the body type of the character is not the one of
 the head rig its DNA names, on the piece `head`; ADR-0197). The normals and tangents of a shaped
 head are turned with its new surface (ADR-0197).
 

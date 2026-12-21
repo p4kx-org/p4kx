@@ -15,6 +15,72 @@ when the two differ (`P4KX_BLESS=1 cargo test -p p4kx-blender --test schema` reg
 A note on words: a **node** of the package is a placed Entity (a **Part** of the Assembly in the
 glossary); a **mesh** of the package is a GLB file with the geometry of one model.
 
+## Game shaders and system skies
+
+The two export switches work independently on Entity, Interior and Character packages.
+Both are off by default. In the desktop app select **Blender package**, then select
+shader translation and the desired lighting. For example, from PowerShell with a
+configured Archive key, write two separate packages under the current folder.
+
+```powershell
+p4kx entity package $archive AEGS_Idris_M --game-shaders --system-sky stanton --out ./idris-m
+p4kx entity package $archive AEGS_Javelin --game-shaders --system-sky pyro --out ./javelin
+```
+
+Use **Presentation scene** in Blender for the system lighting. A regular import
+leaves the current camera and world alone. Increasing `--texture-mip` reduces
+texture size. The system environment keeps its resolution.
+
+- `--game-shaders` reads the Archive's compiled Vulkan permutations and material
+  flags. Rust resolves the vertex inputs, parameters, layers and image bindings,
+  specialises the pixel shader and checks the resulting operations numerically.
+  The optional `shader_graphs` field names `shader-graphs.json`. Its schema 1
+  stores shared node graphs by variant, parameters and texture IDs by material,
+  and a reason per untranslated material in `fallback`. The add-on builds Blender
+  node groups from this data. It does not execute binary shader programs.
+- Character packages with game shaders resolve CHF texture IDs through the
+  Archive's character generation table. Skin materials use the two blemish
+  maps, up to three makeup masks and the tattoo map selected for that face
+  or body part. The shader receives per-channel colours, opacity, smoothness
+  and metalness, signed tile offsets, freckle and sun spot controls, tattoo
+  age and hue. A standalone GLB does not bake these layers into its base colour.
+  A texture-only CHF without face DNA needs a matching character as its base.
+- Height-enabled surfaces retain the shader's view-dependent height lookups.
+  The **Parallax** control sets the displacement of the selected part's material.
+  Zero disables the depth effect. The underlying triangles stay fixed.
+- Scene lighting uses Blender's Principled model. Some lighting, camera derivatives
+  and dynamic inputs differ from the engine. A runtime display has no live game
+  feed. Replace its blank **P4KX Display** image to provide screen content.
+  Hair uses the mesh's depth without the game's screen-space intersection fade.
+  Unsupported shaders keep their ordinary materials. Skinned creature Entities
+  retain their embedded GLB materials.
+- `--system-sky` selects `stanton`, `pyro` or `nyx` from the installed Archive.
+  The optional `system_sky` field records the system, the star's sRGB colour and
+  `system-sky.exr`, a 4096 by 2048 linear equirectangular image. Rust uses the
+  system placement, the placed sky meshes and their nebula materials. The world
+  illuminates the subject and appears in reflections. The camera background,
+  key light direction, fill, rim and exposure are adjustable presentation settings.
+- The receipt binds the manifest, graphs, textures and environment by SHA-256.
+  A changed graph falls back to ordinary materials. A failed verification of a
+  declared environment prevents its import. A missing required Archive member
+  prevents publication of the requested package.
+
+## Vehicle attachment diagnostics
+
+The Javelin can name separate front, middle and rear side turret classes even
+when the Archive contains only the shared class. For these six mounts the
+exporter checks the shared Record's model and ports, selects the model for
+each station and applies the nested Loadout. For missing capital ship or test
+variants of the S4 Gatling on those mounts it can use the standard S4 model.
+An existing class or an explicit Loadout change takes precedence.
+
+The package reports each substitution as `vehicle_class_fallback` with the
+requested class, selected class and model. An `integrated_geometry` issue
+identifies an interior already present in the turret at the requested level
+of detail. Neither diagnostic counts as a skipped part. Unresolved classes
+and missing models remain visible in the issue list. Use `entity loadout`
+to inspect the original class references.
+
 ## Embedded GLB JSON budget
 
 The package exporter, standalone validator and Blender importer share a 16 MiB budget
@@ -216,7 +282,7 @@ written.
 | Field | Meaning |
 | --- | --- |
 | `format` | Always `p4kx-blender-package`. |
-| `version` | `<major>.<minor>` of the package format. Current exports use 1.21 when no later versioned fields are present, 1.22 with fitted paint provenance, 1.23 with a palette decal-texture field, 1.24 with Character body-zone addresses, or 1.25 with addressed scene provenance. |
+| `version` | `<major>.<minor>` of the package format. Exports use 1.21 when no later versioned fields are present, 1.22 with fitted paint provenance, 1.23 with a palette decal texture, 1.24 with Character body-zone addresses, 1.25 with addressed scene provenance or 1.26 with verified import data. |
 | `generator` | `name` (`p4kx`) and `version` of the program that wrote the package. |
 | `source` | `channel` (the Channel folder, e.g. `LIVE`), `build` (`branch`, `version`, `public_patch`, `change_number`, `build_id` of the Archive's build manifest) and `entity` (`class_name`, `guid`). `channel` and `build` are absent when unknown. A Character package (1.3) also has `character` (`name`, `body`, `chf`, `loadout`), see "Characters", and puts the Character's name in `entity.class_name` with an empty `guid`. |
 | `coordinates` | `basis` is `gltf_y_up` and `unit` is `metre`. A reader refuses a `basis` or `unit` it does not know. |
@@ -231,6 +297,7 @@ written.
 | `palette_provenance` | Optional source proof for palette fields and each node's selection. |
 | `paint_provenance` | Optional root hull paint identities and their exact observed origins (1.22). |
 | `scene_provenance` | Optional field-addressed scene evidence and its shared source inventory (1.25). |
+| `import_cache` | Optional PNG statistics, slot colours and local collision vertices (1.26). |
 | `issues` | What could not be resolved or written. |
 
 `format`, `basis`, `unit`, `Texture.format`, `colour_space`, `alpha`, `Node.kind`,
@@ -332,7 +399,7 @@ animations (`--anim`, `--anim-from`), all as `chf glb` and `armour glb` take the
 Rigid pieces use the same physical holder port and bone transform as `armour glb`.
 A loadout overlay resolves the slot against its current holder before producing the rig.
 
-A Character package (version 1.3) is the folder above with one mesh and no texture files:
+A Character package has one rigged mesh. Its default form needs no external textures.
 
 - `nodes` has one node of the kind `character`, named after the Character (`--name`, else the
   CHF's file name, else the body variant), at the identity transform, with `mesh` `m0001`. Its
@@ -343,7 +410,20 @@ A Character package (version 1.3) is the folder above with one mesh and no textu
 - `meshes/m0001.glb` is the Character as `armour glb` writes it: the bones as nodes, one glTF skin
   over them, a skinned mesh per part named after it, the sparse morph targets of the head named by
   `extras.targetNames` and the animations as glTF animations. Its materials are in the file; the
-  mesh lists no `materials` and `textures`, `materials` and `palettes` are empty.
+  mesh lists no `materials`. With `--game-shaders`, the top-level `textures`, `materials`
+  and `palettes` also describe the external shader inputs. A GLB material's
+  `extras.p4kx_surface` selects an entry of `rig.surfaces` by piece and library slot.
+  The first component of the surface key is the zero-based index into `rig.parts`.
+  Each part can reference its own `palette_id` in the top-level `palettes` array.
+  A part without that field supplies no paint. A material's default palette path
+  identifies a source record and cannot be used as a package palette ID.
+  Ambiguous bindings keep the embedded GLB material.
+  On textured eyes the diffuse alpha masks the iris tint. The sclera stays opaque.
+  The add-on uses the red opacity channel for hair strands and inverse transmission
+  for scalp and beard coverage. Glass retains its own transmission settings.
+  A GLB material may carry `extras.p4kx_shader` when its source materials agree on
+  `HumanSkin_V2`, `Eye` or `HairPBR`. The optional [presentation scene](../blender_addon/README.md#open-a-presentation-scene)
+  uses this hint for shading and portrait framing. Readers can ignore it.
 - The mesh has a `rig` that says what the file holds:
 
 | Field | Meaning |
@@ -728,7 +808,8 @@ or the viewport colour disables the substitution. Existing face sampling
 takes precedence for finishes with known UV or vertex inputs.
 
 The exporter samples decoded images while writing PNGs. It keeps up to
-1,024 tiles of at most 128 by 128 RGBA pixels per package (64 MiB).
+2,048 tiles of at most 128 by 128 RGBA pixels per package. The grids and
+exact atlas samples share a single 128 MiB limit. No full cache is allocated up front.
 Straight colour takes precedence over packed channels for a shared path.
 Direct DDS output does not supply a tile. The importer requires an opaque
 image-driven surface, matching material indices and complete UVs without
@@ -868,7 +949,8 @@ The [material source schema](../schemas/blender-material-source.schema.json) des
 
 ### Palettes
 
-`palettes` (1.1) lists each tint palette once. A mesh's `palette_id` references it. A palette has
+`palettes` (1.1) lists each tint palette once. Meshes and worn parts reference it by
+`palette_id`. The add-on divides glossiness by 255 once at the shader input. A palette has
 `id` (`p0001`), `name`, and the entries `primary`, `secondary` and `tertiary`, each with `tint`,
 `specular` (linear colours) and `glossiness` (0 to 255), and `glass`, the glass colour. An importer
 applies a palette by taking the entry a material's or layer's `palette` names: the `tint` replaces
@@ -1055,6 +1137,58 @@ The real-Archive tests write the packages to `p4kx-package-verification` below `
 5.5 GB for all of them) and remove them when the checks pass. Set `P4KX_KEEP_PACKAGES` to any
 value to keep them, for example to import them with the script above; the packages of a test
 are in the folder named after it (`ships`, `coarse`, `interiors`, `character`).
+
+## Optional import data
+
+**1.26** adds `import_cache` with integer `schema` 1. The source files and ordinary fields
+remain authoritative. A reader can ignore the entire object. A reader using it must still
+validate the package, paths, GLBs and any requested helper geometry. The add-on requires
+an exact, regular `receipt.json` of at most 64 MiB with valid unique SHA-256 rows. It
+checks the exact bytes of `scene.json` against the receipt and each used asset against
+both its receipt digest and the digest in the row. This detects edits to a package.
+Receipts do not authenticate the author. Keys are manifest IDs, never paths to open.
+Missing, changed, unsupported or unverifiable data uses the ordinary import calculations.
+
+- `textures[tNNNN]` contains `sha256`, integer `min_alpha` in 0 through 255 and boolean
+  `unused_red`. These refer to the final, quantized 8-bit PNG at the selected mip.
+  The importer checks the file name, encoding and loaded dimensions and skips dirty,
+  floating-point or previously loaded images. Scale the byte by the binary32 reciprocal
+  of 255 and round to binary32. Packed detail requires data encoding, every red byte
+  at least 254, one at 255, and **each** of green and alpha spanning 127 and 128.
+  These facts enter the ordinary coverage and detail decisions. Direct DDS retains
+  its own validation and sampling path.
+- `meshes[mNNNN]` contains the exact GLB `sha256` and `slots`. Each unique zero-based
+  `index` binds a material ID (`material`), its GLB `factor` (linear RGBA), the complete
+  positive `primitives` count and the GLB bytes including positions, UVs, colours and
+  indices. The result `rgba` has four finite components in [0, 1]. Only a single matching
+  imported material may consume it. The existing `p4kx_solid` precedence and graph
+  checks run first. A sample can replace the final mesh scan for the selected paint.
+  It changes only the Solid display colour.
+- A null `paint` encodes glass. Its RGB and film alpha include the GLB factors and
+  full area-weighted vertex tint. Without film use the original factor alpha.
+  Otherwise `paint` contains a `base` coat, optional `wear` coat and `strength`.
+  Each coat binds linear `tint`, `specular`, maps `diffuse`, `reflection`, `detail`,
+  `macro_map`, UV multipliers `repeat` and `macro_repeat`, `cutoff`, `weight`
+  and `detail_strength`. Each map binds the verified texture ID, UV `tiling` and
+  `offset`. The add-on checks these against the selected material recipe.
+  Nearest texels use wrapped face centres in bottom-up UV space. The writer groups
+  all primitives of each slot per mesh, discards degenerate triangles and uses up
+  to 128 stratified samples weighted by local area in square metres. Wear uses
+  inverse mean vertex red. Missing attributes, ambiguous assignments, unsupported
+  graphs and exhausted budgets retain the existing fallback. The writer limits
+  representative centres to 65,536 per GLB and retained image samples including
+  the flat-colour grids to 128 MiB per package.
+- Optional `collision` binds the original companion `sha256`. Each of at most 4,096
+  `slots` identifies `model`, `chunk`, `slot`, `packed_key` and vertex `count`.
+  `positions` is null for an identity frame, otherwise base64 of one zlib stream
+  of little-endian binary32 triples in model-local Z-up metres. The writer allows
+  up to 4 MiB raw and the smaller of 1 MiB or one eighth of the companion's length
+  for encoded data. The reader bounds decoding, requires exactly 12 bytes per
+  vertex and finite values, and rejects trailing data. The original affine is
+  applied only in the fallback. Opt-in, CDF eligibility, parenting, helper sharing,
+  topology, visibility and source evidence are unchanged.
+
+See the [local benchmark and equivalence checks](blender-import-benchmark.md).
 
 ## Versions
 

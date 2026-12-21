@@ -20,6 +20,7 @@ const GENERATION_PARAMS: &str = "SCharacterGenerationParams";
 pub struct ForgeItems<'r, 'f> {
     resolver: &'r mut LoadoutResolver<'f>,
     materials: HashMap<Guid, MaterialTarget>,
+    textures: HashMap<Guid, MaterialTarget>,
 }
 
 pub(crate) struct MaterialTarget {
@@ -41,10 +42,11 @@ impl<'r, 'f> ForgeItems<'r, 'f> {
     /// it.
     #[must_use]
     pub fn new(resolver: &'r mut LoadoutResolver<'f>) -> Self {
-        let materials = lookup(resolver.entities().forge());
+        let (materials, textures) = lookup(resolver.entities().forge());
         Self {
             resolver,
             materials,
+            textures,
         }
     }
 
@@ -79,8 +81,11 @@ impl<'r, 'f> ForgeItems<'r, 'f> {
     }
 }
 
-fn lookup(forge: &DataForge<'_>) -> HashMap<Guid, MaterialTarget> {
+type Targets = HashMap<Guid, MaterialTarget>;
+
+fn lookup(forge: &DataForge<'_>) -> (Targets, Targets) {
     let mut materials = HashMap::new();
+    let mut textures = HashMap::new();
     for record in forge.records() {
         if !record
             .type_name()
@@ -92,20 +97,22 @@ fn lookup(forge: &DataForge<'_>) -> HashMap<Guid, MaterialTarget> {
         let Some(table) = tree.field("materialLookupTable").and_then(as_struct) else {
             continue;
         };
-        for (index, entry) in indexed_struct_items(table, "materials") {
-            let path = text(entry, "filePath");
-            if let Some(Value::Guid(guid)) = entry.field("guid")
-                && !path.is_empty()
-            {
-                materials.entry(*guid).or_insert_with(|| MaterialTarget {
-                    path: path.to_owned(),
-                    record: record.index(),
-                    index,
-                });
+        for (field, targets) in [("materials", &mut materials), ("textures", &mut textures)] {
+            for (index, entry) in indexed_struct_items(table, field) {
+                let path = text(entry, "filePath");
+                if let Some(Value::Guid(guid)) = entry.field("guid")
+                    && !path.is_empty()
+                {
+                    targets.entry(*guid).or_insert_with(|| MaterialTarget {
+                        path: path.to_owned(),
+                        record: record.index(),
+                        index,
+                    });
+                }
             }
         }
     }
-    materials
+    (materials, textures)
 }
 
 impl HeadItems for ForgeItems<'_, '_> {
@@ -119,6 +126,12 @@ impl HeadItems for ForgeItems<'_, '_> {
 
     fn material_path(&self, material: Guid) -> Option<String> {
         self.material_target(material)
+            .map(|target| target.path.clone())
+    }
+
+    fn texture_path(&self, texture: Guid) -> Option<String> {
+        self.textures
+            .get(&texture)
             .map(|target| target.path.clone())
     }
 

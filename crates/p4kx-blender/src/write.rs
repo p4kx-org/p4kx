@@ -193,20 +193,18 @@ fn write_scene_files(
     let items = &scene.items;
     let plan = MeshPlan::of(items);
     let fallback = crate::package_default_material::select(items, &plan, options.lod, models);
-    let mut collected = Collected::of(
-        items,
-        &plan,
-        options.lod,
-        models,
-        fallback.as_deref(),
-        context,
-    )?;
+    let fallback = fallback.as_deref();
+    let mut collected = Collected::of(items, &plan, options.lod, models, fallback, context)?;
+    if context.shader_source.is_some() {
+        crate::shader_graphs::request_tables(&mut collected, staging)?;
+    }
     context.check()?;
     let WrittenTextures {
         outcomes,
         viewport_tiles,
     } = textures::write_all(
         &collected.wanted,
+        crate::import_cache::atlas::plan(items, &plan, &collected, fallback, options, context)?,
         textures,
         options.texture_mip,
         &staging.join(TEXTURES_FOLDER),
@@ -218,7 +216,7 @@ fn write_scene_files(
         options,
         &staging.join(MESHES_FOLDER),
         context,
-        meshes::MeshMaterials::new(fallback.as_deref(), textures, &viewport_tiles),
+        meshes::MeshMaterials::new(fallback, textures, &viewport_tiles),
     )?;
     drop(viewport_tiles);
     context.check()?;
@@ -237,19 +235,14 @@ fn write_scene_files(
     let CompletedManifest {
         mut manifest,
         authored_soc,
-    } = complete_manifest(&inputs, scene, fallback.as_deref(), staging, context)?;
+        collision,
+    } = complete_manifest(&inputs, scene, fallback, staging, context)?;
     let summary = package_summary::summarise(&manifest, &outcomes, &written);
     let mut files = package_receipt::scene_files(written, &outcomes, authored_soc);
     files.append(&mut authored_files);
-    finish_scene(
-        &mut manifest,
-        scene,
-        options,
-        staging,
-        context,
-        files,
-        summary,
-    )
+    files.extend(collision);
+    files.extend(crate::sky::extras(&mut manifest, staging, context)?);
+    finish_scene(&manifest, staging, context, files, summary)
 }
 
 fn record_paint_provenance(
@@ -273,21 +266,12 @@ fn record_paint_provenance(
 }
 
 fn finish_scene(
-    manifest: &mut Manifest,
-    scene: &Scene<'_>,
-    options: &GlbOptions,
+    manifest: &Manifest,
     staging: &Path,
     context: &PackageWriteContext<'_>,
-    mut files: Vec<PackageFile>,
+    files: Vec<PackageFile>,
     mut summary: PackageSummary,
 ) -> PackageResult<PackageSummary> {
-    files.extend(crate::collision_helpers::write(
-        manifest,
-        scene.classification,
-        options.lod,
-        staging,
-        context,
-    )?);
     let totals = package_receipt::write_metadata(staging, manifest, files, context)?;
     summary.files = totals.files;
     summary.bytes = totals.bytes;
@@ -298,6 +282,7 @@ fn finish_scene(
 struct CompletedManifest {
     manifest: Manifest,
     authored_soc: Option<PackageFile>,
+    collision: Option<PackageFile>,
 }
 
 fn complete_manifest(
@@ -346,8 +331,17 @@ fn complete_manifest(
         context,
     )?;
     record_paint_provenance(&mut manifest, scene.classification)?;
+    let (collision, derived) = crate::collision_helpers::write(
+        &mut manifest,
+        scene.classification,
+        inputs.options.lod,
+        staging,
+        context,
+    )?;
+    crate::import_cache::attach(&mut manifest, inputs.outcomes, inputs.meshes, derived)?;
     Ok(CompletedManifest {
         manifest,
         authored_soc,
+        collision,
     })
 }

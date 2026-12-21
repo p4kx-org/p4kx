@@ -56,7 +56,7 @@ def import_helpers(
 def _mesh(collider: Mesh) -> bpy.types.Mesh:
     # The affine acts on source Z-up coordinates before Blender reads the vertex data.
     rows = collider.frame
-    vertices = [
+    vertices = collider.local_positions if collider.local_positions is not None else [
         tuple(sum(row[k] * position[k] for k in range(3)) + row[3] for row in rows)
         for position in collider.positions
     ]

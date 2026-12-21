@@ -23,6 +23,8 @@ const MIN_ID_DIGITS: usize = 4;
 #[derive(Deserialize)]
 struct Marker {
     format: String,
+    shader_graphs: Option<String>,
+    system_sky: Option<crate::SystemSky>,
     authored_soc: Option<ManifestSocScene>,
     collision_helpers: Option<crate::CollisionHelperReference>,
     #[serde(default)]
@@ -85,6 +87,8 @@ fn check_replaceable(out: &Path) -> PackageResult<()> {
         package_soc_scene::DIRECTORY,
         material_source_sidecar::DIRECTORY,
         crate::collision_helper_document::FILE,
+        crate::shader_graphs::FILE,
+        crate::sky::FILE,
     ];
     if !names
         .iter()
@@ -95,7 +99,10 @@ fn check_replaceable(out: &Path) -> PackageResult<()> {
     if names.iter().any(|name| name == RECEIPT_FILE) && !is_plain_file(&out.join(RECEIPT_FILE)) {
         return Err(not_a_package());
     }
-    if !matches_asset_folders(out, &marker)? || !matches_material_sources(out, &marker)? {
+    if !matches_presentation(out, &names, &marker)
+        || !matches_asset_folders(out, &marker)?
+        || !matches_material_sources(out, &marker)?
+    {
         return Err(not_a_package());
     }
     let collision = crate::collision_helper_document::FILE;
@@ -114,6 +121,23 @@ fn check_replaceable(out: &Path) -> PackageResult<()> {
         return Err(not_a_package());
     }
     Ok(())
+}
+
+fn matches_presentation(out: &Path, names: &[OsString], marker: &Marker) -> bool {
+    [
+        (crate::shader_graphs::FILE, marker.shader_graphs.as_deref()),
+        (
+            crate::sky::FILE,
+            marker.system_sky.as_ref().map(|sky| sky.file.as_str()),
+        ),
+    ]
+    .into_iter()
+    .all(|(file, declared)| {
+        let exists = names.iter().any(|name| name == file);
+        declared.map_or(!exists, |path| {
+            path == file && exists && is_plain_file(&out.join(file))
+        })
+    })
 }
 
 fn matches_material_sources(out: &Path, marker: &Marker) -> PackageResult<bool> {

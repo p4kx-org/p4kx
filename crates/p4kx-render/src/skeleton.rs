@@ -93,6 +93,11 @@ impl Skeleton {
         })
     }
 
+    /// Returns the bind pose used by the skinning matrices.
+    pub(crate) fn bind_pose(&self, bone: usize) -> Option<BoneTransform> {
+        self.world.get(bone).copied()
+    }
+
     /// Returns the number of bones.
     #[must_use]
     pub const fn bone_count(&self) -> usize {

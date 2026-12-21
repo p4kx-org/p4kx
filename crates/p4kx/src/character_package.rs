@@ -241,11 +241,11 @@ fn store(
     context: &PackageWriteContext<'_>,
 ) -> Result<PackageSummary> {
     let info = PackageInfo::new(channel_name(archive.path()), build_info(archive)?);
-    let context = if args.output.vertex_maps {
-        context.with_vertex_maps()
-    } else {
-        *context
-    };
+    let textures = models.textures();
+    let context = args
+        .output
+        .presentation
+        .apply(archive, context.with_archive_texture_source(&textures));
     let scene = if args.output.body_zones.is_some() {
         scene.with_body_zones()
     } else {
@@ -253,7 +253,7 @@ fn store(
     };
     Ok(write_character_package_with_context(
         &scene,
-        &models.textures(),
+        &textures,
         &glb_options(&args.output),
         &info,
         &args.out,

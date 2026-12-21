@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
+exclude = ["vendor/surface-graph", "vendor/effect-cache", "vendor/sky-sampling"]
 
 [workspace.package]
 version = "0.5.4"
@@ -11,6 +12,9 @@ repository = "https://github.com/p4kx-org/p4kx"
 publish = false
 
 [workspace.dependencies]
+effect-cache = { path = "vendor/effect-cache" }
+surface-graph = { path = "vendor/surface-graph" }
+sky-sampling = { path = "vendor/sky-sampling" }
 p4kx-foundation = { path = "crates/p4kx-foundation" }
 p4kx-gltf = { path = "crates/p4kx-gltf" }
 p4kx-model = { path = "crates/p4kx-model" }

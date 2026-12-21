@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE))
 if not INSTALLED_ROOT:
     sys.path.insert(1, str(HERE.parent))
 
+import blender_cache_smoke  # noqa: E402
 import blender_collision_smoke  # noqa: E402
 import blender_soc_scene_smoke  # noqa: E402
 import synthetic  # noqa: E402
@@ -211,6 +212,64 @@ def check_character(folder: Path, base_colour: tuple[float, ...]) -> None:
     check(prop.parent is hero, "the prop is below the Character")
 
 
+def check_surface_controls(body: bpy.types.Object) -> None:
+    """Keep linked base colours and alpha intact when adjusting a character tint."""
+    surfaces = addon_module("character_surface")
+    material = body.data.materials[0]
+    tree = material.node_tree
+    node = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    image = tree.nodes.new("ShaderNodeTexImage")
+    tree.links.new(image.outputs["Color"], node.inputs["Base Color"])
+    tree.links.new(image.outputs["Alpha"], node.inputs["Alpha"])
+    material["p4kx_shader"] = "HairPBR"
+    surfaces.finish(material)
+    surfaces.finish(material)
+    [(name, tint)] = surfaces.tints(body)
+    check(name == material.name and tuple(tint.default_value) == (1, 1, 1, 1), "neutral material tint")
+    tint.default_value = (0.25, 0.5, 1, 1)
+    mix = node.inputs["Base Color"].links[0].from_node
+    check(mix.blend_type == "MULTIPLY" and mix.inputs[1].links[0].from_node == image, "base colour preserved")
+    check(node.inputs["Alpha"].links[0].from_node == image, "opacity preserved")
+
+
+def check_presentation(folder: Path, ship: Path) -> None:
+    """Check isolated imports, camera framing, shape keys and animation selection."""
+    original = bpy.context.scene
+    before = (original.camera, original.world, tuple(original.objects))
+    check(not bpy.ops.p4kx.frame.poll(), "ordinary imports have no presentation controls")
+    status = bpy.ops.import_scene.p4kx_package(filepath=str(ship), presentation=True)
+    check(status == {"FINISHED"}, "ship presentation")
+    scene = bpy.context.scene
+    check(scene != original and not scene["p4kx_character"], "separate ship scene")
+    check(scene.camera and scene.world and scene.render.engine == "CYCLES", "studio")
+    check(bpy.ops.p4kx.frame(view="SHIP") == {"FINISHED"}, "frame instances")
+    for view in ("FRONT", "SIDE", "TOP"):
+        check(bpy.ops.p4kx.frame(view=view) == {"FINISHED"}, f"ship {view}")
+    scene.p4kx_part = next(i for i, obj in enumerate(scene["p4kx_subject"].objects) if obj.instance_collection)
+    check(bpy.ops.p4kx.frame(view="PART") == {"FINISHED"}, "frame one collection instance")
+    check(not bpy.ops.p4kx.pose.poll(), "no character controls on ships")
+
+    manifest = synthetic_character.write_character_package(folder, base_colour=synthetic_character.RIG_BASE_COLOUR)
+    status = bpy.ops.import_scene.p4kx_package(filepath=str(manifest), presentation=True)
+    check(status == {"FINISHED"}, "character presentation")
+    portrait = bpy.context.scene
+    check(portrait != scene and portrait["p4kx_character"], "separate character scene")
+    root = portrait["p4kx_subject"]
+    body = root.objects[portrait.p4kx_part]
+    check(body.data.shape_keys.key_blocks.get("smile"), "expressions available")
+    check(bpy.ops.p4kx.frame(view="PART") == {"FINISHED"}, "frame skinned part")
+    check_surface_controls(body)
+    clips = addon_module("studio_clips").names(root)
+    check("wave" in clips, f"clip names: {clips}")
+    check(bpy.ops.p4kx.pose(clip="") == {"FINISHED"}, "rest pose")
+    rig = next(obj for obj in root.objects if obj.type == "ARMATURE")
+    check(rig.animation_data.action is None, "release action")
+    check(bpy.ops.p4kx.pose(clip="wave") == {"FINISHED"}, "play wave")
+    check(rig.animation_data.action and rig.animation_data.action_slot, "active action and slot")
+    check(before == (original.camera, original.world, tuple(original.objects)), "original scene preserved")
+    bpy.context.window.scene = original
+
+
 def check_installed_extension() -> None:
     """Verifies the host and the enabled add-on before changing the fixture scene."""
     if not INSTALLED_ROOT:
@@ -277,6 +336,7 @@ def main() -> None:
         check(not result.warnings, f"warnings: {result.warnings}")
 
         blender_collision_smoke.run(Path(folder) / "collision", ADDON)
+        blender_cache_smoke.run(Path(folder) / "cache", ADDON)
         check_interior(Path(folder) / "lit")
         check_interior_alone(Path(folder) / "interior_alone")
         blender_soc_scene_smoke.run()
@@ -289,6 +349,7 @@ def main() -> None:
         status = bpy.ops.import_scene.p4kx_package(filepath=str(scene))
         check(status == {"FINISHED"}, f"operator: {status}")
         check(len([o for o in bpy.data.objects if o.type == "MESH"]) == 2, "operator import")
+        check_presentation(Path(folder) / "presentation", scene)
 
         newer = synthetic.manifest(version="2.0")
         newer_scene = synthetic.write_package(Path(folder) / "newer", newer)

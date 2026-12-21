@@ -17,6 +17,10 @@ pub(crate) struct MaterialIndex {
 }
 
 impl MaterialIndex {
+    pub(crate) fn authored(&self, index: usize) -> bool {
+        !self.inferred_colours.contains(&index) && !self.static_overlays.contains(&index)
+    }
+
     pub(crate) fn write(&self, root: &mut Root) -> serde_json::Result<()> {
         for (index, material) in root.materials.iter_mut().enumerate() {
             let mut extras = Map::new();

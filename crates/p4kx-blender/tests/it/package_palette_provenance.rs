@@ -96,7 +96,7 @@ fn package_keeps_typed_decal_references_and_their_payload_origins() -> TestResul
 fn verify_decal_reference(manifest: &Value, expected: &str) -> TestResult {
     assert_eq!(
         field(manifest, "/version")?,
-        "1.25",
+        "1.26",
         "the decal reference and triangle evidence share the scene format"
     );
     let provenance = field(manifest, "/palette_provenance")?;
@@ -232,8 +232,8 @@ pub(super) fn field<'a>(
 fn verify_payload(manifest: &Value, provenance: &Value, binding: &Value) -> TestResult {
     assert_eq!(
         field(manifest, "/version")?,
-        "1.25",
-        "the version reflects the mesh triangle evidence"
+        "1.26",
+        "the version reflects the package import cache"
     );
     let payload = row(provenance, "payloads", field(binding, "/payload")?)?;
     let palette = row(manifest, "palettes", field(payload, "/palette")?)?;

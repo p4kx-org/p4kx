@@ -177,6 +177,9 @@ fn counts_line(texts: &Texts, summary: &CharacterExportSummary) -> String {
 }
 
 fn finished(ui: &mut Ui, texts: &Texts, summary: &CharacterExportSummary) {
+    if summary.package().is_some() {
+        super::blender_open::show(ui, texts, summary.file());
+    }
     let number =
         |value: usize| format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language());
     let file = [("path", summary.file().display().to_string().into())];

@@ -13,6 +13,10 @@ use p4kx_model::{DIFFUSE_SLOT, Material, MaterialLibrary, MaterialStatus};
 #[path = "look_inputs.rs"]
 mod inputs;
 
+#[path = "cosmetics.rs"]
+mod cosmetics;
+
+use cosmetics::Cosmetics;
 use inputs::{ChosenFields, colour_of};
 
 const SKIN_SHADER: &str = "HumanSkin_V2";
@@ -26,15 +30,11 @@ const BROWN: [f32; 3] = [0.08, 0.045, 0.02];
 const BLACK: [f32; 3] = [0.012, 0.010, 0.009];
 const AUBURN: [f32; 3] = [0.25, 0.06, 0.02];
 
-/// The material choices a Character made for one piece: colours and numbers that replace the
-/// parameters of the piece's shaders.
-///
-/// What a shader does with them is approximated by one colour per material, because glTF has no
-/// skin, iris or hair shader: the skin tone rebases the skin texture, the eye colour tints the
-/// iris, and the melanin and dye of a hair give its colour.
+/// The colours, parameters and resolved texture choices of a character piece.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Look {
     source: Source,
+    cosmetics: Cosmetics,
     position: Option<usize>,
 }
 
@@ -59,6 +59,7 @@ impl Look {
         Self {
             source: Source::Chosen(choice.clone()),
             position: None,
+            cosmetics: Cosmetics::new(),
         }
     }
 
@@ -69,6 +70,7 @@ impl Look {
         Self {
             source: Source::Natural,
             position: None,
+            cosmetics: Cosmetics::new(),
         }
     }
 
@@ -77,7 +79,12 @@ impl Look {
         self
     }
 
-    /// Returns how many textures the choice sets, which the export does not draw.
+    /// Binds a resolved path to a cosmetic texture, returning whether its slot is supported.
+    pub fn bind_texture(&mut self, texture: &p4kx_character::Texture, path: String) -> bool {
+        self.cosmetics.bind(texture, path)
+    }
+
+    /// Returns how many textures the choice sets.
     #[must_use]
     pub fn texture_choices(&self) -> usize {
         match &self.source {
@@ -108,7 +115,7 @@ impl Look {
         let materials = match &self.source {
             Source::Natural => natural_materials(&library.materials, dyes),
             Source::Chosen(choice) => {
-                chosen_materials(&library.materials, choice, dyes, self.position, &mut fields)
+                chosen_materials(&library.materials, choice, dyes, self, &mut fields)
             }
         }?;
         let mut library: MaterialLibrary = library.clone();
@@ -138,15 +145,18 @@ fn chosen_materials(
     materials: &[Material],
     choice: &Choice,
     takes_dye: bool,
-    position: Option<usize>,
+    look: &Look,
     fields: &mut BTreeMap<usize, Vec<SourceLocation>>,
 ) -> Option<Vec<Material>> {
     let mut painted = materials.to_vec();
     let mut changed = false;
     for (slot, material) in painted.iter_mut().enumerate() {
         if let Some((index, sub)) = sub_for(choice, material) {
-            let mut read = ChosenFields::new(position, index);
-            if customise(material, sub, takes_dye, &mut read) {
+            let mut read = ChosenFields::new(look.position, index);
+            let base = customise(material, sub, takes_dye, &mut read);
+            let makeup = material.shader.eq_ignore_ascii_case(SKIN_SHADER)
+                && look.cosmetics.apply(material, sub, &mut read);
+            if base || makeup {
                 changed = true;
                 if let Some(observed) = read.finish() {
                     fields.insert(slot, observed);
@@ -206,7 +216,17 @@ fn customise(
         let Some(tone) = colour_of(sub, BODY_COLOR) else {
             return false;
         };
-        rebase(material, read.colour(tone), "SourceAverageColor");
+        let tone = read.colour(tone);
+        rebase(material, tone, "SourceAverageColor");
+        if material.public_param("FinalSkinTone").is_some() {
+            let [r, g, b] = tone;
+            material
+                .public_params
+                .retain(|(name, _)| name != "BodyColor");
+            material
+                .public_params
+                .push(("BodyColor".into(), format!("{r},{g},{b}")));
+        }
         true
     } else if material.shader.eq_ignore_ascii_case(EYE_SHADER) {
         let Some(iris) = colour_of(sub, EYE_COLOR) else {
@@ -265,7 +285,13 @@ fn rebase(material: &mut Material, target: [f32; 3], source: &str) {
         let was = from.get(channel).copied().unwrap_or(1.0).max(1e-4);
         target.get(channel).copied().unwrap_or(1.0) / was
     });
-    let brightest = ratio.into_iter().fold(1.0_f32, f32::max);
+    // The eye texture already carries the dark iris and pupil. Preserve its peak brightness.
+    let peak = ratio.into_iter().fold(0.0_f32, f32::max);
+    let brightest = if source == "IrisColor" && peak > 0.0 {
+        peak
+    } else {
+        peak.max(1.0)
+    };
     material.diffuse = ratio.map(|channel| channel / brightest);
 }
 
@@ -314,6 +340,10 @@ fn natural_hair(melanin: f32, redness: f32) -> [f32; 3] {
     );
     lerp(base, red, redness)
 }
+
+#[cfg(test)]
+#[path = "cosmetic_tests.rs"]
+mod cosmetic_tests;
 
 #[cfg(test)]
 #[path = "look_tests.rs"]
