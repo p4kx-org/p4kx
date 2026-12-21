@@ -54,7 +54,11 @@ const GATLING: &str = "APAR_BallisticGatling_S4";
 const GUN_MODEL: &str =
     r"Objects\Spaceships\Weapons\APAR\APAR_BallisticGatling_S4\APAR_BallisticGatling_S4.cga";
 
+const ACCESS_MODEL: &str =
+    "objects/spaceships/ships/aegs/idris_frigate/exteriors/aegs_idris_scitem_seataccess_pilot.cga";
+
 enum Model {
+    BridgeAccess,
     Turret(&'static str),
     Gatling,
 }
@@ -62,6 +66,7 @@ enum Model {
 impl Model {
     const fn base(&self) -> &'static str {
         match self {
+            Self::BridgeAccess => "AEGS_Javelin_SeatAccess_Pilot",
             Self::Turret(_) => TURRET,
             Self::Gatling => GATLING,
         }
@@ -72,6 +77,12 @@ impl Model {
             return false;
         };
         match self {
+            Self::BridgeAccess => {
+                spec.classification.item_type_text() == "SeatAccess"
+                    && spec.size == Some(1)
+                    && spec.ports.is_empty()
+                    && model.path().eq_ignore_ascii_case(ACCESS_MODEL)
+            }
             Self::Gatling => model.path().eq_ignore_ascii_case(GUN_MODEL),
             Self::Turret(_) => {
                 PORTS.iter().all(|key| spec.port_index.contains_key(*key))
@@ -86,6 +97,21 @@ impl Model {
 struct Station {
     class: &'static str,
     model: Model,
+}
+
+fn bridge_access(port: &str) -> Option<Station> {
+    let class = match port {
+        "hardpoint_seataccess_copilot" => "AEGS_Javelin_SeatAccess_CoPilot",
+        "hardpoint_seataccess_captain" => "AEGS_Javelin_SeatAccess_Captain",
+        "hardpoint_seataccess_dashboard_captain" => "AEGS_Javelin_SeatAccess_Dashboard_Captain",
+        "hardpoint_seataccess_mid_left" => "AEGS_Javelin_SeatAccess_Mid_Left",
+        "hardpoint_seataccess_mid_right" => "AEGS_Javelin_SeatAccess_Mid_Right",
+        _ => return None,
+    };
+    Some(Station {
+        class,
+        model: Model::BridgeAccess,
+    })
 }
 
 fn station(owner: &str, port: &str, requested: &str) -> Option<Station> {
@@ -120,13 +146,13 @@ fn station(owner: &str, port: &str, requested: &str) -> Option<Station> {
             class: "AEGS_Javelin_Side_Turret_Rear",
             model: Model::Turret("_rear"),
         },
-        _ => return None,
+        _ => bridge_access(port)?,
     };
     (station.class == requested).then_some(station)
 }
 
 impl LoadoutResolver<'_> {
-    pub(crate) fn resolve_side_turret(
+    pub(crate) fn resolve_javelin_station(
         &mut self,
         owner: &str,
         port: &mut PortNode,
@@ -241,6 +267,26 @@ mod tests {
                 "AEGS_Javelin",
                 port,
                 "AEGS_Javelin_Side_Turret_Middle_Invulnerable"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn bridge_access_is_bound_to_the_requested_station() {
+        let class = "AEGS_Javelin_SeatAccess_CoPilot";
+        let port = "hardpoint_seataccess_copilot";
+        assert!(matches!(
+            station("AEGS_Javelin", port, class).map(|s| s.model),
+            Some(Model::BridgeAccess)
+        ));
+        assert!(station("AEGS_Idris_M", port, class).is_none());
+        assert!(station("AEGS_Javelin", "hardpoint_seataccess_captain", class).is_none());
+        assert!(
+            station(
+                "AEGS_Javelin",
+                port,
+                "AEGS_Javelin_SeatAccess_CoPilot_Blocked"
             )
             .is_none()
         );

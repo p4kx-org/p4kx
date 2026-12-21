@@ -156,7 +156,7 @@ Two separate changes account for the difference from 66.
   zero intensity. The viewer previews a panel and fill per interior instance
   (ADR 0420). A GPU test checks front and back emission and local fill.
 
-The 34 remaining omissions are 26 absent attachment classes listed above,
+At this stage the 34 omissions were 26 absent attachment classes listed above,
 six references to `AEGS_Javelin_Support_Engine_MAV.cga`, the floor junction
 and one uninitialised light in `base_int_hab_main.soc`. The support engine
 mesh lacks matching grilles. A separate manoeuvring thruster has a different
@@ -183,6 +183,53 @@ texture failures. The Blender add-on created all 3,409 light objects with
 their parent hierarchy in a separate light-only check. The checks covered
 panel dimensions, local fill settings and disabled lights. Neither check
 measures photometric agreement with the game.
+
+## Javelin support engines and bridge access
+
+On LIVE 5.0.205.33738 with Interior enabled, LODs 0–3 each produced 105
+assembly notices including 31 omissions. Five of the 34 earlier omissions
+have a verified helper model. Two more placements proved invalid.
+
+### Search for engine covers and auxiliary thrusters
+
+- LIVE, PTU, EPTU, HOTFIX and TECH-PREVIEW contained the same 122 Javelin
+  exterior model paths. The two cover classes and the support engine MAV
+  file were absent. Checking nested Javelin containers and searching 3,070
+  LIVE model candidates, including other Aegis engines, yielded no verified
+  replacement. Matching path lists alone do not establish mesh identity.
+- On each side of the support engine the hatch and thruster helpers coincide.
+  The loadout selects one per side. A grid of 93 rays per opening sampled
+  a 15 × 1 m area within 1.5 m of each mount. At the eight mounted engines,
+  the exterior had no hits at LODs 0–2 and only isolated rim hits at LOD 3.
+  Neither the parent mesh nor its neighbours fill the openings.
+- `AEGS_Javelin_MAV.cga` matches the size class and thrust rating. Its joint
+  mount puts its 10.29 m long axis across the hull at these fixed ports.
+  The support engine panels A–C are damage pieces. The derelict thruster
+  model contains a whole engine. None supplies a matching insert.
+- Both nose engines fell back to the same origin inside the habitation deck.
+  The hull lacks their helpers and the records provide no offsets. All four
+  front thruster mounts are occupied. The loadout keeps both entries with an
+  `engine_mount_missing` omission while the eight tail engines remain visible.
+
+The 31 omissions count 14 covers, six auxiliary thrusters, two nose mounts,
+six missile racks, one invisible life support item, the floor junction and
+one uninitialised light. Two covers and two auxiliary thrusters belong to
+the unplaced engines. The count includes dependent parts and metadata.
+The three-slot launcher model exists but lacks six verified hull placements.
+
+### Bridge access and export checks
+
+The pilot and both rear access records use the same meshless interaction
+model. Vehicle appearance uses that model for the copilot, captain, captain's
+dashboard and both middle stations at their own helpers. Each fallback
+identifies the requested and selected classes. This recovers the appearance
+hierarchy only. The original interaction records remain unavailable.
+
+At LOD 0 with Interior disabled, the GLB and Blender package each retained
+five distinct access transforms. The package references a shared model
+with zero triangles. Blender 5.3.1 imported the GLB with eight populated
+support engine nodes and two empty nose nodes. The add-on package reader
+loaded 279 nodes.
 
 ## Regression checks
 

@@ -14,6 +14,32 @@ const SIDE: &str =
 const TOP: &str =
     "Objects/Spaceships/Ships/AEGS/Javelin/Exteriors/AEGS_Javelin_Main_Engine_Top.cga";
 const GRILLE_SLOT: u16 = 15;
+const SUPPORT: &str =
+    "Objects/Spaceships/Ships/AEGS/Javelin/Exteriors/AEGS_Javelin_Support_Engine.cga";
+
+/// Keeps unanchored nose engines in the loadout without drawing them inside the habitation deck.
+pub(super) fn omit_unmounted_engines(parts: &mut [Part], issues: &mut Vec<Issue>) {
+    for part in parts {
+        if matches!(
+            part.path(),
+            "hardpoint_sup_engine_nose_left" | "hardpoint_sup_engine_nose_right"
+        ) && part.class_name() == "AEGS_Javelin_Thruster_Main_02"
+            && matches!(part.placement(), Placement::Origin)
+            && part.local().is_identity()
+            && part
+                .geometry()
+                .is_some_and(|path| path.eq_ignore_ascii_case(SUPPORT))
+            && part.model.is_some()
+        {
+            part.model = None;
+            issues.push(Issue {
+                path: part.path().to_owned(),
+                name: part.class_name().to_owned(),
+                kind: MountDiagnostic::EngineMountMissing.into(),
+            });
+        }
+    }
+}
 
 fn expected(class: &str, helper: &str) -> Option<&'static str> {
     match (class, helper) {

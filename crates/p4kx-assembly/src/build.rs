@@ -125,6 +125,7 @@ impl Assembly {
         }
         drop(loaded);
         crate::build_shell::restore(parts.first_mut(), models, spare)?;
+        crate::javelin_thruster::omit_unmounted_engines(&mut parts, &mut issues);
         note_assembly(tree, &flat.unresolved, &parts, options.lod, &mut issues);
 
         Ok(Self {

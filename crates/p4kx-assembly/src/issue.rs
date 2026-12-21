@@ -14,7 +14,7 @@ pub enum IssueKind {
     /// The Loadout names an Entity that cannot be resolved, so the port holds no part.
     #[error("the attachment cannot be resolved: {0}")]
     Unresolved(LoadoutError),
-    /// The requested vehicle class is absent but its model has a known source.
+    /// A vehicle attachment needs a substitute or has no usable mount.
     #[error(transparent)]
     VehicleMount(#[from] MountDiagnostic),
     /// The Entity's Record names no geometry, so the part has no model.

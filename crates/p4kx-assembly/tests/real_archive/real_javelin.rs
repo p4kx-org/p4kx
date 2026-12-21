@@ -74,6 +74,8 @@ fn javelin_interior_and_copilot_use_their_archive_sources() -> Result<(), Box<dy
         &AssemblyOptions::default(),
     )?;
     check_integrated_thrusters(&assembly);
+    check_bridge_access(&assembly)?;
+    check_support_engines(&assembly);
     let interior = EntityInterior::build(&archive, &assembly, &tree, &InteriorOptions::default())?;
     let lights = interior
         .containers()
@@ -113,6 +115,86 @@ fn javelin_interior_and_copilot_use_their_archive_sources() -> Result<(), Box<dy
         .zip(copilot.local().translation())
     {
         assert!((a - b).abs() < 0.001);
+    }
+    Ok(())
+}
+
+fn check_support_engines(assembly: &Assembly) {
+    let mut placed = 0;
+    let mut unanchored = 0;
+    for part in assembly
+        .parts()
+        .iter()
+        .filter(|part| part.class_name() == "AEGS_Javelin_Thruster_Main_02")
+    {
+        if matches!(part.placement(), Placement::Origin) && part.local().is_identity() {
+            assert!(
+                part.model().is_none(),
+                "{} overlaps the habitation deck",
+                part.path()
+            );
+            assert!(
+                assembly
+                    .issues()
+                    .iter()
+                    .any(|issue| issue.path() == part.path()
+                        && issue.kind().code() == "engine_mount_missing"
+                        && issue.kind().skips()),
+                "missing mount reported for {}",
+                part.path()
+            );
+            unanchored += 1;
+        } else {
+            assert!(
+                part.model().is_some(),
+                "mounted support engine at {}",
+                part.path()
+            );
+            placed += 1;
+        }
+    }
+    assert_eq!(placed, 8, "eight support engines on the tail");
+    assert_eq!(unanchored, 2, "two unplaced nose engines");
+}
+
+fn check_bridge_access(assembly: &Assembly) -> Result<(), Box<dyn Error>> {
+    for suffix in [
+        "copilot",
+        "captain",
+        "dashboard_captain",
+        "mid_left",
+        "mid_right",
+    ] {
+        let path = format!("hardpoint_seataccess_{suffix}");
+        let access = assembly
+            .parts()
+            .iter()
+            .find(|part| part.path() == path)
+            .ok_or_else(|| format!("missing {path}"))?;
+        assert!(
+            matches!(access.placement(), Placement::PortNode),
+            "anchor for {path}"
+        );
+        let model = access
+            .model()
+            .ok_or_else(|| format!("no interaction model at {path}"))?;
+        assert!(
+            model
+                .nodes
+                .iter()
+                .any(|node| node.name == "IP_SeatAccess_Pilot"),
+            "interaction point at {path}"
+        );
+        assert!(
+            model.lods.iter().all(|lod| lod.meshes.is_empty()),
+            "no extra seat mesh at {path}"
+        );
+        assert!(
+            assembly.issues().iter().any(|issue| issue.path() == path
+                && issue.kind().code() == "vehicle_class_fallback"
+                && !issue.kind().skips()),
+            "source recorded at {path}"
+        );
     }
     Ok(())
 }
