@@ -55,7 +55,7 @@ reproduce live camera, mirror or display feeds.
   mount appeared at LOD 0 or 1 with either Interior setting. The Railen at LOD 1
   with Interior off did not reproduce the protruding purple faces on this base.
 
-## Remaining source and representation limits
+## Fleet baseline and representation limits
 
 - Javelin textured GLBs with Interior used 701, 687, 660 and 598 images at LODs
   0 through 3. All eight textured cases had zero texture fallbacks. At LOD 0 the
@@ -66,7 +66,7 @@ reproduce live camera, mirror or display feeds.
   `GLSN_Shiv` (coil glow and wear, plus a damage map on Basher). Each exterior
   package format reports 4, 5 and 4 missing references respectively. Textured
   GLBs report 3, 1 and 1 fallbacks with either Interior setting. The Javelin
-  interior package also reports a missing `gen_metal_engineering_panel_plain_shiny_a_spec`
+  interior package also reported a missing `gen_metal_engineering_panel_plain_shiny_a_spec`
   map. In each package format, 24 exterior imports had warnings, including
   static effects, unavailable display signals and missing files.
 - A valid material index can point to a default material. At LOD 1 the GLB summary
@@ -75,29 +75,69 @@ reproduce live camera, mirror or display feeds.
   with Interior at LOD 0 had 3,073 default material IDs despite fitting the image
   budget. Missing libraries are separate from unreadable images.
 
-## Reading assembly notices
+## Javelin material and geometry audit
 
-The LOD 0 Javelin with Interior produced 573 notices in this run. The screenshot
-reported 555 on an unspecified application version. Neither count measures missing
-visible meshes. No individual notice is discarded.
+The follow-up used the same LIVE build with Interior on. Per-object assembly
+notices fell from 573 to 119 at LOD 0. All four LODs now report 119 notices
+including 66 omissions. The screenshot's 555 came from a different run.
+The counts group repeated reports by container, object name and cause.
 
-| Notices | Meaning |
+### Materials
+
+The original libraries and layer were absent in LIVE, HOTFIX, PTU, EPTU and
+TECH-PREVIEW. The mesh keeps its requested library name. The selected material
+library records the archive entry actually read. An unreadable original still
+reports a failure.
+
+| LOD 0 notices before | Source and handling |
 | ---: | --- |
-| 444 | Four distinct material problems. A missing `archon_gen_internal_greeble_c` layer on pipework accounts for 260. Missing Javelin hangar, gauntlet hangar and blockout libraries account for 96, 86 and 2. |
-| 75 | Skipped content. 31 missing geometry references, 26 unresolved attachments, 17 unsupported lights and one missing exterior lights container. |
-| 54 | 25 objects without geometry, 18 vehicle class fallbacks, six integrated geometries, four missing subgeometries and one missing helper. |
+| 260 | `aegs_cor_pipes_steel` references `archon_gen_internal_greeble_c.mtl` in slot 14. None of the 1,470 pipe placements used that slot. It was unused at LODs 1–3 too. The library still reports one unresolved layer. A room placement only reports layer failure when it draws an affected slot. |
+| 96 + 86 | The two missing hangar libraries affect 574 placements. Use `aegs_javelin` and `aegs_javelin_gauntlet` respectively in the matching rooms. Check the named panel and trim slots and the availability of every referenced slot in the shared range 1–27. |
+| 2 | The two torpedo room walls requesting `Javelin_blockout1` use only slot 4. The ship library provides `dark_grey_panels` there. |
 
-The renderer separately counts loaded models it cannot draw. Across all 572 LOD 1
-fleet cases, that count matched the number of models with zero source triangles
-in the selected LOD. The Javelin at LOD 0 with Interior had 41 such models,
-including seat access markers and door navigation links. These are separate
-from the assembly notices.
+These mappings approximate missing finishes using the ship's own materials.
+The archive does not establish an exact match to the absent files. The engineering
+panel's specular image is available with the same `ms_` prefix as the normal map.
+Both PNG and native DDS paths prefer the exact file when present.
 
-Start with the pipe layer and the two hangar libraries when checking a new archive.
-Together they account for 442 reports. For geometry, 22 references share three
-missing thruster helper paths. Verify an alternate path against the source binding
-before using it. A similarly named asset can have different material slots or
-transforms. Keep successful fallbacks and unavailable game assets distinguishable.
+### Geometry and lights
+
+- Sixteen missing interior placements had usable static counterparts. Three signs
+  share the engine room sign mount and one screen uses the shared corridor kit.
+  Twelve floor placements use intact panels. Their 4 m width, thickness and
+  lengths match the stored bounds. A half turn around local Z puts their extent on
+  the correct side of the mount. They do not reproduce the missing damage details.
+- The exterior rig `javelin_ext_lights.socpak` supplies 394 lights for the absent
+  `base_ext_lights.socpak`. The copilot HUD uses the numbered helper at the pilot
+  display offset.
+- The 66 remaining omission reports comprise 26 unknown attachment classes
+  (14 engine covers, six missile racks, five seat access helpers and one life
+  support item), 23 missing geometry references and 17 groups of lights.
+  The three missing engine paths account for eight side, eight top and six
+  support thrusters. The remaining floor junction needs about 11.12 × 13 × 0.25 m.
+  The closest intact junction measures 12.99 × 14 × 1.72 m and would overlap
+  other geometry. No matching entity or mesh was verified for these omissions.
+  The light groups cover 181 planar lights, 148 ambient lights and one uninitialised
+  entry. They have no direct punctual light representation (ADR 0087).
+- The remaining 53 notices cover 25 objects without geometry, 18 vehicle class
+  fallbacks, six integrated geometries and four missing subgeometries whose
+  primary engines remain in the scene.
+
+### Export checks
+
+At mip 3 the four textured GLBs embed 700, 686, 659 and 597 images, respectively.
+Each contains 3,080 punctual lights and reports zero texture fallbacks and zero
+default material IDs. The LOD 0 baseline had 3,073 default material IDs.
+Blender 5.3 imported the LOD 0 GLB with 18,538 mesh objects, 4,294 distinct
+meshes, 452 materials, 700 images and 3,080 lights. No assigned material slot
+was empty and every imported image had positive dimensions. This is a structural
+check of the imported scene. It cannot certify the appearance of every face.
+
+Each LOD 0 package contains 2,585 mesh files and 692 images. The DDS package
+contains 335 DDS images and 357 PNGs. Both passed file, material index and
+non-empty primitive checks with no texture issues. Three additional package
+notices preserve distinct sources sharing material names. The fleet figures
+above describe the earlier sweep, before this targeted Javelin check.
 
 ## Regression checks
 
@@ -106,7 +146,9 @@ from the repository root.
 
 ```powershell
 cargo test --locked -p p4kx-assembly --lib bridge_floor
-cargo test --locked -p p4kx-assembly --test real_archive javelin_bridge_floor -- --ignored
+cargo test --locked -p p4kx-assembly --test it interior::paths
+cargo test --locked -p p4kx-extraction --test it model_textures
+cargo test --locked -p p4kx-assembly --test real_archive javelin -- --ignored --test-threads=1
 cargo test --locked -p p4kx-render --test real_archive -- --ignored --test-threads=1
 cargo test --locked -p p4kx-gltf --test it layer_specular
 cargo test --locked -p p4kx-render --lib unused_ship_slots

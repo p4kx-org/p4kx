@@ -8,7 +8,7 @@ use p4kx_extraction::ArchiveMaterialRead;
 use p4kx_model::{MaterialStatus, material_library_path};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use super::{Key, Loaded, Outcome};
+use super::{Key, Loaded, Outcome, javelin_materials};
 use crate::build::library_key_of;
 use crate::interior::InteriorWatch;
 use crate::interior::walk::{LibraryChoice, Placement};
@@ -45,7 +45,7 @@ impl Libraries {
             .chain(chosen_libraries(placements, resolved, outcomes))
             .filter(|(key, _, _)| seen.insert(key.clone()))
             .collect();
-        let libraries = wanted
+        let mut libraries: HashMap<_, _> = wanted
             .par_iter()
             .filter_map(|(key, entry, name)| {
                 if watch.is_cancelled() {
@@ -72,6 +72,19 @@ impl Libraries {
         if watch.is_cancelled() {
             return Err(AssemblyError::Cancelled);
         }
+        for (key, entry, _) in &wanted {
+            if key.0 == 0
+                && let Some(base) = javelin_materials::sibling(&key.1)
+                && libraries
+                    .get(key)
+                    .is_some_and(|read| matches!(read.status, MaterialStatus::Missing { .. }))
+                && let Some(provider) = providers.first()
+            {
+                libraries
+                    .entry((0, library_key_of(base, entry)))
+                    .or_insert_with(|| Arc::new(provider.library_observed(entry, base)));
+            }
+        }
         Ok(Self {
             reads: libraries,
             unnamed: Arc::new(ArchiveMaterialRead::unobserved(MaterialStatus::Unnamed)),
@@ -94,6 +107,16 @@ impl Libraries {
             && let Some(path) = chosen_path(placement, loaded)
             && let Some(selected) = lookup(Some(path))
             && matches!(selected.status, MaterialStatus::Loaded(_))
+        {
+            return Arc::clone(selected);
+        }
+        if layer == 0
+            && matches!(original.status, MaterialStatus::Missing { .. })
+            && let Some((_, key)) = library_key(layer, loaded, None)
+            && let Some(base) = javelin_materials::sibling(&key)
+            && let Some(selected) = lookup(Some(base))
+            && let Some(library) = selected.status.library()
+            && javelin_materials::compatible(&key, &loaded.entry, &loaded.model, library)
         {
             return Arc::clone(selected);
         }

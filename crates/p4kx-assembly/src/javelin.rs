@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Vehicle appearance for Javelin turret stations and their weapons.
+//! Vehicle appearance and model bindings for Javelin assemblies.
 
 use crate::entities;
 use crate::flatten::UnresolvedPort;
@@ -10,8 +10,34 @@ use crate::spec::{EntitySpec, LoadoutSpec, TargetSpec};
 use crate::walk::Walk;
 use crate::{
     Attachment, Issue, IssueKind, LoadoutClassName, LoadoutError, LoadoutResolver, MountDiagnostic,
-    Part, PortNode,
+    ObjectContainerRef, Part, PortNode,
 };
+
+/// Keeps the exterior light rig unique when the vehicle also declares its physical name.
+pub(crate) fn exterior_lights(
+    requested: &str,
+    declared: &[ObjectContainerRef],
+) -> Option<&'static str> {
+    const RIG: &str = "objectcontainers/ships/aegs/javelin/javelin_ext_lights.socpak";
+    if !requested.eq_ignore_ascii_case("objectcontainers/ships/aegs/javelin/base_ext_lights.socpak")
+        || declared
+            .iter()
+            .any(|reference| reference.file().eq_ignore_ascii_case(RIG))
+    {
+        return None;
+    }
+    Some(RIG)
+}
+
+/// The copilot console numbers the HUD helper at the pilot console's display offset.
+pub(crate) fn copilot_hud(owner: &Part, port: &str, helper: &str) -> Option<&'static str> {
+    (owner.class_name() == "AEGS_Javelin_SCItem_Dashboard_CoPilot"
+        && port == "Display_HUD" && helper == "UI_Helper"
+        && owner.geometry().is_some_and(|path| path.eq_ignore_ascii_case(
+            "objects/spaceships/ships/aegs/idris_frigate/interior/bridge/aegs_idris_dashboard_copilot.cga"
+        )))
+        .then_some("UI_Helper001")
+}
 
 const TURRET: &str = "AEGS_Javelin_Side_Turret";
 const TURRET_STEM: &str = "Objects/Spaceships/Turrets/AEGS/Javelin/Side/aegs_jav_side_turret";

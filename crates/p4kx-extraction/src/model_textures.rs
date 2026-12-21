@@ -124,10 +124,26 @@ impl<'a> ArchiveTextures<'_, 'a> {
         })
     }
 
+    /// The engineering panel's specular reference lacks the prefix of its normal and blend maps.
+    fn image_path(&self, path: &str) -> String {
+        const SPEC: &str =
+            "textures/squadron42/panel/gen_metal_engineering_panel_plain_shiny_a_spec.dds";
+        const PACKED: &str =
+            "Data/textures/squadron42/panel/ms_gen_metal_engineering_panel_plain_shiny_a_spec.dds";
+        let requested = archive_path(path);
+        if path.eq_ignore_ascii_case(SPEC)
+            && matches!(dds::unique(self.index, &requested), Ok(None))
+            && matches!(dds::unique(self.index, PACKED), Ok(Some(_)))
+        {
+            return PACKED.to_owned();
+        }
+        requested
+    }
+
     /// Opens the texture at `path` and returns it with the mip `mip` selects and that mip's
     /// size, after checking it is one image within the pixel limit.
     fn open(&self, path: &str, mip: u32) -> Result<OpenTexture<'a>, TextureLoadError> {
-        let entry = archive_path(path);
+        let entry = self.image_path(path);
         let texture = Texture::from_index(self.index, &entry).map_err(|error| match error {
             ConversionError::UnknownEntry(_) => TextureLoadError::NotFound,
             other => TextureLoadError::Unreadable(describe(&other)),
@@ -155,7 +171,7 @@ impl<'a> ArchiveTextures<'_, 'a> {
 
 impl TextureLoader for ArchiveTextures<'_, '_> {
     fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
-        let base = archive_path(path);
+        let base = self.image_path(path);
         let header = dds::unique(self.index, &base).ok()??;
         if !header.is_sha256_verified()
             || dds::unique(self.index, &format!("{base}.a"))

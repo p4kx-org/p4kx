@@ -418,7 +418,9 @@ and triangles. You can hide and show parts. Assembly notices include successful 
 fallbacks and objects without geometry. The omission count covers reports of skipped content,
 including lights and whole containers. The material count shows how often a library problem
 occurs and how many distinct reasons were reported. Many parts can share a single missing
-library. Interior notices count only while **Interior** is on.
+library. Interior notices count only while **Interior** is on. For room models, a missing
+layer only produces a placement notice if a triangle range uses the affected material.
+The export's library-level count still includes missing layers in unused slots.
 
 Drag to orbit, drag with the right mouse button (or Shift) to pan and use the wheel
 to zoom, as for a single model. **Stop** ends a build that takes too long, **Build again** starts

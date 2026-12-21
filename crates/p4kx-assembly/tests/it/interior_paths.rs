@@ -181,6 +181,110 @@ fn included_material_paths_disambiguate_only_missing_bare_model_libraries() -> T
     Ok(())
 }
 
+#[test]
+fn only_layers_used_by_the_placed_mesh_contribute_notices() -> TestResult {
+    let absent = TestMtlMaterial::new("unused")
+        .layer_with(&[("Name", "Primary"), ("Path", "layers/absent.mtl")]);
+    let valid = TestMtlMaterial::new("paint");
+    let build = |materials: &[TestMtlMaterial]| {
+        room(vec![TestEntry::stored(
+            "Data/objects/normal.mtl",
+            TestMtl::multi(materials).cryxml(),
+        )])
+    };
+    let unused = build(&[absent.clone(), valid.clone(), valid.clone()])?;
+    assert_eq!(super::issue(&unused, "material_library").len(), 0);
+    let library = unused
+        .parts()
+        .iter()
+        .find_map(|p| p.materials().library())
+        .ok_or("library")?;
+    assert_eq!(library.unresolved_layers, ["layers/absent.mtl"]);
+    let used = build(&[valid.clone(), valid, absent])?;
+    assert_eq!(super::issue(&used, "material_library").len(), 1);
+    Ok(())
+}
+
+const ROOT: &str = "objects/spaceships/ships/aegs/javelin/interior";
+
+#[test]
+fn hangar_materials_require_a_compatible_sibling_and_missing_original() -> TestResult {
+    let path = format!("{ROOT}/cargo/cg_airlock_cap.cgf");
+    let base = format!("{ROOT}/aegs_javelin");
+    let original = format!("{base}_hangar");
+    let model = TestModel::cube().with_material_library(&original);
+    let soc = TestSoc::new().model(&path).object(0, SOC_IDENTITY);
+    let make = |extra: Vec<TestEntry>| {
+        let mut files = vec![
+            TestEntry::stored(format!("Data/{path}"), model.cgf()),
+            TestEntry::stored(format!("Data/{path}m"), model.cgfm()),
+        ];
+        files.extend(extra);
+        build_room(&soc, TestContainer::new(), files)
+    };
+    let sibling = |count| {
+        let names = ["proxy", "base_grey_panels", "base_grey_trims"].map(TestMtlMaterial::new);
+        TestEntry::stored(
+            format!("Data/{base}.mtl"),
+            TestMtl::multi(&names[..count]).cryxml(),
+        )
+    };
+    let selected = make(vec![sibling(3)])?;
+    let part = super::named(&selected, "cg_airlock_cap")?;
+    assert_eq!(
+        part.model().and_then(|m| m.material_library.as_ref()),
+        Some(&original)
+    );
+    assert_eq!(part.materials().library().ok_or("base")?.path, base);
+    assert!(part.material_archive_origins().library().is_some());
+    let short = make(vec![sibling(2)])?;
+    assert_eq!(super::issue(&short, "material_library").len(), 1);
+    let broken = make(vec![
+        sibling(3),
+        TestEntry::stored(format!("Data/{original}.mtl"), b"broken".as_slice()),
+    ])?;
+    assert_eq!(super::issue(&broken, "material_library").len(), 1);
+    let exact = make(vec![
+        sibling(3),
+        TestEntry::stored(
+            format!("Data/{original}.mtl"),
+            TestMtl::single(&TestMtlMaterial::new("authored")).cryxml(),
+        ),
+    ])?;
+    assert_eq!(
+        super::named(&exact, "cg_airlock_cap")?
+            .materials()
+            .library()
+            .ok_or("original")?
+            .path,
+        original
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_engine_room_floor_uses_the_matching_intact_mesh() -> TestResult {
+    let folder = format!("{ROOT}/set_eng_corr");
+    let name = "eng_cor_floor_1m_a.cgf";
+    let requested = format!("{folder}/dmg/eng_cor_floor_vent_1m_a.cgf");
+    let soc = TestSoc::new().model(&requested).object(0, SOC_IDENTITY);
+    let model = TestModel::cube();
+    let interior = build_room(
+        &soc,
+        TestContainer::new(),
+        vec![
+            TestEntry::stored(format!("Data/{folder}/{name}"), model.cgf()),
+            TestEntry::stored(format!("Data/{folder}/{name}m"), model.cgfm()),
+        ],
+    )?;
+    let part = super::named(&interior, "eng_cor_floor_vent_1m_a")?;
+    assert_eq!(part.model_path(), Some(requested.as_str()));
+    assert!(part.model().is_some());
+    assert!((part.local().rows[1][1] + 1.0).abs() < f32::EPSILON);
+    assert!(!part.model_archive_sources().is_empty());
+    Ok(())
+}
+
 fn brush_container() -> TestContainer {
     packaged_brush(&TestModel::cube())
 }

@@ -149,7 +149,7 @@ pub(crate) fn place(
             }
         }
     } else {
-        let model_anchor = anchor(parent.model(), helper, port);
+        let model_anchor = anchor(parent, helper, port);
         if matches!(model_anchor.kind, Placement::Helper(_)) {
             model_anchor
         } else {
@@ -263,8 +263,8 @@ fn gear_anchor(
 
 /// Finds the node of the parent's model a port is anchored to: its helper as a node or as a bone
 /// of the skeleton, else a node named like the port.
-fn anchor(parent: Option<&Model>, helper: Option<&str>, port: &PortNode) -> Anchor {
-    let Some(parent) = parent else {
+fn anchor(owner: &Part, helper: Option<&str>, port: &PortNode) -> Anchor {
+    let Some(parent) = owner.model() else {
         return Anchor::origin();
     };
     if let Some(helper) = helper {
@@ -278,6 +278,12 @@ fn anchor(parent: Option<&Model>, helper: Option<&str>, port: &PortNode) -> Anch
                 BoneOwner::Parent,
             );
         }
+    }
+    if let Some(alternate) =
+        helper.and_then(|name| crate::javelin::copilot_hud(owner, port.name(), name))
+        && let Some(found) = placement::node_placement(parent, alternate)
+    {
+        return Anchor::node(Placement::Helper(alternate.to_owned()), found);
     }
     placement::node_placement(parent, port.name()).map_or_else(Anchor::origin, |found| {
         Anchor::node(Placement::PortNode, found)

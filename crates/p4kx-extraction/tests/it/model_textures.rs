@@ -56,6 +56,36 @@ fn a_mip_beyond_the_alpha_tail_selects_the_last_mip_the_tail_has() -> TestResult
 }
 
 #[test]
+fn engineering_panel_uses_its_packaged_map_only_when_the_authored_path_is_absent() -> TestResult {
+    const SOURCE: &str =
+        "textures/squadron42/panel/gen_metal_engineering_panel_plain_shiny_a_spec.dds";
+    const PACKED: &str =
+        r"Data\Textures\Squadron42\panel\ms_gen_metal_engineering_panel_plain_shiny_a_spec.dds";
+    let dir = tempfile::tempdir()?;
+    for (name, original, expected) in [("only", false, 8), ("both", true, 4)] {
+        let path = dir.path().join(format!("{name}.p4k"));
+        let mut entries = SplitDds::new(TestTextureFormat::LegacyBgra8, 8, 4).entries(PACKED);
+        if original {
+            entries.extend(
+                SplitDds::new(TestTextureFormat::LegacyBgra8, 4, 4)
+                    .entries(&format!("Data\\{}", SOURCE.replace('/', "\\"))),
+            );
+        }
+        entries
+            .into_iter()
+            .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
+            .write_to(&path)?;
+        let archive = Archive::open_with_key(&path, Some(p4kx_testkit::test_key()))?;
+        let index = PathIndex::new(&archive);
+        let textures = ArchiveTextures::new(&index);
+        assert_eq!(textures.dimensions(SOURCE, 0)?, Some((expected, 4)));
+        assert_eq!(textures.load(SOURCE, 0)?.image.width(), expected);
+        textures.load_dds(SOURCE, 0)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn the_dimensions_are_known_without_decoding() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = archive_with_short_tail(dir.path())?;

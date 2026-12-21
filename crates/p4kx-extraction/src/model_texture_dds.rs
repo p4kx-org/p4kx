@@ -10,7 +10,7 @@ use p4kx_texture::{
 use thiserror::Error;
 
 use super::mip_selection::{self, ModelMipError};
-use super::{ArchiveTextures, archive_path, format_has_alpha};
+use super::{ArchiveTextures, format_has_alpha};
 use crate::texture_preview_png::input::{PreviewInputs, TexturePreviewInput};
 use crate::{
     DdsSourceInfo, Entry, InputScope, PathIndex, PreviewPngEvidence, SourceEvidenceError,
@@ -119,7 +119,7 @@ impl<'a> ArchiveTextures<'_, 'a> {
     /// # Errors
     /// Returns physical input, split alpha, topology or mip errors.
     pub fn load_dds(&self, path: &str, mip: u32) -> Result<ObservedModelDds<'a>, ModelDdsRefusal> {
-        let path = archive_path(path);
+        let path = self.image_path(path);
         let header = unique(self.index, &path)?.ok_or(ModelDdsRefusal::Missing)?;
         if unique(self.index, &format!("{path}.a"))?.is_some() {
             return Err(ModelDdsRefusal::SplitAlpha);
