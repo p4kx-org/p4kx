@@ -6,10 +6,11 @@ use p4kx_assembly::{
     Assembly, INTERIOR_NODE, Interior, InteriorPart, InteriorPartKind, PaletteSource, Part,
 };
 use p4kx_extraction::{EntryOrigin, ModelArchiveSource};
-use p4kx_gltf::{NodeTransform, SceneLight, light_node_transform, node_transform};
+use p4kx_gltf::{NodeTransform, light_node_transform, node_transform};
 use p4kx_model::{MaterialStatus, Model, TintPalette, Transform};
 
 use crate::manifest::{EntityRef, NodeKind};
+use crate::manifest_light::Light;
 
 /// What a node draws: a model with its material library and tint palette.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +38,7 @@ pub(crate) struct Item<'a> {
     pub(crate) entity: Option<EntityRef>,
     pub(crate) geometry: Option<&'a str>,
     pub(crate) drawn: Option<Drawn<'a>>,
-    pub(crate) light: Option<SceneLight>,
+    pub(crate) light: Option<Light>,
     pub(crate) light_placement: Option<PlacedLight<'a>>,
 }
 
@@ -227,7 +228,9 @@ fn interior_item<'a>(
     path: String,
     local: &Transform,
 ) -> Item<'a> {
-    let light = part.scene_light();
+    let light = part
+        .scene_light()
+        .map(|light| Light::of(light, part.room_light()));
     let kind = match part.kind() {
         InteriorPartKind::Model | InteriorPartKind::Prop => NodeKind::Object,
         InteriorPartKind::Light if light.is_some() => NodeKind::Light,

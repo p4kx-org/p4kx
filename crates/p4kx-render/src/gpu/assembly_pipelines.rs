@@ -5,10 +5,15 @@ use std::borrow::Cow;
 
 use super::pipelines::{COLOUR_FORMAT, DEPTH_FORMAT};
 use super::resources::VERTEX_STRIDE;
-use crate::assembly::SurfacePass;
+use crate::assembly::{Lighting, SurfacePass};
 
 const SHADER: &str = include_str!("assembly.wgsl");
-pub(super) const INSTANCE_BYTES: u64 = 64;
+pub(super) const INSTANCE_BYTES: u64 = size_of::<crate::Instance>() as u64;
+pub(super) const LIGHT_BYTES: u64 = size_of::<Lighting>() as u64;
+const LIGHT_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    8 => Float32x4, 9 => Float32x4, 10 => Float32x4,
+    11 => Float32x4, 12 => Float32x4, 13 => Float32x4,
+];
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
     0 => Float32x3,
@@ -24,7 +29,7 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array!
 ];
 
 /// The vertex buffers of the instanced pipelines: the shared mesh, then the instances.
-pub(super) const fn buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+pub(super) const fn buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
     [
         Some(wgpu::VertexBufferLayout {
             array_stride: VERTEX_STRIDE,
@@ -35,6 +40,11 @@ pub(super) const fn buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static
             array_stride: INSTANCE_BYTES,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE_ATTRIBUTES,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: LIGHT_BYTES,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &LIGHT_ATTRIBUTES,
         }),
     ]
 }
@@ -177,10 +187,11 @@ fn pipeline(
 ) -> wgpu::RenderPipeline {
     let translucent = pass.is_translucent();
     let tinted = pass.uses_vertex_tints();
-    let [mesh, instances] = buffer_layouts();
+    let [mesh, instances, lights] = buffer_layouts();
     let buffers = [
         mesh,
         instances,
+        lights,
         Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<[u8; 4]>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -194,7 +205,7 @@ fn pipeline(
             module,
             entry_point: Some(vertex_entry(pass)),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: if tinted { &buffers } else { &buffers[..2] },
+            buffers: if tinted { &buffers } else { &buffers[..3] },
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,

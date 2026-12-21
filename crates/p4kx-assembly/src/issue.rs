@@ -207,8 +207,7 @@ pub enum IssueKind {
     /// A direct vehicle tile light kept its original placement because a source join failed.
     #[error("tile light could not be anchored: {0}")]
     LightAnchor(crate::SocTileLightAnchorError),
-    /// Lights of a type `KHR_lights_punctual` cannot express (ambient lights, which stand in for
-    /// global illumination, planar area lights and unknown types), so they are left out.
+    /// Lights without a supported type or the dimensions required to place them.
     #[error(
         "{count} lights of the type {light_type} cannot be written as glTF lights and are left out"
     )]

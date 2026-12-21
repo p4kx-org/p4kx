@@ -3,7 +3,7 @@
 
 use thiserror::Error;
 
-/// How a vehicle mount obtains geometry for a missing class.
+/// The geometry source of a vehicle mount with a missing class or model.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum MountDiagnostic {
@@ -12,6 +12,14 @@ pub enum MountDiagnostic {
     IntegratedGeometry {
         /// The node with nonempty geometry at the requested level of detail.
         node: String,
+    },
+    /// A separate model is absent and the engine has an integrated grille at this helper.
+    #[error("the file {path} is absent, the engine mesh contains the thruster grille at {helper}")]
+    IntegratedThruster {
+        /// The absent model path.
+        path: String,
+        /// The helper on the engine mesh.
+        helper: String,
     },
     /// A shared vehicle attachment supplies the missing station-specific class.
     #[error("the class {requested} is absent, using {selected} with {model}")]
@@ -29,6 +37,7 @@ impl MountDiagnostic {
     pub(crate) const fn code(&self) -> &'static str {
         match self {
             Self::IntegratedGeometry { .. } => "integrated_geometry",
+            Self::IntegratedThruster { .. } => "integrated_thruster",
             Self::VehicleClassFallback { .. } => "vehicle_class_fallback",
         }
     }

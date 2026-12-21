@@ -53,10 +53,10 @@ fn close(a: [f32; 3], b: [f32; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
 }
 
-fn sample() -> Assembly {
+fn sample(entries: Vec<p4kx_testkit::TestEntry>, class: &str) -> Assembly {
     let dir = tempfile::tempdir().expect("a folder");
     let path = dir.path().join("Data.p4k");
-    entity_interior_entries()
+    entries
         .into_iter()
         .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
         .write_to(&path)
@@ -65,10 +65,7 @@ fn sample() -> Assembly {
     let entry = DataForgeEntry::read(&archive).expect("a DataForge");
     let forge = entry.open().expect("it opens");
     let mut resolver = LoadoutResolver::new(&forge);
-    let record = resolver
-        .entities()
-        .find(ENTITY_INTERIOR_CLASS)
-        .expect("the Entity");
+    let record = resolver.entities().find(class).expect("the Entity");
     let tree = resolver.resolve(&record).expect("its Loadout");
     let models = ArchiveModels::new(&archive);
     let hull = Assembly::build(&tree, &models, &AssemblyOptions::default()).expect("the hull");
@@ -77,9 +74,58 @@ fn sample() -> Assembly {
     hull.with_interior(interior)
 }
 
+fn build_scene(assembly: &Assembly, materials: ModelMaterials) -> AssemblyScene {
+    AssemblyScene::build(
+        assembly,
+        &BuildOptions {
+            materials,
+            textures: None,
+        },
+        &Hooks {
+            cancelled: &|| false,
+            progress: &|_| {},
+        },
+    )
+    .expect("the scene")
+}
+
+#[test]
+fn helper_only_models_keep_their_children_without_a_render_failure() {
+    let assembly = sample(p4kx_testkit::static_relay_entries(), "TEST_Relay");
+    let scene = build_scene(&assembly, ModelMaterials::Colours);
+    assert_eq!(scene.parts().len(), 2);
+    assert_eq!(scene.parts()[0].triangles(), 0);
+    assert!(scene.parts()[1].triangles() > 0);
+    assert_eq!(scene.parts()[1].parent(), Some(0));
+    assert_eq!(scene.left().parts, 0);
+}
+
+#[test]
+fn panels_and_fill_reach_the_room_and_leave_the_hull_unlit() {
+    let assembly = sample(
+        p4kx_testkit::entity_lit_room_entries(),
+        p4kx_testkit::ENTITY_LIT_ROOM_CLASS,
+    );
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        let scene = build_scene(&assembly, mode);
+        let mut found = [false; 2];
+        for draw in scene.draws() {
+            if scene.parts()[draw.part].is_interior() {
+                assert!(draw.lighting[0][3] > 0.0);
+                assert!(draw.lighting[4][3] > 0.0);
+                found[0] = true;
+            } else {
+                assert_eq!(draw.lighting, [[0.0; 4]; 6]);
+                found[1] = true;
+            }
+        }
+        assert_eq!(found, [true; 2]);
+    }
+}
+
 #[test]
 fn a_piece_of_the_interior_lies_where_the_glb_node_of_its_part_lies() {
-    let assembly = sample();
+    let assembly = sample(entity_interior_entries(), ENTITY_INTERIOR_CLASS);
     let mut bytes = Vec::new();
     assembly
         .write_glb(&GlbOptions::default(), &mut bytes)
@@ -192,20 +238,7 @@ fn the_pieces_and_the_picture_of_the_interior_take_the_palette_of_their_part() {
                 .all(|(a, b)| (a - b).abs() < 1e-3)
         })
     };
-    let build = |assembly: &Assembly| {
-        AssemblyScene::build(
-            assembly,
-            &BuildOptions {
-                materials: ModelMaterials::Colours,
-                textures: None,
-            },
-            &Hooks {
-                cancelled: &|| false,
-                progress: &|_| {},
-            },
-        )
-        .expect("the scene")
-    };
+    let build = |assembly: &Assembly| build_scene(assembly, ModelMaterials::Colours);
     assert!(
         red(&build(&tinted)),
         "the door is drawn in the colour of p_door"
@@ -265,7 +298,7 @@ fn a_landing_gear_is_a_piece_below_its_entity_at_the_world_of_its_bone() {
 
 #[test]
 fn repeated_containers_share_the_same_archive_mesh_at_distinct_placements() {
-    let assembly = sample();
+    let assembly = sample(entity_interior_entries(), ENTITY_INTERIOR_CLASS);
     let pieces = pieces_of(&assembly);
     let mut rooms = pieces
         .iter()

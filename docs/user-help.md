@@ -422,6 +422,11 @@ library. Interior notices count only while **Interior** is on. For room models, 
 layer only produces a placement notice if a triangle range uses the affected material.
 The export's library-level count still includes missing layers in unused slots.
 
+With **Interior** on, both **Colours** and **Textures** preview rectangular lights
+and local ambient fill on interior parts. The viewer selects one nearby light of
+each kind per instance within the same container. It does not trace shadows.
+For individually editable lights and exact panel dimensions, use the Blender package.
+
 Drag to orbit, drag with the right mouse button (or Shift) to pan and use the wheel
 to zoom, as for a single model. **Stop** ends a build that takes too long, **Build again** starts
 it again.

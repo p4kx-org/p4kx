@@ -78,7 +78,7 @@ reproduce live camera, mirror or display feeds.
 ## Javelin material and geometry audit
 
 The follow-up used the same LIVE build with Interior on. Per-object assembly
-notices fell from 573 to 119 at LOD 0. All four LODs now report 119 notices
+notices fell from 573 to 119 at LOD 0. At this stage all four LODs reported 119 notices
 including 66 omissions. The screenshot's 555 came from a different run.
 The counts group repeated reports by container, object name and cause.
 
@@ -110,7 +110,7 @@ Both PNG and native DDS paths prefer the exact file when present.
 - The exterior rig `javelin_ext_lights.socpak` supplies 394 lights for the absent
   `base_ext_lights.socpak`. The copilot HUD uses the numbered helper at the pilot
   display offset.
-- The 66 remaining omission reports comprise 26 unknown attachment classes
+- The 66 omission reports at this stage comprised 26 unknown attachment classes
   (14 engine covers, six missile racks, five seat access helpers and one life
   support item), 23 missing geometry references and 17 groups of lights.
   The three missing engine paths account for eight side, eight top and six
@@ -139,6 +139,51 @@ non-empty primitive checks with no texture issues. Three additional package
 notices preserve distinct sources sharing material names. The fleet figures
 above describe the earlier sweep, before this targeted Javelin check.
 
+## Javelin engine grilles and room lights
+
+On the same LIVE build with Interior enabled, all four detail levels yielded
+103 assembly notices including 34 omissions in both Colours and Textures.
+Two separate changes account for the difference from 66.
+
+- Sixteen references name missing side and top files. The main engine already
+  contains the twin grilles at eight side and eight upper or lower helpers.
+  The `integrated_thruster` notice retains the missing path. It requires the
+  expected parent, class, helper, visible material and indexed vertices near
+  the centre and both ends of the grille in the selected mesh. No extra mesh
+  is placed.
+- Sixteen grouped light reports covered 181 panels and 148 ambient lights.
+  All 329 are present in the exports, including 34 disabled sources with
+  zero intensity. The viewer previews a panel and fill per interior instance
+  (ADR 0420). A GPU test checks front and back emission and local fill.
+
+The 34 remaining omissions are 26 absent attachment classes listed above,
+six references to `AEGS_Javelin_Support_Engine_MAV.cga`, the floor junction
+and one uninitialised light in `base_int_hab_main.soc`. The support engine
+mesh lacks matching grilles. A separate manoeuvring thruster has a different
+mount and dimensions. Substituting it would place unrelated geometry.
+
+The viewer's separate render failure count included 41 meshless models at
+LOD 0, comprising 17 seat access helpers and 24 door navigation links. Their
+nodes keep their place in the hierarchy. A model with an empty mesh list at
+every available level has no triangles to submit. Across 26 offscreen GPU
+views of the Javelin covering both material modes and all four levels, the
+renderer reported zero additional skipped models and zero dropped textures.
+These counters are independent of the 34 assembly omissions.
+
+### Blender 5.3.1 checks at LOD 0, texture mip 3
+
+The full GLB import produced 18,538 mesh objects, 4,294 distinct meshes,
+452 materials, 700 images, 1,979 spots and 1,430 points. All assigned material
+slots were populated and all images had positive dimensions. The export
+reported zero texture fallbacks and zero default material IDs. The unused
+library layer described above still appears once.
+
+The PNG package used version 1.27 with 106 notices, 34 omissions and zero
+texture failures. The Blender add-on created all 3,409 light objects with
+their parent hierarchy in a separate light-only check. The checks covered
+panel dimensions, local fill settings and disabled lights. Neither check
+measures photometric agreement with the game.
+
 ## Regression checks
 
 With the archive and key configured for the real-archive tests, run the following
@@ -151,7 +196,7 @@ cargo test --locked -p p4kx-extraction --test it model_textures
 cargo test --locked -p p4kx-assembly --test real_archive javelin -- --ignored --test-threads=1
 cargo test --locked -p p4kx-render --test real_archive -- --ignored --test-threads=1
 cargo test --locked -p p4kx-gltf --test it layer_specular
-cargo test --locked -p p4kx-render --lib unused_ship_slots
+cargo test --locked -p p4kx-render --lib
 cargo test --locked -p p4kx-gui --test it interior_view_bar
 cargo test --locked -p p4kx-blender --lib --test it --test schema
 ```

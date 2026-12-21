@@ -40,7 +40,7 @@ fn the_interior_option_adds_containers_objects_and_lights_and_the_schema_accepts
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(
         run.stdout
-            .contains("Interior: 3 object containers, 2 objects, 5 lights"),
+            .contains("Interior: 3 object containers, 2 objects, 8 lights"),
         "{}",
         run.stdout
     );
@@ -52,7 +52,7 @@ fn the_interior_option_adds_containers_objects_and_lights_and_the_schema_accepts
         .map(|error| format!("{} at {}", error, error.instance_path()))
         .collect();
     assert!(violations.is_empty(), "{violations:?}");
-    assert_eq!(nodes_of_kind(&manifest, "light")?.len(), 5);
+    assert_eq!(nodes_of_kind(&manifest, "light")?.len(), 8);
     assert_eq!(nodes_of_kind(&manifest, "object")?.len(), 2);
     assert_eq!(nodes_of_kind(&manifest, "container")?.len(), 3);
     for mesh in manifest["meshes"].as_array().ok_or("meshes")? {
@@ -88,7 +88,7 @@ fn the_json_report_counts_the_interior() -> TestResult {
 
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let report: Value = serde_json::from_str(&run.stdout)?;
-    assert_eq!(report["lights"], 5);
+    assert_eq!(report["lights"], 8);
     assert_eq!(report["objects"], 2);
     assert_eq!(report["containers"], 3);
     Ok(())
@@ -149,7 +149,7 @@ fn the_lights_of_the_package_are_those_of_entity_glb() -> TestResult {
     }
     assert_eq!(
         checked.document.lights().map_or(0, Iterator::count),
-        5,
+        8,
         "the GLB has the same number of lights"
     );
     Ok(())

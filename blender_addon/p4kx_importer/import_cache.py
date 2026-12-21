@@ -68,7 +68,7 @@ def _facts(package: Package, document: dict, rows: object, expected: dict[str, s
 def verified_cache(package: Package, document: dict, raw: bytes) -> Cache | None:
     """Ignore unverified hints without changing the package's validation result."""
     data = document.get("import_cache")
-    if package.version != (1, 26) or not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
+    if package.version not in ((1, 26), (1, 27)) or not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
         return None
     try:
         receipt = default_receipt(package.root)

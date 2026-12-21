@@ -73,6 +73,7 @@ fn javelin_interior_and_copilot_use_their_archive_sources() -> Result<(), Box<dy
         &ArchiveModels::new(&archive),
         &AssemblyOptions::default(),
     )?;
+    check_integrated_thrusters(&assembly);
     let interior = EntityInterior::build(&archive, &assembly, &tree, &InteriorOptions::default())?;
     let lights = interior
         .containers()
@@ -114,6 +115,23 @@ fn javelin_interior_and_copilot_use_their_archive_sources() -> Result<(), Box<dy
         assert!((a - b).abs() < 0.001);
     }
     Ok(())
+}
+
+fn check_integrated_thrusters(assembly: &Assembly) {
+    let integrated = assembly
+        .issues()
+        .iter()
+        .filter(|issue| issue.kind().code() == "integrated_thruster")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        integrated.len(),
+        16,
+        "eight side and eight top or bottom grilles"
+    );
+    assert!(
+        integrated.iter().all(|issue| !issue.kind().skips()),
+        "integrated grilles remain visible"
+    );
 }
 
 fn check_floor(interior: &EntityInterior) -> Result<(), Box<dyn Error>> {

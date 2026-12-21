@@ -128,6 +128,7 @@ mod issue_record;
 mod issue_text;
 mod item_offset_diagnostic;
 mod javelin;
+mod javelin_thruster;
 mod loadout_entry;
 mod loadout_failure_path;
 mod loadout_file_cache;
@@ -265,7 +266,7 @@ pub use interior::{
     InteriorLightHelperFrame, InteriorLightHelperSource, InteriorLightPlacement, InteriorOptions,
     InteriorPart, InteriorPartKind, InteriorProgress, InteriorTilePort, InteriorWatch,
     MAX_INTERIOR_CONTAINERS, MAX_INTERIOR_DEPTH, MAX_INTERIOR_FILE_LEN, MAX_INTERIOR_PARTS,
-    is_external_child_value,
+    RoomLight, is_external_child_value,
 };
 #[cfg(feature = "verification")]
 pub use interior_check::{

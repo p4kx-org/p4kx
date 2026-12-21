@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::assembly_pipelines::INSTANCE_BYTES;
+use super::assembly_pipelines::{INSTANCE_BYTES, LIGHT_BYTES};
 use super::device::guarded;
 use super::limits::{Rejected, check_buffer};
 use super::resources::{MaterialTexture, VERTEX_STRIDE, filled};
@@ -33,9 +33,11 @@ fn bytes(count: usize, each: u64) -> u64 {
 impl AssemblyBuffers {
     fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let split = bytes(self.capacity, INSTANCE_BYTES);
+        pass.set_vertex_buffer(1, self.instances.slice(..split));
+        pass.set_vertex_buffer(2, self.instances.slice(split..));
         if let Some(tints) = &self.tints {
-            pass.set_vertex_buffer(2, tints.slice(..));
+            pass.set_vertex_buffer(3, tints.slice(..));
         }
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
     }
@@ -50,7 +52,7 @@ impl AssemblyBuffers {
         let capacity = scene.item_count().max(1);
         check_buffer(bytes(scene.vertices().len(), VERTEX_STRIDE), limit)?;
         check_buffer(bytes(scene.indices().len(), 4), limit)?;
-        check_buffer(bytes(capacity, INSTANCE_BYTES), limit)?;
+        check_buffer(bytes(capacity, INSTANCE_BYTES + LIGHT_BYTES), limit)?;
         let vertices = filled(
             (device, queue),
             ("p4kx-viewer-assembly-vertices", wgpu::BufferUsages::VERTEX),
@@ -70,7 +72,7 @@ impl AssemblyBuffers {
         );
         let instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("p4kx-viewer-assembly-instances"),
-            size: bytes(capacity, INSTANCE_BYTES),
+            size: bytes(capacity, INSTANCE_BYTES + LIGHT_BYTES),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -209,6 +211,15 @@ impl Renderer {
         let instances = view.list.instances();
         let shown = instances.get(..buffers.capacity).unwrap_or(instances);
         queue.write_buffer(&buffers.instances, 0, bytemuck::cast_slice(shown));
+        if let Some(lighting) = &view.list.lighting
+            && let Some(lights) = lighting.get(..shown.len())
+        {
+            queue.write_buffer(
+                &buffers.instances,
+                bytes(buffers.capacity, INSTANCE_BYTES),
+                bytemuck::cast_slice(lights),
+            );
+        }
     }
 
     fn hologram_pipeline(

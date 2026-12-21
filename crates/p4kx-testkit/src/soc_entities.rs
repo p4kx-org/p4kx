@@ -164,6 +164,8 @@ impl TestLight {
             .child(
                 TestElement::new("sizeParams")
                     .attribute("lightRadius", self.radius.to_string())
+                    .attribute("planeWidth", "1.7")
+                    .attribute("planeHeight", "0.17")
                     .attribute("bulbRadius", "0.05"),
             );
         for (tag, state) in &self.states {

@@ -65,6 +65,7 @@ fn soc() -> TestSoc {
         .entity(plain_light("haze", "Ambient"))
         .entity(plain_light("panel_1", "Planar"))
         .entity(plain_light("panel_2", "Planar"))
+        .entity(plain_light("unknown", "<Uninitialized>"))
         .entity(TestSocEntity::light_group(
             "lg_room",
             [0.0, -4.0, 2.0],

@@ -7,14 +7,32 @@ use p4kx_model::SocLight;
 const MIN_KELVIN: f32 = 1000.0;
 const MAX_KELVIN: f32 = 40_000.0;
 
-/// Returns the glTF light for `light`, or `None` for a type glTF cannot express: `Ambient`
-/// lights (global illumination proxies), `Planar` area lights and any type not known.
-///
-/// `Omni` and `SoftOmni` are point lights, `Projector` is a spot light of half the projector's
-/// opening angle, `Directional` is a directional light. The stored colour is linear already and
-/// is written as it is; with `useTemperature` it is multiplied by the linear colour of a black
-/// body at the state's temperature. The intensity is the engine's own value, unchanged, and the
-/// range is `lightRadius`.
+/// Local lighting with a shape beyond the punctual glTF representation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RoomLight {
+    /// Rectangle in local YZ, emitting along +X.
+    Planar {
+        /// Full width and height in metres.
+        size: [f32; 2],
+    },
+    /// Diffuse fill within the light radius.
+    Ambient,
+}
+
+impl RoomLight {
+    pub(super) fn of(light: &SocLight) -> Option<Self> {
+        if light.radius <= 0.0 {
+            return None;
+        }
+        if light.light_type.eq_ignore_ascii_case("Ambient") {
+            Some(Self::Ambient)
+        } else {
+            light.plane_size.map(|size| Self::Planar { size })
+        }
+    }
+}
+
+/// Projects local panels and fill to punctual lights, with temperature applied in linear space.
 pub(super) fn scene_light(light: &SocLight) -> Option<SceneLight> {
     let kind = match light.light_type.to_ascii_lowercase().as_str() {
         "omni" | "softomni" => SceneLightKind::Point,
@@ -30,7 +48,13 @@ pub(super) fn scene_light(light: &SocLight) -> Option<SceneLight> {
             }
         }
         "directional" => SceneLightKind::Directional,
-        _ => return None,
+        _ => match RoomLight::of(light)? {
+            RoomLight::Planar { .. } => SceneLightKind::Spot {
+                inner_cone: 0.0,
+                outer_cone: std::f32::consts::FRAC_PI_2,
+            },
+            RoomLight::Ambient => SceneLightKind::Point,
+        },
     };
     let mut colour = light.colour;
     if light.use_temperature {
@@ -39,7 +63,12 @@ pub(super) fn scene_light(light: &SocLight) -> Option<SceneLight> {
             *channel *= factor;
         }
     }
-    let scene = SceneLight::new(kind, colour, light.intensity);
+    let intensity = if !light.active && RoomLight::of(light).is_some() {
+        0.0
+    } else {
+        light.intensity
+    };
+    let scene = SceneLight::new(kind, colour, intensity);
     Some(if light.radius > 0.0 {
         scene.with_range(light.radius)
     } else {

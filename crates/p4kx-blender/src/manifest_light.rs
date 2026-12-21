@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_assembly::RoomLight;
 use p4kx_gltf::{SceneLight, SceneLightKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -15,9 +16,13 @@ pub enum LightKind {
     Spot,
     /// Shines along the node's -Z axis from infinitely far away.
     Directional,
+    /// A rectangle emitting along the node's -Z axis.
+    Planar,
+    /// Diffuse local illumination within the light range.
+    Ambient,
 }
 
-/// A punctual light at a node of the kind `light`.
+/// A scene light at a node of the kind `light`.
 ///
 /// The node's transform is already turned so that the light shines along its local -Z axis, as
 /// glTF and Blender lights do.
@@ -25,6 +30,9 @@ pub enum LightKind {
 pub struct Light {
     /// The shape of the light.
     pub kind: LightKind,
+    /// Full rectangle width and height in metres for planar lights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plane_size: Option<[f32; 2]>,
     /// The colour in linear red, green and blue, each in 0 to 1.
     pub colour: [f32; 3],
     /// The intensity as the engine states it, not converted to a photometric unit; the engine's
@@ -45,24 +53,42 @@ pub struct Light {
 }
 
 impl Light {
-    /// Returns the light as the GLB writer would write `light`.
-    pub(crate) fn of(light: SceneLight) -> Self {
+    pub(crate) const fn is_room_light(self) -> bool {
+        matches!(self.kind, LightKind::Planar | LightKind::Ambient)
+    }
+
+    /// Retains the room shape and the calibrated colour of the scene light.
+    pub(crate) fn of(light: SceneLight, room: Option<RoomLight>) -> Self {
         let light = light.clamped();
-        let (kind, inner_cone, outer_cone) = match light.kind {
-            SceneLightKind::Spot {
-                inner_cone,
-                outer_cone,
-            } => (LightKind::Spot, Some(inner_cone), Some(outer_cone)),
-            SceneLightKind::Directional => (LightKind::Directional, None, None),
-            _ => (LightKind::Point, None, None),
-        };
-        Self {
-            kind,
+        let mut result = Self {
+            kind: LightKind::Point,
+            plane_size: None,
             colour: light.colour,
             intensity: light.intensity,
             range: light.range,
-            inner_cone,
-            outer_cone,
+            inner_cone: None,
+            outer_cone: None,
+        };
+        match (room, light.kind) {
+            (Some(RoomLight::Planar { size }), _) => {
+                result.kind = LightKind::Planar;
+                result.plane_size = Some(size);
+            }
+            (Some(RoomLight::Ambient), _) => result.kind = LightKind::Ambient,
+            (
+                None,
+                SceneLightKind::Spot {
+                    inner_cone,
+                    outer_cone,
+                },
+            ) => {
+                result.kind = LightKind::Spot;
+                result.inner_cone = Some(inner_cone);
+                result.outer_cone = Some(outer_cone);
+            }
+            (None, SceneLightKind::Directional) => result.kind = LightKind::Directional,
+            _ => {}
         }
+        result
     }
 }

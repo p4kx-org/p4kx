@@ -337,6 +337,13 @@ def _create_light(
     data.use_custom_distance = settings.use_custom_distance
     if settings.use_custom_distance:
         data.cutoff_distance = settings.cutoff_distance
+    if light.plane_size is not None:
+        data.shape = "RECTANGLE"
+        data.size, data.size_y = light.plane_size
+    if light.kind == "ambient":
+        data.use_shadow = False
+        data.specular_factor = 0.0
+        data.shadow_soft_size = settings.cutoff_distance * 0.5
     if settings.spot_size is not None and settings.spot_blend is not None:
         data.spot_size = settings.spot_size
         data.spot_blend = settings.spot_blend

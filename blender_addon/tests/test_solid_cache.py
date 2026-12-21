@@ -24,8 +24,9 @@ def fixture(root, version="1.26", **facts):
     return scene, texture
 
 
-def test_receipt_binds_fields_and_actual_png_independently(tmp_path):
-    scene, texture = fixture(tmp_path)
+@pytest.mark.parametrize("version", ["1.26", "1.27"])
+def test_receipt_binds_fields_and_actual_png_independently(tmp_path, version):
+    scene, texture = fixture(tmp_path, version)
     cache = package.load_package(scene).cache
     minimum = cache.textures["t0001"].minimum
     assert minimum == array("f", [25 * array("f", [1 / 255])[0]])[0]
@@ -49,7 +50,7 @@ def test_bad_facts_do_not_override_image_scans(tmp_path, facts):
     assert package.load_package(scene).cache.textures == {}
 
 
-@pytest.mark.parametrize("version", ["1.0", "1.25", "1.27"])
+@pytest.mark.parametrize("version", ["1.0", "1.25", "1.28"])
 def test_foreign_minor_has_no_trusted_cache(tmp_path, version):
     scene, _ = fixture(tmp_path, version)
     assert package.load_package(scene).cache is None

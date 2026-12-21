@@ -282,7 +282,7 @@ written.
 | Field | Meaning |
 | --- | --- |
 | `format` | Always `p4kx-blender-package`. |
-| `version` | `<major>.<minor>` of the package format. Exports use 1.21 when no later versioned fields are present, 1.22 with fitted paint provenance, 1.23 with a palette decal texture, 1.24 with Character body-zone addresses, 1.25 with addressed scene provenance or 1.26 with verified import data. |
+| `version` | `<major>.<minor>` of the package format. Exports use 1.21 when no later versioned fields are present, 1.22 with fitted paint provenance, 1.23 with a palette decal texture, 1.24 with Character body-zone addresses, 1.25 with addressed scene provenance, 1.26 with verified import data or 1.27 with planar or ambient lights. |
 | `generator` | `name` (`p4kx`) and `version` of the program that wrote the package. |
 | `source` | `channel` (the Channel folder, e.g. `LIVE`), `build` (`branch`, `version`, `public_patch`, `change_number`, `build_id` of the Archive's build manifest) and `entity` (`class_name`, `guid`). `channel` and `build` are absent when unknown. A Character package (1.3) also has `character` (`name`, `body`, `chf`, `loadout`), see "Characters", and puts the Character's name in `entity.class_name` with an empty `guid`. |
 | `coordinates` | `basis` is `gltf_y_up` and `unit` is `metre`. A reader refuses a `basis` or `unit` it does not know. |
@@ -344,7 +344,7 @@ ADR-0087 describe:
 | --- | --- | --- | --- |
 | `container` | The group `Interior`, a container, or a `.soc` file a container streams. It draws nothing and only gives its children a place. | absent | absent |
 | `object` | A model a `.soc` file places, or a prop; also, in any package, a landing gear of an Entity (ADR-0210), a child of that Entity's node. The mesh is absent when the model could not be read; the issue says why. | the mesh drawn | absent |
-| `light` | A punctual light. | absent | absent |
+| `light` | A punctual light, rectangular emitter or local fill. | absent | absent |
 
 Objects share meshes with each other and with the Entity's parts as everything else does (same
 model, material library and palette). An Interior model or prop has a tint palette (ADR-0199) when
@@ -369,11 +369,17 @@ A `light` node has a `light` object:
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `point`, `spot` or `directional`. Other engine types (`Ambient`, `Planar`) are no nodes; the issues list them as `light_unsupported`. |
+| `kind` | `point`, `spot`, `directional`, `planar` or `ambient`. Unsupported lights remain in the issues as `light_unsupported`. |
+| `plane_size` | Full width and height in metres, both positive. Only present for `planar`. |
 | `colour` | Linear red, green and blue, each in 0 to 1. The engine stores the colour linear and it is written as stored; with a colour temperature it is multiplied by the colour of a black body (ADR-0087, ADR-0199). |
 | `intensity` | The engine's value, not converted: its unit is not documented, so it only compares lights of one package. Never negative. |
 | `range` | Metres beyond which the light has no effect; absent when the engine gives none. |
 | `inner_cone`, `outer_cone` | Radians from the axis, for the kind `spot` only: where the falloff begins (0 today) and where the light ends (half of the projector's opening angle, at most a quarter turn). |
+
+Planar and ambient lights require a positive range. Inactive instances have zero intensity.
+The add-on uses a rectangular area light for a panel and a shadowless point with zero
+specular contribution and a soft radius of half the range for local ambient fill.
+GLB uses a hemispherical spot and a ranged point respectively (ADR 0420).
 
 **Direction.** The node's transform is already turned so that the light shines along the node's
 local -Z axis, as glTF and Blender lights do (the engine's lights shine along +X; the writer
@@ -1139,6 +1145,9 @@ value to keep them, for example to import them with the script above; the packag
 are in the folder named after it (`ships`, `coarse`, `interiors`, `character`).
 
 ## Optional import data
+
+**1.27** adds the `planar` and `ambient` light kinds and the `plane_size` pair.
+Packages without either kind retain the version required by their other fields.
 
 **1.26** adds `import_cache` with integer `schema` 1. The source files and ordinary fields
 remain authoritative. A reader can ignore the entire object. A reader using it must still

@@ -2686,7 +2686,7 @@
       "type": "string"
     },
     "Light": {
-      "description": "A punctual light at a node of the kind `light`.\n\nThe node's transform is already turned so that the light shines along its local -Z axis, as\nglTF and Blender lights do.",
+      "description": "A scene light at a node of the kind `light`.\n\nThe node's transform is already turned so that the light shines along its local -Z axis, as\nglTF and Blender lights do.",
       "properties": {
         "colour": {
           "description": "The colour in linear red, green and blue, each in 0 to 1.",
@@ -2723,6 +2723,19 @@
             "null"
           ]
         },
+        "plane_size": {
+          "description": "Full rectangle width and height in metres for planar lights.",
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "range": {
           "description": "The distance in metres beyond which the light has no effect; absent when the light has\nnone.",
           "format": "float",
@@ -2755,6 +2768,16 @@
         {
           "const": "directional",
           "description": "Shines along the node's -Z axis from infinitely far away.",
+          "type": "string"
+        },
+        {
+          "const": "planar",
+          "description": "A rectangle emitting along the node's -Z axis.",
+          "type": "string"
+        },
+        {
+          "const": "ambient",
+          "description": "Diffuse local illumination within the light range.",
           "type": "string"
         }
       ]

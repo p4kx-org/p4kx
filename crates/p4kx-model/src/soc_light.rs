@@ -82,6 +82,10 @@ pub struct SocLight {
     /// The `lightType` as the file spells it, e.g. `Omni`, `SoftOmni`, `Projector`, `Directional`,
     /// `Ambient` or `Planar`.
     pub light_type: String,
+    /// Width and height in metres of a rectangular emitter with valid dimensions.
+    pub plane_size: Option<[f32; 2]>,
+    /// Whether the component is active in the source scene.
+    pub active: bool,
     /// The state the values are those of.
     pub state: LightState,
     /// The colour of the state as stored, linear red, green and blue in 0 to 1.
@@ -153,6 +157,15 @@ pub(crate) fn read_light<'a>(
         component_position: None,
         relative_position: None,
         transform,
+        plane_size: size.and_then(|size| {
+            let width = number(size, "planeWidth")?;
+            let height = number(size, "planeHeight")?;
+            (light_type.eq_ignore_ascii_case("Planar") && width > 0.0 && height > 0.0)
+                .then_some([width, height])
+        }),
+        active: !component
+            .attribute("active")
+            .is_some_and(|value| value == "0" || value.eq_ignore_ascii_case("false")),
         light_type,
         state: values.state,
         colour: values.colour,

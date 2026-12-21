@@ -24,6 +24,7 @@ pub(crate) const PALETTE_DECAL_FORMAT_VERSION: &str = "1.23";
 pub(crate) const CHARACTER_BODY_ZONES_FORMAT_VERSION: &str = "1.24";
 pub(crate) const SCENE_PROVENANCE_FORMAT_VERSION: &str = "1.25";
 pub(crate) const IMPORT_CACHE_VERSION: &str = "1.26";
+pub(crate) const ROOM_LIGHT_VERSION: &str = "1.27";
 
 /// The name of the manifest file in the package folder.
 pub const MANIFEST_FILE: &str = "scene.json";
