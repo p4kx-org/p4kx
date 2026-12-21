@@ -10,6 +10,58 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-21
+
+### Added
+
+- Open exported packages in a separate Blender presentation scene with camera framing,
+  adjustable lighting, exposure metering and part visibility. Character controls provide
+  portrait framing, expressions and playback of exported clips.
+- Translate supported game shaders into editable Blender node groups, including
+  parallax occlusion mapping. Export system skies and star colours from the
+  Archive and import authored fog volumes.
+- Apply CHF blemishes, make-up and tattoos to supported skin materials in
+  Character packages with game shaders.
+
+### Changed
+
+- Export verified PNG statistics, mesh-specific Solid colours and optional local collision
+  positions for faster Blender imports. Older packages and edited assets keep the existing
+  import calculations.
+- Sample large atlases at the required UV coordinates during export and share
+  a 128 MiB limit between sparse samples and preview grids.
+
+### Fixed
+
+- Preserve the paint of each worn part and convert palette gloss to unit
+  smoothness for clothing and ship liveries.
+- Restrict eye colour to the iris and preserve the coverage of hair, eyebrows,
+  eyelashes and beards in Blender.
+- Keep the free hand and wrist visible on characters wearing a one-sided hand
+  replacement with a two-sided clothing mask.
+- Restore Javelin side turrets and their weapons when the Loadout names
+  missing station classes. Report model substitutions and built-in interiors.
+- Rigid equipment follows its attachment bone in the character preview. Blender Character
+  packages use the density mask in the scalp texture's alpha channel when present.
+- Report an Archive change even when it cancels Extraction during setup.
+- The Javelin's upper bridge floor meets at the centre seam in the viewer and exports.
+  Empty livery slots leave the hull visible, and unpainted metal trim uses its reflection map.
+- Textured GLBs can embed up to 1024 images within the same pixel budget, leaving room
+  for ship interiors. The viewer separates assembly notices, omissions and repeated
+  material reports.
+- The Javelin uses compatible ship materials for missing hangar and torpedo room
+  libraries, restores the exterior lights and copilot HUD mount, and fills missing
+  interior placements with matching static parts. Unused room material slots no
+  longer repeat missing layer notices. The engineering panel's specular image
+  resolves in both PNG and DDS packages.
+- Interior previews include rectangular lights and local ambient fill. Blender
+  packages retain the panel sizes and GLBs use spot and point approximations.
+  The Javelin's integrated manoeuvring thrusters count as present when the
+  main engine mesh contains their grilles at the selected detail level.
+- Five Javelin bridge access points use the shared seat helper at their own
+  mounts. Two unanchored nose engines stay in the loadout and report missing
+  mounts. Their meshes no longer overlap inside the habitation deck.
+
 ## [0.5.4] - 2026-12-18
 
 ### Added
