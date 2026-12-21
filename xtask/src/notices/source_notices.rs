@@ -140,7 +140,27 @@ fn published_mit(licence: &Licence) -> bool {
             .any(|krate| krate.name == "objc-sys" && krate.version == "0.3.5")
 }
 
+const PROJECT_MIT_URL: &str = "https://github.com/p4kx-org/p4kx/blob/main/LICENSE-MIT";
+
+fn link_installer_licence(licences: &mut [Licence]) -> Result<()> {
+    for licence in licences {
+        for krate in &mut licence.used_by {
+            if krate.name == "msi-path-guard" {
+                ensure!(
+                    licence.name == MIT
+                        && licence.text.trim_end()
+                            == include_str!("../../../LICENSE-MIT").trim_end(),
+                    "review the installer library licence before linking the project MIT text"
+                );
+                krate.licence_source = Some(PROJECT_MIT_URL.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn apply(licences: &mut Vec<Licence>) -> Result<()> {
+    link_installer_licence(licences)?;
     let mut reviewed = take_reviewed_packages(licences)?;
     let published = licences
         .iter_mut()
@@ -248,6 +268,23 @@ mod tests {
                 used_by: vec![krate("objc-sys", "0.3.5")],
             },
         ]
+    }
+
+    #[test]
+    fn installer_notice_links_only_matching_project_terms() -> Result<()> {
+        let mut notices = [Licence {
+            name: MIT.to_owned(),
+            text: include_str!("../../../LICENSE-MIT").to_owned(),
+            used_by: vec![krate("msi-path-guard", "0.1.0")],
+        }];
+        link_installer_licence(&mut notices)?;
+        assert_eq!(
+            notices[0].used_by[0].licence_source.as_deref(),
+            Some(PROJECT_MIT_URL)
+        );
+        notices[0].text.push_str("different terms");
+        assert!(link_installer_licence(&mut notices).is_err());
+        Ok(())
     }
 
     #[test]

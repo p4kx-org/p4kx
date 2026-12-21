@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_msi_path::native_fixture::FixtureValue;
+use msi_path_guard::native_fixture::FixtureValue;
 
 use super::Value;
 
@@ -17,7 +17,7 @@ fn raw_string_kinds_preserve_empty_missing_single_and_repeated_terminator_bytes(
             vec![0, 0, 0, 0],
             vec![0, 0xd8],
         ] {
-            let raw = FixtureValue::new(kind, bytes.clone()).expect("bounded raw fixture");
+            let raw = FixtureValue::try_new(kind, bytes.clone()).expect("bounded raw fixture");
             let decoded = Value::from_raw(&raw).into_raw().expect("raw round trip");
             assert_eq!(decoded.kind(), kind);
             assert_eq!(decoded.bytes(), bytes);

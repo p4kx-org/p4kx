@@ -3,8 +3,6 @@
 
 //! Captures and restores fixed raw Registry evidence only on acknowledged hosted runners.
 
-#![forbid(unsafe_code)]
-
 #[cfg(windows)]
 #[path = "msi_registry_fixture/codec.rs"]
 mod codec;

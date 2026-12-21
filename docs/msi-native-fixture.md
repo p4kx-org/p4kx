@@ -1,20 +1,20 @@
 # Disposable MSI Registry fixture
 
-The private `p4kx-msi-path` crate provides the opt-in Cargo example
-`p4kx-msi-registry-fixture` for native Windows package verification. It captures the fixed
-Registry values used by the PATH ownership protocol without decoding or normalising PATH.
-It is verification infrastructure and is excluded from application and installer payloads.
+The `p4kx-msi-path` adapter supplies the same fixed P4KX installer identity to the embedded
+helper and the opt-in `p4kx-msi-registry-fixture` example. The example uses the shared library's
+Registry operations and production journal decoder. It captures the exact PATH bytes without
+decoding or normalising them. Only native Windows verification jobs receive this example.
 
 ## Build and execution boundary
 
-The `native-fixtures` feature is disabled by default. Build the example separately on each
-native Windows runner, after the common platform contract has checked the actual host and
-target architecture. Set `P4KX_FIXTURE_SOURCE_REVISION` to the checked-out `GITHUB_SHA` before
-compilation. Runtime revision must match that compiled value.
+The adapter forwards `native-fixtures` to the shared library. This feature is off by default.
+Build the example separately on each native Windows runner after verifying the host and target
+architecture. Before compilation, set `MSI_PATH_GUARD_FIXTURE_SOURCE_REVISION` to the checked-out
+P4KX `GITHUB_SHA`. At runtime `GITHUB_SHA` must match that compiled value.
 
 Execution requires `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, Windows,
 matching process/runner architecture, canonical positive run and attempt identifiers, and
-`P4KX_NATIVE_REGISTRY_FIXTURE=p4kx-native-registry-fixture:<run>:<attempt>`. Its dedicated
+`MSI_PATH_GUARD_NATIVE_REGISTRY_FIXTURE=msi-path-guard:<run>:<attempt>`. Its dedicated
 existing directory must be strictly beneath canonical `RUNNER_TEMP`, with no reparse-point
 ancestors. Capture and mutation entry points recheck this boundary. These environment checks
 prevent accidental developer-machine use; independent workflow and native-host evidence
@@ -27,7 +27,7 @@ cargo nextest run --locked -p p4kx-msi-path --lib --features native-fixtures
 cargo test --locked -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
 ```
 
-Native CI checks the opt-in feature with Clippy on all four targets and runs these pure tests
+Native CI checks the opt-in feature with Clippy on each target and runs these pure tests
 on both Windows CPUs after verifying application machine types. These steps never call the
 Registry fixture commands and do not establish native transaction or installer behavior.
 
