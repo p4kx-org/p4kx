@@ -220,20 +220,25 @@ fn run_guarded(
     report
 }
 
+fn cancelled_report(entries: &[SourceEntry<'_>], options: &ExtractOptions<'_>) -> ExtractionReport {
+    ExtractionReport {
+        cancelled: entries
+            .iter()
+            .map(|entry| entry.path().to_owned())
+            .collect(),
+        converted: options.convert.then_some(0),
+        archive_changed: options.watch.is_some_and(|watch| watch.check().is_err()),
+        ..ExtractionReport::default()
+    }
+}
+
 fn refused_report(
     entries: &[SourceEntry<'_>],
     options: &ExtractOptions<'_>,
     error: &p4kx_guard::WriteProtectionError,
 ) -> ExtractionReport {
     if error.is_cancelled() {
-        return ExtractionReport {
-            cancelled: entries
-                .iter()
-                .map(|entry| entry.path().to_owned())
-                .collect(),
-            converted: options.convert.then_some(0),
-            ..ExtractionReport::default()
-        };
+        return cancelled_report(entries, options);
     }
     ExtractionReport {
         failures: entries
@@ -270,23 +275,14 @@ fn write_item(writer: &EntryWriter<'_>, item: Item<'_>, buffers: &mut Buffers) -
     }
 }
 
-/// Returns the report of a run that must not start: every Entry failed because `target` lies
-/// inside a Star Citizen installation, or was cancelled because the Archive already changed.
+/// Reports cancellation, a protected target or an Archive change before the run starts.
 fn not_started(
     entries: &[SourceEntry<'_>],
     target: &Path,
     options: &ExtractOptions<'_>,
 ) -> Option<ExtractionReport> {
-    let converted = options.convert.then_some(0);
     if options.cancel.is_some_and(crate::CancelToken::is_cancelled) {
-        return Some(ExtractionReport {
-            cancelled: entries
-                .iter()
-                .map(|entry| entry.path().to_owned())
-                .collect(),
-            converted,
-            ..ExtractionReport::default()
-        });
+        return Some(cancelled_report(entries, options));
     }
     if let Err(refused) = p4kx_guard::ensure_writable(target) {
         let failures = entries.iter().map(|entry| EntryFailure {
@@ -295,22 +291,14 @@ fn not_started(
         });
         return Some(ExtractionReport {
             failures: failures.collect(),
-            converted,
+            converted: options.convert.then_some(0),
             ..ExtractionReport::default()
         });
     }
     options
         .watch
         .is_some_and(|watch| watch.check().is_err())
-        .then(|| ExtractionReport {
-            cancelled: entries
-                .iter()
-                .map(|entry| entry.path().to_owned())
-                .collect(),
-            converted,
-            archive_changed: true,
-            ..ExtractionReport::default()
-        })
+        .then(|| cancelled_report(entries, options))
 }
 
 /// Splits `entries` into the items of the run: with Conversion on, textures, sounds and
