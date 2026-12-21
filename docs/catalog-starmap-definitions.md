@@ -82,6 +82,37 @@ complete contributor set. When two positions establish ambiguity, the absent pla
 cells cite their actual comparison inputs. An absence without a selected placement or
 an established source survey has incomplete origin and unknown encryption.
 
+### Quantum travel radius units
+
+For route estimates, treat `obstructionRadius`, `arrivalRadius` and
+`adoptionRadius` as **metres**. Compare them directly with distances between
+`placements.starmapPlacements` positions in the same system. This is a
+consumer convention. The DataForge declarations give no explicit length unit
+for any of the three radii.
+
+On LIVE build 13468618, 1,642 of 2,134 `StarMapObject` Records have a
+`StarMapQuantumTravelDataParams` body. All three radii are `Single` fields.
+Check the fields with `p4kx dcb fields Data.p4k StarMapObject --path 'quantumTravelData*'`.
+The [reduced export](../crates/p4kx-export/src/reduced_basetool/starmap_objects.rs)
+keeps the original scale.
+
+Two comparisons with the system-frame positions support the metre convention.
+Join objects to placements by GUID and physical Record index within the same
+Build and compute the straight-line distance between their positions.
+
+- Lorville lies about 1,001 km from Hurston's centre. Interpreted in metres,
+  Hurston's obstruction and arrival radii are about 1,009 km and 1,050 km,
+  respectively. Both lie just beyond the surface location.
+- For each of Stanton's four planets, the adoption radius in metres is about
+  1.10 times the distance from the planet's centre to its farthest placed moon.
+  This ratio describes the observed scale. It does not define a travel rule.
+
+In the reduced Basetool catalog, read each radius under
+`definitions.starmapObjects.rows[].quantumTravelData.value`. Use the radius
+cell's `value.finite` only when the travel data and the radius are present and
+the number is finite. Preserve an explicit zero and leave a missing or
+non-finite radius unknown.
+
 ## Player storage at starmap locations
 
 The DataForge Records of type `LandingZoneInventory` identify locations with a declared

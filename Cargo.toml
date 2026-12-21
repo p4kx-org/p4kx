@@ -4,7 +4,7 @@ members = ["crates/*", "xtask"]
 exclude = ["vendor/surface-graph", "vendor/effect-cache", "vendor/sky-sampling"]
 
 [workspace.package]
-version = "0.5.4"
+version = "0.5.5"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
