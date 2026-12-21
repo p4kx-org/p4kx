@@ -22,6 +22,8 @@ the entries under `## [Unreleased]`.
   Archive and import authored fog volumes.
 - Apply CHF blemishes, make-up and tattoos to supported skin materials in
   Character packages with game shaders.
+- The Basetool catalog guide explains how to compare quantum travel radii
+  with starmap positions in metres and gives the evidence for that convention.
 
 ### Changed
 

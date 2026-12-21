@@ -273,7 +273,7 @@ selected data.
 | `resourceTypes` | Name, density, refined version, groups, default cargo containers, packaging validation, thumbnail paths and entity, and resource properties. |
 | `shopInventories` | Shop ID and ordered inventory IDs, buy and sell prices, current and maximum stock. These values describe design data. |
 | `starmapAmenities` | Name. |
-| `starmapObjects` | Names, description, type, parent, size, visibility, obstruction/arrival/adoption radii, travel block, amenities, jurisdiction and affiliation. |
+| `starmapObjects` | Names, description, type, parent, size, visibility, [obstruction, arrival and adoption radii in metres by convention](catalog-starmap-definitions.md#quantum-travel-radius-units), travel block, amenities, jurisdiction and affiliation. |
 | `starmapTypes` | Name, classification, quantum destination validity and obstacle policy. |
 
 ### Cargo container measurements
