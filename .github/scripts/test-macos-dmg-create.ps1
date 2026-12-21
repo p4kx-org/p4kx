@@ -16,7 +16,7 @@ exit $ExitCode
 function /usr/bin/hdiutil {
     $current = $script:fixture
     $attempt = $current.attempts++
-    $expected = @('create', '-srcfolder', $current.source, '-volname', 'P4KX', '-fs', 'APFS', '-format', 'UDZO', $current.unsigned)
+    $expected = @('create', '-srcfolder', $current.source, '-size', '66m', '-volname', 'P4KX', '-fs', 'APFS', '-format', 'UDZO', $current.unsigned)
     if (($args -join [char]0) -cne ($expected -join [char]0) -or $attempt -ge $current.responses.Count) {
         throw 'Unexpected DMG creation invocation.'
     }
@@ -55,6 +55,7 @@ $cases = @(
     @{ name = 'lookalike stdout'; responses = @(@{ exitCode = 1; stdout = $busyLine }); delays = @(); failure = 1 }
     @{ name = 'other final stderr'; responses = @(@{ exitCode = 1; stderr = $busyLine; lastError = $fatal }); delays = @(); failure = 1 }
     @{ name = 'different operation'; responses = @(@{ exitCode = 1; stderr = 'hdiutil: verify failed - Resource temporarily unavailable' }); delays = @(); failure = 1 }
+    @{ name = 'full volume'; responses = @(@{ exitCode = 1; stderr = 'hdiutil: create failed - No space left on device' }); delays = @(); failure = 1 }
     @{ name = 'destination collision'; responses = @($success); delays = @(); collision = $true }
 )
 
@@ -91,7 +92,10 @@ try {
     foreach ($case in $cases) {
         $work = Join-Path $root $case.name
         $source = Join-Path $work 'source with spaces'
-        $null = New-Item -ItemType Directory -Path $source
+        $bundle = Join-Path $source 'P4KX.app/Contents'
+        $null = New-Item -ItemType Directory -Path $bundle
+        [IO.File]::WriteAllBytes((Join-Path $bundle 'p4kx-gui'), [byte[]]::new(1MB))
+        [IO.File]::WriteAllText((Join-Path $bundle 'Info.plist'), 'x')
         $script:fixture = @{
             source = $source; final = Join-Path $work 'published.dmg'; unsigned = Join-Path $work 'unsigned.dmg'
             attempts = 0; responses = $case.responses; collision = $case.collision
@@ -104,6 +108,6 @@ try {
     }
 } finally {
     if ($hadExitCode) { $global:LASTEXITCODE = $valueBeforeTest }
-    else { Remove-Variable -Name LASTEXITCODE -Scope Global }
+    elseif (Test-Path variable:global:LASTEXITCODE) { Remove-Variable -Name LASTEXITCODE -Scope Global }
 }
 'macOS DMG image creation contract passed.'

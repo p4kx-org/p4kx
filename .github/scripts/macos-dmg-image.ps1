@@ -46,8 +46,11 @@ function New-P4kxMacDmgImage {
 
     $unsigned = Join-Path $TaskDirectory 'unsigned.dmg'
     if ([IO.Path]::Exists($unsigned)) { throw 'Refusing to overwrite an existing unsigned DMG.' }
+    $payload = Get-ChildItem -LiteralPath $ImageRoot -File -Force -Recurse | Measure-Object -Property Length -Sum
+    $apfsOverheadMiB = 64
+    $sizeMiB = [Math]::Ceiling($payload.Sum / 1MB) + $apfsOverheadMiB
     Invoke-P4kxMacDmgTool `
-        -Arguments @('create', '-srcfolder', $ImageRoot, '-volname', 'P4KX', '-fs', 'APFS', '-format', 'UDZO', $unsigned) `
+        -Arguments @('create', '-srcfolder', $ImageRoot, '-size', "${sizeMiB}m", '-volname', 'P4KX', '-fs', 'APFS', '-format', 'UDZO', $unsigned) `
         -RetryError 'hdiutil: create failed - Resource busy' `
         -BeforeRetry { [IO.File]::Delete($unsigned) }
     [IO.File]::Move($unsigned, $Dmg, $false)
