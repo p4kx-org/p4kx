@@ -99,6 +99,12 @@ pub struct IncludedObjects {
     pub unsupported: Option<u32>,
 }
 
+#[derive(Clone, Copy)]
+enum PlacementKind {
+    Scene,
+    Sky,
+}
+
 impl IncludedObjects {
     /// Reads the `IncludedObjects` chunks of the `CrCh` chunk file `bytes`, a `.soc` file, and
     /// joins them; returns `None` when it holds none.
@@ -108,11 +114,23 @@ impl IncludedObjects {
     /// Returns [`IncludedObjectsError`] when the file is no chunk file or a chunk is truncated or
     /// declares more than is read.
     pub fn read(bytes: &[u8]) -> Result<Option<Self>, IncludedObjectsError> {
+        Self::read_with(bytes, PlacementKind::Scene)
+    }
+
+    /// Reads sky brushes, skipping empty geometry slots and accepting invertible shear.
+    ///
+    /// # Errors
+    /// Returns the same structural errors as [`Self::read`].
+    pub fn read_sky_brushes(bytes: &[u8]) -> Result<Option<Self>, IncludedObjectsError> {
+        Self::read_with(bytes, PlacementKind::Sky)
+    }
+
+    fn read_with(bytes: &[u8], kind: PlacementKind) -> Result<Option<Self>, IncludedObjectsError> {
         let file = ChunkFile::parse(bytes)?;
         let mut found: Option<Self> = None;
         for chunk in included_objects_chunk::chunks(&file) {
             let tables = chunk.read_tables(Some(MAX_INCLUDED_MODELS))?;
-            let chunk = preview(&tables)?;
+            let chunk = preview(&tables, kind)?;
             found = Some(match found {
                 Some(first) => first.joined(chunk),
                 None => chunk,
@@ -142,7 +160,10 @@ impl IncludedObjects {
     }
 }
 
-fn preview(tables: &IncludedObjectTables<'_>) -> Result<IncludedObjects, IncludedObjectsError> {
+fn preview(
+    tables: &IncludedObjectTables<'_>,
+    kind: PlacementKind,
+) -> Result<IncludedObjects, IncludedObjectsError> {
     let declared = u64::from(tables.object_len_declared());
     let available = tables.byte_len() as u64;
     if declared > available {
@@ -177,7 +198,9 @@ fn preview(tables: &IncludedObjectTables<'_>) -> Result<IncludedObjects, Include
     for row in tables.rows() {
         match row.kind() {
             IncludedObjectKind::Placement(placement) => {
-                if let Some(object) = preview_object(placement, &result, layout) {
+                if matches!(kind, PlacementKind::Sky) && placement.model_index() == u16::MAX {
+                    result.skipped += 1;
+                } else if let Some(object) = preview_object(placement, &result, layout, kind) {
                     result.objects.push(object);
                 } else {
                     result.invalid += 1;
@@ -216,6 +239,7 @@ fn preview_object(
     placement: IncludedPlacement<'_>,
     tables: &IncludedObjects,
     layout: u32,
+    kind: PlacementKind,
 ) -> Option<IncludedObject> {
     let model = usize::from(placement.model_index());
     if model >= tables.models.len() {
@@ -224,7 +248,10 @@ fn preview_object(
     let rows = placement
         .transform_words()
         .map(|row| row.map(f64::from_bits));
-    let transform = Transform::from_rows_f64(rows).filter(Transform::is_plausible_placement)?;
+    let transform = Transform::from_rows_f64(rows).filter(|t| match kind {
+        PlacementKind::Scene => t.is_plausible_placement(),
+        PlacementKind::Sky => t.inverse().is_some(),
+    })?;
     let material = usize::from(placement.material_index());
     let palette = usize::from(placement.palette_byte());
     Some(IncludedObject {

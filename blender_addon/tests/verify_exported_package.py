@@ -29,6 +29,7 @@ from verify_character_skin import (  # noqa: E402
 
 from p4kx_importer import importer, package  # noqa: E402
 from p4kx_importer.package_digests import RECEIPT_NAME, file_sha256  # noqa: E402
+from verify_import_cache import compare  # noqa: E402
 
 
 def close_vector(actual: Vector, expected: tuple[float, float, float]) -> bool:
@@ -297,7 +298,13 @@ def main() -> None:
     require(len(arguments) == 1, "provide the absolute package root")
     root = Path(arguments[0])
     require(root.is_absolute(), "package root must be absolute")
-    cases = verify_packages(root)
+    if (root / "ship").is_dir():
+        cases = [
+            {"case": name, "max_error": compare(root / name, geometry_bounds, render)}
+            for name in ("ship", "interior", "collision", "character")
+        ]
+    else:
+        cases = verify_packages(root)
     report = {"blender": bpy.app.version_string, "cases": cases}
     (root / "consumer-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("Rust-exported synthetic package consumer verification passed")

@@ -56,7 +56,7 @@ fn package_source_roots_are_shared_without_overriding_original_material_indices(
     let written = package_materials::write()?;
     let manifest = &written.manifest;
     assert_eq!(
-        manifest.version, "1.25",
+        manifest.version, "1.26",
         "producer format follows the current additive contract"
     );
     assert!(

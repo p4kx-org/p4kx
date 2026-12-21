@@ -66,6 +66,11 @@ pub trait HeadItems {
     /// Character stands for, or `None` when it is in no lookup table.
     fn material_path(&self, material: Guid) -> Option<String>;
 
+    /// Returns the texture path below Data for a character customisation choice.
+    fn texture_path(&self, _texture: Guid) -> Option<String> {
+        None
+    }
+
     /// Returns the chosen library path with its original source field when observed.
     fn material_observed(&self, material: Guid) -> Option<HeadMaterial> {
         self.material_path(material)
@@ -125,11 +130,18 @@ impl Dressing<'_> {
                 piece.noting(Note::UnknownMaterial(base.to_string()))
             };
         }
-        let look = Look::new(choice).observed_at(index);
-        let textures = look.texture_choices();
-        if textures > 0 {
-            let what = format!("the {textures} texture choices (blemishes, makeup, tattoos)");
-            piece = piece.noting(Note::LookIgnored(what));
+        let mut look = Look::new(choice).observed_at(index);
+        for texture in choice.sub_materials.iter().flat_map(|sub| &sub.textures) {
+            let guid = forge_guid(texture.texture);
+            if let Some(path) = items.texture_path(guid)
+                && look.bind_texture(texture, path)
+            {
+                continue;
+            }
+            piece = piece.noting(Note::LookIgnored(format!(
+                "texture choices for {guid} in CHF slot {}",
+                texture.slot
+            )));
         }
         piece.looking(look)
     }

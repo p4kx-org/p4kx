@@ -10,7 +10,7 @@ from .package import blender_name
 from .soc_scene import SocNode
 
 
-def import_soc_nodes(root: bpy.types.Collection, nodes: list[SocNode]) -> None:
+def import_soc_nodes(root: bpy.types.Collection, nodes: list[SocNode], *, fog_volumes=False) -> None:
     """Adds authored SOC metadata empties alongside the package's visible scene."""
     if not nodes:
         return
@@ -18,6 +18,15 @@ def import_soc_nodes(root: bpy.types.Collection, nodes: list[SocNode]) -> None:
     root.children.link(collection)
     objects = []
     for node in nodes:
+        if node.fog:
+            if fog_volumes:
+                from .volumes import create
+                frame = Matrix((*node.matrix, (0, 0, 0, 1)))
+                item = create(collection, node.label, objects[node.parent], frame, node.fog)
+                objects.append(item)
+            else:
+                objects.append(None)
+            continue
         item = bpy.data.objects.new(blender_name(node.label), None)
         collection.objects.link(item)
         if node.parent is not None:

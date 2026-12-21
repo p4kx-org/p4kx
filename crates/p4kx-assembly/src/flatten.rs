@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::bespoke::OwnSkin;
+use crate::geometry_choice::GeometryChoice;
 use crate::{
-    Attachment, EntityNode, Geometry, Issue, IssueKind, LandingGear, MAX_ASSEMBLY_DEPTH, PortNode,
-    PortVisibility, Target,
+    Attachment, EntityNode, Geometry, Issue, IssueKind, LandingGear, MAX_ASSEMBLY_DEPTH,
+    MountDiagnostic, PortNode, PortVisibility, Target,
 };
 
 /// One part of an Assembly before its model is read: an Entity of the Loadout tree with its port,
@@ -208,6 +209,21 @@ impl<'t> Walker<'t> {
             library: None,
             hidden,
         });
+        if let (GeometryChoice::VehicleAlias(requested), Some(model)) =
+            (child.choice, child.geometry())
+        {
+            let selected = child.class_name();
+            self.issue(
+                path,
+                selected,
+                MountDiagnostic::VehicleClassFallback {
+                    requested,
+                    selected: selected.to_owned(),
+                    model: model.path().to_owned(),
+                }
+                .into(),
+            );
+        }
         self.gears(child, index, path);
         self.ports(child.ports(), index, path, depth + 1);
     }

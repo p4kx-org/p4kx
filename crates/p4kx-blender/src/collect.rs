@@ -20,6 +20,7 @@ use crate::{PackageResult, PackageWriteContext};
 
 #[path = "collect_layers.rs"]
 mod layers;
+pub(crate) mod rig;
 #[path = "collect_textures.rs"]
 mod textures;
 

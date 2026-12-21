@@ -32,6 +32,15 @@ def validate_package(location: Path, receipt: Path | None = None) -> dict[str, A
     declared = {MANIFEST_NAME}
     files = {MANIFEST_NAME: package.root / MANIFEST_NAME}
     asset_problems: list[dict[str, str]] = []
+    for name, enabled in (("shader-graphs.json", package.shader_graphs), ("system-sky.exr", package.system_sky)):
+        if enabled:
+            declared.add(name)
+            try:
+                files[name] = resolve_file(package.root, name)
+                if not files[name].is_file():
+                    raise PackageError("Missing rendering companion.")
+            except PackageError as error:
+                asset_problems.append({"path": name, "detail": str(error)})
     for asset in chain(package.meshes.values(), package.textures.values()):
         declared.add(asset.file)
         try:

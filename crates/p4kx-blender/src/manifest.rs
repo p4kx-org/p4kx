@@ -23,6 +23,7 @@ pub(crate) const PAINT_FORMAT_VERSION: &str = "1.22";
 pub(crate) const PALETTE_DECAL_FORMAT_VERSION: &str = "1.23";
 pub(crate) const CHARACTER_BODY_ZONES_FORMAT_VERSION: &str = "1.24";
 pub(crate) const SCENE_PROVENANCE_FORMAT_VERSION: &str = "1.25";
+pub(crate) const IMPORT_CACHE_VERSION: &str = "1.26";
 
 /// The name of the manifest file in the package folder.
 pub const MANIFEST_FILE: &str = "scene.json";
@@ -177,6 +178,16 @@ pub struct Manifest {
     pub collision_helpers: Option<crate::CollisionHelperReference>,
     /// What could not be resolved or written, with the node or texture it concerns.
     pub issues: Vec<Issue>,
+    /// Optional, receipt-bound import acceleration for the Blender add-on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::import_cache::Cache>")]
+    pub import_cache: Option<serde_json::Value>,
+    /// Optional sidecar with translated material graphs and per-material diagnostics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader_graphs: Option<String>,
+    /// Baked system environment in scene-linear colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_sky: Option<crate::SystemSky>,
 }
 
 /// The program that wrote a package.

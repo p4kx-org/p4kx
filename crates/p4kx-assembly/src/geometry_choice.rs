@@ -9,6 +9,8 @@ pub(crate) enum GeometryChoice {
     /// The Record's main geometry, nothing chose another.
     #[default]
     Main,
+    /// The requested vehicle class uses a shared Record and a station-specific model.
+    VehicleAlias(&'static str),
     /// The flags of the port the Entity sits at chose a sub-geometry.
     Flag,
     /// The body of the character wearing the Entity chose a sub-geometry.

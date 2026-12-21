@@ -16,6 +16,7 @@ use super::{AssemblyExportForm, Observed, Request, Shared, Subject};
 #[test]
 fn only_entity_glbs_in_colour_mode_sample_textures() {
     let mut request = Request {
+        blender: crate::assembly_export::BlenderOptions::default(),
         subject: Subject::Entity {
             guid: Guid::default(),
             changes: LoadoutChanges::default(),

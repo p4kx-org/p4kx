@@ -1321,6 +1321,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-cache"
+version = "0.4.0"
+dependencies = [
+ "log",
+ "rayon",
+ "rspirv",
+ "serde",
+ "serde_json",
+ "sha2",
+ "surface-graph",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "eframe"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2003,6 +2017,12 @@ dependencies = [
  "log",
  "xml-rs",
 ]
+
+[[package]]
+name = "glam"
+version = "0.34.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
 
 [[package]]
 name = "glifo"
@@ -3613,6 +3633,7 @@ dependencies = [
  "base64",
  "crc32c",
  "crc32fast",
+ "effect-cache",
  "flate2",
  "jsonschema",
  "p4kx-assembly",
@@ -3628,6 +3649,8 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sky-sampling",
+ "surface-graph",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -4832,6 +4855,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rspirv"
+version = "0.13.0+sdk-1.4.341.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "091dca2e1d6fd3098417b5ec88e77e80d1ba5945750943419dc976858082c296"
+dependencies = [
+ "rustc-hash 1.1.0",
+ "spirv",
+]
+
+[[package]]
 name = "rtoolbox"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5164,6 +5197,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sky-sampling"
+version = "0.4.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5321,6 +5361,17 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "surface-graph"
+version = "0.4.0"
+dependencies = [
+ "rspirv",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "syn"

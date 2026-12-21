@@ -4,8 +4,8 @@
 """Verifies GLB material ordinals and retains factors for the solid viewport."""
 
 from array import array
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .material_model import WHITE, Colour
@@ -33,6 +33,36 @@ class ViewportFactor:
     verified_tile: bool = False
     complete_uv: bool = True
     solid_colour: Colour | None = None
+    sample: dict | None = None
+    verify_mesh: Callable[[], bool] | None = None
+
+
+def bind_samples(colours, document, rows, bindings, verify_mesh):
+    """Bind each candidate swatch to one tagged material and all its primitives."""
+    if not isinstance(rows, list) or len(rows) > len(bindings):
+        return
+    counts = {}
+    for mesh in document.get("meshes", []):
+        for primitive in mesh["primitives"]:
+            index = primitive.get("material")
+            counts[index] = counts.get(index, 0) + 1
+    seen = set()
+    accepted = {}
+    for row in rows:
+        if not isinstance(row, dict) or type(index := row.get("index")) is not int or index in seen:
+            return
+        seen.add(index)
+        factor = colours.get(index)
+        rgba, base = row.get("rgba"), row.get("factor")
+        if (
+            factor is None or index not in bindings or not bindings[index] or bindings[index] != row.get("material")
+            or type(row.get("primitives")) is not int or counts.get(index) != row["primitives"]
+            or not all(isinstance(v, list) and len(v) == 4 and all(map(_unit, v)) for v in (rgba, base))
+            or array("f", base) != array("f", (*factor.colour, factor.alpha))
+        ):
+            continue
+        accepted[index] = replace(factor, sample=row, verify_mesh=verify_mesh)
+    colours.update(accepted)
 
 
 def material_slot_issue(materials: Iterable[dict[str, Any]]) -> str | None:

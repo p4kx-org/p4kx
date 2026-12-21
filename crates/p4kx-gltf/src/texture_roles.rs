@@ -42,8 +42,7 @@ pub(crate) struct Source {
     pub(crate) file: String,
     /// Whether the texture carries the smoothness in its alpha channel.
     pub(crate) gloss: bool,
-    /// Whether the texture is an opacity map standing in for the diffuse map: its red channel is
-    /// the opacity and the colour comes from the material alone.
+    /// Whether a coverage map takes the place of the diffuse map.
     pub(crate) opacity: bool,
 }
 

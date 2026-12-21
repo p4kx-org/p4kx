@@ -42,6 +42,7 @@ pub(crate) enum Subject {
 /// What an Export as GLB writes and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Request {
+    pub(crate) blender: super::BlenderOptions,
     pub(crate) subject: Subject,
     pub(crate) name: String,
     pub(crate) form: AssemblyExportForm,

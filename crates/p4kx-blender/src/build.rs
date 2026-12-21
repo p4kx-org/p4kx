@@ -18,6 +18,7 @@ use crate::manifest_materials::{MaterialDescription, Palette, PaletteColours};
 use crate::plan::{MeshPlan, mesh_id};
 use crate::textures::{Outcome, id_of};
 
+pub(crate) use texture_manifest::textures;
 mod texture_manifest;
 
 /// Everything the manifest is made of.
@@ -35,8 +36,10 @@ pub(crate) struct Inputs<'a> {
 
 /// Builds the manifest of a package whose files are written.
 pub(crate) fn manifest(inputs: &Inputs<'_>) -> Manifest {
-    let materials = materials(inputs);
-    let palettes = palettes(inputs);
+    let materials = materials(inputs.collected, |position| {
+        written_position(inputs, position)
+    });
+    let palettes = palettes(inputs.collected);
     let version = if palettes
         .iter()
         .any(|palette| palette.decal_texture.is_some())
@@ -66,7 +69,7 @@ pub(crate) fn manifest(inputs: &Inputs<'_>) -> Manifest {
         },
         nodes: nodes(inputs),
         meshes: meshes(inputs),
-        textures: texture_manifest::textures(inputs.collected, inputs.outcomes),
+        textures: textures(inputs.collected, inputs.outcomes),
         materials,
         material_libraries: inputs
             .collected
@@ -79,6 +82,9 @@ pub(crate) fn manifest(inputs: &Inputs<'_>) -> Manifest {
         paint_provenance: None,
         authored_soc: None,
         collision_helpers: None,
+        import_cache: None,
+        shader_graphs: None,
+        system_sky: None,
         default_material: None,
         entity_provenance: None,
         light_placements: None,
@@ -189,7 +195,7 @@ fn written_id(
     written_position(inputs, inputs.collected.position_of(&file.path, mode)?)
 }
 
-fn palette_id(position: usize) -> String {
+pub(crate) fn palette_id(position: usize) -> String {
     format!("p{:04}", position + 1)
 }
 
@@ -243,9 +249,11 @@ fn mesh_material(
     }
 }
 
-fn materials(inputs: &Inputs<'_>) -> Vec<MaterialDescription> {
-    inputs
-        .collected
+pub(crate) fn materials(
+    collected: &Collected,
+    lookup: impl Fn(usize) -> Option<String>,
+) -> Vec<MaterialDescription> {
+    collected
         .descriptions
         .iter()
         .map(|described| {
@@ -255,7 +263,7 @@ fn materials(inputs: &Inputs<'_>) -> Vec<MaterialDescription> {
                 .iter_mut()
                 .zip(&described.texture_positions)
             {
-                texture.texture = position.and_then(|position| written_position(inputs, position));
+                texture.texture = position.and_then(&lookup);
             }
             settle_stencil(&mut description);
             description
@@ -263,14 +271,13 @@ fn materials(inputs: &Inputs<'_>) -> Vec<MaterialDescription> {
         .collect()
 }
 
-fn palettes(inputs: &Inputs<'_>) -> Vec<Palette> {
+pub(crate) fn palettes(collected: &Collected) -> Vec<Palette> {
     let colours = |entry: &p4kx_model::TintEntry| PaletteColours {
         tint: entry.tint,
         specular: entry.specular,
         glossiness: entry.glossiness,
     };
-    inputs
-        .collected
+    collected
         .palettes
         .iter()
         .enumerate()
@@ -301,7 +308,13 @@ pub(crate) fn assembly_issue(issue: &AssemblyIssue) -> Issue {
 
 fn issues(inputs: &Inputs<'_>) -> Vec<Issue> {
     let mut issues: Vec<Issue> = inputs.assembly_issues.iter().map(assembly_issue).collect();
-    for (wanted, outcome) in inputs.collected.wanted.iter().zip(inputs.outcomes) {
+    issues.extend(texture_issues(inputs.collected, inputs.outcomes));
+    issues
+}
+
+pub(crate) fn texture_issues(collected: &Collected, outcomes: &[Outcome]) -> Vec<Issue> {
+    let mut issues = Vec::new();
+    for (wanted, outcome) in collected.wanted.iter().zip(outcomes) {
         if let Outcome::Failed { reason, dds } = outcome {
             issues.push(Issue {
                 origin: IssueOrigin::Texture,
@@ -316,7 +329,7 @@ fn issues(inputs: &Inputs<'_>) -> Vec<Issue> {
         }
     }
     let mut refused: Vec<(&str, &str)> = Vec::new();
-    for found in &inputs.collected.refused {
+    for found in &collected.refused {
         if !refused.contains(&(found.file.as_str(), found.material.as_str())) {
             refused.push((found.file.as_str(), found.material.as_str()));
             issues.push(Issue {
@@ -329,6 +342,6 @@ fn issues(inputs: &Inputs<'_>) -> Vec<Issue> {
             });
         }
     }
-    issues.extend(inputs.collected.issues.iter().cloned());
+    issues.extend(collected.issues.iter().cloned());
     issues
 }

@@ -1348,6 +1348,9 @@ assembly-export-package-no-name = Der Pfad benennt keinen Ordner. Wähle einen a
 assembly-export-running-title-package = Blender-Paket wird exportiert
 assembly-export-writing-package = Das Paket von { $name } wird geschrieben …
 assembly-export-summary-title-package = Blender-Paket geschrieben
+assembly-export-open-blender = In Blender öffnen
+assembly-export-blender-hint = Benötigt Blender 5.2 oder 5.3 mit aktiviertem P4KX-Add-on. Für eigene Installationspfade P4KX_BLENDER setzen.
+assembly-export-blender-failed = Blender konnte nicht gestartet werden. { $reason }
 assembly-export-summary-package-counts = Teile { $parts } ({ $modelled } mit Modell), Knoten { $nodes }, Meshes { $meshes }, Texturen { $textures }, Materialien { $materials }, Paletten { $palettes }, Dateien { $files }, Vertices { $vertices }, Dreiecke { $triangles }, Größe { $size }
 assembly-export-summary-package-textures = { $count ->
     [one] Eine Textur konnte nicht geschrieben werden; ihre Materialien behalten die einfachen Farben.
@@ -1376,6 +1379,9 @@ assembly-export-texture-mip = { $level ->
    *[other] 1/{ $divisor }
   }
 assembly-export-vertex-colours = Vertex-Farben schreiben
+assembly-export-game-shaders = Spielshader mit Parallaxe übersetzen (langsamer)
+assembly-export-sky = Beleuchtung in Blender
+assembly-export-studio = Studio
 assembly-export-file-heading = Datei
 assembly-export-choose-file = Datei wählen …
 assembly-export-file-none = Keine Datei gewählt

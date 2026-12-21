@@ -513,6 +513,44 @@
       ],
       "type": "object"
     },
+    "Cache": {
+      "properties": {
+        "collision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Collision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "meshes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MeshColours"
+          },
+          "type": "object"
+        },
+        "schema": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "textures": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TextureFacts"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema",
+        "textures",
+        "meshes"
+      ],
+      "type": "object"
+    },
     "CandidateNode": {
       "properties": {
         "name": {
@@ -607,6 +645,116 @@
         "chunks_complete",
         "covers",
         "conditional"
+      ],
+      "type": "object"
+    },
+    "Coat": {
+      "properties": {
+        "cutoff": {
+          "format": "double",
+          "type": "number"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail_strength": {
+          "format": "double",
+          "type": "number"
+        },
+        "diffuse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "macro_map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "macro_repeat": {
+          "format": "double",
+          "type": "number"
+        },
+        "reflection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Map"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeat": {
+          "format": "double",
+          "type": "number"
+        },
+        "specular": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "tint": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "weight": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tint",
+        "specular",
+        "repeat",
+        "macro_repeat",
+        "cutoff",
+        "weight",
+        "detail_strength"
+      ],
+      "type": "object"
+    },
+    "Collision": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "$ref": "#/$defs/Local"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sha256",
+        "slots"
       ],
       "type": "object"
     },
@@ -2719,6 +2867,49 @@
       ],
       "type": "object"
     },
+    "Local": {
+      "properties": {
+        "chunk": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "packed_key": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "positions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slot": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "chunk",
+        "slot",
+        "packed_key",
+        "count"
+      ],
+      "type": "object"
+    },
     "Lookup": {
       "additionalProperties": false,
       "properties": {
@@ -2755,6 +2946,37 @@
       "required": [
         "file",
         "schema_version"
+      ],
+      "type": "object"
+    },
+    "Map": {
+      "properties": {
+        "offset": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "texture": {
+          "type": "string"
+        },
+        "tiling": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "texture",
+        "tiling",
+        "offset"
       ],
       "type": "object"
     },
@@ -3822,6 +4044,24 @@
       ],
       "type": "object"
     },
+    "MeshColours": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "slots": {
+          "items": {
+            "$ref": "#/$defs/Swatch"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sha256",
+        "slots"
+      ],
+      "type": "object"
+    },
     "MeshMaterial": {
       "description": "A material of a mesh and the textures its material file names.",
       "properties": {
@@ -4183,6 +4423,32 @@
         "attributes",
         "texture_slots",
         "field_origins"
+      ],
+      "type": "object"
+    },
+    "Paint": {
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/Coat"
+        },
+        "strength": {
+          "format": "double",
+          "type": "number"
+        },
+        "wear": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "base",
+        "strength"
       ],
       "type": "object"
     },
@@ -4741,6 +5007,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "surfaces": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Material description by piece and library slot, matching GLB material extras.",
+          "type": "object"
+        },
         "worn_mount_provenance": {
           "anyOf": [
             {
@@ -4822,6 +5095,13 @@
         "origin": {
           "$ref": "#/$defs/RigPartOrigin",
           "description": "Where the part comes from."
+        },
+        "palette_id": {
+          "description": "Palette of this worn part for external shader bindings.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -6747,6 +7027,90 @@
       ],
       "type": "object"
     },
+    "Swatch": {
+      "properties": {
+        "factor": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "material": {
+          "type": "string"
+        },
+        "paint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primitives": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rgba": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "index",
+        "primitives",
+        "factor",
+        "material",
+        "rgba"
+      ],
+      "type": "object"
+    },
+    "SystemSky": {
+      "description": "Authored system sky in Blender's environment orientation.",
+      "properties": {
+        "file": {
+          "description": "Receipt-bound high dynamic range environment.",
+          "type": "string"
+        },
+        "star_srgb": {
+          "description": "System star colour in eight-bit sRGB.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "system": {
+          "description": "Star system selected from the source archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "star_srgb",
+        "file"
+      ],
+      "type": "object"
+    },
     "Texture": {
       "description": "One texture file of the package.",
       "properties": {
@@ -6907,6 +7271,28 @@
           "type": "string"
         }
       ]
+    },
+    "TextureFacts": {
+      "properties": {
+        "min_alpha": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "unused_red": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sha256",
+        "min_alpha",
+        "unused_red"
+      ],
+      "type": "object"
     },
     "TextureFormat": {
       "description": "The image format of a texture file.",
@@ -7209,6 +7595,17 @@
       "$ref": "#/$defs/Generator",
       "description": "The program that wrote the package."
     },
+    "import_cache": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Cache"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional, receipt-bound import acceleration for the Blender add-on."
+    },
     "issues": {
       "description": "What could not be resolved or written, with the node or texture it concerns.",
       "items": {
@@ -7301,9 +7698,27 @@
       ],
       "description": "Observed scene fields and their shared source inventory."
     },
+    "shader_graphs": {
+      "description": "Optional sidecar with translated material graphs and per-material diagnostics.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "source": {
       "$ref": "#/$defs/Source",
       "description": "Where the scene comes from."
+    },
+    "system_sky": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SystemSky"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Baked system environment in scene-linear colour."
     },
     "textures": {
       "description": "The PNG textures, each written once.",

@@ -3,7 +3,7 @@
 
 use std::fmt::Arguments;
 
-use p4kx_character::{SubMaterial, name_hash};
+use p4kx_character::{ColorParam, SubMaterial, name_hash};
 use p4kx_extraction::SourceLocation;
 use p4kx_model::{Material, srgb8_to_linear};
 
@@ -30,11 +30,17 @@ pub(super) fn colour_of(sub: &SubMaterial, name: u32) -> Option<SelectedColour> 
         .iter()
         .enumerate()
         .find(|(_, colour)| colour.name == name)?;
-    let [red, green, blue, _] = colour.rgba;
-    Some(SelectedColour {
-        slot,
-        rgb: [red, green, blue],
-    })
+    Some(SelectedColour::new(slot, *colour))
+}
+
+impl SelectedColour {
+    pub(super) const fn new(slot: usize, colour: ColorParam) -> Self {
+        let [red, green, blue, _] = colour.rgba;
+        Self {
+            slot,
+            rgb: [red, green, blue],
+        }
+    }
 }
 
 impl ChosenFields {
@@ -46,11 +52,8 @@ impl ChosenFields {
     }
 
     pub(super) fn colour(&mut self, colour: SelectedColour) -> [f32; 3] {
-        if let Some(position) = &self.position {
-            for channel in 0..colour.rgb.len() {
-                self.values
-                    .push(position.field(format_args!("colors/{}/rgba/{channel}", colour.slot)));
-            }
+        for channel in 0..colour.rgb.len() {
+            self.record(format_args!("colors/{}/rgba/{channel}", colour.slot));
         }
         colour.rgb.map(srgb8_to_linear)
     }
@@ -69,11 +72,8 @@ impl ChosenFields {
                 .find(|(_, param)| param.name == hash)
         });
         let value = if let Some((slot, param)) = source {
-            if param.value.is_finite()
-                && let Some(position) = &self.position
-            {
-                self.values
-                    .push(position.field(format_args!("floats/{slot}/value")));
+            if param.value.is_finite() {
+                self.record(format_args!("floats/{slot}/value"));
             }
             Some(param.value)
         } else {
@@ -82,6 +82,12 @@ impl ChosenFields {
         value
             .filter(|value| value.is_finite())
             .map_or(0.0, |value| value.clamp(0.0, 1.0))
+    }
+
+    pub(super) fn record(&mut self, tail: Arguments<'_>) {
+        if let Some(position) = &self.position {
+            self.values.push(position.field(tail));
+        }
     }
 
     pub(super) fn finish(self) -> Option<Vec<SourceLocation>> {

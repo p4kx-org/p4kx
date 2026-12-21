@@ -8,6 +8,7 @@ use rayon::prelude::*;
 
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_loader::LoadedTexture;
+use crate::texture_plan::BaseAlpha;
 
 pub(crate) const RGBA: usize = 4;
 pub(crate) const OPAQUE: u8 = u8::MAX;
@@ -166,22 +167,30 @@ fn metal_mix([red, green, blue]: [f32; 3], reflected: [f32; 3], tints: Tints) ->
     [mix(0), mix(1), mix(2)]
 }
 
-/// Returns the base colour image: `diffuse` as it is, or with a specular map `specular` (sampled
-/// to the size of `diffuse`) its tinted colour with each texel moved towards the tinted specular
-/// colour by that texel's metalness, because a metal's colour is its specular colour and its
-/// diffuse colour is dark. The tints are applied in linear light only when there is a specular
-/// map; without, the material's diffuse colour multiplies the texture as a factor. The alpha
-/// channel is taken from the coverage mask when present, else kept only for `keep_alpha`.
+fn iris_colour(rgb: [f32; 3], tint: [f32; 3], mask: f32) -> [u8; 3] {
+    let [red, green, blue] = rgb;
+    let [r, g, b] = tint;
+    // A coloured iris map contributes detail and brightness without biasing the chosen hue.
+    let peak = red.max(green).max(blue);
+    let coloured = r.max(g).max(b) - r.min(g).min(b) > f32::EPSILON;
+    let channel = |source: f32, factor: f32| {
+        let value = if coloured { peak } else { source };
+        encode(value.mul_add(factor, -source).mul_add(mask, source))
+    };
+    [channel(red, r), channel(green, g), channel(blue, b)]
+}
+
+/// Computes a linear-light tint for metals and masked irises, preserving surface coverage.
 pub(crate) fn base_colour(
     diffuse: &LoadedTexture,
     specular: Option<&LoadedTexture>,
     tints: Tints,
-    keep_alpha: bool,
+    mode: BaseAlpha,
     mask: Option<&RgbaImage>,
 ) -> Result<RgbaImage, TextureError> {
     let diffuse_transfer = diffuse.decoded_transfer();
     let diffuse_decode = colour_decoder(diffuse_transfer);
-    let keep_alpha = keep_alpha && diffuse.uses_opacity();
+    let keep_alpha = !matches!(mode, BaseAlpha::Opaque | BaseAlpha::Iris) && diffuse.uses_opacity();
     let image = &diffuse.image;
     let size = (image.width() as usize, image.height() as usize);
     fill(image.width(), image.height(), |y, out| {
@@ -190,6 +199,9 @@ pub(crate) fn base_colour(
                 diffuse.straight_texel(texel(image, x, y), y * size.0 + x);
             let rgb = [red, green, blue];
             let [red, green, blue] = match specular {
+                _ if mode == BaseAlpha::Iris && diffuse.has_alpha && alpha > 0 => {
+                    iris_colour(rgb.map(diffuse_decode), tints.diffuse, unit(alpha))
+                }
                 Some(specular) => {
                     let [sr, sg, sb, _] = sampled_colour(specular, (x, y), size);
                     let reflected = specular_of(
@@ -213,20 +225,27 @@ pub(crate) fn base_colour(
     })
 }
 
-/// Returns the base colour image of the opacity map `opacity`: white, with the red channel of the
-/// map as the alpha channel, so that the material's diffuse colour is the colour of the surface.
-///
-/// With `decal`, blends the three decal colours by their masks and uses the strongest mask as alpha.
+/// The channel or stencil palette that supplies surface coverage.
+#[derive(Clone, Copy)]
+pub(crate) enum Coverage {
+    Red,
+    Alpha,
+    Stencil([[f32; 3]; 3]),
+}
+
+/// Returns a white or palette-tinted image with the selected coverage.
 pub(crate) fn opacity_colour(
     opacity: &RgbaImage,
-    decal: Option<[[f32; 3]; 3]>,
+    coverage: Coverage,
 ) -> Result<RgbaImage, TextureError> {
     fill(opacity.width(), opacity.height(), |y, out| {
         for (x, target) in out.as_chunks_mut::<RGBA>().0.iter_mut().enumerate() {
-            let [red, green, blue, _] = texel(opacity, x, y);
-            *target = decal.map_or([OPAQUE, OPAQUE, OPAQUE, red], |colours| {
-                decal_texel(colours, [red, green, blue])
-            });
+            let [red, green, blue, alpha] = texel(opacity, x, y);
+            *target = match coverage {
+                Coverage::Red => [OPAQUE, OPAQUE, OPAQUE, red],
+                Coverage::Alpha => [OPAQUE, OPAQUE, OPAQUE, alpha],
+                Coverage::Stencil(colours) => decal_texel(colours, [red, green, blue]),
+            };
         }
     })
 }

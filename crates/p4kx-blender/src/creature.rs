@@ -73,10 +73,10 @@ pub(crate) fn write_creature_package(
             written.scene_fields = Some(scene_fields);
             Ok(written)
         },
-        |written| {
+        |written, _| {
             let mut manifest = manifest(assembly, interior_left_out, info, &options, written);
             classifications.apply(&mut manifest);
-            manifest
+            Ok((manifest, Vec::new()))
         },
     )
 }
@@ -138,6 +138,7 @@ fn rig(assembly: &Assembly, written: &GlbSummary) -> Rig {
     Rig {
         body: None,
         worn_mount_provenance: None,
+        surfaces: std::collections::BTreeMap::new(),
         body_zones: None,
         skeleton: assembly
             .root()
@@ -153,6 +154,7 @@ fn rig(assembly: &Assembly, written: &GlbSummary) -> Rig {
             .into_iter()
             .flatten()
             .map(|part| RigPart {
+                palette_id: None,
                 name: part.name().to_owned(),
                 origin: RigPartOrigin::Skin,
                 file: part.geometry().unwrap_or_default().to_owned(),

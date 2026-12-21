@@ -26,7 +26,7 @@ from .material_pairing import INDEX_PROPERTY, index_of, pair_by_index
 from .material_panel import opaque_macro_maps
 from .package import Mesh, Package, PackageError, Texture, resolve_file
 from .package_digests import file_sha256
-from .viewport_paint import TintedGlass, fill_glass_colours, viewport_paint
+from .viewport_paint import TintedGlass, apply_sample, fill_glass_colours, viewport_paint
 from .viewport_samples import BaseCoat, VertexWear, fill_viewport_colours
 
 _COLOUR_SPACE_NAMES = {
@@ -45,10 +45,25 @@ class ImageCache:
 
     def __init__(self, package: Package) -> None:
         self._package = package
-        self._macro_maps = opaque_macro_maps(package.material_descriptions.values())
+        descriptions = package.material_descriptions.values()
+        self._packed = opaque_macro_maps(descriptions)
+        # Mask and tattoo channels must survive sampling independently of coverage.
+        self._packed.update(
+            slot.texture
+            for desc in descriptions
+            for slot in desc.textures
+            if slot.texture and (
+                desc.shader.casefold() in ("eye", "hairpbr")
+                or (desc.shader.casefold() == "humanskin_v2" and slot.slot in {
+                    "TexSlot5", "TexSlot9", "TexSlot10", "TexSlot13", "TexSlot14", "TexSlot15",
+                })
+            )
+        )
         self._images: dict[str, bpy.types.Image | None] = {}
         self._minimum_alpha: dict[str, float | None] = {}
         self._unused_detail_red: dict[str, bool] = {}
+        self._verified: dict[str, bool] = {}
+        self._existing = set(bpy.data.images) if package.cache else set()
 
     def get(self, texture_id: str) -> bpy.types.Image | None:
         """Returns the image of a texture, or ``None`` when its file cannot be loaded."""
@@ -61,16 +76,39 @@ class ImageCache:
         """Returns whether the file of a texture loads; loads it on the first call."""
         return self.get(texture_id) is not None
 
+    def verified(self, texture_id: str) -> bool:
+        """Check only the PNGs whose statistics or samples are requested."""
+        if texture_id not in self._verified:
+            self._verified[texture_id] = self._verify(texture_id)
+        return self._verified[texture_id]
+
+    def _verify(self, texture_id: str) -> bool:
+        cache = self._package.cache
+        facts = cache.textures.get(texture_id) if cache else None
+        image = self.get(texture_id) if facts else None
+        if image is None or image in self._existing or image.is_dirty or image.is_float:
+            return False
+        texture = self._package.textures[texture_id]
+        try:
+            path = resolve_file(self._package.root, texture.file)
+        except (OSError, PackageError):
+            return False
+        if tuple(image.size) != facts.dimensions or not cache.matches(path, texture.file):
+            return False
+        self._minimum_alpha[texture_id] = facts.minimum
+        self._unused_detail_red[texture_id] = facts.unused_red
+        return True
+
     def lowest_opacity(self, texture_id: str) -> float | None:
         """Caches the minimum image alpha independently of material-specific cutoffs."""
-        if texture_id not in self._minimum_alpha:
+        if texture_id not in self._minimum_alpha and not self.verified(texture_id):
             image = self.get(texture_id)
             self._minimum_alpha[texture_id] = minimum_alpha(image) if image is not None else None
         return self._minimum_alpha[texture_id]
 
     def unused_detail_red(self, texture_id: str) -> bool:
         """Checks a packed data map once across all paint bindings in the package."""
-        if texture_id not in self._unused_detail_red:
+        if texture_id not in self._unused_detail_red and not self.verified(texture_id):
             texture = self._package.textures.get(texture_id)
             image = self.get(texture_id) if texture and texture.encoding == "data" else None
             self._unused_detail_red[texture_id] = image is not None and has_unused_detail_red(image)
@@ -93,7 +131,7 @@ class ImageCache:
             return None
         image.colorspace_settings.name = _COLOUR_SPACE_NAMES[texture.encoding or texture.colour_space]
         # Cycles otherwise multiplies RGB by the unused alpha of a straight image.
-        packed = texture.alpha == "opacity" and texture.id in self._macro_maps
+        packed = texture.alpha == "opacity" and texture.id in self._packed
         image.alpha_mode = "CHANNEL_PACKED" if packed else _ALPHA_MODES[texture.alpha]
         return image
 
@@ -145,16 +183,25 @@ def apply_materials(
             spec = build_graph(basic_description(entry, package), _context(package, images))
         else:
             continue
-        for warning in spec.warnings:
-            if warning not in package.warnings:
-                package.warnings.append(warning)
         factor = viewport_colours.get(entry.index) if description is not None else None
         for name in names:
             material = materials[name]
-            build_tree(material, spec, images)
+            translated = False
+            if description is not None and package.programs is not None:
+                from .compiled.material import apply
+                translated = apply(package, images, material, description, context.palette)
+            if translated:
+                _settings(material, spec)
+            else:
+                for warning in spec.warnings:
+                    if warning not in package.warnings:
+                        package.warnings.append(warning)
+                build_tree(material, spec, images)
             if factor is None or index_of(material.get(INDEX_PROPERTY)) != entry.index:
                 continue
             paint = viewport_paint(material, description, context, spec, factor)
+            if len(names) == 1 and factor.sample and apply_sample(material, factor, paint, images.verified):
+                continue
             if isinstance(paint, (BaseCoat, VertexWear)):
                 coats[material] = paint
             elif isinstance(paint, TintedGlass):
@@ -189,6 +236,10 @@ def build_tree(material: bpy.types.Material, spec: GraphSpec, images: ImageCache
     tree = material.node_tree
     tree.nodes.clear()
     _populate(tree, spec, images)
+    _settings(material, spec)
+
+
+def _settings(material, spec):
     material.use_backface_culling = not spec.two_sided
     material.surface_render_method = "BLENDED" if spec.alpha_mode == "blend" else "DITHERED"
     for name, value in spec.properties.items():

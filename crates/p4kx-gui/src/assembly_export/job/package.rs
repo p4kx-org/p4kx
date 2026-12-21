@@ -37,6 +37,10 @@ pub(super) fn write(
     };
     let context =
         PackageWriteContext::new(&protection, cancel.flag()).with_archive_texture_source(&loader);
+    let context = match presentation(index, request, context) {
+        Ok(context) => context,
+        Err(error) => return error,
+    };
     let written = write_package_with_context(
         assembly,
         &provider,
@@ -77,6 +81,10 @@ pub(super) fn write_interior(
     };
     let context =
         PackageWriteContext::new(&protection, cancel.flag()).with_archive_texture_source(&loader);
+    let context = match presentation(index, request, context) {
+        Ok(context) => context,
+        Err(error) => return error,
+    };
     let written = write_interior_package_with_context(
         &InteriorScene::new(&request.name, interior),
         &provider,
@@ -93,6 +101,21 @@ pub(super) fn write_interior(
             summary,
         )
     })
+}
+
+fn presentation<'a>(
+    index: &'a EntryIndex,
+    request: &Request,
+    mut context: PackageWriteContext<'a>,
+) -> Result<PackageWriteContext<'a>, Ended> {
+    let archive = index.entries_archive().map_err(Ended::from)?;
+    if request.blender.game_shaders {
+        context = context.with_game_shaders(archive);
+    }
+    if let Some(system) = request.blender.system {
+        context = context.with_system_sky(archive, system);
+    }
+    Ok(context)
 }
 
 fn ended(

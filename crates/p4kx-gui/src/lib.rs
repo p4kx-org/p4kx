@@ -10,6 +10,7 @@ mod app;
 mod assembly_export;
 mod audio;
 mod backends;
+mod blender_launch;
 mod browser;
 mod catalog_export;
 mod channel_list;

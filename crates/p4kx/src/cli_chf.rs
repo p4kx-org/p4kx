@@ -53,8 +53,8 @@ pub(crate) enum ChfAction {
     /// The eyes, teeth, hair, brows, lashes and beard the character wears on its head are
     /// included: the eyes and teeth are shaped by the DNA, the others follow the shaped head. The
     /// character's material choices are applied: its head material, the skin tone, the iris colour
-    /// and the melanin and dye of its hair; blemishes, makeup and tattoos are listed as not drawn,
-    /// and an item or material the Archive does not have is listed and left out or replaced by the
+    /// and the melanin and dye of its hair. Use a character package with game shaders for skin
+    /// masks, makeup and tattoos. A missing item or material is listed and left out or replaced by the
     /// item's own. The expressions of the head rig, about 400 of its 495 blendshapes, are written
     /// as morph targets of the head, named like the rig's controls, mixed by the character's DNA
     /// and stored sparse; limit them with --expression or leave them out with --no-expressions.

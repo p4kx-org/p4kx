@@ -3,6 +3,7 @@
 
 use thiserror::Error;
 
+use crate::MountDiagnostic;
 use crate::issue_text::{animations_left_out, attachments_left_out};
 use crate::{ContainerAmbiguity, ItemOffsetDiagnostic, LoadoutError, PortHelperDiagnostic};
 
@@ -13,6 +14,9 @@ pub enum IssueKind {
     /// The Loadout names an Entity that cannot be resolved, so the port holds no part.
     #[error("the attachment cannot be resolved: {0}")]
     Unresolved(LoadoutError),
+    /// The requested vehicle class is absent but its model has a known source.
+    #[error(transparent)]
+    VehicleMount(#[from] MountDiagnostic),
     /// The Entity's Record names no geometry, so the part has no model.
     #[error("the Entity names no geometry")]
     NoGeometry,
@@ -134,8 +138,7 @@ pub enum IssueKind {
         /// The name the description gives.
         name: String,
     },
-    /// An Interior holds [`MAX_INTERIOR_CONTAINERS`](crate::MAX_INTERIOR_CONTAINERS) containers,
-    /// so further nested containers are left out.
+    /// Nested containers exceed [`MAX_INTERIOR_CONTAINERS`](crate::MAX_INTERIOR_CONTAINERS).
     #[error("the Interior reached {limit} containers; further containers are left out")]
     TooManyContainers {
         /// The limit.
@@ -215,22 +218,19 @@ pub enum IssueKind {
         /// How many.
         count: usize,
     },
-    /// The Assembly holds [`MAX_ASSEMBLY_PARTS`](crate::MAX_ASSEMBLY_PARTS) parts, so further
-    /// parts are left out.
+    /// Further parts exceed [`MAX_ASSEMBLY_PARTS`](crate::MAX_ASSEMBLY_PARTS).
     #[error("the Assembly or Interior reached {limit} parts; further parts are left out")]
     TooManyParts {
         /// The limit.
         limit: usize,
     },
-    /// The parts' geometry reached [`MAX_ASSEMBLY_VERTICES`](crate::MAX_ASSEMBLY_VERTICES)
-    /// vertices, so this part has no model.
+    /// The part's model would exceed [`MAX_ASSEMBLY_VERTICES`](crate::MAX_ASSEMBLY_VERTICES).
     #[error("the Assembly reached {limit} vertices; the part's geometry is left out")]
     TooManyVertices {
         /// The limit.
         limit: usize,
     },
-    /// The part is nested deeper than [`MAX_ASSEMBLY_DEPTH`](crate::MAX_ASSEMBLY_DEPTH), so it
-    /// and what is below it are left out.
+    /// The part and its children exceed [`MAX_ASSEMBLY_DEPTH`](crate::MAX_ASSEMBLY_DEPTH).
     #[error("the part is nested deeper than {limit} levels and left out")]
     TooDeep {
         /// The limit.

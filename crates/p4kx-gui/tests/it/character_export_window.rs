@@ -197,6 +197,12 @@ fn the_progress_window_shows_while_it_runs_and_the_summary_after() -> TestResult
         window.1.query_by_label("Character exported").is_some(),
         "the summary is shown"
     );
+    assert!(
+        window
+            .1
+            .query_by_role_and_label(Role::Button, "Open in Blender")
+            .is_none()
+    );
     window.1.get_by_label("Close").click();
     window.1.run_steps(3);
     assert!(

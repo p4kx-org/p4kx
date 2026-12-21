@@ -12,6 +12,7 @@ from pathlib import Path
 import bpy
 from mathutils import Quaternion, Vector
 
+from . import collision_cache
 from . import collision_helpers as collisions
 from .collision_importer import import_helpers
 from .glass_tint import drop_tint_without_colours
@@ -58,6 +59,7 @@ def import_package(
     light_strength: float = 1.0,
     *,
     collision_helpers: bool = False,
+    fog_volumes: bool = False,
 ) -> ImportResult:
     """Imports ``package`` into the scene of ``context`` and returns what was created.
 
@@ -77,6 +79,8 @@ def import_package(
         if collision_helpers and package.collision_helpers
         else None
     )
+    if helpers and package.cache and package.cache.collision:
+        helpers = collision_cache.bind(helpers, package.cache, collisions.path_of(package.root))
     preflight = preflight_meshes(package)
     root = bpy.data.collections.new(blender_name(package.entity_name))
     context.scene.collection.children.link(root)
@@ -93,10 +97,10 @@ def import_package(
             created[node.index] = _create_object(node, template, created, root)
             mesh = package.meshes[node.mesh] if node.mesh else None
             if mesh is not None and mesh.rig is not None and mesh.id in preflight.paths:
-                _import_rigged(context, mesh, preflight.paths[mesh.id], created[node.index], root, result)
+                _import_rigged(context, mesh, preflight.paths[mesh.id], created[node.index], root, result, package)
         result.objects += 1
         result.instances += template is not None
-    import_soc_nodes(root, authored)
+    import_soc_nodes(root, authored, fog_volumes=fog_volumes)
     result.collision_helpers = import_helpers(root, helpers, created)
     result.warnings.extend(package.warnings)
     return result
@@ -173,6 +177,7 @@ def _import_rigged(
     parent: bpy.types.Object,
     root: bpy.types.Collection,
     result: ImportResult,
+    package: Package,
 ) -> None:
     layer = _layer_collection(context.view_layer.layer_collection, root)
     previous = context.view_layer.active_layer_collection
@@ -200,6 +205,9 @@ def _import_rigged(
             for material in obj.data.materials:
                 if material is not None:
                     _drop_vertex_colour_tint(material)
+    if package.programs is not None:
+        from .compiled.material import apply_rig
+        apply_rig(package, mesh, created, ImageCache(package))
     result.actions += len(set(bpy.data.actions) - before["actions"])
     result.meshes += 1
 

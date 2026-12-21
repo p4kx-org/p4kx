@@ -17,7 +17,7 @@ use crate::build_palettes::Palettes;
 use crate::build_place::{PlacedPart, place, under_skin};
 use crate::build_zones::BodyCut;
 use crate::creature_rig;
-use crate::flatten::{Draft, flatten};
+use crate::flatten::{Draft, UnresolvedPort, flatten};
 use crate::placement::{is_character_item, is_unskinned};
 use crate::{
     Assembly, AssemblyError, AssemblyOptions, EntityNode, Issue, IssueKind, ModelProvider,
@@ -125,8 +125,7 @@ impl Assembly {
         }
         drop(loaded);
         crate::build_shell::restore(parts.first_mut(), models, spare)?;
-        creature_rig::note_fit(&parts, options.lod, &mut issues);
-        creature_rig::note_loadout(tree, &mut issues);
+        note_assembly(tree, &flat.unresolved, &parts, options.lod, &mut issues);
 
         Ok(Self {
             parts,
@@ -142,6 +141,18 @@ impl Assembly {
             containers: containers_of(&drafts),
         })
     }
+}
+
+fn note_assembly(
+    tree: &EntityNode,
+    unresolved: &[UnresolvedPort<'_>],
+    parts: &[Part],
+    level: u32,
+    issues: &mut Vec<Issue>,
+) {
+    crate::javelin::note_interiors(unresolved, parts, level, issues);
+    creature_rig::note_fit(parts, level, issues);
+    creature_rig::note_loadout(tree, issues);
 }
 
 fn place_part(

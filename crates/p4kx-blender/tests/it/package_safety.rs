@@ -41,6 +41,48 @@ fn write(
 }
 
 #[test]
+fn presentation_files_must_match_the_manifest_before_replacement() -> TestResult {
+    let fixture = fixture(livery_entries())?;
+    let archive = Archive::open(&fixture.path)?;
+    let assembly = assemble(&archive, "TEST_Livery")?;
+    let dir = tempfile::tempdir()?;
+    let out = dir.path().join("ship");
+    let scene = out.join("scene.json");
+    let write_again = || write(&assembly, &archive, &out, &never);
+    write_again()?;
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&scene)?)?;
+    let graphs = out.join("shader-graphs.json");
+    let sky = out.join("system-sky.exr");
+    std::fs::write(&graphs, b"preserve")?;
+    assert!(matches!(
+        write_again(),
+        Err(PackageError::NotAPackage { .. })
+    ));
+    assert_eq!(std::fs::read(&graphs)?, b"preserve");
+    manifest["shader_graphs"] = "shader-graphs.json".into();
+    manifest["system_sky"] = serde_json::json!({
+        "system": "stanton", "star_srgb": [255, 255, 255], "file": "system-sky.exr"
+    });
+    std::fs::write(&scene, serde_json::to_vec(&manifest)?)?;
+    assert!(matches!(
+        write_again(),
+        Err(PackageError::NotAPackage { .. })
+    ));
+    std::fs::write(&sky, b"sky")?;
+    manifest["shader_graphs"] = "../shader-graphs.json".into();
+    std::fs::write(&scene, serde_json::to_vec(&manifest)?)?;
+    assert!(matches!(
+        write_again(),
+        Err(PackageError::NotAPackage { .. })
+    ));
+    manifest["shader_graphs"] = "shader-graphs.json".into();
+    std::fs::write(&scene, serde_json::to_vec(&manifest)?)?;
+    write_again()?;
+    assert!(!graphs.exists() && !sky.exists());
+    Ok(())
+}
+
+#[test]
 fn an_earlier_package_is_replaced_and_nothing_else_is_left_beside_it() -> TestResult {
     let fixture = fixture(livery_entries())?;
     let archive = Archive::open(&fixture.path)?;

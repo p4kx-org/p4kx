@@ -11,4 +11,4 @@ blender_version_min = "5.2.0"
 license = ["SPDX:MIT", "SPDX:Apache-2.0"]
 
 [permissions]
-files = "Read the package folder you choose to import"
+files = "Read selected packages and write a temporary exposure preview"

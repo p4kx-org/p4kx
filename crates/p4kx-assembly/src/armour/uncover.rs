@@ -152,7 +152,7 @@ fn check_nodes(mesh: &Mesh, level: u32, names: &[&str]) -> Result<(), BodyZoneLa
     Ok(())
 }
 
-fn part_indices<'mesh>(
+pub(super) fn part_indices<'mesh>(
     mesh: &'mesh Mesh,
     part: &Submesh,
 ) -> Result<&'mesh [u32], BodyZoneLayoutError> {

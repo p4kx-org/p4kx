@@ -11,7 +11,7 @@ use crate::texture_cache::Decoded;
 use crate::texture_loader::LoadedTexture;
 use crate::texture_make::{Made, Outcome, encode, load as load_texture};
 use crate::texture_origins::{TextureComponents, TexturePaletteUse, TextureReadUse};
-use crate::texture_plan::{BaseColour, Failure, Job};
+use crate::texture_plan::{BaseAlpha, BaseColour, Failure, Job};
 use crate::texture_report::TextureRole;
 use crate::texture_roles::Source;
 
@@ -143,14 +143,13 @@ pub(crate) fn bake_base(
         if parent.uses_opacity() {
             // A parent with its own coverage remains the direct base map.
             return Some(
-                crate::texture_pixels::base_colour(parent, None, job.tints, true, None).map(
-                    |image| LayerImage {
+                crate::texture_pixels::base_colour(parent, None, job.tints, BaseAlpha::Keep, None)
+                    .map(|image| LayerImage {
                         image,
                         has_alpha: true,
                         sources: vec![parent.colour_contribution(TextureComponents::ColorAndAlpha)],
                         material_layers: Vec::new(),
-                    },
-                ),
+                    }),
             );
         }
     }

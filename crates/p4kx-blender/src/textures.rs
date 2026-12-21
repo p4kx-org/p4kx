@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::{HashMap, HashSet};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::import_cache::atlas::{Requests, sample_sources};
 use crate::manifest::TEXTURES_FOLDER;
 use crate::package_receipt::PackageFile;
+use crate::png_samples::{Png, flip_green};
 use crate::texture_ddna::SmoothnessWritten;
 use crate::texture_dds::{self, SourceFallback};
 use crate::texture_encoding::TextureMode;
@@ -14,7 +15,7 @@ use crate::texture_source_metadata;
 use p4kx_extraction::texture_preview::{ModelDdsRefusal, ObservedModelDds};
 use p4kx_extraction::{OriginArtifactDigest, OriginDigestWriter};
 use p4kx_gltf::{TextureLoader, ViewportTile, ViewportTiles};
-use p4kx_texture::{DdsTransfer, RgbaImage, TextureError, write_png_with_transfer};
+use p4kx_texture::{DdsTransfer, TextureError, write_png_with_transfer};
 use rayon::prelude::*;
 
 use crate::{
@@ -50,6 +51,7 @@ pub(crate) struct Wanted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Written {
+        png: Option<Box<Png>>,
         width: u32,
         height: u32,
         artifact: OriginArtifactDigest,
@@ -108,38 +110,19 @@ pub(crate) struct WrittenTextures {
     pub(crate) viewport_tiles: ViewportTiles,
 }
 
-/// Prefers straight colour over packed data when the same path has multiple renditions.
-fn sample_sources(wanted: &[Wanted]) -> HashSet<usize> {
-    let mut selected = HashMap::new();
-    for (index, texture) in wanted.iter().enumerate() {
-        use TextureMode::{Colour, Data, Normal, Specular};
-        if matches!(texture.mode, Normal { .. }) {
-            continue;
-        }
-        let source = selected
-            .entry(texture.path.to_ascii_lowercase())
-            .or_insert((texture.mode, index));
-        if matches!(
-            (source.0, texture.mode),
-            (Data, Colour | Specular) | (Specular, Colour)
-        ) {
-            *source = (texture.mode, index);
-        }
-    }
-    selected.into_values().map(|(_, index)| index).collect()
-}
-
 /// Writes each available PNG or supported DDS and records failures without a file.
 pub(crate) fn write_all(
     wanted: &[Wanted],
+    mut requests: Requests,
     loader: &dyn TextureLoader,
     mip: u32,
     folder: &Path,
     context: &PackageWriteContext<'_>,
 ) -> PackageResult<WrittenTextures> {
     let mut outcomes = Vec::with_capacity(wanted.len());
-    let mut viewport_tiles = ViewportTiles::default();
     let sources = sample_sources(wanted);
+    let (mut viewport_tiles, mut budget) =
+        ViewportTiles::with_atlas_samples(sources.len(), requests.sample_bytes());
     for (batch, chunk) in wanted.chunks(BATCH).enumerate() {
         context.check()?;
         let done: Vec<(Outcome, Option<ViewportTile>)> = chunk
@@ -157,13 +140,26 @@ pub(crate) fn write_all(
                 };
                 output.write_one(
                     loader,
-                    mip,
+                    if context.shader_source.is_some()
+                        && texture.path.starts_with("Engine/EngineAssets/")
+                    {
+                        0
+                    } else {
+                        mip
+                    },
                     sources.contains(&position).then_some(&viewport_tiles),
                 )
             })
             .collect::<PackageResult<_>>()?;
         // Resolve the sample budget in request order across parallel writes.
-        for (texture, (outcome, tile)) in chunk.iter().zip(done) {
+        for (texture, (mut outcome, mut tile)) in chunk.iter().zip(done) {
+            if let Outcome::Written {
+                png: Some(ref mut png),
+                ..
+            } = outcome
+            {
+                png.reserve(&requests.take(outcomes.len()), &mut budget, tile.as_mut());
+            }
             if let Some(tile) = tile {
                 viewport_tiles.insert(&texture.path, tile);
             }
@@ -262,6 +258,7 @@ impl TextureOutput<'_, '_> {
         };
         let dds_asset = DdsTextureAsset::bind(observed, artifact.clone(), coverage)?;
         Ok(Outcome::Written {
+            png: None,
             width,
             height,
             artifact,
@@ -327,6 +324,7 @@ impl TextureOutput<'_, '_> {
         let outcome = Outcome::Written {
             width: image.width(),
             height: image.height(),
+            png: Some(Box::new(Png::new(image, encoding, mode))),
             artifact,
             colour_space: mode.legacy_space(),
             encoding,
@@ -381,17 +379,6 @@ impl TextureOutput<'_, '_> {
     const fn failed(reason: String, dds: Option<DdsTextureFallback>) -> Outcome {
         Outcome::Failed { reason, dds }
     }
-}
-
-/// Returns `image` with the green channel inverted: the engine's normal maps have Y pointing down
-/// the image, glTF's and OpenGL's up.
-fn flip_green(image: RgbaImage) -> Result<RgbaImage, TextureError> {
-    let (width, height) = (image.width(), image.height());
-    let mut pixels = image.into_pixels();
-    for [_, green, _, _] in pixels.as_chunks_mut::<4>().0 {
-        *green = u8::MAX - *green;
-    }
-    RgbaImage::new(width, height, pixels)
 }
 
 #[cfg(test)]

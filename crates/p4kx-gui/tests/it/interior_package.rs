@@ -139,6 +139,11 @@ fn the_package_holds_the_containers_models_and_lights_as_nodes() -> TestResult {
     );
     assert!(
         harness
+            .query_by_role_and_label(Role::Button, "Open in Blender")
+            .is_some()
+    );
+    assert!(
+        harness
             .query_by_label_contains("Interior: containers opened")
             .is_some(),
         "and it counts the containers opened"

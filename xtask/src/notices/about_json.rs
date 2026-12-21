@@ -13,6 +13,9 @@ use super::markdown::{Crate, Licence};
 /// binary (a test-only dependency) and its licence file is an unfilled template.
 const LEFT_OUT: [&str; 4] = ["dasp_sample", "difflib", "enum-map", "enum-map-derive"];
 
+/// Cite the published packages for the vendored renderer's registry dependencies.
+const REGISTRY_SOURCES: [&str; 2] = ["glam", "rspirv"];
+
 /// Returns the licence texts with the crates that use them, in `cargo about` order, without the
 /// crates in [`LEFT_OUT`] and without licences that no other crate uses.
 ///
@@ -58,14 +61,17 @@ fn krate(entry: &Value) -> Result<Crate> {
     let krate = entry
         .get("crate")
         .context("a `used_by` entry has no `crate`")?;
+    let name = string(krate, "name")?;
+    let repository = krate
+        .get("repository")
+        .and_then(Value::as_str)
+        .filter(|_| !REGISTRY_SOURCES.contains(&name.as_str()))
+        .map(str::to_owned);
     Ok(Crate {
-        name: string(krate, "name")?,
+        name,
         version: string(krate, "version")?,
         licence_source: None,
-        repository: krate
-            .get("repository")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        repository,
     })
 }
 
@@ -107,6 +113,15 @@ mod tests {
             mit.used_by[0].repository.as_deref(),
             Some("https://example.org/a")
         );
+    }
+
+    #[test]
+    fn renderer_dependencies_use_versioned_registry_pages() {
+        let json = r#"{"licenses": [{"name": "L", "text": "t", "used_by": [
+            {"crate": {"name": "glam", "version": "0.34.4", "repository": "https://example.org/a"}}
+        ]}]}"#;
+        let licences = parse(json).expect("valid cargo about output");
+        assert_eq!(licences[0].used_by[0].repository, None);
     }
 
     #[test]

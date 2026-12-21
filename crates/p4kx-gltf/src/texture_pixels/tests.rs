@@ -10,6 +10,36 @@ fn pixel(texel: [u8; 4]) -> RgbaImage {
     RgbaImage::new(1, 1, texel.to_vec()).expect("a one-texel image")
 }
 
+#[test]
+fn a_coloured_iris_replaces_the_source_hue_and_keeps_detail() {
+    let brown = [1.0, 0.2, 0.05];
+    let blue = [0.0, 0.0, 1.0];
+    assert_eq!(iris_colour(brown, blue, 1.0), [0, 0, 255]);
+    assert_eq!(iris_colour([0.0; 3], blue, 1.0), [0; 3]);
+    assert_eq!(
+        iris_colour(brown, [1.0; 3], 1.0),
+        iris_colour(brown, blue, 0.0)
+    );
+}
+
+#[test]
+fn eye_alpha_masks_linear_iris_tint_without_making_the_sclera_transparent() {
+    let tint = Tints {
+        diffuse: [1.0, 0.0, 0.0],
+        specular: [0.0; 3],
+        decal: None,
+    };
+    let eye = |alpha, has_alpha| {
+        let texture = LoadedTexture::new(pixel([255, 255, 255, alpha]), has_alpha);
+        let image = base_colour(&texture, None, tint, BaseAlpha::Iris, None).expect("an eye");
+        texel(&image, 0, 0)
+    };
+    assert_eq!(eye(0, true), [255; 4]);
+    assert_eq!(eye(255, false), [255; 4]);
+    assert_eq!(eye(255, true), [255, 0, 0, 255]);
+    assert_eq!(eye(128, true), [255, 187, 187, 255]);
+}
+
 fn base(specular: [f32; 3]) -> [u8; 3] {
     let tints = Tints {
         diffuse: [1.0; 3],
@@ -18,8 +48,8 @@ fn base(specular: [f32; 3]) -> [u8; 3] {
     };
     let diffuse = LoadedTexture::new(pixel(DARK_DIFFUSE), false);
     let specular = LoadedTexture::new(pixel(LIGHT_MAP), false);
-    let image =
-        base_colour(&diffuse, Some(&specular), tints, false, None).expect("a base colour image");
+    let image = base_colour(&diffuse, Some(&specular), tints, BaseAlpha::Opaque, None)
+        .expect("a base colour image");
     let [red, green, blue, _] = texel(&image, 0, 0);
     [red, green, blue]
 }
@@ -28,14 +58,17 @@ const DECALS: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]
 
 fn painted(masks: [u8; 3]) -> [u8; 4] {
     let [red, green, blue] = masks;
-    let image = opacity_colour(&pixel([red, green, blue, OPAQUE]), Some(DECALS))
-        .expect("a base colour image");
+    let image = opacity_colour(
+        &pixel([red, green, blue, OPAQUE]),
+        Coverage::Stencil(DECALS),
+    )
+    .expect("a base colour image");
     texel(&image, 0, 0)
 }
 
 #[test]
 fn without_decal_colours_an_opacity_map_gives_white_with_its_red_as_alpha() {
-    let image = opacity_colour(&pixel([64, 200, 180, OPAQUE]), None).expect("an image");
+    let image = opacity_colour(&pixel([64, 200, 180, OPAQUE]), Coverage::Red).expect("an image");
     assert_eq!(texel(&image, 0, 0), [OPAQUE, OPAQUE, OPAQUE, 64]);
 }
 

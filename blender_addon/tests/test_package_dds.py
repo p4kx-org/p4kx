@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
 from p4kx_importer.package import PackageError, load_package
 from p4kx_importer.validate_package import validate_package
-from synthetic import manifest, write_package
+from synthetic import manifest, write_package, write_receipt
 
 
 def dds_fixture(root: Path, **overrides: object) -> Path:
@@ -41,6 +42,19 @@ def test_dds_requires_the_written_identity_and_retains_png(tmp_path: Path) -> No
     assert package.textures["t0001"].dimensions == (1, 1)
     assert package.textures["t0002"].format == "png"
     assert package.warnings == []
+
+
+def test_dds_ignores_png_statistics_even_with_matching_digests(tmp_path: Path) -> None:
+    scene = dds_fixture(tmp_path)
+    data = json.loads(scene.read_bytes())
+    digest = data["textures"][0]["dds_asset"]["artifact"]["sha256"]
+    row = {"sha256": digest, "min_alpha": 0, "unused_red": False}
+    data.update(version="1.26", import_cache={"schema": 1, "textures": {"t0001": row}, "meshes": {}})
+    scene.write_text(json.dumps(data), encoding="utf-8")
+    write_receipt(tmp_path)
+    package = load_package(scene)
+    assert package.cache is not None and not package.cache.textures
+    assert package.textures["t0001"].sha256 == digest
 
 
 @pytest.mark.parametrize(

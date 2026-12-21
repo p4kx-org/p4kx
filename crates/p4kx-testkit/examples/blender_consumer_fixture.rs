@@ -14,6 +14,9 @@ use p4kx_testkit::{
 #[path = "blender_consumer_fixture/character.rs"]
 mod character;
 
+#[path = "blender_consumer_fixture/benchmark.rs"]
+mod benchmark;
+
 struct Case {
     name: &'static str,
     entries: fn() -> Vec<TestEntry>,
@@ -57,6 +60,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             .write_to(output.join(format!("{}.p4k", case.name)))?;
     }
     character::write_chf(&output)?;
+    if let Some(side) = std::env::var_os("P4KX_BENCHMARK_SIDE") {
+        benchmark::write(&output, side.to_str().ok_or("texture size")?.parse()?)?;
+    }
     std::fs::write(output.join("synthetic.key"), test_key().to_hex())?;
     Ok(())
 }

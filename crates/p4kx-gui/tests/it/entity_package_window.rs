@@ -158,6 +158,11 @@ fn the_export_writes_the_package_folder_reports_it_and_remembers_the_choices() -
         "the summary is the package's"
     );
     assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Open in Blender")
+            .is_some()
+    );
+    assert!(
         labels_starting_with(&harness, "Parts 3 (3 with a model), nodes ") == 1,
         "and it counts what the package holds"
     );

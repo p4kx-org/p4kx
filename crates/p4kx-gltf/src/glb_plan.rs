@@ -178,7 +178,12 @@ pub(crate) fn texture_set(
             instances,
             options.vertex_colours,
         ),
-        MaterialMode::Textures => TextureSet::build(&parts, options.texture_mip, textures),
+        MaterialMode::Textures => TextureSet::build(
+            &parts,
+            options.texture_mip,
+            textures,
+            options.rig_materials != crate::glb_options::RigMaterials::Embedded,
+        ),
     }
 }
 
@@ -234,6 +239,7 @@ pub(crate) fn summarise(
         .map(|block| block.data.count() / 3)
         .sum();
     GlbSummary {
+        viewport_samples: Vec::new(),
         nodes: root.nodes.len(),
         meshes: root.meshes.len(),
         primitives: meshes.iter().map(|mesh| mesh.primitives.len()).sum(),

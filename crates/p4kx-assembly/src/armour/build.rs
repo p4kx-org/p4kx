@@ -9,6 +9,7 @@ use p4kx_gltf::MorphTarget;
 use p4kx_model::{MaterialStatus, Model, ModelFile};
 
 use super::face_build::{Face, Found, settled};
+use super::hand_coverage::free_wrist;
 use super::head_move::{HeadMove, Worn, check_follows, first_mesh_note, followed};
 use super::jobs::{Job, issue, planned};
 use super::materials::{Library, drawn_with, read_libraries};
@@ -16,8 +17,7 @@ use super::own_face::own_head;
 use super::read_models::{Loaded, choose, read_models};
 use super::shape::shaped;
 use super::{
-    Armour, ArmourPart, BodyVariant, ClothingZoneCoverage, ClothingZones, Piece,
-    ShapeArchiveSources,
+    Armour, ArmourPart, BodyVariant, ClothingZoneCoverage, PartOrigin, Piece, ShapeArchiveSources,
 };
 use crate::build_palettes::Palettes;
 use crate::{
@@ -91,7 +91,7 @@ impl Armour {
         let loaded = read_models(&jobs, models, options)?;
         let mut chosen = choose(&jobs, &loaded, options.max_vertices, &mut issues);
         super::mount::omit_unbound(&jobs, &mut chosen, options.lod, &mut issues);
-        let libraries = read_libraries(&jobs, &chosen, models);
+        let libraries = read_libraries(&jobs, &chosen, models, variant);
         let unnamed = Library::from(ArchiveMaterialRead::unobserved(MaterialStatus::Unnamed));
         let covering = covering(&jobs, &chosen, variant);
         let policy = options.covered_body_zones;
@@ -210,12 +210,25 @@ fn covering<'jobs>(
     chosen: &[Option<&Loaded>],
     variant: BodyVariant,
 ) -> ClothingZoneCoverage<'jobs> {
+    let body = jobs.iter().zip(chosen).find_map(|(job, found)| {
+        (job.origin == PartOrigin::Body).then_some(found.as_ref()?.model.as_ref())
+    });
     ClothingZoneCoverage::of(
         jobs.iter()
             .zip(chosen)
-            .filter(|(_, found)| found.is_some())
-            .filter_map(|(job, _)| job.clothing_zones.as_deref())
-            .flat_map(ClothingZones::known_chunks),
+            .filter_map(|(job, found)| {
+                let zones = job.clothing_zones.as_deref()?;
+                let model = &found.as_ref()?.model;
+                let free = body
+                    .filter(|_| job.mount.is_none())
+                    .and_then(|body| free_wrist(body, variant, model, zones));
+                Some(
+                    zones.known_chunks().filter(move |chunk| {
+                        free.is_none_or(|zones| !zones.contains(&chunk.zone()))
+                    }),
+                )
+            })
+            .flatten(),
         variant,
     )
 }

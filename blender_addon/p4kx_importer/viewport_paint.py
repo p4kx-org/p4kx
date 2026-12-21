@@ -23,6 +23,7 @@ from .viewport_colour import (
     base_coat, masked_primary, metal_cutout, metal_wear, palette_paint, rgb_primary, single_tile_paint,
 )
 from .viewport_rgb_mask import rgb_mask_paint
+from .viewport_cache import sampled_colour
 from .viewport_samples import BaseCoat, VertexWear
 from .viewport_solid import accepts_solid_colour
 from .viewport_weathering import vertex_wear, weathered_paint
@@ -180,6 +181,26 @@ def _resolve_paint(
     if colour != WHITE and all(0 <= channel <= 1 for channel in colour):
         material.diffuse_color = (*colour, factor.alpha)
     return None
+
+
+def apply_sample(material, factor: ViewportFactor, paint, verified) -> bool:
+    """Apply a verified sample only after the normal Solid precedence checks."""
+    row = factor.sample
+    if not row or paint is None:
+        return False
+    if isinstance(paint, TintedGlass):
+        if "paint" not in row or row["paint"] is not None:
+            return False
+        red, green, blue, alpha = row["rgba"]
+        colour = (red, green, blue, alpha if paint.film else factor.alpha)
+    else:
+        colour = sampled_colour(row, paint, verified)
+        if colour is None:
+            return False
+    if not factor.verify_mesh or not factor.verify_mesh():
+        return False
+    material.diffuse_color = colour
+    return True
 
 
 def fill_glass_colours(

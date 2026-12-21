@@ -182,6 +182,14 @@ fn write_rigged<'m>(
     let mut images = texture_set(&mut layout, &instances, options, textures);
     layout.push_images(images.images.iter().map(|image| image.png.len() as u64));
     let (mut root, materials) = document(skeleton, pieces, &instances, &layout, &images);
+    if options.rig_materials != crate::glb_options::RigMaterials::Embedded {
+        crate::rig_shaders::mark(
+            &mut root,
+            &instances,
+            &materials,
+            options.rig_materials == crate::glb_options::RigMaterials::Sources,
+        )?;
+    }
     if let Some(buffer) = root.buffers.first().map(|_| json::Index::new(0)) {
         push_animations(&mut root, buffer, &layout, &plans);
     }

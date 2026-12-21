@@ -346,8 +346,10 @@ at the specular map's dimensions and leaves the blue channel intact. A gloss-onl
 uses the gloss map's dimensions. [Material verification](media-fixture-selection.md#palette-gloss-and-packed-normal-alpha)
 
 A hair cap (`HairPBR` with `%HAIR_CAP` in its generation mask) has its `_scalp` density map in
-`TexSlot1`; it is written like an opacity map (white, the red channel as alpha) and the material is
-`BLEND`, transparent without the map. The map of the other body is swapped for the one of the
+`TexSlot1`. Standalone GLBs use white RGB and the red channel as coverage. Character
+packages prefer the map's declared opacity channel if it contains any non-opaque
+pixels and fall back to red otherwise. The material uses
+`BLEND` and is transparent without the map. The map of the other body is swapped for the one of the
 body folder (`male` / `female`) of the material library (ADR-0213).
 
 Everything else is not read as a material's own map: the second layer (`TexSlot9` `_diff`,

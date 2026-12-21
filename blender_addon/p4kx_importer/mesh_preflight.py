@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .glb_material_slots import TileTint, ViewportFactor, collect_viewport_colours
+from .glb_material_slots import TileTint, ViewportFactor, bind_samples, collect_viewport_colours
 from .glb_preflight import check_glb
 from .manifest_fields import PackageError
 from .material_panel import single_palette_tile
@@ -67,7 +67,7 @@ def _preflight(package: Package, mesh_ids: Iterable[str]) -> MeshPreflight:
         mesh = package.meshes[mesh_id]
         try:
             tints = _tile_tints(package, mesh, alpha)
-            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, mesh, tints)
+            paths[mesh_id], counts_complete, colours[mesh_id] = _preflight_mesh(package.root, mesh, tints, package.cache)
             if not counts_complete:
                 incomplete.append(mesh_id)
         except PackageError as error:
@@ -97,7 +97,7 @@ def _tile_tints(package: Package, mesh: Mesh, alpha: dict[str, str]) -> dict[int
 
 
 def _preflight_mesh(
-    root: Path, mesh: Mesh, tile_tints: dict[int, TileTint],
+    root: Path, mesh: Mesh, tile_tints: dict[int, TileTint], cache=None,
 ) -> tuple[Path, bool, dict[int, ViewportFactor]]:
     path = resolve_file(root, mesh.file)
     if not path.is_file():
@@ -110,7 +110,19 @@ def _preflight_mesh(
         mount_origins.check_artifact(path, info.bytes)
         verified_sha256 = mount_origins.sha256
     elif rig is None:
-        inspect = partial(collect_viewport_colours, colours, tile_tints=tile_tints)
+        @lru_cache(maxsize=1)
+        def verify_mesh():
+            return cache.matches(path, mesh.file)
+
+        def inspect(document):
+            collect_viewport_colours(colours, document, tile_tints=tile_tints)
+            row = cache.meshes.get(mesh.id) if cache else None
+            if (
+                isinstance(row, dict) and mesh.file in cache.expected and row.get("sha256") == cache.expected[mesh.file]
+            ):
+                bindings = {m.index: m.material for m in mesh.materials}
+                bind_samples(colours, document, row.get("slots"), bindings, verify_mesh)
+
         info = check_glb(path, inspect_json=inspect)
     else:
         info = check_glb(path)

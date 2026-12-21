@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import struct
+import zlib
 from importlib import import_module
 
 from pathlib import Path
@@ -55,6 +58,12 @@ def imported(folder: Path, enabled: bool, addon: str) -> tuple[tuple[int, int, i
     package = import_module(f"{addon}.package")
     importer = import_module(f"{addon}.importer")
     parsed = package.load_package(folder)
+    if parsed.cache is not None:
+        cache = import_module(f"{addon}.collision_cache")
+        helpers = import_module(f"{addon}.collision_helpers")
+        original = helpers.load(folder, {node.index for node in parsed.nodes})
+        bound = cache.bind(original, parsed.cache, helpers.path_of(folder))
+        assert bound.models[0][0].local_positions is not None, "affine baked once per shared mesh"
     result = importer.import_package(bpy.context, parsed, collision_helpers=enabled)
     objects = [item for item in bpy.data.objects if item.get("p4kx_role") == "collision_helper"]
     if not enabled:
@@ -83,6 +92,20 @@ def run(folder: Path, addon: str) -> None:
     base, absent = imported(folder, False, addon)
     same, count = imported(folder, True, addon)
     assert base == same and absent == 0 and count == 2, "opt-in preserves the default render topology"
+    digests = import_module(f"{addon}.package_digests")
+    frame = struct.pack("<9f", 10, 28, 30, 10, 30, 30, 7, 28, 30)
+    row = {
+        "model": 0, "chunk": 2, "slot": 4, "packed_key": 5, "count": 3,
+        "positions": base64.b64encode(zlib.compress(frame)).decode("ascii"),
+    }
+    manifest.update(version="1.26", import_cache={
+        "schema": 1, "textures": {}, "meshes": {},
+        "collision": {"sha256": digests.file_sha256(path), "slots": [row]},
+    })
+    scene = folder / "scene.json"
+    scene.write_text(json.dumps(manifest), encoding="utf-8")
+    synthetic.write_receipt(folder)
+    assert imported(folder, True, addon) == (base, count), "precomputed positions preserve instancing and metres"
     document = helper_document()
     document["models"][0]["slots"][0]["geometry"]["value"]["indices"] = [[0, 65535, 2]]
     path.write_text(json.dumps(document), encoding="utf-8")

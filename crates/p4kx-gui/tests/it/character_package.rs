@@ -178,6 +178,12 @@ fn the_package_holds_the_skinned_character_and_is_reported() -> TestResult {
         "the summary is the package's"
     );
     assert!(
+        window
+            .1
+            .query_by_role_and_label(Role::Button, "Open in Blender")
+            .is_some()
+    );
+    assert!(
         labels_starting_with(&window.1, "Parts ") == 1,
         "and it counts what the package holds"
     );

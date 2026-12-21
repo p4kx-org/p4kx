@@ -12,6 +12,18 @@ use crate::instance::{Content, MaterialIds};
 use crate::material_index::MaterialIndex;
 use crate::materials::Slot;
 
+pub(crate) fn samples(
+    content: &Content<'_, '_>,
+    root: &Root,
+    layout: &crate::layout::Layout<'_>,
+    index: &MaterialIndex,
+) -> Vec<crate::SlotSamples> {
+    if content.viewport_tiles.is_none() || content.rig.is_some() || content.instances.len() != 1 {
+        return Vec::new();
+    }
+    colour_samples::viewport_faces::collect(root, layout, index)
+}
+
 /// Attaches a separate swatch to each fully mapped package slot without vertex colours.
 pub(crate) fn collect(
     root: &Root,
@@ -55,11 +67,7 @@ pub(crate) fn collect(
     let mut visited = BTreeSet::new();
     for (usage, id) in ids {
         let id = id.value();
-        if excluded.contains(&id)
-            || index.inferred_colours.contains(&id)
-            || index.static_overlays.contains(&id)
-            || !visited.insert(id)
-        {
+        if excluded.contains(&id) || !index.authored(id) || !visited.insert(id) {
             continue;
         }
         let Some(slot @ Slot::Library(_)) = instance.plan.slot(usage.id) else {

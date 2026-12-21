@@ -103,6 +103,10 @@ rig_neutral.rs in particular, and the layout of the slots of the `.dna` files) f
 starbreaker-dna crate of StarBreaker and are rewritten
 for P4KX's error handling and bounds checks.
 
+The same MIT terms cover the adapted shader translation, effect cache and sky
+sampling code in `vendor/` and the compiled material node emitters in
+`blender_addon/p4kx_importer/compiled/`.
+
 StarBreaker, as stated in its LICENSE file:
 
 ```text
@@ -501,6 +505,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `getrandom` | 0.2.17 | MIT License | <https://github.com/rust-random/getrandom> |
 | `getrandom` | 0.3.4 | MIT License | <https://github.com/rust-random/getrandom> |
 | `getrandom` | 0.4.3 | MIT License | <https://github.com/rust-random/getrandom> |
+| `glam` | 0.34.4 | MIT License | <https://crates.io/crates/glam/0.34.4> |
 | `glow` | 0.17.0 | MIT License | <https://github.com/grovesNL/glow> |
 | `gltf` | 1.4.1 | MIT License | <https://github.com/gltf-rs/gltf> |
 | `gltf-derive` | 1.4.1 | MIT License | <https://github.com/gltf-rs/gltf> |
@@ -639,6 +644,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `rodio` | 0.23.0 | MIT License | <https://github.com/RustAudio/rodio> |
 | `roxmltree` | 0.21.2 | MIT License | <https://github.com/RazrFalcon/roxmltree> |
 | `rpassword` | 7.5.4 | Apache License 2.0 | <https://github.com/conradkleinespel/rpassword> |
+| `rspirv` | 0.13.0+sdk-1.4.341.0 | Apache License 2.0 | <https://crates.io/crates/rspirv/0.13.0+sdk-1.4.341.0> |
 | `rtoolbox` | 0.0.6 | Apache License 2.0 | <https://github.com/conradkleinespel/rtoolbox> |
 | `rustc-hash` | 1.1.0 | MIT License | <https://github.com/rust-lang-nursery/rustc-hash> |
 | `rustc-hash` | 2.1.3 | MIT License | <https://github.com/rust-lang/rustc-hash> |
@@ -2555,6 +2561,7 @@ Used by:
 - `rmcp-macros` 3.5.1 (<https://github.com/modelcontextprotocol/rust-sdk/>)
 - `rmcp` 3.5.1 (<https://github.com/modelcontextprotocol/rust-sdk/>)
 - `rpassword` 7.5.4 (<https://github.com/conradkleinespel/rpassword>)
+- `rspirv` 0.13.0+sdk-1.4.341.0 (<https://crates.io/crates/rspirv/0.13.0+sdk-1.4.341.0>)
 - `rtoolbox` 0.0.6 (<https://github.com/conradkleinespel/rtoolbox>)
 - `spirv` 0.4.0+sdk-1.4.341.0 (<https://github.com/gfx-rs/rspirv>)
 
@@ -8810,6 +8817,7 @@ Used by:
 - `event-listener` 5.4.2 (<https://github.com/smol-rs/event-listener>)
 - `fastrand` 2.5.0 (<https://github.com/smol-rs/fastrand>)
 - `futures-lite` 2.6.1 (<https://github.com/smol-rs/futures-lite>)
+- `glam` 0.34.4 (<https://crates.io/crates/glam/0.34.4>)
 - `itoa` 1.0.18 (<https://github.com/dtolnay/itoa>)
 - `khronos-egl` 6.0.0 (<https://github.com/timothee-haudebourg/khronos-egl>)
 - `lazy_static` 1.5.1 (<https://github.com/rust-lang-nursery/lazy-static.rs>)

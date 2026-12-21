@@ -77,7 +77,7 @@ impl Collected {
         }
     }
 
-    pub(super) fn want(
+    pub(crate) fn want(
         &mut self,
         path: &str,
         file: &str,

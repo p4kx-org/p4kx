@@ -39,6 +39,7 @@ fn written(
     let observed = AtomicBool::new(false);
     let written = super::write_all(
         &[wanted("a/b.dds", role, gloss)],
+        super::Requests::default(),
         &One(LoadedTexture::new(image, has_alpha)),
         0,
         dir.path(),
@@ -96,6 +97,7 @@ fn viewport_tiles_prefer_colour_over_data_without_extra_reads() -> Result<(), Bo
     let observed = AtomicBool::new(false);
     let written = super::write_all(
         &requests,
+        super::Requests::default(),
         &source,
         0,
         dir.path(),

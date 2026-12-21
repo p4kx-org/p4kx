@@ -95,6 +95,9 @@ pub(crate) fn rig_manifest(
         paint_provenance: None,
         authored_soc: None,
         collision_helpers: None,
+        import_cache: None,
+        shader_graphs: None,
+        system_sky: None,
         default_material: None,
         entity_provenance: None,
         light_placements: None,
@@ -145,7 +148,7 @@ pub(crate) fn write_rig_package(
         &mut RigWriter<'_, '_>,
         OptionalMap<'_>,
     ) -> Result<WrittenRig, GltfError>,
-    manifest_of: impl FnOnce(&GlbSummary) -> Manifest,
+    manifest_of: impl FnOnce(&GlbSummary, &Path) -> PackageResult<(Manifest, Vec<PackageFile>)>,
 ) -> PackageResult<PackageSummary> {
     let staging = Staging::create(out, *cancelled)?;
     let result = write_rig_files(
@@ -170,7 +173,7 @@ fn write_rig_files(
         &mut RigWriter<'_, '_>,
         OptionalMap<'_>,
     ) -> Result<WrittenRig, GltfError>,
-    manifest_of: impl FnOnce(&GlbSummary) -> Manifest,
+    manifest_of: impl FnOnce(&GlbSummary, &Path) -> PackageResult<(Manifest, Vec<PackageFile>)>,
 ) -> PackageResult<PackageSummary> {
     cancelled.check()?;
     let id = mesh_id(0);
@@ -202,7 +205,7 @@ fn write_rig_files(
         .map_err(|source| PackageError::write(&path, source))?;
     drop(sink);
     cancelled.check()?;
-    let mut manifest = manifest_of(&written);
+    let (mut manifest, surfaces) = manifest_of(&written, staging)?;
     bind_body_zones(&mut manifest, body_zones, &path, &digest)?;
     let sidecar = map
         .map(|map| map.finish(&map_path, &map_name, &relative, &digest, cancelled))
@@ -222,7 +225,10 @@ fn write_rig_files(
     if let Some(evidence) = scene_fields {
         package_scene_provenance::attach(&mut manifest, &evidence.fields, &evidence.sources)?;
     }
+    let programs = crate::sky::extras(&mut manifest, staging, cancelled)?;
     let files = std::iter::once(PackageFile::new(relative, &digest))
+        .chain(programs)
+        .chain(surfaces)
         .chain(sidecar)
         .collect();
     let totals = package_receipt::write_metadata(staging, &manifest, files, cancelled)?;
@@ -265,6 +271,7 @@ fn summarise(manifest: &Manifest, written: &GlbSummary, totals: PackageTotals) -
         drawn_nodes: 1,
         meshes: 1,
         materials: written.materials,
+        textures: manifest.textures.len(),
         files: totals.files,
         bytes: totals.bytes,
         vertices: written.vertices,

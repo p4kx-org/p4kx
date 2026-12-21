@@ -19,6 +19,7 @@ use crate::textures::support::{
     Stub, TestResult, add_uvless_mesh, base_image, material, near, texture,
 };
 
+mod character_surfaces;
 mod support;
 
 use support::{

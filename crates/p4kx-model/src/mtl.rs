@@ -111,6 +111,24 @@ pub struct Material {
 }
 
 impl Material {
+    /// Assigns a texture while retaining the slot's authored mapping and modifiers.
+    pub fn set_texture(&mut self, map: &str, file: &str) {
+        if let Some(texture) = self
+            .textures
+            .iter_mut()
+            .find(|t| t.map.eq_ignore_ascii_case(map))
+        {
+            file.clone_into(&mut texture.file);
+        } else {
+            self.textures.push(TextureSlot {
+                map: map.to_owned(),
+                file: file.to_owned(),
+                attributes: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+    }
+
     /// Returns the shader parameter `name` of the material's `PublicParams`, ignoring case, as a
     /// number in the first channel or as a colour in all three; `None` when the material sets
     /// none or its value is neither.

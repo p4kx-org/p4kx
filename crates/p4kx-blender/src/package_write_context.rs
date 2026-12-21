@@ -18,6 +18,8 @@ pub struct PackageWriteContext<'a> {
     pub(crate) glow_source: Option<crate::package_glow::Source<'a>>,
     pub(crate) collision_source: Option<&'a Archive>,
     pub(crate) vertex_maps: bool,
+    pub(crate) shader_source: Option<&'a Archive>,
+    pub(crate) sky: Option<(&'a Archive, &'a str)>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +45,8 @@ impl<'a> PackageWriteContext<'a> {
             glow_source: None,
             collision_source: None,
             vertex_maps: false,
+            shader_source: None,
+            sky: None,
         }
     }
 
@@ -81,6 +85,20 @@ impl<'a> PackageWriteContext<'a> {
         self
     }
 
+    /// Includes the requested star system's authored environment.
+    #[must_use]
+    pub const fn with_system_sky(mut self, archive: &'a Archive, system: &'a str) -> Self {
+        self.sky = Some((archive, system));
+        self
+    }
+
+    /// Translates compiled material programs from the package's source Archive.
+    #[must_use]
+    pub const fn with_game_shaders(mut self, archive: &'a Archive) -> Self {
+        self.shader_source = Some(archive);
+        self
+    }
+
     /// Selects a texture container accepted by the package consumer.
     #[must_use]
     pub const fn with_texture_container(mut self, container: PackageTextureContainer) -> Self {
@@ -98,6 +116,8 @@ impl<'a> PackageWriteContext<'a> {
             glow_source: None,
             collision_source: None,
             vertex_maps: false,
+            shader_source: None,
+            sky: None,
             scope: Scope::Standalone {
                 cancelled,
                 observed,
