@@ -19,7 +19,7 @@ from verify_character_skin import require
 
 def _shader(material):
     if not material.node_tree:
-        return ()
+        return None
     links = tuple(sorted(
         (edge.from_node.name, edge.from_socket.identifier, edge.to_node.name, edge.to_socket.identifier)
         for edge in material.node_tree.links

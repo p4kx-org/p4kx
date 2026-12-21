@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 import bpy
 
-from .shader_graph import FLOAT, VECTOR, GraphInput, Op, Ref, Region, ShaderGraph
+from .shader_graph import FLOAT, VECTOR, GraphInput, Op, Ref, Region
 from .constants import SCENE_ADAPTED_LUMINANCE_PROP, SCENE_MEAN_LOG_LUMINANCE_PROP, SCENE_SEASON_PROP
 from .shader_graph_plan import (
     CAMERA_RIGHT, SCREEN_POSITION, UV_ATTRIBUTES, VIEW_ADAPTED_LUMINANCE, VIEW_DEPTH, VIEW_DISTANCE, VIEW_DITHER,
