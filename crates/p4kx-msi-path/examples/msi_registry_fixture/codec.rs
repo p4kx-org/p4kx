@@ -3,7 +3,7 @@
 
 use std::io;
 
-use p4kx_msi_path::native_fixture::{
+use msi_path_guard::native_fixture::{
     CoreInspection, CorePhase, FixtureGuard, FixtureImage, FixtureKeys, FixtureValue, KeyPresence,
     OwnerClaim, ReservedPhase,
 };
@@ -178,8 +178,8 @@ impl Image {
                 KeyPresence::Absent
             }
         });
-        FixtureImage::new(
-            FixtureKeys::new(environment, installer, ownership, invocation)?,
+        FixtureImage::try_new(
+            FixtureKeys::try_new(environment, installer, ownership, invocation)?,
             self.path.map(Value::into_raw).transpose()?,
             self.state.map(Value::into_raw).transpose()?,
             self.sequence.map(Value::into_raw).transpose()?,
@@ -218,7 +218,7 @@ impl Value {
         for [high, low] in self.bytes_hex.as_bytes().as_chunks::<2>().0 {
             bytes.push(digit(*high)?.checked_mul(16).ok_or_else(invalid)? | digit(*low)?);
         }
-        FixtureValue::new(self.registry_type, bytes)
+        FixtureValue::try_new(self.registry_type, bytes)
     }
 }
 

@@ -170,7 +170,7 @@ jobs:
         run: .github/scripts/test-windows-package-inputs.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/package-inputs')
       - name: Build source-bound Registry fixture once per native bundle
         env:
-          P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
+          MSI_PATH_GUARD_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
         run: |
           cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
           if ($LASTEXITCODE -ne 0) { throw 'Registry fixture compilation failed.' }

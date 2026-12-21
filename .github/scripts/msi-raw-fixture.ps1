@@ -47,7 +47,7 @@ function Invoke-P4kxRawMsiFixture {
     if((Get-FileHash -LiteralPath $Context.executable -Algorithm SHA256).Hash.ToLowerInvariant() -cne $Context.sha256) {throw 'Registry fixture changed after source validation.'}
     $budget=Get-P4kxMsiRawFixtureBudget $Context.worker_deadline_utc
     $name=New-P4kxRawMsiName $Context $Command
-    $environment=@{P4KX_NATIVE_REGISTRY_FIXTURE="p4kx-native-registry-fixture:$($Context.run):$($Context.attempt)"}
+    $environment=@{MSI_PATH_GUARD_NATIVE_REGISTRY_FIXTURE="msi-path-guard:$($Context.run):$($Context.attempt)"}
     try {
         $result=Invoke-P4kxPortalProcess $Context.executable (@($Command,$Context.root)+$Inputs+@($name)) $Context.root ([IO.Path]::GetFileNameWithoutExtension($name)) -Environment $environment -Milliseconds $budget.capture_ms -CleanupMilliseconds $budget.cleanup_ms
     } catch { $Context.interrupted=$true; throw }

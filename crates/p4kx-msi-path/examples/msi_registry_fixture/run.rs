@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
-use p4kx_msi_path::native_fixture::{FixtureGuard, FixtureSession};
+use msi_path_guard::native_fixture::{FixtureGuard, FixtureSession};
 
 use crate::codec::{Envelope, Seed};
 use crate::file_io;
@@ -60,7 +60,11 @@ pub(super) fn execute(arguments: impl IntoIterator<Item = OsString>) -> io::Resu
 }
 
 fn open(root: &OsString) -> io::Result<FixtureSession> {
-    Ok(FixtureSession::new(FixtureGuard::open(Path::new(root))?))
+    let installer = p4kx_msi_path::installer_id().map_err(io::Error::other)?;
+    Ok(FixtureSession::new(FixtureGuard::open(
+        Path::new(root),
+        installer,
+    )?))
 }
 
 fn invalid() -> io::Error {

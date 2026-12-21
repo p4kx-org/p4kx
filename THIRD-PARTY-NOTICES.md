@@ -566,6 +566,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `miniz_oxide` | 0.8.9 | MIT License | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `miniz_oxide` | 0.9.1 | MIT License | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `moxcms` | 0.8.1 | Apache License 2.0 | <https://github.com/awxkee/moxcms.git> |
+| `msi-path-guard` | 0.1.0 | MIT License | <https://github.com/p4kx-org/p4kx/blob/main/LICENSE-MIT> |
 | `naga` | 30.0.1 | MIT License | <https://github.com/gfx-rs/wgpu> |
 | `naga-types` | 30.0.1 | MIT License | <https://github.com/gfx-rs/wgpu> |
 | `nix` | 0.31.3 | MIT License | <https://github.com/nix-rust/nix> |
@@ -8479,6 +8480,36 @@ Used by:
 MIT License
 
 Copyright (c) 2025 The gfx-rs developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
+- `msi-path-guard` 0.1.0 (<https://github.com/p4kx-org/p4kx/blob/main/LICENSE-MIT>)
+
+```text
+MIT License
+
+Copyright (c) 2026 the P4KX contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
