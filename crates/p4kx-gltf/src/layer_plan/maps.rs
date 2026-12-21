@@ -195,10 +195,18 @@ pub(super) fn selected_specular(
     let bare = (preview::black(surface.diffuse)
         || (preview::white(surface.diffuse) && preview::white(surface.specular)))
         && !surface.textures.iter().any(|slot| slot.map == DIFFUSE_SLOT);
+    // A black tint removes the diffuse lobe even when the shared tile has a diffuse map.
+    let reflection_only = layer.palette_entry.is_none()
+        && layer.attribute("PaletteTint") == Some("0")
+        && preview::black(layer.tint())
+        && preview::white(surface.diffuse)
+        && preview::white(surface.specular)
+        && material.alpha_test == 0.0
+        && material.opacity >= 1.0;
     if !material.shader.eq_ignore_ascii_case("HardSurface")
         || !surface.is_layer_shader()
         || painted
-        || !(enabled || bare)
+        || !(enabled || bare || reflection_only)
     {
         return None;
     }

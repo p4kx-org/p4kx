@@ -414,8 +414,20 @@ part of its own and is not expanded. Ports that cannot be resolved are listed wi
 Beside the Loadout the Assembly is drawn in 3D: all parts at their ports, with **Detail** (the
 level of detail), **Materials** (plain **Colours**, or **Textures** read in the background), and
 **Interior** to add the rooms of the ship's object containers. The view reports the parts, meshes
-and triangles; parts can be hidden and shown, and parts the viewer could not resolve are counted
-and listed. Drag to orbit, drag with the right mouse button (or Shift) to pan and use the wheel
+and triangles. You can hide and show parts. Assembly notices include successful attachment
+fallbacks and objects without geometry. The omission count covers reports of skipped content,
+including lights and whole containers. The material count shows how often a library problem
+occurs and how many distinct reasons were reported. Many parts can share a single missing
+library. Interior notices count only while **Interior** is on. For room models, a missing
+layer only produces a placement notice if a triangle range uses the affected material.
+The export's library-level count still includes missing layers in unused slots.
+
+With **Interior** on, both **Colours** and **Textures** preview rectangular lights
+and local ambient fill on interior parts. The viewer selects one nearby light of
+each kind per instance within the same container. It does not trace shadows.
+For individually editable lights and exact panel dimensions, use the Blender package.
+
+Drag to orbit, drag with the right mouse button (or Shift) to pan and use the wheel
 to zoom, as for a single model. **Stop** ends a build that takes too long, **Build again** starts
 it again.
 

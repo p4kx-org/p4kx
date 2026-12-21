@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+mod livery;
+
 use p4kx_extraction::model::{Material, MaterialLibrary, MaterialStatus};
 use p4kx_settings::ModelMaterials;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
@@ -190,38 +192,6 @@ fn decal_rectangles_require_a_texture_and_use_the_authored_cutoff() {
             .pass,
         SurfacePass::Opaque
     );
-}
-
-#[test]
-fn empty_livery_slots_do_not_cover_the_underlying_paint() {
-    let placeholder = |name| {
-        TestMtlMaterial::new(name)
-            .shader("Illum")
-            .diffuse([1.0; 3])
-            .specular([0.0; 3])
-            .emissive([0.0; 3])
-    };
-    let flags = "%DECAL%DECAL_OPACITY_MAP";
-    let library = materials(&TestMtl::multi(&[
-        placeholder("custom").string_gen_mask(flags),
-        placeholder("decal_shell"),
-        placeholder("blank")
-            .specular([1.0; 3])
-            .string_gen_mask("%USE_DAMAGE_MAP%VERTCOLORS%DECAL"),
-        placeholder("custom")
-            .string_gen_mask(flags)
-            .texture("TexSlot1", "logo_diff.tif"),
-        placeholder("paint"),
-        placeholder("decal")
-            .string_gen_mask(flags)
-            .diffuse([0.3; 3]),
-    ]));
-    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
-        for id in 0..6 {
-            let surface = resolve(&piece(&library), id, mode);
-            assert_eq!(surface.surface.is_some(), id >= 3, "{id} {mode:?}");
-        }
-    }
 }
 
 #[test]

@@ -161,7 +161,6 @@ pub(crate) fn ship() -> AssemblyScene {
     let mut parts = Vec::new();
     let mut items = Vec::new();
     for (at, part) in BOXES.iter().enumerate() {
-        let world = rows(part);
         let radius = 0.5 * part.size.iter().map(|side| side * side).sum::<f32>().sqrt();
         let centre = part.at;
         bounds.include(centre.map(|value| value - radius));
@@ -177,9 +176,10 @@ pub(crate) fn ship() -> AssemblyScene {
         });
         draws.push(PartDraw {
             part: at,
+            lighting: super::Lighting::default(),
             mesh: usize::from(at == 0),
             bounds: placed,
-            world,
+            world: rows(part),
             centre,
             radius,
             items: number..number + 1,
@@ -209,6 +209,23 @@ pub(crate) fn ship() -> AssemblyScene {
         left: Left::default(),
         serial: next_serial(),
     }
+}
+
+/// Lights the boxes with a local fill or a one-sided rectangle.
+pub(crate) fn room_sample(fill: bool, facing: f32) -> AssemblyScene {
+    let mut scene = ship();
+    for draw in &mut scene.draws {
+        if fill {
+            draw.lighting[4] = [0.0, 0.0, 0.0, 10.0];
+            draw.lighting[5] = [1.0, 0.0, 0.0, 0.0];
+        } else {
+            draw.lighting[0] = [0.0, 0.0, 5.0, 10.0];
+            draw.lighting[1] = [0.0, 1.0, 0.0, 0.0];
+            draw.lighting[2] = [4.0, 0.0, 0.0, 0.0];
+            draw.lighting[3] = [0.0, 4.0 * facing, 0.0, 0.0];
+        }
+    }
+    scene
 }
 
 /// Draws the boxes with a constant or vertex-tinted finish around an ordinary glass hull.

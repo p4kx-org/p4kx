@@ -10,7 +10,7 @@ use super::{Budget, Outcome, run, run_guarded, run_with};
 use crate::texture_cache::SourceStore;
 use crate::texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};
 use crate::texture_pixels::Tints;
-use crate::texture_plan::{Job, Key};
+use crate::texture_plan::{Job, Key, MAX_TEXTURE_IMAGES};
 use crate::texture_roles::Source;
 
 pub(super) struct Squares {
@@ -118,9 +118,14 @@ fn made(outcomes: &[Outcome]) -> usize {
 #[test]
 fn the_default_budget_fits_a_full_ship_and_still_caps_small_images() {
     let loader = Squares::new(1).sized();
-    let outcomes = run(&normal_jobs(513), 0, &loader, Budget::DEFAULT);
-    assert_eq!(made(&outcomes), 512);
-    assert_eq!(loader.loads(), 512);
+    let outcomes = run(
+        &normal_jobs(MAX_TEXTURE_IMAGES + 1),
+        0,
+        &loader,
+        Budget::DEFAULT,
+    );
+    assert_eq!(made(&outcomes), MAX_TEXTURE_IMAGES);
+    assert_eq!(loader.loads(), MAX_TEXTURE_IMAGES);
 }
 
 #[test]

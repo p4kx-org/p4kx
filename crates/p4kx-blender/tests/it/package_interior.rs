@@ -119,13 +119,9 @@ fn the_interior_hangs_below_the_hull_in_containers_objects_and_lights() -> TestR
     );
     let count = |kind: NodeKind| nodes.iter().filter(|node| node.kind == kind).count();
     assert_eq!(count(NodeKind::Entity), 1);
-    assert_eq!(
-        count(NodeKind::Light),
-        5,
-        "lamp, beam, sun and the group's two"
-    );
+    assert_eq!(count(NodeKind::Light), 8);
     assert_eq!(count(NodeKind::Object), 2, "stool and ghost");
-    assert_eq!(written.summary.lights, 5);
+    assert_eq!(written.summary.lights, 8);
     assert_eq!(written.summary.objects, 2);
     assert_eq!(written.summary.containers, count(NodeKind::Container));
     let room = named(&written.manifest, "lit_room")?;
@@ -188,15 +184,23 @@ fn lights_carry_their_type_colour_intensity_and_range() -> TestResult {
 }
 
 #[test]
-fn unsupported_light_types_are_no_nodes() -> TestResult {
+fn room_lights_keep_their_shapes_and_unknown_types_are_reported() -> TestResult {
     let written = write(true)?;
-
-    for name in ["haze", "panel_1", "panel_2"] {
-        assert!(
-            written.manifest.nodes.iter().all(|node| node.name != name),
-            "{name} is left out"
-        );
-    }
+    let light = |name| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(serde_json::to_value(named(&written.manifest, name)?.light)?)
+    };
+    assert_eq!(written.manifest.version, "1.27");
+    let panel = light("panel_1")?;
+    assert_eq!(panel["kind"], "planar");
+    assert_eq!(panel["plane_size"], serde_json::json!([1.7_f32, 0.17_f32]));
+    assert_eq!(light("haze")?["kind"], "ambient");
+    assert!(
+        written
+            .manifest
+            .nodes
+            .iter()
+            .all(|node| node.name != "unknown")
+    );
     assert!(
         written
             .manifest

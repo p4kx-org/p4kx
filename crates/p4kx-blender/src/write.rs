@@ -339,6 +339,12 @@ fn complete_manifest(
         context,
     )?;
     crate::import_cache::attach(&mut manifest, inputs.outcomes, inputs.meshes, derived)?;
+    if manifest.nodes.iter().any(|node| {
+        node.light
+            .is_some_and(crate::manifest_light::Light::is_room_light)
+    }) {
+        crate::manifest::ROOM_LIGHT_VERSION.clone_into(&mut manifest.version);
+    }
     Ok(CompletedManifest {
         manifest,
         authored_soc,

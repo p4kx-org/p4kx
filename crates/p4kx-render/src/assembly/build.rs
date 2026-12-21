@@ -242,6 +242,7 @@ impl AssemblyScene {
             (&model_of, &meshes),
             (&wanted.surfaces, &mut textures),
         );
+        super::room_lighting::assign(assembly, &pieces, &mut scene.draws);
         if let Some(inputs) = scene.mesh_node_inputs.as_mut() {
             observed_bounds(inputs, meshes);
         }

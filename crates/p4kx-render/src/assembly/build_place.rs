@@ -140,7 +140,9 @@ impl AssemblyScene {
             interior: part.interior_anchor.is_some(),
         };
         let Some((id, mesh)) = mesh else {
-            if part.model.is_some() {
+            if part.model.is_some_and(|model| {
+                model.lods.is_empty() || model.lods.iter().any(|lod| !lod.meshes.is_empty())
+            }) {
                 self.left.parts += 1;
             }
             self.parts.push(info);
@@ -171,6 +173,7 @@ impl AssemblyScene {
         self.items.extend(pending);
         self.draws.push(PartDraw {
             part: at,
+            lighting: super::Lighting::default(),
             mesh: id,
             world: part.world,
             centre: placed.centre(),

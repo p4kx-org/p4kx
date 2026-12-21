@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::IssueKind;
+use crate::{IssueKind, MountDiagnostic};
 
 impl IssueKind {
     /// Returns a stable code for the kind, e.g. `geometry_missing`, for scripts; the message is
@@ -86,6 +86,7 @@ impl IssueKind {
             self,
             Self::Unresolved(_)
                 | Self::WornMountUnresolved(_)
+                | Self::VehicleMount(MountDiagnostic::EngineMountMissing)
                 | Self::GeometryMissing { .. }
                 | Self::BodyGeometryMissing { .. }
                 | Self::WorldPropNotWorn { .. }

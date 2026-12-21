@@ -163,7 +163,7 @@ fn props_and_lights_are_counted_written_and_the_unsupported_lights_listed() -> T
     assert_eq!(json.code, Some(0), "{}", json.stderr);
     let report: Value = serde_json::from_str(&json.stdout)?;
     assert_eq!(report["props"], 2);
-    assert_eq!(report["lights"], 5);
+    assert_eq!(report["lights"], 8);
     let kinds: Vec<&str> = report["issues"]
         .as_array()
         .ok_or("no issues")?
@@ -175,12 +175,12 @@ fn props_and_lights_are_counted_written_and_the_unsupported_lights_listed() -> T
             .iter()
             .filter(|kind| **kind == "light_unsupported")
             .count(),
-        2,
-        "Ambient and Planar: {kinds:?}"
+        1,
+        "unknown light {kinds:?}"
     );
     let glb = check_glb(&std::fs::read(&out)?)?;
-    assert_eq!(glb.document.lights().map_or(0, Iterator::count), 5);
-    assert!(text.stdout.contains("5 lights"), "{}", text.stdout);
+    assert_eq!(glb.document.lights().map_or(0, Iterator::count), 8);
+    assert!(text.stdout.contains("8 lights"), "{}", text.stdout);
     assert!(
         text.stdout.contains("cannot be written as glTF lights"),
         "{}",

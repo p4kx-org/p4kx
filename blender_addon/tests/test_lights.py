@@ -60,6 +60,37 @@ def test_reads_containers_objects_and_lights() -> None:
     assert nodes["sun"].light is not None and nodes["sun"].light.range is None
 
 
+@pytest.mark.parametrize("kind", ["ambient", "planar"])
+def test_room_lights_require_a_range(kind: str) -> None:
+    data = lit_manifest()
+    source = data["nodes"][7]["light"]
+    source.update(kind=kind, plane_size=[1.0, 0.1])
+    source.pop("range", None)
+    with pytest.raises(PackageError, match="requires a range"):
+        parse(data)
+
+
+def test_room_lights_keep_rectangle_dimensions_and_local_fill() -> None:
+    data = lit_manifest()
+    data["nodes"][7]["light"].update(kind="planar", plane_size=[1.7, 0.17])
+    data["nodes"][8]["light"].update(kind="ambient", range=3.0)
+    nodes = by_name(parse(data))
+    panel, fill = nodes["lamp"].light, nodes["beam"].light
+    assert panel is not None and fill is not None
+    assert lights.light_settings(panel).type == "AREA"
+    assert panel.plane_size == (1.7, 0.17)
+    assert lights.light_settings(fill).type == "POINT"
+    assert lights.light_settings(fill).cutoff_distance == 3.0
+
+
+@pytest.mark.parametrize("size", [None, [1.0], [1.0, False], [0, 1], [1, math.inf]])
+def test_invalid_planar_dimensions_are_refused(size: object) -> None:
+    data = lit_manifest()
+    data["nodes"][7]["light"].update(kind="planar", plane_size=size)
+    with pytest.raises(PackageError, match="plane_size"):
+        parse(data)
+
+
 def test_an_unknown_light_kind_is_skipped_with_a_warning() -> None:
     data = lit_manifest()
     data["nodes"][8]["light"]["kind"] = "area"

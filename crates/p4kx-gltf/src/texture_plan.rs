@@ -20,7 +20,7 @@ use crate::texture_roles::Source;
 mod jobs;
 
 /// The most images one GLB embeds.
-pub const MAX_TEXTURE_IMAGES: usize = 512;
+pub const MAX_TEXTURE_IMAGES: usize = 1024;
 
 /// The most pixels all the images of one GLB hold together.
 pub const MAX_TEXTURE_PIXELS: u64 = 1 << 29;

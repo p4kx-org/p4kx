@@ -11,6 +11,7 @@ use p4kx_model::{Lod, MaterialStatus, Model, SocLight, TintPalette, Transform};
 
 use crate::Issue;
 
+mod bridge_floor;
 mod build;
 mod child_container_path;
 mod classes;
@@ -32,6 +33,7 @@ mod walk;
 mod watch;
 
 pub use classes::InteriorForge;
+pub use light::RoomLight;
 pub use tile_light::{
     InteriorLightHelper, InteriorLightHelperError, InteriorLightHelperFrame,
     InteriorLightHelperSource, InteriorLightPlacement, InteriorTilePort,
@@ -130,7 +132,7 @@ pub enum InteriorPartKind {
     /// A prop: an entity of a `.soc` file that names geometry of its own, or whose class Record
     /// does.
     Prop,
-    /// A light of a `.soc` file that glTF can express: point, spot or directional.
+    /// A supported light of a `.soc` file.
     Light,
 }
 
@@ -191,6 +193,12 @@ impl InteriorPart {
     #[must_use]
     pub const fn light(&self) -> Option<&SocLight> {
         self.light.as_ref()
+    }
+
+    /// Returns the original shape when the punctual export approximates the light.
+    #[must_use]
+    pub fn room_light(&self) -> Option<RoomLight> {
+        self.light.as_ref().and_then(RoomLight::of)
     }
 
     /// Returns separate placement evidence for a baked light in a direct vehicle container.

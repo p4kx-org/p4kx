@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Any
 
 MAX_INTENSITY = 1e9
-LIGHT_KINDS = frozenset({"point", "spot", "directional"})
+MAX_PLANE_METRES = 1e6
+LIGHT_KINDS = frozenset({"point", "spot", "directional", "planar", "ambient"})
 QUARTER_TURN = math.pi / 2 + 1e-6
 
 
@@ -20,7 +21,7 @@ class LightError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Light:
-    """A punctual light: linear colour, the engine's raw intensity, range and cone angles."""
+    """Light shape, linear colour and photometric settings of a scene node."""
 
     kind: str
     colour: tuple[float, float, float]
@@ -28,6 +29,7 @@ class Light:
     range: float | None
     inner_cone: float | None
     outer_cone: float | None
+    plane_size: tuple[float, float] | None = None
 
 
 def parse_light(value: object, where: str) -> Light | None:
@@ -61,7 +63,26 @@ def parse_light(value: object, where: str) -> Light | None:
             raise LightError(f"{where}: a spot light needs 0 <= inner_cone < outer_cone <= pi/2.")
     else:
         inner = outer = None
-    return Light(kind, (channels[0], channels[1], channels[2]), intensity, light_range, inner, outer)
+    if kind in {"ambient", "planar"} and light_range is None:
+        raise LightError(f"{where}: {kind} light requires a range.")
+    plane = None
+    if kind == "planar":
+        size = value.get("plane_size")
+        if not isinstance(size, list) or len(size) != 2:
+            raise LightError(f"{where}.plane_size must contain a width and a height.")
+        width, height = (_number(side, f"{where}.plane_size") for side in size)
+        if not 0 < min(width, height) <= max(width, height) <= MAX_PLANE_METRES:
+            raise LightError(f"{where}.plane_size is outside the supported dimensions.")
+        plane = (width, height)
+    return Light(
+        kind,
+        (channels[0], channels[1], channels[2]),
+        intensity,
+        light_range,
+        inner,
+        outer,
+        plane,
+    )
 
 
 def _number(value: Any, where: str) -> float:

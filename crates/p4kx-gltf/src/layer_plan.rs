@@ -147,7 +147,7 @@ fn plan_of(
     if target == LayerTarget::Preview
         && !cutout
         && specular_map.is_some()
-        && preview::black(surface.diffuse)
+        && preview::black(shaded.layer.diffuse)
         && shaded.layer.metal >= 1.0
     {
         found.diffuse = None;

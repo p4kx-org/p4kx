@@ -104,8 +104,8 @@ impl EntityInterior {
             .containers
             .iter()
             .enumerate()
-            .flat_map(|(part, list)| list.iter().map(move |reference| (part, reference)));
-        for (done, (part, reference)) in named.enumerate() {
+            .flat_map(|(part, list)| list.iter().map(move |reference| (part, list, reference)));
+        for (done, (part, list, reference)) in named.enumerate() {
             if watch.is_cancelled() {
                 return Err(AssemblyError::Cancelled);
             }
@@ -116,7 +116,7 @@ impl EntityInterior {
                 built.note(&at, reference, kind);
                 break;
             }
-            let Some((entry, opened)) = built.open(archive, &index, &at, reference)? else {
+            let Some((entry, opened)) = built.open(archive, &index, &at, reference, list)? else {
                 continue;
             };
             let model = owner.and_then(crate::Part::model);
@@ -160,8 +160,13 @@ impl EntityInterior {
         index: &PathIndex<'a>,
         at: &str,
         reference: &ObjectContainerRef,
+        declared: &[ObjectContainerRef],
     ) -> Result<Option<(&'a Entry, Archive)>, AssemblyError> {
-        let Some(entry) = find(index, reference.file()) else {
+        let candidate = find(index, reference.file()).or_else(|| {
+            let lights = crate::javelin::exterior_lights(reference.file(), declared)?;
+            find(index, lights)
+        });
+        let Some(entry) = candidate else {
             self.note(
                 at,
                 reference,

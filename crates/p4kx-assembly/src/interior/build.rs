@@ -114,6 +114,7 @@ impl Interior {
         let classes = forge.map(|forge| forge as &dyn ClassLookup);
         let mut walked = walk(layers, entry, options, watch, classes, owner)?;
         let default_material = attach(&mut walked, options, watch, classes, models, hull)?;
+        super::bridge_floor::align(&mut walked.parts);
         Ok(Self {
             parts: walked.parts,
             container_sources: walked.container_sources,

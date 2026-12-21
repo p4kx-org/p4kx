@@ -49,6 +49,7 @@ fn draw(part: usize, world: Rows, radius: f32, items: std::ops::Range<u32>) -> P
     let centre = [world[0][3], world[1][3], world[2][3]];
     PartDraw {
         part,
+        lighting: super::Lighting::default(),
         mesh: 0,
         bounds: Bounds {
             min: centre.map(|value| value - radius),

@@ -5,6 +5,9 @@ mod failure;
 mod hidden;
 mod interior;
 mod job;
+mod notices;
+
+use notices::Notices;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -31,8 +34,8 @@ struct Shown {
     scene: Arc<AssemblyScene>,
     mask: Vec<bool>,
     hidden_branches: usize,
-    issues: usize,
-    interior_issues: usize,
+    issues: Notices,
+    all_issues: Notices,
     with_interior: bool,
     list: Option<(ListKey, Arc<DrawList>)>,
     mask_serial: u64,
@@ -176,12 +179,19 @@ impl AssemblyView {
         self.shown.as_ref().map(|shown| &shown.scene)
     }
 
-    /// Returns how many parts the last build could not resolve: those of the Loadout, and those
-    /// of the Interior while it is shown.
+    /// Returns the number of assembly notices, including the Interior only while it is shown.
     #[must_use]
     pub fn issues(&self) -> usize {
-        self.shown.as_ref().map_or(0, |shown| {
-            shown.issues + shown.interior_issues * usize::from(self.interior)
+        self.notices().total
+    }
+
+    pub(crate) fn notices(&self) -> Notices {
+        self.shown.as_ref().map_or_else(Notices::default, |shown| {
+            if self.interior {
+                shown.all_issues
+            } else {
+                shown.issues
+            }
         })
     }
 
@@ -349,7 +359,7 @@ impl AssemblyView {
         let job::Built {
             scene,
             issues,
-            interior_issues,
+            all_issues,
             interior,
         } = built;
         self.counter += 1;
@@ -364,7 +374,7 @@ impl AssemblyView {
             scene: Arc::new(scene),
             mask,
             issues,
-            interior_issues,
+            all_issues,
             with_interior: interior,
             list: None,
             mask_serial: self.counter,

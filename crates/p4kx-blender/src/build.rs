@@ -13,7 +13,6 @@ use crate::manifest::{
     MESHES_FOLDER, Manifest, MaterialTextures, Mesh, MeshMaterial, Node, Options,
     PALETTE_DECAL_FORMAT_VERSION, Source, Unit,
 };
-use crate::manifest_light::Light;
 use crate::manifest_materials::{MaterialDescription, Palette, PaletteColours};
 use crate::plan::{MeshPlan, mesh_id};
 use crate::textures::{Outcome, id_of};
@@ -121,7 +120,7 @@ fn nodes(inputs: &Inputs<'_>) -> Vec<Node> {
             path: item.path.clone(),
             parent: item.parent,
             entity: item.entity.clone(),
-            light: item.light.map(Light::of),
+            light: item.light,
             mesh: inputs.plan.drawn_by(position).map(mesh_id),
             translation: item.transform.translation,
             rotation: item.transform.rotation,

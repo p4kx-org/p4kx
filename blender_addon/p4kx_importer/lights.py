@@ -24,7 +24,13 @@ MAX_SPOT_SIZE = math.radians(180.0)
 MAX_ENERGY = 1e7
 MAX_STRENGTH = 1000.0
 
-_BLENDER_TYPES = {"point": "POINT", "spot": "SPOT", "directional": "SUN"}
+_BLENDER_TYPES = {
+    "point": "POINT",
+    "spot": "SPOT",
+    "directional": "SUN",
+    "planar": "AREA",
+    "ambient": "POINT",
+}
 _QUARTER_TURN_ABOUT_X: Quaternion = (math.sqrt(0.5), math.sqrt(0.5), 0.0, 0.0)
 
 

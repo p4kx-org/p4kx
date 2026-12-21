@@ -68,7 +68,7 @@ fn props_are_placed_like_other_models_and_missing_ones_are_reported() -> TestRes
 fn lights_gltf_can_express_become_parts_with_their_parameters() -> TestResult {
     let interior = lit_room()?;
 
-    assert_eq!(interior.lights(), 5, "lamp, beam, sun and the group's two");
+    assert_eq!(interior.lights(), 8);
     let lamp = named(&interior, "lamp")?;
     assert_eq!(lamp.kind(), InteriorPartKind::Light);
     let light = lamp.light().ok_or("no light")?;
@@ -96,10 +96,7 @@ fn light_types_gltf_cannot_express_and_unusable_entities_are_reported() -> TestR
         })
         .collect();
     unsupported.sort();
-    assert_eq!(
-        unsupported,
-        [("Ambient".to_owned(), 1), ("Planar".to_owned(), 2)]
-    );
+    assert_eq!(unsupported, [("<Uninitialized>".to_owned(), 1)]);
     let left_out = interior
         .issues()
         .iter()
@@ -117,7 +114,7 @@ fn the_glb_writes_the_lights_with_the_lights_extension() -> TestResult {
     let summary = interior.write_glb(&GlbOptions::default(), &mut bytes)?;
 
     let glb = check_glb(&bytes)?;
-    assert_eq!(summary.lights, 5);
+    assert_eq!(summary.lights, 8);
     let light_of = |name: &str| {
         glb.document
             .nodes()
@@ -125,6 +122,8 @@ fn the_glb_writes_the_lights_with_the_lights_extension() -> TestResult {
             .and_then(|node| node.light())
             .ok_or_else(|| format!("no light at {name}"))
     };
+    assert!(matches!(light_of("haze")?.kind(), Kind::Point));
+    assert!(matches!(light_of("panel_1")?.kind(), Kind::Spot { .. }));
     let lamp = light_of("lamp")?;
     assert!(matches!(lamp.kind(), Kind::Point));
     let [red, green, blue] = lamp.color();

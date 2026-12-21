@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use super::Lighting;
 use super::frustum::Frustum;
 use super::{AssemblyScene, Item, MIN_PART_PIXELS, PartDraw, SurfacePass};
 use crate::Matrix;
@@ -66,6 +67,7 @@ fn compatible_tint(
 pub struct DrawList {
     serial: u64,
     instances: Vec<Instance>,
+    pub(crate) lighting: Option<Vec<Lighting>>,
     draws: Vec<GroupDraw>,
     visible: usize,
     hidden: usize,
@@ -128,6 +130,7 @@ impl DrawList {
         let mut list = Self {
             serial: next_serial(),
             instances: Vec::new(),
+            lighting: None,
             draws: Vec::new(),
             visible: 0,
             hidden: 0,
@@ -138,6 +141,9 @@ impl DrawList {
         let mut chosen = Vec::new();
         let mut blended = Vec::new();
         for (at, draw) in scene.draws().iter().enumerate() {
+            if list.lighting.is_none() && (draw.lighting[0][3] > 0.0 || draw.lighting[4][3] > 0.0) {
+                list.lighting = Some(Vec::new());
+            }
             if hidden.get(draw.part).copied().unwrap_or(false) {
                 list.hidden += 1;
             } else if !frustum.sees(draw.centre, draw.radius) {
@@ -179,6 +185,9 @@ impl DrawList {
             next += count;
         }
         self.instances = vec![[[0.0; 4]; 4]; next as usize];
+        if let Some(lighting) = &mut self.lighting {
+            lighting.resize(next as usize, Lighting::default());
+        }
         for at in chosen {
             let Some(draw) = scene.draws().get(*at) else {
                 continue;
@@ -192,6 +201,11 @@ impl DrawList {
                 };
                 if let Some(slot) = self.instances.get_mut(*offset as usize) {
                     *slot = instance(draw, item);
+                    if let Some(lighting) = &mut self.lighting
+                        && let Some(light) = lighting.get_mut(*offset as usize)
+                    {
+                        *light = draw.lighting;
+                    }
                 }
                 *offset += 1;
             }
@@ -206,6 +220,9 @@ impl DrawList {
             };
             let first = u32::try_from(self.instances.len()).unwrap_or(u32::MAX);
             self.instances.push(instance(draw, entry.item));
+            if let Some(lighting) = &mut self.lighting {
+                lighting.push(draw.lighting);
+            }
             match self.draws.last_mut() {
                 Some(run)
                     if run.group == entry.item.group

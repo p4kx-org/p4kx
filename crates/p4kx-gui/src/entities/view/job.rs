@@ -114,12 +114,11 @@ pub(super) struct Request {
     pub(super) gate: Option<Arc<crate::hold::Gate>>,
 }
 
-/// A built view and the number of parts the Assembly could not resolve, those of the Loadout and
-/// those of the Interior apart.
+/// The scene and its notices with the Interior hidden and visible.
 pub(super) struct Built {
     pub(super) scene: AssemblyScene,
-    pub(super) issues: usize,
-    pub(super) interior_issues: usize,
+    pub(super) issues: super::Notices,
+    pub(super) all_issues: super::Notices,
     pub(super) interior: bool,
 }
 
@@ -375,10 +374,18 @@ fn built_of(scene: AssemblyScene, assembly: &Assembly, interior: bool) -> Built 
     let interior_issues = assembly
         .interior()
         .map_or(0, |interior| interior.issues().len());
+    let reports = assembly.issues();
+    let hull = reports.len().saturating_sub(interior_issues);
+    let issues = super::Notices::count(reports.iter().take(hull).map(p4kx_assembly::Issue::kind));
+    let all_issues = if interior_issues == 0 {
+        issues
+    } else {
+        super::Notices::count(reports.iter().map(p4kx_assembly::Issue::kind))
+    };
     Built {
         scene,
-        issues: assembly.issues().len().saturating_sub(interior_issues),
-        interior_issues,
+        issues,
+        all_issues,
         interior,
     }
 }

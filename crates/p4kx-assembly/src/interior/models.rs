@@ -9,7 +9,10 @@ use p4kx_model::Model;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 mod hull;
+mod javelin_geometry;
+mod javelin_materials;
 mod libraries;
+mod slots;
 
 pub(crate) use hull::RoomHull;
 
@@ -94,6 +97,11 @@ pub(super) fn attach(
         }
         if let Some(part) = walked.parts.get_mut(placement.part) {
             fill.part(part, placement, found.as_ref().map(|(key, _)| key));
+            if part.model.is_some()
+                && let Some((_, selected)) = found
+            {
+                javelin_geometry::orient(part, selected);
+            }
         }
     }
     walked.issues.extend(fill.issues);
@@ -146,11 +154,10 @@ impl Fill<'_> {
                     (&part.materials.status, part.materials.origins.library()),
                 );
                 part.palette = palette;
+                let problem = slots::problem(part.materials(), &loaded.model);
                 for kind in palette_issues {
                     self.note(container, &name, kind);
                 }
-                let materials = part.materials();
-                let problem = materials.problem().or_else(|| materials.layer_problem());
                 match problem {
                     Some(reason) => IssueKind::MaterialLibrary { reason },
                     None => return,
@@ -202,12 +209,16 @@ fn resolve(
                 layer.map(|layer| ((layer, file), candidate.to_owned()))
             };
             Ok(find(path)
-                .or_else(|| without_repeated_data(path).and_then(find))
+                .or_else(|| without_repeated_data(path).and_then(&mut find))
                 .or_else(|| {
                     let provider = providers.get(last)?;
                     let local = mounted_model(provider.archive, path)?;
                     let entry = provider.entry_of(&local)?;
                     (path_key(&entry) == local).then_some(((last, local), entry))
+                })
+                .or_else(|| {
+                    let replacement = javelin_geometry::counterpart(path)?;
+                    find(&replacement).filter(|((layer, _), _)| *layer == 0)
                 }))
         })
         .collect()

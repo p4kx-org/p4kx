@@ -72,7 +72,7 @@ fn the_interior_alone_is_a_package_with_containers_objects_and_lights() -> TestR
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(
         run.stdout
-            .contains("Interior: 2 containers, 2 objects, 5 lights"),
+            .contains("Interior: 2 containers, 2 objects, 8 lights"),
         "{}",
         run.stdout
     );
@@ -85,7 +85,7 @@ fn the_interior_alone_is_a_package_with_containers_objects_and_lights() -> TestR
         .collect();
     assert!(violations.is_empty(), "{violations:?}");
     assert_eq!(count(&manifest, "entity")?, 0);
-    assert_eq!(count(&manifest, "light")?, 5);
+    assert_eq!(count(&manifest, "light")?, 8);
     assert_eq!(count(&manifest, "object")?, 2);
     assert!(count(&manifest, "container")? >= 1);
     let nodes = manifest["nodes"].as_array().ok_or("nodes")?;
@@ -113,7 +113,7 @@ fn the_json_report_counts_what_the_package_holds() -> TestResult {
     let report: Value = serde_json::from_str(&run.stdout)?;
     assert_eq!(report["containers"], serde_json::json!([LIT_ROOM]));
     assert_eq!(report["lod"], 1);
-    assert_eq!(report["lights"], 5);
+    assert_eq!(report["lights"], 8);
     assert_eq!(report["objects"], 2);
     assert_eq!(report["props"], 2);
     let manifest = manifest(&out)?;

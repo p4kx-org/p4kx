@@ -46,6 +46,43 @@ fn frame_of(size: [u32; 2], scene: AssemblyScene) -> Frame {
 }
 
 #[test]
+fn local_fill_and_front_facing_rectangles_light_the_mesh() {
+    let Some(mut gpu) = open("room_lighting") else {
+        return;
+    };
+    let mut render = |scene| {
+        gpu.draw(&frame_of(SIZE, scene))
+            .expect("frame")
+            .rgba()
+            .to_vec()
+    };
+    let plain = render(synthetic::ship());
+    let fill = render(synthetic::room_sample(true, 1.0));
+    let panel = render(synthetic::room_sample(false, -1.0));
+    let back = render(synthetic::room_sample(false, 1.0));
+    assert!(
+        plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(fill.as_chunks::<4>().0.iter())
+            .any(|(a, b)| b[0] > a[0])
+    );
+    assert!(
+        plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(panel.as_chunks::<4>().0.iter())
+            .any(|(a, b)| b[1] > a[1])
+    );
+    assert!(
+        plain == back,
+        "the rectangle must only illuminate its front"
+    );
+}
+
+#[test]
 fn the_ship_is_drawn_into_a_picture_of_the_wanted_size_on_the_background() {
     let Some(mut offscreen) = open("the_ship_is_drawn") else {
         return;

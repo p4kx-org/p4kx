@@ -137,7 +137,7 @@ impl LoadoutResolver<'_> {
                     &flags.words(&node),
                     refinement,
                 );
-                self.resolve_side_turret(flags.owner, &mut node, pending.loadout, walk);
+                self.resolve_javelin_station(flags.owner, &mut node, pending.loadout, walk);
             }
             if matches!(node.attachment, Attachment::Empty) {
                 node.nested = self.nested_ports(pending.loadout, walk, issues);

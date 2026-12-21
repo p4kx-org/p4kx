@@ -19,6 +19,8 @@ mod material_suppression;
 mod mesh_node_input;
 mod mips;
 mod pieces;
+mod room_lighting;
+pub(crate) use room_lighting::Lighting;
 mod scene_textures;
 mod source_inputs;
 mod surface;
@@ -128,6 +130,7 @@ impl PartInfo {
 /// A part that is drawn: where it is, how far its box reaches and which items it has.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PartDraw {
+    pub(crate) lighting: Lighting,
     pub(crate) part: usize,
     pub(crate) mesh: usize,
     pub(crate) bounds: Bounds,

@@ -47,10 +47,20 @@ impl Material {
         self.string_gen_mask.is_empty()
             && self.surface_type.is_empty()
             && self.specular.iter().all(|&value| value <= 0.0)
-            && self
+            && (self
                 .name
                 .split('_')
                 .any(|word| word.eq_ignore_ascii_case("decal"))
+                || self.is_unassigned_slot())
+    }
+
+    fn is_unassigned_slot(&self) -> bool {
+        self.name.strip_prefix("free_slot").is_some_and(|number| {
+            number.len() == 2 && number.bytes().all(|byte| byte.is_ascii_digit())
+        }) && self.glow == 0.0
+            && self.alpha_test == 0.0
+            && self.decal_colours.is_none()
+            && matches!(self.public_params.as_slice(), [(key, value)] if key == "AlphaGlowCutoff" && value == "0")
     }
 
     /// Returns whether the Illum decal requires an alpha mask for its shape.

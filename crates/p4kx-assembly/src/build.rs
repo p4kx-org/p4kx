@@ -125,6 +125,7 @@ impl Assembly {
         }
         drop(loaded);
         crate::build_shell::restore(parts.first_mut(), models, spare)?;
+        crate::javelin_thruster::omit_unmounted_engines(&mut parts, &mut issues);
         note_assembly(tree, &flat.unresolved, &parts, options.lod, &mut issues);
 
         Ok(Self {
@@ -151,6 +152,7 @@ fn note_assembly(
     issues: &mut Vec<Issue>,
 ) {
     crate::javelin::note_interiors(unresolved, parts, level, issues);
+    crate::javelin_thruster::note(parts, level, issues);
     creature_rig::note_fit(parts, level, issues);
     creature_rig::note_loadout(tree, issues);
 }

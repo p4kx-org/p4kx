@@ -16,6 +16,12 @@ struct VertexInput {
     @location(4) row1: vec4<f32>,
     @location(5) row2: vec4<f32>,
     @location(6) colour: vec4<f32>,
+    @location(8) panel: vec4<f32>,
+    @location(9) emission: vec4<f32>,
+    @location(10) half_width: vec4<f32>,
+    @location(11) half_height: vec4<f32>,
+    @location(12) fill: vec4<f32>,
+    @location(13) ambient: vec4<f32>,
 }
 
 struct VertexOutput {
@@ -25,6 +31,12 @@ struct VertexOutput {
     @location(2) uv: vec2<f32>,
     @location(3) colour: vec4<f32>,
     @location(4) @interpolate(flat) orientation: f32,
+    @location(5) @interpolate(flat) panel: vec4<f32>,
+    @location(6) @interpolate(flat) emission: vec4<f32>,
+    @location(7) @interpolate(flat) half_width: vec4<f32>,
+    @location(8) @interpolate(flat) half_height: vec4<f32>,
+    @location(9) @interpolate(flat) fill: vec4<f32>,
+    @location(10) @interpolate(flat) ambient: vec4<f32>,
 }
 
 fn place(input: VertexInput) -> VertexOutput {
@@ -46,6 +58,12 @@ fn place(input: VertexInput) -> VertexOutput {
     output.normal = select(vec3<f32>(0.0), unit, has_normal);
     output.uv = input.uv;
     output.colour = input.colour;
+    output.panel = input.panel;
+    output.emission = input.emission;
+    output.half_width = input.half_width;
+    output.half_height = input.half_height;
+    output.fill = input.fill;
+    output.ambient = input.ambient;
     output.orientation = dot(input.row0.xyz, cofactor_x);
     return output;
 }
@@ -77,6 +95,39 @@ fn reflection(direction: vec3<f32>) -> f32 {
     return sky + 0.50 * pow(key, exponent);
 }
 
+fn falloff(distance: f32, radius: f32) -> f32 {
+    let fraction = distance / max(radius, 1.0e-5);
+    let fade = max(1.0 - fraction * fraction, 0.0);
+    return fade * fade;
+}
+
+fn on_axis(offset: vec3<f32>, axis: vec3<f32>) -> vec3<f32> {
+    let local = dot(offset, axis) / max(dot(axis, axis), 1.0e-10);
+    return clamp(local, -1.0, 1.0) * axis;
+}
+
+fn room_light(input: VertexOutput, normal: vec3<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    if input.fill.w > 0.0 {
+        light = input.ambient.rgb * falloff(distance(input.world, input.fill.xyz), input.fill.w);
+    }
+    if input.panel.w > 0.0 {
+        let offset = input.world - input.panel.xyz;
+        let width = input.half_width.xyz;
+        let height = input.half_height.xyz;
+        let axis = cross(width, height);
+        let forward = axis / max(length(axis), 1.0e-10);
+        let ray = offset - on_axis(offset, width) - on_axis(offset, height);
+        let dist = length(ray);
+        let dir = ray / max(dist, 1.0e-5);
+        let emission = max(dot(dir, forward), 0.0);
+        let incidence = max(dot(-dir, normal), 0.0);
+        light += input.emission.rgb * emission * incidence * falloff(dist, input.panel.w);
+    }
+    // Compress raw engine intensity before adding it to the studio lighting.
+    return light / (vec3<f32>(1.0) + light);
+}
+
 fn shaded_texel(input: VertexOutput, metal: bool, coated: bool) -> vec4<f32> {
     let texel = textureSample(base_texture, base_sampler, input.uv);
     let slope = cross(dpdx(input.world), dpdy(input.world));
@@ -102,6 +153,7 @@ fn shaded_texel(input: VertexOutput, metal: bool, coated: bool) -> vec4<f32> {
         let weight = input.colour.a;
         colour = mix(colour, vec3<f32>(reflection(direction)), weight);
     }
+    colour += base * room_light(input, normal);
     colour /= 1.22;
     return vec4<f32>(clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0)), texel.a);
 }

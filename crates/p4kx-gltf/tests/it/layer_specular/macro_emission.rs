@@ -70,6 +70,22 @@ fn missing_macro_emission_does_not_light_the_whole_surface() -> TestResult {
 }
 
 #[test]
+fn runtime_mirror_is_unlit_without_an_archive_request() -> TestResult {
+    let source = parent("HardSurface", "%MACRO_EMISSIVE_MAP")
+        .emissive([1.0; 3])
+        .glow(1.0)
+        .texture("TexSlot14", "$RenderToTexture");
+    let loader = Stub::default();
+    let (glb, summary) = export(&cube_materials(source), Vec::new(), &loader)?;
+    let panel = material(&glb, NAME)?;
+    assert!(panel.emissive_texture().is_none());
+    assert_eq!(panel.emissive_factor(), [0.0; 3]);
+    assert_eq!(summary.texture_fallbacks, []);
+    assert_eq!(loader.calls(), []);
+    Ok(())
+}
+
+#[test]
 fn a_slot_without_the_macro_flag_preserves_constant_emission() -> TestResult {
     let source = surface().string_gen_mask("%VERTCOLORS");
     let (glb, _) = export(&cube_materials(source), Vec::new(), &Stub::default())?;

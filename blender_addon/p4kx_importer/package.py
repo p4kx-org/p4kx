@@ -46,7 +46,7 @@ require_exact_asset_case = _package_paths.require_exact_asset_case
 
 FORMAT_NAME = "p4kx-blender-package"
 SUPPORTED_MAJOR = 1
-SUPPORTED_MINOR = 26
+SUPPORTED_MINOR = 27
 MANIFEST_NAME = "scene.json"
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 BLENDER_NAME_BYTES = 63

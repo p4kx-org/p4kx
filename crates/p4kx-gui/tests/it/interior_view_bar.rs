@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 //! The bar under the 3D view at the default window size, 1280 by 800: the status row has the
-//! whole width, in the state that builds the Interior and in the state with unresolved parts.
+//! whole width, in the state that builds the Interior and in the state with assembly notices.
 //!
 //! The tests need a graphics adapter, a software one is enough, and return early without one.
 //! `P4KX_RENDER_DIR` names a folder the rendered windows are written to as PNG files.
@@ -102,12 +102,12 @@ fn the_issues_state_shows_its_whole_text_in_the_status_row() -> TestResult {
     for (language, issues, name) in [
         (
             Language::BritishEnglish,
-            "Parts not resolved",
+            "Assembly notices",
             "interior-bar-issues-en-GB.png",
         ),
         (
             Language::German,
-            "Nicht aufgelöste Teile",
+            "Modellhinweise",
             "interior-bar-issues-de-DE.png",
         ),
     ] {
@@ -119,7 +119,7 @@ fn the_issues_state_shows_its_whole_text_in_the_status_row() -> TestResult {
         built(&mut window, before)?;
         assert!(
             view(window.harness.state()).is_some_and(|view| view.issues() > 0),
-            "the sample Interior has parts it cannot resolve"
+            "the sample Interior has assembly notices"
         );
 
         rendered(&mut window, name)?;

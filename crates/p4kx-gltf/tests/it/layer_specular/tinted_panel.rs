@@ -7,10 +7,48 @@ use p4kx_gltf::GlbOptions;
 use p4kx_testkit::{TestMtl, TestMtlMaterial};
 
 use super::colour_samples::colours;
-use super::{DIFFUSE, NAME};
+use super::{DIFFUSE, NAME, SPECULAR};
 use crate::layer_textures;
 use crate::scene_support::{self, TestResult};
 use crate::textures::support::{self, Stub};
+
+#[test]
+fn untinted_metal_with_black_diffuse_tint_uses_the_reflection_tile() -> TestResult {
+    let child = TestMtlMaterial::new("metal")
+        .shader("Layer")
+        .diffuse([1.0; 3])
+        .specular([1.0; 3])
+        .texture("TexSlot1", DIFFUSE)
+        .texture("TexSlot6", SPECULAR);
+    let files = || vec![("layers/primary", TestMtl::single(&child).cryxml())];
+    let reflection = [210, 208, 206, 255];
+    let loader = Stub::default()
+        .sized()
+        .with(SPECULAR, &layer_textures::uniform(reflection)?)
+        .with(DIFFUSE, &layer_textures::uniform([255; 4])?);
+    let hull = TestMtlMaterial::new(NAME)
+        .shader("HardSurface")
+        .string_gen_mask("%VERTCOLORS%WEAR_LAYER%USE_DETAIL_MAPS%STENCIL_MAP")
+        .layer_with(&[
+            ("Name", "Primary"),
+            ("Path", "layers/primary.mtl"),
+            ("TintColor", "0,0,0"),
+            ("PaletteTint", "0"),
+        ]);
+    let resolved = layer_textures::status(std::slice::from_ref(&hull), files());
+    let surface = resolved
+        .library()
+        .and_then(|lib| lib.materials.first())
+        .ok_or("metal")?;
+    let image = p4kx_gltf::layered_base_texture(surface, &loader, 0).ok_or("reflection")?;
+    assert_eq!(image.image.pixels().first_chunk::<4>(), Some(&reflection));
+    let (glb, _) = layer_textures::export(&super::cube_materials(hull), files(), &loader)?;
+    assert_eq!(
+        layer_textures::base_of(&glb, NAME)?.pixel(0, 0),
+        Some(reflection)
+    );
+    Ok(())
+}
 
 fn panel(wear: Option<&str>, binding: &str) -> TestMtlMaterial {
     let mut panel = TestMtlMaterial::new(NAME)
