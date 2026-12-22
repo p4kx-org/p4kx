@@ -10,6 +10,31 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-22
+
+### Added
+
+- Catalogs report declared editability, swap-only status and unknown flag words for every
+  Loadout port, including empty slots. The reduced Basetool catalog also includes visibility.
+- The catalog and its reduced Basetool profile include the terrain radius of placed
+  planets and moons in metres as `placements.starmapPlacements.planetRadius`.
+  Objects without a declared radius keep an absent value.
+- The reduced Basetool catalog preserves ordered power pools, global power parameters
+  and each resource state's electromagnetic and infrared signature settings.
+- The reduced Basetool catalog includes flight limits, both afterburner blocks,
+  thruster roles and both thrust capacities with their component identities.
+- The reduced Basetool catalog includes projectile penetration, damage falloff,
+  weapon heat, spin settings and turret pilot access.
+- Full and reduced catalogs include weapon regeneration settings and the ship radar
+  cross-section variant with its manual vector where present.
+
+### Changed
+
+- Combat formula version 2 defines installed missile, cargo, power and cooling sums,
+  damage per burst and an overridable control-group preset.
+- The catalog guides document LIVE evidence and open questions about shield slots,
+  weapon crafting, turret control and quantum fuel units.
+
 ## [0.5.5] - 2026-12-21
 
 ### Added
