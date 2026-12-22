@@ -46,6 +46,9 @@ pub(crate) mod jump_operating;
 #[path = "starmap_container_instance.rs"]
 pub(crate) mod instance;
 
+#[path = "starmap_terrain.rs"]
+pub(crate) mod terrain;
+
 #[path = "starmap_placement_proof.rs"]
 pub(crate) mod proof;
 

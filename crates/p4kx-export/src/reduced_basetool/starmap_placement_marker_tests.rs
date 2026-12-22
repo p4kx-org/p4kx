@@ -133,7 +133,9 @@ impl Fixture {
                 "starMapRecord",
                 format!("00000000-0000-0000-0000-{CHILD:012x}"),
             );
+        let terrain = TestElement::new("Entity").attribute("planetRadius", "295000");
         let mut tile = TestElement::new("ObjectContainer")
+            .child(TestElement::new("ExposedEntities").child(terrain))
             .child(TestElement::new("ChildObjectContainers").child(child))
             .to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
         if matches!(member, Member::Lossy) {
@@ -188,6 +190,15 @@ impl Fixture {
             child.pointer("/placedUnderGuid/value"),
             parent.pointer("/objectGuid/value")
         );
+        assert_eq!(
+            parent.pointer("/planetRadius/value"),
+            Some(&json!(295_000.0))
+        );
+        assert_eq!(
+            parent.pointer("/planetRadius/containsEncryptedSource"),
+            Some(&json!(child_marker))
+        );
+        assert_eq!(child.pointer("/planetRadius/state"), Some(&json!("absent")));
         for (index, row, expected) in [(1, parent, parent_marker), (2, child, child_marker)] {
             compare_canonical(&archive, index, row)?;
             for field in FIELDS {
@@ -253,7 +264,7 @@ fn installed_placement_markers_account_for_every_system_descriptor() -> TestResu
         roots.len(),
         rows.len()
     )?;
-    for field in FIELDS {
+    for field in FIELDS.into_iter().chain(["planetRadius"]) {
         let (mut clear, mut encrypted, mut unknown) = (0, 0, 0);
         for row in rows {
             let cell = row.get(field).ok_or("placement cell")?;

@@ -60,6 +60,61 @@ fn the_unselected_encrypted_ancestor_contributes_its_real_transform_and_route() 
 }
 
 #[test]
+fn the_terrain_radius_uses_only_the_selected_external_descriptor() -> TestResult {
+    let root = format!(
+        r#"<ObjectContainer><ChildObjectContainers>
+        <Child external="1" name="{TILE}" starMapRecord="{}"/>
+        </ChildObjectContainers></ObjectContainer>"#,
+        guid(LEAF),
+    );
+    let descriptor = |entities: &str| {
+        format!(
+            r#"<ObjectContainer radius="299000" gridRadius="500000">
+        <ChildObjectContainers><Child><ExposedEntities>
+        <Entity planetRadius="99"/></ExposedEntities></Child></ChildObjectContainers>
+        <ExposedEntities>{entities}</ExposedEntities></ObjectContainer>"#
+        )
+    };
+    let document = catalog(
+        root.clone(),
+        descriptor(r#"<Entity/><Entity planetRadius="295000.25"/>"#),
+        SourceArchive::EncryptedAncestor,
+    )?;
+    let leaf = placement(&document, LEAF)?;
+    let radius = proof::present(leaf, "planetRadius", &json!(295_000.25), Some(true))?;
+    assert!(has(&document, radius, ROOT_XML, "@name")?);
+    assert!(has(&document, radius, TILE_XML, "@planetRadius")?);
+    assert!(!has(
+        &document,
+        at(leaf, "/position")?,
+        TILE_XML,
+        "@planetRadius"
+    )?);
+    proof::closure(&document)?;
+
+    for (entities, state) in [
+        ("<Entity/>", "absent"),
+        (r#"<Entity planetRadius="NaN"/>"#, "invalid"),
+        (r#"<Entity planetRadius="0"/>"#, "invalid"),
+        (r#"<Entity planetRadius="-1"/>"#, "invalid"),
+        (
+            r#"<Entity planetRadius="1"/><Entity planetRadius="2"/>"#,
+            "invalid",
+        ),
+    ] {
+        let document = catalog(
+            root.clone(),
+            descriptor(entities),
+            SourceArchive::EncryptedAncestor,
+        )?;
+        let radius = proof::cell(placement(&document, LEAF)?, "planetRadius", state)?;
+        assert_eq!(radius.get("value"), Some(&Value::Null), "{entities}");
+        proof::closure(&document)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn an_unread_encrypted_external_target_is_not_an_actual_placement_contributor() -> TestResult {
     let root = format!(
         r#"<ObjectContainer version="14"><ChildObjectContainers>
@@ -74,6 +129,8 @@ fn an_unread_encrypted_external_target_is_not_an_actual_placement_contributor() 
     )?;
     let leaf = placement(&catalog, LEAF)?;
     let position = proof::present(leaf, "position", &json!([0.0, 0.0, 0.0]), Some(false))?;
+    let radius = proof::cell(leaf, "planetRadius", "unreadable")?;
+    assert_eq!(at(radius, "/sourceSetComplete")?, false);
     let name = proof::cell(leaf, "entityName", "absent")?;
     assert_eq!(
         at(name, "/sourceSetComplete")?,

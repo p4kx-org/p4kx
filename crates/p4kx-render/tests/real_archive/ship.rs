@@ -16,6 +16,17 @@ use p4kx_settings::ModelMaterials;
 
 const VIEW_HEIGHT_PIXELS: f32 = 720.0;
 
+const HOOKS: Hooks<'static> = Hooks {
+    cancelled: &|| false,
+    progress: &|_| {},
+};
+
+#[derive(Clone, Copy)]
+enum View {
+    Interior,
+    Exterior(ModelMaterials),
+}
+
 pub(super) struct Ship {
     pub(super) tree: EntityNode,
     pub(super) assembly: Assembly,
@@ -24,6 +35,18 @@ pub(super) struct Ship {
 
 impl Ship {
     pub(super) fn with_interior(name: &str, lod: u32) -> Result<Self, Box<dyn Error>> {
+        Self::load(name, lod, View::Interior)
+    }
+
+    pub(super) fn exterior(
+        name: &str,
+        lod: u32,
+        mode: ModelMaterials,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::load(name, lod, View::Exterior(mode))
+    }
+
+    fn load(name: &str, lod: u32, view: View) -> Result<Self, Box<dyn Error>> {
         let archive = Archive::open_with_key(
             p4kx_testkit::real_archive_path()?,
             Some(p4kx_testkit::real_archive_key()?),
@@ -45,6 +68,21 @@ impl Ship {
             &ForgePalettes::new(&forge),
             &AssemblyOptions::default().with_lod(lod),
         )?;
+        if let View::Exterior(materials) = view {
+            let scene = AssemblyScene::build_observed(
+                &hull,
+                &BuildOptions {
+                    materials,
+                    textures: Some(&models.textures()),
+                },
+                &HOOKS,
+            )?;
+            return Ok(Self {
+                tree,
+                assembly: hull,
+                scene,
+            });
+        }
         let interior = EntityInterior::build_with_models(
             &archive,
             &hull,
@@ -60,10 +98,7 @@ impl Ship {
                 materials: ModelMaterials::Colours,
                 textures: None,
             },
-            &Hooks {
-                cancelled: &|| false,
-                progress: &|_| {},
-            },
+            &HOOKS,
         )?;
         Ok(Self {
             tree,

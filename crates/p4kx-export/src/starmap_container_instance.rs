@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::proof::{ChildNames, PlacementStep, container_route_uses};
+use super::terrain::Terrain;
 use crate::catalog_read::original::{
     AuthoredEntryPath, EntryCapture, EntryXml, PhysicalEntryRef, XmlNodeSource,
 };
@@ -20,6 +21,7 @@ pub(crate) struct ContainerFile {
     reference: SourcedValue<PhysicalEntryRef>,
     path: SourcedValue<HealthText>,
     root: XmlNodeSource,
+    pub(crate) terrain: Terrain,
     pub(crate) location_physics: crate::location_physics::GridRead,
 }
 
@@ -28,7 +30,6 @@ impl ContainerFile {
         &self.reference
     }
 
-    #[cfg(test)]
     pub(crate) fn descriptor_selector(&self) -> Result<SourceUse, CatalogError> {
         self.root.selected()
     }
@@ -43,6 +44,7 @@ impl ContainerFile {
             reference: receipt.physical_reference(capture)?.into_cell(sources),
             path: receipt.physical_path()?.into_cell(sources),
             root: xml.node_source(xml.root())?,
+            terrain: Terrain::read(xml)?,
             location_physics: crate::location_physics::GridRead::Unavailable,
         })
     }

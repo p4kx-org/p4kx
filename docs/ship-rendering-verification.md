@@ -55,6 +55,68 @@ reproduce live camera, mirror or display feeds.
   mount appeared at LOD 0 or 1 with either Interior setting. The Railen at LOD 1
   with Interior off did not reproduce the protruding purple faces on this base.
 
+## Ship material comparison with 0.5.2
+
+An offscreen replay of HOTFIX 4.10.201.48085 reproduced the white panels and the
+Railen obstruction in 0.5.2. The same replay used the renderer from `350d66e43`
+on HOTFIX and LIVE 5.0.205.33738. Each run drew 156 nonempty 960 × 600 Vulkan
+frames across 30 configurations. The comparisons used the default loadout and
+vehicle appearance, matching Colours and Textures cameras and no docked craft.
+
+- Both views (azimuth/elevation 140°/25° and −40°/−14°) covered all 18 reported
+  classes. Controls included the base Gladius, Hornet F7A Mk II and Cutlass Black.
+  The Hammerhead GS ran with Interior off and on. The Cutlass ran with Interior
+  at LOD 0 and 1. The Caterpillar, Tyilui and Railen ran at both levels too.
+- The Railen and Phoenix GS also ran at 90°/4°, −105°/12° and 25°/35°. The
+  Phoenix GS covered both Interior settings at both levels. The original
+  displacement and the missing Idris-M deck did not recur in the placement
+  checks. The Phoenix GS aft mount and roof turret are distinct parts.
+- At LOD 1 the Railen cargo rack uses `Glow_Airshield_Alpha` in slot 37.
+  Its opacity of 0.02 falls below the alpha cutoff of 1. The renderer clips
+  that range in both modes and keeps `Paint_Base` and the surrounding trim.
+  The old Colours frame at 140°/25° had 2,526 purple pixels. The corresponding
+  current frames had none across all five angles and both modes. The comparison
+  counted eight-bit pixels with B > 110, B − G > 60, B − R > 32 and R − G > 15.
+
+The material trace followed the slots used by the meshes through palette and layer
+selection. White diffuse multipliers can carry dark paint. Tyilui slot 34
+(`panel_holographic`) starts at unit RGB and the two-layer preview has a linear
+base near 0.022 per channel. Railen slot 55 (`Paint_Base`) has a linear base
+near 0.040. The Caterpillar's `engine` uses its two layers and palette. On the
+Gladius, slot 21 (`primary_hardsurface`) gets linear RGB (0.202, 0.238, 0.162)
+on the base ship and (0.125, 0.120, 0.056) on the Valiant. The viewer samples
+mapped colours in Colours mode and retains the images in Textures mode.
+An untextured white marking keeps its authored colour.
+
+Additional HOTFIX draw ranges at the reported levels are listed below. Slot numbers
+are zero-based. The values are linear preview bases before texture sampling and
+lighting, rounded to three decimals. A single number denotes equal RGB components.
+
+| Ship | Part and material slot | Preview base |
+| --- | --- | --- |
+| Idris-M | Front left gear, 6 `Mid_Panel` | 0.301, 0.301, 0.279 |
+| Hammerhead GS | Left gear, 7 `Metal_Flat_Light` | 0.198 |
+| Tiburon | Left gear, same library and slot as Hammerhead GS, different palette | 0.033, 0.033, 0.038 |
+| Redeemer | Front left gear, 10 `ext_panel_painted_primary` | 0.047, 0.044, 0.044 |
+| Retaliator | Hull, 1 `white_gears` | 0.191, 0.147, 0.123 |
+| Guardian Military | Hull, 65 `Tilable_Paint_Mat_Dark_A` | 0.023 |
+| Starlancer MAX | Hull, 54 `HS_Panel_Paint_Primary_A` | 0.319, 0.332, 0.352 |
+| Hull C | Hull, 37 `HS_Trim_Metal_A` | 0.032 |
+| Constellation Phoenix GS | Hull, 26 `ext_hull_paint_b2` | 0.296 |
+| Constellation Taurus GS | Hull, 23 `ext_hull_paint_a1` | 0.124 |
+| Galaxy and Polaris | Hull, 54 `Panel_LF_Paint_Primary` | 0.024 |
+| Starlifter M2 | Hull, 24 `Ext_Primary_B` | 0.080, 0.095, 0.112 |
+| Caterpillar | Hull, 2 `painted_metal_a` | 0.153, 0.037, 0.036 |
+| Prowler Utility | Hull, 31 `painted_metal_04` | 0.012 |
+
+The old 140°/25° Colours frames at LOD 1 had 3,531 pixels on the Caterpillar
+and 4,191 on the Tyilui with all three channels at least 200. Both current
+frames had zero under that lighting. Pixel counts are a visual diagnostic.
+Changes in lighting also affect them. They cannot establish paint identity.
+No current scene dropped a part at render time. The Tyilui still reported
+one missing texture at both levels on both builds. Missing source maps and
+unresolved assembly references are separate from the observed slot choices.
+
 ## Fleet baseline and representation limits
 
 - Javelin textured GLBs with Interior used 701, 687, 660 and 598 images at LODs

@@ -17,6 +17,7 @@ use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_containers::jump_endpoint::JumpEndpoint;
 use crate::starmap_containers::location_instance::LocationInstance;
 use crate::starmap_containers::proof::{PlacementProof, PlacementStep};
+use crate::starmap_containers::terrain::Radius;
 #[cfg(test)]
 use crate::starmap_containers::unresolved::UnresolvedContainerLink;
 use crate::starmap_index::Index;
@@ -359,6 +360,8 @@ impl System<'_> {
                 proof: PlacementProof {
                     root: Arc::clone(&self.root),
                     last: Arc::clone(last),
+                    radius: Radius::resolve(child, self.archive, self.index, self.bodies)?
+                        .map(Arc::new),
                 },
             },
         ));

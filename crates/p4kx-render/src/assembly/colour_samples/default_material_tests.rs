@@ -3,7 +3,7 @@
 
 use p4kx_extraction::model::Material;
 use p4kx_settings::ModelMaterials;
-use p4kx_testkit::{ArchiveBuilder, TestEntry};
+use p4kx_testkit::{ArchiveBuilder, TestEntry, TestMtl, TestMtlMaterial};
 
 use super::{Samples, TestResult};
 use crate::assembly::{AssemblyScene, Item};
@@ -31,6 +31,41 @@ fn ship(library: Option<&[u8]>, default: Option<&[u8]>) -> ArchiveBuilder {
 fn hull(scene: &AssemblyScene) -> &[Item] {
     let range = &scene.draws.first().expect("ship hull").items;
     &scene.items[range.start as usize..range.end as usize]
+}
+
+#[test]
+fn a_white_detail_keeps_its_colour_next_to_a_mapped_white_multiplier() -> TestResult {
+    let library = TestMtl::multi(&[
+        TestMtlMaterial::new("unused"),
+        TestMtlMaterial::new("wheel")
+            .shader("Illum")
+            .diffuse([1.0; 3])
+            .texture("TexSlot1", "objects/test/rubber_diff.tif"),
+        TestMtlMaterial::new("marking")
+            .shader("Illum")
+            .diffuse([1.0; 3]),
+    ]);
+    let archive = super::without_ship_library().entry(TestEntry::stored(
+        "Data/Objects/Test/ship.mtl",
+        library.cryxml(),
+    ));
+    for mode in [ModelMaterials::Colours, ModelMaterials::Textures] {
+        let scene = super::build(&archive, mode, &Samples::default())?;
+        let [wheel, marking] = hull(&scene) else {
+            return Err("both wheel and marking must remain visible".into());
+        };
+        assert_eq!(marking.colour, [1.0; 4], "authored white in {mode:?}");
+        assert_eq!(marking.library_slot, Some(2));
+        assert_eq!(wheel.library_slot, Some(1));
+        match mode {
+            ModelMaterials::Colours => assert_eq!(wheel.colour[1], 0.0, "green sample"),
+            ModelMaterials::Textures => {
+                assert_eq!(scene.groups[wheel.group as usize].texture, Some(0));
+                assert_eq!(scene.groups[marking.group as usize].texture, None);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

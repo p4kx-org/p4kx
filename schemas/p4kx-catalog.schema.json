@@ -152856,6 +152856,9 @@
         "placedUnderGuid": {
           "$ref": "#/$defs/SourcedValueOfGuid"
         },
+        "planetRadius": {
+          "$ref": "#/$defs/SourcedValueOfdouble"
+        },
         "position": {
           "$ref": "#/$defs/SourcedValueOfArray_size_3_of_double"
         },
@@ -152868,6 +152871,7 @@
         "objectGuid",
         "objectRecordIndex",
         "placedUnderGuid",
+        "planetRadius",
         "position",
         "system"
       ],
