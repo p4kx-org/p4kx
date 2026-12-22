@@ -30896,6 +30896,10 @@
           "$ref": "#/$defs/SourcedValueOfuint32",
           "description": "The smallest item size the port takes and its original source."
         },
+        "mountFlags": {
+          "$ref": "#/$defs/SourcedValueOfPortMountFlags",
+          "description": "Declared editability and spelling diagnostics from the effective port flags."
+        },
         "name": {
           "$ref": "#/$defs/SourcedValueOfstring",
           "description": "The port name, as the Loadout or the port definition spells it."
@@ -30948,6 +30952,7 @@
         "itemGuid",
         "maxSize",
         "minSize",
+        "mountFlags",
         "name",
         "portTags",
         "ports",
@@ -36558,6 +36563,32 @@
       ],
       "type": "object"
     },
+    "MountEditability": {
+      "description": "Editability words found together on one effective port.",
+      "oneOf": [
+        {
+          "const": "editable",
+          "description": "Only the editable word is set.",
+          "type": "string"
+        },
+        {
+          "const": "uneditable",
+          "description": "Only the uneditable word is set.",
+          "type": "string"
+        },
+        {
+          "const": "presentUnmarked",
+          "description": "Neither editability word is set in the present list.",
+          "type": "string"
+        },
+        {
+          "const": "conflicting",
+          "description": "Both editability words are set.",
+          "type": "string"
+        }
+      ],
+      "x-p4kx-vocabularyClass": "control"
+    },
     "MountOccurrence": {
       "description": "One selected mount and the effective original flag field at that occurrence.",
       "properties": {
@@ -39753,6 +39784,32 @@
       "required": [
         "subTypes",
         "type"
+      ],
+      "type": "object"
+    },
+    "PortMountFlags": {
+      "description": "Editability and the independent swap condition of a present port flag list.",
+      "properties": {
+        "editability": {
+          "$ref": "#/$defs/MountEditability",
+          "description": "Interpretation of the two editability words."
+        },
+        "swapOnly": {
+          "description": "Whether the list also contains the swap-only word.",
+          "type": "boolean"
+        },
+        "unknownWords": {
+          "description": "Unrecognised words in source order, including repeats.",
+          "items": {
+            "$ref": "#/$defs/UnknownPortWord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "editability",
+        "swapOnly",
+        "unknownWords"
       ],
       "type": "object"
     },
@@ -125635,6 +125692,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfPortMountFlags": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PortMountFlags"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfPowerModifier": {
       "allOf": [
         {
@@ -152016,6 +152203,14 @@
       ],
       "type": "object"
     },
+    "SpellingSuggestion": {
+      "enum": [
+        "editable",
+        "uneditable"
+      ],
+      "type": "string",
+      "x-p4kx-vocabularyClass": "control"
+    },
     "StandingDefinition": {
       "description": "An original standing definition with its authored presentation and progression fields.",
       "properties": {
@@ -156126,6 +156321,29 @@
       "required": [
         "additionalFields",
         "sourceType"
+      ],
+      "type": "object"
+    },
+    "UnknownPortWord": {
+      "properties": {
+        "suggestedEditability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpellingSuggestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Possible spelling correction excluded from the declaration and mount counts."
+        },
+        "word": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suggestedEditability",
+        "word"
       ],
       "type": "object"
     },

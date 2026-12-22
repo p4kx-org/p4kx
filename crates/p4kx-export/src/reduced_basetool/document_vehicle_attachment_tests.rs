@@ -46,7 +46,7 @@ fn observed_item_mounts_keep_the_physical_vehicle_join_despite_a_missing_impleme
     const UNDECLARED_PORT_TARGET: u128 = 5;
     let host = TestEntity::new(1, "FixtureShip", format!("{SHIP_PATH}.xml"))
         .vehicle(MISSING_IMPLEMENTATION, "")
-        .port(TestPort::new("left_mount").flags("$editable $swaponly"))
+        .port(TestPort::new("left_mount").flags("$editable $swaponly invisible"))
         .port(TestPort::new("right_mount").flags("$uneditable"))
         .loadout(TestLoadout::Manual(vec![
             TestLoadoutEntry::reference("left_mount", INSTALLED),
@@ -88,6 +88,14 @@ fn verify_item_mounts(document: &Value) -> TestResult {
     assert_eq!(mounted_counts["state"], "present");
     assert_eq!(mounted_counts["containsEncryptedSource"], false);
     verify_missing_flags(host, without_flags)?;
+    let left = &host["ports"][0];
+    assert_eq!(left["visibility"]["value"], "invisible");
+    assert_eq!(
+        left["mountFlags"]["value"],
+        json!({
+            "editability": "editable", "swapOnly": true, "unknownWords": []
+        })
+    );
     let counts = &mounted_counts["value"];
     assert_eq!(counts["editable"], 1);
     assert_eq!(counts["uneditable"], 1);
@@ -134,6 +142,7 @@ fn verify_missing_flags(host: &Value, without_flags: &Value) -> TestResult {
         .ok_or("mount without a port declaration")?;
     assert_eq!(port["itemGuid"]["containsEncryptedSource"], false);
     assert_eq!(port["flags"]["state"], "absent");
+    assert_eq!(port["mountFlags"], port["flags"]);
     assert_eq!(
         port["flags"].get("containsEncryptedSource"),
         Some(&Value::Null)

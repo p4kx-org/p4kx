@@ -85,6 +85,15 @@ fn classification_partitions_states_and_counts_swap_independently() {
 
 fn check_flags(port: &LoadoutPort, expected: Option<MountFlags>) {
     let mount = port.mount_flags();
+    let mut exported = json!(mount);
+    if expected.is_some() {
+        exported["value"]["unknownWords"] = json!([]);
+    }
+    assert_eq!(
+        json!(port)["mountFlags"],
+        exported,
+        "wire and SDK cells agree"
+    );
     assert_eq!(
         mount.state(),
         port.source_flags().state(),

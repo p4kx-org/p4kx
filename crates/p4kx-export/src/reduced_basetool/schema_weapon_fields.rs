@@ -83,19 +83,7 @@ struct Inputs<'schema> {
 
 impl Inputs<'_> {
     fn cell(&self, value: &Value) -> Value {
-        json!({
-            "type": "object",
-            "required": ["state", "value", "containsEncryptedSource"],
-            "additionalProperties": false,
-            "properties": {
-                "state": self.state,
-                "value": true,
-                "containsEncryptedSource": {"type": ["boolean", "null"]}
-            },
-            "if": {"properties": {"state": {"const": "present"}}},
-            "then": {"properties": {"value": value}},
-            "else": {"properties": {"value": {"type": "null"}}}
-        })
+        super::sourced_cell(self.state, value)
     }
 
     fn index(&self) -> Value {
