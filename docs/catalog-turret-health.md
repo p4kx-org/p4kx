@@ -59,9 +59,23 @@ the flag by itself is insufficient to identify who fires a weapon. The
 files inspected do not settle whether false excludes the pilot in other
 control modes or is an unused default for these mounts.
 
-The remote component supplies no controlling seat identifier. A seat type,
-crew count, attachment path or turret parent alone cannot prove a universal
-seat-to-mount assignment. Preserve specific authored links where available.
+The remote component supplies no controlling seat identifier. Some ship
+ports do supply a link to a controller. In `anvl_paladin`, inspect
+`hardpoint_seat_copilot` under `SItemPortDef.control.SCItemControlSeatParams`.
+Its `userControl` priority group for `WeaponController` lists
+`Remote_Turret_Middle` at 253 with default priority 255. This matches the
+`controllableTag` on `hardpoint_controller_remoteturret_middle`. In
+`rsi_polaris`, `hardpoint_copilot_weapon_controller` and
+`hardpoint_copilot_turret_hangar` both carry `copilotSeat`. The latter
+is a shared tag. It does not by itself resolve a seat or establish priority.
+
+Across the 1,073 spaceship Records, 11,823 of 13,797 `SItemPortDef` entries
+have an empty `controllableTag`. This count includes non-weapon ports.
+`DefaultWeaponGroup` is `UNDEFINED` on 13,782 entries, `Gun1` on 14 and
+`Gun2` on one. Those group names do not identify a seat. Keep explicit
+controller associations where available. Neither the final arbitration
+between controllers nor a general seat-to-mount mapping follows from these
+fields.
 The [control preset](catalog-combat-quality.md#control-group-preset)
 is a user-editable scenario input. No rule establishes actual firing rights.
 
