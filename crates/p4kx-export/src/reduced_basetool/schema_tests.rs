@@ -163,6 +163,35 @@ fn loadout_ports_validate_physical_targets_at_every_depth() -> TestResult {
 }
 
 #[test]
+fn nested_mount_flags_and_visibility_are_additive_typed_cells() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let mount = present(&json!({
+        "editability": "conflicting", "swapOnly": true, "unknownWords": []
+    }));
+    document["catalog"]["loadouts"] = json!([{"ports": [{"ports": [{
+        "mountFlags": mount, "visibility": present(&json!("visible"))
+    }]}]}]);
+    assert!(
+        validator.is_valid(&document),
+        "mixed old and extended ports"
+    );
+    for (field, invalid) in [
+        ("mountFlags/value/editability", json!("fixed")),
+        ("mountFlags/value/swapOnly", json!(1)),
+        ("mountFlags/value/unknownWords", json!([{"word":"other"}])),
+        ("mountFlags/state", json!("absent")),
+        ("visibility/value", json!(false)),
+    ] {
+        let mut malformed = document.clone();
+        let path = format!("/catalog/loadouts/0/ports/0/ports/0/{field}");
+        *malformed.pointer_mut(&path).ok_or("nested port field")? = invalid;
+        assert!(!validator.is_valid(&malformed), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
 fn validates_the_optional_loadout_port_inventory_diagnostic() -> TestResult {
     let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
     let mut document = fixture()?;

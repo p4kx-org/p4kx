@@ -17,6 +17,7 @@ use super::plan;
 use super::selected_tables::is_staged_dataset;
 use super::ship_equipment::LOADOUTS;
 use crate::contract::{SCHEMA_VERSION, Source};
+use crate::contract_loadout::port_mount_flags::PortMountFlags;
 use crate::default_mount_editability::{MountCounts, VehicleMountCounts};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
@@ -26,6 +27,8 @@ use crate::ship_store_pledge::ShipStorePledges;
 mod cargo_occupancy;
 #[path = "schema_jumps.rs"]
 mod jumps;
+#[path = "schema_loadouts.rs"]
+mod loadouts;
 #[path = "schema_scope.rs"]
 mod scope;
 #[path = "schema_shops.rs"]
@@ -67,6 +70,7 @@ pub fn basetool_catalog_schema() -> Value {
     let state = generator.subschema_for::<SourceValueState>();
     let missing_source = generator.subschema_for::<MissingVehicleSource>();
     let guid = generator.subschema_for::<CatalogGuid>();
+    let port_flags = generator.subschema_for::<PortMountFlags<'static>>();
     let counts = generator.subschema_for::<MountCounts>();
     let vehicle = generator.subschema_for::<VehicleMountCounts>();
     let weapon_definitions = weapon_fields::definitions(&mut generator, &state, &guid);
@@ -78,7 +82,10 @@ pub fn basetool_catalog_schema() -> Value {
         mount_editability(&counts, &vehicle),
     );
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
-    definitions.insert("BasetoolLoadoutPort".to_owned(), loadout_port());
+    definitions.insert(
+        "BasetoolLoadoutPort".to_owned(),
+        loadouts::port(&state, &port_flags),
+    );
     definitions.insert(jumps::DIAGNOSTIC.to_owned(), jumps::diagnostic());
     definitions.insert(
         BLUEPRINT_PRODUCT_DIAGNOSTIC.to_owned(),
@@ -155,7 +162,7 @@ fn catalog(
         } else if path == SHIPS {
             properties.insert(path, ship_rows(missing_source));
         } else if path == LOADOUTS {
-            properties.insert(path, loadout_rows(missing_source));
+            properties.insert(path, loadouts::rows(missing_source));
         } else {
             properties.insert(path, rows());
         }
@@ -336,29 +343,19 @@ fn ship_rows(missing_source: &Schema) -> Value {
     })
 }
 
-fn ports() -> Value {
-    json!({"type": "array", "items": {"$ref": "#/$defs/BasetoolLoadoutPort"}})
-}
-
-fn loadout_port() -> Value {
-    let index = diagnostic_cell(
-        "present",
-        json!({"type": "integer", "minimum": 0, "maximum": u32::MAX}),
-        json!({"type": ["boolean", "null"]}),
-    );
+fn sourced_cell(state: &Schema, value: &Value) -> Value {
     json!({
         "type": "object",
-        "properties": {"itemRecordIndex": index, "ports": ports()}
-    })
-}
-
-fn loadout_rows(missing_source: &Schema) -> Value {
-    json!({
-        "type": "array",
-        "items": {
-            "type": "object",
-            "properties": {"portInventoryMissingSource": missing_source, "ports": ports()}
-        }
+        "required": ["state", "value", "containsEncryptedSource"],
+        "additionalProperties": false,
+        "properties": {
+            "state": state,
+            "value": true,
+            "containsEncryptedSource": {"type": ["boolean", "null"]}
+        },
+        "if": {"properties": {"state": {"const": "present"}}},
+        "then": {"properties": {"value": value}},
+        "else": {"properties": {"value": {"type": "null"}}}
     })
 }
 

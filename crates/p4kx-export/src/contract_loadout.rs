@@ -11,6 +11,9 @@ use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::LoadoutAlignment;
 use crate::loadout_owner_value::LoadoutOwnerValue;
 
+#[path = "port_mount_flags.rs"]
+pub(crate) mod port_mount_flags;
+
 #[path = "loadout_sub_types.rs"]
 mod sub_types;
 pub(crate) use sub_types::PortSubTypes;
@@ -86,7 +89,8 @@ pub struct LoadoutPort {
     pub(crate) max_size: SourcedValue<u32>,
     /// The item types the port takes, in stored order; empty when the data names none.
     pub(crate) types: SourcedValue<Vec<PortType>>,
-    /// The flags split at white space without a leading `$`, and their shared source.
+    #[serde(flatten, serialize_with = "port_mount_flags::serialize")]
+    #[schemars(with = "port_mount_flags::PortFlagCells<'static>")]
     pub(crate) flags: SourcedValue<Vec<String>>,
     #[serde(skip)]
     pub(crate) raw_flags: Option<Box<SourcedValue<String>>>,

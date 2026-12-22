@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::cell::Cell;
+use crate::contract_loadout::port_mount_flags::PortMountFlags;
 use crate::contract_loadout::{EntityKind, Loadout, LoadoutPort, PortType};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
@@ -45,6 +46,8 @@ struct Port<'source> {
     max_size: Cell<&'source u32>,
     types: Cell<Vec<AcceptedType<'source>>>,
     flags: Cell<&'source [String]>,
+    mount_flags: Cell<PortMountFlags<'source>>,
+    visibility: Cell<&'static str>,
     #[serde(rename = "portTags")]
     tags: Cell<&'source [String]>,
     required_tags: Cell<&'source [String]>,
@@ -67,6 +70,8 @@ impl<'source> From<&'source LoadoutPort> for Port<'source> {
             types: Cell::from(port.source_types())
                 .map(|types| types.iter().map(AcceptedType::from).collect()),
             flags: Cell::from(port.source_flags()).map(Vec::as_slice),
+            mount_flags: Cell::from(port.source_flags()).map(|words| PortMountFlags::read(words)),
+            visibility: Cell::from(port.source_visibility()).map(|visibility| *visibility),
             tags: Cell::from(port.source_port_tags()).map(Vec::as_slice),
             required_tags: Cell::from(port.source_required_tags()).map(Vec::as_slice),
             item_guid: port.source_item_guid().into(),

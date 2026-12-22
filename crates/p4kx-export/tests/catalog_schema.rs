@@ -363,6 +363,7 @@ fn the_loadout_fields_accept_additions_and_new_closed_values_but_stay_required()
         ("ports", Some("itemGuid")),
         ("ports", Some("itemClassName")),
         ("ports", Some("visibility")),
+        ("ports", Some("mountFlags")),
         ("ports", Some("types")),
         ("ports", Some("dockedVehicle")),
         ("ports", Some("fieldOrigins")),

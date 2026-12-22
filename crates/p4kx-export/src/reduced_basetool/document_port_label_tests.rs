@@ -6,11 +6,13 @@ use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntity, TestEntry, TestInstance,
     TestLoadout, TestLoadoutEntry, TestPort, TestValue,
 };
+use serde_json::{Value, json};
 
 use super::{TestResult, loadouts_in_catalog, publish, readable_entry, readable_ship};
 
 const VEHICLE: &[u8] = br#"<Vehicle><Parts>
     <Part name="hull" class="Animated" mass="12" damageMax="8"><Parts>
+        <Part name="mount" class="ItemPort"><ItemPort flags="$uneditable"/></Part>
         <Part name="spare" class="ItemPort">
             <ItemPort minSize="1" maxSize="2" display_name="@fixture_spare"/>
         </Part>
@@ -18,8 +20,7 @@ const VEHICLE: &[u8] = br#"<Vehicle><Parts>
 </Parts></Vehicle>"#;
 const SLOT: &str = "@port_NameMissileRackSlot01";
 
-#[test]
-fn reduced_loadout_labels_cover_vehicle_and_item_ports_in_both_languages() -> TestResult {
+fn reduced_document() -> TestResult<Value> {
     let scratch = tempfile::tempdir()?;
     let input = scratch.path().join("Data.p4k");
     ArchiveBuilder::new()
@@ -29,7 +30,69 @@ fn reduced_loadout_labels_cover_vehicle_and_item_ports_in_both_languages() -> Te
         .entry(localization(Language::German, "Steckplatz", "Reserve").encrypted())
         .write_to(&input)?;
     let archive = Archive::open_with_key(input, Some(p4kx_testkit::test_key()))?;
-    let document = publish(scratch.path(), &archive)?;
+    publish(scratch.path(), &archive)
+}
+
+#[test]
+fn empty_item_ports_keep_visibility_and_flag_diagnostics_at_every_depth() -> TestResult {
+    let document = reduced_document()?;
+    let [ship, rack, standalone] = loadouts_in_catalog(&document)? else {
+        return Err("expected the ship, its rack and a standalone item".into());
+    };
+    let mount = &ship["ports"][0];
+    assert_eq!(mount["visibility"]["value"], "visible", "vehicle XML wins");
+    assert_eq!(
+        mount["mountFlags"]["value"],
+        json!({
+            "editability": "editable", "swapOnly": false, "unknownWords": []
+        }),
+        "the Record supplies the effective flags"
+    );
+    for slot in [
+        &ship["ports"][0]["ports"][0],
+        &rack["ports"][0],
+        &standalone["ports"][0],
+    ] {
+        assert_eq!(slot["itemGuid"]["value"], Value::Null);
+        assert_eq!(
+            slot["flags"]["value"],
+            json!([
+                "invisible",
+                "eneditable",
+                "£editable",
+                "4uneditable",
+                "£uneditable",
+                "other",
+                "other"
+            ])
+        );
+        assert_eq!(
+            slot["visibility"],
+            json!({
+                "state": "present", "value": "invisible", "containsEncryptedSource": null
+            })
+        );
+        assert_eq!(
+            slot["mountFlags"],
+            json!({
+                "state": "present", "containsEncryptedSource": false,
+                "value": {"editability": "presentUnmarked", "swapOnly": false, "unknownWords": [
+                    {"word": "eneditable", "suggestedEditability": "editable"},
+                    {"word": "£editable", "suggestedEditability": "editable"},
+                    {"word": "4uneditable", "suggestedEditability": "uneditable"},
+                    {"word": "£uneditable", "suggestedEditability": "uneditable"},
+                    {"word": "other", "suggestedEditability": null},
+                    {"word": "other", "suggestedEditability": null}
+                ]}
+            })
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn reduced_loadout_labels_cover_vehicle_and_item_ports_in_both_languages() -> TestResult {
+    let document = reduced_document()?;
     let [ship, rack, standalone] = loadouts_in_catalog(&document)? else {
         return Err("expected the ship, its rack and a standalone item".into());
     };
@@ -91,7 +154,7 @@ fn localization(language: Language, slot: &str, spare: &str) -> TestEntry {
 
 fn database() -> Vec<u8> {
     let ship = readable_ship("")
-        .port(TestPort::new("mount"))
+        .port(TestPort::new("mount").flags("$Invisible Editable"))
         .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
             "mount", 3,
         )]));
@@ -105,6 +168,10 @@ fn database() -> Vec<u8> {
 fn rack(guid: u128, class: &str, key: &str) -> TestEntity {
     let port = TestInstance::new("SItemPortDef")
         .value("Name", TestValue::text("slot"))
+        .value(
+            "Flags",
+            TestValue::text("$invisible eneditable £editable 4uneditable £uneditable other other"),
+        )
         .value("DisplayName", TestValue::text(key));
     TestEntity::new(
         guid,

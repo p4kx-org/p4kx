@@ -69,10 +69,7 @@ fn same_vehicle_port_flags_reach_canonical_items_in_both_provenance_modes() -> T
                 })
                 .ok_or("expected physical port position")?;
             let flags = check::at(occurrence, "/flags")?;
-            assert_eq!(
-                flags,
-                check::at(port(check::at(alpha, "/ports")?, name)?, "/flags")?
-            );
+            check_fixed_port(alpha, name, flags)?;
             assert_eq!(check::at(flags, "/containsEncryptedSource")?, true);
             let raw = check::at(occurrence, "/rawFlags")?;
             assert_eq!(check::at(raw, "/value")?, spelling);
@@ -81,6 +78,21 @@ fn same_vehicle_port_flags_reach_canonical_items_in_both_provenance_modes() -> T
         }
         check_unmounted_item(catalog)?;
     }
+    Ok(())
+}
+
+fn check_fixed_port(alpha: &Value, name: &str, flags: &Value) -> TestResult {
+    let slot = port(check::at(alpha, "/ports")?, name)?;
+    assert_eq!(
+        flags,
+        check::at(slot, "/flags")?,
+        "effective flags on {name}"
+    );
+    let mut expected = flags.clone();
+    *expected.get_mut("value").ok_or("flag list payload")? = json!({
+        "editability": "uneditable", "swapOnly": false, "unknownWords": []
+    });
+    assert_eq!(check::at(slot, "/mountFlags")?, &expected, "{name}");
     Ok(())
 }
 

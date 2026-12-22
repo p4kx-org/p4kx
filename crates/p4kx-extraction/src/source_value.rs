@@ -130,7 +130,10 @@ impl<T> SourcedValue<T> {
 
     /// Projects a borrowed present value and retains its state and source evidence.
     #[must_use]
-    pub fn map_ref<U>(&self, map: impl FnOnce(&T) -> U) -> SourcedValue<U> {
+    pub fn map_ref<'source, U>(
+        &'source self,
+        map: impl FnOnce(&'source T) -> U,
+    ) -> SourcedValue<U> {
         SourcedValue {
             state: self.state,
             value: self.value.as_ref().map(map),

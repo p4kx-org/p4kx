@@ -18,6 +18,9 @@ pub(super) fn loadouts() -> serde_json::Value {
             "subTypes": present(json!([present(json!("Gun"))]))
         }])),
         "flags": present(json!(["uneditable"])), "portTags": present(json!(["Gun"])),
+        "mountFlags": present(json!({
+            "editability": "uneditable", "swapOnly": false, "unknownWords": []
+        })),
         "requiredTags": present(json!(["Mount"])),
         "displayNameKey": source(SourceValue::Absent), "visibility": present(json!("visible")),
         "itemGuid": present(json!("30000000-0000-4000-8000-000000000001")),
@@ -35,6 +38,7 @@ pub(super) fn loadouts() -> serde_json::Value {
             "name": present(json!("hardpoint_turret")), "source": "vehicle",
             "minSize": source(SourceValue::Absent), "maxSize": source(SourceValue::Absent),
             "types": present(json!([])), "flags": source(SourceValue::Absent), "portTags": source(SourceValue::Absent),
+            "mountFlags": source(SourceValue::Absent),
             "requiredTags": source(SourceValue::Absent),
             "displayNameKey": source(SourceValue::Absent), "visibility": present(json!("unspecified")),
             "itemGuid": source(SourceValue::Absent), "itemClassName": source(SourceValue::Absent), "dockedVehicle": false,

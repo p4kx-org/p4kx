@@ -29,8 +29,9 @@ pub struct MountCounts {
 }
 
 /// Editability words found together on one effective port.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(extend("x-p4kx-vocabularyClass" = "control"))]
 #[non_exhaustive]
 pub enum MountEditability {
     /// Only the editable word is set.
@@ -44,7 +45,7 @@ pub enum MountEditability {
 }
 
 /// Editability and the independent swap condition of a present port flag list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct MountFlags {
@@ -56,8 +57,28 @@ pub struct MountFlags {
 
 impl MountFlags {
     pub(crate) fn from_words(words: &[String]) -> Self {
-        let has = |flag: &str| words.iter().any(|word| word.eq_ignore_ascii_case(flag));
-        let editability = match (has("editable"), has("uneditable")) {
+        Self::classify(words, |_| {})
+    }
+
+    pub(crate) fn classify<'source>(
+        words: &'source [String],
+        mut unknown: impl FnMut(&'source str),
+    ) -> Self {
+        let mut editable = false;
+        let mut uneditable = false;
+        let mut swap_only = false;
+        for word in words {
+            if word.eq_ignore_ascii_case("editable") {
+                editable = true;
+            } else if word.eq_ignore_ascii_case("uneditable") {
+                uneditable = true;
+            } else if word.eq_ignore_ascii_case("swaponly") {
+                swap_only = true;
+            } else if !word.eq_ignore_ascii_case("invisible") {
+                unknown(word);
+            }
+        }
+        let editability = match (editable, uneditable) {
             (true, false) => MountEditability::Editable,
             (false, true) => MountEditability::Uneditable,
             (true, true) => MountEditability::Conflicting,
@@ -65,7 +86,7 @@ impl MountFlags {
         };
         Self {
             editability,
-            swap_only: has("swaponly"),
+            swap_only,
         }
     }
 }
