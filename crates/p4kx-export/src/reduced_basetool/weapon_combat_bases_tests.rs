@@ -89,7 +89,7 @@ fn check_sdk(parsed: &ParsedCatalogQueries<'_>, row: &Value) -> TestResult {
         );
         for (index, (mode, kind)) in source.combat_bases.iter().zip(expected).enumerate() {
             assert_eq!(mode.mode_index().value(), Some(&u32::try_from(index)?));
-            assert_eq!(mode.formula_version(), 1);
+            assert_eq!(mode.formula_version(), 2);
             let model = mode.model().value().ok_or("canonical model")?;
             assert_eq!(
                 serde_json::to_value(model)?,
@@ -153,7 +153,7 @@ fn values<'read>(row: &'read Value, kind: &str) -> TestResult<&'read Value> {
         row.pointer("/model/value/type").and_then(Value::as_str),
         Some(kind)
     );
-    assert_eq!(row.get("formulaVersion"), Some(&json!(1)));
+    assert_eq!(row.get("formulaVersion"), Some(&json!(2)));
     assert_eq!(row.pointer("/componentOrdinal/value"), Some(&json!(1)));
     row.pointer("/model/value/values")
         .ok_or_else(|| "mode values".into())

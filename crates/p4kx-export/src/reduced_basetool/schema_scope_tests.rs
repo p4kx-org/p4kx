@@ -7,6 +7,14 @@ use super::{TestResult, basetool_catalog_schema, fixture};
 
 const INVENTORIES: &str = "placements.locationInventories";
 
+const LOADOUT: [&str; 5] = [
+    "configurations.ifcs",
+    "configurations.thrusters",
+    "configurations.turretHealth",
+    "declarations.resourceNetworkLinks",
+    "definitions.resourceNetworkGlobals",
+];
+
 const ADDITIONS: [&str; 6] = [
     "configurations.ammoContainers",
     "configurations.explosives",
@@ -41,7 +49,7 @@ fn remove_manifests(catalog: &mut Value, path: &str) -> TestResult {
 fn legacy() -> TestResult<Value> {
     let mut document = fixture()?;
     let catalog = &mut document["catalog"];
-    for path in ADDITIONS {
+    for path in ADDITIONS.into_iter().chain(LOADOUT) {
         remove_table(catalog, path)?;
         remove_manifests(catalog, path)?;
     }
@@ -57,6 +65,47 @@ fn set_loadout_selection(catalog: &mut Value, selection: &str) -> TestResult {
         .find(|row| row["path"] == "loadouts")
         .ok_or("loadouts")?;
     entry["selection"] = json!(selection);
+    Ok(())
+}
+
+#[test]
+fn the_equipment_profile_keeps_all_loadouts_without_flight_or_power_tables() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    for path in LOADOUT {
+        remove_table(&mut document["catalog"], path)?;
+        remove_manifests(&mut document["catalog"], path)?;
+    }
+    assert!(validator.is_valid(&document));
+    set_loadout_selection(&mut document["catalog"], "shipAndVehicleRoots")?;
+    assert!(!validator.is_valid(&document));
+    Ok(())
+}
+
+#[test]
+fn loadout_cells_require_sourced_flags_and_a_vector_only_for_manual_contacts() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let present = |value| json!({"state":"present","value":value,"containsEncryptedSource":true});
+    let turret = json!({
+        "ownerGuid": present(json!("00000000-0000-4000-8000-000000000001")),
+        "ownerRecordIndex": present(json!(7)),
+        "componentOrdinal": present(json!(0)),
+        "allowVehiclePilot": present(json!(false))
+    });
+    let config = &mut document["catalog"]["configurations"];
+    config["turretHealth"]["rows"] = json!([turret]);
+    assert!(validator.is_valid(&document));
+    let mut invalid = document.clone();
+    invalid["catalog"]["configurations"]["turretHealth"]["rows"][0]["allowVehiclePilot"] =
+        json!(false);
+    assert!(!validator.is_valid(&invalid));
+    for (variant, valid) in [("sdf", true), ("manual", false)] {
+        let section = present(json!({"type":variant}));
+        let radar = present(json!({"crossSectionParams":section}));
+        document["catalog"]["ships"] = json!([{"radarProperties":radar}]);
+        assert_eq!(validator.is_valid(&document), valid, "{variant}");
+    }
     Ok(())
 }
 
@@ -107,7 +156,7 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
             .ok_or("expected coverage entry")?;
         assert_eq!(row["selection"], selection, "selection for {path}");
     }
-    for path in ADDITIONS {
+    for path in ADDITIONS.into_iter().chain(LOADOUT) {
         let mut missing = document.clone();
         remove_table(&mut missing["catalog"], path)?;
         assert!(!validator.is_valid(&missing), "missing {path}");

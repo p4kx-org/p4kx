@@ -5,8 +5,8 @@ use serde_json::{Map, Value, json};
 
 use super::super::selected_tables::{Selection, is_staged_dataset};
 use super::super::{
-    ammo_containers, location_inventories, mining_lasers, missile_tables, mission_localities,
-    resource_containers,
+    ammo_containers, flight, location_inventories, mining_lasers, missile_tables,
+    mission_localities, power_globals, power_pools, resource_containers, turret_health,
 };
 use super::{CONNECTIONS, closed_object, plan};
 
@@ -28,8 +28,13 @@ pub(super) fn completeness() -> Value {
 
 /// Couples table presence to the ordered scope and coverage for each wire profile.
 pub(super) fn profiles() -> Value {
-    let previous: Vec<_> = plan::SELECTION
+    let equipment: Vec<_> = plan::SELECTION
         .into_iter()
+        .filter(|path| !LOADOUT.contains(path))
+        .collect();
+    let previous: Vec<_> = equipment
+        .iter()
+        .copied()
         .filter(|path| !ADDITIONS.contains(path))
         .collect();
     let initial: Vec<_> = previous
@@ -39,10 +44,19 @@ pub(super) fn profiles() -> Value {
         .collect();
     json!({"oneOf": [
         manifests(&plan::SELECTION),
+        manifests(&equipment),
         manifests(&previous),
         manifests(&initial)
     ]})
 }
+
+const LOADOUT: [&str; 5] = [
+    flight::IFCS,
+    flight::THRUSTERS,
+    turret_health::PATH,
+    power_pools::PATH,
+    power_globals::PATH,
+];
 
 const ADDITIONS: [&str; 6] = [
     ammo_containers::PATH,
@@ -54,7 +68,10 @@ const ADDITIONS: [&str; 6] = [
 ];
 
 fn versioned() -> impl Iterator<Item = &'static str> {
-    ADDITIONS.into_iter().chain([location_inventories::PATH])
+    LOADOUT
+        .into_iter()
+        .chain(ADDITIONS)
+        .chain([location_inventories::PATH])
 }
 
 pub(super) fn optional(section: &str, name: &str) -> bool {
@@ -75,13 +92,13 @@ fn presence(path: &str, paths: &[&str]) -> Value {
 
 fn manifests(paths: &[&'static str]) -> Value {
     let tables: Vec<_> = versioned().map(|path| presence(path, paths)).collect();
-    let current = paths == plan::SELECTION;
+    let all_loadouts = paths.contains(&ammo_containers::PATH);
     let coverage: Vec<_> = paths
         .iter()
         .copied()
         .filter(|path| is_staged_dataset(path))
         .map(|path| {
-            let selection = if !current && path == "loadouts" {
+            let selection = if !all_loadouts && path == "loadouts" {
                 json!("shipAndVehicleRoots")
             } else {
                 json!(Selection::for_path(path))

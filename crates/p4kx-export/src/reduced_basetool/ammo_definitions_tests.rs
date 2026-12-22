@@ -26,6 +26,9 @@ const DAMAGE: &str = "DamageBase";
 const INFO: &str = "DamageInfo";
 const PARAMETERS: &str = "DamageParams";
 const OWNER: u128 = 0x1177_0300;
+const PENETRATION: &str = "AmmoPenetrationParams";
+const PIERCE: &str = "BulletPierceabilityParams";
+const DROP: &str = "BulletDamageDropParams";
 const INFO_POINTER: &str = "/projectileParams/value/kind/value/damage/value";
 
 #[derive(Clone, Copy)]
@@ -58,6 +61,7 @@ fn retains_bullet_and_tachyon_damage_by_physical_ammo_record() -> TestResult {
             tachyon.get("recordPath"),
             "physical paths"
         );
+        assert_penetration_and_falloff(bullet, tachyon)?;
         assert_damage_channels(bullet, "bullet", 3.5)?;
         assert_damage_channels(tachyon, "tachyon", 4.5)?;
         assert_non_damage_forms(remainder)?;
@@ -88,6 +92,52 @@ fn malformed_selected_ammo_damage_refuses_the_reduced_slice() -> TestResult {
         );
         Ok(())
     })
+}
+
+fn assert_penetration_and_falloff(bullet: &Value, tachyon: &Value) -> TestResult {
+    let params = at(bullet, "/projectileParams/value/kind/value")?;
+    for (field, expected) in [
+        ("basePenetrationDistance", 1.0),
+        ("nearRadius", 0.0),
+        ("farRadius", 0.5),
+    ] {
+        assert_eq!(
+            at(
+                params,
+                &format!("/penetrationParams/value/{field}/value/finite")
+            )?,
+            &json!(expected)
+        );
+    }
+    assert_eq!(
+        at(
+            params,
+            "/pierceabilityParams/value/maxPenetrationThickness/value/finite"
+        )?,
+        &json!(2.5)
+    );
+    let drop = at(params, "/damageDropParams/value")?;
+    for (channel, expected) in [
+        ("damageDropMinDistance", 3.0),
+        ("damageDropPerMeter", 0.125),
+        ("damageDropMinDamage", 1.0),
+    ] {
+        assert_eq!(
+            at(
+                drop,
+                &format!("/{channel}/value/value/physical/value/finite")
+            )?,
+            &json!(expected)
+        );
+    }
+    assert_eq!(
+        at(
+            tachyon,
+            "/projectileParams/value/kind/value/penetrationParams/state"
+        )?,
+        &json!("absent")
+    );
+    Ok(())
 }
 
 fn assert_damage_channels(row: &Value, kind: &str, physical: f32) -> TestResult {
@@ -194,8 +244,24 @@ fn database(layout: Layout) -> DataForgeBuilder {
         )
         .structure(TestStruct::new(PROJECTILE))
         .structure(
+            TestStruct::new(PENETRATION)
+                .field("basePenetrationDistance", TestType::Single)
+                .field("nearRadius", TestType::Single)
+                .field("farRadius", TestType::Single),
+        )
+        .structure(TestStruct::new(PIERCE).field("maxPenetrationThickness", TestType::Single))
+        .structure(
+            TestStruct::new(DROP)
+                .field("damageDropMinDistance", pointer(DAMAGE))
+                .field("damageDropPerMeter", pointer(DAMAGE))
+                .field("damageDropMinDamage", pointer(DAMAGE)),
+        )
+        .structure(
             TestStruct::new(BULLET)
                 .parent(PROJECTILE)
+                .field("penetrationParams", TestType::Class(PENETRATION.to_owned()))
+                .field("pierceabilityParams", TestType::Class(PIERCE.to_owned()))
+                .field("damageDropParams", pointer(DROP))
                 .field("damage", damage_storage),
         )
         .structure(
@@ -265,7 +331,23 @@ fn ammo(owner: u128, name: &str, projectile: TestValue) -> TestRecord {
 }
 
 fn projectile(class: &str, damage: TestValue) -> TestValue {
-    instance(TestInstance::new(class).value("damage", damage))
+    let shot = TestInstance::new(class).value("damage", damage);
+    if class != BULLET {
+        return instance(shot);
+    }
+    let penetration = TestInstance::new(PENETRATION)
+        .value("basePenetrationDistance", TestValue::Single(1.0))
+        .value("farRadius", TestValue::Single(0.5));
+    let pierce = TestInstance::new(PIERCE).value("maxPenetrationThickness", TestValue::Single(2.5));
+    let drop = TestInstance::new(DROP)
+        .value("damageDropMinDistance", info(3.0))
+        .value("damageDropPerMeter", info(0.125))
+        .value("damageDropMinDamage", info(1.0));
+    instance(
+        shot.value("penetrationParams", instance(penetration))
+            .value("pierceabilityParams", instance(pierce))
+            .value("damageDropParams", instance(drop)),
+    )
 }
 
 fn info(physical: f32) -> TestValue {

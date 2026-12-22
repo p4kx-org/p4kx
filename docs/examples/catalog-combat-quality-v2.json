@@ -1,0 +1,267 @@
+{
+  "fixtureVersion": 1,
+  "formulaVersion": 2,
+  "catalogSchemaVersion": 3,
+  "inherits": "catalog-combat-quality-v1.json",
+  "measuredCases": [],
+  "groups": [
+    {
+      "slot": "pdc",
+      "crewSize": 1,
+      "pdc": true,
+      "allowVehiclePilot": true,
+      "turretBase": false,
+      "holdsMounts": false,
+      "override": null,
+      "expected": "pdc"
+    },
+    {
+      "slot": "gimbal",
+      "crewSize": 1,
+      "pdc": false,
+      "allowVehiclePilot": false,
+      "turretBase": true,
+      "holdsMounts": true,
+      "override": null,
+      "expected": "pilot"
+    },
+    {
+      "slot": "remote",
+      "crewSize": 4,
+      "pdc": false,
+      "allowVehiclePilot": true,
+      "turretBase": true,
+      "holdsMounts": true,
+      "override": null,
+      "expected": "pilot"
+    },
+    {
+      "slot": "nose",
+      "crewSize": 2,
+      "pdc": false,
+      "allowVehiclePilot": false,
+      "turretBase": false,
+      "holdsMounts": false,
+      "override": null,
+      "expected": "nose"
+    },
+    {
+      "slot": "upper",
+      "crewSize": 2,
+      "pdc": false,
+      "allowVehiclePilot": null,
+      "turretBase": true,
+      "holdsMounts": false,
+      "override": null,
+      "expected": "upper"
+    },
+    {
+      "slot": "rack",
+      "crewSize": 2,
+      "pdc": false,
+      "allowVehiclePilot": null,
+      "turretBase": false,
+      "holdsMounts": true,
+      "override": null,
+      "expected": "rack"
+    },
+    {
+      "slot": "wing",
+      "crewSize": 2,
+      "pdc": false,
+      "allowVehiclePilot": null,
+      "turretBase": false,
+      "holdsMounts": false,
+      "override": null,
+      "expected": "pilot"
+    },
+    {
+      "slot": "rear",
+      "crewSize": 3,
+      "pdc": true,
+      "allowVehiclePilot": false,
+      "turretBase": true,
+      "holdsMounts": true,
+      "override": "gunner",
+      "expected": "gunner"
+    }
+  ],
+  "missiles": [
+    {
+      "mounts": [
+        {
+          "energy": 5.0,
+          "physical": 10.0
+        },
+        {
+          "energy": 5.0,
+          "physical": 10.0
+        },
+        {
+          "energy": 0.0,
+          "physical": 2.0
+        }
+      ],
+      "expected": {
+        "state": "complete",
+        "value": {
+          "channels": {
+            "energy": 10.0,
+            "physical": 22.0
+          },
+          "total": 32.0
+        }
+      }
+    },
+    {
+      "mounts": [
+        {
+          "energy": 0.0,
+          "physical": 7.0
+        },
+        null
+      ],
+      "expected": {
+        "state": "partial",
+        "value": {
+          "channels": {
+            "energy": 0.0,
+            "physical": 7.0
+          },
+          "total": 7.0
+        }
+      }
+    }
+  ],
+  "bursts": [
+    {
+      "alpha": {
+        "energy": 0.0,
+        "physical": 7.5
+      },
+      "shotCount": 3,
+      "expected": {
+        "channels": {
+          "energy": 0.0,
+          "physical": 22.5
+        },
+        "total": 22.5
+      }
+    },
+    {
+      "alpha": {
+        "energy": 2.0
+      },
+      "shotCount": null,
+      "expected": null
+    }
+  ],
+  "cargo": [
+    {
+      "slot": "bay",
+      "grids": [
+        {
+          "scu": 4,
+          "miningOnly": false
+        },
+        {
+          "scu": 32,
+          "miningOnly": true
+        }
+      ],
+      "modules": [
+        {
+          "part": "factory",
+          "scu": 8,
+          "expected": {
+            "state": "complete",
+            "value": 12.0
+          }
+        },
+        {
+          "part": "replacement",
+          "scu": 16,
+          "expected": {
+            "state": "complete",
+            "value": 20.0
+          }
+        },
+        {
+          "part": "unknown",
+          "scu": null,
+          "expected": {
+            "state": "partial",
+            "value": 4.0
+          }
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "resource": "power",
+      "direction": "generated",
+      "unit": "powerSegmentResourceUnit",
+      "inputs": [
+        2,
+        3
+      ],
+      "expected": {
+        "state": "complete",
+        "value": 5.0
+      }
+    },
+    {
+      "resource": "power",
+      "direction": "drawn",
+      "unit": "powerSegmentResourceUnit",
+      "inputs": [
+        1,
+        0
+      ],
+      "expected": {
+        "state": "complete",
+        "value": 1.0
+      }
+    },
+    {
+      "resource": "power",
+      "direction": "drawn",
+      "unit": "standardResourceUnit",
+      "inputs": [
+        8,
+        null
+      ],
+      "expected": {
+        "state": "partial",
+        "value": 8.0
+      }
+    },
+    {
+      "resource": "cooling",
+      "direction": "generated",
+      "unit": "standardResourceUnit",
+      "inputs": [
+        6,
+        7
+      ],
+      "expected": {
+        "state": "complete",
+        "value": 13.0
+      }
+    },
+    {
+      "resource": "cooling",
+      "direction": "drawn",
+      "unit": "standardResourceUnit",
+      "inputs": [
+        4,
+        1
+      ],
+      "expected": {
+        "state": "complete",
+        "value": 5.0
+      }
+    }
+  ]
+}

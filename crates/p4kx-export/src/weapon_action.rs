@@ -229,7 +229,7 @@ impl<'source> WeaponActionKind<'source> {
 pub(crate) struct ShotInputs<'source> {
     launch_params: SourcedValue<WeaponLauncher<'source>>,
     fire_rate: SourcedValue<i32>,
-    heat_per_shot: SourcedValue<ResourceFloat32>,
+    pub(crate) heat_per_shot: SourcedValue<ResourceFloat32>,
     wear_per_shot: SourcedValue<ResourceFloat32>,
     authored: SourceArenaOutput<'source>,
 }
@@ -271,9 +271,9 @@ impl<'source> ShotInputs<'source> {
 pub(crate) struct RapidAction<'source> {
     #[serde(flatten)]
     shot: ShotInputs<'source>,
-    fire_during_spin_up: SourcedValue<bool>,
-    spin_up_time: SourcedValue<ResourceFloat32>,
-    spin_down_time: SourcedValue<ResourceFloat32>,
+    pub(crate) fire_during_spin_up: SourcedValue<bool>,
+    pub(crate) spin_up_time: SourcedValue<ResourceFloat32>,
+    pub(crate) spin_down_time: SourcedValue<ResourceFloat32>,
     spin_param: SourcedValue<&'source str>,
     audio_loop_time_between_first_shots: SourcedValue<ResourceFloat32>,
 }

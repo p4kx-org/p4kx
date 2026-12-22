@@ -87,13 +87,13 @@ pub(super) fn calculate(
 }
 
 #[derive(Default)]
-struct ValueSum<T> {
+pub(super) struct ValueSum<T> {
     value: Option<T>,
     missing: bool,
 }
 
-impl<T: Clone> ValueSum<T> {
-    fn add(&mut self, value: Option<T>, sum: impl FnOnce(&mut T, &T)) {
+impl<T> ValueSum<T> {
+    pub(super) fn add(&mut self, value: Option<T>, sum: impl FnOnce(&mut T, &T)) {
         if let Some(value) = value {
             if let Some(current) = self.value.as_mut() {
                 sum(current, &value);
@@ -105,7 +105,7 @@ impl<T: Clone> ValueSum<T> {
         }
     }
 
-    fn finish(self) -> Metric<T> {
+    pub(super) fn finish(self) -> Metric<T> {
         let state = match (&self.value, self.missing) {
             (Some(_), false) => State::Complete,
             (Some(_), true) => State::Partial,
@@ -116,10 +116,10 @@ impl<T: Clone> ValueSum<T> {
 }
 
 #[derive(Default)]
-struct ChannelSum(ValueSum<Channels>);
+pub(super) struct ChannelSum(ValueSum<Channels>);
 
 impl ChannelSum {
-    fn add(&mut self, value: Option<&ChannelTotal>) {
+    pub(super) fn add(&mut self, value: Option<&ChannelTotal>) {
         self.0.add(
             value.map(|value| value.channels.clone()),
             |existing, contribution| {
@@ -130,7 +130,7 @@ impl ChannelSum {
         );
     }
 
-    fn finish(self) -> Metric<ChannelTotal> {
+    pub(super) fn finish(self) -> Metric<ChannelTotal> {
         let result = self.0.finish();
         let value = result.value.and_then(ChannelTotal::total);
         Metric::new(

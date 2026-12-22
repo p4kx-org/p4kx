@@ -7,7 +7,7 @@ pub(super) const LOCALES: [Language; 2] = [Language::English, Language::German];
 
 pub(super) const FORMAT: &str = "p4kx-basetool-catalog";
 pub(super) const FORMAT_VERSION: u32 = 1;
-pub(super) const SELECTION: [&str; 83] = [
+pub(super) const SELECTION: [&str; 88] = [
     "completeness",
     "configurations",
     "configurations.ammoContainers",
@@ -19,6 +19,7 @@ pub(super) const SELECTION: [&str; 83] = [
     "configurations.durability",
     "configurations.explosives",
     "configurations.facilities",
+    "configurations.ifcs",
     "configurations.itemAttachmentConstraints",
     "configurations.itemPorts",
     "configurations.itemRadars",
@@ -32,12 +33,15 @@ pub(super) const SELECTION: [&str; 83] = [
     "configurations.shieldGenerators",
     "configurations.shopCommodityGlobals",
     "configurations.suitArmor",
+    "configurations.thrusters",
+    "configurations.turretHealth",
     "configurations.vehicleArmor",
     "configurations.weaponActions",
     "contractScenarios",
     "declarations",
     "declarations.blueprintRewardSources",
     "declarations.resourceGroupMembers",
+    "declarations.resourceNetworkLinks",
     "declarations.shopInventoryResolution",
     "definitions",
     "definitions.ammoDefinitions",
@@ -59,6 +63,7 @@ pub(super) const SELECTION: [&str; 83] = [
     "definitions.reputationScopes",
     "definitions.reputationStandings",
     "definitions.resourceGroups",
+    "definitions.resourceNetworkGlobals",
     "definitions.resourceTypes",
     "definitions.shopInventories",
     "definitions.starmapAmenities",

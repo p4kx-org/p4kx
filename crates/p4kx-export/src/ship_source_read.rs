@@ -12,6 +12,7 @@ use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::{CapturedNumber, NumberCapture};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_v3::radar_cross_section::RadarProperties;
 use crate::contract_insurance::ShipInsurance;
 use crate::paint_port::record as record_paint;
 use crate::playability_projection::OwnerProof;
@@ -51,6 +52,7 @@ pub(crate) struct ShipSourceRead<'read, 'source> {
     pub(crate) header: CanonicalRecordHeader<'source>,
     pub(crate) vehicle: Option<&'read StructValue<'source>>,
     pub(crate) presentation: ShipPresentation<'source>,
+    pub(crate) radar_properties: SourcedValue<RadarProperties>,
     pub(crate) crew_size: SourcedValue<ResourceNumber>,
     pub(crate) vehicle_definition: SourcedValue<&'source str>,
     pub(crate) insurance: SourcedValue<Box<ShipInsurance<'source>>>,
@@ -114,6 +116,10 @@ fn read_originals<'read, 'source>(
     )?;
     let (presentation, mut notes) =
         read_presentation(fields, projection, tree, &vehicle, &attachment)?;
+    let signature = SelectedSource::read(originals, "Components", "SSCSignatureSystemParams")?;
+    let radar_properties = fields::selected(fields, &signature, |owner| {
+        RadarProperties::field(owner, &mut notes)
+    })?;
     let crew_size = fields::selected(fields, &vehicle, |owner| {
         owner.authored_number("crewSize", &mut notes)
     })?;
@@ -128,6 +134,7 @@ fn read_originals<'read, 'source>(
         header: CanonicalRecordHeader::read(tree, input.origins())?,
         vehicle: variant.vehicle,
         presentation,
+        radar_properties,
         crew_size,
         vehicle_definition: variant.definition,
         insurance,

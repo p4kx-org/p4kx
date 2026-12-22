@@ -14,12 +14,7 @@ use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::source_value_catalog::SourceRecordReference;
 
-const CROSS_SECTION_TYPES: &[&str] = &[
-    "SSCSignatureSystemCrossSectionParams",
-    "SSCSignatureSystemActorCrossSectionParams",
-    "SSCSignatureSystemManualCrossSectionParams",
-    "SSCSignatureSystemSDFCrossSectionParams",
-];
+use crate::catalog_v3::radar_cross_section::CrossSection;
 
 /// Original radar-contact, signature and scan-bound declarations.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -50,13 +45,7 @@ impl<'source> RadarContact<'source> {
                 notes,
                 BaseSignature::read,
             )?,
-            cross_section_params: source.strong_pointer_to(
-                "crossSectionParams",
-                "SSCSignatureSystemCrossSectionParams",
-                CROSS_SECTION_TYPES,
-                notes,
-                CrossSection::read,
-            )?,
+            cross_section_params: CrossSection::field(source, notes)?,
             emission_modifier_params: source.strong_pointer_to(
                 "emissionModifierParams",
                 "SSCSignatureEmissionBaseModifier",
@@ -84,45 +73,6 @@ impl<'source> RadarContact<'source> {
                 notes,
                 RoomParameters::read,
             )?,
-        })
-    }
-}
-
-/// An authored cross-section alternative.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[schemars(transform = every_field_required)]
-pub(crate) enum CrossSection {
-    Base,
-    Actor,
-    Manual {
-        cross_section: SourcedValue<Box<DamageVector>>,
-    },
-    Sdf,
-}
-
-impl CrossSection {
-    fn read(
-        source: Observed<'_, '_, '_, '_>,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<Self, CatalogError> {
-        Ok(match source.source_type()? {
-            "SSCSignatureSystemCrossSectionParams" => Self::Base,
-            "SSCSignatureSystemActorCrossSectionParams" => Self::Actor,
-            "SSCSignatureSystemManualCrossSectionParams" => Self::Manual {
-                cross_section: source.inline_class(
-                    "crossSection",
-                    &["Vec3"],
-                    notes,
-                    |source, notes| DamageVector::read(source, notes).map(Box::new),
-                )?,
-            },
-            "SSCSignatureSystemSDFCrossSectionParams" => Self::Sdf,
-            _ => return Err(crate::ExportAccountingError::ConflictingSourceDatum.into()),
         })
     }
 }

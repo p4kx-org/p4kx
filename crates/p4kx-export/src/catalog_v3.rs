@@ -7,7 +7,6 @@ pub(crate) use catalog_numeric_modules::{
     catalog_number_capture, catalog_number_diagnostics, catalog_number_health, number_position,
     resource_float, resource_integer, resource_number, resource_value_read,
 };
-
 #[path = "durability_damage.rs"]
 mod authored_damage;
 #[path = "authored_explosion.rs"]
@@ -30,7 +29,6 @@ pub(crate) use industry_modules::{
     mineable_composition_definition, mineable_element_definition, mineable_entity_definition,
     mining_process_catalog,
 };
-
 #[path = "faction_definition.rs"]
 pub(crate) mod faction_definition;
 #[path = "faction_identity_definition.rs"]
@@ -102,6 +100,8 @@ pub(crate) mod npc_spawn_definitions;
 pub(crate) mod prepared_definition;
 #[path = "radar_audio_configuration.rs"]
 pub(crate) mod radar_audio_configuration;
+#[path = "radar_cross_section.rs"]
+pub(crate) mod radar_cross_section;
 #[path = "reputation_blackboard.rs"]
 pub(crate) mod reputation_blackboard;
 #[path = "reputation_context_definition.rs"]

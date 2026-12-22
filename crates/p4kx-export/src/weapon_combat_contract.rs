@@ -17,7 +17,7 @@ use crate::schema_fields::every_field_required;
 pub struct WeaponCombatBase<'source> {
     #[serde(flatten)]
     pub(super) owner: ComponentOwner,
-    #[schemars(range(min = 1, max = 1))]
+    #[schemars(range(min = 1, max = 2))]
     pub(super) formula_version: u8,
     pub(super) units: CombatUnits,
     pub(super) mode_index: SourcedValue<u32>,

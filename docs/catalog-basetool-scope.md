@@ -7,10 +7,10 @@ below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
 published paths below and the scope recorded in each document. The current scope covers
-83 paths and 72 completeness entries.
+88 paths and 77 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
-does not establish an empty dataset. The schema also accepts the two complete
+does not establish an empty dataset. The schema also accepts the complete 83-path profile with all Loadouts and 72 entries, and the two complete
 profiles with `shipAndVehicleRoots` Loadouts, with location inventories
 (77 paths and 66 entries) or without them (76 paths and 65 entries). The
 tables, scope and coverage must agree. Update pinned strict validators before importing the
@@ -36,7 +36,7 @@ select the wire contract by the outer format and version. Generate the
 structural schema with `p4kx catalog schema --profile basetool` or Rust's
 `p4kx_export::basetool_catalog_schema()`. It validates the envelope, source
 metadata, required selected datasets, coverage entries, text containers and
-specified source diagnostics for ships, loadouts, jump tables, shops, blueprint
+typed loadout inputs and specified source diagnostics for ships, loadouts, jump tables, shops, blueprint
 presentations, mission titles and template-dependent contract fields. The
 projection tests exercise the selected field shapes and reference joins below.
 
@@ -52,8 +52,8 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 83 accepted dataset and container
-  paths. `catalog.completeness` lists the 72 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 88 accepted dataset and container
+  paths. `catalog.completeness` lists the 77 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all` unless
   the table has a narrower scope.
   `contractLocalities` selects referenced mission localities, `fuelTankOwners`
@@ -147,7 +147,7 @@ unknowns independently of whether a value is available.
 | Dataset | Retained scope |
 | --- | --- |
 | `items` | GUID, class name, Record path, item class, playability, variant link and observed default mount editability. |
-| `ships` | GUID, class name, Record path, name, description, role, career, crew, mass, hull health, size, vehicle kind, `itemPortTags`, `requiredItemTags`, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
+| `ships` | GUID, class name, Record path, name, description, role, career, crew, `radarProperties` including the cross-section variant, mass, hull health, size, vehicle kind, `itemPortTags`, `requiredItemTags`, playability including ATLS, variant, manufacturer and insurance restore, delay, expedite and ship entity fields. |
 | `loadouts` | Ship and vehicle roots plus standalone Items with ports or retained default diagnostics. Resolve installed-part slots recursively. Include names and display keys, accepted types and subtypes, sizes, flags, sourced [`mountFlags` and `visibility`](catalog-loadout-editability.md) even on empty ports, tags and required tags, resolved item GUID and class, source, unresolved state and issues. For a resolved attachment with a physical target, `itemRecordIndex` carries the target Record index as a sourced cell at any depth. Empty and unresolved ports omit it. Standalone rows describe the Item's own defaults independently of vehicle overrides. Omit `sourceConstraints`. |
 | `paints` | Item GUID and associated Ship GUIDs. |
 | `shipStorePledges` | Snapshot identity, RSI ID, slug, store name, manufacturer code, production status and the other pledge fields. |
@@ -212,17 +212,84 @@ to report its canonical coverage for these Loadouts.
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
 | `itemRadars` | Aim-assist minimum and maximum assignment distances. |
 | `jumpPointConfigurations` | Original largest admitted ship size link and the verified `largestShipSizeCode` when available. |
+| `ifcs` | Physical flight control components, speed limits, angular velocity and both afterburner blocks. |
 | `miningLasers` | All ship and personal mining laser components on exported Items. Test and template Records outside the Item catalog are excluded. Join `ownerGuid` to `definitions.items` by `guid`. Use `ownerRecordIndex` and `componentOrdinal` to distinguish physical components. Keep `throttleLerpSpeed`, `throttleMinimum`, `usesPowerThrottle`, `miningLaserModifiers` and `filterParams`. |
 | `missileConfigurations` | Join to `explosives` by `ownerRecordIndex` and `componentOrdinal` with the same `ownerGuid`. Keep `guidance` (`linearSpeed`, `boostPhaseDuration`, `fuelTankSize`) and `targeting` (`trackingSignalType`, `lockTime`, `lockRangeMin`, `lockRangeMax`, `lockingAngle`). |
 | `missionBoards` | Board type and faction links. |
 | `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
-| `resourceComponents` | Resource state names, deltas and power ranges. |
+| `resourceComponents` | Resource state names, deltas, power ranges and `signatureParams`. Each of `EMSignature` and `IRSignature` retains `nominalSignature` and `decayRate` per state. Inspect the enclosing cells for missing declarations. |
 | `resourceContainers` | Fuel tank owners only. Match a resolved port's `itemRecordIndex` and `itemGuid` to `ownerRecordIndex` and `ownerGuid` in the same catalog. If the index is missing, use a GUID only when it identifies a single owner. Leave conflicting or ambiguous matches unresolved. Keep the component ordinal. Preserve `capacity` with its unit `kind`, `sourceType` and `centiSCU`, `microSCU` or `standardCargoUnits` amount. Keep ordered `inclusiveResources` and `inclusiveGroups` links. Count each mounted occurrence separately. No derived total. |
 | `shieldGenerators` | Maximum health, regeneration, delays, decay, four reserve ratios, stun parameters and ordered absorption and resistance ranges. |
 | `shopCommodityGlobals` | Automated loading base and box-size prices by SCU. |
 | `suitArmor` | Damage-resistance macro link. |
+| `thrusters` | Physical thruster components with `thrusterType`, `thrustCapacity` and `thrustCapacityNew`. |
+| `turretHealth` | Only the component identity and `allowVehiclePilot`. A null pointer, an absent field and a present `false` remain distinct. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
-| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, heat, spin, weapon regeneration, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+
+### Loadout inputs
+
+Join each physical component through `ownerRecordIndex` and `ownerGuid` to the
+mounted Record in this Build. Keep `componentOrdinal` to distinguish repeated
+components. An installed part contributes once per occurrence. Use the actual
+mounted flight controller for `ifcs`. The two speed limits `scmSpeed` and
+`maxSpeed` and the two boost limits `boostSpeedForward` and `boostSpeedBackward`
+are conventionally displayed in m/s. Keep `maxAngularVelocity` as authored X/Y/Z.
+Both `afterburner` and `afterburnerNew` carry `afterburnAngVelocityMultiplier`
+(X/Y/Z), `capacitorMax`, `capacitorRegenPerSec`, `capacitorRegenDelayAfterUse`,
+`capacitorAfterburnerIdleCost`, `capacitorAfterburnerLinearCost` and
+`capacitorAfterburnerAngularCost`. See [flight units and selection](catalog-flight-configurations.md#units-and-selection).
+Pool sizes and component signatures are declarations. The export does not
+simulate allocation, cooling or a combined signature.
+
+On `ships[].radarProperties.value.crossSectionParams.value`, inspect `type`.
+Only `manual` carries a `crossSection` cell with sourced `x`, `y`, `z`. The
+`sdf`, `base` and `actor` variants carry no manual vector. The same selection
+is available on full Ship rows. A missing contact has its own outer state.
+
+On a weapon component, `weaponRegenConsumerParams` holds `initialRegenPerSec`,
+`maxRegenPerSec`, `requestedRegenPerSec`, `maxAmmoLoad`, `requestedAmmoLoad`,
+`regenerationCooldown` and `regenerationCostPerBullet`. The three rates are
+per second and the cost is per bullet. No physical unit for the underlying
+resource, cooldown or cross-section axes is established by these declarations.
+An empty pointer carries no values. The full weapon row has the same block.
+Each `actionNodes[].kind.value` of type `single`, `rapid` or `burst` includes
+`heatPerShot`. Rapid also includes `fireDuringSpinUp`, `spinUpTime` and
+`spinDownTime`. Follow child indices for nested actions. Join ammunition using
+[the selected action and physical ammo Record](catalog-combat-quality.md#weapon-projection).
+
+On `projectileParams.value.kind.value`, read `penetrationParams` for
+`basePenetrationDistance`, `nearRadius` and `farRadius`. Bullet also carries
+`pierceabilityParams.maxPenetrationThickness` and three damage payloads under
+`damageDropParams` named `damageDropMinDistance`, `damageDropPerMeter` and
+`damageDropMinDamage`. Unwrap each sourced cell before reading the next member.
+The same damage variants and per-channel states apply as for direct damage.
+
+LIVE 5.0.205.33738 (change 13468618) has 130 populated regeneration blocks
+and 116 null pointers among 246 weapons under `scitem/ships/weapons`.
+All seven Singles occur 130 times. The 1,073 Records under `entities/spaceships`
+contain 1,024 manual and 49 SDF declarations. These counts describe the source
+folders before Catalog eligibility filters.
+
+In a full reduced export of that Build, 129 selected ship weapon components
+retain regeneration. The source-only `BEHR_LaserCannon_S7_Idris_M_Dummy`
+is outside the selected weapon rows. Two personal fire extinguisher variants
+also have regeneration, giving 131 populated cells among 929 weapons. The
+1,049 selected Ship rows span more than the spaceship folder and include
+995 manual, 45 SDF and 9 actor contacts. Compare counts only within the
+same selection.
+
+The default `ORIG_315p` Loadout joins to one `Controller_Flight_ORIG_315p`
+at component ordinal 4, with SCM 258 and maximum speed 1,460. It has 15
+mounted thrusters. Its first three power pools are WeaponGun (size 4),
+Shield (maximum count 2) and FlightController (maximum count −1).
+All 484 turret components retain the pilot cell, including 313 null pointers.
+See [pilot access](catalog-turret-health.md#pilot-access-and-control-groups).
+
+The rapid action on `TOAG_LaserGatling_S2` joins to
+`toag_lasergatling_s2_ammo` with heat 0, spin-up 0.167 and base penetration
+0.0375. The 173 Bullet declarations under `ammoparams/vehicle` have null
+`damageDropParams` pointers. A null pointer supplies no falloff curve.
 
 ### Mining laser values
 
@@ -240,6 +307,7 @@ reading them. Absence, a null reference and a present zero are distinct.
 | --- | --- |
 | `blueprintRewardSources` | Contract identity and title reference, chance and Blueprint Pool GUID. |
 | `resourceGroupMembers` | Ordered member Resource Types and child groups. |
+| `resourceNetworkLinks` | Physical port containers with `resourceNetworkPowerPools` only. Keep `maxDefaultDistribution` and `itemPools` in slot order including nulls. Each pool retains its concrete `sourceType`, `itemType`, `poolSize` and `maxItemCount`. Signed counts include zero and negative values. |
 | `shopInventoryResolution` | Per-Shop status, including a diagnostic for a fully surveyed Shop without an observed inventory declaration. |
 
 ## Definitions
@@ -251,7 +319,7 @@ selected data.
 
 | Dataset | Retained scope |
 | --- | --- |
-| `ammoDefinitions` | Damage by type. |
+| `ammoDefinitions` | Direct damage, penetration for Bullet and Tachyon, Bullet pierceability and channel-specific damage falloff. |
 | `blueprintCategories` | Identity. |
 | `blueprintPools` | Ordered Blueprint Record references and weights, retaining duplicates. |
 | `blueprints` | Identity and physical tier join key. |
@@ -270,6 +338,7 @@ selected data.
 | `reputationScopes` | Names, description, initial reputation, ceiling and ordered standings. |
 | `reputationStandings` | Names, description, thresholds, gating, drift value and interval, perk description. |
 | `resourceGroups` | Name. |
+| `resourceNetworkGlobals` | Record identity, `defaultPowerDistributionParams` (fill switch, cooler minimum, pool proportion and weapon, engine and shield defaults), `powerParams.modifiers` with each `sourceType` and `additiveModifier`, `maxPowerToCoolantRatio` and `powerBaseConversionRate`. |
 | `resourceTypes` | Name, density, refined version, groups, default cargo containers, packaging validation, thumbnail paths and entity, and resource properties. |
 | `shopInventories` | Shop ID and ordered inventory IDs, buy and sell prices, current and maximum stock. These values describe design data. |
 | `starmapAmenities` | Name. |

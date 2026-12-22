@@ -13,7 +13,8 @@ use super::component::{self, Component, ComponentKey};
 use super::number::Number;
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::resource_network::{
-    PowerRange, ResourceComponent, ResourcePowerRanges, ResourceState,
+    PowerRange, ResourceComponent, ResourcePowerRanges, ResourceSignatureParams, ResourceState,
+    SignatureEntry,
 };
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::StagedCatalogTable;
@@ -67,6 +68,7 @@ struct State<'read> {
     source_position: Cell<&'read u32>,
     name: Cell<&'read str>,
     deltas: Cell<Vec<Cell<Delta<'read>>>>,
+    signature_params: Cell<Signatures>,
     power_ranges: Cell<Ranges<'read>>,
 }
 
@@ -81,8 +83,46 @@ impl<'read> State<'read> {
             deltas: completeness::list(PATH, &original.deltas, |delta| {
                 Delta::read(delta, resource_targets)
             })?,
+            signature_params: completeness::cell(PATH, &original.signature_params)?
+                .try_map(Signatures::read)?,
             power_ranges: completeness::cell(PATH, &original.power_ranges)?
                 .try_map(Ranges::read)?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Signatures {
+    #[serde(rename = "EMSignature")]
+    em_signature: Cell<Signature>,
+    #[serde(rename = "IRSignature")]
+    ir_signature: Cell<Signature>,
+}
+
+impl Signatures {
+    fn read(original: &ResourceSignatureParams<'_>) -> Result<Self, ReducedError> {
+        Ok(Self {
+            em_signature: completeness::cell(PATH, &original.em_signature)?
+                .try_map(Signature::read)?,
+            ir_signature: completeness::cell(PATH, &original.ir_signature)?
+                .try_map(Signature::read)?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Signature {
+    nominal_signature: Cell<Number<'static>>,
+    decay_rate: Cell<Number<'static>>,
+}
+
+impl Signature {
+    fn read(original: &SignatureEntry<'_>) -> Result<Self, ReducedError> {
+        Ok(Self {
+            nominal_signature: single(&original.nominal_signature)?,
+            decay_rate: single(&original.decay_rate)?,
         })
     }
 }

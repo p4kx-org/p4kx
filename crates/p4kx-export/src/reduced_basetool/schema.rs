@@ -27,6 +27,8 @@ use crate::ship_store_pledge::ShipStorePledges;
 mod cargo_occupancy;
 #[path = "schema_jumps.rs"]
 mod jumps;
+#[path = "schema_loadout_inputs.rs"]
+mod loadout_inputs;
 #[path = "schema_loadouts.rs"]
 mod loadouts;
 #[path = "schema_scope.rs"]
@@ -76,6 +78,10 @@ pub fn basetool_catalog_schema() -> Value {
     let weapon_definitions = weapon_fields::definitions(&mut generator, &state, &guid);
     let mut definitions = generator.definitions().clone();
     definitions.extend(weapon_definitions);
+    definitions.insert(
+        "BasetoolLoadoutInputs".to_owned(),
+        loadout_inputs::schema(&state, &guid),
+    );
     definitions.extend(cargo_occupancy::definitions());
     definitions.insert(
         MOUNT_EDITABILITY.to_owned(),
@@ -122,11 +128,12 @@ fn envelope(definitions: &Map<String, Value>, catalog: &Value) -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs, resolved Loadout Record indices and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, loadout fields, optional mode and declaration inputs, resolved Loadout Record indices and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
-        "allOf": [{"properties": {"catalog": scope::profiles()}}],
+        "allOf": [{"properties": {"catalog": scope::profiles()}},
+            {"properties": {"catalog": {"$ref": "#/$defs/BasetoolLoadoutInputs"}}}],
         "properties": {
             "format": {"const": plan::FORMAT},
             "formatVersion": {"const": plan::FORMAT_VERSION},

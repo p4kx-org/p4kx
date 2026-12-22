@@ -25,12 +25,12 @@ pub(crate) struct TachyonProjectile<'source> {
     damage: SourcedValue<AuthoredDamage<'source>>,
     full_damage_range: SourcedValue<ResourceFloat32>,
     zero_damage_range: SourcedValue<ResourceFloat32>,
-    penetration_params: SourcedValue<AmmoPenetration>,
+    pub(crate) penetration_params: SourcedValue<AmmoPenetration>,
     beam_effects: SourcedValue<Vec<SourcedValue<ProjectileBeamEffect<'source>>>>,
 }
 
 impl<'source> TachyonProjectile<'source> {
-    pub(super) const fn damage(&self) -> &SourcedValue<AuthoredDamage<'source>> {
+    pub(crate) const fn damage(&self) -> &SourcedValue<AuthoredDamage<'source>> {
         &self.damage
     }
 

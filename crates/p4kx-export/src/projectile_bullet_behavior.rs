@@ -21,9 +21,9 @@ use crate::source_fields::FieldError;
     reason = "matches the authored falloff field names"
 )]
 pub(crate) struct BulletDamageDrop<'source> {
-    damage_drop_min_distance: SourcedValue<AuthoredDamage<'source>>,
-    damage_drop_per_meter: SourcedValue<AuthoredDamage<'source>>,
-    damage_drop_min_damage: SourcedValue<AuthoredDamage<'source>>,
+    pub(crate) damage_drop_min_distance: SourcedValue<AuthoredDamage<'source>>,
+    pub(crate) damage_drop_per_meter: SourcedValue<AuthoredDamage<'source>>,
+    pub(crate) damage_drop_min_damage: SourcedValue<AuthoredDamage<'source>>,
 }
 
 impl<'source> BulletDamageDrop<'source> {
@@ -85,7 +85,7 @@ pub(crate) struct BulletPierceability {
     damage_falloff_level1: SourcedValue<ResourceFloat32>,
     damage_falloff_level2: SourcedValue<ResourceFloat32>,
     damage_falloff_level3: SourcedValue<ResourceFloat32>,
-    max_penetration_thickness: SourcedValue<ResourceFloat32>,
+    pub(crate) max_penetration_thickness: SourcedValue<ResourceFloat32>,
 }
 
 impl BulletPierceability {

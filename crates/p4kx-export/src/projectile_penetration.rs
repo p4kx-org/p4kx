@@ -16,9 +16,9 @@ use crate::source_fields::FieldError;
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub(crate) struct AmmoPenetration {
-    base_penetration_distance: SourcedValue<ResourceFloat32>,
-    near_radius: SourcedValue<ResourceFloat32>,
-    far_radius: SourcedValue<ResourceFloat32>,
+    pub(crate) base_penetration_distance: SourcedValue<ResourceFloat32>,
+    pub(crate) near_radius: SourcedValue<ResourceFloat32>,
+    pub(crate) far_radius: SourcedValue<ResourceFloat32>,
 }
 
 impl AmmoPenetration {

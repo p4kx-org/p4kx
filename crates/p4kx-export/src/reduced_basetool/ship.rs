@@ -8,6 +8,7 @@ use super::ReducedError;
 use super::cell::Cell;
 use super::manufacturer::Manufacturer;
 use super::number::Number;
+use super::radar::Radar;
 use super::record_identity::{self, RecordIdentity, Variant};
 use super::selected_texts::TextRefs;
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
@@ -28,6 +29,7 @@ pub(super) struct Ship<'source> {
     description: Cell<&'source GameTextRef>,
     role: Cell<&'source PublicNameRef>,
     career: Cell<&'source PublicNameRef>,
+    radar_properties: Cell<Radar>,
     crew_size: Cell<Number<'source>>,
     mass: VehicleCell<'source, f64>,
     mass_basis: VehicleCell<'source, MassBasis>,
@@ -68,6 +70,7 @@ impl<'source> Ship<'source> {
             description: row.description().into(),
             role: row.role().into(),
             career: row.career().into(),
+            radar_properties: Radar::cell(SHIPS, row.radar_properties())?,
             crew_size: Cell::from(row.crew_size()).map(Number::from),
             mass: VehicleCell::new(row, row.mass(), ShipVehicleField::Metric),
             mass_basis: VehicleCell::new(row, row.mass_basis(), ShipVehicleField::Metric),

@@ -71,7 +71,7 @@ impl<'source> WeaponAction<'source> {
 }
 
 impl<'source> WeaponActionKind<'source> {
-    pub(super) fn shot(&self) -> Option<&ShotInputs<'source>> {
+    pub(crate) fn shot(&self) -> Option<&ShotInputs<'source>> {
         match self {
             Self::Single(shot) => Some(shot),
             Self::Rapid(rapid) => Some(&rapid.shot),

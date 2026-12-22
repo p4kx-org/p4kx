@@ -10,6 +10,7 @@ use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,
 };
 use crate::catalog_v3::authored_fields::ship_source_read::{ShipPlayabilityInputs, ShipSourceRead};
+use crate::catalog_v3::radar_cross_section::RadarProperties;
 use crate::contract::Ship;
 use crate::contract_insurance::ShipInsurance;
 use crate::loadout::ledger::{
@@ -119,6 +120,12 @@ impl<'source> ShipSource<'source> {
     #[must_use]
     pub const fn career(&self) -> &SourcedValue<PublicNameRef> {
         &self.ship.career
+    }
+
+    /// Borrows the selected radar contact and its cross-section variant.
+    #[must_use]
+    pub const fn radar_properties(&self) -> &SourcedValue<RadarProperties> {
+        &self.ship.radar_properties
     }
 
     /// Borrows the original exact crew size.

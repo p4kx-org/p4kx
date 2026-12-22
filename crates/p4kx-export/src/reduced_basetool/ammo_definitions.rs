@@ -10,12 +10,15 @@ use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
 use super::damage::Damage;
+use super::loadout_fields::{self, Scalar};
 use super::record_identity::RecordIdentity;
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::AmmoDefinition;
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
-use crate::catalog_v3::ammo_definition::{AuthoredDamage, AuthoredProjectile, ProjectileDamage};
+use crate::catalog_v3::ammo_definition::{
+    AmmoPenetration, AuthoredDamage, AuthoredProjectile, ProjectileDamage,
+};
 
 pub(super) const PATH: &str = "definitions.ammoDefinitions";
 
@@ -71,11 +74,33 @@ impl Projectile {
     fn read(original: &AuthoredProjectile<'_>) -> Result<Self, ReducedError> {
         let kind = match original.damage() {
             ProjectileDamage::Base => ProjectileKind::Base,
-            ProjectileDamage::Bullet(damage) => ProjectileKind::Bullet {
-                value: DirectDamage::read(damage)?,
+            ProjectileDamage::Bullet(bullet) => ProjectileKind::Bullet {
+                value: Box::new(Bullet {
+                    direct: DirectDamage::read(bullet.damage(), &bullet.penetration_params)?,
+                    damage_drop_params: completeness::cell(PATH, &bullet.damage_drop_params)?
+                        .try_map(|drop| {
+                            Ok::<_, ReducedError>(Falloff {
+                                min_distance: Damage::cell(PATH, &drop.damage_drop_min_distance)?,
+                                per_meter: Damage::cell(PATH, &drop.damage_drop_per_meter)?,
+                                min_damage: Damage::cell(PATH, &drop.damage_drop_min_damage)?,
+                            })
+                        })?,
+                    pierceability_params: completeness::cell(PATH, &bullet.pierceability_params)?
+                        .try_map(|pierce| {
+                        Ok::<_, ReducedError>(Pierce {
+                            max_penetration_thickness: loadout_fields::scalar(
+                                PATH,
+                                &pierce.max_penetration_thickness,
+                            )?,
+                        })
+                    })?,
+                }),
             },
-            ProjectileDamage::Tachyon(damage) => ProjectileKind::Tachyon {
-                value: DirectDamage::read(damage)?,
+            ProjectileDamage::Tachyon(tachyon) => ProjectileKind::Tachyon {
+                value: Box::new(DirectDamage::read(
+                    tachyon.damage(),
+                    &tachyon.penetration_params,
+                )?),
             },
             ProjectileDamage::Countermeasure => ProjectileKind::Countermeasure,
         };
@@ -87,20 +112,69 @@ impl Projectile {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum ProjectileKind {
     Base,
-    Bullet { value: DirectDamage },
-    Tachyon { value: DirectDamage },
+    Bullet { value: Box<Bullet> },
+    Tachyon { value: Box<DirectDamage> },
     Countermeasure,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Bullet {
+    #[serde(flatten)]
+    direct: DirectDamage,
+    damage_drop_params: Cell<Falloff>,
+    pierceability_params: Cell<Pierce>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Falloff {
+    #[serde(rename = "damageDropMinDistance")]
+    min_distance: Cell<Damage>,
+    #[serde(rename = "damageDropPerMeter")]
+    per_meter: Cell<Damage>,
+    #[serde(rename = "damageDropMinDamage")]
+    min_damage: Cell<Damage>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Pierce {
+    max_penetration_thickness: Scalar,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Penetration {
+    base_penetration_distance: Scalar,
+    near_radius: Scalar,
+    far_radius: Scalar,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DirectDamage {
     damage: Cell<Damage>,
+    penetration_params: Cell<Penetration>,
 }
 
 impl DirectDamage {
-    fn read(original: &SourcedValue<AuthoredDamage<'_>>) -> Result<Self, ReducedError> {
+    fn read(
+        original: &SourcedValue<AuthoredDamage<'_>>,
+        penetration: &SourcedValue<AmmoPenetration>,
+    ) -> Result<Self, ReducedError> {
         Ok(Self {
             damage: Damage::cell(PATH, original)?,
+            penetration_params: completeness::cell(PATH, penetration)?.try_map(|params| {
+                Ok::<_, ReducedError>(Penetration {
+                    base_penetration_distance: loadout_fields::scalar(
+                        PATH,
+                        &params.base_penetration_distance,
+                    )?,
+                    near_radius: loadout_fields::scalar(PATH, &params.near_radius)?,
+                    far_radius: loadout_fields::scalar(PATH, &params.far_radius)?,
+                })
+            })?,
         })
     }
 }

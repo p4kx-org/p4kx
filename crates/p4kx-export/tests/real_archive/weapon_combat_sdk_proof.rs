@@ -61,7 +61,7 @@ fn inspect(
         let units = row.units();
         if row.owner().record_index().value() != Some(&witness.owner.record_index())
             || row.owner().component_ordinal().value() != Some(&component)
-            || row.formula_version() != 1
+            || row.formula_version() != 2
             || units.fire_rate() != FireRateUnit::DischargesPerMinute
             || units.alpha() != AlphaUnit::DamagePoints
             || units.nominal_dps() != DpsUnit::DamagePointsPerSecond
