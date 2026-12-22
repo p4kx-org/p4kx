@@ -2266,6 +2266,52 @@ and the derived placement's `placedUnderGuid` can differ.
 | `entityName` | The name of the Child element that places the object. |
 | `placedUnderGuid` | The nearest starmap Record above the placement in the container hierarchy. |
 | `position` | `[x, y, z]` in metres in the frame of the system container, rounded to a millimetre. |
+| `planetRadius` | Physical terrain radius in metres from the target container's main XML, at `ExposedEntities/Entity/@planetRadius`. |
+
+Use `definitions.starmapObjects.parent` for the hierarchy authored in DataForge.
+Use `system` and `position` for the actual location. The placement walk composes each
+Child's local offset through its ancestors' translations and rotations. It records
+the closest **ancestor on that route** with a `starMapRecord` as `placedUnderGuid`,
+skipping intermediate nodes without a Record. Neither link promises the nearest body
+by distance. Compare positions only within the same system.
+
+For distance to a spherical surface, subtract `planetRadius.value` from the distance
+to the centre. Join the placement to its definition by `objectGuid` and `objectRecordIndex`.
+The radius belongs only to the external descriptor selected by that Child. Children
+inside the descriptor do not inherit it. A missing declaration gives `state: "absent"`
+and a null value. Multiple declarations, nonfinite numbers and nonpositive values
+are invalid. The quantum travel `obstructionRadius` describes a larger exclusion
+zone and cannot supply a missing terrain radius. The reduced Basetool profile keeps
+the same field on bound placements.
+
+On LIVE 5.0.205.33738 (change 13468618), all 29 placed planets and moons have a
+radius. Hurston measures 1,000,000 m, Crusader 7,450,010 m and Daymar 295,000 m.
+All three stars lack a radius. The Child for Daymar references `stanton2b.socpak`.
+The neighbouring `stanton2a.socpak` supplies Cellin's 260,000 m.
+
+**Checking parent differences on this build.** Of 707 positioned objects with
+`hideInStarmap` false, 110 have different links. The original XML Record references
+and the container Child routes agree with both exported fields for all 110.
+The first six groups use a star as the Record parent and a more local placement
+frame. The paths below are relative to `Data/ObjectContainers/PU/system/`.
+
+| Record type | Count | Example Record | Record parent | Placement ancestor | Descriptor containing the Child |
+| --- | ---: | --- | --- | --- | --- |
+| Asteroid | 30 | `AsteroidCluster_MiningBase_Stanton1_Medium_01` | StantonStar | Stanton1d | `stanton/stantonsystem.socpak` |
+| Asteroid | 21 | `AsteroidCluster_MiningBase_Stanton4_Medium_12` | StantonStar | Stanton4 | `stanton/stantonsystem.socpak` |
+| Asteroid_ValidQT | 11 | `AsteroidCluster_3Bases_Pyro_Encounter_RegionC_002` | PyroStar | Pyro5 | `pyro/pyrosystem.socpak` |
+| Asteroid_ValidQT | 2 | `AsteroidClusterBase_Pyro_Dungeon_P3_L5` | PyroStar | Pyro3_L5 | `pyro/lagrangepoints/pyro3_l5.socpak` |
+| Manmade_VisibleOnInteraction | 27 | `RR_P2_L4` | PyroStar | Pyro2_L4 | `pyro/lagrangepoints/pyro2_l4.socpak` |
+| Manmade | 7 | `RR_JP_PyroNyx` | PyroStar | JumpPoint_Pyro_Nyx | `pyro/jumppoints/jumppoint_pyro_nyx.socpak` |
+| Outpost | 12 | `Stanton4_MTSecurityCenter4HJ-LVE-A` | Stanton4a | Stanton4 | `stanton/stanton4.socpak` |
+
+The RegionC example has a local offset of approximately
+`[11792992373, -6960021172, 0]` m under Pyro5. Its length explains the
+13,693,669 km separation. The twelve security centres have an apparent source
+inconsistency. Their Records under `starmap/pu/system/stanton/stanton4a/ugf`
+name the moon, yet the planet's descriptor places them near its surface.
+The example is 1,000.923 km from Stanton4's centre. Both authored relationships
+are preserved.
 
 Each placement cell cites its actual original root and XML Child route. Position cites the
 leaf and ancestor translations and the ancestor rotations that affect it. The physical

@@ -9,6 +9,7 @@ use p4kx_extraction::{
     Guid, SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
 };
 
+use super::terrain::Radius;
 use crate::CatalogError;
 use crate::catalog_read::original::{
     AuthoredEntryPath, EntryXml, XmlAttributeSource, XmlNodeSource,
@@ -275,6 +276,7 @@ pub(crate) fn container_route_uses(
 pub(crate) struct PlacementProof {
     pub(crate) root: Arc<[SourceUse]>,
     pub(crate) last: Arc<PlacementStep>,
+    pub(crate) radius: Option<Arc<Radius>>,
 }
 
 #[derive(Debug)]

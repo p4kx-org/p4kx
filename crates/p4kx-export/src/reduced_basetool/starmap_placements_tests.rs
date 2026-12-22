@@ -220,6 +220,7 @@ fn compare_canonical(archive: &Archive, index: u32, row: &Value) -> TestResult {
         "system",
         "entityName",
         "placedUnderGuid",
+        "planetRadius",
         "position",
     ] {
         let selected = row.get(field).ok_or("selected reduced cell")?;

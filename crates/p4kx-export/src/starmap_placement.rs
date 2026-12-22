@@ -30,6 +30,7 @@ pub struct StarmapPlacement {
     entity_name: SourcedValue<String>,
     placed_under_guid: SourcedValue<CatalogGuid>,
     position: SourcedValue<[f64; 3]>,
+    planet_radius: SourcedValue<f64>,
 }
 
 impl StarmapPlacement {
@@ -71,6 +72,7 @@ impl StarmapPlacement {
             entity_name: proof.cell(placement.entity_name, PlacementField::Entity)?,
             placed_under_guid: proof.cell(placement.placed_under_guid, PlacementField::Parent)?,
             position: proof.cell(placement.position, PlacementField::Position)?,
+            planet_radius: proof.planet_radius()?,
         })
     }
 
@@ -102,6 +104,12 @@ impl StarmapPlacement {
     #[must_use]
     pub const fn placed_under_guid(&self) -> &SourcedValue<CatalogGuid> {
         &self.placed_under_guid
+    }
+
+    /// Authored terrain radius in metres for this placement.
+    #[must_use]
+    pub const fn planet_radius(&self) -> &SourcedValue<f64> {
+        &self.planet_radius
     }
 
     /// World-space position in metres at millimetre precision.
@@ -152,6 +160,28 @@ impl<'catalog> PlacementBinding<'catalog> {
             None
         };
         Ok(Self { sources, placed })
+    }
+
+    fn planet_radius(&self) -> Result<SourcedValue<f64>, CatalogError> {
+        let Some((evidence, common)) = &self.placed else {
+            return Ok(self.sources.value(SourceValue::Absent, &[], false));
+        };
+        let mut inputs = Vec::new();
+        let mut value = SourceValue::Absent;
+        let mut complete = true;
+        if let PlacementEvidence::Selected(proof) = evidence {
+            inputs.push(proof.last.child.external_selector()?);
+            if let Some(radius) = &proof.radius {
+                inputs.extend_from_slice(&radius.inputs);
+                value = radius.value.clone();
+                complete = radius.complete;
+            } else {
+                inputs.extend(proof.last.child.unusable_external_name()?);
+            }
+        }
+        Ok(self
+            .sources
+            .value_with_shared_origin(value, common, &inputs, complete)?)
     }
 
     pub(crate) fn cell<T>(

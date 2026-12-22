@@ -49,7 +49,6 @@ impl<'a> Index<'a> {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn find(&self, path: &str) -> Option<usize> {
         match self.candidates(path) {
             [entry] => Some(*entry),

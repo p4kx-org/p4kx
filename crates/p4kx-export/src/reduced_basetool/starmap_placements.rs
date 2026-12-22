@@ -89,6 +89,7 @@ struct Placement<'read> {
     entity_name: Cell<&'read str>,
     placed_under_guid: Cell<&'read CatalogGuid>,
     position: Cell<&'read [f64; 3]>,
+    planet_radius: Cell<&'read f64>,
 }
 
 impl<'read> Placement<'read> {
@@ -118,6 +119,7 @@ impl<'read> Placement<'read> {
             entity_name: completeness::cell(PATH, source.entity_name())?.map(String::as_str),
             placed_under_guid: completeness::cell(PATH, source.placed_under_guid())?,
             position,
+            planet_radius: completeness::cell(PATH, source.planet_radius())?,
         })
     }
 }
