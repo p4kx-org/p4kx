@@ -23,6 +23,13 @@ retains the stored units and ratios. The resistance and absorption slot identity
 zero-based position in the original array. The source evidence leaves damage labels unresolved.
 Every authored slot is kept, including longer arrays and duplicate values.
 
+On LIVE 5.0.205.33738 (change 13468618), all 73 ship Item declarations of
+each array have six entries. Every entry exposes only `Min` and `Max`.
+There is no damage enum, name or per-slot reference in either array. The
+proposed physical, energy, distortion, thermal, biochemical and stun order
+remains unverified. Keep indices 0 through 5 as labels for this Build.
+The named members of `DamageInfo` alone cannot establish the slot order.
+
 Each source-backed value has its own state and encryption receipt. `absent` means the member
 was undeclared and `null` means an explicit source null. A readable empty array is `present`
 with `value: []`. An unreadable or invalid member keeps its diagnostic state. Each structure

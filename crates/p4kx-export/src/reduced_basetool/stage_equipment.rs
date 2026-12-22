@@ -11,9 +11,10 @@ use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::{
     attachable_modifiers, cargo_grids, cargo_placements, damage_resistance_macros,
-    declared_attachment_constraints, declared_ports, durability, entities, item_definitions,
-    manufacturer_definitions, mining_lasers, shield_generators, ship_cargo, ship_equipment,
-    suit_armor, vehicle_armor, wearable_fields,
+    declared_attachment_constraints, declared_ports, durability, entities, flight,
+    item_definitions, manufacturer_definitions, mining_lasers, power_globals, power_pools,
+    shield_generators, ship_cargo, ship_equipment, suit_armor, turret_health, vehicle_armor,
+    wearable_fields,
 };
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::ship_store_pledge::ShipStorePledges;
@@ -67,6 +68,19 @@ fn stage_configurations(
     cancel: Option<&CancelToken>,
     tables: &mut SelectedTables,
 ) -> Result<(), ReducedError> {
+    flight::stage(parsed, scratch, cancel, tables)?;
+    tables.table(
+        power_globals::PATH,
+        power_globals::collect(parsed, scratch, cancel)?,
+    )?;
+    tables.table(
+        power_pools::PATH,
+        power_pools::collect(parsed, scratch, cancel)?,
+    )?;
+    tables.table(
+        turret_health::PATH,
+        turret_health::collect(parsed, scratch, cancel)?,
+    )?;
     let wearables = wearable_fields::collect(parsed, scratch, cancel)?;
     tables.table(wearable_fields::CLOTHING, wearables.clothing)?;
     tables.table(wearable_fields::RADARS, wearables.radars)?;

@@ -114,7 +114,7 @@ fn projectile_combat_keeps_alpha_and_rate_independent_with_exact_origins() -> Te
         "physical",
         "invalid",
     )?;
-    assert_eq!(proof::at(primary, "/formulaVersion")?, &json!(1));
+    assert_eq!(proof::at(primary, "/formulaVersion")?, &json!(2));
     proof::present(primary, "modeIndex", &json!(0), Some(true))?;
     proof::present(secondary, "modeIndex", &json!(1), Some(true))?;
     assert_eq!(

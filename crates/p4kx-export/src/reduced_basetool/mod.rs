@@ -49,12 +49,14 @@ mod durability;
 mod entities;
 mod faction_reputations;
 mod factions;
+mod flight;
 mod gameplay_properties;
 mod inventory;
 mod item;
 mod item_definitions;
 mod jump_inventory;
 mod jump_point_configuration;
+mod loadout_fields;
 mod location_inventories;
 mod manufacturer;
 mod manufacturer_definitions;
@@ -66,7 +68,10 @@ mod mission_titles;
 mod number;
 mod plan;
 mod port_restriction_value;
+mod power_globals;
+mod power_pools;
 mod quantum_drives;
+mod radar;
 mod record_identity;
 mod record_link;
 mod record_targets;
@@ -99,10 +104,12 @@ mod starmap_definitions;
 mod starmap_objects;
 mod starmap_placements;
 mod suit_armor;
+mod turret_health;
 mod vehicle_armor;
 mod weapon_actions;
 mod weapon_combat_bases;
 mod weapon_projectile_ammo_selections;
+mod weapon_regen;
 mod wearable_fields;
 
 pub use self::api::{
@@ -151,6 +158,8 @@ mod item_definitions_tests;
 mod jump_inventory_tests;
 #[cfg(test)]
 mod jump_point_configuration_tests;
+#[cfg(test)]
+mod loadout_fields_tests;
 #[cfg(test)]
 mod mission_board_tests;
 #[cfg(test)]

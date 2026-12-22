@@ -1,10 +1,12 @@
 # Values by Crafting quality
 
-`formulaVersion: 1` governs consumer calculations against Catalog
+`formulaVersion: 2` governs consumer calculations against Catalog
 `schemaVersion: 3`. P4KX supplies authored inputs, Blueprint positions and derived factory
 weapon values. Consumers select equipment, modes, branches and qualities, apply the formula
 and aggregate their selected loadouts. The versioned fixtures describe synthetic builds.
-Measured Crafting results can warrant a new version of the formula contract.
+Version 2 inherits every version 1 calculation, result state and rounding rule.
+The additional installed sums and control preset apply after the consumer resolves
+a scenario. Catalog version 3 and reduced format version 1 retain their wire versions.
 [ADR-0388](adr/0388-versioned-crafting-quality-and-weapon-base-values.md)
 
 ## Quality key and the active recipe
@@ -99,6 +101,18 @@ positions, original modifiers and ranges. Use the per-value provenance rules in
 [ADR-0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md). A caller's
 quality and the contract constants are calculation parameters. A default quality of 500
 still evaluates the modifier. Factory and crafted profiles can give different values at Q500.
+
+### Ship weapon fire rate
+
+On LIVE 5.0.205.33738 (change 13468618), `GPP_Weapon_FireRate` names RPM
+as its display unit. Ship single, rapid and burst fire actions have a compatible
+`fireRate` field. Unit agreement does not prove that the game applies a crafting
+modifier to these actions. Among 1,721 creation Blueprints, 168 reference the
+fire-rate property, all under `fpsgear`. Matching creation `entityClass` GUIDs
+to physical weapon components under `scitem/ships` identified 128 Blueprints.
+None references the property. One cooler Blueprint has an unreadable output
+reference and no fire-rate reference. Leave the crafting mapping for ship
+weapons unverified. Use their authored RPM for the nominal model.
 
 ## Weapon projection
 
@@ -209,7 +223,77 @@ and use its own qualities. Range is a per-mode metric. Separate factory and craf
 configurations can select different parts. Expose missing contributions as partial or
 unavailable; a known subtotal can still be displayed with its state.
 
+## Installed sums in version 2
+
+Start from one resolved scenario and walk mounted occurrences in placement
+order. Recompute the affected subtree after a swap. Do not retain a removed
+part or add the ship's stored aggregate to its components. A repeated part
+counts once at each occupied port. Empty ports contribute nothing. A missing
+required contribution leaves a known subtotal `partial`. With no known
+contribution return `unavailable` and a null value. A known zero counts.
+Retain the source state and identity of each missing contribution. A missing
+channel only invalidates that channel and dependent totals. Use the same
+binary64 arithmetic, checks and channel order as version 1.
+
+| Result | Rule and unit |
+| --- | --- |
+| Installed missile damage | Sum the direct damage vector of each mounted missile once per channel in damage points. Count each occupied rack position, never multiply by the rack capacity. No trigger, hit or detonation prediction. |
+| Installed cargo | Sum the capacity in SCU of each mounted cargo grid with `miningOnly = false`. Exclude mining-only grids. An unknown restriction or capacity is a missing contribution. A module replacement removes all its old grids. |
+| Damage per burst | Multiply each channel of the selected mode's one-discharge alpha by its positive integer `shotCount`. Return damage points per burst. An unavailable count or alpha leaves the product unavailable. The nominal DPS calculation stays independent of burst timing. |
+| Installed power and cooling | Select one resource state per mounted component. Sum generation and draw separately by resource and exact unit kind, preserving power segments, standard, centi and micro units as separate totals. For conversions use each side once under its own resource and unit. Only sum rates explicitly present for that state. Storage capacity, pool counts and alternative states are outside these sums. Never subtract draw from generation. |
+
+An unresolved unit or resource leaves the affected summary incomplete.
+Keep the unresolved contribution outside the known unit buckets. Do not
+guess a conversion or treat an unassigned unit as a new physical unit.
+
+### Control group preset
+
+An explicit user assignment wins. Otherwise classify each topmost slot
+once, carry its group through the entire subtree and stop at the first
+matching rule. A separate group uses the unique top-level port path.
+
+1. A point-defence cannon (PDC) gets a separate group.
+2. With `crewSize = 1`, assign the remaining slots to the pilot.
+3. For a present `allowVehiclePilot`, assign true to the pilot and false
+   to a separate group. A missing or null flag falls through.
+4. A crewed `TurretBase` or a turret holding weapon mounts gets a separate group.
+5. Assign all remaining slots to the pilot.
+
+This preset is a scenario convention. Only the flag and other source operands
+are observed. Even a present flag cannot establish actual firing authority.
+See [pilot access and control groups](catalog-turret-health.md#pilot-access-and-control-groups).
+A consumer claiming to predict seat behavior must label that inference estimated.
+
+### Evidence and measurements
+
+`evidenced` identifies an authored value or a calculation named strictly for
+the operands it combines. `estimated` identifies a prediction of game behavior.
+Keep this label independent of completeness and input provenance.
+
+| Version | Evidenced results and limits |
+| --- | --- |
+| 1 and 2 | Stored rates, damage, beam ranges and shield values. Quality interpolation, multiplier and additive application report the specified recipe arithmetic. The contract does not certify an observed crafting outcome. |
+| 1 and 2 | Direct alpha, nominal continuous DPS, nominal constant-speed flight distance, per-group sums and installed maximum shield health. Each result describes the stated arithmetic under the selected scenario. |
+| 2 | Installed missile damage, cargo, separate generated and drawn resource totals and one burst's damage. No sustained fire, actual delivery, usable hold or resource balance is inferred. |
+
+Version 2 adds no gameplay estimate. An estimate must include its assumption,
+units and formula version. Keep observations in `measuredCases` in the
+[version 2 fixture](examples/catalog-combat-quality-v2.json). It is empty until
+a measurement is available. Each entry must carry a unique `id`, a `build`
+object with `branch`, `version`, `changeNumber` and `buildId`, the
+`formulaVersion`, `metric`, `unit`, `assumption`, the resolved `loadout`
+(port paths, physical part identities, modes, qualities and states), test
+`conditions`, `predicted` value, repeated `observed` numeric samples and
+`tolerance` with absolute and relative bounds. Record the measurement method
+and retain failures. Keep measurements separate from synthetic vectors.
+
 ## Fixtures and importer changes
+
+[Version 2 vectors](examples/catalog-combat-quality-v2.json) inherit the entire
+version 1 file via `inherits`. The reference test replays those cases unchanged.
+The additional normalized inputs cover a cargo module replacement, a mining grid,
+missing contributions, repeated missiles, one burst, separated flow buckets
+and every control rule including an explicit override.
 
 [Catalog combat quality v1 fixtures](examples/catalog-combat-quality-v1.json) have independent
 `fixtureVersion`, `formulaVersion` and `catalogSchemaVersion`. Each case carries Build identity

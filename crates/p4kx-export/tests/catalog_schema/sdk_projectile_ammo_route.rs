@@ -124,7 +124,7 @@ fn combat(archive: &Archive, weapon: u32) -> TestResult<Route> {
                 || owner.combat_bases.iter().enumerate().any(|(index, row)| {
                     row.owner().record_index().value() != Some(&weapon)
                         || row.mode_index().value().copied() != u32::try_from(index).ok()
-                        || row.formula_version() != 1
+                        || row.formula_version() != 2
                         || !matches!(row.units().nominal_dps(), DpsUnit::DamagePointsPerSecond)
                 })
             {

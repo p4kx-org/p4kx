@@ -6,6 +6,16 @@ use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestT
 const ENTITY: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";
 const WEAPON: &str = "SCItemWeaponComponentParams";
+const REGEN: &str = "SWeaponRegenConsumerParams";
+const REGEN_FIELDS: [&str; 7] = [
+    "initialRegenPerSec",
+    "maxRegenPerSec",
+    "requestedRegenPerSec",
+    "maxAmmoLoad",
+    "requestedAmmoLoad",
+    "regenerationCooldown",
+    "regenerationCostPerBullet",
+];
 const ACTION: &str = "SWeaponActionParams";
 const RAPID: &str = "SWeaponActionFireRapidParams";
 const BURST: &str = "SWeaponActionFireBurstParams";
@@ -61,7 +71,7 @@ fn beam(ranges: Ranges) -> (TestStruct, TestValue) {
 
 pub(super) fn database(ranges: Ranges) -> Vec<u8> {
     let (schema, action) = beam(ranges);
-    with_tools(
+    with_tools(with_actions(
         DataForgeBuilder::new()
             .version(8)
             .structure(TestStruct::new(ENTITY).array("Components", pointer(COMPONENT)))
@@ -69,30 +79,16 @@ pub(super) fn database(ranges: Ranges) -> Vec<u8> {
             .structure(
                 TestStruct::new(WEAPON)
                     .parent(COMPONENT)
+                    .field("weaponRegenConsumerParams", pointer(REGEN))
                     .array("fireActions", pointer(ACTION))
                     .field("aimAction", pointer(ACTION)),
             )
-            .structure(TestStruct::new(ACTION))
             .structure(
-                TestStruct::new(RAPID)
-                    .parent(ACTION)
-                    .field("fireRate", TestType::Int32),
-            )
-            .structure(
-                TestStruct::new(BURST)
-                    .parent(ACTION)
-                    .field("fireRate", TestType::Int32),
-            )
-            .structure(TestStruct::new(AIM).parent(ACTION))
-            .structure(
-                TestStruct::new(TOGGLE)
-                    .parent(ACTION)
-                    .field("weaponAction", pointer(ACTION)),
-            )
-            .structure(
-                TestStruct::new(PARALLEL)
-                    .parent(ACTION)
-                    .array("weaponActions", pointer(ACTION)),
+                REGEN_FIELDS
+                    .into_iter()
+                    .fold(TestStruct::new(REGEN), |schema, name| {
+                        schema.field(name, TestType::Single)
+                    }),
             )
             .structure(schema)
             .structure(TestStruct::new(DAMAGE))
@@ -102,7 +98,7 @@ pub(super) fn database(ranges: Ranges) -> Vec<u8> {
                     .field("DamageEnergy", TestType::Single),
             )
             .structure(tractor_schema()),
-    )
+    ))
     .record(
         TestRecord::new(
             0x1177,
@@ -116,6 +112,37 @@ pub(super) fn database(ranges: Ranges) -> Vec<u8> {
         ),
     )
     .build()
+}
+
+fn with_actions(builder: DataForgeBuilder) -> DataForgeBuilder {
+    builder
+        .structure(TestStruct::new(ACTION))
+        .structure(
+            TestStruct::new(RAPID)
+                .parent(ACTION)
+                .field("fireDuringSpinUp", TestType::Bool)
+                .field("spinUpTime", TestType::Single)
+                .field("spinDownTime", TestType::Single)
+                .field("heatPerShot", TestType::Single)
+                .field("fireRate", TestType::Int32),
+        )
+        .structure(
+            TestStruct::new(BURST)
+                .parent(ACTION)
+                .field("heatPerShot", TestType::Single)
+                .field("fireRate", TestType::Int32),
+        )
+        .structure(TestStruct::new(AIM).parent(ACTION))
+        .structure(
+            TestStruct::new(TOGGLE)
+                .parent(ACTION)
+                .field("weaponAction", pointer(ACTION)),
+        )
+        .structure(
+            TestStruct::new(PARALLEL)
+                .parent(ACTION)
+                .array("weaponActions", pointer(ACTION)),
+        )
 }
 
 fn with_tools(builder: DataForgeBuilder) -> DataForgeBuilder {
@@ -166,11 +193,18 @@ fn secondary() -> TestValue {
 fn primary(beam: TestValue) -> TestValue {
     let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
         "weaponActions",
-        TestValue::Array(vec![beam, TestValue::Null]),
+        TestValue::Array(vec![beam, TestValue::Null, rate(RAPID, 300)]),
     ));
+    let regen = REGEN_FIELDS
+        .into_iter()
+        .zip(0_u8..)
+        .fold(TestInstance::new(REGEN), |value, (name, index)| {
+            value.value(name, TestValue::Single(f32::from(index)))
+        });
     let toggle = TestValue::Struct(TestInstance::new(TOGGLE).value("weaponAction", tractor()));
     TestValue::Struct(
         TestInstance::new(WEAPON)
+            .value("weaponRegenConsumerParams", TestValue::Struct(regen))
             .value(
                 "fireActions",
                 TestValue::Array(vec![rate(RAPID, 540), toggle, parallel]),
@@ -209,7 +243,16 @@ fn tractor_values() -> [(&'static str, f32); 7] {
 }
 
 fn rate(kind: &str, rate: i32) -> TestValue {
-    TestValue::Struct(TestInstance::new(kind).value("fireRate", TestValue::Int32(rate)))
+    let shot = TestInstance::new(kind)
+        .value("fireRate", TestValue::Int32(rate))
+        .value("heatPerShot", TestValue::Single(1.25));
+    TestValue::Struct(if kind == RAPID {
+        shot.value("fireDuringSpinUp", TestValue::Bool(false))
+            .value("spinUpTime", TestValue::Single(0.5))
+            .value("spinDownTime", TestValue::Single(0.75))
+    } else {
+        shot
+    })
 }
 
 fn weapon(actions: Vec<TestValue>) -> TestValue {

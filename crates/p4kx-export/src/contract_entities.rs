@@ -14,6 +14,7 @@ use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,
 };
 use crate::catalog_v3::authored_fields::ship_source_read::ShipPlayabilityInputs;
+use crate::catalog_v3::radar_cross_section::RadarProperties;
 use crate::contract::every_field_required;
 use crate::contract_insurance::ShipInsurance;
 use crate::guid_text::CatalogGuid;
@@ -108,6 +109,8 @@ pub struct Ship<'a> {
     pub(crate) role: SourcedValue<PublicNameRef>,
     /// The career, from `vehicleCareer`, e.g. `@vehicle_focus_transporter`.
     pub(crate) career: SourcedValue<PublicNameRef>,
+    /// The radar contact on the selected signature component.
+    pub(crate) radar_properties: SourcedValue<RadarProperties>,
     /// The original crew-size field of the selected Vehicle component.
     pub(crate) crew_size: SourcedValue<ResourceNumber>,
     /// The selected `VehicleComponentParams` occurrence and its manufacturer field.

@@ -41,6 +41,16 @@ fn keeps_resource_states_and_typed_deltas_without_raw_arenas() -> TestResult {
         assert_present(state, "/sourcePosition", &json!(0))?;
         assert_present(state, "/name", &json!("FixtureEnabled"))?;
         assert_power_range(state, 0, &json!({"type": "f32", "finite": 0.0}), false)?;
+        let signatures = at(state, "/signatureParams/value")?;
+        for (signal, nominal) in [("EMSignature", 0.5), ("IRSignature", 0.0)] {
+            let value = at(signatures, &format!("/{signal}/value"))?;
+            assert_present(
+                value,
+                "/nominalSignature",
+                &json!({"type":"f32","finite":nominal}),
+            )?;
+            assert_present(value, "/decayRate", &json!({"type":"f32","finite":0.0}))?;
+        }
         let alternate = at(alias, "/states/value/0/value")?;
         assert_present(alternate, "/name", &json!("FixtureOverride"))?;
         let infinite = json!({"type": "f32", "finite": null, "nonFinite": "negativeInfinity"});
@@ -53,7 +63,7 @@ fn keeps_resource_states_and_typed_deltas_without_raw_arenas() -> TestResult {
             "sourceUsesRefs",
             "rawBits",
             "additionalFields",
-            "signatureParams",
+            "functionalityCurve",
             "isRelay",
         ] {
             assert!(

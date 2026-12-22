@@ -33,10 +33,10 @@ pub(crate) struct BulletProjectile<'source> {
     ignition_chance_override: SourcedValue<ResourceFloat32>,
     keep_alive_on_zero_damage: SourcedValue<bool>,
     hit_type: SourcedValue<&'source str>,
-    damage_drop_params: SourcedValue<BulletDamageDrop<'source>>,
+    pub(crate) damage_drop_params: SourcedValue<BulletDamageDrop<'source>>,
     impulse_falloff_params: SourcedValue<BulletImpulseFalloff>,
-    pierceability_params: SourcedValue<BulletPierceability>,
-    penetration_params: SourcedValue<AmmoPenetration>,
+    pub(crate) pierceability_params: SourcedValue<BulletPierceability>,
+    pub(crate) penetration_params: SourcedValue<AmmoPenetration>,
     electron_params: SourcedValue<BulletElectron>,
     visual_params: SourcedValue<ProjectileVisual<'source>>,
     alternate_visual_params: SourcedValue<ProjectileVisual<'source>>,
@@ -45,7 +45,7 @@ pub(crate) struct BulletProjectile<'source> {
 }
 
 impl<'source> BulletProjectile<'source> {
-    pub(super) const fn damage(&self) -> &SourcedValue<AuthoredDamage<'source>> {
+    pub(crate) const fn damage(&self) -> &SourcedValue<AuthoredDamage<'source>> {
         &self.damage
     }
 

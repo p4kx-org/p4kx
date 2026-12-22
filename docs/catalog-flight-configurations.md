@@ -39,6 +39,28 @@ targets do not fabricate placements. Positions are scoped to the exported
 Loadout and Build. The stored values support inspection of configuration,
 and movement predictions require independent runtime evaluation.
 
+## Units and selection
+
+For a player ship follow the resolved default Loadout to the installed flight
+controller Item. Match its physical Record to `configurations.ifcs` and retain
+the component ordinal. Repeat independently for each thruster. In the reduced
+profile the selected `limits`, `dynamics` and thruster operating fields appear
+directly on the component row.
+
+| Fields | Interpretation |
+| --- | --- |
+| SCM, maximum and forward/backward boost speed | Linear speed, m/s by display convention. |
+| Maximum angular velocity | Original X/Y/Z angular rates. The declaration leaves the angular unit and axis-to-control mapping open. |
+| Angular velocity multiplier | Dimensionless component-wise factors. |
+| Capacitor maximum and regeneration | Stored capacity and capacity per second. The underlying resource unit is unspecified. |
+| Regeneration delay and idle, linear and angular costs | Raw delay and three independent costs. The declarations supply no explicit time unit for the delay or consumption basis for the costs. |
+| Thrust capacities | Two stored magnitudes with no explicit force unit. The enum `thrusterType` is the role. |
+
+The archive stores `afterburner` and `afterburnerNew` separately. The same
+holds for `thrustCapacity` and `thrustCapacityNew`. The component declarations
+do not identify the active runtime choice. Preserve both even when they agree.
+A name ending in `New` or a zero in one member cannot establish precedence.
+
 ## Checking an installed archive
 
 Set `P4KX_DATA_P4K` to the installed archive and use the usual real-archive

@@ -50,6 +50,16 @@ measurements reported in [#1152](https://github.com/p4kx-org/p4kx/issues/1152).
 The DataForge declarations provide the stored numbers without an explicit unit.
 P4KX preserves them as authored in both `standard.value` and `spline.value`.
 
+### Fuel requirement
+
+LIVE 5.0.205.33738 (change 13468618) has 63 ship Item
+`quantumFuelRequirement` values ranging from 0.0049 to 1. The source
+provides a scalar without a fuel-unit tag or a distance denominator.
+The tank's capacity unit describes the tank only. The files do not establish
+a conversion from this scalar to fuel per metre, kilometre or other distance.
+Report the raw value. A range prediction needs a stated conversion assumption
+and measurements for the same Build, drive, tank, route and travel mode.
+
 For consumers migrating from the draft flat `items[].stats.quantumDrive`, the three root values
 map to the same-named row cells. The former `driveSpeed`, `cooldownTime`, `spoolUpTime`,
 `stageOneAccelRate`, `stageTwoAccelRate` and `engageSpeed` map to `standard.value`. Select the

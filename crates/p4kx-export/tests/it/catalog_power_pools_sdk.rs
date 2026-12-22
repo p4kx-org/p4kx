@@ -6,90 +6,18 @@ use p4kx_export::catalog_queries::equipment::resource_topology::{
     PowerPoolField, PowerPoolSlots, with_resource_network_links,
 };
 use p4kx_extraction::SourceValueState;
-use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 
-const ENTITY: &str = "EntityClassDefinition";
-const COMPONENT: &str = "DataForgeComponentParams";
-const PORTS: &str = "SItemPortContainerComponentParams";
-const SETUP: &str = "ResourceNetworkPowerPoolSetup";
-const BASE: &str = "FixturePool";
-const DYNAMIC: &str = "DynamicPowerPool";
-const FIXED: &str = "FixedPowerPool";
-const ITEM: &str = "FixturePowerItem";
-
-fn ports() -> TestInstance {
-    let dynamic = |kind, count| {
-        TestValue::Struct(
-            TestInstance::new(DYNAMIC)
-                .value("itemType", kind)
-                .value("maxItemCount", TestValue::Int32(count)),
-        )
-    };
-    let fixed = TestValue::Struct(
-        TestInstance::new(FIXED)
-            .value("itemType", TestValue::text("Pump"))
-            .value("poolSize", TestValue::Int32(8)),
-    );
-    let slots = TestValue::Array(vec![
-        dynamic(TestValue::text("Fan"), -1),
-        TestValue::Null,
-        fixed,
-        dynamic(super::fixture::bad_string(), 0),
-    ]);
-    let setup = TestInstance::new(SETUP)
-        .value("maxDefaultDistribution", TestValue::Bool(false))
-        .value("itemPools", slots);
-    TestInstance::new(PORTS).value("resourceNetworkPowerPools", TestValue::Struct(setup))
-}
-
-fn database() -> DataForgeBuilder {
-    DataForgeBuilder::new()
-        .version(8)
-        .enumeration(ITEM, ["Fan", "Pump"])
-        .structure(
-            TestStruct::new(ENTITY)
-                .array("Components", TestType::StrongPointer(COMPONENT.to_owned())),
-        )
-        .structure(TestStruct::new(COMPONENT))
-        .structure(TestStruct::new(PORTS).parent(COMPONENT).field(
-            "resourceNetworkPowerPools",
-            TestType::Class(SETUP.to_owned()),
-        ))
-        .structure(
-            TestStruct::new(SETUP)
-                .field("maxDefaultDistribution", TestType::Bool)
-                .array("itemPools", TestType::StrongPointer(BASE.to_owned())),
-        )
-        .structure(TestStruct::new(BASE).field("itemType", TestType::Enum(ITEM.to_owned())))
-        .structure(
-            TestStruct::new(DYNAMIC)
-                .parent(BASE)
-                .field("maxItemCount", TestType::Int32),
-        )
-        .structure(
-            TestStruct::new(FIXED)
-                .parent(BASE)
-                .field("poolSize", TestType::Int32),
-        )
-        .record(
-            TestRecord::new(
-                0x500,
-                ENTITY,
-                "EntityClassDefinition.FixturePower",
-                "libs/foundry/records/entities/spaceships/fixture_power.xml",
-            )
-            .value(
-                "Components",
-                TestValue::Array(vec![TestValue::Struct(ports())]),
-            ),
-        )
-}
+#[path = "catalog_power_pools_fixture.rs"]
+mod pools;
 
 #[test]
 fn power_pool_views_preserve_slots_counts_and_original_evidence() -> TestResult {
-    let (_directory, archive) = common::open(&database(), DcbOrigin::Encrypted)?;
+    let (_directory, archive) = common::open(
+        &pools::database(super::fixture::bad_string()),
+        DcbOrigin::Encrypted,
+    )?;
     with_resource_network_links(
         &archive,
         CatalogRecordSelection::All,
@@ -110,7 +38,11 @@ fn power_pool_views_preserve_slots_counts_and_original_evidence() -> TestResult 
                 "each authored position survives"
             );
             let first = slots.get(0).into_value().ok_or("missing dynamic pool")?;
-            assert_eq!(first.source_type().value(), Some(&DYNAMIC), "concrete type");
+            assert_eq!(
+                first.source_type().value(),
+                Some(&pools::DYNAMIC),
+                "concrete type"
+            );
             assert_eq!(
                 first.item_type().into_value(),
                 Some("Fan"),

@@ -45,6 +45,26 @@ The installed-Archive witness compares the selected component's SDK markers with
 the filtered Full Catalog and resolves the Catalog contributors to their physical sources. It also compares the independently selected definition's raw curve
 points with the original DataForge values.
 
+## Pilot access and control groups
+
+On LIVE 5.0.205.33738 (change 13468618), an all-Entity query for
+`Components[SCItemTurretParams].remoteTurret.allowVehiclePilot` returned
+13 true values under `scitem/vehicles` and 158 false values under
+`scitem/ships`. A ship-only query misses all 13 true values.
+
+Both `mount_gimbal_s3_315p` and `anvl_hornet_f7c_ball_turret` have an
+explicit false value. Their remote declarations also set
+`turretOnlyUsableInRemoteCamera` to false. The one-seat examples show why
+the flag by itself is insufficient to identify who fires a weapon. The
+files inspected do not settle whether false excludes the pilot in other
+control modes or is an unused default for these mounts.
+
+The remote component supplies no controlling seat identifier. A seat type,
+crew count, attachment path or turret parent alone cannot prove a universal
+seat-to-mount assignment. Preserve specific authored links where available.
+The [control preset](catalog-combat-quality.md#control-group-preset)
+is a user-editable scenario input. No rule establishes actual firing rights.
+
 ## Historical Full SDK cold measurements
 
 A signed Windows AMD64 Release verifier from

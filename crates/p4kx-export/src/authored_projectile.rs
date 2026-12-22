@@ -30,6 +30,7 @@ mod visual;
 use bullet::BulletProjectile;
 use countermeasure::CountermeasureProjectile;
 use detonation::{ProjectileDetonation, ProjectileProximity};
+pub(crate) use penetration::AmmoPenetration;
 use tachyon::TachyonProjectile;
 
 const BASE: &str = "ProjectileParams";
@@ -55,7 +56,7 @@ impl<'source> AuthoredProjectile<'source> {
 
     pub(super) fn bullet_damage(&self) -> Option<&SourcedValue<AuthoredDamage<'source>>> {
         if let ProjectileDamage::Bullet(damage) = self.damage() {
-            Some(damage)
+            Some(damage.damage())
         } else {
             None
         }
@@ -64,8 +65,8 @@ impl<'source> AuthoredProjectile<'source> {
     pub(crate) fn damage(&self) -> ProjectileDamage<'_, 'source> {
         match &self.kind {
             ProjectileKind::Base => ProjectileDamage::Base,
-            ProjectileKind::Bullet { value } => ProjectileDamage::Bullet(value.damage()),
-            ProjectileKind::Tachyon { value } => ProjectileDamage::Tachyon(value.damage()),
+            ProjectileKind::Bullet { value } => ProjectileDamage::Bullet(value),
+            ProjectileKind::Tachyon { value } => ProjectileDamage::Tachyon(value),
             ProjectileKind::Countermeasure { .. } => ProjectileDamage::Countermeasure,
         }
     }
@@ -101,8 +102,8 @@ impl<'source> AuthoredProjectile<'source> {
 
 pub(crate) enum ProjectileDamage<'read, 'source> {
     Base,
-    Bullet(&'read SourcedValue<AuthoredDamage<'source>>),
-    Tachyon(&'read SourcedValue<AuthoredDamage<'source>>),
+    Bullet(&'read BulletProjectile<'source>),
+    Tachyon(&'read TachyonProjectile<'source>),
     Countermeasure,
 }
 

@@ -12,6 +12,7 @@ use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
 use super::number::Number;
+use super::weapon_regen::Regen;
 use crate::CatalogError;
 #[cfg(test)]
 use crate::ExportAccountingError;
@@ -105,6 +106,11 @@ pub(super) fn append(
     }
     staged.append(&Row {
         owner: source.owner().into(),
+        weapon_regen_consumer_params: completeness::cell(
+            PATH,
+            source.weapon_regen_consumer_params(),
+        )?
+        .try_map(|value| Regen::read(value))?,
         fire_actions: links(source, source.fire_actions())?,
         aim_action: link(source, source.aim_action())?,
         action_nodes,
@@ -117,6 +123,7 @@ pub(super) fn append(
 struct Row<'read> {
     #[serde(flatten)]
     owner: Component<'read>,
+    weapon_regen_consumer_params: Cell<Regen>,
     fire_actions: Cell<Vec<Cell<u32>>>,
     aim_action: Cell<u32>,
     action_nodes: Vec<Action<'read>>,
@@ -138,9 +145,15 @@ struct Action<'read> {
     rename_all_fields = "camelCase"
 )]
 enum Kind<'read> {
-    Single(Rate<'read>),
-    Rapid(Rate<'read>),
-    Burst(Rate<'read>),
+    Single(FiringInputs<'read>),
+    Rapid {
+        #[serde(flatten)]
+        rate: FiringInputs<'read>,
+        fire_during_spin_up: Cell<&'read bool>,
+        spin_up_time: Quantity,
+        spin_down_time: Quantity,
+    },
+    Burst(FiringInputs<'read>),
     Beam(Box<Beam<'read>>),
     TractorBeam(Box<Tractor>),
     Mining {
@@ -185,9 +198,14 @@ impl<'read> Kind<'read> {
         weapon: &WeaponActions<'_>,
     ) -> Result<Self, ReducedError> {
         Ok(match kind {
-            WeaponActionKind::Single(_) => Self::Single(Rate::read(kind)?),
-            WeaponActionKind::Rapid(_) => Self::Rapid(Rate::read(kind)?),
-            WeaponActionKind::Burst(_) => Self::Burst(Rate::read(kind)?),
+            WeaponActionKind::Single(_) => Self::Single(FiringInputs::read(kind)?),
+            WeaponActionKind::Rapid(action) => Self::Rapid {
+                rate: FiringInputs::read(kind)?,
+                fire_during_spin_up: completeness::cell(PATH, &action.fire_during_spin_up)?,
+                spin_up_time: quantity(&action.spin_up_time)?,
+                spin_down_time: quantity(&action.spin_down_time)?,
+            },
+            WeaponActionKind::Burst(_) => Self::Burst(FiringInputs::read(kind)?),
             WeaponActionKind::Beam(beam) => Self::Beam(Box::new(Beam::read(beam)?)),
             WeaponActionKind::TractorBeam(beam) => {
                 Self::TractorBeam(Box::new(Tractor::read(beam)?))
@@ -241,16 +259,18 @@ impl<'read> Kind<'read> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Rate<'read> {
+struct FiringInputs<'read> {
     fire_rate: Cell<&'read i32>,
     fire_rate_unit: FireRateUnit,
+    heat_per_shot: Quantity,
 }
 
-impl<'read> Rate<'read> {
+impl<'read> FiringInputs<'read> {
     fn read(action: &'read WeaponActionKind<'_>) -> Result<Self, ReducedError> {
         Ok(Self {
             fire_rate: completeness::cell(PATH, action.fire_rate().ok_or_else(incomplete)?)?,
             fire_rate_unit: FireRateUnit::DischargesPerMinute,
+            heat_per_shot: quantity(&action.shot().ok_or_else(incomplete)?.heat_per_shot)?,
         })
     }
 }

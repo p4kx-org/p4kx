@@ -55,7 +55,16 @@ fn shared_combat_quality_vectors_match_formula_version_one() -> TestResult {
         )),
         "the fixture exercises independent presentation direction"
     );
-    let mapping = mapping(&fixture);
+    check_cases(&fixture)
+}
+
+pub(super) fn check_inherited_cases() -> TestResult {
+    let fixture: Fixture = serde_json::from_str(VECTORS)?;
+    check_cases(&fixture)
+}
+
+fn check_cases(fixture: &Fixture) -> TestResult {
+    let mapping = mapping(fixture);
     let mut cases = BTreeSet::new();
     for case in &fixture.cases {
         assert!(cases.insert(&case.id), "one named fixture case");

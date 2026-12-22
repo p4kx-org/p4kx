@@ -83,7 +83,7 @@ fn verify_primary(primary: &WeaponCombatBase<'_>, encrypted: bool) -> TestResult
             primary.formula_version(),
             primary.units().nominal_flight_distance()
         ),
-        (1, DistanceUnit::Metres),
+        (2, DistanceUnit::Metres),
         "the typed combat contract has the canonical version and unit"
     );
     assert_eq!(

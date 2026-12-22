@@ -15156,6 +15156,7 @@
       "description": "An authored cross-section alternative.",
       "oneOf": [
         {
+          "description": "Base declaration without manual axes.",
           "properties": {
             "type": {
               "const": "base",
@@ -15168,6 +15169,7 @@
           "type": "object"
         },
         {
+          "description": "Actor-specific declaration.",
           "properties": {
             "type": {
               "const": "actor",
@@ -15180,9 +15182,11 @@
           "type": "object"
         },
         {
+          "description": "Explicit cross-section vector.",
           "properties": {
             "crossSection": {
-              "$ref": "#/$defs/SourcedValueOfDamageVector"
+              "$ref": "#/$defs/SourcedValueOfDamageVector",
+              "description": "The stored X, Y and Z values."
             },
             "type": {
               "const": "manual",
@@ -15196,6 +15200,7 @@
           "type": "object"
         },
         {
+          "description": "Signed distance field without manual axes.",
           "properties": {
             "type": {
               "const": "sdf",
@@ -43410,6 +43415,19 @@
       "type": "object"
     },
     "RadarProperties": {
+      "description": "The selected radar contact's authored cross-section declaration.",
+      "properties": {
+        "crossSectionParams": {
+          "$ref": "#/$defs/SourcedValueOfCrossSection",
+          "description": "The concrete cross-section variant, including manual axes when declared."
+        }
+      },
+      "required": [
+        "crossSectionParams"
+      ],
+      "type": "object"
+    },
+    "RadarProperties2": {
       "description": "Authored starmap radar properties and signature inputs.",
       "properties": {
         "authoredFields": {
@@ -43494,7 +43512,7 @@
           "$ref": "#/$defs/SourcedValueOfboolean"
         },
         "radarProperties": {
-          "$ref": "#/$defs/SourcedValueOfRadarProperties"
+          "$ref": "#/$defs/SourcedValueOfRadarProperties2"
         },
         "sourceType": {
           "$ref": "#/$defs/SourcedValueOfstring"
@@ -49639,6 +49657,10 @@
           "$ref": "#/$defs/ShipPlayabilityInputs",
           "description": "Authored crew-manifest inputs, independently of the derived playability result."
         },
+        "radarProperties": {
+          "$ref": "#/$defs/SourcedValueOfRadarProperties",
+          "description": "The radar contact on the selected signature component."
+        },
         "recordIndex": {
           "$ref": "#/$defs/SourcedValueOfuint32"
         },
@@ -49700,6 +49722,7 @@
         "name",
         "playability",
         "playabilityInputs",
+        "radarProperties",
         "recordIndex",
         "recordName",
         "recordPath",
@@ -132842,6 +132865,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfRadarProperties2": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RadarProperties2"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfRadarRoomParams": {
       "allOf": [
         {
@@ -150132,6 +150285,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfWeaponRegenConsumerParams": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/WeaponRegenConsumerParams"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfWindImpulseConfig": {
       "allOf": [
         {
@@ -152730,7 +153013,7 @@
           "description": "The optional authored quantum travel declaration."
         },
         "radarProperties": {
-          "$ref": "#/$defs/SourcedValueOfRadarProperties",
+          "$ref": "#/$defs/SourcedValueOfRadarProperties2",
           "description": "The optional authored radar properties."
         },
         "recordIndex": {
@@ -157433,6 +157716,9 @@
         },
         "ownerRecordIndex": {
           "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "weaponRegenConsumerParams": {
+          "$ref": "#/$defs/SourcedValueOfWeaponRegenConsumerParams"
         }
       },
       "required": [
@@ -157442,7 +157728,8 @@
         "fireActions",
         "operatingConfiguration",
         "ownerGuid",
-        "ownerRecordIndex"
+        "ownerRecordIndex",
+        "weaponRegenConsumerParams"
       ],
       "type": "object"
     },
@@ -157576,7 +157863,7 @@
         },
         "formulaVersion": {
           "format": "uint8",
-          "maximum": 1,
+          "maximum": 2,
           "minimum": 1,
           "type": "integer"
         },
@@ -158230,6 +158517,49 @@
         "ownerGuid",
         "ownerRecordIndex",
         "selection"
+      ],
+      "type": "object"
+    },
+    "WeaponRegenConsumerParams": {
+      "description": "Authored regeneration requests and limits on one weapon component.",
+      "properties": {
+        "initialRegenPerSec": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Initial regeneration per second."
+        },
+        "maxAmmoLoad": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Maximum ammunition load."
+        },
+        "maxRegenPerSec": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Maximum regeneration per second."
+        },
+        "regenerationCooldown": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Regeneration cooldown."
+        },
+        "regenerationCostPerBullet": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Regeneration cost of one bullet."
+        },
+        "requestedAmmoLoad": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Requested ammunition load."
+        },
+        "requestedRegenPerSec": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32",
+          "description": "Requested regeneration per second."
+        }
+      },
+      "required": [
+        "initialRegenPerSec",
+        "maxAmmoLoad",
+        "maxRegenPerSec",
+        "regenerationCooldown",
+        "regenerationCostPerBullet",
+        "requestedAmmoLoad",
+        "requestedRegenPerSec"
       ],
       "type": "object"
     },

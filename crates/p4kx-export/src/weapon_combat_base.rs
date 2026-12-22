@@ -28,7 +28,7 @@ pub use contract::{
     NominalBulletDamage, WeaponCombatBase,
 };
 
-const FORMULA_VERSION: u8 = 1;
+const FORMULA_VERSION: u8 = 2;
 
 #[path = "countermeasure_emitter.rs"]
 pub(crate) mod countermeasure_emitter;

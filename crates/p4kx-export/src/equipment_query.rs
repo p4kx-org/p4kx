@@ -334,7 +334,9 @@ pub use weapon_magazine::{
     with_weapon_magazine_resolutions, with_weapon_magazine_resolutions_from,
 };
 
-pub use crate::catalog_v3::catalog_weapon_actions::WeaponActionRecoil;
+pub use crate::catalog_v3::catalog_weapon_actions::{
+    WeaponActionRecoil, WeaponRegenConsumerParams,
+};
 pub use weapon_animation::{
     WeaponAnimationGraphCoverage, WeaponAnimationPlayback, WeaponAnimationSnapshot,
     WeaponAnimationTagEvidence, WeaponAnimationTagMatch, WeaponAnimationVisitSummary,
@@ -353,6 +355,7 @@ pub use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,
 };
 pub use crate::catalog_v3::authored_fields::ship_source_read::ShipPlayabilityInputs;
+pub use crate::catalog_v3::radar_cross_section::{CrossSection, RadarProperties};
 pub use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
 pub use crate::ship::ShipSource;
 pub use crate::ship_base::{ShipCargoMountSource, ShipCargoSource};

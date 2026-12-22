@@ -116,6 +116,7 @@ mod category_lists_v3_schema;
 mod category_lists_v3_selection;
 mod category_lists_v3_source;
 mod category_lists_v3_states;
+mod combat_quality_loadout;
 mod combat_quality_math;
 mod combat_quality_parity;
 mod combat_quality_part;

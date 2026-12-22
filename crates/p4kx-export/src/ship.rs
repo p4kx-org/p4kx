@@ -79,6 +79,7 @@ impl<'source> Ship<'source> {
             description: presentation.description,
             role: presentation.role,
             career: presentation.career,
+            radar_properties: source.radar_properties,
             crew_size: source.crew_size,
             vehicle_manufacturer: presentation.vehicle_manufacturer,
             attachment_manufacturer: presentation.attachment_manufacturer,

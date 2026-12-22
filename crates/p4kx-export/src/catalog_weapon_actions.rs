@@ -20,6 +20,9 @@ mod action;
 mod operating;
 #[path = "weapon_action_recoil.rs"]
 mod recoil;
+#[path = "weapon_regen.rs"]
+mod regen;
+pub use regen::WeaponRegenConsumerParams;
 #[path = "weapon_action_slots.rs"]
 mod slots;
 
@@ -45,6 +48,7 @@ pub struct WeaponActions<'source> {
     fire_actions: SourcedValue<Vec<SourcedValue<u32>>>,
     aim_action: SourcedValue<u32>,
     action_nodes: Vec<WeaponAction<'source>>,
+    weapon_regen_consumer_params: SourcedValue<Box<WeaponRegenConsumerParams>>,
     operating_configuration: WeaponOperatingConfiguration<'source>,
 }
 
@@ -64,6 +68,14 @@ impl<'source> WeaponActions<'source> {
     pub(super) fn action(&self, index: u32) -> Option<ProjectileAction<'_, 'source>> {
         let index = usize::try_from(index).ok()?;
         self.action_nodes.get(index).map(WeaponAction::selection)
+    }
+
+    /// Borrows the regeneration declaration independently of the selected fire mode.
+    #[must_use]
+    pub const fn weapon_regen_consumer_params(
+        &self,
+    ) -> &SourcedValue<Box<WeaponRegenConsumerParams>> {
+        &self.weapon_regen_consumer_params
     }
 
     /// Borrows the original aim slot, indexed into the local action nodes.
@@ -98,6 +110,13 @@ impl<'source> WeaponActions<'source> {
             fire_actions,
             aim_action,
             action_nodes,
+            weapon_regen_consumer_params: source.strong_pointer_to(
+                "weaponRegenConsumerParams",
+                "SWeaponRegenConsumerParams",
+                &["SWeaponRegenConsumerParams"],
+                notes,
+                |source, notes| WeaponRegenConsumerParams::read(source, notes).map(Box::new),
+            )?,
             operating_configuration: WeaponOperatingConfiguration::read(source, notes)?,
         })
     }

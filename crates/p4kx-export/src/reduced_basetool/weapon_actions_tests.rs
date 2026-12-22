@@ -56,6 +56,7 @@ fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical
             Some(&Value::Bool(true))
         );
     }
+    verify_regeneration_and_nested_spin(primary, secondary)?;
     verify_fire_rates(primary, secondary)?;
     verify_tool_actions(secondary)?;
     verify_tractor(primary)?;
@@ -122,6 +123,50 @@ fn verify_tool_actions(row: &Value) -> TestResult {
     Ok(())
 }
 
+fn verify_regeneration_and_nested_spin(primary: &Value, secondary: &Value) -> TestResult {
+    let regen = primary
+        .pointer("/weaponRegenConsumerParams/value")
+        .ok_or("energy weapon")?;
+    for (name, expected) in [
+        ("initialRegenPerSec", 0.0),
+        ("maxRegenPerSec", 1.0),
+        ("requestedRegenPerSec", 2.0),
+        ("maxAmmoLoad", 3.0),
+        ("requestedAmmoLoad", 4.0),
+        ("regenerationCooldown", 5.0),
+        ("regenerationCostPerBullet", 6.0),
+    ] {
+        assert_eq!(
+            regen.pointer(&format!("/{name}/value/finite")),
+            Some(&Value::from(expected))
+        );
+    }
+    assert_eq!(
+        secondary.pointer("/weaponRegenConsumerParams/state"),
+        Some(&Value::from("null"))
+    );
+    assert_eq!(
+        secondary.pointer("/weaponRegenConsumerParams/value"),
+        Some(&Value::Null)
+    );
+    let parallel = action(primary, primary, "/fireActions/value/2/value")?;
+    let rapid = action(primary, parallel, "/kind/value/weaponActions/value/2/value")?;
+    let value = rapid.pointer("/kind/value").ok_or("nested rapid")?;
+    assert_eq!(
+        value.pointer("/fireDuringSpinUp/value"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        value.pointer("/spinUpTime/value/finite"),
+        Some(&Value::from(0.5))
+    );
+    assert_eq!(
+        value.pointer("/spinDownTime/value/finite"),
+        Some(&Value::from(0.75))
+    );
+    Ok(())
+}
+
 fn verify_fire_rates(primary: &Value, secondary: &Value) -> TestResult {
     for (row, node_slot, kind, rate) in [
         (primary, "/fireActions/value/0/value", "rapid", 540),
@@ -140,6 +185,10 @@ fn verify_fire_rates(primary: &Value, secondary: &Value) -> TestResult {
             node.pointer("/kind/value/fireRateUnit")
                 .and_then(Value::as_str),
             Some("dischargesPerMinute")
+        );
+        assert_eq!(
+            node.pointer("/kind/value/heatPerShot/value/finite"),
+            Some(&Value::from(1.25))
         );
         assert!(node.pointer("/kind/value/launchParams").is_none());
         assert!(

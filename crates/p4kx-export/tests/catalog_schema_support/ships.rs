@@ -21,6 +21,7 @@ pub(super) fn rows() -> Value {
         "description": absent(),
         "role": present(json!("name:27:@vehicle_class_lightfreight")),
         "career": absent(),
+        "radarProperties": absent(),
         "crewSize": present(json!({"type": "int32", "value": 2})),
         "vehicleManufacturer": {"componentOrdinal": absent(), "manufacturer": absent()},
         "attachmentManufacturer": {
@@ -33,11 +34,7 @@ pub(super) fn rows() -> Value {
         "massBasis": present(json!("parts")),
         "hullHealth": present(json!(600.0)),
         "runningGearOrigins": gear_origins(),
-        "runningGear": present(json!({
-            "wheels": [{"partPath": [0, 1], "settings": [{"axle": 0, "damping": -1.0}]}],
-            "movement": [{"model": "Wheeled", "path": [1, 0], "settings": [
-                {"kind": "gears", "path": [0], "ratios": [{"name": "first", "ratio": 2.0}]}]}]
-        })),
+        "runningGear": running_gear(),
         "playability": present(json!("ai")),
         "variantOf": {
             "state": "present",
@@ -67,6 +64,14 @@ pub(super) fn rows() -> Value {
             "crewManifestComponentOrdinal": absent(), "crewManifest": absent()
         }
     }])
+}
+
+fn running_gear() -> Value {
+    present(json!({
+        "wheels": [{"partPath": [0, 1], "settings": [{"axle": 0, "damping": -1.0}]}],
+        "movement": [{"model": "Wheeled", "path": [1, 0], "settings": [
+            {"kind": "gears", "path": [0], "ratios": [{"name": "first", "ratio": 2.0}]}]}]
+    }))
 }
 
 pub(super) fn base_facts() -> Value {
