@@ -38,7 +38,7 @@ pub(crate) struct PreparedDependencies(Option<Arc<Mutex<Progress>>>);
 #[derive(Debug, Default)]
 struct Progress {
     prepared: BTreeMap<DependencyKey, PreparedOutcome>,
-    consulted: BTreeSet<DependencyKey>,
+    consulted_places: BTreeSet<Guid>,
 }
 
 impl PreparedDependencies {
@@ -53,12 +53,13 @@ impl PreparedDependencies {
         let mut prepared = prepared
             .lock()
             .map_err(|_| CatalogError::from(ExportAccountingError::ConflictingSourceDatum))?;
-        prepared.consulted.insert(key);
-        if prepared.prepared.contains_key(&key) {
-            Ok(())
-        } else {
-            Err(Box::new(DependencyRequired { key }))
+        if !prepared.prepared.contains_key(&key) {
+            return Err(Box::new(DependencyRequired { key }));
         }
+        if let DependencyKey::Place(guid) = key {
+            prepared.consulted_places.insert(guid);
+        }
+        Ok(())
     }
 
     pub(crate) fn begin_attempt(&self) -> Result<(), CatalogError> {
@@ -69,21 +70,20 @@ impl PreparedDependencies {
         prepared
             .lock()
             .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?
-            .consulted
+            .consulted_places
             .clear();
         Ok(())
     }
 
-    pub(crate) fn consulted(&self) -> Result<BTreeSet<DependencyKey>, CatalogError> {
+    pub(crate) fn take_consulted_places(&self) -> Result<BTreeSet<Guid>, CatalogError> {
         let prepared = self
             .0
             .as_ref()
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        Ok(prepared
+        let mut prepared = prepared
             .lock()
-            .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?
-            .consulted
-            .clone())
+            .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
+        Ok(std::mem::take(&mut prepared.consulted_places))
     }
 
     pub(crate) fn prepare(

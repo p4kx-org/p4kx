@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use p4kx_extraction::Language;
+use p4kx_extraction::{Guid, Language};
 
 use super::super::finish;
 use super::super::read::Retention;
 use super::{
     CatalogProjection, CatalogTextRegistry, ContractQueryCoverage, ExportSourceRole,
-    GeneratorFacets, GeneratorProjection, Interpreter, Projected, RecordObservation, Transaction,
-    project_observed,
+    GeneratorFacets, GeneratorProjection, Interpreter, Projected, ProjectedContracts,
+    RecordObservation, Transaction, project_observed,
 };
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::export_ledger::ExportLedger;
+use crate::mission_index::demand::DependencyKey;
 use crate::mission_intros::Grants;
 use crate::mission_property_set::MissionPropertySets;
 use crate::spawn_pools::SpawnPools;
@@ -23,6 +25,56 @@ mod fixture;
 
 const FAILED: u32 = 0;
 const RETAINED: u32 = 4;
+
+#[test]
+fn summary_retries_publish_only_places_from_the_successful_attempt() -> TestResult {
+    test_support::with_projection(&fixture::database(None), |forge, projection| {
+        let mut interpreter =
+            Interpreter::new(forge, projection, None, GeneratorFacets::Summaries)?;
+        let prepared = interpreter.dependencies.prepared.clone();
+        let discarded = DependencyKey::Place(Guid::from_stored([1; 16]));
+        let item = DependencyKey::MissionItem {
+            guid: Guid::from_stored([2; 16]),
+            record_index: u32::MAX,
+        };
+        let retained = Guid::from_stored([3; 16]);
+        let place = DependencyKey::Place(retained);
+        let counts = RefCell::new(Vec::new());
+        interpreter
+            .resolve(
+                &|_| {
+                    let mut attempts = counts.borrow_mut();
+                    let first = attempts.len() < 2;
+                    let count = attempts.push_mut(0);
+                    let prefix = first.then_some(discarded);
+                    for key in prefix.into_iter().chain([item, place, place]) {
+                        *count += 1;
+                        prepared.require(key)?;
+                    }
+                    Ok(ProjectedContracts {
+                        contracts: Vec::new(),
+                        skipped: 0,
+                        grants: Grants::new(projection.origins()),
+                        pools: SpawnPools::default(),
+                    })
+                },
+                &mut CatalogTextRegistry::default(),
+                &mut ContractQueryCoverage::default(),
+            )
+            .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+        assert_eq!(*counts.borrow(), [1, 2, 2, 3], "keys reached per attempt");
+        assert_eq!(
+            prepared.take_consulted_places()?,
+            BTreeSet::from([retained]),
+            "the successful attempt contributes each place once"
+        );
+        assert!(
+            prepared.take_consulted_places()?.is_empty(),
+            "name publication consumes the set"
+        );
+        Ok(())
+    })
+}
 
 #[test]
 fn failed_generator_discards_rows_texts_sets_and_intro_grants_after_dependency_reads() -> TestResult

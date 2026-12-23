@@ -155,7 +155,7 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         let publish_texts = selected && matches!(&observed.piece, Piece::Contracts(_));
         take_observed(observed, selected, transaction, output, coverage)?;
         if publish_texts {
-            let consulted = self.dependencies.prepared.consulted()?;
+            let consulted = self.dependencies.prepared.take_consulted_places()?;
             self.dependencies
                 .publish_place_names(&consulted, self.projection, self.cancel)?;
             self.projection.commit_text_registrations(staged)?;
