@@ -295,3 +295,7 @@ fn measure(
     write_json(document, &mut counted, cancel)?;
     Ok(counted.count)
 }
+
+#[cfg(test)]
+#[path = "record_writer_tests.rs"]
+mod record_writer_tests;
