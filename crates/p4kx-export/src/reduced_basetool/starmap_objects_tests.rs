@@ -13,32 +13,118 @@ use super::selected_texts::SelectedTexts;
 use super::starmap_definitions;
 use super::starmap_objects::{self, Dependencies, PATH};
 use crate::build::original_input::test_support::TestResult;
-use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
+use crate::catalog_queries::starmap::{
+    StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
+};
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+};
 
 #[path = "starmap_objects_fixture.rs"]
 mod fixture;
 
+use fixture::{FUTURE_ICON, KNOWN_ICON, NavIcon};
+
 #[test]
 fn reduced_starmap_objects_close_physical_links_and_only_selected_text() -> TestResult {
-    let scratch = tempfile::tempdir()?;
-    let archive = archive(scratch.path())?;
+    with_inputs(NavIcon::Declared, validate)
+}
+
+#[test]
+fn reduced_nav_icons_keep_every_authored_label_and_marker() -> TestResult {
+    let present =
+        |label| json!({"state": "present", "value": label, "containsEncryptedSource": true});
+    verify_nav_icons(
+        NavIcon::Declared,
+        &[present(FUTURE_ICON), present(KNOWN_ICON)],
+    )
+}
+
+#[test]
+fn reduced_undeclared_nav_icons_stay_absent() -> TestResult {
+    let absent = json!({"state": "absent", "value": null, "containsEncryptedSource": true});
+    verify_nav_icons(NavIcon::Undeclared, &[absent.clone(), absent])
+}
+
+fn verify_nav_icons(nav_icon: NavIcon, expected: &[Value]) -> TestResult {
+    with_inputs(nav_icon, |parsed, scratch, dependencies, texts| {
+        let staged = starmap_objects::collect(parsed, dependencies, scratch, None, texts)?;
+        let wire = serde_json::to_value(staged.table)?;
+        let icons = wire
+            .get("rows")
+            .and_then(Value::as_array)
+            .ok_or("staged object rows")?
+            .iter()
+            .map(|row| row.get("navIcon").cloned().ok_or("reduced icon cell"))
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(icons, expected, "authored child and parent icons");
+        assert_eq!(
+            icons,
+            canonical_nav_icons(parsed)?,
+            "the canonical state, value and marker"
+        );
+        Ok(())
+    })
+}
+
+fn canonical_nav_icons(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Vec<Value>> {
+    let selection = StarmapDefinitionSelection::new(
+        StarmapDefinitionFamily::Objects,
+        CatalogRecordSelection::All,
+    );
+    parsed.with_starmap_definitions(selection, None, |snapshot| {
+        let StarmapDefinitionRows::Objects(rows) = &snapshot.rows else {
+            return Err("canonical objects".into());
+        };
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let icon = &row.display.nav_icon;
+                json!({
+                    "state": icon.state(),
+                    "value": icon.value(),
+                    "containsEncryptedSource": icon.origin().contains_encrypted_source(),
+                })
+            })
+            .collect())
+    })?
+}
+
+fn with_inputs(
+    nav_icon: NavIcon,
+    inspect: impl FnOnce(
+        &ParsedCatalogQueries<'_>,
+        &Path,
+        &Dependencies<'_>,
+        &mut SelectedTexts,
+    ) -> TestResult,
+) -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let scratch = directory.path();
+    let archive = archive(scratch, nav_icon)?;
     let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
         None,
     )?;
-    validate(&session.parsed(None)?, scratch.path())
-}
-
-fn validate(parsed: &ParsedCatalogQueries<'_>, scratch: &Path) -> TestResult {
+    let parsed = session.parsed(None)?;
     let mut texts = SelectedTexts::default();
-    let types = starmap_definitions::collect_types(parsed, scratch, None, &mut texts)?;
-    let amenities = starmap_definitions::collect_amenities(parsed, scratch, None)?;
+    let types = starmap_definitions::collect_types(&parsed, scratch, None, &mut texts)?;
+    let amenities = starmap_definitions::collect_amenities(&parsed, scratch, None)?;
     let dependencies = Dependencies {
         types: &types.targets,
         amenities: &amenities.targets,
     };
-    let staged = starmap_objects::collect(parsed, &dependencies, scratch, None, &mut texts)?;
+    inspect(&parsed, scratch, &dependencies, &mut texts)
+}
+
+fn validate(
+    parsed: &ParsedCatalogQueries<'_>,
+    scratch: &Path,
+    dependencies: &Dependencies<'_>,
+    texts: &mut SelectedTexts,
+) -> TestResult {
+    let staged = starmap_objects::collect(parsed, dependencies, scratch, None, texts)?;
     let wire = serde_json::to_value(staged.table)?;
     let Some([child, parent]) = wire
         .get("rows")
@@ -59,7 +145,7 @@ fn validate(parsed: &ParsedCatalogQueries<'_>, scratch: &Path) -> TestResult {
 
     let physically_missing = Dependencies {
         amenities: &RecordTargets::default(),
-        ..dependencies
+        ..*dependencies
     };
     assert!(
         matches!(
@@ -247,7 +333,7 @@ fn verify_texts(child: &Value, parent: &Value, texts: &Value) -> TestResult {
     Ok(())
 }
 
-fn archive(scratch: &Path) -> TestResult<Archive> {
+fn archive(scratch: &Path, nav_icon: NavIcon) -> TestResult<Archive> {
     let path = scratch.join("Data.p4k");
     let locale = |child, parent, description| {
         GlobalIniBuilder::new()
@@ -258,7 +344,7 @@ fn archive(scratch: &Path) -> TestResult<Archive> {
             .build()
     };
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database().build()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(nav_icon).build()).encrypted())
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             locale("Child", "Parent", "Description"),

@@ -342,8 +342,18 @@ selected data.
 | `resourceTypes` | Name, density, refined version, groups, default cargo containers, packaging validation, thumbnail paths and entity, and resource properties. |
 | `shopInventories` | Shop ID and ordered inventory IDs, buy and sell prices, current and maximum stock. These values describe design data. |
 | `starmapAmenities` | Name. |
-| `starmapObjects` | Names, description, type, parent, size, visibility, [obstruction, arrival and adoption radii in metres by convention](catalog-starmap-definitions.md#quantum-travel-radius-units), travel block, amenities, jurisdiction and affiliation. |
+| `starmapObjects` | Names, description, [navigation icon](#navigation-icon), type, parent, size, visibility, [obstruction, arrival and adoption radii in metres by convention](catalog-starmap-definitions.md#quantum-travel-radius-units), travel block, amenities, jurisdiction and affiliation. |
 | `starmapTypes` | Name, classification, quantum destination validity and obstacle policy. |
+
+### Navigation icon
+
+Read `navIcon` on each `definitions.starmapObjects.rows[]` entry as a sourced
+cell. It carries the authored `NavPointIconEnum` label with the state and marker
+of the full catalog. The labels come from the Archive and form an open set. A
+label unknown to the consumer stays `present` in its original spelling. A Build
+whose `StarMapObject` declares no `navIcon` yields `absent` with a null value.
+Older exports can omit the member. The label is neither a media reference nor a
+game text. It does not establish the object's type or its services.
 
 ### Cargo container measurements
 

@@ -15,11 +15,23 @@ const MEDICAL: u128 = 0x1177_9152;
 const LAW: u128 = 0x1177_9153;
 const AFFILIATION: u128 = 0x1177_9154;
 const PARENT: u128 = 0x1177_9155;
+const ICON: &str = "NavPointIconEnum";
 
-pub(super) fn database() -> DataForgeBuilder {
+pub(super) const KNOWN_ICON: &str = "Station";
+pub(super) const FUTURE_ICON: &str = "FixtureFutureNavIcon";
+
+/// Whether the object declaration of the fixture has a navigation icon.
+#[derive(Clone, Copy)]
+pub(super) enum NavIcon {
+    Declared,
+    Undeclared,
+}
+
+pub(super) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
-        .structure(object_schema())
+        .enumeration(ICON, [KNOWN_ICON, FUTURE_ICON])
+        .structure(object_schema(nav_icon))
         .structure(TestStruct::new(TYPE).field("name", TestType::String))
         .structure(TestStruct::new(AMENITY).field("name", TestType::String))
         .structure(TestStruct::new(JURISDICTION))
@@ -31,21 +43,16 @@ pub(super) fn database() -> DataForgeBuilder {
                 .field("adoptionRadius", TestType::Single)
                 .field("arrivalPointDetectionOffset", TestType::Single),
         )
-        .record(child())
+        .record(with_icon(child(), nav_icon, FUTURE_ICON))
         .record(named(OBJECT_TYPE, TYPE, "FixtureType").value("name", TestValue::text("Type")))
         .record(named(MEDICAL, AMENITY, "FixtureMedical").value("name", TestValue::text("Medical")))
         .record(named(LAW, JURISDICTION, "FixtureLaw"))
         .record(named(AFFILIATION, LEGACY_FACTION, "FixtureAffiliation"))
-        .record(
-            object(PARENT, "FixtureParent")
-                .value("name", TestValue::text("@fixture_object_parent"))
-                .value("size", TestValue::Double(f64::NEG_INFINITY))
-                .value("quantumTravelData", TestValue::Null),
-        )
+        .record(with_icon(parent(), nav_icon, KNOWN_ICON))
 }
 
-fn object_schema() -> TestStruct {
-    TestStruct::new(OBJECT)
+fn object_schema(nav_icon: NavIcon) -> TestStruct {
+    let object = TestStruct::new(OBJECT)
         .field("name", TestType::Locale)
         .field("description", TestType::Locale)
         .field("callout1", TestType::Locale)
@@ -62,7 +69,25 @@ fn object_schema() -> TestStruct {
         .field(
             "quantumTravelData",
             TestType::StrongPointer(TRAVEL.to_owned()),
-        )
+        );
+    match nav_icon {
+        NavIcon::Declared => object.field("navIcon", TestType::Enum(ICON.to_owned())),
+        NavIcon::Undeclared => object,
+    }
+}
+
+fn with_icon(record: TestRecord, nav_icon: NavIcon, label: &str) -> TestRecord {
+    match nav_icon {
+        NavIcon::Declared => record.value("navIcon", TestValue::text(label)),
+        NavIcon::Undeclared => record,
+    }
+}
+
+fn parent() -> TestRecord {
+    object(PARENT, "FixtureParent")
+        .value("name", TestValue::text("@fixture_object_parent"))
+        .value("size", TestValue::Double(f64::NEG_INFINITY))
+        .value("quantumTravelData", TestValue::Null)
 }
 
 fn child() -> TestRecord {

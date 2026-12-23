@@ -100,6 +100,7 @@ struct Object<'read> {
     identity: RecordIdentity<'read>,
     name: Cell<&'read GameTextRef>,
     description: Cell<&'read GameTextRef>,
+    nav_icon: Cell<&'read str>,
     size: Cell<DisplaySize<'read>>,
     #[serde(flatten)]
     links: Links<'read>,
@@ -123,6 +124,7 @@ impl<'read> Object<'read> {
             identity: (&source.source).into(),
             name,
             description,
+            nav_icon: completeness::cell(PATH, &source.display.nav_icon)?.map(|label| *label),
             size: completeness::cell(PATH, &source.display.size)?.map(DisplaySize),
             links: Links::read(&source.links, dependencies, objects)?,
             visibility: Visibility::read(&source.visibility)?,
