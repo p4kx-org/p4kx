@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use crate::catalog_read::original::EntryCapture;
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
+use crate::harvest_source::SocLookup;
 use crate::mining_locations::HarvestableLocation;
 use crate::starmap_containers::proof::PlacementEvidence;
 use crate::starmap_walk::Opened;
@@ -257,6 +258,7 @@ impl<'providers> HarvestSurvey<'providers> {
         entry: usize,
         capture: &EntryCapture<'_>,
         cancel: Option<&CancelToken>,
+        lookup: SocLookup,
     ) -> Result<Option<Guid>, CatalogError> {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
@@ -277,6 +279,7 @@ impl<'providers> HarvestSurvey<'providers> {
                 capture,
                 cancel,
                 self.presets,
+                lookup,
             )?;
             slot.insert(observed.fact);
             if let Some(preset) = observed.selected {
@@ -296,7 +299,7 @@ impl<'providers> HarvestSurvey<'providers> {
         capture: &EntryCapture<'_>,
     ) -> Result<(Located, HashMap<usize, SourcedValue<Guid>>), CatalogError> {
         for occurrence in opened {
-            let _ = self.probe(archive, occurrence.entry, capture, cancel)?;
+            let _ = self.probe(archive, occurrence.entry, capture, cancel, SocLookup::Open)?;
         }
         let SurveyReads {
             by_entry,

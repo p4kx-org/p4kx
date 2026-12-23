@@ -6,6 +6,7 @@ use std::slice::Iter;
 use p4kx_extraction::CancelToken;
 
 use super::{PlacementRows, System, WalkPath};
+use crate::harvest_source::SocLookup;
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_parse::{Body, Child, Level, Pose};
 use crate::starmap_report::clip;
@@ -94,7 +95,7 @@ impl<'a> System<'a> {
                 self.issue(&format!("{label}: {reason}"));
             }
             Some(Body::Unparsed) => {
-                self.opened(entry, path)?;
+                self.opened(entry, path, SocLookup::Open)?;
                 self.read.unreadable += 1;
                 self.issue(&format!("{label}: the XML cannot be parsed"));
             }
@@ -102,10 +103,11 @@ impl<'a> System<'a> {
                 root,
                 file,
                 fallback,
+                soc_lookup,
                 ..
             }) => {
                 let before = self.seen;
-                self.opened(entry, path)?;
+                self.opened(entry, path, *soc_lookup)?;
                 self.record_instance(path, file)?;
                 if let Some(taken) = fallback {
                     self.issue(&format!(
