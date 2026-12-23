@@ -75,7 +75,11 @@ fn uneven_owners_measure_the_longest_read_and_the_wait_after_first_completion() 
     window.record(start + short, start + short + short);
     assert_eq!(window.owners, 3, "one duration per owner");
     assert_eq!(window.longest, long, "longest owner");
-    assert_eq!(window.wait(), long - short, "completion spread");
+    assert_eq!(
+        Some(window.wait()),
+        long.checked_sub(short),
+        "completion spread"
+    );
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn windows(query: &Query<'_>) -> ProfileResult {
             let reads = cache.take_read_counts();
             writeln!(
                 io::stderr().lock(),
-                "BENCH window={index} owners={} elapsed_us={} longest_us={} wait_us={} hits={} built={} rebuilt={}",
+                "BENCH window={index} owners={} elapsed_us={} longest_us={} wait_us={} hits={} built={} rebuilt={} local_rebuilds={} concurrent={} excluded={}",
                 window.owners,
                 elapsed.as_micros(),
                 window.longest.as_micros(),
@@ -162,6 +166,9 @@ fn windows(query: &Query<'_>) -> ProfileResult {
                 reads.hits,
                 reads.built,
                 reads.rebuilt,
+                reads.local_rebuilds,
+                reads.concurrent,
+                reads.excluded,
             )?;
             index += 1;
         }

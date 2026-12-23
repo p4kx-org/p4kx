@@ -52,10 +52,14 @@ fn shared_record_cache_keeps_physical_aliases_foreign_owners_and_fifo_separate()
     assert_eq!(before.built, 2, "foreign reads are excluded");
     assert_eq!(before.rebuilt, 0, "aliases are distinct Records");
     let rebuilt = cache.read(&first)?.ok_or("rebuilt canonical tree")?;
+    cache.read(&second)?.ok_or("evict first alias again")?;
+    cache.read(&first)?.ok_or("another build in this window")?;
     let after = cache.take_read_counts();
     assert_eq!(after.hits, 0, "window counters reset");
-    assert_eq!(after.built, 1, "one decoded tree");
-    assert_eq!(after.rebuilt, 1, "eviction crosses windows");
+    assert_eq!(after.built, 3, "three decoded trees");
+    assert_eq!(after.rebuilt, 3, "both aliases built in the first window");
+    assert_eq!(after.local_rebuilds, 1, "one repeated alias in this window");
+    assert_eq!(after.concurrent, 0, "no racing readers");
     assert!(
         !Arc::ptr_eq(&original, &rebuilt),
         "count limit evicts the oldest tree"
@@ -92,10 +96,18 @@ fn shared_record_cache_skips_unreadable_values_and_oversized_trees() -> TestResu
     let failed = forge.record(0).ok_or("owner with an unreadable value")?;
     let usable = forge.record(1).ok_or("readable owner")?;
     let cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
+    let _initial = cache.take_read_counts();
     let first = cache.read(&failed)?.ok_or("partial canonical tree")?;
     let second = cache
         .read(&failed)?
         .ok_or("same partial canonical tree rebuilt")?;
+    let counts = cache.take_read_counts();
+    assert_eq!(counts.excluded, 2, "both builds contain unreadable values");
+    assert_eq!(counts.rebuilt, 1, "one repeated physical build");
+    assert_eq!(
+        counts.local_rebuilds, 0,
+        "incomplete trees cannot be shared"
+    );
     assert!(
         matches!(first.field("bad"), Some(Value::Error(_))),
         "actual unreadable original field goes through"

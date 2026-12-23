@@ -105,16 +105,27 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         };
         let tree = Arc::new(original.tree()?);
         #[cfg(feature = "verification")]
-        if let Some(profile) = self.profile.get() {
-            profile.built(index);
-        }
+        let mut retained = false;
         if let Some(bytes) = retained_bytes(&tree)
             && let Ok(mut entries) = self.entries.lock()
         {
             if let Some(tree) = entries.get(index) {
+                #[cfg(feature = "verification")]
+                if let Some(profile) = self.profile.get() {
+                    profile.built(index, true);
+                    profile.concurrent();
+                }
                 return Ok(Some(Arc::clone(tree)));
             }
             entries.insert(index, bytes, Arc::clone(&tree));
+            #[cfg(feature = "verification")]
+            {
+                retained = entries.get(index).is_some();
+            }
+        }
+        #[cfg(feature = "verification")]
+        if let Some(profile) = self.profile.get() {
+            profile.built(index, retained);
         }
         Ok(Some(tree))
     }
