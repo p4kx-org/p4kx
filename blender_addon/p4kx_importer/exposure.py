@@ -20,8 +20,8 @@ _GREY = 0.18
 def stops(pixels) -> float | None:
     """Return Blender exposure stops, ignoring the transparent backdrop and outliers."""
     histogram = [0.0] * _BINS
-    for i in range(0, len(pixels), 4):
-        r, g, b, alpha = pixels[i:i + 4]
+    samples = iter(pixels)
+    for r, g, b, alpha in zip(samples, samples, samples, samples, strict=True):
         if not math.isfinite(alpha) or alpha <= 0:
             continue
         luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / alpha

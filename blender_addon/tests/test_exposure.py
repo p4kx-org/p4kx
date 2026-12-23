@@ -4,6 +4,7 @@
 """Metering of a linear premultiplied render."""
 
 import math
+from array import array
 
 import pytest
 
@@ -12,6 +13,18 @@ from p4kx_importer.exposure import stops
 
 def test_transparent_unlit_or_invalid_samples_have_no_exposure():
     assert stops([1, 1, 1, 0, 0, 0, 0, 1, math.nan, 0, 0, 1, 1, 1, 1, math.inf]) is None
+
+
+@pytest.mark.parametrize("tail", [[1], [1, 2], [1, 2, 3]])
+def test_incomplete_pixel_is_rejected(tail):
+    with pytest.raises(ValueError):
+        stops(array("f", [1, 1, 1, 1] + tail))
+
+
+def test_empty_buffer_and_repeated_rgba_samples():
+    assert stops(array("f")) is None
+    samples = array("f", [0.25, 0.125, 0.5, 1, 0, 0, 0, 0])
+    assert stops(samples * 100) == pytest.approx(stops(samples[:4]))
 
 
 def test_coverage_does_not_change_brightness():
