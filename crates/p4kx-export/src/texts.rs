@@ -52,10 +52,6 @@ impl TextSources {
         self.consulted.contains(&language)
     }
 
-    pub(crate) fn matches(&self, languages: &[Language]) -> bool {
-        self.consulted == languages
-    }
-
     pub(crate) fn entry(&self, language: Language) -> Option<&LocalizationEntry> {
         self.set.entry(language)
     }

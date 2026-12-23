@@ -19,36 +19,10 @@ use crate::guid_text::sort_by_guid;
 use crate::location_template::{self, MissionLocationTemplate};
 use crate::record_observation::RecordObservation;
 use crate::record_read::{self, RecordAdmission};
-use crate::texts::Texts;
+use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 const KIND: Kind = Kind::MissionLocationTemplates;
-
-#[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
-fn bench_catalog_language_overlap_tag_context() -> Result<(), Box<dyn std::error::Error>> {
-    if !p4kx_testkit::bench_enabled() {
-        return Ok(());
-    }
-    let archive = Archive::open_with_key(
-        p4kx_testkit::real_archive_path()?,
-        Some(p4kx_testkit::real_archive_key()?),
-    )?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    session
-        .parsed(None)?
-        .project(None, |archive, source, forge| {
-            let origins = source.records(archive)?;
-            let input = OriginalCatalogInput::new(forge, &origins);
-            let (tags, _) = p4kx_testkit::bench_once("mission template tag context", || {
-                tag_catalog::read_context(forge, &input, None)
-            });
-            drop(tags?);
-            Ok(())
-        })?;
-    Ok(())
-}
 
 /// The selected canonical mission location templates and their source inventory.
 #[derive(Debug)]
@@ -189,7 +163,7 @@ fn with_parsed<T>(
     } else {
         requested_languages
     };
-    let sources = entry.read_languages(archive, selected_languages)?;
+    let sources = TextSources::read_languages(archive, selected_languages)?;
     checkpoint(cancel)?;
     let origins = entry.with_texts(archive, &sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);

@@ -11,7 +11,6 @@ use crate::texts::CATALOG_LANGUAGES;
 
 #[path = "catalog_query_source.rs"]
 mod source;
-use source::ActiveLanguages;
 pub(crate) use source::CatalogQuerySource;
 
 /// Selects the localization payloads consulted by a catalog query.
@@ -47,7 +46,6 @@ pub struct CatalogQuerySession<'archive> {
     watch: ArchiveWatch,
     entry: QueryEntry<'archive>,
     languages: Vec<Language>,
-    active_languages: ActiveLanguages<'archive>,
     #[cfg(test)]
     capture_test_origins: bool,
 }
@@ -128,7 +126,6 @@ impl<'archive> CatalogQuerySession<'archive> {
             watch,
             entry,
             languages: languages.canonical_languages(),
-            active_languages: ActiveLanguages::new(archive),
             #[cfg(test)]
             capture_test_origins: false,
         })
@@ -151,7 +148,7 @@ impl<'archive> CatalogQuerySession<'archive> {
         if self.capture_test_origins {
             return CatalogQuerySource::full_for_test(self.entry.get());
         }
-        CatalogQuerySource::markers(self.entry.get()).with_languages(&self.active_languages)
+        CatalogQuerySource::markers(self.entry.get())
     }
 
     /// Returns the Build identified when the Archive was opened, when available.
@@ -273,10 +270,6 @@ mod tests;
 #[cfg(test)]
 #[path = "installed_sdk_witness.rs"]
 mod installed_sdk_witness;
-
-#[cfg(test)]
-#[path = "catalog_language_overlap_tests.rs"]
-mod language_overlap;
 
 #[cfg(test)]
 #[path = "catalog_query_marker_tests.rs"]

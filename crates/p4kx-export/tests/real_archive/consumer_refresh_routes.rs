@@ -13,6 +13,8 @@ use super::TestResult;
 
 #[path = "consumer_refresh_equipment.rs"]
 mod equipment;
+#[path = "consumer_language_projections.rs"]
+mod language_projections;
 #[path = "consumer_refresh_mining.rs"]
 mod mining;
 #[path = "consumer_refresh_schedule.rs"]
