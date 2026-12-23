@@ -192,6 +192,84 @@ fn unavailable_requested_name_does_not_inherit_another_language() -> TestResult 
     )
 }
 
+fn part_fields(entry: &PartIndexEntry<'_>) -> serde_json::Value {
+    serde_json::json!([
+        entry.guid.to_string(),
+        entry.class_name,
+        entry.name,
+        entry.item_type,
+        entry.item_subtype,
+        entry.size,
+        entry.grade,
+        entry.tags,
+        entry.required_tags,
+    ])
+}
+
+#[test]
+fn compact_parts_match_owned_snapshots_across_languages() -> TestResult {
+    let languages = [Language::English, Language::German];
+    with_parts(&fixture::database(), &languages, |parsed| {
+        let selection = CatalogRecordSelection::All;
+        let mut expected = Vec::new();
+        let mut incomplete = Vec::new();
+        let owned = parsed.visit_equipment_owners::<PartIndex, CatalogError>(
+            selection,
+            EntityScope::Items(None),
+            None,
+            |index, snapshot| {
+                assert_eq!(
+                    snapshot.requested_languages(),
+                    languages,
+                    "requested languages"
+                );
+                let entry = PartIndexEntry::read(snapshot.rows(), |id| snapshot.public_name(id))?;
+                if !entry.complete(&languages) {
+                    incomplete.push(index);
+                }
+                expected.push((index, part_fields(&entry)));
+                Ok(())
+            },
+        )?;
+        let mut actual = Vec::new();
+        let compact = parsed.visit_part_index(
+            ItemDefinitionSelection::Records(selection),
+            None,
+            |index, part| -> TestResult {
+                actual.push((index, part_fields(part)));
+                Ok(())
+            },
+        )?;
+        assert_eq!(actual, expected, "ordered fields and translations");
+        assert_eq!(
+            serde_json::to_value(compact)?,
+            serde_json::to_value(owned.with_incomplete_fields(incomplete))?,
+            "availability, counts and coverage"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn part_visitor_error_stops_before_another_owner() -> TestResult {
+    with_parts(&fixture::database(), &[], |parsed| {
+        let selection = ItemDefinitionSelection::Records(CatalogRecordSelection::All);
+        let mut records = Vec::new();
+        let result = parsed.visit_part_index(selection, None, |index, _| -> TestResult {
+            records.push(index);
+            Err("stop after one part".into())
+        });
+        let error = result.expect_err("the visitor error must reach the caller");
+        assert_eq!(
+            error.to_string(),
+            "stop after one part",
+            "original visitor error"
+        );
+        assert_eq!(records, [0], "no additional owners");
+        Ok(())
+    })
+}
+
 #[test]
 fn cancelled_part_visit_stops_before_another_callback() -> TestResult {
     with_parts(&fixture::database(), &[], |parsed| {

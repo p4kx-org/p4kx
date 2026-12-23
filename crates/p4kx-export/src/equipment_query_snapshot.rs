@@ -9,6 +9,17 @@ use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability};
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::variant_use_sets::VariantSourceUseSets;
 
+pub(super) fn find_public_name<'read, 'source>(
+    names: &'read [CanonicalText<'source, PublicNameRef>],
+    reference: &PublicNameRef,
+) -> Option<&'read CanonicalText<'source, PublicNameRef>> {
+    names.iter().find(|row| {
+        row.id
+            .value()
+            .is_some_and(|id| id.as_str() == reference.as_str())
+    })
+}
+
 /// Selected canonical original equipment rows with their exact source and text context.
 #[derive(Debug)]
 #[must_use]
@@ -141,11 +152,7 @@ impl<'source, Row, Dependencies> EquipmentSnapshot<'source, Row, Dependencies> {
         &self,
         reference: &PublicNameRef,
     ) -> Option<&CanonicalText<'source, PublicNameRef>> {
-        self.public_names.iter().find(|row| {
-            row.id
-                .value()
-                .is_some_and(|id| id.as_str() == reference.as_str())
-        })
+        find_public_name(&self.public_names, reference)
     }
 
     /// Resolves a protected-text identity within this result's own text context.

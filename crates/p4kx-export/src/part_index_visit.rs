@@ -6,6 +6,7 @@ use p4kx_extraction::{CancelToken, DataForge, RecordTree};
 use super::ItemDefinitionSelection;
 use super::owner_visit::{EntityScope, EquipmentVisitSummary};
 use super::rows::{Family, Projector, ReadOptions};
+use super::snapshot;
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::ParsedCatalogQueries;
@@ -47,13 +48,15 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<EquipmentVisitSummary, E> {
         let (records, indices) = selection.parts();
         let mut incomplete = Vec::new();
-        let summary = self.visit_equipment_owners::<PartIndex, E>(
+        let summary = self.visit_equipment_rows::<PartIndex, E>(
             records,
             EntityScope::Items(indices),
             cancel,
-            |index, snapshot| {
-                let entry = PartIndexEntry::read(&snapshot)?;
-                if !entry.complete(snapshot.requested_languages()) {
+            |index, owner| {
+                let entry = PartIndexEntry::read(&owner.rows, |id| {
+                    snapshot::find_public_name(&owner.public_names, id)
+                })?;
+                if !entry.complete(owner.languages) {
                     incomplete.push(index);
                 }
                 visit(index, &entry)

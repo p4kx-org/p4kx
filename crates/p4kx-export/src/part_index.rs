@@ -5,7 +5,6 @@
 
 use p4kx_extraction::{Guid, Language};
 
-use super::equipment::EquipmentSnapshot;
 use super::{CanonicalText, PublicNameRef, ResourceNumber};
 use crate::catalog_v3::catalog_item_components::item_definition::part_index_read::PartIndexRow;
 use crate::{CatalogError, ExportAccountingError};
@@ -37,9 +36,10 @@ pub struct PartIndexEntry<'read> {
 
 impl<'read> PartIndexEntry<'read> {
     pub(super) fn read(
-        snapshot: &'read EquipmentSnapshot<'read, PartIndexRow<'read>>,
+        rows: &'read [PartIndexRow<'read>],
+        public_name: impl FnOnce(&PublicNameRef) -> Option<&'read CanonicalText<'read, PublicNameRef>>,
     ) -> Result<Self, CatalogError> {
-        let [row] = snapshot.rows() else {
+        let [row] = rows else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
         let guid = row
@@ -56,7 +56,7 @@ impl<'read> PartIndexEntry<'read> {
                 .value()
                 .copied()
                 .filter(|label| !label.is_empty()),
-            name: row.name.as_ref().and_then(|id| snapshot.public_name(id)),
+            name: row.name.as_ref().and_then(public_name),
             item_type: fields.and_then(|value| value.item_type.value().copied()),
             item_subtype: fields.and_then(|value| value.item_subtype.value().copied()),
             size: fields.and_then(|value| value.size.value()),
