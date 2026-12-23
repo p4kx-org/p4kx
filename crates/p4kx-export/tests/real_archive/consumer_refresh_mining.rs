@@ -14,6 +14,11 @@ use super::super::receipt::{self, Digest, ReadScope, Routes};
 
 pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
+    let snapshot = read(scope)?;
+    record(&snapshot, output, started)
+}
+
+pub(super) fn read(scope: &ReadScope<'_, '_>) -> TestResult<MiningLocationSnapshot> {
     let snapshot = scope
         .parsed
         .read_mining_locations(MiningLocationOptions::new(Language::English, scope.cancel))?;
@@ -28,6 +33,10 @@ pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestRes
         return Err("the Mining Location workload lacks readable source coverage".into());
     }
     receipt::verify_markers(&snapshot.source_inventory)?;
+    Ok(snapshot)
+}
+
+fn record(snapshot: &MiningLocationSnapshot, output: &mut Routes, started: Instant) -> TestResult {
     let mut digest = Digest::default();
     digest.table("elements", &snapshot.mineable_elements)?;
     digest.table("compositions", &snapshot.mineable_compositions)?;
@@ -35,7 +44,7 @@ pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestRes
     digest.table("locations", &snapshot.harvestable_locations)?;
     digest.table("resources", &snapshot.resource_types)?;
     digest.table("publicNames", &snapshot.public_names)?;
-    observed_rows(&snapshot, &mut digest)?;
+    observed_rows(snapshot, &mut digest)?;
     output.record(
         "miningLocations",
         snapshot.harvestable_locations.len(),
