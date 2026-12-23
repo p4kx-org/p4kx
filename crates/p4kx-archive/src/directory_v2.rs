@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ffi::CStr;
+use std::io;
+
+#[cfg(test)]
+#[path = "directory_v2_tests.rs"]
+mod tests;
+
 use p4kx_foundation::ByteReader;
 
 use crate::archive_metadata::ArchiveMetadata;
@@ -12,6 +19,7 @@ use crate::metadata_range::MetadataRange;
 use crate::source::Source;
 use crate::{Checksum, Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata};
 
+const RECORDS_PER_BLOCK: usize = 8192;
 const RECORD_SIGNATURE_LEN: usize = 128;
 const RECORD_SHA256_LEN: usize = 32;
 
@@ -26,47 +34,101 @@ pub(crate) fn read_entries(
         .checked_sub(TRAILER_LEN as u64)
         .ok_or_else(|| FormatError::corrupt(0, "v2 trailer is cut off"))?;
     let trailer = Trailer::read(source, trailer_offset, max_entries)?;
-    let directory = read_range(
-        source,
+    let directory_size = range_size(
         trailer.directory_offset,
         trailer.directory_size()?,
         trailer_offset,
         "central directory",
     )?;
-    let names = read_range(
+    DirectoryBlocks::new(source, trailer.directory_offset, directory_size).read(
         source,
+        trailer,
+        trailer_offset,
+    )
+}
+
+struct DirectoryBlocks<'a> {
+    source: &'a Source,
+    offset: u64,
+    remaining: usize,
+    buffer: Vec<u8>,
+}
+
+impl<'a> DirectoryBlocks<'a> {
+    fn new(source: &'a Source, offset: u64, size: usize) -> Self {
+        Self {
+            source,
+            offset,
+            remaining: size,
+            buffer: vec![0; size.min(RECORDS_PER_BLOCK * RECORD_LEN)],
+        }
+    }
+
+    fn advance(&mut self) -> io::Result<()> {
+        // A failed directory read is terminal, even while draining a parse error.
+        let remaining = std::mem::take(&mut self.remaining);
+        self.buffer.truncate(remaining);
+        self.source.read_into(self.offset, &mut self.buffer)?;
+        self.remaining = remaining - self.buffer.len();
+        self.offset += self.buffer.len() as u64;
+        Ok(())
+    }
+
+    fn read(
+        mut self,
+        source: &Source,
+        trailer: Trailer,
+        trailer_offset: u64,
+    ) -> Result<Directory, FormatError> {
+        self.advance()?;
+        let result = parse_directory(source, trailer, trailer_offset, &mut self);
+        // Directory I/O takes precedence over name, progress and record errors.
+        while self.remaining != 0 {
+            self.advance()?;
+        }
+        result
+    }
+}
+
+fn parse_directory(
+    source: &Source,
+    trailer: Trailer,
+    trailer_offset: u64,
+    blocks: &mut DirectoryBlocks<'_>,
+) -> Result<Directory, FormatError> {
+    let names_size = range_size(
         trailer.names_offset,
         trailer.names_size()?,
         trailer_offset,
         "name table",
     )?;
-    let mut entries = Vec::with_capacity(directory.len() / RECORD_LEN);
+    let names = source.read_at(trailer.names_offset, names_size)?;
+    let mut entries = Vec::with_capacity((blocks.buffer.len() + blocks.remaining) / RECORD_LEN);
     let mut log = IssueLog::default();
     let data_limit = trailer.payload_end;
     let progress = trailer.progress(source)?;
     let mut installed = ByteReader::with_base(&progress, trailer.payload_end);
     let mut record_offset = trailer.directory_offset;
-    for record in directory.as_chunks::<RECORD_LEN>().0 {
-        let count_before = log.count;
-        let mut entry = parse_record(
-            record,
-            record_offset,
-            &names,
-            (entries.len(), data_limit),
-            &mut log,
-            source.len(),
-        )?;
-        let installed_bytes = installed.read_u64()?;
-        if installed_bytes > entry.compressed_size {
-            return Err(FormatError::corrupt(
+    loop {
+        for record in blocks.buffer.as_chunks::<RECORD_LEN>().0 {
+            let count_before = log.count;
+            let mut entry = parse_record(
+                record,
                 record_offset,
-                "installed-byte counter exceeds stored size",
-            ));
+                &names,
+                (entries.len(), data_limit),
+                &mut log,
+                source.len(),
+            )?;
+            set_progress(&mut entry, installed.read_u64()?, record_offset)?;
+            log.record_empty_folder_issues(&entry, count_before);
+            entries.push(entry);
+            record_offset += RECORD_LEN as u64;
         }
-        entry.installed_bytes = Some(installed_bytes);
-        log.record_empty_folder_issues(&entry, count_before);
-        entries.push(entry);
-        record_offset += RECORD_LEN as u64;
+        if blocks.remaining == 0 {
+            break;
+        }
+        blocks.advance()?;
     }
     Ok(Directory {
         entries,
@@ -76,13 +138,23 @@ pub(crate) fn read_entries(
     })
 }
 
-fn read_range(
-    source: &Source,
+fn set_progress(entry: &mut Entry, installed_bytes: u64, offset: u64) -> Result<(), FormatError> {
+    if installed_bytes > entry.compressed_size {
+        return Err(FormatError::corrupt(
+            offset,
+            "installed-byte counter exceeds stored size",
+        ));
+    }
+    entry.installed_bytes = Some(installed_bytes);
+    Ok(())
+}
+
+fn range_size(
     offset: u64,
     size: u64,
     trailer_offset: u64,
     what: &str,
-) -> Result<Vec<u8>, FormatError> {
+) -> Result<usize, FormatError> {
     if offset
         .checked_add(size)
         .is_none_or(|end| end > trailer_offset)
@@ -92,9 +164,8 @@ fn read_range(
             format!("{what} lies outside the file"),
         ));
     }
-    let size = usize::try_from(size)
-        .map_err(|_| FormatError::corrupt(offset, format!("{what} does not fit into memory")))?;
-    Ok(source.read_at(offset, size)?)
+    usize::try_from(size)
+        .map_err(|_| FormatError::corrupt(offset, format!("{what} does not fit into memory")))
 }
 
 /// Parses the record at file `offset`; `at` is the Entry's position and the offset of the central
@@ -187,11 +258,9 @@ fn read_name(
         .ok_or_else(|| {
             FormatError::corrupt(record_offset, "Entry path lies outside the name table")
         })?;
-    let end = name
-        .iter()
-        .position(|&byte| byte == 0)
-        .ok_or_else(|| FormatError::corrupt(record_offset, "Entry path is not terminated"))?;
-    let name = name.get(..end).unwrap_or_default();
+    let name = CStr::from_bytes_until_nul(name)
+        .map_err(|_| FormatError::corrupt(record_offset, "Entry path is not terminated"))?
+        .to_bytes();
     if name.is_empty() {
         return Err(FormatError::corrupt(record_offset, "Entry path is empty"));
     }
