@@ -26,7 +26,7 @@ Use a separate serial reference for each combination of access and mining state.
   already validated cache. Neither setting reads a consumer database.
 
 The benchmark shares one parsed session and uses English text. Ships and Store
-mappings, parts, manufacturers, slots, contract summaries, location queries, mission
+mappings, parts, manufacturer names, slots, contract summaries, location queries, mission
 templates, scopes and standings feed a fixed-order receipt. It includes the template
 location occurrences as well as the linked query rows. The reported union counts
 distinct GUIDs. Coverage gaps and dependency flags are part of the compact observations.

@@ -207,11 +207,16 @@ fn ranks<T: Serialize>(
     rows: Option<&ReputationRows<T>>,
     digest: &mut Digest,
 ) -> TestResult<usize> {
-    let rows = rows.ok_or("the requested Reputation family is missing")?;
-    receipt::verify_coverage(rows.availability, &rows.coverage)?;
+    let rows = checked_ranks(rows)?;
     digest.table(name, &rows.rows)?;
     digest.frame(&rows.coverage.incomplete_fields.len())?;
     Ok(rows.rows.len())
+}
+
+fn checked_ranks<T>(rows: Option<&ReputationRows<T>>) -> TestResult<&ReputationRows<T>> {
+    let rows = rows.ok_or("the requested Reputation family is missing")?;
+    receipt::verify_coverage(rows.availability, &rows.coverage)?;
+    Ok(rows)
 }
 
 fn reputation_rewards(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
