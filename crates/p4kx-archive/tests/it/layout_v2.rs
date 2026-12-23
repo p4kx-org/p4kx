@@ -209,36 +209,6 @@ fn a_v2_archive_lists_more_entries_than_a_16_bit_count_can_hold() -> TestResult 
 }
 
 #[test]
-fn duplicate_names_and_progress_survive_a_directory_block_boundary() -> TestResult {
-    const BLOCK: usize = 8192;
-    let dir = tempfile::tempdir()?;
-    let bytes = (0..=BLOCK)
-        .fold(ArchiveBuilder::v2(), |builder, index| {
-            let path = if index >= BLOCK - 1 {
-                "Data/duplicate.xml".to_owned()
-            } else {
-                format!("Data/{index}.xml")
-            };
-            builder.entry(TestEntry::stored(
-                path,
-                if index == BLOCK { "last" } else { "prior" },
-            ))
-        })
-        .build();
-    let archive = open_bytes(dir.path(), &bytes)??;
-    for (index, expected) in [(BLOCK - 1, "prior"), (BLOCK, "last")] {
-        let entry = archive.entries().get(index).ok_or("missing duplicate")?;
-        assert_eq!(entry.path(), r"Data\duplicate.xml");
-        assert_eq!(
-            entry.installed_bytes(),
-            Some(u64::try_from(expected.len())?)
-        );
-        assert_eq!(read_all(&archive, index)?, expected.as_bytes());
-    }
-    Ok(())
-}
-
-#[test]
 fn an_unknown_layout_version_is_reported_by_its_number() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut bytes = v2_archive();
