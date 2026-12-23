@@ -11,10 +11,12 @@ use crate::{CatalogError, ExportAccountingError};
 
 /// A borrowed part identity and the first physical attachment's fit fields.
 /// Missing fields are absent even when a later attachment supplies them.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct PartIndexEntry<'read> {
     /// Original Item GUID, shared by physical aliases.
+    #[serde(serialize_with = "crate::guid_text::serialize_guid")]
     pub guid: Guid,
     /// Entity class label without its Record type prefix.
     pub class_name: Option<&'read str>,

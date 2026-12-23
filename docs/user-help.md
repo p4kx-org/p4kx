@@ -271,6 +271,12 @@ and the target, then lists failed Records with the reason. A cancelled NDJSON ex
 partial file. Hover over the summary counts to see the original encryption provenance of the
 written count. Files kept from an earlier run do not contribute to this count.
 
+### Looking up Item names and fit fields
+
+Run `p4kx catalog part-index <archive> --language en --json` to read just
+the [physical Item index](cli-json.md#part-index). Check `summary.complete`
+before treating absent fields or rows as definitive.
+
 ### Creating the P4KX catalog
 
 Choose a [catalog format](catalog.md) under **Export** when the open Archive contains

@@ -112,6 +112,7 @@ source evidence where the query supplies it. [CLI JSON formats](docs/cli-json.md
 
 `p4kx catalog schema` prints the default marker document schema. Use
 `p4kx catalog schema --provenance full` for the standalone v3 schema.
+Use [`p4kx catalog part-index`](docs/cli-json.md#part-index) for localized Item names and fit fields.
 The [Rust Catalog SDK](docs/catalog-sdk.md) covers document creation and selective domain queries.
 Selective SDK queries, including the client-profile readers, return encryption markers and an empty
 source inventory. For detailed per-field sources, write a Full Catalog with
