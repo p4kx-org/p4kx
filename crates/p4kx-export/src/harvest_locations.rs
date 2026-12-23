@@ -9,9 +9,9 @@ use p4kx_extraction::{Archive, CancelToken, FieldOrigin, Guid, SourcedValue};
 use rayon::prelude::*;
 
 use crate::catalog_read::original::EntryCapture;
+use crate::container_read::SocLookup;
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
-use crate::harvest_source::SocLookup;
 use crate::mining_locations::HarvestableLocation;
 use crate::starmap_containers::proof::PlacementEvidence;
 use crate::starmap_walk::Opened;
@@ -252,6 +252,10 @@ impl<'providers> HarvestSurvey<'providers> {
         }
     }
 
+    pub(crate) fn reads_presets(&self) -> bool {
+        !self.presets.is_empty()
+    }
+
     pub(crate) fn probe(
         &self,
         archive: &Archive,
@@ -263,7 +267,7 @@ impl<'providers> HarvestSurvey<'providers> {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }
-        if self.presets.is_empty() {
+        if !self.reads_presets() {
             return Ok(None);
         }
         let mut reads = self.reads.borrow_mut();

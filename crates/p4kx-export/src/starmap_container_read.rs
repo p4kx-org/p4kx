@@ -50,9 +50,11 @@ impl PlacementStorage<'_> {
         }
     }
 
-    const fn descriptor_scope(self, jump_endpoints: bool) -> DescriptorScope {
+    fn descriptor_scope(self, jump_endpoints: bool) -> DescriptorScope {
         match self {
-            Self::Harvest(_) => DescriptorScope::Harvest,
+            Self::Harvest(survey) => DescriptorScope::Harvest {
+                read_presets: survey.reads_presets(),
+            },
             Self::Object(ObjectSelection::Loot(_)) => DescriptorScope::LootPlacements,
             Self::OpenedContainers | Self::Object(ObjectSelection::Records(_)) => {
                 DescriptorScope::OpenedContainers

@@ -7,6 +7,7 @@ use std::io;
 use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, EntryReader, Guid, SourcedValue};
 
 use crate::catalog_read::original::EntryCapture;
+use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
@@ -14,22 +15,6 @@ use crate::soc_preset::{PresetMatch, PresetScan};
 use crate::{CatalogError, Kind};
 
 use super::harvest_locations::Soc;
-
-/// Whether a reached descriptor already rules out a SOC member.
-#[derive(Clone, Copy)]
-pub(crate) enum SocLookup {
-    Open,
-    Absent,
-}
-
-impl SocLookup {
-    fn open(self, archive: &Archive, socpak: &Entry) -> Result<Option<Archive>, ArchiveError> {
-        match self {
-            Self::Open => archive.open_container(socpak).map(Some),
-            Self::Absent => Ok(None),
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 enum ReadMode<'providers> {
@@ -72,7 +57,7 @@ impl ReadMode<'_> {
 
     fn scan(
         self,
-        reader: EntryReader<'_>,
+        reader: impl io::Read,
         cancel: Option<&CancelToken>,
     ) -> io::Result<Option<Match>> {
         match self {
@@ -194,6 +179,8 @@ fn scan(
         );
         return Ok(Soc::Unreadable("its .soc cannot be opened").into());
     };
+    #[cfg(test)]
+    let reader = crate::container_read::counts::SocReader(reader);
     let read = mode.scan(reader, cancel);
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(CatalogError::Cancelled);

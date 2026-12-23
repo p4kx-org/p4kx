@@ -8,9 +8,9 @@ use std::sync::{Arc, OnceLock};
 use p4kx_extraction::{Archive, CancelToken, Entry, Guid, PathKeys, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
+use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
-use crate::harvest_source::SocLookup;
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_containers::jump_gate::JumpGate;
 use crate::starmap_containers::location_declaration::ChildLocation;
@@ -285,15 +285,11 @@ fn parse_descriptor(
             crate::location_physics::GridRead::Unavailable
         );
     record_projection(ledger, main.source, &loss, grid_failed);
-    let soc_lookup = if matches!(bounds.scope, DescriptorScope::Harvest)
-        && !socpak.is_encrypted()
-        && crate::container_read::soc_entries(&main.container)
-            .next()
-            .is_none()
-    {
-        SocLookup::Absent
-    } else {
-        SocLookup::Open
+    let soc_lookup = match bounds.scope {
+        DescriptorScope::Harvest { read_presets: true } => {
+            SocLookup::for_descriptor(socpak, &main.container)
+        }
+        _ => SocLookup::Open,
     };
     Ok(Body::Parsed {
         root,

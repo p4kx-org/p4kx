@@ -9,8 +9,8 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 
-use super::SocLookup;
 use crate::catalog_read::original::with_entry_capture;
+use crate::container_read::SocLookup;
 use crate::export_ledger::SourceDisposition;
 use crate::harvest_locations::Soc;
 use crate::starmap_index::Index;
@@ -72,57 +72,61 @@ fn harvest_reuses_empty_soc_directories_only_for_the_admitted_entry() -> TestRes
             .entry(TestEntry::stored("other.socpak", populated.as_slice()))
             .write_to(&file)?;
         let archive = Archive::open(file)?;
-        with_entry_capture(&archive, |capture| {
-            let descriptors = starmap_parse::read_all_scoped(
-                &archive,
-                &Index::new(&archive),
-                &[0, 1],
-                None,
-                (None, DescriptorScope::Harvest),
-                capture,
-            )?;
-            let Some(Body::Parsed { soc_lookup, .. }) = descriptors.bodies.get(&0) else {
-                return Err(ExportAccountingError::ConflictingSourceDatum.into());
-            };
-            let outer = archive
-                .entries()
-                .first()
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            assert!(
-                matches!(soc_lookup.open(&archive, outer), Ok(None)),
-                "no container reopen"
-            );
-            assert!(
-                matches!(
-                    descriptors.bodies.get(&1),
-                    Some(Body::Parsed {
-                        soc_lookup: SocLookup::Open,
-                        ..
-                    })
-                ),
-                "mixed-case SOC still requires a verified read"
-            );
-            let presets = HashSet::new();
-            let read = |lookup, cancel| {
-                super::read_verified(&archive, 0, capture, cancel, &presets, lookup)
-            };
-            let (cached, ledger) = read(*soc_lookup, None)?;
-            let (direct, expected) = read(SocLookup::Open, None)?;
-            assert_eq!(cached.fact, Soc::Plain);
-            assert_eq!(cached.fact, direct.fact);
-            assert_eq!(
-                ledger.entries, expected.entries,
-                "independent outer evidence"
-            );
-            let cancel = CancelToken::new();
-            cancel.cancel();
-            assert!(matches!(
-                read(*soc_lookup, Some(&cancel)),
-                Err(CatalogError::Cancelled)
-            ));
-            Ok(())
-        })?;
+        check_empty_directory(&archive)?;
     }
+    Ok(())
+}
+
+fn check_empty_directory(archive: &Archive) -> TestResult {
+    let presets = HashSet::from([PRESET.parse()?]);
+    with_entry_capture(archive, |capture| {
+        let descriptors = starmap_parse::read_all_scoped(
+            archive,
+            &Index::new(archive),
+            &[0, 1],
+            None,
+            (None, DescriptorScope::Harvest { read_presets: true }),
+            capture,
+        )?;
+        let Some(Body::Parsed { soc_lookup, .. }) = descriptors.bodies.get(&0) else {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        };
+        let outer = archive
+            .entries()
+            .first()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        assert!(
+            matches!(soc_lookup.open(archive, outer), Ok(None)),
+            "no container reopen"
+        );
+        assert!(
+            matches!(
+                descriptors.bodies.get(&1),
+                Some(Body::Parsed {
+                    soc_lookup: SocLookup::Open,
+                    ..
+                })
+            ),
+            "mixed-case SOC still requires a verified read"
+        );
+        let read =
+            |lookup, cancel| super::read_verified(archive, 0, capture, cancel, &presets, lookup);
+        let (cached, ledger) = read(*soc_lookup, None)?;
+        let (direct, expected) = read(SocLookup::Open, None)?;
+        assert_eq!(cached.fact, Soc::Plain);
+        assert_eq!(cached.fact, direct.fact);
+        assert_eq!(
+            ledger.entries, expected.entries,
+            "independent outer evidence"
+        );
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(matches!(
+            read(*soc_lookup, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ));
+        Ok(())
+    })?;
     Ok(())
 }
 

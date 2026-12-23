@@ -9,8 +9,8 @@ use p4kx_extraction::{Archive, CancelToken, Guid, SourceUse, SourcedValue};
 use crate::catalog_queries::starmap::{ContainerPlacementEvent, ContainerPlacementRowCounts};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
 use crate::catalog_rows::spool::RowSpoolWriter;
+use crate::container_read::SocLookup;
 use crate::harvest_locations::HarvestSurvey;
-use crate::harvest_source::SocLookup;
 use crate::starmap_containers::Limits;
 #[cfg(test)]
 use crate::starmap_containers::instance::ContainerInstance;

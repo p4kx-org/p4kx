@@ -6,7 +6,7 @@ use std::slice::Iter;
 use p4kx_extraction::CancelToken;
 
 use super::{PlacementRows, System, WalkPath};
-use crate::harvest_source::SocLookup;
+use crate::container_read::SocLookup;
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_parse::{Body, Child, Level, Pose};
 use crate::starmap_report::clip;
