@@ -61,9 +61,8 @@ impl Needle {
     #[must_use]
     pub fn find(&self, haystack: &str) -> Option<Range<usize>> {
         match &self.ascii {
-            Some(needle) if haystack.is_ascii() => {
-                find_ascii_case_insensitive(haystack.as_bytes(), needle)
-            }
+            Some(needle) if matches_start(haystack.as_bytes(), needle) => Some(0..needle.len()),
+            Some(needle) if haystack.is_ascii() => find_after_start(haystack.as_bytes(), needle),
             _ => self.find_folded(haystack),
         }
     }
@@ -121,27 +120,45 @@ pub(crate) fn fold(c: char) -> impl Iterator<Item = char> {
 /// Empty patterns return `None`. Non-ASCII bytes must match exactly.
 #[must_use]
 pub fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<Range<usize>> {
-    let (&first, rest) = needle.split_first()?;
-    let last_start = haystack.len().checked_sub(needle.len())?;
-    if haystack.get(..needle.len())?.eq_ignore_ascii_case(needle) {
+    if matches_start(haystack, needle) {
         return Some(0..needle.len());
     }
+    find_after_start(haystack, needle)
+}
+
+fn matches_start(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .get(..needle.len())
+            .is_some_and(|initial| initial.eq_ignore_ascii_case(needle))
+}
+
+fn find_after_start(haystack: &[u8], needle: &[u8]) -> Option<Range<usize>> {
+    let first = needle.first()?;
+    let initial = haystack.get(..needle.len())?;
+    // A common leading byte makes a poor filter for candidate positions.
+    let offset = if initial.iter().any(|byte| byte.eq_ignore_ascii_case(first)) {
+        needle.len() - 1
+    } else {
+        0
+    };
+    let candidate = *needle.get(offset)?;
     let remaining = haystack.get(1..)?;
-    let starts = remaining.get(..last_start)?;
+    let positions = remaining.get(offset..offset + (haystack.len() - needle.len()))?;
     let matches = |&at: &usize| {
         remaining
-            .get(at + 1..at + needle.len())
-            .is_some_and(|tail| tail.eq_ignore_ascii_case(rest))
+            .get(at..at + needle.len())
+            .is_some_and(|window| window.eq_ignore_ascii_case(needle))
     };
-    let start = if first.is_ascii_alphabetic() {
+    let start = if candidate.is_ascii_alphabetic() {
         memchr::memchr2_iter(
-            first.to_ascii_lowercase(),
-            first.to_ascii_uppercase(),
-            starts,
+            candidate.to_ascii_lowercase(),
+            candidate.to_ascii_uppercase(),
+            positions,
         )
         .find(matches)
     } else {
-        memchr::memchr_iter(first, starts).find(matches)
+        memchr::memchr_iter(candidate, positions).find(matches)
     }?;
     let start = start + 1;
     Some(start..start + needle.len())

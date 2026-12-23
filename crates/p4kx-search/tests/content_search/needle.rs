@@ -35,8 +35,19 @@ fn part_of_a_word_is_found_ignoring_case() -> TestResult {
 
 #[test]
 fn ascii_candidates_keep_overlapping_and_final_matches() {
-    for input in ["", "AAAb", "日_ABC", "éÉ", "aAaAaAAAAAB", "xyZ9"] {
-        for term in ["", "aAB", "_abC", "é", "9", "a", "Z9", "absent"] {
+    for input in [
+        "",
+        "AAAb",
+        "日_ABC",
+        "éÉ",
+        "aAaAaAAAAAB",
+        "xyZ9",
+        " abababaBaC",
+        "aaaaaCaaAaA",
+    ] {
+        for term in [
+            "", "aAB", "_abC", "é", "9", "a", "Z9", "absent", "ababac", "caaaaa",
+        ] {
             let expected = if term.is_empty() {
                 None
             } else {
@@ -58,6 +69,8 @@ fn ascii_candidates_keep_overlapping_and_final_matches() {
 fn the_first_occurrence_is_returned_with_its_byte_range() -> TestResult {
     let needle = Needle::new("ab")?;
     assert_eq!(needle.find("xxABxxab"), Some(2..4), "first of two");
+    assert_eq!(needle.find("Ab日"), Some(0..2), "ASCII before Unicode");
+    assert_eq!(needle.find("日Ab"), Some(3..5), "ASCII after Unicode");
     Ok(())
 }
 

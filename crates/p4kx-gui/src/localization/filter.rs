@@ -56,6 +56,9 @@ pub(super) fn matching(
     needle: &Needle,
     cancelled: &AtomicBool,
 ) -> Option<Vec<u32>> {
+    if cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
     let by_key = rows_by_key(table, needle, cancelled);
     let by_text = rows_by_text(table, needle, cancelled);
     if cancelled.load(Ordering::Relaxed) {
