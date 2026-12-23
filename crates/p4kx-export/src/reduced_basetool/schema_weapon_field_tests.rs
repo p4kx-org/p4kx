@@ -119,6 +119,51 @@ fn validates_beam_range_cells_and_units_on_action_nodes() -> TestResult {
 }
 
 #[test]
+fn sequence_timing_is_typed_and_additive_as_a_set() -> TestResult {
+    let mut document = fixture()?;
+    let legacy = json!({"weaponAction": present(0), "actionSourceValueOrdinal": present("17")});
+    let mut entry = legacy.clone();
+    entry["delay"] = json!(present(json!({"type": "f32", "finite": 750.0})));
+    entry["unit"] = json!(present("RPM"));
+    entry["repetitions"] = json!(present(-1));
+    let entries = present(json!([present(entry), present(legacy), absent()]));
+    document["catalog"]["configurations"]["weaponActions"]["rows"] = json!([{
+        "actionNodes": [{"kind": {"type": "sequence", "value": {
+            "mode": present("Looping"), "sequenceEntries": entries
+        }}}]
+    }]);
+    let mut partial = entry;
+    partial.as_object_mut().ok_or("entry")?.remove("unit");
+    check(
+        &mut document,
+        "configurations/weaponActions",
+        [
+            ("0/actionNodes/0/kind/value/mode/value", json!(1)),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value",
+                partial,
+            ),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/delay/value",
+                json!(750),
+            ),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/unit/value",
+                json!(1),
+            ),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/repetitions/value",
+                json!(2147483648_i64),
+            ),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/weaponAction/value",
+                json!(-1),
+            ),
+        ],
+    )
+}
+
+#[test]
 fn validates_optional_mode_values_and_nullable_children() -> TestResult {
     let mut document = fixture()?;
     let scalar = present(json!({"type": "f32", "finite": 0.0}));

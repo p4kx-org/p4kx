@@ -63,6 +63,9 @@ fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical
     verify_beam_and_aim(primary)
 }
 
+#[path = "weapon_sequence_tests.rs"]
+mod sequence_tests;
+
 fn verify_tool_actions(row: &Value) -> TestResult {
     for (index, kind, field, expected) in [
         (

@@ -16,13 +16,14 @@ const BEAM: &str = "BasetoolBeamInputs";
 const LASER: &str = "BasetoolMiningLaser";
 const MODIFIER: &str = "BasetoolMiningModifier";
 const MODEL: &str = "BasetoolModeInputs";
+const SEQUENCE: &str = "BasetoolSequenceInputs";
 const SELECTION: &str = "BasetoolSelectionInputs";
 
 pub(super) fn definitions(
     generator: &mut SchemaGenerator,
     state: &Schema,
     guid: &Schema,
-) -> [(String, Value); 5] {
+) -> [(String, Value); 6] {
     let inputs = Inputs {
         state,
         ordinal: generator.subschema_for::<DecimalU64>(),
@@ -33,6 +34,7 @@ pub(super) fn definitions(
         (LASER.to_owned(), inputs.laser(guid)),
         (MODIFIER.to_owned(), inputs.modifier()),
         (MODEL.to_owned(), inputs.model()),
+        (SEQUENCE.to_owned(), inputs.sequence()),
         (
             SELECTION.to_owned(),
             inputs.selection(guid, &port, generator),
@@ -45,13 +47,16 @@ pub(super) fn lasers() -> Value {
 }
 
 pub(super) fn actions() -> Value {
-    let kind = tagged(
-        "beam",
-        &json!({
-            "required": ["value"],
-            "properties": {"value": {"$ref": format!("#/$defs/{BEAM}")}}
-        }),
-    );
+    let action = |tag, definition: &str| {
+        tagged(
+            tag,
+            &json!({
+                "required": ["value"],
+                "properties": {"value": {"$ref": format!("#/$defs/{definition}")}}
+            }),
+        )
+    };
+    let kind = json!({"allOf": [action("beam", BEAM), action("sequence", SEQUENCE)]});
     let node = json!({"properties": {"kind": kind}});
     table(&json!({"properties": {"actionNodes": {"type": "array", "items": node}}}))
 }
@@ -175,6 +180,30 @@ impl Inputs<'_> {
             "type": "object",
             "required": ["weaponAction", "actionSourceValueOrdinal"],
             "properties": {"weaponAction": self.index(), "actionSourceValueOrdinal": self.ordinal()}
+        })
+    }
+
+    fn sequence(&self) -> Value {
+        let text = self.cell(&json!({"type": "string"}));
+        let entry = json!({
+            "allOf": [self.child()],
+            "properties": {
+                "delay": self.number("f32"),
+                "unit": text,
+                "repetitions": self.cell(&json!({
+                    "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX
+                }))
+            },
+            "dependentRequired": {
+                "delay": ["unit", "repetitions"],
+                "unit": ["delay", "repetitions"],
+                "repetitions": ["delay", "unit"]
+            }
+        });
+        let entries = self.cell(&json!({"type": "array", "items": self.cell(&entry)}));
+        json!({
+            "type": "object", "required": ["mode", "sequenceEntries"],
+            "properties": {"mode": text, "sequenceEntries": entries}
         })
     }
 

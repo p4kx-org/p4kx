@@ -168,6 +168,10 @@ fn check_cargo(scenario: &Cargo) {
 
 #[test]
 fn shared_loadout_vectors_extend_the_complete_version_one_suite() -> TestResult {
+    check_inherited_cases()
+}
+
+pub(super) fn check_inherited_cases() -> TestResult {
     let fixture: Fixture = serde_json::from_str(VECTORS)?;
     assert_eq!(
         (

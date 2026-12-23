@@ -180,7 +180,7 @@ enum Kind<'read> {
     Aim,
     Sequence {
         mode: Cell<&'read str>,
-        sequence_entries: Cell<Vec<Cell<Child>>>,
+        sequence_entries: Cell<Vec<Cell<SequenceEntry<'read>>>>,
     },
     Parallel {
         weapon_actions: Cell<Vec<Cell<u32>>>,
@@ -234,7 +234,12 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Sequence(sequence) => Self::Sequence {
                 mode: text(sequence.mode())?,
                 sequence_entries: completeness::list(PATH, sequence.sequence_entries(), |entry| {
-                    Child::read(weapon, entry.weapon_action())
+                    Ok(SequenceEntry {
+                        child: Child::read(weapon, entry.weapon_action())?,
+                        delay: quantity(entry.delay())?,
+                        unit: text(entry.unit())?,
+                        repetitions: completeness::cell(PATH, entry.repetitions())?,
+                    })
                 })?,
             },
             WeaponActionKind::Parallel(parallel) => Self::Parallel {
@@ -273,6 +278,16 @@ impl<'read> FiringInputs<'read> {
             heat_per_shot: quantity(&action.shot().ok_or_else(incomplete)?.heat_per_shot)?,
         })
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SequenceEntry<'read> {
+    #[serde(flatten)]
+    child: Child,
+    delay: Quantity,
+    unit: Cell<&'read str>,
+    repetitions: Cell<&'read i32>,
 }
 
 #[derive(Serialize)]
