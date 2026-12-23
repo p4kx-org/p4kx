@@ -37,6 +37,25 @@ fn listed() -> Vec<TestEntity> {
 }
 
 #[test]
+fn classification_preserves_folder_boundaries_and_mixed_separators() {
+    for path in [
+        r"ENTITIES\SpaceShips/ä",
+        r"\entities/spaceships\ä",
+        "ä/entities/spaceships/",
+    ] {
+        assert_eq!(EntityKind::classify(path, ""), EntityKind::Ship, "{path}");
+    }
+    for path in [
+        "",
+        "entities/spaceships",
+        "entities//spaceships/a",
+        "xentities/spaceships/a",
+    ] {
+        assert_eq!(EntityKind::classify(path, ""), EntityKind::Other, "{path}");
+    }
+}
+
+#[test]
 fn the_kind_follows_the_record_path() {
     let kind =
         |path: &str, item_type: &str| EntityKind::classify(&format!("{FOLDER}/{path}"), item_type);

@@ -39,7 +39,12 @@ impl EntityKind {
     /// `WeaponAttachment`.
     #[must_use]
     pub fn classify(record_path: &str, item_type: &str) -> Self {
-        let path = format!("/{}", record_path.replace('\\', "/").to_ascii_lowercase());
+        let mut path = String::with_capacity(record_path.len().saturating_add(1));
+        for segment in record_path.split('\\') {
+            path.push('/');
+            path.push_str(segment);
+        }
+        path.make_ascii_lowercase();
         if path.contains(SHIPS) {
             Self::Ship
         } else if path.contains(VEHICLES) {
