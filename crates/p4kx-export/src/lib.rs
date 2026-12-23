@@ -370,6 +370,8 @@ mod texts;
 mod variant_decision;
 mod variant_evidence;
 mod variant_groups;
+#[cfg(test)]
+mod variant_observation;
 mod variant_target;
 mod variant_use_sets;
 mod variants;

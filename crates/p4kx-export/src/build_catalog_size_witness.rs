@@ -29,7 +29,14 @@ fn measure_writer(
     options: &CatalogOptions<'_>,
     report: &dyn Fn(CatalogStage),
 ) -> support::TestResult<(CatalogSummary, ())> {
-    let observation = CatalogRun::new(options, Some(report));
+    let surveys = crate::variant_observation::Observer::default();
+    let phase = |stage| {
+        if let Some(previous) = surveys.phase(stage) {
+            previous.report();
+        }
+        report(stage);
+    };
+    let observation = CatalogRun::new(options, Some(&phase));
     let census = env::var_os("P4KX_CATALOG_PACKED_KEY_CENSUS").is_some_and(|value| value == "1");
     let retention = |sample: CatalogRetention, uses: &SourceUses| {
         report_retention(sample);

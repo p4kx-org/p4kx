@@ -145,6 +145,8 @@ impl Inspector<'_, '_> {
         if selection.is_empty() {
             return Ok(());
         }
+        #[cfg(test)]
+        crate::variant_observation::inspection();
         let mut walk = scope.walk(cancel);
         while let Some(event) = walk.next_event()? {
             match event {

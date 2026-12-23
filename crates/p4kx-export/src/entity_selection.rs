@@ -32,6 +32,8 @@ impl HeaderSurvey {
         let selection = select_family_observed(record, family, |field, role| {
             self.0.push((field, role));
         });
+        #[cfg(test)]
+        crate::variant_observation::header(self.0.len());
         Admission {
             selection,
             uses: &self.0,
