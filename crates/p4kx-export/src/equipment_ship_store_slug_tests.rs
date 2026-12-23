@@ -14,12 +14,13 @@ fn check_combined(
     parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
     mapping: &StoreSlugs,
 ) -> TestResult {
-    let (expected, stale) = parsed.with_store_mapping(mapping, None, None, |snapshot| {
-        (
-            serde_json::to_value(snapshot.rows()),
-            snapshot.summary().stale.clone(),
-        )
-    })?;
+    let (expected, expected_summary) =
+        parsed.with_store_mapping(mapping, None, None, |snapshot| {
+            (
+                serde_json::to_value(snapshot.rows()),
+                snapshot.summary().clone(),
+            )
+        })?;
     parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {
         assert_eq!(ships.rows().len(), 2, "complete physical Ship list");
         assert_eq!(
@@ -27,7 +28,10 @@ fn check_combined(
             expected?,
             "all curated identities"
         );
-        assert_eq!(summary.stale, stale, "retired and reactivated targets");
+        assert_eq!(
+            summary, &expected_summary,
+            "all mapping counts and stale targets"
+        );
         Ok(())
     })??;
     Ok(())

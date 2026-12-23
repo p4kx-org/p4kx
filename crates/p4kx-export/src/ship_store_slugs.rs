@@ -136,7 +136,23 @@ impl StoreSlugs {
         ships: impl IntoIterator<Item = (Guid, &'a str)>,
         filtered: bool,
     ) -> Resolved<'_> {
-        let classes: HashSet<(Guid, &str)> = ships.into_iter().collect();
+        self.resolve_classes(&ships.into_iter().collect(), filtered)
+    }
+
+    /// Validates each Ship identity before resolving any Store slug.
+    pub(crate) fn try_resolve<'a>(
+        &self,
+        ships: impl ExactSizeIterator<Item = Result<(Guid, &'a str), CatalogError>>,
+        filtered: bool,
+    ) -> Result<Resolved<'_>, CatalogError> {
+        let mut classes = HashSet::with_capacity(ships.len());
+        for ship in ships {
+            classes.insert(ship?);
+        }
+        Ok(self.resolve_classes(&classes, filtered))
+    }
+
+    fn resolve_classes(&self, classes: &HashSet<(Guid, &str)>, filtered: bool) -> Resolved<'_> {
         let mut summary = StoreSlugSummary {
             slugs: self.slugs.len(),
             ..StoreSlugSummary::default()

@@ -146,22 +146,18 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ShipIndexSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
     ) -> Result<T, CatalogError> {
         self.with_ship_index(CatalogRecordSelection::All, cancel, |snapshot| {
-            let identities = snapshot
-                .rows()
-                .iter()
-                .map(|row| {
-                    let guid = row
-                        .guid()
-                        .value()
-                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
-                    let class = row
-                        .class_name()
-                        .value()
-                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
-                    Ok::<_, CatalogError>((*guid, *class))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let resolved = mapping.resolve(identities, false);
+            let identities = snapshot.rows().iter().map(|row| {
+                let guid = row
+                    .guid()
+                    .value()
+                    .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                let class = row
+                    .class_name()
+                    .value()
+                    .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                Ok::<_, CatalogError>((*guid, *class))
+            });
+            let resolved = mapping.try_resolve(identities, false)?;
             checkpoint(cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
@@ -185,15 +181,11 @@ impl ParsedCatalogQueries<'_> {
                 cancel,
             };
             query.run_plan(plan, |snapshot| {
-                let ships = snapshot
-                    .rows()
-                    .iter()
-                    .map(|ship| {
-                        let identity = ShipIdentity::read(ship.source())?;
-                        Ok((identity.guid.0, identity.class_name))
-                    })
-                    .collect::<Result<Vec<_>, CatalogError>>()?;
-                let resolved = mapping.resolve(ships, filter.is_some());
+                let ships = snapshot.rows().iter().map(|ship| {
+                    let identity = ShipIdentity::read(ship.source())?;
+                    Ok((identity.guid.0, identity.class_name))
+                });
+                let resolved = mapping.try_resolve(ships, filter.is_some())?;
                 Ok(inspect(ShipStoreSlugSnapshot {
                     build: snapshot.build,
                     rows: resolved.exported,
