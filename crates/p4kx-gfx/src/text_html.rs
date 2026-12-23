@@ -9,6 +9,7 @@ pub const MAX_TEXT_CHARS: usize = 4096;
 const MAX_STYLES: usize = 256;
 const MAX_DEPTH: usize = 32;
 const MAX_TAG_LEN: usize = 512;
+const MAX_ATTRIBUTES: usize = 16;
 const MAX_ENTITY_LEN: usize = 12;
 const TWIPS_PER_PIXEL: f32 = 20.0;
 const MAX_PIXELS: f32 = 1000.0;
@@ -268,21 +269,18 @@ fn color(value: &str) -> Option<Rgba> {
     })
 }
 
-fn attribute_pairs(text: &str) -> Vec<(&str, &str)> {
-    let mut pairs = Vec::new();
+fn attribute_pairs(text: &str) -> impl Iterator<Item = (&str, &str)> {
     let mut rest = text.trim_start();
-    while let Some(equals) = rest.find('=') {
+    std::iter::from_fn(move || {
+        let equals = rest.find('=')?;
         let key = rest.get(..equals).unwrap_or_default().trim();
         let after = rest.get(equals + 1..).unwrap_or_default().trim_start();
         let (value, tail) = split_value(after);
         let key = key.rsplit(|ch: char| ch.is_ascii_whitespace()).next();
-        pairs.extend(key.map(|key| (key, value)));
         rest = tail.trim_start();
-        if pairs.len() >= 16 {
-            break;
-        }
-    }
-    pairs
+        key.map(|key| (key, value))
+    })
+    .take(MAX_ATTRIBUTES)
 }
 
 fn split_value(after: &str) -> (&str, &str) {
@@ -334,6 +332,14 @@ mod tests {
     #[test]
     fn plain_text_normalises_line_breaks_and_drops_controls() {
         assert_eq!(text(&plain("a\r\nb\rc\nd\u{1}e\tf")), "a\nb\nc\nde f");
+    }
+
+    #[test]
+    fn attribute_order_and_limit_include_quoted_values() {
+        let input = format!("face='A B' size=12 {}", "color=#fff ".repeat(20));
+        let attributes: Vec<_> = super::attribute_pairs(&input).collect();
+        assert_eq!(attributes.len(), 16);
+        assert!(attributes.starts_with(&[("face", "A B"), ("size", "12")]));
     }
 
     #[test]
