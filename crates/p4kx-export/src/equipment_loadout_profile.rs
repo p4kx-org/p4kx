@@ -93,7 +93,7 @@ fn bench_loadout_windows_default() -> TestResult {
 }
 
 #[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and configure Archive access"]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn bench_loadout_windows_configured() -> TestResult {
     if p4kx_testkit::bench_enabled() {
         watchdog::start();
