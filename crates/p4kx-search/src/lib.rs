@@ -40,7 +40,7 @@ mod waves;
 pub use entries::{TEXT_EXTENSIONS, search_entries};
 pub use excerpt::{Excerpt, display_text};
 pub use localization::search_localization;
-pub use needle::{EmptyNeedle, Needle};
+pub use needle::{EmptyNeedle, Needle, find_ascii_case_insensitive};
 pub use observed_search::{EntryMatchSource, LocalizationMatchSource, ObservedSearch};
 pub use options::{
     DEFAULT_LIMIT, DEFAULT_PER_ITEM, MAX_ENTRY_LEN, MAX_LIMIT, SearchOptions, Source, Sources,

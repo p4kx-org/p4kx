@@ -4018,6 +4018,7 @@ dependencies = [
 name = "p4kx-search"
 version = "0.5.6"
 dependencies = [
+ "memchr",
  "p4kx-extraction",
  "p4kx-testkit",
  "peak_alloc",

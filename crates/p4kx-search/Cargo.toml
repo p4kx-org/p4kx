@@ -12,6 +12,7 @@ publish.workspace = true
 layer = "service"
 
 [dependencies]
+memchr.workspace = true
 p4kx-extraction.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
