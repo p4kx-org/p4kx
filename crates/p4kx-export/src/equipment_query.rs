@@ -48,6 +48,8 @@ pub use loadout_assortment::{
 
 #[path = "equipment_loadout_query.rs"]
 mod loadout_query;
+#[cfg(feature = "verification")]
+pub use loadout_query::profile::{LoadoutWindow, SeedMode};
 
 /// Selective reads of authored flight-controller, IFCS and thruster configurations.
 #[path = "equipment_flight_query.rs"]

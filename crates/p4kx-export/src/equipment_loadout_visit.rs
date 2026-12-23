@@ -9,7 +9,9 @@ use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, Guid, SourceI
 
 pub(super) use super::fleet::visit_ship_roots;
 use super::read::{LoadoutCoverage, Query, ResolverInputs};
-use super::{Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, scope};
+use super::{
+    Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, roots, scope,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
@@ -19,12 +21,11 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::direct::DirectAlignment;
-use crate::loadout::resolution;
-use crate::texts::{TextSources, Texts};
+use crate::texts::Texts;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "equipment_loadout_parallel.rs"]
-mod parallel;
+pub(super) mod parallel;
 pub use parallel::{visit_loadout_owners_parallel, visit_loadout_owners_parallel_from};
 
 /// One selected owner, its canonical row when emitted, and original dependency evidence.
@@ -258,58 +259,14 @@ fn visit_owners<E: From<CatalogError>>(
     window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
-    with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
-        parallel::deliver(query, inputs, texts, owners, window, summary, &mut visit)
-    })
-}
-
-pub(super) fn with_ordered_roots<E: From<CatalogError>>(
-    query: &Query<'_>,
-    selection: LoadoutOwnerSelection<'_>,
-    deliver: impl FnOnce(
-        &ResolverInputs<'_>,
-        &Texts<'_>,
-        &mut dyn Iterator<Item = Wanted>,
-        &mut LoadoutVisitSummary,
-    ) -> Result<(), E>,
-) -> Result<LoadoutVisitSummary, E> {
-    let mut records = ResolverInputs::visit_record_cache(query.forge);
-    let mut has_seeds = false;
-    let seed_item_trees = matches!(
-        selection,
-        LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
-            | LoadoutOwnerSelection::RecordIndices(_)
-    );
-    let scope::VisitScope {
-        owners: scope::Scope { wanted, coverage },
-        missing_record_indices,
-    } = scope::read_visit(query.forge, selection, query.cancel, |tree| {
-        if seed_item_trees {
-            has_seeds |= records.try_seed(tree);
-        }
-    })?;
-    let mut summary = LoadoutVisitSummary {
-        coverage,
-        missing_record_indices,
-        ..LoadoutVisitSummary::new(query)
-    };
-    if !wanted.is_empty() {
-        let locale = TextSources::read_languages(query.archive, &[])?;
-        let texts = Texts::parse(&locale)?;
-        let inputs = match wanted.len() {
-            1 if has_seeds => {
-                ResolverInputs::new(query.archive, query.forge).with_record_cache(records)
-            }
-            1 => ResolverInputs::new(query.archive, query.forge),
-            _ => ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?
-                .with_marker_reuse(query.entry.provenance_mode(), selection),
+    roots::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
+        let delivery = parallel::Delivery {
+            visit: &mut visit,
+            #[cfg(feature = "verification")]
+            report: None,
         };
-        let mut ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
-        deliver(&inputs, &texts, &mut ordered, &mut summary)?;
-    }
-    summary.availability = query.availability(summary.row_count);
-    scope::finish_coverage(&mut summary.coverage);
-    Ok(summary)
+        parallel::deliver(query, inputs, texts, owners, window, summary, delivery)
+    })
 }
 
 fn read_owner(
@@ -319,6 +276,8 @@ fn read_owner(
     want: Wanted,
     coverage: &mut CatalogRecordCoverage,
 ) -> Result<LoadoutOwnerSnapshot, CatalogError> {
+    #[cfg(feature = "verification")]
+    let timer = inputs.timings.start();
     let (loadout, source_inventory) = with_resolved_owner(
         query,
         inputs,
@@ -327,6 +286,8 @@ fn read_owner(
         LoadoutCoverage::Strict(coverage),
         |_, _, loadout| Ok(loadout),
     )?;
+    #[cfg(feature = "verification")]
+    inputs.timings.finish(timer)?;
     Ok(LoadoutOwnerSnapshot {
         record_index: want.record_index,
         entity_guid: want.guid.0,

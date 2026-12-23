@@ -50,16 +50,21 @@ impl<K: Copy + Eq + Hash, V> BoundedReadCache<K, V> {
         (spare > 0).then_some(spare)
     }
 
-    /// Retains a completed input and evicts the oldest entries as needed.
-    pub(crate) fn insert(&mut self, key: K, bytes: usize, value: V) {
+    #[cfg(feature = "verification")]
+    pub(crate) fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    /// Reports admission after evicting the oldest entries as needed.
+    pub(crate) fn insert(&mut self, key: K, bytes: usize, value: V) -> bool {
         if bytes > self.max_bytes || self.values.contains_key(&key) {
-            return;
+            return false;
         }
         while self.values.len() >= self.max_entries.get()
             || self.retained_bytes > self.max_bytes - bytes
         {
             let Some(oldest) = self.insertion_order.pop_front() else {
-                return;
+                return false;
             };
             if let Some((old_bytes, _)) = self.values.remove(&oldest) {
                 self.retained_bytes -= old_bytes;
@@ -68,6 +73,7 @@ impl<K: Copy + Eq + Hash, V> BoundedReadCache<K, V> {
         self.values.insert(key, (bytes, value));
         self.insertion_order.push_back(key);
         self.retained_bytes += bytes;
+        true
     }
 }
 

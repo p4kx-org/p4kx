@@ -5,7 +5,7 @@ use p4kx_assembly::ENTITY_TYPE;
 use p4kx_extraction::{CancelToken, DataForge};
 
 use super::read::{LoadoutCoverage, Query};
-use super::{LoadoutOwnerSelection, LoadoutVisitSummary, visit as loadout_visit};
+use super::{LoadoutOwnerSelection, LoadoutVisitSummary, roots, visit as loadout_visit};
 use crate::CatalogError;
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_query_session::checkpoint;
@@ -49,7 +49,7 @@ fn project<E: From<CatalogError>>(
 ) -> Result<LoadoutVisitSummary, E> {
     let class_headers_complete = class_headers_complete(query.forge, query.cancel)?;
     let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
-    loadout_visit::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
+    roots::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
         for root in owners {
             checkpoint(query.cancel)?;
             let ((owner, placements), _) = loadout_visit::with_resolved_owner(

@@ -6,6 +6,8 @@ use std::num::NonZeroUsize;
 use std::thread;
 
 use p4kx_export::CatalogError;
+#[cfg(feature = "verification")]
+use p4kx_export::catalog_queries::ParsedCatalogQueries;
 use p4kx_export::catalog_queries::equipment::{
     LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary,
     visit_loadout_owners_parallel_from,
@@ -105,6 +107,8 @@ fn compare_windows() -> TestResult {
         expected.owners_with_incomplete_dependencies, incomplete_owners,
         "serial count matches individual dependency reports"
     );
+    #[cfg(feature = "verification")]
+    compare_profiled(&parsed, &ordered, &expected)?;
     for size in [1, 2, usize::MAX] {
         let mut rows = ordered.iter();
         let actual = visit_loadout_owners_parallel_from(
@@ -126,6 +130,45 @@ fn compare_windows() -> TestResult {
         )?;
         assert!(rows.next().is_none(), "every admitted owner is delivered");
         compare_summaries(&actual, &expected)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "verification")]
+fn compare_profiled(
+    parsed: &ParsedCatalogQueries<'_>,
+    ordered: &[Observed],
+    expected: &LoadoutVisitSummary,
+) -> TestResult {
+    use p4kx_export::catalog_queries::equipment::SeedMode;
+
+    for mode in [SeedMode::Enabled, SeedMode::Disabled] {
+        let mut rows = ordered.iter();
+        let mut measured = 0;
+        let mut seeds = 0;
+        let actual = parsed.profile_loadout_windows(
+            ALL,
+            mode,
+            None,
+            |owner| -> TestResult {
+                assert_marker_inventory(&owner.source_inventory);
+                assert_eq!(
+                    &snapshot(owner)?,
+                    rows.next().ok_or("extra owner")?,
+                    "profile preserves rows and dependencies"
+                );
+                Ok(())
+            },
+            |window| {
+                assert!((1..=32).contains(&window.owners), "bounded window");
+                measured += window.owners;
+                seeds += window.reads.seeded;
+            },
+        )?;
+        assert!(rows.next().is_none(), "all admitted owners delivered");
+        assert_eq!(measured, ordered.len(), "one read timing per owner");
+        assert_eq!(seeds > 0, mode == SeedMode::Enabled, "seeding control");
+        compare_summaries(&actual, expected)?;
     }
     Ok(())
 }
@@ -190,6 +233,8 @@ fn delivery_stops_even_with_pending_rows_and_local_callback_state() -> TestResul
 fn check_stop() -> TestResult {
     let (_folder, archive) = fixture()?;
     let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    #[cfg(feature = "verification")]
+    check_profile_stop(&session)?;
     let window = NonZeroUsize::new(3).ok_or("window")?;
     let mut calls = 0;
     let failed = session.visit_loadout_owners_parallel(ALL, window, None, |_| {
@@ -218,5 +263,46 @@ fn check_stop() -> TestResult {
         "cancellation wins over queued rows"
     );
     assert_eq!(calls, 1, "no later callback after cancellation");
+    Ok(())
+}
+
+#[cfg(feature = "verification")]
+fn check_profile_stop(session: &CatalogQuerySession<'_>) -> TestResult {
+    use p4kx_export::catalog_queries::equipment::SeedMode;
+
+    let parsed = session.parsed(None)?;
+    for cancel in [false, true] {
+        let token = CancelToken::new();
+        let mut calls = 0;
+        let mut reports = 0;
+        let result = parsed.profile_loadout_windows(
+            ALL,
+            SeedMode::Enabled,
+            Some(&token),
+            |_| {
+                calls += 1;
+                if cancel {
+                    token.cancel();
+                    Ok(())
+                } else {
+                    Err(Stop::Visitor)
+                }
+            },
+            |_| reports += 1,
+        );
+        assert_eq!(calls, 1, "no later callback");
+        assert_eq!(reports, 0, "no completed window");
+        if cancel {
+            assert!(
+                matches!(result, Err(Stop::Catalog(CatalogError::Cancelled))),
+                "original cancellation"
+            );
+        } else {
+            assert!(
+                matches!(result, Err(Stop::Visitor)),
+                "original visitor error"
+            );
+        }
+    }
     Ok(())
 }

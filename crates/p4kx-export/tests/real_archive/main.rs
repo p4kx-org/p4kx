@@ -19,6 +19,8 @@ mod component_sdk_parity;
 mod consumable_fixture;
 mod contract_location_query_sdk;
 mod fuel_capacity;
+#[cfg(feature = "verification")]
+mod loadout_windows;
 #[path = "shield_generators/arena.rs"]
 mod original_item_arena;
 #[path = "shield_generators/numbers.rs"]

@@ -26,6 +26,8 @@ pub struct LoadoutRecordCache<'source> {
     forge: &'source DataForge<'source>,
     entries: Mutex<BoundedReadCache<u32, Arc<RecordTree<'source>>>>,
     seed_saturated: bool,
+    #[cfg(feature = "verification")]
+    profile: std::sync::OnceLock<profile::ReadProfile>,
 }
 
 impl<'source> LoadoutRecordCache<'source> {
@@ -40,6 +42,8 @@ impl<'source> LoadoutRecordCache<'source> {
             forge,
             entries: Mutex::new(BoundedReadCache::new(max_entries, max_bytes)),
             seed_saturated: false,
+            #[cfg(feature = "verification")]
+            profile: std::sync::OnceLock::new(),
         }
     }
 
@@ -73,8 +77,12 @@ impl<'source> LoadoutRecordCache<'source> {
             self.seed_saturated = true;
             return false;
         }
-        entries.insert(index, bytes, Arc::new(tree));
-        true
+        let inserted = entries.insert(index, bytes, Arc::new(tree));
+        #[cfg(feature = "verification")]
+        if inserted && let Some(profile) = self.profile.get() {
+            profile.seed(index);
+        }
+        inserted
     }
 }
 
@@ -90,19 +98,44 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         if let Ok(entries) = self.entries.lock()
             && let Some(tree) = entries.get(index)
         {
+            #[cfg(feature = "verification")]
+            if let Some(profile) = self.profile.get() {
+                profile.hit(index);
+            }
             return Ok(Some(Arc::clone(tree)));
         }
         let Some(original) = self.forge.record(index) else {
             return Ok(None);
         };
         let tree = Arc::new(original.tree()?);
+        #[cfg(feature = "verification")]
+        let mut counted = false;
         if let Some(bytes) = retained_bytes(&tree)
             && let Ok(mut entries) = self.entries.lock()
         {
             if let Some(tree) = entries.get(index) {
+                #[cfg(feature = "verification")]
+                if let Some(profile) = self.profile.get() {
+                    profile.built(index, true);
+                    profile.concurrent();
+                }
                 return Ok(Some(Arc::clone(tree)));
             }
-            entries.insert(index, bytes, Arc::clone(&tree));
+            #[cfg(feature = "verification")]
+            let before = entries.len();
+            let inserted = entries.insert(index, bytes, Arc::clone(&tree));
+            #[cfg(feature = "verification")]
+            if inserted && let Some(profile) = self.profile.get() {
+                profile.built(index, true);
+                counted = true;
+                profile.evicted(before + 1 - entries.len());
+            }
+            #[cfg(not(feature = "verification"))]
+            let _ = inserted;
+        }
+        #[cfg(feature = "verification")]
+        if !counted && let Some(profile) = self.profile.get() {
+            profile.built(index, false);
         }
         Ok(Some(tree))
     }
@@ -137,6 +170,12 @@ fn retained_bytes(tree: &RecordTree<'_>) -> Option<usize> {
     });
     bytes
 }
+
+#[cfg(feature = "verification")]
+#[path = "loadout_read_profile.rs"]
+mod profile;
+#[cfg(feature = "verification")]
+pub use profile::LoadoutReadCounts;
 
 #[cfg(test)]
 #[path = "loadout_record_cache_tests.rs"]

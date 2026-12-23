@@ -283,6 +283,8 @@ pub use loadout_file_observation::{LoadoutFileObservation, LoadoutFileOperationK
 pub use loadout_file_read::LoadoutFileRead;
 pub use loadout_file_source::LoadoutFileSource;
 pub use loadout_path::{LoadoutPath, LoadoutPathObserver, LoadoutPathOperation, LoadoutSelection};
+#[cfg(feature = "verification")]
+pub use loadout_record_cache::LoadoutReadCounts;
 pub use loadout_record_cache::{LoadoutRecordCache, LoadoutRecordReader};
 pub use loadout_record_text::LoadoutRecordText;
 pub use loadout_request::LoadoutRequest;

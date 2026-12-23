@@ -43,7 +43,9 @@ const VISIT_XML_CACHE_BYTES: usize = 8 << 20;
 pub(super) struct ResolverInputs<'source> {
     files: ArchiveFiles<'source>,
     entities: Arc<Entities<'source>>,
-    records: Option<LoadoutRecordCache<'source>>,
+    pub(super) records: Option<LoadoutRecordCache<'source>>,
+    #[cfg(feature = "verification")]
+    pub(super) timings: super::profile::OwnerTimings,
     alignment_options: Option<AlignmentOptions<'source>>,
     complete_inspections: Option<CompleteInspections<'source>>,
     alignment_cache: Option<AlignmentCaches>,
@@ -57,6 +59,8 @@ impl<'source> ResolverInputs<'source> {
             files: ArchiveFiles::new(archive),
             entities: Arc::new(Entities::new(forge)),
             records: None,
+            #[cfg(feature = "verification")]
+            timings: super::profile::OwnerTimings::default(),
             alignment_options: None,
             complete_inspections: None,
             alignment_cache: None,

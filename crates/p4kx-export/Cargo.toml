@@ -26,6 +26,9 @@ tempfile.workspace = true
 thiserror.workspace = true
 zstd.workspace = true
 
+[features]
+verification = ["p4kx-assembly/verification"]
+
 [dev-dependencies]
 hashbrown = { version = "0.17.1", default-features = false }
 num-bigint = "0.4.8"
