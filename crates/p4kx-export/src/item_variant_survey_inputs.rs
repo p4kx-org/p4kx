@@ -20,7 +20,7 @@ pub(super) fn admission(record: &Record<'_>) -> Admission {
         uses.push((field, role));
     });
     #[cfg(test)]
-    crate::variant_observation::header(uses.len());
+    crate::variants::observation::header(uses.len());
     Admission { selection, uses }
 }
 

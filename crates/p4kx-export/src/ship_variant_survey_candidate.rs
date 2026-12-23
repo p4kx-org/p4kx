@@ -63,7 +63,7 @@ pub(super) fn admission(
         fields.push((field, role));
     });
     #[cfg(test)]
-    crate::variant_observation::header(fields.len());
+    crate::variants::observation::header(fields.len());
     if matches!(&actual, Ok(found) if *found != Some(Selected::Entity(Kind::Ships))) {
         return Ok(Candidate::Other);
     }

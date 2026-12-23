@@ -8,6 +8,10 @@ use crate::digest::Digest;
 use crate::guid_text::{CatalogGuid, GuidText};
 use crate::{Playability, VariantCounts};
 
+#[cfg(test)]
+#[path = "variant_observation.rs"]
+pub(crate) mod observation;
+
 /// What the ships of one variant group share (`docs/catalog.md`): the vehicle
 /// definition path, compared without regard to case and separator, and the digest of the vehicle
 /// implementation after the Modification.

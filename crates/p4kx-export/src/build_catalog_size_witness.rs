@@ -29,7 +29,7 @@ fn measure_writer(
     options: &CatalogOptions<'_>,
     report: &dyn Fn(CatalogStage),
 ) -> support::TestResult<(CatalogSummary, ())> {
-    let surveys = crate::variant_observation::Observer::default();
+    let surveys = crate::variants::observation::Observer::default();
     let phase = |stage| {
         if let Some(previous) = surveys.phase(stage) {
             previous.report();

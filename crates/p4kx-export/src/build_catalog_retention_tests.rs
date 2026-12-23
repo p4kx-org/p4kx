@@ -15,7 +15,7 @@ use super::super::write_catalog_from_with_run;
 use super::support::TestResult;
 use crate::export_field_inspection::FieldInspection;
 use crate::options::{CatalogRetention, CatalogRun, CatalogStage};
-use crate::variant_observation::{Observer, Survey};
+use crate::variants::observation::{Observer, Survey};
 use crate::{CatalogOptions, CatalogSummary, Compression};
 
 const RETENTION_STAGES: &[CatalogStage] = &[
