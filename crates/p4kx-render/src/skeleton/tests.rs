@@ -23,6 +23,18 @@ fn evaluated(skeleton: &Skeleton, clip: Option<Sample<'_>>) -> Pose {
 }
 
 #[test]
+fn binding_keeps_the_first_matching_track_in_original_order() {
+    let skeleton = skeleton();
+    let mut animation = unrelated("unbound");
+    assert!(!skeleton.moves(&animation));
+    assert_eq!(skeleton.bind(&animation), [None, None]);
+    animation.tracks.extend(swing("first", 30).tracks);
+    animation.tracks.extend(swing("duplicate", 10).tracks);
+    assert!(skeleton.moves(&animation));
+    assert_eq!(skeleton.bind(&animation), [None, Some(1)]);
+}
+
+#[test]
 fn the_bind_pose_moves_no_bone() {
     let skeleton = skeleton();
 
