@@ -63,9 +63,9 @@ checks LIVE eligibility and selected completeness before applying the upload.
   selects lasers with matching physical Item definitions, `missileItems` selects
   the matching subset of `explosives`, `bombItems` selects bomb slots with
   matching physical Item definitions, `starmapObjectJurisdictions` selects the
-  jurisdictions that exported Starmap Objects name, and `boundStarmapObjects`
-  selects bound Starmap Placements. The text and pledge snapshots, source metadata and section
-  containers use the overall scope.
+  Records of the exact type `Jurisdiction` that exported Starmap Objects name,
+  and `boundStarmapObjects` selects bound Starmap Placements. The text and pledge
+  snapshots, source metadata and section containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
   `declarations`, `definitions`, `placements` and `projections` have
   `availability` and `rows`. An absent source family has an empty row array.
@@ -350,7 +350,7 @@ selected data.
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
-| `jurisdictions` | Every jurisdiction that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A jurisdiction without such a link is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
+| `jurisdictions` | Every Record of the exact type `Jurisdiction` that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A link whose `status` is not `present`, or whose `targetType` is a type derived from `Jurisdiction`, has no row. Its `status`, `targetType` and `recordPath` show the gap. A jurisdiction that no object names is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
 | `manufacturers` | Code, names and description. |
 | `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |

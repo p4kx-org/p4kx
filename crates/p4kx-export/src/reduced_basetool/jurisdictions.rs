@@ -18,20 +18,20 @@ use crate::catalog_queries::law::{JurisdictionDefinition, LawFamily};
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries, PublicNameRef};
 use crate::catalog_query_session;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
-use crate::definition_reference::DefinitionStatus;
+use crate::catalog_v3::jurisdiction_definition::SOURCE_TYPE;
 use crate::guid_text::CatalogGuid;
 use crate::source_value_catalog::SourceRecordReference;
 
 pub(super) const PATH: &str = "definitions.jurisdictions";
 
-/// The physical jurisdiction Records behind the resolved links of the exported objects.
+/// The physical `Jurisdiction` Records behind the links of the exported objects.
 #[derive(Default)]
 pub(super) struct NamedJurisdictions(BTreeMap<u32, CatalogGuid>);
 
 impl NamedJurisdictions {
-    /// Adds the target of a resolved link and ignores a dangling one.
+    /// Adds the target of a link and ignores a dangling link or a target of another type.
     pub(super) fn add(&mut self, link: &SourceRecordReference<'_>) -> Result<(), ReducedError> {
-        if !matches!(link.status(), DefinitionStatus::Present) {
+        if link.target_type().value() != Some(&SOURCE_TYPE) {
             return Ok(());
         }
         let missing = || ReducedError::IncompleteScope(PATH);
@@ -40,22 +40,35 @@ impl NamedJurisdictions {
         self.insert(*index, *guid)
     }
 
-    pub(super) fn insert(&mut self, index: u32, guid: CatalogGuid) -> Result<(), ReducedError> {
-        if self
-            .0
-            .insert(index, guid)
-            .is_some_and(|known| known != guid)
-        {
-            return Err(ReducedError::UnresolvedRecordLink { path: PATH, index });
+    fn insert(&mut self, index: u32, guid: CatalogGuid) -> Result<(), ReducedError> {
+        match self.0.insert(index, guid) {
+            Some(known) if known != guid => Err(unresolved(index)),
+            _ => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Removes the Record with this identity and returns whether an object names it.
+    fn take(&mut self, index: u32, guid: CatalogGuid) -> bool {
+        self.0.get(&index) == Some(&guid) && self.0.remove(&index).is_some()
+    }
+
+    /// Fails with the first Record that no row resolved.
+    fn finish(&self) -> Result<(), ReducedError> {
+        self.0
+            .keys()
+            .next()
+            .map_or(Ok(()), |index| Err(unresolved(*index)))
     }
 }
 
-/// Stages one row per named jurisdiction and fails when one is missing from the family.
+const fn unresolved(index: u32) -> ReducedError {
+    ReducedError::UnresolvedRecordLink { path: PATH, index }
+}
+
+/// Stages one row per named jurisdiction and fails with the Record of one that has none.
 pub(super) fn collect(
     parsed: &ParsedCatalogQueries<'_>,
-    named: &NamedJurisdictions,
+    mut named: NamedJurisdictions,
     scratch: &Path,
     cancel: Option<&CancelToken>,
     texts: &mut SelectedTexts,
@@ -69,6 +82,10 @@ pub(super) fn collect(
                 .jurisdictions
                 .as_ref()
                 .ok_or(ReducedError::IncompleteScope(PATH))?;
+            let unreadable = &snapshot.coverage.unreadable_bodies;
+            if let Some(index) = unreadable.iter().find(|index| named.0.contains_key(index)) {
+                return Err(unresolved(*index));
+            }
             completeness::inventory(PATH, family.availability, &snapshot.coverage)?;
             let mut references = TextRefs::default();
             let mut rows = StagedCatalogRows::new(scratch, cancel);
@@ -77,16 +94,15 @@ pub(super) fn collect(
                 let header = &source.source;
                 completeness::value(PATH, header.record_index())?;
                 completeness::value(PATH, &header.guid)?;
-                let target = header
-                    .record_index()
-                    .value()
-                    .and_then(|index| named.0.get(index));
-                if target.is_some() && target == header.guid.value() {
+                if let (Some(index), Some(guid)) =
+                    (header.record_index().value(), header.guid.value())
+                    && named.take(*index, *guid)
+                {
                     rows.append(&Jurisdiction::read(source, &mut references)?)?;
                 }
             }
+            named.finish()?;
             let table = rows.finish(family.availability)?;
-            completeness::rows(PATH, named.0.len(), table.len())?;
             texts.add(
                 references,
                 &snapshot.public_names,
@@ -120,3 +136,7 @@ impl<'read> Jurisdiction<'read> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "jurisdictions_tests.rs"]
+mod tests;

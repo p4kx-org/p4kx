@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use p4kx_extraction::{Archive, Language};
-use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry, test_key};
+use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, test_key};
 use serde_json::{Value, json};
 
 use super::ReducedError;
@@ -21,9 +21,7 @@ use crate::catalog_queries::{
 };
 
 #[path = "starmap_objects_fixture.rs"]
-mod fixture;
-#[path = "jurisdictions_tests.rs"]
-mod jurisdictions;
+pub(super) mod fixture;
 
 use fixture::{FUTURE_ICON, KNOWN_ICON, NavIcon};
 
@@ -92,8 +90,20 @@ fn canonical_nav_icons(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Vec<Valu
     })?
 }
 
-fn with_inputs(
+pub(super) fn with_inputs(
     nav_icon: NavIcon,
+    inspect: impl FnOnce(
+        &ParsedCatalogQueries<'_>,
+        &Path,
+        &Dependencies<'_>,
+        &mut SelectedTexts,
+    ) -> TestResult,
+) -> TestResult {
+    with_database(&fixture::database(nav_icon), inspect)
+}
+
+pub(super) fn with_database(
+    data: &DataForgeBuilder,
     inspect: impl FnOnce(
         &ParsedCatalogQueries<'_>,
         &Path,
@@ -103,7 +113,7 @@ fn with_inputs(
 ) -> TestResult {
     let directory = tempfile::tempdir()?;
     let scratch = directory.path();
-    let archive = archive(scratch, nav_icon)?;
+    let archive = archive(scratch, data)?;
     let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
@@ -335,7 +345,7 @@ fn verify_texts(child: &Value, parent: &Value, texts: &Value) -> TestResult {
     Ok(())
 }
 
-fn archive(scratch: &Path, nav_icon: NavIcon) -> TestResult<Archive> {
+fn archive(scratch: &Path, data: &DataForgeBuilder) -> TestResult<Archive> {
     let path = scratch.join("Data.p4k");
     let locale = |child, parent, description, law| {
         GlobalIniBuilder::new()
@@ -348,7 +358,7 @@ fn archive(scratch: &Path, nav_icon: NavIcon) -> TestResult<Archive> {
             .build()
     };
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(nav_icon).build()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", data.build()).encrypted())
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             locale("Child", "Parent", "Description", "Law"),

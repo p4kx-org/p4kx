@@ -19,17 +19,17 @@ const UNNAMED_LAW: u128 = 0x1177_9156;
 const UNUSED_LAW: u128 = 0x1177_9157;
 const ICON: &str = "NavPointIconEnum";
 
-pub(super) const KNOWN_ICON: &str = "Station";
+pub(in crate::reduced_basetool) const KNOWN_ICON: &str = "Station";
 pub(super) const FUTURE_ICON: &str = "FixtureFutureNavIcon";
 
 /// Whether the object declaration of the fixture has a navigation icon.
 #[derive(Clone, Copy)]
-pub(super) enum NavIcon {
+pub(in crate::reduced_basetool) enum NavIcon {
     Declared,
     Undeclared,
 }
 
-pub(super) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
+pub(in crate::reduced_basetool) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
         .enumeration(ICON, [KNOWN_ICON, FUTURE_ICON])
@@ -143,7 +143,7 @@ fn child() -> TestRecord {
         )
 }
 
-fn object(id: u128, name: &str) -> TestRecord {
+pub(in crate::reduced_basetool) fn object(id: u128, name: &str) -> TestRecord {
     TestRecord::new(
         id,
         OBJECT,
@@ -152,7 +152,7 @@ fn object(id: u128, name: &str) -> TestRecord {
     )
 }
 
-fn jurisdiction(id: u128, name: &str, label: &str) -> TestRecord {
+pub(in crate::reduced_basetool) fn jurisdiction(id: u128, name: &str, label: &str) -> TestRecord {
     named(id, JURISDICTION, name)
         .value("name", TestValue::text(label))
         .value("baseFine", TestValue::Int32(500))

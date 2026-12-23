@@ -45,7 +45,7 @@ pub(super) fn stage(
     tables.table(starmap_objects::PATH, objects.table)?;
     tables.table(
         jurisdictions::PATH,
-        jurisdictions::collect(parsed, &objects.jurisdictions, scratch, cancel, texts)?,
+        jurisdictions::collect(parsed, objects.jurisdictions, scratch, cancel, texts)?,
     )?;
     tables.table(starmap_placements::PATH, navigation.placements)?;
     tables.jumps(navigation.jumps)?;
