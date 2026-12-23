@@ -3,7 +3,7 @@
 
 use std::cell::OnceCell;
 
-use p4kx_extraction::{CancelToken, Language};
+use p4kx_extraction::{Build, CancelToken, Language, LocalizationNote, SourceInventory};
 
 use super::read::{self, Query};
 use super::rows::{Projector, ReadOptions};
@@ -16,6 +16,7 @@ use crate::catalog_queries::{
     CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
+use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
@@ -126,10 +127,22 @@ impl ParsedCatalogQueries<'_> {
         selection: CatalogRecordSelection,
         scope: EntityScope<'_>,
         cancel: Option<&CancelToken>,
-        visit: impl for<'source> FnMut(
+        mut visit: impl for<'source> FnMut(
             u32,
             EquipmentSnapshot<'source, P::Row<'source>>,
         ) -> Result<(), E>,
+    ) -> Result<EquipmentVisitSummary, E> {
+        self.visit_equipment_rows::<P, E>(selection, scope, cancel, |index, owner| {
+            visit(index, owner.into_snapshot())
+        })
+    }
+
+    pub(super) fn visit_equipment_rows<P: Projector, E: From<CatalogError>>(
+        &self,
+        selection: CatalogRecordSelection,
+        scope: EntityScope<'_>,
+        cancel: Option<&CancelToken>,
+        visit: impl for<'source> FnMut(u32, OwnerRows<'_, 'source, P::Row<'source>>) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
             Query {
@@ -151,7 +164,7 @@ impl Query<'_> {
         scope: EntityScope<'_>,
         mut inspect: impl for<'source> FnMut(
             u32,
-            EquipmentSnapshot<'source, P::Row<'source>>,
+            OwnerRows<'_, 'source, P::Row<'source>>,
         ) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
         let family = P::FAMILY;
@@ -187,15 +200,15 @@ impl Query<'_> {
                     languages,
                     declared_availability,
                 };
-                self.visit_equipment_owner::<P, E>(owner, &inputs, |snapshot| {
+                self.visit_equipment_owner::<P, E>(owner, &inputs, |result| {
                     owner_count = owner_count.checked_add(1).ok_or_else(counter_overflow)?;
                     row_count = row_count
-                        .checked_add(snapshot.rows().len())
+                        .checked_add(result.rows.len())
                         .ok_or_else(counter_overflow)?;
                     aggregate
                         .incomplete_fields
-                        .extend_from_slice(&snapshot.coverage().incomplete_fields);
-                    inspect(index, snapshot)
+                        .extend_from_slice(&result.coverage.incomplete_fields);
+                    inspect(index, result)
                 })?;
                 checkpoint(self.cancel)?;
                 Ok(())
@@ -213,7 +226,7 @@ impl Query<'_> {
         &self,
         owner: Owner<'_>,
         inputs: &OwnerInputs<'_, '_>,
-        inspect: impl for<'source> FnOnce(EquipmentSnapshot<'source, P::Row<'source>>) -> Result<(), E>,
+        inspect: impl for<'source> FnOnce(OwnerRows<'_, 'source, P::Row<'source>>) -> Result<(), E>,
     ) -> Result<(), E> {
         let OwnerInputs {
             sources,
@@ -241,23 +254,54 @@ impl Query<'_> {
         let names = projection.finish_rows()?;
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
-        inspect(EquipmentSnapshot {
-            build: self.archive.build().cloned(),
+        inspect(OwnerRows {
+            build: self.archive.build(),
             availability: observed_availability(declared_availability, rows.len()),
             rows,
             public_names: names.public_names,
             game_texts: names.game_texts,
-            requested_languages: languages.to_vec(),
-            available_languages: languages
-                .iter()
-                .copied()
-                .filter(|language| sources.entry(*language).is_some())
-                .collect(),
-            localization_notes: texts.notes().to_vec(),
+            languages,
+            sources,
+            localization_notes: texts.notes(),
             source_inventory,
             coverage,
-            dependency_coverage: (),
         })
+    }
+}
+
+pub(super) struct OwnerRows<'scope, 'source, Row> {
+    pub(super) rows: Vec<Row>,
+    pub(super) public_names: Vec<CanonicalText<'source, PublicNameRef>>,
+    pub(super) languages: &'scope [Language],
+    game_texts: Vec<CanonicalText<'source, GameTextRef>>,
+    build: Option<&'scope Build>,
+    availability: DatasetAvailability,
+    sources: &'scope TextSources,
+    localization_notes: &'scope [LocalizationNote],
+    source_inventory: SourceInventory,
+    coverage: CatalogRecordCoverage,
+}
+
+impl<'source, Row> OwnerRows<'_, 'source, Row> {
+    fn into_snapshot(self) -> EquipmentSnapshot<'source, Row> {
+        EquipmentSnapshot {
+            build: self.build.cloned(),
+            availability: self.availability,
+            rows: self.rows,
+            public_names: self.public_names,
+            game_texts: self.game_texts,
+            requested_languages: self.languages.to_vec(),
+            available_languages: self
+                .languages
+                .iter()
+                .copied()
+                .filter(|language| self.sources.entry(*language).is_some())
+                .collect(),
+            localization_notes: self.localization_notes.to_vec(),
+            source_inventory: self.source_inventory,
+            coverage: self.coverage,
+            dependency_coverage: (),
+        }
     }
 }
 
