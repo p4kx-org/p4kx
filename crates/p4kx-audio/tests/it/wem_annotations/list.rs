@@ -82,7 +82,8 @@ fn label_terminators_preserve_both_sides_of_the_block_boundary() -> TestResult {
         assert_eq!(value.utf8, WemTextUtf8::Ascii);
         let mut text = vec![0; length];
         list.read_text(&item, &mut text)?;
-        assert_eq!(text, vec![b'x'; length]);
+        assert_eq!(text.len(), length);
+        assert!(text.iter().all(|&byte| byte == b'x'));
     }
     Ok(())
 }
