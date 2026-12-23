@@ -123,6 +123,10 @@ fn observed<T>(
     value
 }
 
+#[cfg(test)]
+#[path = "entity_selection_survey_tests.rs"]
+mod survey_tests;
+
 const fn owns(kind: Kind) -> bool {
     !kind.has_dedicated_reader()
         && !matches!(

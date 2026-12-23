@@ -62,6 +62,8 @@ pub(super) fn admission(
     let actual = entity_selection::select_family_observed(record, Kind::Ships, |field, role| {
         fields.push((field, role));
     });
+    #[cfg(test)]
+    crate::variants::observation::header(fields.len());
     if matches!(&actual, Ok(found) if *found != Some(Selected::Entity(Kind::Ships))) {
         return Ok(Candidate::Other);
     }

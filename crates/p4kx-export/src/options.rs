@@ -356,11 +356,27 @@ impl<'run, 'inputs> CatalogRun<'run, 'inputs> {
     ) -> Result<(), CatalogError> {
         self.check_cancelled()?;
         uses.compact_record_uses(|| self.check_cancelled())?;
+        self.begin_with_retention(stage, uses, ledger)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "the test retention observer can fail"
+        )
+    )]
+    pub(crate) fn begin_with_retention(
+        self,
+        stage: CatalogStage,
+        uses: &SourceUses,
+        ledger: &ExportLedger,
+    ) -> Result<(), CatalogError> {
         self.begin(stage);
         #[cfg(test)]
         self.capture_retention(stage, uses, &[ledger])?;
         #[cfg(not(test))]
-        let _ = ledger;
+        let _ = (uses, ledger);
         Ok(())
     }
 

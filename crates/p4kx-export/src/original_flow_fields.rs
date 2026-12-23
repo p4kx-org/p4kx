@@ -50,6 +50,8 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
         >,
     ) -> Result<Self, CatalogError> {
+        #[cfg(test)]
+        crate::variants::observation::walk();
         // An observer can stop at any prefix of the tree.
         let slots = if observe.is_some() {
             None

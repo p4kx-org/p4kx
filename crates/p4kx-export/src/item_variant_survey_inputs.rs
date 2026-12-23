@@ -19,6 +19,8 @@ pub(super) fn admission(record: &Record<'_>) -> Admission {
     let selection = entity_selection::select_item_observed(record, |field, role| {
         uses.push((field, role));
     });
+    #[cfg(test)]
+    crate::variants::observation::header(uses.len());
     Admission { selection, uses }
 }
 

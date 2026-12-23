@@ -39,6 +39,28 @@ fn complete_negative_component_shapes_are_ineligible() -> TestResult {
 }
 
 #[test]
+fn readable_attachment_type_does_not_complete_a_broken_comparison() -> TestResult {
+    let bytes = fixtures(TestType::String)
+        .record(item(1, vec![valid_attach(), invalid_flag(COMPARED)]))
+        .build();
+    test_support::with_input(&bytes, |forge, input| {
+        let record = forge.record(0).ok_or("physical Item Record")?;
+        let tree = record.tree()?;
+        let status = read_component_key(&tree);
+        assert_eq!(status, ComponentKeyRead::Unavailable);
+        assert_eq!(super::known_item_type(&tree), Some("FixtureFutureType"));
+        let scope = input.record_scope(&record, &tree)?;
+        let originals = OriginalFlowFields::read(&scope, None)?;
+        let proof = capture_component_key(&tree, &originals, status)?;
+        assert!(
+            !proof.origin.source_set_complete(),
+            "the original comparison remains incomplete"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn failed_component_reads_are_unavailable() -> TestResult {
     let database = fixtures(TestType::String)
         .record(item(
