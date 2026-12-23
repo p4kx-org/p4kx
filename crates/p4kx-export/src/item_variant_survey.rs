@@ -253,18 +253,18 @@ impl<'source> Cohort<'source> {
             ComponentKeyRead::Comparable(key)
                 if selected || self.selection.components.contains(&key) =>
             {
-                self.compare(input, candidate, trees, key, cancel)
+                self.compare(input, &candidate, trees, key, cancel)
             }
             ComponentKeyRead::Comparable(_) => Ok(()),
             ComponentKeyRead::Ineligible | ComponentKeyRead::UnresolvedLinks if !selected => Ok(()),
-            status => self.observe_incomplete_key(input, candidate, status, cancel),
+            status => self.observe_incomplete_key(input, &candidate, status, cancel),
         }
     }
 
     fn observe_incomplete_key(
         &mut self,
         input: &OriginalCatalogInput<'source, 'source>,
-        candidate: CandidateRead<'_, 'source>,
+        candidate: &CandidateRead<'_, 'source>,
         status: ComponentKeyRead<'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
@@ -273,7 +273,7 @@ impl<'source> Cohort<'source> {
             tree,
             admission,
             selected,
-        } = candidate;
+        } = *candidate;
         let known_type = item_variant::known_item_type(tree);
         if !selected && known_type.is_some_and(|kind| !self.requested_types.contains(kind)) {
             return Ok(());
@@ -296,7 +296,7 @@ impl<'source> Cohort<'source> {
     fn compare(
         &mut self,
         input: &OriginalCatalogInput<'source, 'source>,
-        candidate: CandidateRead<'_, 'source>,
+        candidate: &CandidateRead<'_, 'source>,
         trees: &mut TreeBuilder<'source>,
         component_key: ItemComponentKey<'source>,
         cancel: Option<&CancelToken>,
@@ -306,7 +306,7 @@ impl<'source> Cohort<'source> {
             tree,
             admission,
             selected,
-        } = candidate;
+        } = *candidate;
         let scope = input.record_scope(record, tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let components = item_variant::capture_component_key(
