@@ -5,7 +5,7 @@
 
 use std::error::Error;
 
-use p4kx_character::{CHF_SIZE, Chf, ChfError, ColorParam};
+use p4kx_character::{CHF_SIZE, Chf, ChfError, ColorParam, NameTable, diff_chf, diff_chf_observed};
 use p4kx_testkit::TestChf;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -32,6 +32,81 @@ fn edited(file: &[u8]) -> Result<Chf, Box<dyn Error>> {
     let mut chf = Chf::read(file)?;
     chf.character.dna.as_mut().ok_or("no DNA")?.max_head_id = 77;
     Ok(chf)
+}
+
+#[test]
+fn inspection_returns_an_independent_character_and_checks_the_unused_tail() -> TestResult {
+    let mut bytes = file_with_tail(TAIL)?;
+    let expected = Chf::read(&bytes)?.character;
+    let character = Chf::read_character(&bytes)?;
+    *bytes.last_mut().ok_or("tail")? ^= 1;
+    assert!(matches!(
+        Chf::read_character(&bytes),
+        Err(ChfError::CrcMismatch { .. })
+    ));
+    drop(bytes);
+    assert_eq!(character, expected);
+    Ok(())
+}
+
+#[test]
+fn frame_length_beyond_the_end_of_the_file_is_rejected_with_a_valid_crc() -> TestResult {
+    let mut bytes = file_with_tail(TAIL)?;
+    bytes
+        .get_mut(8..12)
+        .ok_or("frame length")?
+        .copy_from_slice(&4081_u32.to_le_bytes());
+    assert!(crc_is_correct(&bytes)?);
+    for result in super::readers(&bytes) {
+        assert!(matches!(
+            result,
+            Err(ChfError::FrameTooLarge {
+                size: 4081,
+                max: 4080
+            })
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn inspections_reproduce_flag_and_character_differences() -> TestResult {
+    let before = file_with_tail(TAIL)?;
+    let after = TestChf {
+        flags: 1,
+        ..TestChf::v8()
+    }
+    .to_bytes();
+    let names = NameTable::builtin();
+    let old = Chf::read(&before)?;
+    let new = Chf::read(&after)?;
+    let a = Chf::inspect(&before)?;
+    let b = Chf::inspect(&after)?;
+    assert_eq!(a.flags, old.container.flags);
+    assert_eq!(b.flags, new.container.flags);
+    assert_ne!(a.flags, b.flags);
+    assert_eq!(a.diff(&b, &names), diff_chf(&old, &new, &names));
+    let observed = a.diff_observed(&b, &names);
+    let expected = diff_chf_observed(&old, &new, &names);
+    assert_eq!(observed.len(), expected.len());
+    for (row, full) in observed.iter().zip(&expected) {
+        assert_eq!(row.change(), full.change());
+        assert_eq!(row.before(), full.before());
+        assert_eq!(row.after(), full.after());
+        for (lookups, expected) in [
+            (row.path_lookups(), full.path_lookups()),
+            (row.order_lookups(), full.order_lookups()),
+        ] {
+            assert_eq!(lookups.len(), expected.len());
+            for (lookup, input) in lookups.iter().zip(expected) {
+                assert_eq!(lookup.kind(), input.kind());
+                assert_eq!(lookup.hash(), input.hash());
+                assert_eq!(lookup.before(), input.before());
+                assert_eq!(lookup.after(), input.after());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

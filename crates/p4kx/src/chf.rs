@@ -117,11 +117,11 @@ fn to_json(args: &ChfToJsonArgs, as_json: bool) -> Result<()> {
         .transpose()?;
     if args.out.is_none() && !args.origin_stderr && args.origin_out.is_none() {
         let bytes = read_capped(&args.file, CHF_SIZE as u64)?;
-        let chf = read_chf(&args.file, &bytes)?;
+        let chf = read_chf(&args.file, &bytes, Chf::read)?;
         return legacy_stdout(&args.file, archive, &chf);
     }
     let input = read_capped_observed(&args.file, CHF_SIZE as u64)?;
-    let chf = read_chf(&args.file, input.bytes())?;
+    let chf = read_chf(&args.file, input.bytes(), Chf::read)?;
     let NamedJson {
         text,
         summary,
@@ -202,8 +202,12 @@ fn observed_json(args: &ChfToJsonArgs, input: &ObservedFileRead, chf: &Chf) -> R
     })
 }
 
-pub(crate) fn read_chf(file: &Path, bytes: &[u8]) -> Result<Chf, InvalidChf> {
-    Chf::read(bytes).map_err(|source| InvalidChf {
+pub(crate) fn read_chf<T>(
+    file: &Path,
+    bytes: &[u8],
+    decode: impl FnOnce(&[u8]) -> Result<T, ChfError>,
+) -> Result<T, InvalidChf> {
+    decode(bytes).map_err(|source| InvalidChf {
         path: file.to_owned(),
         source,
     })

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::diff_source::{ChfDiffLookup, ChfObservedChange, Trail};
-use crate::{Chf, Dna, DnaBlend, NameTable, face_part_name};
+use crate::{Character, Chf, ChfInspection, Dna, DnaBlend, NameTable, face_part_name};
 
 /// One difference between two CHF files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,26 +104,70 @@ pub(crate) fn hex(value: &u32) -> String {
 /// must come from [`Chf::read`], which keeps the item port depth within [`crate::MAX_PORT_DEPTH`].
 #[must_use]
 pub fn diff_chf(old: &Chf, new: &Chf, names: &NameTable) -> Vec<ChfChange> {
-    let mut values = Vec::new();
-    compare(old, new, names, false, &mut |change, _, _| {
-        values.push(change);
-    });
-    values
+    Comparison::files(old, new).changes(names)
 }
 
 /// Returns each comparison row with the actual field and hash-selector coordinates.
 #[must_use]
 pub fn diff_chf_observed(old: &Chf, new: &Chf, names: &NameTable) -> Vec<ChfObservedChange> {
-    let mut values = Vec::new();
-    compare(old, new, names, true, &mut |change, trail, order| {
-        values.push(trail.observe(change, order));
-    });
-    values
+    Comparison::files(old, new).observed(names)
+}
+
+impl ChfInspection {
+    /// Compares the same fields in the same order as [`diff_chf`].
+    #[must_use]
+    pub fn diff(&self, new: &Self, names: &NameTable) -> Vec<ChfChange> {
+        Comparison::inspections(self, new).changes(names)
+    }
+
+    /// Compares the same fields with the coordinates of [`diff_chf_observed`].
+    #[must_use]
+    pub fn diff_observed(&self, new: &Self, names: &NameTable) -> Vec<ChfObservedChange> {
+        Comparison::inspections(self, new).observed(names)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Comparison<'input> {
+    old: &'input Character,
+    new: &'input Character,
+    flags: (u16, u16),
+}
+
+impl<'input> Comparison<'input> {
+    const fn files(old: &'input Chf, new: &'input Chf) -> Self {
+        Self {
+            old: &old.character,
+            new: &new.character,
+            flags: (old.container.flags, new.container.flags),
+        }
+    }
+
+    const fn inspections(old: &'input ChfInspection, new: &'input ChfInspection) -> Self {
+        Self {
+            old: &old.character,
+            new: &new.character,
+            flags: (old.flags, new.flags),
+        }
+    }
+
+    fn changes(self, names: &NameTable) -> Vec<ChfChange> {
+        let mut values = Vec::new();
+        compare(self, names, false, &mut |change, _, _| values.push(change));
+        values
+    }
+
+    fn observed(self, names: &NameTable) -> Vec<ChfObservedChange> {
+        let mut values = Vec::new();
+        compare(self, names, true, &mut |change, trail, order| {
+            values.push(trail.observe(change, order));
+        });
+        values
+    }
 }
 
 fn compare(
-    old: &Chf,
-    new: &Chf,
+    Comparison { old, new, flags }: Comparison<'_>,
     names: &NameTable,
     capture: bool,
     emit: &mut dyn FnMut(ChfChange, &Trail, Vec<ChfDiffLookup>),
@@ -131,14 +175,9 @@ fn compare(
     let mut changes = Changes { names, emit };
     let root = Trail::root(capture);
     let container = root.key("container");
-    changes.field(
-        &container,
-        "flags",
-        &old.container.flags,
-        &new.container.flags,
-        |flags| format!("{flags:#06x}"),
-    );
-    let (old, new) = (&old.character, &new.character);
+    changes.field(&container, "flags", &flags.0, &flags.1, |flags| {
+        format!("{flags:#06x}")
+    });
     let root = root.source_key("character");
     let versions = root.key("versions");
     changes.field(

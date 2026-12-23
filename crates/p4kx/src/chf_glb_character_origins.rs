@@ -5,7 +5,7 @@ use anyhow::Result;
 use p4kx_assembly::Armour;
 use p4kx_assembly::character::Dna;
 use p4kx_extraction::{
-    InputScope, ObservedFileRead, RiggedGlbEmission, SourceInput, SourceLocation, SourceScope,
+    InputScope, ObservedFileOrigin, RiggedGlbEmission, SourceInput, SourceLocation, SourceScope,
     SourceUseRole, SourceUses,
 };
 
@@ -17,8 +17,7 @@ pub(super) struct CharacterInput {
 }
 
 impl CharacterInput {
-    pub(super) fn observe(uses: &SourceUses, input: &ObservedFileRead) -> Result<Self> {
-        let origin = input.origin();
+    pub(super) fn observe(uses: &SourceUses, origin: Option<&ObservedFileOrigin>) -> Result<Self> {
         let scope = uses.observe(
             origin.map_or(SourceInput::Unknown, SourceInput::File),
             InputScope::Payload,

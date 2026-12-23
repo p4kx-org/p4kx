@@ -52,7 +52,7 @@ mod rig_tables;
 mod skin_blendshapes;
 
 pub use character::{Character, FEMALE_VERSIONS, MALE_VERSIONS, Versions};
-pub use chf::{Chf, ChfContainer};
+pub use chf::{Chf, ChfContainer, ChfInspection};
 pub use container::{CHF_MAGIC, CHF_SIZE, MAX_BODY_LEN};
 pub use cosmetics::{CosmeticKind, cosmetic_parameters};
 pub use diff::{ChfChange, diff_chf, diff_chf_observed};

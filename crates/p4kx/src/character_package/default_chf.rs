@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use p4kx_assembly::character::Chf;
+use p4kx_assembly::character::Character;
 use p4kx_assembly::{BodyVariant, SocCaptureError, SocMemberError};
 use p4kx_blender::{PlayerDefaultChf, PlayerDefaultChfPayloadError, PlayerSourceError};
 use p4kx_extraction::{Archive, CancelToken, EntryOrigin, PathIndex};
@@ -15,7 +15,7 @@ use crate::exit::{ARCHIVE_CHANGED, ARCHIVE_ERROR, INVALID_INPUT};
 
 pub(super) struct Selected {
     pub(super) origin: EntryOrigin,
-    pub(super) chf: Box<Chf>,
+    pub(super) character: Character,
     variant: BodyVariant,
 }
 
@@ -68,8 +68,8 @@ pub(super) fn read(
         }
         _ => return Err(DefaultChfError::Unsupported.into()),
     };
-    let chf = match payload {
-        Ok(chf) => chf,
+    let character = match payload {
+        Ok(chf) => chf.character,
         Err(PlayerDefaultChfPayloadError::Invalid(source)) => {
             return Err(InvalidChf {
                 path: PathBuf::from(origin.entry().path()),
@@ -88,7 +88,7 @@ pub(super) fn read(
     };
     Ok(Selected {
         origin,
-        chf,
+        character,
         variant,
     })
 }
