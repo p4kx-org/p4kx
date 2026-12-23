@@ -31,10 +31,9 @@ pub(super) fn collect(
     parsed.with_mining_lasers(CatalogRecordSelection::All, cancel, |snapshot| {
         component::stage_filtered(PATH, &snapshot, scratch, cancel, |row| {
             let key = ComponentKey::read(row.owner(), PATH)?;
-            if !items.contains_index(key.record) {
+            if !items.contains_owner(PATH, key)? {
                 return Ok(None);
             }
-            items.verify(PATH, key.record, key.guid.get())?;
             Laser::read(row).map(Some)
         })
     })?

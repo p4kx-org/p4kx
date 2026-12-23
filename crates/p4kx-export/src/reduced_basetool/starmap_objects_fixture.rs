@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
+use std::path::Path;
+
+use p4kx_extraction::{Archive, Language};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, TestInstance, TestRecord,
+    TestStruct, TestType, TestValue,
+};
+
+use super::selected_texts::SelectedTexts;
+use super::starmap_definitions;
+use super::starmap_objects::Dependencies;
+use crate::build::original_input::test_support::TestResult;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
 
 const OBJECT: &str = "StarMapObject";
 const TYPE: &str = "StarMapObjectType";
@@ -19,17 +31,18 @@ const UNNAMED_LAW: u128 = 0x1177_9156;
 const UNUSED_LAW: u128 = 0x1177_9157;
 const ICON: &str = "NavPointIconEnum";
 
-pub(in crate::reduced_basetool) const KNOWN_ICON: &str = "Station";
+pub(super) const KNOWN_ICON: &str = "Station";
 pub(super) const FUTURE_ICON: &str = "FixtureFutureNavIcon";
 
 /// Whether the object declaration of the fixture has a navigation icon.
 #[derive(Clone, Copy)]
-pub(in crate::reduced_basetool) enum NavIcon {
+pub(super) enum NavIcon {
     Declared,
     Undeclared,
 }
 
-pub(in crate::reduced_basetool) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
+#[must_use]
+pub(super) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
         .enumeration(ICON, [KNOWN_ICON, FUTURE_ICON])
@@ -63,6 +76,7 @@ pub(in crate::reduced_basetool) fn database(nav_icon: NavIcon) -> DataForgeBuild
         ))
 }
 
+#[must_use]
 fn object_schema(nav_icon: NavIcon) -> TestStruct {
     let object = TestStruct::new(OBJECT)
         .field("name", TestType::Locale)
@@ -88,6 +102,7 @@ fn object_schema(nav_icon: NavIcon) -> TestStruct {
     }
 }
 
+#[must_use]
 fn with_icon(record: TestRecord, nav_icon: NavIcon, label: &str) -> TestRecord {
     match nav_icon {
         NavIcon::Declared => record.value("navIcon", TestValue::text(label)),
@@ -95,6 +110,7 @@ fn with_icon(record: TestRecord, nav_icon: NavIcon, label: &str) -> TestRecord {
     }
 }
 
+#[must_use]
 fn parent() -> TestRecord {
     object(PARENT, "FixtureParent")
         .value("name", TestValue::text("@fixture_object_parent"))
@@ -103,6 +119,7 @@ fn parent() -> TestRecord {
         .value("quantumTravelData", TestValue::Null)
 }
 
+#[must_use]
 fn child() -> TestRecord {
     object(CHILD, "FixtureChild")
         .value("name", TestValue::text("@fixture_object_child"))
@@ -143,7 +160,8 @@ fn child() -> TestRecord {
         )
 }
 
-pub(in crate::reduced_basetool) fn object(id: u128, name: &str) -> TestRecord {
+#[must_use]
+pub(super) fn object(id: u128, name: &str) -> TestRecord {
     TestRecord::new(
         id,
         OBJECT,
@@ -152,12 +170,14 @@ pub(in crate::reduced_basetool) fn object(id: u128, name: &str) -> TestRecord {
     )
 }
 
-pub(in crate::reduced_basetool) fn jurisdiction(id: u128, name: &str, label: &str) -> TestRecord {
+#[must_use]
+pub(super) fn jurisdiction(id: u128, name: &str, label: &str) -> TestRecord {
     named(id, JURISDICTION, name)
         .value("name", TestValue::text(label))
         .value("baseFine", TestValue::Int32(500))
 }
 
+#[must_use]
 fn named(id: u128, kind: &str, name: &str) -> TestRecord {
     TestRecord::new(
         id,
@@ -167,6 +187,64 @@ fn named(id: u128, kind: &str, name: &str) -> TestRecord {
     )
 }
 
+#[must_use]
 fn reference(kind: &str) -> TestType {
     TestType::ReferenceTo(kind.to_owned())
+}
+
+pub(super) fn with_database<T>(
+    data: &DataForgeBuilder,
+    inspect: impl FnOnce(
+        &ParsedCatalogQueries<'_>,
+        &Path,
+        &Dependencies<'_>,
+        &mut SelectedTexts,
+    ) -> TestResult<T>,
+) -> TestResult<T> {
+    let directory = tempfile::tempdir()?;
+    let scratch = directory.path();
+    let archive = archive(scratch, data)?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let mut texts = SelectedTexts::default();
+    let types = starmap_definitions::collect_types(&parsed, scratch, None, &mut texts)?;
+    let amenities = starmap_definitions::collect_amenities(&parsed, scratch, None)?;
+    let dependencies = Dependencies {
+        types: &types.targets,
+        amenities: &amenities.targets,
+    };
+    inspect(&parsed, scratch, &dependencies, &mut texts)
+}
+
+fn archive(scratch: &Path, data: &DataForgeBuilder) -> TestResult<Archive> {
+    let path = scratch.join("Data.p4k");
+    let locale = |child, parent, description, law| {
+        GlobalIniBuilder::new()
+            .text("fixture_object_child", child)
+            .text("fixture_object_parent", parent)
+            .text("fixture_object_description", description)
+            .text("fixture_unused_object_callout", "Unused")
+            .text("fixture_law", law)
+            .text("fixture_unused_law", "Unused")
+            .build()
+    };
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", data.build()).encrypted())
+        .entry(TestEntry::stored(
+            Language::English.global_ini_path(),
+            locale("Child", "Parent", "Description", "Law"),
+        ))
+        .entry(TestEntry::stored(
+            Language::German.global_ini_path(),
+            locale("Kind", "Elternobjekt", "Beschreibung", "Gesetz"),
+        ))
+        .write_to(&path)?;
+    Ok(Archive::open_with_key(
+        path,
+        Some(p4kx_testkit::test_key()),
+    )?)
 }

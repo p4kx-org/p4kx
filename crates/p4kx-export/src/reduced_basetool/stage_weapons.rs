@@ -33,9 +33,9 @@ pub(super) fn stage(
         ammo_containers::PATH,
         ammo_containers::collect(parsed, scratch, cancel, items)?,
     )?;
-    let (configs, slots) = missile_tables::collect(parsed, scratch, cancel, items)?;
-    tables.table(missile_tables::CONFIGS, configs)?;
-    let payloads = explosive_payloads::collect(parsed, scratch, cancel, items, slots)?;
+    let configs = missile_tables::collect(parsed, scratch, cancel, items)?;
+    let payloads = explosive_payloads::collect(parsed, scratch, cancel, items, &configs)?;
+    tables.table(missile_tables::CONFIGS, configs.table)?;
     tables.table(explosive_payloads::MISSILES, payloads.missiles)?;
     tables.table(explosive_payloads::BOMBS, payloads.bombs)?;
     let (ammunition, ammunition_targets) = ammo_definitions::collect(parsed, scratch, cancel)?;

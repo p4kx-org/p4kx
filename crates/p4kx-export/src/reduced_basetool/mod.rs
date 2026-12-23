@@ -185,6 +185,8 @@ mod ship_equipment_tests;
 #[cfg(test)]
 mod starmap_definitions_tests;
 #[cfg(test)]
+mod starmap_objects_fixture;
+#[cfg(test)]
 mod starmap_objects_tests;
 #[cfg(test)]
 mod starmap_placements_tests;

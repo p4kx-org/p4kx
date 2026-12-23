@@ -120,9 +120,9 @@ impl<'source> Plan<'source> {
         })
     }
 
-    pub(in crate::build::catalog_queries) fn read_with(
+    pub(in crate::build::catalog_queries) fn read_with<'selection>(
         forge: &'source DataForge<'source>,
-        selection: CatalogRecordSelection,
+        selection: impl Into<RecordVisit<'selection>>,
         cancel: Option<&CancelToken>,
         observer: Option<Arc<dyn CanonicalReadObserver>>,
         selected: impl FnMut(

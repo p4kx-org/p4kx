@@ -28,6 +28,7 @@ pub(super) fn completeness() -> Value {
 }
 
 /// Couples table presence to the ordered scope and coverage for each wire profile.
+#[must_use]
 pub(super) fn profiles() -> Value {
     let loadout = without(&plan::SELECTION, &SUPPLEMENTS);
     let equipment = without(&loadout, &LOADOUT);
@@ -42,6 +43,7 @@ pub(super) fn profiles() -> Value {
     ]})
 }
 
+#[must_use]
 fn without(paths: &[&'static str], removed: &[&str]) -> Vec<&'static str> {
     paths
         .iter()

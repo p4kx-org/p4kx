@@ -14,6 +14,7 @@ use super::completeness;
 use super::component::{Component, ComponentKey};
 use super::damage::Damage;
 use super::loadout_fields::{self, Scalar};
+use super::missile_tables::Configurations;
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::ordnance::{
     ExplosionParameters, Explosive, ExplosiveConfiguration, OrdnanceFields,
@@ -38,7 +39,7 @@ pub(super) fn collect(
     scratch: &Path,
     cancel: Option<&CancelToken>,
     items: &RecordTargets,
-    configured: Vec<ComponentKey>,
+    configured: &Configurations,
 ) -> Result<Payloads, ReducedError> {
     let declared_bombs = parsed.project(cancel, |_, _, forge| {
         Ok(catalog_explosives::bomb_availability(forge))
@@ -48,35 +49,30 @@ pub(super) fn collect(
         completeness::inventory(BOMBS, declared_bombs, snapshot.coverage())?;
         let mut missiles = StagedCatalogRows::new(scratch, cancel);
         let mut bombs = StagedCatalogRows::new(scratch, cancel);
-        let expected_missiles = configured.len();
         // Both readers preserve physical Record and component order.
-        let mut expected = configured.into_iter();
+        let mut expected = configured.slots.iter().copied();
         for source in snapshot.rows() {
-            match source.configuration().value() {
-                Some(ExplosiveConfiguration::Missile { value }) => {
-                    if expected.next() != Some(ComponentKey::read(source.owner(), MISSILES)?) {
-                        return Err(ReducedError::IncompleteScope(MISSILES));
-                    }
-                    missiles.append(&Payload::read(MISSILES, source, Variant::Missile, value)?)?;
+            let configuration = source.configuration().value();
+            if let Some(ExplosiveConfiguration::Missile { value }) = configuration {
+                if expected.next() != Some(ComponentKey::read(source.owner(), MISSILES)?) {
+                    return Err(ReducedError::IncompleteScope(MISSILES));
                 }
-                Some(ExplosiveConfiguration::Bomb { value }) => {
-                    let key = ComponentKey::read(source.owner(), BOMBS)?;
-                    if !items.contains_index(key.record) {
-                        continue;
-                    }
-                    items.verify(BOMBS, key.record, key.guid.get())?;
-                    bombs.append(&Payload::read(
-                        BOMBS,
-                        source,
-                        Variant::Bomb,
-                        value.ordnance(),
-                    )?)?;
+                missiles.append(&Payload::read(MISSILES, source, Variant::Missile, value)?)?;
+            } else if let Some(ExplosiveConfiguration::Bomb { value }) = configuration {
+                let key = ComponentKey::read(source.owner(), BOMBS)?;
+                if !items.contains_owner(BOMBS, key)? {
+                    continue;
                 }
-                _ => {}
+                bombs.append(&Payload::read(
+                    BOMBS,
+                    source,
+                    Variant::Bomb,
+                    value.ordnance(),
+                )?)?;
             }
         }
-        let missiles = missiles.finish(snapshot.availability())?;
-        completeness::rows(MISSILES, expected_missiles, missiles.len())?;
+        let missiles = missiles.finish(configured.table.availability())?;
+        completeness::rows(MISSILES, configured.slots.len(), missiles.len())?;
         Ok(Payloads {
             missiles,
             bombs: bombs.finish(declared_bombs)?,

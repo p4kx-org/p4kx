@@ -52,6 +52,7 @@ pub(super) const SOURCE_TYPES: &[&str] = &[
 ];
 
 /// Reports whether the source declares the bomb component, apart from the other explosives.
+#[must_use]
 pub(crate) fn bomb_availability(forge: &DataForge<'_>) -> DatasetAvailability {
     DatasetAvailability::from_source_declarations(forge, |name| name == BOMB)
 }

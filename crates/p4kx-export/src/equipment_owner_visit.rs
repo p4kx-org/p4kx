@@ -96,7 +96,7 @@ impl EntityScope<'_> {
                 let selection = indices.map_or_else(
                     || query.selection.into(),
                     |indices| RecordVisit::Indices {
-                        indices,
+                        indices: indices.into(),
                         missing: missing_record_indices,
                     },
                 );

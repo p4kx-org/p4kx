@@ -7,7 +7,8 @@ use super::{LawFamily, LawSnapshot};
 use crate::build::catalog_queries::unlocalized_record_query::{self, plan::Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
+use crate::catalog_queries::CatalogRecordCoverage;
+use crate::catalog_queries::record_selection::RecordVisit;
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_v3::law_kinds::{self, LawKinds, LawPick};
 use crate::record_observation::RecordObservation;
@@ -23,7 +24,7 @@ pub(super) fn query<T>(
     entry: CatalogQuerySource<'_>,
     forge: &DataForge<'_>,
     family: LawFamily,
-    selection: CatalogRecordSelection,
+    selection: RecordVisit<'_>,
     requested_languages: &[Language],
     cancel: Option<&CancelToken>,
     inspect: impl FnOnce(LawSnapshot<'_>) -> T,

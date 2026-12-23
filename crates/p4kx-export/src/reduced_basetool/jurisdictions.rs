@@ -14,11 +14,12 @@ use super::cell::Cell;
 use super::completeness;
 use super::record_identity::RecordIdentity;
 use super::selected_texts::{SelectedTexts, TextRefs};
-use crate::catalog_queries::law::{JurisdictionDefinition, LawFamily};
-use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries, PublicNameRef};
+use crate::catalog_queries::law::JurisdictionDefinition;
+use crate::catalog_queries::{ParsedCatalogQueries, PublicNameRef};
 use crate::catalog_query_session;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_v3::jurisdiction_definition::SOURCE_TYPE;
+use crate::definition_reference::DefinitionStatus;
 use crate::guid_text::CatalogGuid;
 use crate::source_value_catalog::SourceRecordReference;
 
@@ -31,7 +32,9 @@ pub(super) struct NamedJurisdictions(BTreeMap<u32, CatalogGuid>);
 impl NamedJurisdictions {
     /// Adds the target of a link and ignores a dangling link or a target of another type.
     pub(super) fn add(&mut self, link: &SourceRecordReference<'_>) -> Result<(), ReducedError> {
-        if link.target_type().value() != Some(&SOURCE_TYPE) {
+        if !matches!(link.status(), DefinitionStatus::Present)
+            || link.target_type().value() != Some(&SOURCE_TYPE)
+        {
             return Ok(());
         }
         let missing = || ReducedError::IncompleteScope(PATH);
@@ -47,9 +50,12 @@ impl NamedJurisdictions {
         }
     }
 
-    /// Removes the Record with this identity and returns whether an object names it.
-    fn take(&mut self, index: u32, guid: CatalogGuid) -> bool {
-        self.0.get(&index) == Some(&guid) && self.0.remove(&index).is_some()
+    /// Verifies the identity of a requested Record and marks it as resolved.
+    fn resolve(&mut self, index: u32, guid: CatalogGuid) -> Result<(), ReducedError> {
+        if self.0.remove(&index) != Some(guid) {
+            return Err(unresolved(index));
+        }
+        Ok(())
     }
 
     /// Fails with the first Record that no row resolved.
@@ -61,6 +67,7 @@ impl NamedJurisdictions {
     }
 }
 
+#[must_use]
 const fn unresolved(index: u32) -> ReducedError {
     ReducedError::UnresolvedRecordLink { path: PATH, index }
 }
@@ -73,45 +80,46 @@ pub(super) fn collect(
     cancel: Option<&CancelToken>,
     texts: &mut SelectedTexts,
 ) -> Result<StagedCatalogTable, ReducedError> {
-    parsed.with_law(
-        LawFamily::Jurisdictions,
-        CatalogRecordSelection::All,
-        cancel,
-        |snapshot| {
-            let family = snapshot
-                .jurisdictions
-                .as_ref()
+    let indices = named.0.keys().copied().collect();
+    parsed.with_jurisdictions_at(indices, cancel, |snapshot| {
+        let family = snapshot
+            .jurisdictions
+            .as_ref()
+            .ok_or(ReducedError::IncompleteScope(PATH))?;
+        let coverage = &snapshot.coverage;
+        if let Some(index) = coverage
+            .unreadable_headers
+            .first()
+            .or_else(|| coverage.unreadable_bodies.first())
+        {
+            return Err(unresolved(*index));
+        }
+        completeness::inventory(PATH, family.availability, coverage)?;
+        let mut references = TextRefs::default();
+        let mut rows = StagedCatalogRows::new(scratch, cancel);
+        for source in &family.rows {
+            catalog_query_session::checkpoint(cancel)?;
+            let header = &source.source;
+            completeness::value(PATH, header.record_index())?;
+            completeness::value(PATH, &header.guid)?;
+            let index = header
+                .record_index()
+                .value()
                 .ok_or(ReducedError::IncompleteScope(PATH))?;
-            let unreadable = &snapshot.coverage.unreadable_bodies;
-            if let Some(index) = unreadable.iter().find(|index| named.0.contains_key(index)) {
-                return Err(unresolved(*index));
-            }
-            completeness::inventory(PATH, family.availability, &snapshot.coverage)?;
-            let mut references = TextRefs::default();
-            let mut rows = StagedCatalogRows::new(scratch, cancel);
-            for source in &family.rows {
-                catalog_query_session::checkpoint(cancel)?;
-                let header = &source.source;
-                completeness::value(PATH, header.record_index())?;
-                completeness::value(PATH, &header.guid)?;
-                if let (Some(index), Some(guid)) =
-                    (header.record_index().value(), header.guid.value())
-                    && named.take(*index, *guid)
-                {
-                    rows.append(&Jurisdiction::read(source, &mut references)?)?;
-                }
-            }
-            named.finish()?;
-            let table = rows.finish(family.availability)?;
-            texts.add(
-                references,
-                &snapshot.public_names,
-                &snapshot.game_texts,
-                cancel,
-            )?;
-            Ok(table)
-        },
-    )?
+            let guid = header.guid.value().ok_or_else(|| unresolved(*index))?;
+            named.resolve(*index, *guid)?;
+            rows.append(&Jurisdiction::read(source, &mut references)?)?;
+        }
+        named.finish()?;
+        let table = rows.finish(family.availability)?;
+        texts.add(
+            references,
+            &snapshot.public_names,
+            &snapshot.game_texts,
+            cancel,
+        )?;
+        Ok(table)
+    })?
 }
 
 #[derive(Serialize)]

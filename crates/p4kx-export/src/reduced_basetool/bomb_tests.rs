@@ -3,10 +3,8 @@
 
 use std::path::Path;
 
-use p4kx_extraction::Archive;
 use p4kx_testkit::{
-    ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestRecord, TestStruct,
-    TestType, TestValue, test_key,
+    DataForgeBuilder, TestEntity, TestInstance, TestRecord, TestStruct, TestType, TestValue,
 };
 use serde_json::{Value, json};
 
@@ -15,7 +13,7 @@ use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, Pars
 use crate::reduced_basetool::explosive_payloads::{self, BOMBS};
 use crate::reduced_basetool::record_targets::RecordTargets;
 use crate::reduced_basetool::selected_texts::SelectedTexts;
-use crate::reduced_basetool::{ReducedError, item_definitions};
+use crate::reduced_basetool::{ReducedError, item_definitions, missile_tables};
 
 const BOMB: &str = "SCItemBombParams";
 const MISSILE: &str = "SCItemMissileParams";
@@ -93,6 +91,23 @@ fn an_undeclared_bomb_type_is_absent_beside_declared_missiles() -> TestResult {
 }
 
 #[test]
+fn missile_availability_tracks_its_own_declaration_beside_bombs() -> TestResult {
+    for (types, expected) in [(&[BOMB][..], "absent"), (&[BOMB, MISSILE], "available")] {
+        let root = super::component_document(schema(types).record(bomb(1)).build())?;
+        let tables = &root["catalog"]["configurations"];
+        assert_eq!(tables["bombs"]["availability"], "available");
+        for table in ["missileConfigurations", "explosives"] {
+            assert_eq!(
+                tables[table],
+                json!({"availability": expected, "rows": []}),
+                "{table}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_declared_bomb_type_without_an_exported_item_stays_available() -> TestResult {
     let data = schema(&[BOMB]).record(template()).build();
     let root = super::component_document(data)?;
@@ -111,8 +126,10 @@ fn a_bomb_owner_must_have_the_guid_of_the_item_at_its_record() -> TestResult {
         let none = RecordTargets::default();
         Ok(item_definitions::collect(parsed, scratch, None, texts, &none)?.targets)
     })?;
-    with_queries(database(), |parsed, scratch| {
-        let result = explosive_payloads::collect(parsed, scratch, None, &items, Vec::new());
+    let local = schema(&[BOMB]).record(bomb(1)).build();
+    with_queries(local, |parsed, scratch| {
+        let configs = missile_tables::collect(parsed, scratch, None, &items)?;
+        let result = explosive_payloads::collect(parsed, scratch, None, &items, &configs);
         assert!(matches!(
             result,
             Err(ReducedError::UnresolvedRecordLink {
@@ -129,11 +146,7 @@ fn with_queries<T>(
     inspect: impl FnOnce(&ParsedCatalogQueries<'_>, &Path) -> TestResult<T>,
 ) -> TestResult<T> {
     let scratch = tempfile::tempdir()?;
-    let path = scratch.path().join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", data).encrypted())
-        .write_to(&path)?;
-    let archive = Archive::open_with_key(path, Some(test_key()))?;
+    let archive = super::component_archive(scratch.path(), data)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     inspect(&session.parsed(None)?, scratch.path())
@@ -163,6 +176,7 @@ fn check_settings(settings: &Value) -> TestResult {
     Ok(())
 }
 
+#[must_use]
 fn ordnance(kind: &str, damage: TestValue) -> TestValue {
     TestValue::Struct(
         TestInstance::new(kind)
@@ -179,10 +193,12 @@ fn ordnance(kind: &str, damage: TestValue) -> TestValue {
     )
 }
 
+#[must_use]
 fn physical_damage() -> TestValue {
     TestValue::Struct(TestInstance::new(DAMAGE).value("DamagePhysical", TestValue::Single(4096.0)))
 }
 
+#[must_use]
 fn database() -> Vec<u8> {
     schema(&[BOMB, MISSILE])
         .record(bomb(1))
@@ -191,6 +207,7 @@ fn database() -> Vec<u8> {
         .build()
 }
 
+#[must_use]
 fn bomb(guid: u128) -> TestRecord {
     entity(guid, "FixtureBomb", "fixture_bomb")
         .component(ordnance(BOMB, physical_damage()))
@@ -198,24 +215,28 @@ fn bomb(guid: u128) -> TestRecord {
         .record()
 }
 
+#[must_use]
 fn missile() -> TestRecord {
     entity(2, "FixtureMissile", "fixture_missile")
         .component(ordnance(MISSILE, physical_damage()))
         .record()
 }
 
+#[must_use]
 fn template() -> TestRecord {
     entity(3, "Fixture_Template", "fixture_bomb_template")
         .component(ordnance(BOMB, physical_damage()))
         .record()
 }
 
+#[must_use]
 fn entity(guid: u128, name: &str, file: &str) -> TestEntity {
     let path = format!("libs/foundry/records/entities/scitem/ships/weapons/{file}.xml");
     TestEntity::new(guid, name, path).attach_type("Misc")
 }
 
 /// Declares the given ordnance components beside the shared entity types.
+#[must_use]
 fn schema(ordnance: &[&str]) -> DataForgeBuilder {
     let shared = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .structure(

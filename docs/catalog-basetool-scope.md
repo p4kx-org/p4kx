@@ -211,7 +211,7 @@ to report its canonical coverage for these Loadouts.
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
 | `craftingGlobal` | Dismantle resource blacklist. Entity-class blacklist and default-known blueprints are optional. |
 | `durability` | Item health. |
-| `explosives` | Only the matching `missileConfigurations` slots. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
+| `explosives` | Only the matching `missileConfigurations` slots. Availability follows `missileConfigurations` even when other explosive types are declared. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
 | `facilities` | CargoGrid kind, SCU capacity, `miningOnly` and `invisible`. Keep the physical configuration keys used by placement links. |
 | `itemAttachmentConstraints` | Authored rules used for fitting parts, including restrictions on types, sizes and tags. |
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
@@ -350,7 +350,7 @@ selected data.
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
-| `jurisdictions` | Every Record of the exact type `Jurisdiction` that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A link whose `status` is not `present`, or whose `targetType` is a type derived from `Jurisdiction`, has no row. Its `status`, `targetType` and `recordPath` show the gap. A jurisdiction that no object names is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
+| `jurisdictions` | Every Record of the exact type `Jurisdiction` that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A link whose `status` is not `present`, or whose `targetType` is a type derived from `Jurisdiction`, has no row. Its `status`, `targetType` and `recordPath` show the gap. Only linked Records are read. An unreadable linked Record fails the export with its Record index. A jurisdiction that no object names is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
 | `manufacturers` | Code, names and description. |
 | `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |

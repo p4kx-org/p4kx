@@ -128,7 +128,7 @@ fn visit_records<'source>(
         LoadoutOwnerSelection::Records(selection) => selection.into(),
         LoadoutOwnerSelection::Ships => CatalogRecordSelection::All.into(),
         LoadoutOwnerSelection::RecordIndices(indices) => RecordVisit::Indices {
-            indices,
+            indices: indices.into(),
             missing: &mut missing,
         },
     };

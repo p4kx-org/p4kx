@@ -20,13 +20,18 @@ use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 
 pub(super) const CONFIGS: &str = "configurations.missileConfigurations";
 
+pub(super) struct Configurations {
+    pub(super) table: StagedCatalogTable,
+    pub(super) slots: Vec<ComponentKey>,
+}
+
 /// Stages every missile configuration and returns the physical slots in row order.
 pub(super) fn collect(
     parsed: &ParsedCatalogQueries<'_>,
     scratch: &Path,
     cancel: Option<&CancelToken>,
     items: &RecordTargets,
-) -> Result<(StagedCatalogTable, Vec<ComponentKey>), ReducedError> {
+) -> Result<Configurations, ReducedError> {
     parsed.with_missile_configurations(CatalogRecordSelection::All, cancel, |snapshot| {
         completeness::inventory(CONFIGS, snapshot.availability(), snapshot.coverage())?;
         let mut rows = StagedCatalogRows::new(scratch, cancel);
@@ -39,7 +44,10 @@ pub(super) fn collect(
             rows.append(&Configuration::read(source)?)?;
             keys.push(key);
         }
-        Ok((rows.finish(snapshot.availability())?, keys))
+        Ok(Configurations {
+            table: rows.finish(snapshot.availability())?,
+            slots: keys,
+        })
     })?
 }
 

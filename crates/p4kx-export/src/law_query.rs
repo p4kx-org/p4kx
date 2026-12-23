@@ -7,6 +7,7 @@ use p4kx_extraction::{
     Archive, Build, CancelToken, DataForgeEntry, Language, LocalizationNote, SourceInventory,
 };
 
+use super::record_selection::RecordVisit;
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, ParsedCatalogQueries,
@@ -176,6 +177,31 @@ impl ParsedCatalogQueries<'_> {
         &self,
         family: LawFamily,
         selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(LawSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.with_law_records(family, selection.into(), cancel, inspect)
+    }
+
+    /// Reads only the requested physical jurisdictions in canonical order.
+    pub(crate) fn with_jurisdictions_at<T>(
+        &self,
+        indices: Vec<u32>,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(LawSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        let mut missing = Vec::new();
+        let selection = RecordVisit::Indices {
+            indices: indices.into(),
+            missing: &mut missing,
+        };
+        self.with_law_records(LawFamily::Jurisdictions, selection, cancel, inspect)
+    }
+
+    fn with_law_records<T>(
+        &self,
+        family: LawFamily,
+        selection: RecordVisit<'_>,
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(LawSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
