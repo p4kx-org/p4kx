@@ -40,7 +40,7 @@ pub(super) fn start(
             .filter(|path| is_movie_path(path))
             .map(str::to_owned)
             .collect();
-        paths.sort_unstable_by_key(|path| path.to_ascii_lowercase());
+        paths.sort_unstable_by(|a, b| crate::sort::compare_ignoring_case(a, b));
         if index.watch().check().is_err() {
             return Outcome::ArchiveChanged;
         }
@@ -66,20 +66,21 @@ impl FileList {
     }
 
     pub(super) fn refilter(&mut self, query: &str) {
-        let terms: Vec<String> = query
-            .split_whitespace()
-            .map(str::to_ascii_lowercase)
-            .collect();
-        self.shown = self
-            .paths
-            .iter()
-            .enumerate()
-            .filter(|(_, path)| {
-                let lower = path.to_ascii_lowercase();
-                terms.iter().all(|term| lower.contains(term.as_str()))
-            })
-            .filter_map(|(position, _)| u32::try_from(position).ok())
-            .collect();
+        let terms: Vec<_> = query.split_whitespace().map(str::as_bytes).collect();
+        self.shown.clear();
+        self.shown.extend(
+            self.paths
+                .iter()
+                .enumerate()
+                .filter_map(|(position, path)| {
+                    let matches = terms.iter().all(|term| {
+                        path.as_bytes()
+                            .windows(term.len())
+                            .any(|part| part.eq_ignore_ascii_case(term))
+                    });
+                    matches.then(|| u32::try_from(position).ok()).flatten()
+                }),
+        );
     }
 
     /// Returns how many files the Archive holds.
@@ -99,5 +100,28 @@ impl FileList {
     pub fn get(&self, position: usize) -> Option<&str> {
         let at = usize::try_from(*self.shown.get(position)?).ok()?;
         self.paths.get(at).map(String::as_str)
+    }
+}
+
+#[test]
+fn movie_terms_fold_ascii_only_and_preserve_path_order() {
+    let paths = ["A/Über.SWF", "a/Über.swf", "b/über.gfx", "FOO/Bar.SWF"];
+    let mut list = FileList::new(paths.map(str::to_owned).into());
+    for query in ["", "  ", "ÜB swF", "üb", " foo  BAR ", "absent", "a/"] {
+        list.refilter(query);
+        let expected: Vec<_> = paths
+            .iter()
+            .copied()
+            .filter(|path| {
+                query.split_whitespace().all(|term| {
+                    path.to_ascii_lowercase()
+                        .contains(&term.to_ascii_lowercase())
+                })
+            })
+            .collect();
+        let actual: Vec<_> = (0..list.shown_len())
+            .filter_map(|index| list.get(index))
+            .collect();
+        assert_eq!(actual, expected, "{query:?}");
     }
 }
