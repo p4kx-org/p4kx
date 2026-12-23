@@ -4,15 +4,16 @@
 //! Timings of the lookups, the DataForge and the Extraction on a real Archive, printed to stderr
 //! as `BENCH` lines; run with `--ignored --nocapture --test-threads 1 bench_` (ADR-0137).
 
+use std::hint::black_box;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use p4kx_extraction::{
     Archive, ConflictPolicy, DataForgeEntry, Entry, ExtractOptions, Filter, PathKeys,
-    RecordExportOptions, TextureGroups, VerifyOptions, export_records, extract, select_entries,
-    verify,
+    RecordExportOptions, TextureGroups, UnknownEntries, VerifyOptions, export_records, extract,
+    select_entries, verify,
 };
-use p4kx_testkit::{bench, bench_once, real_archive_path};
+use p4kx_testkit::{ArchiveBuilder, TestEntry, bench, bench_once, real_archive_path};
 
 use super::{TestResult, report};
 
@@ -53,6 +54,14 @@ fn sampled_paths(archive: &Archive, count: usize) -> Vec<String> {
         .collect()
 }
 
+fn sample_label(operation: &str, paths: &[String]) -> Option<String> {
+    if paths.is_empty() {
+        report(&format!("skipped {operation}: empty path sample"));
+        return None;
+    }
+    Some(format!("{operation} x{}", paths.len()))
+}
+
 fn per_item_ns(elapsed: Duration, items: usize) -> u128 {
     elapsed.as_nanos() / items.max(1) as u128
 }
@@ -70,20 +79,19 @@ fn bench_path_lookup() -> TestResult {
     }
     let archive = open()?;
     let paths = sampled_paths(&archive, SAMPLE);
+    let Some(label) = sample_label("path_index find", &paths) else {
+        return Ok(());
+    };
     bench("path_index build", 5, || PathKeys::new(&archive));
     let keys = PathKeys::new(&archive);
     let index = keys.index(&archive);
-    let found = bench("path_index find x10000", 20, || {
-        paths
+    let found = bench(&label, 20, || {
+        let hits = paths
             .iter()
             .filter(|path| index.find(path).is_some())
-            .count()
+            .count();
+        assert_eq!(black_box(hits), paths.len(), "every sampled path is found");
     });
-    let hits = paths
-        .iter()
-        .filter(|path| index.find(path).is_some())
-        .count();
-    assert_eq!(hits, paths.len(), "every sampled path is found");
     let entries = archive.entries();
     let scanned: Vec<_> = sample_positions(entries.len(), LINEAR_SCAN_SAMPLE)
         .filter_map(|position| entries.get(position))
@@ -97,8 +105,12 @@ fn bench_path_lookup() -> TestResult {
     for path in &scanned {
         assert_eq!(linear_hit(path), index.find(path).is_some());
     }
-    let scan = bench("linear scan find x50", 5, || {
-        scanned.iter().filter(|path| linear_hit(path)).count()
+    let Some(label) = sample_label("linear scan find", &scanned) else {
+        return Ok(());
+    };
+    let scan = bench(&label, 5, || {
+        let hits = scanned.iter().filter(|path| linear_hit(path)).count();
+        assert_eq!(black_box(hits), scanned.len(), "every linear scan succeeds");
     });
     report(&format!(
         "BENCH path lookup per path: index {} ns, linear scan {} ns, {} Entries",
@@ -116,13 +128,56 @@ fn bench_select_entries() -> TestResult {
         return Ok(());
     }
     let archive = open()?;
-    for count in [1, 100, 1000] {
+    for (operation, count, width) in [
+        ("select_entries independent", LINEAR_SCAN_SAMPLE, 1),
+        ("select_entries", 1, 1),
+        ("select_entries", 100, 100),
+        ("select_entries", 1000, 1000),
+    ] {
         let paths = sampled_paths(&archive, count);
-        let label = format!("select_entries x{count}");
-        bench(&label, 5, || {
-            select_entries(&archive, &paths).map(|found| found.len())
-        });
+        let Some(label) = sample_label(operation, &paths) else {
+            return Ok(());
+        };
+        let select = || select_sample(&archive, &paths, width);
+        let expected = select()?;
+        bench(&label, 5, || assert_eq!(select(), Ok(expected)));
     }
+    Ok(())
+}
+
+fn select_sample(
+    archive: &Archive,
+    paths: &[String],
+    width: usize,
+) -> Result<usize, UnknownEntries> {
+    let mut hits = 0;
+    for request in paths.chunks(width) {
+        hits += black_box(select_entries(archive, request)?).len();
+    }
+    Ok(hits)
+}
+
+#[test]
+fn selection_samples_count_independent_queries_and_report_failures() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/a", "first"))
+        .entry(TestEntry::stored("Data/b", "middle"))
+        .entry(TestEntry::stored("DATA/A", "last"))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let mut paths = sampled_paths(&archive, LINEAR_SCAN_SAMPLE);
+    assert_eq!(paths, ["DATA/A", "DATA/B", "DATA/A"]);
+    assert_eq!(sample_label("single", &paths).as_deref(), Some("single x3"));
+    assert!(sample_label("single", &[]).is_none());
+    assert_eq!(select_sample(&archive, &paths, 1)?, 5);
+    assert_eq!(select_sample(&archive, &paths, paths.len())?, 3);
+    paths.push("missing".to_owned());
+    assert_eq!(
+        select_sample(&archive, &paths, 1),
+        Err(UnknownEntries(vec!["missing".to_owned()]))
+    );
     Ok(())
 }
 

@@ -55,10 +55,9 @@ fn single_path_preserves_every_alias_in_archive_order() -> TestResult {
         .entry(TestEntry::stored("DATA/B.TXT", b"second"))
         .entry(TestEntry::stored("Data\\b.txt", b"third"));
     let archive = open(dir.path(), &builder)?;
-    assert_eq!(
-        select_entries(&archive, &[] as &[&str])?,
-        Vec::<&p4kx_extraction::Entry>::new()
-    );
+    if !select_entries(&archive, &[] as &[&str])?.is_empty() {
+        return Err("an empty request selected Entries".into());
+    }
     let selected = select_entries(&archive, &["data/b.txt"])?;
     let positions: Vec<_> = selected.iter().map(|entry| entry.index()).collect();
     assert_eq!(positions, [1, 4, 5]);
