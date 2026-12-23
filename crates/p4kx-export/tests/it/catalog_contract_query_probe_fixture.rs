@@ -10,8 +10,8 @@ const TEMPLATE: u128 = 0xa400_0000_0000_4000_8000_0000_0000_0001;
 const BROKER: u128 = 0xa500_0000_0000_4000_8000_0000_0000_0001;
 const TAG: u128 = 0xa600_0000_0000_4000_8000_0000_0000_0001;
 
-pub(super) fn database(second_owner_title: Option<&str>) -> Vec<u8> {
-    let builder = schema()
+pub(super) fn builder() -> DataForgeBuilder {
+    schema()
         .into_iter()
         .fold(
             DataForgeBuilder::new().version(8),
@@ -35,7 +35,11 @@ pub(super) fn database(second_owner_title: Option<&str>) -> Vec<u8> {
             "Tag",
             "Tag.Intro",
             "libs/foundry/records/tags/intro.xml",
-        ));
+        ))
+}
+
+pub(super) fn database(second_owner_title: Option<&str>) -> Vec<u8> {
+    let builder = builder();
     let Some(title) = second_owner_title else {
         return builder.build();
     };

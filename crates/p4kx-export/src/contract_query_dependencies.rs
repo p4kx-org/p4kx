@@ -188,15 +188,13 @@ impl<'source> Dependencies<'source> {
 
     pub(super) fn publish_place_names(
         &self,
-        consulted: &BTreeSet<DependencyKey>,
+        consulted: &BTreeSet<Guid>,
         projection: &CatalogProjection<'_, 'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         let mut positions = Vec::new();
-        for key in consulted {
-            if let DependencyKey::Place(guid) = key
-                && let Some(records) = self.by_guid.get(guid)
-            {
+        for guid in consulted {
+            if let Some(records) = self.by_guid.get(guid) {
                 positions.extend(
                     records
                         .iter()
