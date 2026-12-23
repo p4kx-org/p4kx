@@ -349,11 +349,11 @@ impl<'query> Query<'query> {
         let mut fold = EquipmentCoverageFold::default();
         let rejections = matches!(sources.retention, LoadoutRetention::MarkerFleet)
             .then(ResolverRejections::default);
-        let mut resolve = |wanted: &mut dyn Iterator<Item = Wanted>| {
+        let mut resolve = |ordered: &mut dyn Iterator<Item = (usize, Wanted)>| {
             let read = resolution::read_rows(
                 &sources.files,
                 &sources.entities,
-                wanted,
+                ordered,
                 ResolverEvidence {
                     mount_flags: sources.mount_flags,
                     seed: &seed,
@@ -386,8 +386,7 @@ impl<'query> Query<'query> {
         if rejections.is_some() {
             resolution::with_owner_batches(wanted, resolve)?;
         } else {
-            let mut wanted = wanted;
-            resolve(&mut wanted)?;
+            resolve(&mut resolution::in_catalog_order(wanted))?;
         }
         fold.finish(self.archive, &mut resolver)?;
         Ok(resolver)

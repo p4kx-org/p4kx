@@ -49,6 +49,46 @@ fn resolved(want: Wanted) -> Loadout {
 }
 
 #[test]
+fn batches_restart_failure_positions_without_reordering_tied_owners() -> Result<(), CatalogError> {
+    use super::resolution;
+
+    resolution::with_owner_batches(std::iter::empty(), |_| {
+        panic!("no resolver for an empty selection")
+    })?;
+    let owners = (0_u32..66).rev().map(|index| {
+        let key = if index.is_multiple_of(2) {
+            guid(1)
+        } else {
+            guid(2)
+        };
+        wanted(index, key, EntityKind::Item)
+    });
+    let mut visited = Vec::new();
+    let mut sizes = Vec::new();
+    resolution::with_owner_batches(owners, |batch| {
+        let mut count = 0;
+        for (position, owner) in batch {
+            assert_eq!(
+                position, count,
+                "input position within each rejection batch"
+            );
+            visited.push(owner.record_index);
+            count += 1;
+        }
+        sizes.push(count);
+        Ok(())
+    })?;
+    let expected = (0_u32..66)
+        .step_by(2)
+        .rev()
+        .chain((1_u32..66).step_by(2).rev())
+        .collect::<Vec<_>>();
+    assert_eq!(visited, expected, "stable ties across boundaries");
+    assert_eq!(sizes, [32, 32, 2], "two complete batches and the tail");
+    Ok(())
+}
+
+#[test]
 fn an_empty_or_single_owner_keeps_its_original_position() {
     assert!(
         in_catalog_order(std::iter::empty()).next().is_none(),
@@ -83,7 +123,7 @@ fn a_guid_tie_preserves_wire_order_and_ship_ordinals() -> Result<(), Box<dyn std
     ];
 
     let failures = resolve_ordered(
-        wanted.into_iter(),
+        in_catalog_order(wanted.into_iter()),
         None,
         |want| Ok(Ok((want.record_index != 4).then(|| resolved(want)))),
         |entry| {
@@ -125,7 +165,7 @@ fn catalog_batches_count_empty_resolutions_and_stop_after_a_checkpoint_error()
     let visited = Cell::new(0);
     let owners = (0..66).map(|index| wanted(index, guid(1), EntityKind::Item));
     let result = resolve_ordered(
-        owners,
+        in_catalog_order(owners),
         None,
         |_| {
             visited.set(visited.get() + 1);

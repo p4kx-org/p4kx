@@ -29,7 +29,7 @@ pub(crate) struct ResolvedRows<'source> {
 pub(crate) fn read_rows<'source>(
     files: &ArchiveFiles<'_>,
     entities: &Arc<Entities<'source>>,
-    wanted: impl Iterator<Item = Wanted>,
+    ordered: impl Iterator<Item = (usize, Wanted)>,
     sources: ResolverEvidence<'_>,
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
@@ -70,7 +70,7 @@ pub(crate) fn read_rows<'source>(
     let mut reader =
         PortReader::with_alignment(alignment, files.archive(), entities, issue_reporting);
     let failures = resolve_ordered(
-        wanted,
+        ordered,
         cancel,
         |want| {
             let result = read_with(&mut resolver, &mut reader, entities.forge(), want, &capture);
@@ -142,16 +142,15 @@ pub(crate) const OWNERS_PER_BATCH: usize = 32;
 
 pub(crate) fn with_owner_batches(
     wanted: impl Iterator<Item = Wanted>,
-    mut resolve: impl FnMut(&mut dyn Iterator<Item = Wanted>) -> Result<(), CatalogError>,
+    mut resolve: impl FnMut(&mut dyn Iterator<Item = (usize, Wanted)>) -> Result<(), CatalogError>,
 ) -> Result<(), CatalogError> {
     let mut ordered = in_catalog_order(wanted).map(|(_, owner)| owner);
-    loop {
-        let batch: Vec<_> = ordered.by_ref().take(OWNERS_PER_BATCH).collect();
-        if batch.is_empty() {
-            return Ok(());
-        }
-        resolve(&mut batch.into_iter())?;
+    while let Some(first) = ordered.next() {
+        let rest = ordered.by_ref().take(OWNERS_PER_BATCH - 1);
+        let mut batch = std::iter::once(first).chain(rest).enumerate();
+        resolve(&mut batch)?;
     }
+    Ok(())
 }
 
 fn release_projection_proofs(ports: &mut [LoadoutPort]) {
@@ -183,7 +182,7 @@ impl UseCompaction {
 }
 
 pub(super) fn resolve_ordered<'source>(
-    wanted: impl Iterator<Item = Wanted>,
+    ordered: impl Iterator<Item = (usize, Wanted)>,
     cancel: Option<&CancelToken>,
     mut read: impl FnMut(
         Wanted,
@@ -193,7 +192,7 @@ pub(super) fn resolve_ordered<'source>(
     mut after_owner: impl FnMut(usize) -> Result<(), CatalogError>,
 ) -> Result<Vec<CatalogReadFailure<'source>>, CatalogError> {
     let mut failures = Vec::new();
-    for (index, (position, want)) in in_catalog_order(wanted).enumerate() {
+    for (index, (position, want)) in ordered.enumerate() {
         checkpoint(cancel)?;
         match read(want)? {
             Ok(Some(entry)) => accept(entry)?,
@@ -210,15 +209,19 @@ pub(super) fn resolve_ordered<'source>(
 pub(crate) fn in_catalog_order(
     wanted: impl Iterator<Item = Wanted>,
 ) -> impl Iterator<Item = (usize, Wanted)> {
-    let mut indexed = wanted.enumerate();
-    let (single, ordered) = if matches!(indexed.size_hint().1, Some(0..=1)) {
-        (indexed.next(), Vec::new())
-    } else {
-        let mut ordered: Vec<_> = indexed.collect();
-        guid_text::sort_by_guid(&mut ordered, |(_, want)| want.guid);
-        (None, ordered)
-    };
-    single.into_iter().chain(ordered)
+    // Defer sorting until the resolver has checked cancellation.
+    std::iter::once_with(move || {
+        let mut indexed = wanted.enumerate();
+        let (single, ordered) = if matches!(indexed.size_hint().1, Some(0..=1)) {
+            (indexed.next(), Vec::new())
+        } else {
+            let mut ordered: Vec<_> = indexed.collect();
+            guid_text::sort_by_guid(&mut ordered, |(_, want)| want.guid);
+            (None, ordered)
+        };
+        single.into_iter().chain(ordered)
+    })
+    .flatten()
 }
 
 pub(super) fn read_with<'f: 'worker, 'worker>(
