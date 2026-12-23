@@ -104,11 +104,14 @@ fn shared_sequence_vectors_extend_version_two() -> TestResult {
     );
     assert_eq!(fixture.inherits, "catalog-combat-quality-v2.json");
     combat_quality_loadout::check_inherited_cases()?;
-    assert!(fixture.measured_cases.is_empty());
+    assert!(fixture.measured_cases.is_empty(), "synthetic cases only");
     assert_eq!(fixture.metric, "sequenceNominalDps");
     assert_eq!(fixture.unit, "damagePointsPerSecond");
-    assert!(!fixture.assumption.is_empty());
-    assert!(!fixture.sequences.is_empty());
+    assert!(
+        !fixture.assumption.is_empty(),
+        "estimates require an assumption"
+    );
+    assert!(!fixture.sequences.is_empty(), "missing sequence cases");
     for sequence in fixture.sequences {
         let actual = match sequence.nominal_dps() {
             Some(value) => json!({"status": "estimated", "value": value}),

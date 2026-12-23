@@ -175,18 +175,25 @@ impl Inputs<'_> {
         ]})
     }
 
+    #[must_use]
     fn child(&self) -> Value {
+        json!({"allOf": [self.child_link()], "required": ["actionSourceValueOrdinal"]})
+    }
+
+    #[must_use]
+    fn child_link(&self) -> Value {
         json!({
             "type": "object",
-            "required": ["weaponAction", "actionSourceValueOrdinal"],
+            "required": ["weaponAction"],
             "properties": {"weaponAction": self.index(), "actionSourceValueOrdinal": self.ordinal()}
         })
     }
 
+    #[must_use]
     fn sequence(&self) -> Value {
         let text = self.cell(&json!({"type": "string"}));
         let entry = json!({
-            "allOf": [self.child()],
+            "allOf": [self.child_link()],
             "properties": {
                 "delay": self.number("f32"),
                 "unit": text,
@@ -195,7 +202,7 @@ impl Inputs<'_> {
                 }))
             },
             "dependentRequired": {
-                "delay": ["unit", "repetitions"],
+                "delay": ["unit", "repetitions", "actionSourceValueOrdinal"],
                 "unit": ["delay", "repetitions"],
                 "repetitions": ["delay", "unit"]
             }

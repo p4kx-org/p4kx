@@ -261,6 +261,13 @@ Keep the source reason. Never skip a step or substitute a child rate for
 missing timing in an older export. The consumer computes this metric.
 Existing per-action projections retain their own formula version and values.
 
+On LIVE 5.0.0 (change 13468618), the 153 top-level ship weapon sequences
+under `entities/scitem/ships/weapons/` included 99 single-step and 54
+multi-step sequences. All steps had one repetition. Nine rocket pod
+sequences had a delay of zero seconds. Preserve those zeros and report
+the cycle rate as unavailable. The observed fields establish neither
+the cadence in play nor the behavior of counts greater than one.
+
 ## Ship scenario
 
 Each equipment comparison has a factory and a crafted loadout. Use the resolved

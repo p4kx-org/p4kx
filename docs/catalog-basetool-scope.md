@@ -258,7 +258,8 @@ For `actionNodes[].kind.type = sequence`, each populated slot in
 binary32 quantity, `unit` as the original enum string and `repetitions`
 as a signed 32-bit integer cell. All three cells participate in completeness
 checks for `configurations.weaponActions` even when the child pointer is null.
-Older exports can omit the entire timing group. See the
+Older exports can omit the entire timing group. Some retain only the
+local `weaponAction` link without `actionSourceValueOrdinal`. See the
 [sequence estimate](catalog-combat-quality.md#fire-sequences-in-formula-version-3).
 
 On a weapon component, `weaponRegenConsumerParams` holds `initialRegenPerSec`,

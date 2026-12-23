@@ -121,24 +121,39 @@ fn validates_beam_range_cells_and_units_on_action_nodes() -> TestResult {
 #[test]
 fn sequence_timing_is_typed_and_additive_as_a_set() -> TestResult {
     let mut document = fixture()?;
-    let legacy = json!({"weaponAction": present(0), "actionSourceValueOrdinal": present("17")});
-    let mut entry = legacy.clone();
+    let link = json!({"weaponAction": present(0)});
+    let mut entry = link.clone();
+    entry["actionSourceValueOrdinal"] = json!(present("17"));
+    let legacy = entry.clone();
     entry["delay"] = json!(present(json!({"type": "f32", "finite": 750.0})));
     entry["unit"] = json!(present("RPM"));
     entry["repetitions"] = json!(present(-1));
-    let entries = present(json!([present(entry), present(legacy), absent()]));
+    let entries = present(json!([
+        present(&entry),
+        present(legacy),
+        present(link),
+        absent()
+    ]));
     document["catalog"]["configurations"]["weaponActions"]["rows"] = json!([{
         "actionNodes": [{"kind": {"type": "sequence", "value": {
             "mode": present("Looping"), "sequenceEntries": entries
         }}}]
     }]);
-    let mut partial = entry;
+    let mut partial = entry.clone();
     partial.as_object_mut().ok_or("entry")?.remove("unit");
+    entry
+        .as_object_mut()
+        .ok_or("entry")?
+        .remove("actionSourceValueOrdinal");
     check(
         &mut document,
         "configurations/weaponActions",
         [
             ("0/actionNodes/0/kind/value/mode/value", json!(1)),
+            (
+                "0/actionNodes/0/kind/value/sequenceEntries/value/0/value",
+                entry,
+            ),
             (
                 "0/actionNodes/0/kind/value/sequenceEntries/value/0/value",
                 partial,
@@ -153,7 +168,7 @@ fn sequence_timing_is_typed_and_additive_as_a_set() -> TestResult {
             ),
             (
                 "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/repetitions/value",
-                json!(2147483648_i64),
+                json!(2_147_483_648_i64),
             ),
             (
                 "0/actionNodes/0/kind/value/sequenceEntries/value/0/value/weaponAction/value",

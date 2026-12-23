@@ -207,6 +207,7 @@ fn secondary() -> TestValue {
     ])
 }
 
+#[must_use]
 fn sequence() -> TestValue {
     let entry = |delay, unit, count, action| {
         TestValue::Struct(
