@@ -145,6 +145,7 @@ impl ParsedCatalogQueries<'_> {
             roots::with_profiled_roots(
                 &query,
                 selection,
+                limit,
                 Some(seeds),
                 |inputs, texts, owners, summary| {
                     inputs.timings.0.get_or_init(Mutex::default);
