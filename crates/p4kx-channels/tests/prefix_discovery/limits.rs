@@ -68,6 +68,29 @@ fn a_partial_directory_error_does_not_admit_its_successful_prefix_sample() {
 }
 
 #[test]
+fn each_refresh_observes_the_current_drive_spelling_and_keeps_probe_limits() {
+    let prefix = fake::root().join("wine");
+    let paths = SearchPaths {
+        wine_prefixes: vec![prefix.clone()],
+        ..SearchPaths::default()
+    };
+    for drive in ["drive_c", "Drive_C"] {
+        let mut fs = fake::FakeFs::default();
+        let directory = prefix.join(drive);
+        fs.directory(&directory.join("users"));
+        fs.directory(&prefix.join("dosdevices"));
+        let limits = DiscoveryLimits::default();
+        let budget = limits.operations;
+        let snapshot = paths.launcher_snapshot_with(&fs, limits);
+        assert!(snapshot.issues().is_empty(), "{:?}", snapshot.issues());
+        let probes = fs.probes.borrow();
+        assert!(probes.len() <= budget);
+        assert!(probes.contains(&fake::Probe::Directory(directory.join("users"))));
+        assert!(probes.contains(&fake::Probe::Canonical(directory)));
+    }
+}
+
+#[test]
 fn global_operation_admission_bounds_the_actual_adapter_calls() {
     let (fs, _, environment) = direct();
     let mut limits = DiscoveryLimits::default();

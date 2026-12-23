@@ -43,8 +43,11 @@ pub(crate) fn descend<F: PrefixFileSystem>(
     parent: &Path,
     parts: &[&str],
 ) -> Option<PathBuf> {
-    let mut current = parent.to_path_buf();
-    for part in parts {
+    let Some((first, rest)) = parts.split_first() else {
+        return Some(parent.to_path_buf());
+    };
+    let mut current = component(context, parent, OsStr::new(first))?;
+    for part in rest {
         current = component(context, &current, OsStr::new(part))?;
     }
     Some(current)
