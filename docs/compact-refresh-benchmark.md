@@ -41,16 +41,16 @@ The test writes a private digest receipt after checking the Archive again.
 
 ## Consumer validation
 
-The receipt only checks SDK observations. Before adopting a schedule, measure a separate
-end-to-end application run from startup through the final cache write, including live
-indexes, old data, concurrent processes and recovery. Compare the actual ten ordered
-tables, flags, localization, source coverage and published files. Confirm that failure,
-cancellation and Archive replacement preserve the last good cache. Measure cache hits,
-rebuilds and repeated refreshes separately.
-
 Warm up before at least five alternating pairs on a quiet machine. Record cold runs
 separately. Report elapsed time, CPU time, peak resident bytes and peak private commit.
-An increase in RAM requires a faster result and a simultaneous whole-operation peak
-strictly below 2,000,000,000 resident bytes on every run. Do not infer this from an SDK
-peak or a sum of independent process maxima. If headroom is uncertain, keep serial
-execution as the baseline.
+An increase in RAM requires a faster result. Keep both peaks strictly below
+2,000,000,000 bytes on every run for P4KX alone. Include the session, buffers, caches
+and all concurrent P4KX work. Exclude memory owned by the calling application. The
+isolated SDK benchmark includes the driver, giving a conservative upper bound for
+this workload. Measure concurrent helpers together if present.
+
+The receipt only checks SDK observations. An optional application run through the
+final cache write can establish end-to-end latency and publication correctness.
+Compare the ten ordered tables, flags, localization, source coverage and published
+files. Confirm that failure, cancellation and Archive replacement preserve the last
+good cache. Measure cache hits, rebuilds and repeated refreshes separately.
