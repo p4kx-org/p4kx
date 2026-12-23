@@ -180,12 +180,12 @@ fn unknown_versions_are_typed_errors() {
             ..TestChf::v7()
         };
 
-        let error = Chf::read(&test.to_bytes());
-
-        assert!(
-            matches!(&error, Err(ChfError::UnknownVersion { field: f, version: v, .. }) if *f == field && *v == version),
-            "{female_version}/{male_version}: {error:?}"
-        );
+        for error in super::readers(&test.to_bytes()) {
+            assert!(
+                matches!(&error, Err(ChfError::UnknownVersion { field: f, version: v, .. }) if *f == field && *v == version),
+                "{female_version}/{male_version}: {error:?}"
+            );
+        }
     }
 }
 
@@ -284,12 +284,12 @@ fn a_wrong_group_marker_names_its_offset() {
         slot.copy_from_slice(&[0; 4]);
     }
 
-    let error = Chf::read(&test.with_body(&body));
-
-    assert!(
-        matches!(error, Err(ChfError::UnexpectedValue { what: "material group marker", expected: 5, found: 0, offset }) if offset == marker as u64),
-        "{error:?}"
-    );
+    for error in super::readers(&test.with_body(&body)) {
+        assert!(
+            matches!(error, Err(ChfError::UnexpectedValue { what: "material group marker", expected: 5, found: 0, offset }) if offset == marker as u64),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]

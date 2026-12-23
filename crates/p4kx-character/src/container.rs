@@ -23,16 +23,16 @@ const MAX_WINDOW: u64 = 1024 * 1024;
 
 /// The fixed-size outer layer of a CHF file: header, zstd frame and the bytes behind it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Container<'a> {
+pub(crate) struct Container<'input> {
     pub(crate) flags: u16,
-    pub(crate) frame: &'a [u8],
-    pub(crate) padding: &'a [u8],
+    pub(crate) frame: &'input [u8],
+    pub(crate) padding: &'input [u8],
     pub(crate) body: Vec<u8>,
 }
 
-impl<'a> Container<'a> {
+impl<'input> Container<'input> {
     /// Splits a CHF file into its header fields, its frame, its padding and its decompressed body.
-    pub(crate) fn read(bytes: &'a [u8]) -> Result<Self, ChfError> {
+    pub(crate) fn read(bytes: &'input [u8]) -> Result<Self, ChfError> {
         if bytes.len() != CHF_SIZE {
             return Err(ChfError::WrongSize {
                 expected: CHF_SIZE,

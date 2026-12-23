@@ -19,6 +19,16 @@ pub struct Chf {
     pub container: ChfContainer,
 }
 
+/// Validated character data and header flags for semantic comparison.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChfInspection {
+    /// The decoded character.
+    pub character: Character,
+    /// The two header bytes behind the magic.
+    pub flags: u16,
+}
+
 /// The parts of a CHF file outside the body, kept so an unchanged Character is written back
 /// byte-exactly.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +85,20 @@ impl Chf {
     ///
     /// Returns the same validation errors as [`Self::read`].
     pub fn read_character(bytes: &[u8]) -> Result<Character, ChfError> {
-        Character::read(&Container::read(bytes)?.body)
+        Ok(Self::inspect(bytes)?.character)
+    }
+
+    /// Reads the character and flags without retaining the encoded frame or padding.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same validation errors as [`Self::read`].
+    pub fn inspect(bytes: &[u8]) -> Result<ChfInspection, ChfError> {
+        let input = Container::read(bytes)?;
+        Ok(ChfInspection {
+            character: Character::read(&input.body)?,
+            flags: input.flags,
+        })
     }
 
     /// Writes the CHF file with a correct CRC-32C.
