@@ -27,6 +27,20 @@ Times are the median of several runs after a warm-up; the Extraction, Record exp
 runs are single runs. Extraction speeds vary by about 20 percent between runs on a busy disk, so
 differences below that are not claimed.
 
+### Record writer
+
+Run `cargo test --release --locked -p p4kx-export --test real_archive -- --ignored --nocapture bench_record_writer`
+with the same Archive settings. The test publishes up to 1,024 evenly spaced Records as NDJSON
+with source evidence three times. Each repetition also rebuilds the same positioned Records and
+compact JSON lines into a counting digest without publishing files or spooling source evidence.
+Compare these timings with the complete staged export. The difference includes ordering, source
+spooling, checksums, synchronization and publication. A separate codec probe writes the same NDJSON
+to a digest and a file at the catalog compression level, including frame completion and flushing.
+
+Check the byte counts and timings together. The test compares repeated payloads, source
+companions and frames, then verifies each decoded frame against its input. Measure peak resident
+and private bytes on the test process itself, including Archive setup and verification.
+
 ## Baseline
 
 "Before" is main at the time of the measurement; each row was run once or as the median of the
