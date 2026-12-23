@@ -27,6 +27,22 @@ pub fn select_entries<'a>(
     archive: &'a Archive,
     requested: &[impl AsRef<str>],
 ) -> Result<Vec<&'a Entry>, UnknownEntries> {
+    if requested.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let [request] = requested {
+        let path = request.as_ref();
+        let selected: Vec<&Entry> = archive
+            .entries()
+            .par_iter()
+            .filter(|entry| same_entry_path(entry.path(), path))
+            .collect();
+        return if selected.is_empty() {
+            Err(UnknownEntries(vec![path.to_owned()]))
+        } else {
+            Ok(selected)
+        };
+    }
     let requested: Vec<&str> = requested.iter().map(AsRef::as_ref).collect();
     let mut wanted: Vec<(u64, usize)> = requested
         .iter()

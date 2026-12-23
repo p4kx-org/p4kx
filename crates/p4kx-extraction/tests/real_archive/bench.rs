@@ -27,13 +27,28 @@ fn open() -> Result<Archive, Box<dyn std::error::Error>> {
     )?)
 }
 
+fn sample_positions(len: usize, count: usize) -> impl Iterator<Item = usize> {
+    let count = count.min(len);
+    let last = len.saturating_sub(1) as u128;
+    let intervals = count.saturating_sub(1).max(1) as u128;
+    (0..count).filter_map(move |i| usize::try_from(i as u128 * last / intervals).ok())
+}
+
+#[test]
+fn samples_span_the_directory_without_repetition() {
+    let positions = |len, count| sample_positions(len, count).collect::<Vec<_>>();
+    assert_eq!(positions(0, 3), Vec::<usize>::new());
+    assert_eq!(positions(3, 0), Vec::<usize>::new());
+    assert_eq!(positions(1, 10), [0]);
+    assert_eq!(positions(3, 10), [0, 1, 2]);
+    assert_eq!(positions(10, 4), [0, 3, 6, 9]);
+    assert_eq!(positions(usize::MAX, 2), [0, usize::MAX - 1]);
+}
+
 fn sampled_paths(archive: &Archive, count: usize) -> Vec<String> {
     let entries = archive.entries();
-    let step = (entries.len() / count.max(1)).max(1);
-    entries
-        .iter()
-        .step_by(step)
-        .take(count)
+    sample_positions(entries.len(), count)
+        .filter_map(|position| entries.get(position))
         .map(|entry| entry.path().replace('\\', "/").to_ascii_uppercase())
         .collect()
 }
@@ -69,18 +84,21 @@ fn bench_path_lookup() -> TestResult {
         .filter(|path| index.find(path).is_some())
         .count();
     assert_eq!(hits, paths.len(), "every sampled path is found");
-    let scanned = paths.get(..LINEAR_SCAN_SAMPLE).unwrap_or_default();
-    let scan = bench("linear scan find x50", 5, || {
-        scanned
+    let entries = archive.entries();
+    let scanned: Vec<_> = sample_positions(entries.len(), LINEAR_SCAN_SAMPLE)
+        .filter_map(|position| entries.get(position))
+        .map(|entry| entry.path().to_ascii_uppercase())
+        .collect();
+    let linear_hit = |path: &str| {
+        entries
             .iter()
-            .filter(|path| {
-                let stored = path.replace('/', "\\");
-                archive
-                    .entries()
-                    .iter()
-                    .any(|entry| entry.path().eq_ignore_ascii_case(&stored))
-            })
-            .count()
+            .any(|entry| entry.path().eq_ignore_ascii_case(path))
+    };
+    for path in &scanned {
+        assert_eq!(linear_hit(path), index.find(path).is_some());
+    }
+    let scan = bench("linear scan find x50", 5, || {
+        scanned.iter().filter(|path| linear_hit(path)).count()
     });
     report(&format!(
         "BENCH path lookup per path: index {} ns, linear scan {} ns, {} Entries",

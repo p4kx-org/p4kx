@@ -49,6 +49,27 @@ fn selects_requested_entries_by_path_with_either_separator_and_any_case() -> Tes
 }
 
 #[test]
+fn single_path_preserves_every_alias_in_archive_order() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let builder = sample()
+        .entry(TestEntry::stored("DATA/B.TXT", b"second"))
+        .entry(TestEntry::stored("Data\\b.txt", b"third"));
+    let archive = open(dir.path(), &builder)?;
+    assert_eq!(
+        select_entries(&archive, &[] as &[&str])?,
+        Vec::<&p4kx_extraction::Entry>::new()
+    );
+    let selected = select_entries(&archive, &["data/b.txt"])?;
+    let positions: Vec<_> = selected.iter().map(|entry| entry.index()).collect();
+    assert_eq!(positions, [1, 4, 5]);
+    let Err(UnknownEntries(unknown)) = select_entries(&archive, &["MiSsing/x"]) else {
+        return Err("a missing single path must fail".into());
+    };
+    assert_eq!(unknown, ["MiSsing/x"]);
+    Ok(())
+}
+
+#[test]
 fn selecting_an_unknown_path_names_every_unknown_path() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = open(dir.path(), &sample())?;
