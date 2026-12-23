@@ -130,13 +130,13 @@ pub(crate) enum Positions<'rows> {
 }
 
 impl Positions<'_> {
-    pub(crate) fn as_slice(&self) -> &[u32] {
+    pub(crate) const fn as_slice(&self) -> &[u32] {
         match self {
             Self::Borrowed(rows) => rows,
             #[cfg(any(test, feature = "verification"))]
             Self::Single(row) => std::slice::from_ref(row),
             #[cfg(any(test, feature = "verification"))]
-            Self::Multiple(rows) => rows,
+            Self::Multiple(rows) => rows.as_slice(),
         }
     }
 

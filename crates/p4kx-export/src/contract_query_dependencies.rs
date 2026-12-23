@@ -210,7 +210,7 @@ impl<'source> Dependencies<'source> {
     }
 }
 
-fn candidate_source(key: DependencyKey) -> (Guid, Option<u32>) {
+const fn candidate_source(key: DependencyKey) -> (Guid, Option<u32>) {
     match key {
         DependencyKey::Mission(_, guid) | DependencyKey::Place(guid) => (guid, None),
         DependencyKey::MissionItem { guid, record_index }
