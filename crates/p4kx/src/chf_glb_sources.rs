@@ -11,7 +11,7 @@ use p4kx_extraction::RiggedGlbEmission;
 use p4kx_extraction::{
     ArchiveAnimationRead, ArchiveTextureReads, ArchiveWriteProtection, CancelToken,
     ConversionError, DataForgeOrigin, EntryOrigin, FieldOrigin, FieldOrigins, FieldPath,
-    GlbOptions, GlbSummary, GltfError, InputScope, ObservedFileRead, OriginArtifactBinding,
+    GlbOptions, GlbSummary, GltfError, InputScope, ObservedFileOrigin, OriginArtifactBinding,
     OriginOutputAddress, SourceCoordinateOmission, SourceInput, SourceInventory, SourceLocation,
     SourceUse, SourceUseRole, SourceUses, write_origin_companion,
 };
@@ -153,7 +153,7 @@ impl Contributors {
 }
 
 pub(super) fn project(
-    (input, dna): (&ObservedFileRead, Option<&Dna>),
+    (input, dna): (Option<&ObservedFileOrigin>, Option<&Dna>),
     forge: &DataForgeOrigin,
     armour: &Armour,
     (prepared, found): (&CharacterAnimations<'_>, &ArchiveAnimationRead),
@@ -319,7 +319,7 @@ pub(super) struct Export<'a, 'archive> {
     pub(super) found: &'a ArchiveAnimationRead,
     pub(super) options: &'a GlbOptions,
     pub(super) textures: &'a ArchiveTextureReads<'a, 'archive>,
-    pub(super) input: &'a ObservedFileRead,
+    pub(super) input: Option<&'a ObservedFileOrigin>,
     pub(super) dna: Option<&'a Dna>,
     pub(super) forge: &'a DataForgeOrigin,
 }

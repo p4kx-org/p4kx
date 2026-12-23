@@ -21,7 +21,7 @@ use p4kx_extraction::{
 };
 
 use crate::armour_loadout::{Files, Selection};
-use crate::chf::{InvalidChf, read_capped};
+use crate::chf::{read_capped, read_chf};
 use crate::chf_glb::{expressions_choice, failure};
 use crate::cli_armour::BodyArg;
 use crate::cli_character::{
@@ -88,7 +88,7 @@ fn package(args: &CharacterPackageArgs, as_json: bool) -> Result<()> {
     let default = select_default_chf(args, &archive, &cancel)?;
     let character = character
         .as_ref()
-        .or_else(|| default.as_ref().map(|input| &input.chf.character));
+        .or_else(|| default.as_ref().map(|input| &input.character));
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let files = Files::open(ArchiveFiles::new(&archive), args.loadout.as_deref())?;
@@ -263,10 +263,7 @@ fn store(
 
 fn read_character(path: &Path) -> Result<Character> {
     let bytes = read_capped(path, CHF_SIZE as u64)?;
-    Ok(Chf::read_character(&bytes).map_err(|source| InvalidChf {
-        path: path.to_owned(),
-        source,
-    })?)
+    Ok(read_chf(path, &bytes, Chf::read_character)?)
 }
 
 fn dress(

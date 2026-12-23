@@ -17,7 +17,7 @@ use p4kx_extraction::{
 };
 use thiserror::Error;
 
-use crate::chf::{InvalidChf, read_capped_observed};
+use crate::chf::{read_capped_observed, read_chf};
 use crate::cli::ChfGlbArgs;
 use crate::cli_chf::ChfMaterialsArg;
 use crate::entity_glb::GlbOutputIsArchive;
@@ -107,11 +107,11 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
     if is_same_file(&args.out, &args.archive) {
         return Err(GlbOutputIsArchive(args.out.clone()).into());
     }
-    let input = read_capped_observed(&args.file, CHF_SIZE as u64)?;
-    let character = Chf::read_character(input.bytes()).map_err(|source| InvalidChf {
-        path: args.file.clone(),
-        source,
-    })?;
+    let (character, input) = {
+        let read = read_capped_observed(&args.file, CHF_SIZE as u64)?;
+        let character = read_chf(&args.file, read.bytes(), Chf::read_character)?;
+        (character, read.origin().cloned())
+    };
     let archive = crate::key::open(&args.archive)?;
     let cancel = crate::extract::cancel_on_interrupt()?;
     let sources = [archive.path(), args.file.as_path()];
@@ -140,7 +140,7 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
         found: &found,
         options: &glb,
         textures: &textures,
-        input: &input,
+        input: input.as_ref(),
         dna: character.dna.as_ref(),
         forge: entry.origin(),
     };

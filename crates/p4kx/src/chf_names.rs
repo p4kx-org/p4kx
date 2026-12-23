@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::Result;
-use p4kx_assembly::character::{Chf, ChfJsonName, ChfNameKind, NameSummary, NameTable};
+use p4kx_assembly::character::{Character, Chf, ChfJsonName, ChfNameKind, NameSummary, NameTable};
 use p4kx_assembly::{
     ArchiveModels, ChfNameContributions, ForgeItems, LoadoutResolver, ObservedChfNames,
     archive_names, archive_names_observed,
@@ -18,12 +18,15 @@ use p4kx_extraction::{
 /// Returns the names of the built-in table, extended with those the Archive at `archive` knows
 /// for the hashes of `chf`.
 pub(crate) fn names_for(archive: Option<&Path>, chf: &Chf) -> Result<NameTable> {
-    names_for_all(archive, &[chf])
+    names_for_all(archive, &[&chf.character])
 }
 
 /// Returns the names of the built-in table, extended with those the Archive at `archive` knows
-/// for the hashes of any of `chfs`; the Archive is opened once.
-pub(crate) fn names_for_all(archive: Option<&Path>, chfs: &[&Chf]) -> Result<NameTable> {
+/// for the hashes of all supplied characters in one Archive read.
+pub(crate) fn names_for_all(
+    archive: Option<&Path>,
+    characters: &[&Character],
+) -> Result<NameTable> {
     let Some(path) = archive else {
         return Ok(NameTable::builtin());
     };
@@ -33,9 +36,9 @@ pub(crate) fn names_for_all(archive: Option<&Path>, chfs: &[&Chf]) -> Result<Nam
     let mut resolver = LoadoutResolver::new(&forge);
     let models = ArchiveModels::new(&archive);
     let mut table = NameTable::builtin();
-    for chf in chfs {
+    for character in characters {
         table.merge(&archive_names(
-            &chf.character,
+            character,
             &mut ForgeItems::new(&mut resolver),
             &models,
         ));
@@ -86,10 +89,14 @@ impl ObservedNames {
 }
 
 pub(crate) fn observed(path: &Path, chf: &Chf, uses: &SourceUses) -> Result<ObservedNames> {
-    observed_all(path, &[chf], uses)
+    observed_all(path, &[&chf.character], uses)
 }
 
-pub(crate) fn observed_all(path: &Path, chfs: &[&Chf], uses: &SourceUses) -> Result<ObservedNames> {
+pub(crate) fn observed_all(
+    path: &Path,
+    characters: &[&Character],
+    uses: &SourceUses,
+) -> Result<ObservedNames> {
     let archive = crate::key::open(path)?;
     let entry = DataForgeEntry::read(&archive)?;
     let origin = match entry.origin() {
@@ -101,10 +108,10 @@ pub(crate) fn observed_all(path: &Path, chfs: &[&Chf], uses: &SourceUses) -> Res
     let mut resolver = LoadoutResolver::new(&forge);
     let models = ArchiveModels::new(&archive);
     let mut names = NameTable::builtin();
-    let mut tables = Vec::with_capacity(chfs.len());
-    for chf in chfs {
+    let mut tables = Vec::with_capacity(characters.len());
+    for character in characters {
         let table = archive_names_observed(
-            &chf.character,
+            character,
             &mut ForgeItems::new(&mut resolver),
             &models,
             uses,
