@@ -5,7 +5,8 @@ use std::str::FromStr;
 
 use p4kx_extraction::Guid;
 
-use super::StoreSlugs;
+use super::{StoreScope, StoreSlugs};
+use crate::{CatalogError, ExportAccountingError};
 
 const AURORA: &str = "11111111-1111-1111-1111-111111111111";
 const GONE: &str = "22222222-2222-2222-2222-222222222222";
@@ -33,6 +34,29 @@ fn ship(class: &'static str, guid: &str) -> (Guid, &'static str) {
 
 fn error_of(text: &str) -> String {
     StoreSlugs::parse(text).err().unwrap().to_string()
+}
+
+#[test]
+fn late_identity_error_prevents_a_partial_resolution() -> Result<(), CatalogError> {
+    let slugs = StoreSlugs::parse(&data(&mapped("Ok", 9, "RSI_Ok", OK, false)))?;
+    let ships = [
+        Ok(ship("RSI_Ok", OK)),
+        Err(ExportAccountingError::MissingFieldInspection.into()),
+        Err(CatalogError::Cancelled),
+    ];
+    let mut identities = ships.into_iter();
+    let result = slugs.try_resolve(&mut identities, StoreScope::Complete);
+    assert!(
+        matches!(
+            result,
+            Err(CatalogError::Accounting(
+                ExportAccountingError::MissingFieldInspection
+            ))
+        ),
+        "a complete match must still validate later rows"
+    );
+    assert_eq!(identities.len(), 1, "stop at the first unreadable identity");
+    Ok(())
 }
 
 #[test]

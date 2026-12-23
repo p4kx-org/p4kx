@@ -13,7 +13,7 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::ship::ShipIdentity;
-use crate::ship_store_slugs::StoreSlugs;
+use crate::ship_store_slugs::{StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError, Kind, StoreSlugSummary};
 
 pub use crate::contract_store_slugs::ShipStoreSlug;
@@ -146,22 +146,18 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ShipIndexSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
     ) -> Result<T, CatalogError> {
         self.with_ship_index(CatalogRecordSelection::All, cancel, |snapshot| {
-            let identities = snapshot
-                .rows()
-                .iter()
-                .map(|row| {
-                    let guid = row
-                        .guid()
-                        .value()
-                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
-                    let class = row
-                        .class_name()
-                        .value()
-                        .ok_or(ExportAccountingError::MissingFieldInspection)?;
-                    Ok::<_, CatalogError>((*guid, *class))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let resolved = mapping.resolve(identities, false);
+            let identities = snapshot.rows().iter().map(|row| {
+                let guid = row
+                    .guid()
+                    .value()
+                    .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                let class = row
+                    .class_name()
+                    .value()
+                    .ok_or(ExportAccountingError::MissingFieldInspection)?;
+                Ok::<_, CatalogError>((*guid, *class))
+            });
+            let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
             checkpoint(cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
@@ -185,15 +181,17 @@ impl ParsedCatalogQueries<'_> {
                 cancel,
             };
             query.run_plan(plan, |snapshot| {
-                let ships = snapshot
-                    .rows()
-                    .iter()
-                    .map(|ship| {
-                        let identity = ShipIdentity::read(ship.source())?;
-                        Ok((identity.guid.0, identity.class_name))
-                    })
-                    .collect::<Result<Vec<_>, CatalogError>>()?;
-                let resolved = mapping.resolve(ships, filter.is_some());
+                let ships = snapshot.rows().iter().map(|ship| {
+                    let identity = ShipIdentity::read(ship.source())?;
+                    Ok((identity.guid.0, identity.class_name))
+                });
+                let scope = if filter.is_some() {
+                    StoreScope::Filtered
+                } else {
+                    StoreScope::Complete
+                };
+                let resolved = mapping.try_resolve(ships, scope)?;
+                checkpoint(cancel)?;
                 Ok(inspect(ShipStoreSlugSnapshot {
                     build: snapshot.build,
                     rows: resolved.exported,
