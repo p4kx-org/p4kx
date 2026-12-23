@@ -11,7 +11,7 @@ use super::{Parts, merged};
 #[test]
 fn observed_ranges_follow_the_written_split_and_unsplit_cube() -> Result<(), Box<dyn Error>> {
     let fixture = SplitDds::new(TestTextureFormat::LegacyBgra8, 4, 4).cubemap();
-    for split in [0, 2] {
+    for split in [0, 1, 2] {
         let dds = fixture.clone().split(split);
         let parts = Parts::of(&dds);
         let mut header = dds.header_bytes();
@@ -69,6 +69,9 @@ fn verify_cube_spans(
         {
             let expected_output = 128 + 84 * face + prefix;
             let (part, expected_input) = match (dds.part_count(), level) {
+                (1, 0) => (Some(1), 64 * face),
+                (1, 1) => (None, 128 + 20 * face),
+                (1, 2) => (None, 128 + 20 * face + 16),
                 (2, 0) => (Some(2), 64 * face),
                 (2, 1) => (Some(1), 16 * face),
                 (2, 2) => (None, 128 + 4 * face),

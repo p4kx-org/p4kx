@@ -60,6 +60,10 @@ impl SiblingReader for Capturing<'_, '_> {
         self.parts.part_len(index)
     }
 
+    fn can_stream_surfaces(&self) -> bool {
+        self.file_reads.is_none() && self.parts.can_stream_surfaces()
+    }
+
     fn open_part(&self, index: u32) -> io::Result<Self::Part<'_>> {
         let sink = self
             .capture

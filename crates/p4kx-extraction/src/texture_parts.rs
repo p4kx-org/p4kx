@@ -181,6 +181,11 @@ impl SiblingReader for Parts<'_> {
         }
     }
 
+    fn can_stream_surfaces(&self) -> bool {
+        matches!(self, Self::Source { parts, .. }
+            if parts.get(&1).is_some_and(|entry| entry.archive_path().is_some()))
+    }
+
     fn open_part(&self, index: u32) -> io::Result<Self::Part<'_>> {
         match self {
             Self::Source { parts, verify, .. } => {
