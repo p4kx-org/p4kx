@@ -29,6 +29,7 @@ use crate::quality_catalog::QualityRows;
 mod rows;
 
 /// Selected crafting and canonical source datasets in their documented GUID order.
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct CraftingKinds<'f> {
     pub(crate) blueprints: Vec<BlueprintRow<'f>>,
     pub(crate) properties: Vec<GameplayPropertyDefinition<'f>>,

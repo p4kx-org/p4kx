@@ -95,7 +95,8 @@ pub(crate) fn loadouts<'f>(
     let mut mounts = crate::default_mount_editability::DefaultMountIndex::for_provenance(
         input.origins().uses.provenance_mode(),
     );
-    let read = resolution::read_rows(files, entities, wanted, evidence, input, cancel, |entry| {
+    let ordered = resolution::in_catalog_order(wanted);
+    let read = resolution::read_rows(files, entities, ordered, evidence, input, cancel, |entry| {
         summary.add_entry(&entry, known, &mut outside);
         if sources.has_selected_items {
             mounts.observe(&entry)?;

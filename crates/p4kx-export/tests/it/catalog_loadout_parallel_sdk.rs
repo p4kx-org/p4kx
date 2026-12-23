@@ -19,6 +19,59 @@ const ALL: LoadoutOwnerSelection<'static> =
     LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
 
 #[test]
+fn empty_and_conflicting_selections_preserve_aliases_and_coverage() -> TestResult {
+    use rayon::ThreadPoolBuilder;
+    for workers in [1, 2] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build()?;
+        pool.install(|| compare_aliases().map_err(|error| error.to_string()))?;
+    }
+    Ok(())
+}
+
+fn compare_aliases() -> TestResult {
+    let (_folder, archive, guid) = super::shared::shared_guid_fixture()?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let selections = [
+        (LoadoutOwnerSelection::RecordIndices(&[]), 0),
+        (
+            LoadoutOwnerSelection::RecordIndices(&[2, 0, 2, u32::MAX]),
+            2,
+        ),
+        (
+            LoadoutOwnerSelection::Records(CatalogRecordSelection::Guid(guid)),
+            2,
+        ),
+    ];
+    for (selection, count) in selections {
+        let mut ordered = Vec::new();
+        let expected = parsed.visit_loadout_owners(selection, None, |owner| -> TestResult {
+            ordered.push(snapshot(owner)?);
+            Ok(())
+        })?;
+        assert_eq!(ordered.len(), count, "distinct physical aliases");
+        let mut rows = ordered.iter();
+        let actual = parsed.visit_loadout_owners_parallel(
+            selection,
+            NonZeroUsize::new(2).ok_or("two aliases")?,
+            None,
+            |owner| -> TestResult {
+                assert_marker_inventory(&owner.source_inventory);
+                assert_eq!(
+                    &snapshot(owner)?,
+                    rows.next().ok_or("extra owner")?,
+                    "physical order, row and dependencies"
+                );
+                Ok(())
+            },
+        )?;
+        assert!(rows.next().is_none(), "complete selection");
+        compare_summaries(&actual, &expected)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn parallel_windows_preserve_every_owner_and_terminal_coverage() -> TestResult {
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new()
