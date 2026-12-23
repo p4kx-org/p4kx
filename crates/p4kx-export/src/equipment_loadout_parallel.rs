@@ -103,7 +103,7 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-pub(super) fn deliver<E: From<CatalogError>>(
+pub(in super::super) fn deliver<E: From<CatalogError>>(
     query: &Query<'_>,
     inputs: &ResolverInputs<'_>,
     texts: &Texts<'_>,
@@ -135,7 +135,11 @@ pub(super) fn deliver<E: From<CatalogError>>(
             .map(|&want| {
                 checkpoint(query.cancel)?;
                 let mut coverage = CatalogRecordCoverage::default();
+                #[cfg(test)]
+                let timer = inputs.timings.start();
                 let owner = read_owner(query, inputs, texts, want, &mut coverage)?;
+                #[cfg(test)]
+                inputs.timings.finish(timer)?;
                 Ok::<_, CatalogError>((owner, coverage))
             })
             .collect_into_vec(&mut results);

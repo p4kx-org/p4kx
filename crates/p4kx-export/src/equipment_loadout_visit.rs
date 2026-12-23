@@ -24,7 +24,7 @@ use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "equipment_loadout_parallel.rs"]
-mod parallel;
+pub(super) mod parallel;
 pub use parallel::{visit_loadout_owners_parallel, visit_loadout_owners_parallel_from};
 
 /// One selected owner, its canonical row when emitted, and original dependency evidence.
