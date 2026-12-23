@@ -2,16 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::borrow::Cow;
-use std::fmt::{self, Write as _};
 
 use p4kx_extraction::Guid;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
 
-const TEXT_LEN: usize = 36;
-
-/// Canonical lower-case UUID text as sortable bytes.
-pub(crate) type GuidText = [u8; TEXT_LEN];
+/// A canonical UUID text ordering key, packing each pair of hex digits into one byte.
+pub(crate) type GuidText = [u8; 16];
 
 /// A GUID written as its canonical lower-case UUID text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,14 +21,9 @@ impl CatalogGuid {
         self.0
     }
 
-    /// Returns the canonical text as bytes, whose order is the order of the catalog.
+    /// Returns the catalog key in canonical text order.
     pub(crate) fn text(self) -> GuidText {
-        let mut text = Text {
-            bytes: [0; TEXT_LEN],
-            len: 0,
-        };
-        let _complete = write!(text, "{}", self.0);
-        text.bytes
+        self.0.text_order()
     }
 }
 
@@ -58,23 +50,6 @@ pub(crate) fn sort_by_guid<T>(entities: &mut [T], guid: impl Fn(&T) -> CatalogGu
     entities.sort_by_cached_key(|entity| guid(entity).text());
 }
 
-struct Text {
-    bytes: GuidText,
-    len: usize,
-}
-
-impl fmt::Write for Text {
-    fn write_str(&mut self, part: &str) -> fmt::Result {
-        let end = self.len.checked_add(part.len()).ok_or(fmt::Error)?;
-        self.bytes
-            .get_mut(self.len..end)
-            .ok_or(fmt::Error)?
-            .copy_from_slice(part.as_bytes());
-        self.len = end;
-        Ok(())
-    }
-}
-
 impl Serialize for CatalogGuid {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(&self.0)
@@ -93,5 +68,39 @@ impl JsonSchema for CatalogGuid {
             "format": "uuid",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::Guid;
+
+    use super::{CatalogGuid, GuidText};
+
+    #[test]
+    fn cached_keys_preserve_display_order_and_ties() -> Result<(), serde_json::Error> {
+        let mut rows = Vec::new();
+        for position in 0..16 {
+            for digit in [0, 1, 15, 16, 127, 128, 255] {
+                let mut stored = [0; 16];
+                stored[position] = digit;
+                rows.push((CatalogGuid(Guid::from_stored(stored)), rows.len()));
+            }
+        }
+        rows.push((CatalogGuid(Guid::from_stored([255; 16])), rows.len()));
+        rows.reverse();
+        let mut expected = rows.clone();
+        expected.sort_by_cached_key(|(guid, _)| guid.get().to_string());
+        super::sort_by_guid(&mut rows, |(guid, _)| *guid);
+        assert_eq!(rows, expected, "text ordering and stable payloads");
+        assert_eq!(size_of::<GuidText>(), 16, "compact ordering key");
+        for (guid, _) in rows {
+            assert_eq!(
+                serde_json::to_value(guid)?,
+                guid.get().to_string(),
+                "canonical wire text"
+            );
+        }
+        Ok(())
     }
 }

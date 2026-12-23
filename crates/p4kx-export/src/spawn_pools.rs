@@ -7,7 +7,7 @@ use p4kx_extraction::CancelToken;
 
 use crate::catalog_projection::CatalogProjection;
 use crate::entity_spawn_model::EntitySpawnPool;
-use crate::guid_text::CatalogGuid;
+use crate::guid_text::{CatalogGuid, GuidText};
 use crate::npc_spawn_model::{DraftNpcPool, PublishedNpcPool};
 use crate::spawn_model::{LocationQuery, ShipSpawnPool};
 use crate::spawn_read::Spawn;
@@ -16,10 +16,10 @@ use crate::{CatalogError, Kind};
 /// The distinct ship, NPC and entity spawn descriptions and location queries, by identifier.
 #[derive(Debug, Default)]
 pub(crate) struct SpawnPools<'f> {
-    pub(crate) ships: BTreeMap<[u8; 36], ShipSpawnPool>,
-    pub(crate) npcs: BTreeMap<[u8; 36], DraftNpcPool<'f>>,
-    pub(crate) entities: BTreeMap<[u8; 36], EntitySpawnPool>,
-    pub(crate) locations: BTreeMap<[u8; 36], LocationQuery>,
+    pub(crate) ships: BTreeMap<GuidText, ShipSpawnPool>,
+    pub(crate) npcs: BTreeMap<GuidText, DraftNpcPool<'f>>,
+    pub(crate) entities: BTreeMap<GuidText, EntitySpawnPool>,
+    pub(crate) locations: BTreeMap<GuidText, LocationQuery>,
 }
 
 pub(crate) struct PublishedSpawnPools {
@@ -50,7 +50,7 @@ pub(crate) struct Registered {
 /// Keeps `pool` under its identifier unless it is `empty`; `(guid, empty)` is its identifier and
 /// whether it has no group.
 fn store<P>(
-    pools: &mut BTreeMap<[u8; 36], P>,
+    pools: &mut BTreeMap<GuidText, P>,
     pool: P,
     (guid, empty): (CatalogGuid, bool),
     target: fn(CatalogGuid) -> Target,

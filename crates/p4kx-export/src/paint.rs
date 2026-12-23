@@ -205,10 +205,8 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
 }
 
 fn summarise(paints: &[Paint], unreadable_vehicles: usize) -> PaintSummary {
-    let with_paints: HashSet<[u8; 36]> = paints
-        .iter()
-        .flat_map(|paint| paint.ship_guids.iter().map(|guid| guid.text()))
-        .collect();
+    let with_paints: HashSet<&CatalogGuid> =
+        paints.iter().flat_map(|paint| &paint.ship_guids).collect();
     let assigned = paints
         .iter()
         .filter(|paint| !paint.ship_guids.is_empty())
