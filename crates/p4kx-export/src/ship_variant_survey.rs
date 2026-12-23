@@ -15,7 +15,6 @@ use crate::catalog_origins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::authored_fields::ship_source_read::DefinitionMembership;
 use crate::digest::Digest;
-use crate::entity_selection::HeaderSurvey;
 use crate::guid_text::CatalogGuid;
 use crate::variant_decision::VariantDecision;
 use crate::variant_evidence::VariantEvidence;
@@ -103,11 +102,10 @@ pub(crate) fn read<'row, 'source: 'row>(
     let files = ArchiveFiles::new(archive).with_verified_entries();
     let mut trees = TreeBuilder::new();
     let mut census = 0;
-    let mut headers = HeaderSurvey::default();
     let uses = &input.origins().uses;
     for record in input.forge().records() {
         checkpoint(cancel)?;
-        survey.observe(input, &files, &record, &mut trees, &mut headers, cancel)?;
+        survey.observe(input, &files, &record, &mut trees, cancel)?;
         census += 1;
         catalog_origins::compact_record_use_batch(uses, census, cancel)?;
     }
@@ -121,11 +119,10 @@ impl<'source> Survey<'source> {
         files: &ArchiveFiles<'source>,
         record: &Record<'source>,
         trees: &mut TreeBuilder<'source>,
-        headers: &mut HeaderSurvey,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         let requested = self.selection.rows.contains(&record.index());
-        match candidate::admission(input, record, headers)? {
+        match candidate::admission(input, record)? {
             Candidate::Other => {
                 if requested {
                     return Err(ExportAccountingError::ConflictingSourceDatum.into());

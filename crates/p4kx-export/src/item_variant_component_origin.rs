@@ -28,7 +28,7 @@ pub(crate) fn capture_component_key<'source>(
     Ok(VariantEvidence::from_uses(
         originals.sources(),
         &sources,
-        !matches!(status, ComponentKeyRead::Unavailable(_)),
+        !matches!(status, ComponentKeyRead::Unavailable),
     ))
 }
 

@@ -1,11 +1,34 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForge, SourceUseRole};
+use p4kx_extraction::{DataForge, DataForgeError, Record, SourceUseRole};
 use p4kx_testkit::{DataForgeBuilder, TestEntity};
 
-use super::{HeaderSurvey, RecordHeaderField, RecordHeaderInput, Selected};
+use super::{RecordHeaderField, RecordHeaderInput, Selected};
 use crate::Kind;
+
+/// The original header inputs of one family selection.
+struct Admission<'read> {
+    selection: Result<Option<Selected>, DataForgeError>,
+    uses: &'read [(RecordHeaderInput, SourceUseRole)],
+}
+
+/// Reusable storage for one Record at a time in a variant survey.
+#[derive(Default)]
+struct HeaderSurvey(Vec<(RecordHeaderInput, SourceUseRole)>);
+
+impl HeaderSurvey {
+    fn read(&mut self, record: &Record<'_>, family: Kind) -> Admission<'_> {
+        self.0.clear();
+        let selection = super::select_family_observed(record, family, |field, role| {
+            self.0.push((field, role));
+        });
+        Admission {
+            selection,
+            uses: &self.0,
+        }
+    }
+}
 
 #[test]
 fn variant_surveys_clear_header_inputs_between_physical_records()

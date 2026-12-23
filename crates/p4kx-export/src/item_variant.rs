@@ -82,7 +82,7 @@ pub(crate) fn component_key<'source>(
         ComponentKeyRead::Comparable(key) => Some(key),
         ComponentKeyRead::Ineligible
         | ComponentKeyRead::UnresolvedLinks
-        | ComponentKeyRead::Unavailable(_) => None,
+        | ComponentKeyRead::Unavailable => None,
     }
 }
 
@@ -92,20 +92,20 @@ pub(crate) enum ComponentKeyRead<'source> {
     Comparable(ItemComponentKey<'source>),
     Ineligible,
     UnresolvedLinks,
-    Unavailable(Option<&'source str>),
+    Unavailable,
 }
 
 pub(crate) fn read_component_key<'source>(tree: &RecordTree<'source>) -> ComponentKeyRead<'source> {
     let components = match tree.field("Components") {
         None | Some(Value::Null) => return ComponentKeyRead::Ineligible,
         Some(Value::Array(components)) => components,
-        Some(_) => return ComponentKeyRead::Unavailable(None),
+        Some(_) => return ComponentKeyRead::Unavailable,
     };
     let Some(attachment) = first_attachment(components) else {
         return ComponentKeyRead::Ineligible;
     };
     let Value::Struct(attachment) = attachment else {
-        return ComponentKeyRead::Unavailable(None);
+        return ComponentKeyRead::Unavailable;
     };
     let definition = match attachment.field("AttachDef") {
         None | Some(Value::Null) => return ComponentKeyRead::Ineligible,
@@ -123,7 +123,7 @@ pub(crate) fn read_component_key<'source>(tree: &RecordTree<'source>) -> Compone
         ComponentDigest::Comparable(digest) => digest,
         ComponentDigest::Ineligible => return ComponentKeyRead::Ineligible,
         ComponentDigest::UnresolvedLinks => return ComponentKeyRead::UnresolvedLinks,
-        ComponentDigest::Unavailable => return ComponentKeyRead::Unavailable(Some(kind)),
+        ComponentDigest::Unavailable => return ComponentKeyRead::Unavailable,
     };
     ComponentKeyRead::Comparable(ItemComponentKey {
         kind,
@@ -133,6 +133,20 @@ pub(crate) fn read_component_key<'source>(tree: &RecordTree<'source>) -> Compone
         manufacturer: reference(Some(definition), "Manufacturer"),
         digest,
     })
+}
+
+/// Reads the original Item type even when another compared component is unreadable.
+pub(crate) fn known_item_type<'source>(tree: &RecordTree<'source>) -> Option<&'source str> {
+    let Value::Array(components) = tree.field("Components")? else {
+        return None;
+    };
+    let Value::Struct(attachment) = first_attachment(components)? else {
+        return None;
+    };
+    let Value::Struct(definition) = attachment.field("AttachDef")? else {
+        return None;
+    };
+    text(Some(definition), "Type")
 }
 
 fn first_attachment<'read, 'source>(
@@ -148,7 +162,7 @@ fn first_attachment<'read, 'source>(
 fn unavailable_attachment_key<'source>(components: &[Value<'source>]) -> ComponentKeyRead<'source> {
     match component_digest(components, None) {
         ComponentDigest::Ineligible => ComponentKeyRead::Ineligible,
-        _ => ComponentKeyRead::Unavailable(None),
+        _ => ComponentKeyRead::Unavailable,
     }
 }
 

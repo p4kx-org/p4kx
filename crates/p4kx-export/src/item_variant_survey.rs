@@ -12,7 +12,7 @@ use crate::catalog_origins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::catalog_item_components::read_item_purchase_rank;
-use crate::entity_selection::{HeaderSurvey, Selected};
+use crate::entity_selection::Selected;
 use crate::guid_text::CatalogGuid;
 use crate::item::Item;
 use crate::item_stats;
@@ -28,6 +28,7 @@ use crate::{CatalogError, ExportAccountingError, Kind, Playability, VariantCount
 
 #[path = "item_variant_survey_inputs.rs"]
 mod inputs;
+use self::inputs::{admission, observe_header};
 
 #[path = "item_variant_survey_finish.rs"]
 mod finishing;
@@ -168,7 +169,6 @@ fn read<'source>(
     };
     let uses = &input.origins().uses;
     let mut trees = TreeBuilder::new();
-    let mut headers = HeaderSurvey::default();
     if state.selection.components.is_empty() {
         let mut owners: Vec<_> = state.selection.owners.iter().copied().collect();
         owners.sort_unstable();
@@ -178,7 +178,7 @@ fn read<'source>(
                 .forge()
                 .record(index)
                 .ok_or(ExportAccountingError::MissingPhysicalReferenceTarget { index })?;
-            state.observe(input, &record, &mut trees, &mut headers, cancel)?;
+            state.observe(input, &record, &mut trees, cancel)?;
             catalog_origins::compact_record_use_batch(uses, offset + 1, cancel)?;
         }
         return state.finish(input, None);
@@ -186,7 +186,7 @@ fn read<'source>(
     let mut inspected_headers = 0;
     for record in input.forge().records() {
         checkpoint(cancel)?;
-        state.observe(input, &record, &mut trees, &mut headers, cancel)?;
+        state.observe(input, &record, &mut trees, cancel)?;
         inspected_headers += 1;
         catalog_origins::compact_record_use_batch(uses, inspected_headers, cancel)?;
     }
@@ -199,16 +199,15 @@ impl<'source> Cohort<'source> {
         input: &OriginalCatalogInput<'source, 'source>,
         record: &Record<'source>,
         trees: &mut TreeBuilder<'source>,
-        headers: &mut HeaderSurvey,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        let header = headers.read(record, Kind::Items);
+        let header = admission(record);
         let selected = self.selection.owners.contains(&record.index());
         let uses = &input.origins().uses;
         match header.selection {
             Ok(Some(Selected::Entity(Kind::Items))) => {}
             Err(_) => {
-                let failed = inputs::observe_header(input, record, header.uses, false)?;
+                let failed = observe_header(input, record, header.uses, false)?;
                 self.census_evidence.push(failed.clone());
                 self.retain_local(record, selected, failed);
                 return Ok(());
@@ -219,7 +218,7 @@ impl<'source> Cohort<'source> {
                     .iter()
                     .any(|(_, role)| *role == SourceUseRole::Attempted) =>
             {
-                let exclusion = inputs::observe_header(input, record, header.uses, true)?;
+                let exclusion = observe_header(input, record, header.uses, true)?;
                 self.census_evidence
                     .push(VariantEvidence::from_origin(exclusion.origin));
                 return Ok(());
@@ -234,7 +233,7 @@ impl<'source> Cohort<'source> {
                     original_input::record_body_location(record.index()),
                     SourceUseRole::Attempted,
                 )?;
-                let incomplete = inputs::observe_header(input, record, header.uses, false)?;
+                let incomplete = observe_header(input, record, header.uses, false)?;
                 let body = VariantEvidence::from_uses(uses, &[body], false);
                 let failed = VariantEvidence::join(uses, [&incomplete, &body], false)?;
                 self.census_evidence.push(failed.clone());
@@ -246,24 +245,23 @@ impl<'source> Cohort<'source> {
             record,
             tree: &tree,
             admission: header.uses,
-            selected,
         };
         match item_variant::read_component_key(&tree) {
             ComponentKeyRead::Comparable(key)
                 if selected || self.selection.components.contains(&key) =>
             {
-                self.compare(input, &candidate, trees, key, cancel)
+                self.compare(input, candidate, trees, key, cancel)
             }
             ComponentKeyRead::Comparable(_) => Ok(()),
             ComponentKeyRead::Ineligible | ComponentKeyRead::UnresolvedLinks if !selected => Ok(()),
-            status => self.observe_incomplete_key(input, &candidate, status, cancel),
+            status => self.observe_incomplete_key(input, candidate, status, cancel),
         }
     }
 
     fn observe_incomplete_key(
         &mut self,
         input: &OriginalCatalogInput<'source, 'source>,
-        candidate: &CandidateRead<'_, 'source>,
+        candidate: CandidateRead<'_, 'source>,
         status: ComponentKeyRead<'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
@@ -271,20 +269,18 @@ impl<'source> Cohort<'source> {
             record,
             tree,
             admission,
-            selected,
-        } = *candidate;
-        if !selected
-            && let ComponentKeyRead::Unavailable(Some(kind)) = status
-            && !self.requested_types.contains(kind)
-        {
+        } = candidate;
+        let selected = self.selection.owners.contains(&record.index());
+        let known_type = item_variant::known_item_type(tree);
+        if !selected && known_type.is_some_and(|kind| !self.requested_types.contains(kind)) {
             return Ok(());
         }
         let scope = input.record_scope(record, tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let components = item_variant::capture_component_key(tree, &originals, status)?;
-        let header = inputs::observe_header(input, record, admission, true)?;
+        let header = observe_header(input, record, admission, true)?;
         let known = VariantEvidence::join(&input.origins().uses, [&header, &components], true)?;
-        if let ComponentKeyRead::Unavailable(known_type) = status {
+        if matches!(status, ComponentKeyRead::Unavailable) {
             let affected = known_type.map_or(&mut self.census_evidence, |kind| {
                 self.uncertain_types.entry(kind).or_default()
             });
@@ -297,7 +293,7 @@ impl<'source> Cohort<'source> {
     fn compare(
         &mut self,
         input: &OriginalCatalogInput<'source, 'source>,
-        candidate: &CandidateRead<'_, 'source>,
+        candidate: CandidateRead<'_, 'source>,
         trees: &mut TreeBuilder<'source>,
         component_key: ItemComponentKey<'source>,
         cancel: Option<&CancelToken>,
@@ -306,8 +302,8 @@ impl<'source> Cohort<'source> {
             record,
             tree,
             admission,
-            selected,
-        } = *candidate;
+        } = candidate;
+        let selected = self.selection.owners.contains(&record.index());
         let scope = input.record_scope(record, tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let components = item_variant::capture_component_key(
@@ -315,7 +311,7 @@ impl<'source> Cohort<'source> {
             &originals,
             ComponentKeyRead::Comparable(component_key),
         )?;
-        let header = inputs::observe_header(input, record, admission, true)?;
+        let header = observe_header(input, record, admission, true)?;
         let stats = item_stats::read_scoped(input, record, tree, &originals, trees, cancel)?;
         let uses = &input.origins().uses;
         let stats_origin =
@@ -376,6 +372,5 @@ impl<'source> Cohort<'source> {
 struct CandidateRead<'read, 'source> {
     record: &'read Record<'source>,
     tree: &'read RecordTree<'source>,
-    admission: &'read [(RecordHeaderInput, SourceUseRole)],
-    selected: bool,
+    admission: Vec<(RecordHeaderInput, SourceUseRole)>,
 }

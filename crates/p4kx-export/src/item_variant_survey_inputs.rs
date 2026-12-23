@@ -1,22 +1,38 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, Record, SourceLocation, SourceUseRole};
+use p4kx_extraction::{DataForgeError, FieldOrigin, Record, SourceLocation, SourceUseRole};
 
 use crate::build::original_input::{self, OriginalCatalogInput};
+use crate::entity_selection::{self, Selected};
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
 use crate::variant_evidence::VariantEvidence;
 use crate::{CatalogError, ExportAccountingError};
 
+pub(super) struct Admission {
+    pub(super) selection: Result<Option<Selected>, DataForgeError>,
+    pub(super) uses: Vec<(RecordHeaderInput, SourceUseRole)>,
+}
+
+pub(super) fn admission(record: &Record<'_>) -> Admission {
+    let mut uses = Vec::new();
+    let selection = entity_selection::select_item_observed(record, |field, role| {
+        uses.push((field, role));
+    });
+    #[cfg(test)]
+    crate::variant_observation::header(uses.len());
+    Admission { selection, uses }
+}
+
 pub(super) fn observe_header(
     input: &OriginalCatalogInput<'_, '_>,
     record: &Record<'_>,
-    admission: &[(RecordHeaderInput, SourceUseRole)],
+    admission: Vec<(RecordHeaderInput, SourceUseRole)>,
     complete: bool,
 ) -> Result<VariantEvidence, CatalogError> {
     let context = input.record_context(record)?;
     let mut observed = Vec::new();
-    for &(field, role) in admission {
+    for (field, role) in admission {
         context.append_header_input(field, role, &mut observed)?;
     }
     for field in [RecordHeaderField::Guid, RecordHeaderField::RecordIndex] {
