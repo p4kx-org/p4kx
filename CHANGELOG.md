@@ -10,6 +10,37 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-23
+
+### Added
+
+- The reduced Basetool catalog includes the arming and explosion settings of every bomb
+  Item as `configurations.bombs`, in the shape missiles have in `configurations.explosives`.
+- The reduced Basetool catalog includes the jurisdictions that starmap objects name as
+  `definitions.jurisdictions`, with their GUID and public name.
+- The reduced Basetool catalog includes the authored navigation icon of every starmap
+  object as `definitions.starmapObjects.navIcon`, with the same value and state as the
+  full catalog.
+- `p4kx catalog part-index` prints localized Item names, fit fields and read coverage in physical
+  Record order.
+- Texture readers can opt into streaming all surfaces of a single sibling part in one pass.
+  Archive-backed merges use this for split cubemaps and arrays with one external mip.
+- `Chf::read_character` validates a CHF file and returns the character without keeping a copy
+  of the compressed frame or its padding. `Chf::inspect` also retains the header flags for
+  comparisons, including observed field coordinates.
+
+### Changed
+
+- The reduced Basetool v1 catalog covers 90 paths and 79 completeness entries.
+  Update pinned strict validators before importing the expanded profile.
+- Compact catalog queries reuse part metadata, reserve slot storage per owner and track
+  the places needed to publish contract summaries. Mining surveys avoid reopening
+  containers for repeated missing entries.
+- MCP query pages copy only the requested range of record positions. Archive searches,
+  movie browsing and localization filters avoid repeated work on candidate matches.
+- Animation playback binds tracks through their ordered bone indices. The Blender
+  importer measures exposure without slicing each pixel.
+
 ## [0.5.6] - 2026-12-22
 
 ### Added
