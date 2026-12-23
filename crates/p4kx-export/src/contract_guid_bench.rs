@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::hint::black_box;
+use std::hint;
 use std::io::{self, Write as _};
 use std::time::Instant;
 
@@ -105,19 +105,19 @@ fn measure(forge: &DataForge<'_>, keys: &[Guid]) -> TestResult {
     let first = keys.first().ok_or("empty trace")?;
     let indexed = forge.records_by_guid_if_indexed(*first).is_some();
     let start = Instant::now();
-    black_box(forge.records_by_guid(*first).count());
+    hint::black_box(forge.records_by_guid(*first).count());
     let direct_build = start.elapsed();
     let start = Instant::now();
     for guid in keys {
         for &position in positions(&dependencies, *guid) {
-            black_box(forge.record(position));
+            hint::black_box(forge.record(position));
         }
     }
     let map_lookup = start.elapsed();
     let start = Instant::now();
     for guid in keys {
         for record in forge.records_by_guid(*guid) {
-            black_box(record);
+            hint::black_box(record);
         }
     }
     let direct_lookup = start.elapsed();
