@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use p4kx_extraction::{CancelToken, DataForge, Guid};
 
+#[cfg(any(test, feature = "verification"))]
+use super::guid_trace as trace;
 use crate::CatalogError;
 use crate::catalog_query_session::checkpoint;
-#[cfg(any(test, feature = "verification"))]
-use crate::contract_guid_trace as trace;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Operation {

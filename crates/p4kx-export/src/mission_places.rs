@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use p4kx_extraction::{Guid, StructValue, Value};
 
-use crate::contract_guid_index::{GuidIndex, Operation};
 use crate::contract_missions::PickupPlace;
 use crate::contract_offer::OfferedAt;
 use crate::contract_starmap::StarmapObject;
 use crate::guid_text::CatalogGuid;
 use crate::mission_index::MissionIndex;
 use crate::mission_index::demand::{DependencyKey, PreparedDependencies};
+use crate::mission_index::guid_index::{GuidIndex, Operation};
 use crate::mission_layers::items;
 use crate::record_fields::linked;
 use crate::record_read::ReadError;

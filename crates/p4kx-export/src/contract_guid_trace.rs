@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use crate::contract_guid_index::Operation;
+use super::guid_index::Operation;
 
 /// Query-local index choice for a verification run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
