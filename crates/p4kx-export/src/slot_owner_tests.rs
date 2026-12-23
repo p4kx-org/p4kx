@@ -12,6 +12,9 @@ use crate::CatalogError;
 use crate::build::original_input::ship_pool_test_input;
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 
+#[path = "slot_owner_parity_tests.rs"]
+mod parity;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 #[test]
