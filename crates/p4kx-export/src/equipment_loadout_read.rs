@@ -42,7 +42,7 @@ pub(super) struct ResolverInputs<'source> {
     files: ArchiveFiles<'source>,
     entities: Arc<Entities<'source>>,
     pub(super) records: Option<LoadoutRecordCache<'source>>,
-    #[cfg(test)]
+    #[cfg(feature = "verification")]
     pub(super) timings: super::profile::OwnerTimings,
     alignment_options: Option<AlignmentOptions<'source>>,
     complete_inspections: Option<CompleteInspections<'source>>,
@@ -57,7 +57,7 @@ impl<'source> ResolverInputs<'source> {
             files: ArchiveFiles::new(archive),
             entities: Arc::new(Entities::new(forge)),
             records: None,
-            #[cfg(test)]
+            #[cfg(feature = "verification")]
             timings: super::profile::OwnerTimings::default(),
             alignment_options: None,
             complete_inspections: None,

@@ -1,24 +1,52 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::io::{self, Write as _};
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use p4kx_extraction::Archive;
-use p4kx_testkit::watchdog;
+use p4kx_assembly::{LoadoutReadCounts, LoadoutRecordCache};
+use p4kx_extraction::CancelToken;
 
 use super::read::Query;
 use super::visit::{self, parallel};
 use super::{
-    CatalogError, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-    LoadoutOwnerSelection, LoadoutVisitSummary,
+    CatalogError, LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary,
+    ParsedCatalogQueries,
 };
+use crate::ExportAccountingError;
 use crate::loadout::resolution::OWNERS_PER_BATCH;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
-type ProfileResult = Result<LoadoutVisitSummary, Box<dyn std::error::Error + Send + Sync>>;
+const LONG_OWNER: Duration = Duration::from_millis(100);
+
+/// Controls whether the visit retains already admitted item roots.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SeedMode {
+    /// Apply normal cache admission and limits.
+    Enabled,
+    /// Drop original roots after selection.
+    Disabled,
+}
+
+/// Completion times and cache work for one delivered owner window.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct LoadoutWindow {
+    /// Number of successfully resolved owner visits, including missing rows.
+    pub owners: usize,
+    /// Read and delivery time across the window.
+    pub elapsed: Duration,
+    /// Longest individual owner read.
+    pub longest: Duration,
+    /// Time from the first to last read completion across all worker waves.
+    pub completion_spread: Duration,
+    /// Owner reads lasting at least 100 milliseconds.
+    pub long_owners: usize,
+    /// Record activity since the preceding delivery, including initial seeds in the first window.
+    pub reads: LoadoutReadCounts,
+}
 
 #[derive(Default)]
 pub(super) struct OwnerTimings(OnceLock<Mutex<Window>>);
@@ -29,17 +57,20 @@ struct Window {
     last: Option<Instant>,
     longest: Duration,
     owners: usize,
+    long_owners: usize,
 }
 
 impl Window {
     fn record(&mut self, start: Instant, finish: Instant) {
         self.first = Some(self.first.map_or(finish, |first| first.min(finish)));
         self.last = Some(self.last.map_or(finish, |last| last.max(finish)));
-        self.longest = self.longest.max(finish.duration_since(start));
+        let elapsed = finish.duration_since(start);
+        self.longest = self.longest.max(elapsed);
+        self.long_owners += usize::from(elapsed >= LONG_OWNER);
         self.owners += 1;
     }
 
-    fn wait(&self) -> Duration {
+    fn completion_spread(&self) -> Duration {
         match (self.first, self.last) {
             (Some(first), Some(last)) => last.duration_since(first),
             _ => Duration::ZERO,
@@ -57,121 +88,98 @@ impl OwnerTimings {
             let finish = Instant::now();
             window
                 .lock()
-                .map_err(|_| crate::ExportAccountingError::ConflictingSourceDatum)?
+                .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?
                 .record(start, finish);
         }
         Ok(())
     }
-}
 
-#[test]
-fn uneven_owners_measure_the_longest_read_and_the_wait_after_first_completion() {
-    let mut window = Window::default();
-    let start = Instant::now();
-    let short = Duration::from_millis(2);
-    let long = Duration::from_millis(10);
-    window.record(start, start + long);
-    window.record(start, start + short);
-    window.record(start + short, start + short + short);
-    assert_eq!(window.owners, 3, "one duration per owner");
-    assert_eq!(window.longest, long, "longest owner");
-    assert_eq!(
-        Some(window.wait()),
-        long.checked_sub(short),
-        "completion spread"
-    );
-}
-
-#[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
-fn bench_loadout_windows_default() -> TestResult {
-    if p4kx_testkit::bench_enabled() {
-        watchdog::start();
-        profile(&Archive::open(p4kx_testkit::real_archive_path()?)?)?;
-    }
-    Ok(())
-}
-
-#[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
-fn bench_loadout_windows_configured() -> TestResult {
-    if p4kx_testkit::bench_enabled() {
-        watchdog::start();
-        profile(&Archive::open_with_key(
-            p4kx_testkit::real_archive_path()?,
-            Some(p4kx_testkit::real_archive_key()?),
-        )?)?;
-    }
-    Ok(())
-}
-
-fn profile(archive: &Archive) -> TestResult {
-    let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    let parsed = session.parsed(None)?;
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build()?;
-    let summary = pool
-        .install(|| {
-            parsed.project_fallible(None, |archive, entry, forge| {
-                windows(&Query {
-                    archive,
-                    entry,
-                    forge,
-                    cancel: None,
-                })
-            })
-        })
-        .map_err(|error| -> Box<dyn std::error::Error> { error })?;
-    writeln!(
-        io::stderr().lock(),
-        "BENCH loadout owners={} rows={} incomplete={} gaps={}",
-        summary.owner_count,
-        summary.row_count,
-        summary.owners_with_incomplete_dependencies,
-        summary.coverage.incomplete_fields.len()
-    )?;
-    Ok(())
-}
-
-fn windows(query: &Query<'_>) -> ProfileResult {
-    let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
-    let limit = NonZeroUsize::new(OWNERS_PER_BATCH).ok_or("positive window size")?;
-    visit::with_ordered_roots(query, selection, |inputs, texts, ordered, summary| {
-        let timings = inputs.timings.0.get_or_init(Mutex::default);
-        let cache = inputs.records.as_ref().ok_or("multiple owners required")?;
-        let _initial = cache.take_read_counts();
-        let mut ordered = ordered.peekable();
-        let mut index = 0;
-        while ordered.peek().is_some() {
-            let started = Instant::now();
-            parallel::deliver(
-                query,
-                inputs,
-                texts,
-                ordered.by_ref().take(limit.get()),
-                limit,
-                summary,
-                &mut |_| Ok::<_, CatalogError>(()),
-            )?;
-            let elapsed = started.elapsed();
-            let window = std::mem::take(&mut *timings.lock().map_err(|_| "window timing lock")?);
-            let reads = cache.take_read_counts();
-            writeln!(
-                io::stderr().lock(),
-                "BENCH window={index} owners={} elapsed_us={} longest_us={} wait_us={} hits={} built={} rebuilt={} local_rebuilds={} concurrent={} excluded={}",
-                window.owners,
-                elapsed.as_micros(),
-                window.longest.as_micros(),
-                window.wait().as_micros(),
-                reads.hits,
-                reads.built,
-                reads.rebuilt,
-                reads.local_rebuilds,
-                reads.concurrent,
-                reads.excluded,
-            )?;
-            index += 1;
+    pub(super) fn publish(
+        &self,
+        start: Option<Instant>,
+        cache: Option<&LoadoutRecordCache<'_>>,
+        report: &mut Option<&mut dyn FnMut(LoadoutWindow)>,
+    ) -> Result<(), CatalogError> {
+        if let (Some(window), Some(start), Some(report)) = (self.0.get(), start, report) {
+            let elapsed = start.elapsed();
+            let sample = mem::take(
+                &mut *window
+                    .lock()
+                    .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?,
+            );
+            report(LoadoutWindow {
+                owners: sample.owners,
+                elapsed,
+                longest: sample.longest,
+                completion_spread: sample.completion_spread(),
+                long_owners: sample.long_owners,
+                reads: cache.map_or_default(LoadoutRecordCache::take_read_counts),
+            });
         }
         Ok(())
-    })
+    }
+}
+
+impl ParsedCatalogQueries<'_> {
+    /// Profiles the normal bounded parallel owner visit at its maximum window size.
+    ///
+    /// # Errors
+    /// Returns Archive, query, cancellation or visitor errors at their original boundaries.
+    pub fn profile_loadout_windows<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        seeds: SeedMode,
+        cancel: Option<&CancelToken>,
+        mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+        mut report: impl FnMut(LoadoutWindow),
+    ) -> Result<LoadoutVisitSummary, E> {
+        self.project_fallible(cancel, |archive, entry, forge| {
+            let query = Query {
+                archive,
+                entry,
+                forge,
+                cancel,
+            };
+            let limit = NonZeroUsize::new(OWNERS_PER_BATCH)
+                .ok_or_else(|| CatalogError::from(ExportAccountingError::ConflictingSourceDatum))?;
+            visit::with_profiled_roots(
+                &query,
+                selection,
+                Some(seeds),
+                |inputs, texts, owners, summary| {
+                    inputs.timings.0.get_or_init(Mutex::default);
+                    let delivery = parallel::Delivery {
+                        visit: &mut visit,
+                        report: Some(&mut report),
+                    };
+                    parallel::deliver(&query, inputs, texts, owners, limit, summary, delivery)
+                },
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{LONG_OWNER, Window};
+
+    #[test]
+    fn completion_spread_spans_worker_waves_and_counts_the_threshold() {
+        let mut window = Window::default();
+        let start = Instant::now();
+        let short = Duration::from_millis(2);
+        window.record(start, start + LONG_OWNER);
+        window.record(start, start + short);
+        window.record(start + short, start + short + short);
+        assert_eq!(window.owners, 3, "one duration per owner");
+        assert_eq!(window.long_owners, 1, "inclusive threshold");
+        assert_eq!(window.longest, LONG_OWNER, "longest owner");
+        assert_eq!(
+            Some(window.completion_spread()),
+            LONG_OWNER.checked_sub(short),
+            "completion spread"
+        );
+    }
 }

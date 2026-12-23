@@ -259,7 +259,12 @@ fn visit_owners<E: From<CatalogError>>(
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
     with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
-        parallel::deliver(query, inputs, texts, owners, window, summary, &mut visit)
+        let delivery = parallel::Delivery {
+            visit: &mut visit,
+            #[cfg(feature = "verification")]
+            report: None,
+        };
+        parallel::deliver(query, inputs, texts, owners, window, summary, delivery)
     })
 }
 
@@ -273,13 +278,39 @@ pub(super) fn with_ordered_roots<E: From<CatalogError>>(
         &mut LoadoutVisitSummary,
     ) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
+    with_profiled_roots(
+        query,
+        selection,
+        #[cfg(feature = "verification")]
+        None,
+        deliver,
+    )
+}
+
+pub(super) fn with_profiled_roots<E: From<CatalogError>>(
+    query: &Query<'_>,
+    selection: LoadoutOwnerSelection<'_>,
+    #[cfg(feature = "verification")] mode: Option<super::profile::SeedMode>,
+    deliver: impl FnOnce(
+        &ResolverInputs<'_>,
+        &Texts<'_>,
+        &mut dyn Iterator<Item = Wanted>,
+        &mut LoadoutVisitSummary,
+    ) -> Result<(), E>,
+) -> Result<LoadoutVisitSummary, E> {
     let mut records = ResolverInputs::visit_record_cache(query.forge);
+    #[cfg(feature = "verification")]
+    if mode.is_some() {
+        let _initial = records.take_read_counts();
+    }
     let mut has_seeds = false;
     let seed_item_trees = matches!(
         selection,
         LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
             | LoadoutOwnerSelection::RecordIndices(_)
     );
+    #[cfg(feature = "verification")]
+    let seed_item_trees = seed_item_trees && mode != Some(super::profile::SeedMode::Disabled);
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         missing_record_indices,
@@ -319,6 +350,8 @@ fn read_owner(
     want: Wanted,
     coverage: &mut CatalogRecordCoverage,
 ) -> Result<LoadoutOwnerSnapshot, CatalogError> {
+    #[cfg(feature = "verification")]
+    let timer = inputs.timings.start();
     let (loadout, source_inventory) = with_resolved_owner(
         query,
         inputs,
@@ -327,6 +360,8 @@ fn read_owner(
         LoadoutCoverage::Strict(coverage),
         |_, _, loadout| Ok(loadout),
     )?;
+    #[cfg(feature = "verification")]
+    inputs.timings.finish(timer)?;
     Ok(LoadoutOwnerSnapshot {
         record_index: want.record_index,
         entity_guid: want.guid.0,

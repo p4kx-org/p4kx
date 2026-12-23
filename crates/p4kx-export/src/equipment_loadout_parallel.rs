@@ -103,6 +103,13 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+pub(in super::super) struct Delivery<'visit, F> {
+    pub(in super::super) visit: &'visit mut F,
+    #[cfg(feature = "verification")]
+    pub(in super::super) report:
+        Option<&'visit mut dyn FnMut(super::super::profile::LoadoutWindow)>,
+}
+
 pub(in super::super) fn deliver<E: From<CatalogError>>(
     query: &Query<'_>,
     inputs: &ResolverInputs<'_>,
@@ -110,14 +117,23 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
     mut ordered: impl Iterator<Item = Wanted>,
     window: NonZeroUsize,
     summary: &mut LoadoutVisitSummary,
-    visit: &mut impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    delivery: Delivery<'_, impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>>,
 ) -> Result<(), E> {
+    let visit = delivery.visit;
+    #[cfg(feature = "verification")]
+    let mut report = delivery.report;
     if window == NonZeroUsize::MIN || rayon::current_num_threads() == 1 {
         for want in ordered {
             checkpoint(query.cancel)?;
+            #[cfg(feature = "verification")]
+            let start = inputs.timings.start();
             let snapshot = read_owner(query, inputs, texts, want, &mut summary.coverage)?;
             checkpoint(query.cancel)?;
             summary.deliver(&snapshot, visit)?;
+            #[cfg(feature = "verification")]
+            inputs
+                .timings
+                .publish(start, inputs.records.as_ref(), &mut report)?;
         }
         return Ok(());
     }
@@ -130,16 +146,14 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
         if batch.is_empty() {
             return Ok(());
         }
+        #[cfg(feature = "verification")]
+        let start = inputs.timings.start();
         batch
             .par_iter()
             .map(|&want| {
                 checkpoint(query.cancel)?;
                 let mut coverage = CatalogRecordCoverage::default();
-                #[cfg(test)]
-                let timer = inputs.timings.start();
                 let owner = read_owner(query, inputs, texts, want, &mut coverage)?;
-                #[cfg(test)]
-                inputs.timings.finish(timer)?;
                 Ok::<_, CatalogError>((owner, coverage))
             })
             .collect_into_vec(&mut results);
@@ -150,22 +164,23 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
         for result in results.drain(..) {
             let (owner, coverage) = result?;
             checkpoint(query.cancel)?;
-            summary
-                .coverage
-                .unreadable_headers
-                .extend(coverage.unreadable_headers);
-            summary
-                .coverage
-                .unreadable_bodies
-                .extend(coverage.unreadable_bodies);
-            summary
-                .coverage
-                .incomplete_fields
-                .extend(coverage.incomplete_fields);
-            summary.coverage.skipped_leftovers += coverage.skipped_leftovers;
+            merge_coverage(&mut summary.coverage, coverage);
             summary.deliver(&owner, visit)?;
         }
+        #[cfg(feature = "verification")]
+        inputs
+            .timings
+            .publish(start, inputs.records.as_ref(), &mut report)?;
     }
+}
+
+fn merge_coverage(summary: &mut CatalogRecordCoverage, coverage: CatalogRecordCoverage) {
+    summary
+        .unreadable_headers
+        .extend(coverage.unreadable_headers);
+    summary.unreadable_bodies.extend(coverage.unreadable_bodies);
+    summary.incomplete_fields.extend(coverage.incomplete_fields);
+    summary.skipped_leftovers += coverage.skipped_leftovers;
 }
 
 impl LoadoutVisitSummary {
