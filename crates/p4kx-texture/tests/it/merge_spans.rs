@@ -11,7 +11,7 @@ use super::{Parts, merged};
 #[test]
 fn observed_ranges_follow_the_written_split_and_unsplit_cube() -> Result<(), Box<dyn Error>> {
     let fixture = SplitDds::new(TestTextureFormat::LegacyBgra8, 4, 4).cubemap();
-    for split in [0, 2] {
+    for split in [0, 1, 2] {
         let dds = fixture.clone().split(split);
         let parts = Parts::of(&dds);
         let mut header = dds.header_bytes();
@@ -43,6 +43,59 @@ fn observed_ranges_follow_the_written_split_and_unsplit_cube() -> Result<(), Box
     Ok(())
 }
 
+#[test]
+fn single_part_spans_follow_dx10_images_with_either_reader() -> Result<(), Box<dyn Error>> {
+    for images in [1, 3] {
+        let dds = SplitDds::new(TestTextureFormat::R8, 4, 4)
+            .array(images)
+            .split(1);
+        let header = dds.header_bytes();
+        for stream in [true, false] {
+            let mut parts = Parts::of(&dds);
+            parts.stream = stream;
+            let mut output = Vec::new();
+            let mut spans = Vec::new();
+            let report = p4kx_texture::merge_with_spans(
+                header.as_slice(),
+                header.len() as u64,
+                &parts,
+                &mut output,
+                |span| {
+                    spans.push((
+                        span.site,
+                        span.input_start,
+                        span.output_start,
+                        span.byte_length,
+                    ));
+                    Ok(())
+                },
+            )?;
+            assert_eq!(output, dds.merged_bytes());
+            assert_eq!(report.size, output.len() as u64);
+            assert_eq!(parts.opens.get(), if stream { 1 } else { images });
+            let mut expected = vec![(MergeSpanSite::Header, 0, 0, 148)];
+            for surface in 0..u64::from(images) {
+                let base = 148 + 21 * surface;
+                let tail = 148 + 5 * surface;
+                for (level, part, input, start, length) in [
+                    (0, Some(1), 16 * surface, base, 16),
+                    (1, None, tail, base + 16, 4),
+                    (2, None, tail + 4, base + 20, 1),
+                ] {
+                    let site = MergeSpanSite::Mip {
+                        level,
+                        surface,
+                        part,
+                    };
+                    expected.push((site, input, start, length));
+                }
+            }
+            assert_eq!(spans, expected, "images={images}, stream={stream}");
+        }
+    }
+    Ok(())
+}
+
 fn verify_cube_spans(
     spans: &[MergeSpan],
     dds: &SplitDds,
@@ -69,6 +122,9 @@ fn verify_cube_spans(
         {
             let expected_output = 128 + 84 * face + prefix;
             let (part, expected_input) = match (dds.part_count(), level) {
+                (1, 0) => (Some(1), 64 * face),
+                (1, 1) => (None, 128 + 20 * face),
+                (1, 2) => (None, 128 + 20 * face + 16),
                 (2, 0) => (Some(2), 64 * face),
                 (2, 1) => (Some(1), 16 * face),
                 (2, 2) => (None, 128 + 4 * face),

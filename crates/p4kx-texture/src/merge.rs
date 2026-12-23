@@ -25,6 +25,11 @@ pub trait SiblingReader {
     /// Returns the I/O error of looking the part up.
     fn part_len(&self, index: u32) -> io::Result<Option<u64>>;
 
+    /// Whether a single open may serve every consecutive surface of the same part.
+    fn can_stream_surfaces(&self) -> bool {
+        false
+    }
+
     /// Opens the data of part `index`.
     ///
     /// # Errors
@@ -48,10 +53,10 @@ pub struct MergeReport {
 /// DDS file to `out`.
 ///
 /// The header comes first, then every mip from the largest to the smallest, image by image for a
-/// cubemap or texture array. Every part's length is checked before anything is written. The
-/// parts are streamed; a texture with several images per mip holds the small mips of the header
-/// Entry in memory and opens each part once per image. The 8-byte CryEngine trailer `CExtCEnd`
-/// some header Entries carry after the last mip is verified and left out.
+/// cubemap or texture array. Part lengths are checked before writing. For multiple images the
+/// small mips from the header Entry stay in memory. A single part stays open across images
+/// if [`SiblingReader::can_stream_surfaces`] permits it. Otherwise each part opens once per image.
+/// The optional 8-byte CryEngine trailer `CExtCEnd` is verified and omitted.
 ///
 /// # Errors
 ///
@@ -231,9 +236,7 @@ fn read_tail(
     Ok(data)
 }
 
-/// Writes a texture with several images per mip in the standard layout: image by image, each
-/// with its mips from the largest to the smallest. A part holds one mip of every image, so it is
-/// opened once per image and read from that image's offset.
+/// Writes each surface in turn, from its largest mip to its smallest.
 fn write_surfaces<S, W>(
     dds: &DdsHeader,
     parts: u32,
@@ -252,6 +255,8 @@ where
         .surface_chain_size(parts..dds.mip_count())
         .and_then(|pitch| usize::try_from(pitch).ok())
         .ok_or_else(unsupported)?;
+    let stream = parts == 1 && siblings.can_stream_surfaces();
+    let mut next = None;
     for surface in 0..dds.surfaces() {
         let own_mips = usize::try_from(surface)
             .ok()
@@ -265,10 +270,13 @@ where
             let size = dds.surface_size(level).ok_or_else(unsupported)?;
             let offset = size.checked_mul(surface).ok_or_else(unsupported)?;
             let read_error = |source| TextureError::ReadPart { index, source };
-            let mut reader = siblings.open_part(index).map_err(read_error)?;
+            let (mut reader, skip) = match next.take() {
+                Some(reader) => (reader, 0),
+                None => (siblings.open_part(index).map_err(read_error)?, offset),
+            };
             let skipped =
-                io::copy(&mut reader.by_ref().take(offset), &mut io::sink()).map_err(read_error)?;
-            let copied = if skipped == offset {
+                io::copy(&mut reader.by_ref().take(skip), &mut io::sink()).map_err(read_error)?;
+            let copied = if skipped == skip {
                 copy(&mut reader, size, out, buffer)
                     .map_err(|error| error.into_texture_error(read_error))?
             } else {
@@ -282,6 +290,9 @@ where
                 });
             }
             observer.part(level, surface, index, offset, copied)?;
+            if stream && surface + 1 < dds.surfaces() {
+                next = Some(reader);
+            }
         }
         out.write_all(own_mips).map_err(TextureError::Write)?;
         observer.tail(dds, parts, surface..surface + 1, own_mips.len() as u64)?;
