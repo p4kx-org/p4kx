@@ -15,12 +15,24 @@ content and instrumented executables private. Use an empty scratch directory per
 
 Set `P4KX_PGO_ROOT` to that directory, `P4KX_PGO_TRAIN` to the training Archive and
 `P4KX_PGO_ENTRY` to one of its exact Entry paths. Configure ordinary Archive access.
-Run at the workspace root on Windows.
+Set `P4KX_PGO_EVAL` to the evaluation Archive and `P4KX_PGO_EVAL_ENTRY` to a
+different physical Entry on that Build. Run at the workspace root on Windows with
+PowerShell 7.4 or newer. Keep scratch outside every checkout and game installation.
+Use ordinary directories without junctions or links.
 
 ```powershell
+#requires -Version 7.4
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandArgumentPassing = 'Standard'
 $PSNativeCommandUseErrorActionPreference = $true
-$root = (Resolve-Path -LiteralPath $env:P4KX_PGO_ROOT).Path
+$root = (Get-Item -LiteralPath $env:P4KX_PGO_ROOT -Force).FullName
+$training = Get-Item -LiteralPath $env:P4KX_PGO_TRAIN
+$evaluation = Get-Item -LiteralPath $env:P4KX_PGO_EVAL
+$excluded = @((Get-Location).Path, $training.Directory.Parent.FullName, $evaluation.Directory.Parent.FullName)
+for ($folder = Get-Item -LiteralPath $root -Force; $folder; $folder = $folder.Parent) {
+    if ($folder.LinkType -or $folder.FullName -in $excluded) { throw 'Unsafe scratch location' }
+}
+if (!(Test-Path -LiteralPath $root -PathType Container)) { throw 'Expected a directory' }
 if (Get-ChildItem -Force -LiteralPath $root) { throw 'Use an empty directory' }
 $target = (rustc -vV | Select-String '^host: ').Line.Substring(6)
 $bin = Join-Path (rustc --print sysroot) "lib/rustlib/$target/bin"
@@ -36,9 +48,13 @@ $env:CARGO_TARGET_DIR = Join-Path $root 'training'
 $env:CARGO_ENCODED_RUSTFLAGS = "-Cprofile-generate=$raw"
 cargo @build
 $train = Join-Path $env:CARGO_TARGET_DIR "$target/release/p4kx.exe"
-& $train dcb query $env:P4KX_PGO_TRAIN 'from EntityClassDefinition at "*/spaceships/*"' > $null
+$ships = 'from EntityClassDefinition at "*/spaceships/*"'
+& $train dcb query $training.FullName $ships --format json --out "$root/training.json"
+if ((Get-Item "$root/training.json").Length -le 3) { throw 'Empty training query' }
 & $train extract $env:P4KX_PGO_TRAIN $env:P4KX_PGO_ENTRY --out "$root/entries"
-& $train dcb export $env:P4KX_PGO_TRAIN --format ndjson --filter '*/spaceships/*' --out "$root/records"
+& $train dcb export $training.FullName --format ndjson --filter '*/spaceships/aegs_avenger*' --out "$root/records"
+if (!(Get-ChildItem "$root/entries" -File -Recurse)) { throw 'Empty training extraction' }
+if (!(Get-Item "$root/records/records.ndjson").Length) { throw 'Empty training export' }
 if (!(Get-ChildItem -LiteralPath $raw -Filter '*.profraw')) { throw 'No profiles' }
 & $merge merge -o "$root/merged.profdata" $raw
 $env:CARGO_TARGET_DIR = Join-Path $root 'candidate'
@@ -49,6 +65,48 @@ cargo @build
 Record build time for each invocation, compiler version, profile size, executable size
 and profile warnings. Reject stale or incompatible profiles. Close the experiment shell
 before further builds.
+
+## Evaluation
+
+Run the following examples once per side and pair with a different unused pair number.
+Reverse the side order on alternate pairs. Record each invocation separately. Capture
+stdout and stderr independently for each process, replacing only the exact destination
+prefix with a shared placeholder for comparison.
+
+```powershell
+$pair = 1
+$query = 'from EntityClassDefinition at "*/groundvehicles/*"'
+foreach ($side in 'baseline', 'candidate') {
+    $exe = Join-Path $root "$side/$target/release/p4kx.exe"
+    $dest = (New-Item -ItemType Directory -Path "$root/eval-$pair-$side").FullName
+    & $exe --version
+    & $exe dcb query $evaluation.FullName $query --format json --out "$dest/vehicles.json"
+    & $exe extract $evaluation.FullName $env:P4KX_PGO_EVAL_ENTRY --out "$dest/entries"
+    & $exe dcb export $evaluation.FullName --format ndjson --filter '*/groundvehicles/anvl_ballista*' --out "$dest/records"
+    if ((Get-Item "$dest/vehicles.json").Length -le 3) { throw 'Empty query' }
+    if (!(Get-ChildItem "$dest/entries" -File -Recurse)) { throw 'Empty extraction' }
+    if (!(Get-Item "$dest/records/records.ndjson").Length) { throw 'Empty export' }
+    Set-Content -LiteralPath "$dest/existing.json" -Value 'previous output'
+    & $exe dcb query $evaluation.FullName $query --format json --out "$dest/existing.json"
+    if ((Get-FileHash "$dest/existing.json").Hash -ne (Get-FileHash "$dest/vehicles.json").Hash) {
+        throw 'Replacement differs'
+    }
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        & $exe extract $evaluation.FullName 'Data\missing-acceptance-probe.invalid' --out "$dest/missing"
+        if ($LASTEXITCODE -eq 0) { throw 'Missing Entry unexpectedly succeeded' }
+    } finally {
+        $PSNativeCommandUseErrorActionPreference = $true
+    }
+    if ((Test-Path "$dest/missing") -and (Get-ChildItem "$dest/missing" -Recurse -File)) {
+        throw 'Missing Entry produced files'
+    }
+}
+```
+
+Compare every relative path, byte length and file digest across both output trees,
+including origin companions. Require the same nonzero exit status and diagnostics on
+the missing Entry. Record actual row counts and reject zero matches before timing.
 
 ## Decision
 
