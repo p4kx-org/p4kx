@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use p4kx_extraction::Guid;
 
-use super::StoreSlugs;
+use super::{StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError};
 
 const AURORA: &str = "11111111-1111-1111-1111-111111111111";
@@ -45,9 +45,14 @@ fn late_identity_error_prevents_a_partial_resolution() -> Result<(), CatalogErro
         Err(CatalogError::Cancelled),
     ];
     let mut identities = ships.into_iter();
-    let result = slugs.try_resolve(&mut identities, false);
+    let result = slugs.try_resolve(&mut identities, StoreScope::Complete);
     assert!(
-        result.is_err(),
+        matches!(
+            result,
+            Err(CatalogError::Accounting(
+                ExportAccountingError::MissingFieldInspection
+            ))
+        ),
         "a complete match must still validate later rows"
     );
     assert_eq!(identities.len(), 1, "stop at the first unreadable identity");

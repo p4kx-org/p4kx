@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, Filter};
+use p4kx_extraction::{Archive, CancelToken, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
 
 use crate::contract_store_slugs::ShipStoreSlug;
 
-use super::{CatalogLanguageSelection, CatalogQuerySession, StoreSlugs};
+use super::{
+    CatalogError, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, StoreSlugs,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -21,7 +23,11 @@ fn check_combined(
                 snapshot.summary().clone(),
             )
         })?;
+    let coverage = parsed.with_ship_index(CatalogRecordSelection::All, None, |index| {
+        index.coverage().clone()
+    })?;
     parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {
+        assert_eq!(ships.coverage(), &coverage, "complete physical coverage");
         assert_eq!(ships.rows().len(), 2, "complete physical Ship list");
         assert_eq!(
             serde_json::to_value(rows)?,
@@ -34,6 +40,30 @@ fn check_combined(
         );
         Ok(())
     })??;
+    Ok(())
+}
+
+#[test]
+fn cancelled_store_queries_do_not_call_consumers() -> TestResult {
+    let (_dir, archive) = open()?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut called = false;
+    let combined = parsed.with_ship_index_and_store_slugs(Some(&cancel), |_, _, _| called = true);
+    assert!(
+        matches!(combined, Err(CatalogError::Cancelled)),
+        "combined Store query"
+    );
+    let filter = Filter::new("spaceships/");
+    let filtered = parsed.with_ship_store_slugs(Some(&filter), Some(&cancel), |_| called = true);
+    assert!(
+        matches!(filtered, Err(CatalogError::Cancelled)),
+        "filtered Store query"
+    );
+    assert!(!called, "no callback after cancellation");
     Ok(())
 }
 

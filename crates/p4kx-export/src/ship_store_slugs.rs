@@ -15,6 +15,12 @@ use crate::store_slug_summary::StoreSlugSummary;
 const DATA: &str = include_str!("../data/ship-store-slugs.json");
 const FORMAT: u32 = 1;
 
+#[derive(Clone, Copy)]
+pub(crate) enum StoreScope {
+    Complete,
+    Filtered,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -143,13 +149,13 @@ impl StoreSlugs {
     pub(crate) fn try_resolve<'a>(
         &self,
         ships: impl ExactSizeIterator<Item = Result<(Guid, &'a str), CatalogError>>,
-        filtered: bool,
+        scope: StoreScope,
     ) -> Result<Resolved<'_>, CatalogError> {
         let mut classes = HashSet::with_capacity(ships.len());
         for ship in ships {
             classes.insert(ship?);
         }
-        Ok(self.resolve_classes(&classes, filtered))
+        Ok(self.resolve_classes(&classes, matches!(scope, StoreScope::Filtered)))
     }
 
     fn resolve_classes(&self, classes: &HashSet<(Guid, &str)>, filtered: bool) -> Resolved<'_> {

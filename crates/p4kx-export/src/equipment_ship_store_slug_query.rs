@@ -13,7 +13,7 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::ship::ShipIdentity;
-use crate::ship_store_slugs::StoreSlugs;
+use crate::ship_store_slugs::{StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError, Kind, StoreSlugSummary};
 
 pub use crate::contract_store_slugs::ShipStoreSlug;
@@ -157,7 +157,7 @@ impl ParsedCatalogQueries<'_> {
                     .ok_or(ExportAccountingError::MissingFieldInspection)?;
                 Ok::<_, CatalogError>((*guid, *class))
             });
-            let resolved = mapping.try_resolve(identities, false)?;
+            let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
             checkpoint(cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
@@ -185,7 +185,13 @@ impl ParsedCatalogQueries<'_> {
                     let identity = ShipIdentity::read(ship.source())?;
                     Ok((identity.guid.0, identity.class_name))
                 });
-                let resolved = mapping.try_resolve(ships, filter.is_some())?;
+                let scope = if filter.is_some() {
+                    StoreScope::Filtered
+                } else {
+                    StoreScope::Complete
+                };
+                let resolved = mapping.try_resolve(ships, scope)?;
+                checkpoint(cancel)?;
                 Ok(inspect(ShipStoreSlugSnapshot {
                     build: snapshot.build,
                     rows: resolved.exported,
