@@ -105,7 +105,7 @@ impl LoadedEntry<'_> {
             _ => text(std::mem::take(bytes)),
         };
         Ok(match decoded {
-            Decoded::Text(text) if line_count(&text.bytes) > MAX_DIFF_LINES => {
+            Decoded::Text(text) if exceeds_lines(&text.bytes, MAX_DIFF_LINES) => {
                 Decoded::TooLarge(LimitSource::DecodedPayload)
             }
             decoded => decoded,
@@ -224,8 +224,23 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Option<String> {
     (!text.contains('\0')).then_some(text)
 }
 
-fn line_count(text: &[u8]) -> usize {
-    text.split_inclusive(|&byte| byte == b'\n').count()
+fn exceeds_lines(text: &[u8], limit: usize) -> bool {
+    text.split_inclusive(|&byte| byte == b'\n')
+        .nth(limit)
+        .is_some()
+}
+
+#[test]
+fn a_trailing_newline_does_not_start_an_extra_line() {
+    for (text, lines) in [("", 0), ("\r", 1), ("a\r\n", 1), ("a\nb", 2), ("\n\n", 2)] {
+        for limit in 0..=2 {
+            assert_eq!(
+                exceeds_lines(text.as_bytes(), limit),
+                lines > limit,
+                "{text:?}"
+            );
+        }
+    }
 }
 
 fn initial_capacity(expected: u64) -> usize {

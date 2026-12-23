@@ -42,6 +42,12 @@ fn a_quoted_angle_bracket_does_not_end_a_tag() {
 }
 
 #[test]
+fn multibyte_content_does_not_hide_the_next_opening_tag() {
+    let prefix = "日本語<!--ä--><![CDATA[<a>]]><?ø?>".repeat(256);
+    assert!(check_text_depth(&format!("{prefix}{}", nested(MAX_TEXT_DEPTH + 1))).is_err());
+}
+
+#[test]
 fn truncated_input_does_not_panic() {
     for text in ["<", "<a", "<a b=\"", "<!--", "<![CDATA[", "<?", "</"] {
         assert!(check_text_depth(text).is_ok(), "{text}");
