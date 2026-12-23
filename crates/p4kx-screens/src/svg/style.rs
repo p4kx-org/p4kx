@@ -127,14 +127,22 @@ pub(super) fn colour(text: &str) -> Option<Colour> {
     if text.contains('(') {
         return function(text);
     }
-    let lower = text.to_ascii_lowercase();
     NAMED
         .iter()
-        .find(|(name, _)| *name == lower)
+        .find(|(name, _)| name.eq_ignore_ascii_case(text))
         .map(|(_, rgb)| Colour {
             rgb: *rgb,
             alpha: 1.0,
         })
+}
+
+#[test]
+fn named_colours_ignore_ascii_case_and_outer_space() {
+    for (name, rgb) in NAMED {
+        let input = format!(" {} ", name.to_ascii_uppercase());
+        assert_eq!(colour(&input).map(|colour| colour.rgb), Some(rgb));
+    }
+    assert!(colour("grÉy").is_none());
 }
 
 pub(super) fn ink(text: &str) -> Parsed {

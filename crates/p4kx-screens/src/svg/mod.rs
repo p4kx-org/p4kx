@@ -371,3 +371,22 @@ fn visit(
     }
     Ok(())
 }
+
+#[test]
+fn inherited_named_colours_match_explicit_paint_after_an_override() -> Result<(), SvgError> {
+    let grouped = parse(
+        br"<svg viewBox='0 0 20 20'><g fill='MaRooN' stroke='BLUE'>
+        <rect width='4' height='4'/><circle style='fill:lime' cx='9' cy='9' r='3'/>
+        <rect x='14' width='4' height='4'/></g></svg>",
+    )?;
+    let explicit = parse(
+        br"<svg viewBox='0 0 20 20'>
+        <rect fill='#800000' stroke='#0000ff' width='4' height='4'/>
+        <circle fill='#00ff00' stroke='#0000ff' cx='9' cy='9' r='3'/>
+        <rect fill='#800000' stroke='#0000ff' x='14' width='4' height='4'/></svg>",
+    )?;
+    assert_eq!(grouped.layers.len(), 6);
+    assert_eq!(grouped.layers, explicit.layers);
+    assert_eq!(grouped.notes, explicit.notes);
+    Ok(())
+}
