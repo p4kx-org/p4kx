@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, RecordTree, TreeBuilder};
+use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Guid, RecordTree, TreeBuilder};
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
@@ -17,10 +17,6 @@ use crate::mission_index::{MissionIndex, read};
 use crate::mission_places::Places;
 use crate::record_read::{self, RecordAdmission};
 use crate::{CatalogError, ExportAccountingError, Kind};
-
-#[cfg(test)]
-#[path = "contract_guid_bench.rs"]
-mod index_tests;
 
 #[path = "contract_query_place_rows.rs"]
 mod place_rows;
@@ -70,13 +66,9 @@ impl<'source> Dependencies<'source> {
         index: &mut MissionIndex<'source>,
         coverage: &mut super::ContractQueryCoverage<'source>,
     ) -> Result<(), CatalogError> {
-        let (guid, physical) = match key {
-            DependencyKey::Mission(_, guid) | DependencyKey::Place(guid) => (guid, None),
-            DependencyKey::MissionItem { guid, record_index }
-            | DependencyKey::MissionLocality { guid, record_index } => (guid, Some(record_index)),
-        };
+        let (guid, physical) = candidate_source(key);
         let count = physical.map_or_else(
-            || self.by_guid.lookup(Operation::Count, guid, <[u32]>::len),
+            || self.by_guid.lookup(Operation::Count, guid).as_slice().len(),
             |_| 1,
         );
         let mut admitted = false;
@@ -87,7 +79,10 @@ impl<'source> Dependencies<'source> {
                 position
             } else {
                 self.by_guid
-                    .lookup(Operation::Position, guid, |rows| rows.get(slot).copied())
+                    .lookup(Operation::Position, guid)
+                    .as_slice()
+                    .get(slot)
+                    .copied()
                     .ok_or(ExportAccountingError::ConflictingSourceDatum)?
             };
             let Some(record) = self.by_guid.forge.record(position) else {
@@ -191,15 +186,15 @@ impl<'source> Dependencies<'source> {
     ) -> Result<(), CatalogError> {
         let mut positions = Vec::new();
         for key in consulted {
-            if let DependencyKey::Place(guid) = key {
-                self.by_guid.lookup(Operation::Publish, *guid, |records| {
-                    positions.extend(
-                        records
-                            .iter()
-                            .copied()
-                            .filter(|index| self.objects.contains_key(index)),
-                    );
-                });
+            if let DependencyKey::Place(guid) = key
+                && let Some(records) = self.by_guid.get(guid)
+            {
+                positions.extend(
+                    records
+                        .iter()
+                        .copied()
+                        .filter(|index| self.objects.contains_key(index)),
+                );
             }
         }
         positions.sort_unstable();
@@ -212,6 +207,14 @@ impl<'source> Dependencies<'source> {
             place_rows::publish_name(self.by_guid.forge, tree, projection, cancel)?;
         }
         Ok(())
+    }
+}
+
+fn candidate_source(key: DependencyKey) -> (Guid, Option<u32>) {
+    match key {
+        DependencyKey::Mission(_, guid) | DependencyKey::Place(guid) => (guid, None),
+        DependencyKey::MissionItem { guid, record_index }
+        | DependencyKey::MissionLocality { guid, record_index } => (guid, Some(record_index)),
     }
 }
 

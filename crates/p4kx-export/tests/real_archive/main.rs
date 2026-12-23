@@ -17,7 +17,7 @@ mod catalog_variant_value;
 mod component_sdk_parity;
 #[path = "../it/catalog_consumable_fixture.rs"]
 mod consumable_fixture;
-#[cfg(feature = "contract-index-verification")]
+#[cfg(feature = "verification")]
 mod contract_guid_index;
 mod contract_location_query_sdk;
 mod fuel_capacity;

@@ -96,11 +96,11 @@ impl<'s, 'f> PlaceObjects<'s, 'f> {
             Self::Prepared {
                 records_by_guid,
                 objects_by_index,
-            } => records_by_guid.lookup(Operation::Place, guid, |rows| {
-                rows.iter()
-                    .rev()
-                    .find_map(|index| objects_by_index.get(index))
-            }),
+            } => records_by_guid
+                .lookup(Operation::Place, guid)
+                .iter()
+                .rev()
+                .find_map(|index| objects_by_index.get(index)),
         }
     }
 }

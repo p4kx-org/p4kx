@@ -27,7 +27,7 @@ thiserror.workspace = true
 zstd.workspace = true
 
 [features]
-contract-index-verification = []
+verification = ["p4kx-assembly/verification"]
 
 [dev-dependencies]
 hashbrown = { version = "0.17.1", default-features = false }

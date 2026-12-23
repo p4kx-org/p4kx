@@ -7,7 +7,7 @@ use p4kx_extraction::{CancelToken, DataForge, Guid};
 
 use crate::CatalogError;
 use crate::catalog_query_session::checkpoint;
-#[cfg(any(test, feature = "contract-index-verification"))]
+#[cfg(any(test, feature = "verification"))]
 use crate::contract_guid_trace as trace;
 
 #[derive(Clone, Copy)]
@@ -21,7 +21,7 @@ pub(crate) enum Operation {
 pub(crate) struct GuidIndex<'source> {
     pub(crate) forge: &'source DataForge<'source>,
     rows: BTreeMap<Guid, Vec<u32>>,
-    #[cfg(any(test, feature = "contract-index-verification"))]
+    #[cfg(any(test, feature = "verification"))]
     direct: bool,
 }
 
@@ -38,9 +38,9 @@ impl<'source> GuidIndex<'source> {
         cancel: Option<&CancelToken>,
         mut inserted: impl FnMut(),
     ) -> Result<Self, CatalogError> {
-        #[cfg(any(test, feature = "contract-index-verification"))]
+        #[cfg(any(test, feature = "verification"))]
         let started = std::time::Instant::now();
-        #[cfg(any(test, feature = "contract-index-verification"))]
+        #[cfg(any(test, feature = "verification"))]
         if trace::direct() {
             checkpoint(cancel)?;
             let indexed = forge.records_by_guid_if_indexed(Guid::default()).is_some();
@@ -63,7 +63,7 @@ impl<'source> GuidIndex<'source> {
             rows.entry(record.guid()).or_default().push(record.index());
             inserted();
         }
-        #[cfg(any(test, feature = "contract-index-verification"))]
+        #[cfg(any(test, feature = "verification"))]
         trace::built(
             started.elapsed(),
             rows.values()
@@ -74,49 +74,76 @@ impl<'source> GuidIndex<'source> {
         Ok(Self {
             forge,
             rows,
-            #[cfg(any(test, feature = "contract-index-verification"))]
+            #[cfg(any(test, feature = "verification"))]
             direct: false,
         })
     }
 
-    pub(crate) fn lookup<T>(
-        &self,
-        operation: Operation,
-        guid: Guid,
-        use_positions: impl FnOnce(&[u32]) -> T,
-    ) -> T {
-        #[cfg(any(test, feature = "contract-index-verification"))]
-        {
-            let started = std::time::Instant::now();
-            let observed = |positions: &[u32]| {
-                trace::lookup(operation, started.elapsed(), positions.is_empty());
-                use_positions(positions)
+    /// Looks up the physical candidates for name publication.
+    pub(crate) fn get(&self, guid: &Guid) -> Option<Positions<'_>> {
+        let positions = self.lookup(Operation::Publish, *guid);
+        (!positions.as_slice().is_empty()).then_some(positions)
+    }
+
+    pub(crate) fn lookup(&self, operation: Operation, guid: Guid) -> Positions<'_> {
+        #[cfg(any(test, feature = "verification"))]
+        let started = std::time::Instant::now();
+        let positions = self.read(guid);
+        #[cfg(any(test, feature = "verification"))]
+        trace::lookup(
+            operation,
+            started.elapsed(),
+            positions.as_slice().is_empty(),
+        );
+        #[cfg(not(any(test, feature = "verification")))]
+        let _ = operation;
+        positions
+    }
+
+    fn read(&self, guid: Guid) -> Positions<'_> {
+        #[cfg(any(test, feature = "verification"))]
+        if self.direct {
+            let mut records = self
+                .forge
+                .records_by_guid(guid)
+                .map(|record| record.index());
+            let Some(first) = records.next() else {
+                return Positions::Borrowed(&[]);
             };
-            if self.direct {
-                let mut records = self
-                    .forge
-                    .records_by_guid(guid)
-                    .map(|record| record.index());
-                let Some(first) = records.next() else {
-                    return observed(&[]);
-                };
-                let Some(second) = records.next() else {
-                    return observed(&[first]);
-                };
-                let mut positions = vec![first, second];
-                positions.extend(records);
-                return observed(&positions);
-            }
-            observed(self.rows.get(&guid).map_or(&[], Vec::as_slice))
+            let Some(second) = records.next() else {
+                return Positions::Single(first);
+            };
+            let mut positions = vec![first, second];
+            positions.extend(records);
+            return Positions::Multiple(positions);
         }
-        #[cfg(not(any(test, feature = "contract-index-verification")))]
-        {
-            let _ = operation;
-            use_positions(self.rows.get(&guid).map_or(&[], Vec::as_slice))
-        }
+        Positions::Borrowed(self.rows.get(&guid).map_or(&[], Vec::as_slice))
     }
 }
 
+pub(crate) enum Positions<'rows> {
+    Borrowed(&'rows [u32]),
+    #[cfg(any(test, feature = "verification"))]
+    Single(u32),
+    #[cfg(any(test, feature = "verification"))]
+    Multiple(Vec<u32>),
+}
+
+impl Positions<'_> {
+    pub(crate) fn as_slice(&self) -> &[u32] {
+        match self {
+            Self::Borrowed(rows) => rows,
+            #[cfg(any(test, feature = "verification"))]
+            Self::Single(row) => std::slice::from_ref(row),
+            #[cfg(any(test, feature = "verification"))]
+            Self::Multiple(rows) => rows,
+        }
+    }
+
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, u32> {
+        self.as_slice().iter()
+    }
+}
 #[cfg(test)]
 mod tests {
     use p4kx_extraction::{CancelToken, DataForge};
