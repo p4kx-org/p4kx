@@ -41,10 +41,12 @@ pub(crate) fn check_text_depth_with_limit(text: &str, limit: usize) -> Result<()
     let bytes = text.as_bytes();
     let mut depth = 0_usize;
     let mut at = 0;
-    while let Some(offset) = bytes
-        .get(at..)
-        .and_then(|rest| rest.iter().position(|b| *b == b'<'))
-    {
+    while let Some(offset) = bytes.get(at..).and_then(|rest| {
+        rest.iter()
+            .take(size_of::<u64>())
+            .position(|&byte| byte == b'<')
+            .or_else(|| text.get(at..)?.find('<'))
+    }) {
         at = at.saturating_add(offset);
         let rest = bytes.get(at..).unwrap_or_default();
         if rest.starts_with(b"<!--") {
