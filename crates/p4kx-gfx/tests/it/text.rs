@@ -189,6 +189,22 @@ fn html_text_takes_colour_and_size_from_its_markup() {
 }
 
 #[test]
+fn nested_fonts_restore_the_outer_style_after_the_attribute_limit() {
+    let outer = format!(
+        "<font face='Missing Face' {} color='#0000ff' color='#ff0000'>A<font color='#00ff00'>&#67;</font>AB</font>",
+        "x='y' ".repeat(14)
+    );
+    let flat = "<font face='Missing Face' color='#0000ff'>A</font><font face='Missing Face' color='#00ff00'>C</font><font face='Missing Face' color='#0000ff'>AB</font>";
+    let nested = render(&field(&plain(&outer).html()));
+    let reference = render(&field(&plain(flat).html()));
+    assert_eq!(nested.image.pixels(), reference.image.pixels());
+    assert_eq!(codes(&nested), codes(&reference));
+    assert_pixel(&nested.image, (6, 36), BLUE, 0);
+    assert_pixel(&nested.image, (18, 36), GREEN, 0);
+    assert_pixel(&nested.image, (30, 36), BLUE, 0);
+}
+
+#[test]
 fn a_password_field_shows_asterisks_not_its_text() {
     let raster = render(&field(&plain("AA").password()));
     assert_eq!(
