@@ -4,6 +4,18 @@
 use super::{Collected, TextureMode};
 
 #[test]
+fn only_the_geometry_parent_participates_in_folder_identity() {
+    for (path, expected) in [
+        ("Ship.cgf", None),
+        ("/Ship.cgf", Some("")),
+        (r"Objects\ÜBER/Hull\Ship.cgf", Some("objects/Über/hull")),
+        ("A//B/", Some("a//b")),
+    ] {
+        assert_eq!(super::geometry_folder(path).as_deref(), expected, "{path}");
+    }
+}
+
+#[test]
 fn one_path_shares_compatible_output_and_keeps_other_roles_separate() {
     let mut collected = Collected::default();
     let colour = collected.want(

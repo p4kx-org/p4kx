@@ -85,11 +85,12 @@ impl Collected {
         material: &str,
     ) -> usize {
         let identity = (path.to_ascii_lowercase(), mode);
-        if let Some(&position) = self.index_of.get(&identity) {
-            return position;
-        }
+        let vacant = match self.index_of.entry(identity) {
+            std::collections::hash_map::Entry::Occupied(entry) => return *entry.get(),
+            std::collections::hash_map::Entry::Vacant(entry) => entry,
+        };
         let position = self.wanted.len();
-        self.index_of.insert(identity, position);
+        vacant.insert(position);
         self.wanted.push(Wanted {
             path: path.to_owned(),
             file: file.to_owned(),

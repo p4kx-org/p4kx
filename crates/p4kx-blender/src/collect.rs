@@ -78,6 +78,18 @@ pub(crate) struct Collected {
     folder: String,
 }
 
+fn geometry_folder(path: &str) -> Option<String> {
+    if !path.contains('\\') {
+        return path
+            .rsplit_once('/')
+            .map(|(folder, _)| folder.to_ascii_lowercase());
+    }
+    let (parent, _) = path.rsplit_once(['/', '\\'])?;
+    let mut folder = parent.replace('\\', "/");
+    folder.make_ascii_lowercase();
+    Some(folder)
+}
+
 impl Collected {
     /// Reads the materials of each distinct mesh of `plan` at `level`.
     pub(crate) fn of(
@@ -130,12 +142,7 @@ impl Collected {
         self.palette_of.push(palette);
         self.folder = item
             .and_then(|item| item.geometry)
-            .and_then(|geometry| {
-                geometry
-                    .replace('\\', "/")
-                    .rsplit_once('/')
-                    .map(|(folder, _)| folder.to_ascii_lowercase())
-            })
+            .and_then(geometry_folder)
             .unwrap_or_default();
         let library = item.and_then(|item| {
             let drawn = item.drawn?;
@@ -254,7 +261,9 @@ impl Collected {
         let identity = if mapped_root || path.contains('/') {
             path.to_ascii_lowercase()
         } else {
-            format!("{}/{}", self.folder, path.to_ascii_lowercase())
+            let mut relative = format!("{}/{}", self.folder, path);
+            relative.make_ascii_lowercase();
+            relative
         };
         (path, identity)
     }
