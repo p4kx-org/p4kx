@@ -4,12 +4,15 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+use p4kx_extraction::CancelToken;
+
 use super::{
     CatalogTextRegistry, ContractQueryCoverage, ExportSourceRole, GeneratorFacets,
     GeneratorProjection, Interpreter, Projected, RecordObservation, Retention, TestResult, finish,
     fixture, project_observed, test_support,
 };
-use crate::missions::record_read::{CandidateCursor, ObservedPiece};
+use crate::CatalogError;
+use crate::missions::record_read::{CandidateCursor, ObservedPiece, Piece};
 
 const SIBLINGS: u32 = 24;
 const PREFIX: usize = SIBLINGS as usize + 2;
@@ -18,6 +21,49 @@ const PREFIX: usize = SIBLINGS as usize + 2;
 enum Strategy {
     Restart,
     Resume,
+    Cancel,
+    Deny,
+}
+
+#[test]
+fn interrupted_resume_stops_before_the_second_dependency() -> TestResult {
+    let bytes = fixture::with_siblings(SIBLINGS).build();
+    for strategy in [Strategy::Cancel, Strategy::Deny] {
+        test_support::with_projection(&bytes, |forge, projection| {
+            let token = CancelToken::new();
+            let mut interpreter =
+                Interpreter::new(forge, projection, Some(&token), GeneratorFacets::Summaries)?;
+            let mut coverage = ContractQueryCoverage::default();
+            let result = observe(
+                &mut interpreter,
+                &mut CatalogTextRegistry::default(),
+                &mut coverage,
+                strategy,
+            );
+            if matches!(strategy, Strategy::Cancel) {
+                let Err(error) = result else {
+                    return Err("expected cancellation on resume".into());
+                };
+                assert!(matches!(
+                    error.downcast_ref::<CatalogError>(),
+                    Some(CatalogError::Cancelled)
+                ));
+            } else {
+                let Piece::Failed(failure) = result?.piece else {
+                    return Err("expected access failure on resume".into());
+                };
+                let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+                assert_eq!(failure.reason(), denied.to_string());
+            }
+            assert_eq!(coverage.dependencies.forward_records, [1]);
+            assert!(
+                projection.finish_rows()?.game_texts.is_empty(),
+                "no provisional names"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -67,9 +113,11 @@ fn projection(bytes: &[u8], retention: Retention, strategy: Strategy) -> TestRes
         );
         assert_eq!(output.rows.len() + output.summaries.len(), PREFIX + 1);
         snapshot = format!(
-            "{:?} {:?} {:?} {:?} {coverage:?} {:?}",
+            "{:?} {:?} {:?} {:?} {:?} {:?} {coverage:?} {:?}",
             output.rows,
             output.summaries,
+            output.location_sets,
+            output.item_rewards,
             output.titles,
             output.property_sets,
             projection.finish_rows()?.game_texts,
@@ -91,7 +139,7 @@ fn observe<'source>(
     let tags = interpreter.tags.tree_owner();
     let options = GeneratorProjection {
         role: ExportSourceRole::Selected,
-        cancel: None,
+        cancel: interpreter.cancel,
         facets: interpreter.facets,
         tags: tags.tree(),
     };
@@ -99,8 +147,17 @@ fn observe<'source>(
     let observed = project_observed(original, &admission, &record.tree()?, options, |attempt| {
         interpreter.resolve(
             &|context, cursor| {
-                if matches!(strategy, Strategy::Restart) {
-                    *cursor = CandidateCursor::default();
+                match strategy {
+                    Strategy::Restart => *cursor = CandidateCursor::default(),
+                    Strategy::Cancel if cursor.is_partial() => {
+                        context.cancel.ok_or("missing cancellation token")?.cancel();
+                    }
+                    Strategy::Deny if cursor.is_partial() => {
+                        return Err(
+                            std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()
+                        );
+                    }
+                    _ => {}
                 }
                 let result = attempt(context, cursor);
                 work.borrow_mut().push(cursor.resolved());
@@ -113,6 +170,11 @@ fn observe<'source>(
     match strategy {
         Strategy::Restart => assert_eq!(*work.borrow(), [PREFIX, PREFIX, PREFIX + 1]),
         Strategy::Resume => assert_eq!(*work.borrow(), [PREFIX, 0, 1, PREFIX + 1]),
+        Strategy::Deny => {
+            assert_eq!(*work.borrow(), [PREFIX]);
+            return Ok(observed);
+        }
+        Strategy::Cancel => return Err("cancellation was ignored".into()),
     }
     assert_eq!(coverage.dependencies.forward_records, [1, 2]);
     Ok(observed)
