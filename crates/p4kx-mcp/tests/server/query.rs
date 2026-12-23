@@ -79,27 +79,41 @@ fn conditions_select_and_unresolved_references_are_counted() -> TestResult {
 fn query_results_page_with_a_cursor_bound_to_the_query() -> TestResult {
     let install = install(many_items(25))?;
     let mut server = install.serve(&["--archive", "LIVE"])?;
-    let arguments = json!({ "query": "from Item select mass", "limit": 10 });
-    let (rows, pages) = every_page(&mut server, "run_query", &arguments, "rows")?;
-    let paths: Vec<String> = rows
-        .iter()
-        .filter_map(|row| row["record path"].as_str().map(str::to_owned))
-        .collect();
+    let mut arguments = json!({ "query": "from Item select mass", "limit": 10 });
+    let mut paths = Vec::new();
+    let mut first_cursor = None;
+    for length in [10, 10, 5] {
+        let page = server.ok("run_query", &arguments)?;
+        assert_eq!(page["total"], 25, "selection size");
+        let rows = page["rows"].as_array().ok_or("missing rows")?;
+        assert_eq!(rows.len(), length, "page size");
+        for row in rows {
+            paths.push(
+                row["record path"]
+                    .as_str()
+                    .ok_or("missing path")?
+                    .to_owned(),
+            );
+        }
+        if first_cursor.is_none() {
+            first_cursor = page["next_cursor"].as_str().map(str::to_owned);
+        }
+        arguments["cursor"] = page["next_cursor"].clone();
+        assert_eq!(arguments["cursor"].is_null(), length == 5, "last page");
+    }
     let expected: Vec<String> = (0..25)
         .map(|index| format!("libs/foundry/records/items/item_{index:04}"))
         .collect();
-    assert_eq!((paths, pages), (expected, 3), "every row once, in order");
-    let first = server.ok("run_query", &arguments)?;
-    let cursor = first["next_cursor"].as_str().unwrap_or_default();
-    let mut next = arguments.clone();
-    next["cursor"] = json!(cursor);
-    let middle = server.ok("run_query", &next)?;
-    assert_eq!(middle["total"], 25);
-    next["cursor"] = middle["next_cursor"].clone();
-    let last = server.ok("run_query", &next)?;
-    assert_eq!(last["total"], 25);
-    assert_eq!(last["rows"], json!(rows.get(20..)));
-    assert!(last["next_cursor"].is_null());
+    assert_eq!(paths, expected, "every row once, in order");
+    let cursor = first_cursor.ok_or("missing cursor")?;
+    let (_, listing) = cursor.split_once('-').ok_or("malformed cursor")?;
+    arguments["cursor"] = json!(format!("25-{listing}"));
+    let end = server.ok("run_query", &arguments)?;
+    assert_eq!(end["rows"], json!([]), "empty end page");
+    assert!(end["next_cursor"].is_null(), "no continuation");
+    arguments["cursor"] = json!(format!("26-{listing}"));
+    let message = server.error("run_query", &arguments)?;
+    assert!(message.contains("cursor"), "offset beyond end: {message}");
     let message = server.error(
         "run_query",
         &json!({ "query": "from Item select size", "cursor": cursor }),

@@ -55,8 +55,7 @@ pub(crate) fn run(
     let canonical = query.to_string();
     let (compiled, records) = compile_selection(target, &query, text, &canonical, cancel)?;
     let total = records.records.len();
-    page.check(total)?;
-    let selected = compiled.resume(page.slice(&records.records).to_vec());
+    let selected = compiled.resume(records.page_indices(page)?);
     let rows = selected.rows_observed(0..selected.len());
     let maximum = write_rows(&compiled, &rows)?.taken;
     let response = |count, mode| {
