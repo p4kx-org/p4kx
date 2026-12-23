@@ -105,14 +105,15 @@ impl Chooser {
             .split_whitespace()
             .map(str::to_ascii_lowercase)
             .collect();
+        let mut search = crate::ascii_search::AsciiSearch::default();
         self.shown = self
             .items
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                terms
-                    .iter()
-                    .all(|term| contains(&item.name, term) || contains(&item.detail, term))
+                terms.iter().all(|term| {
+                    search.contains(&item.name, term) || search.contains(&item.detail, term)
+                })
             })
             .filter_map(|(at, _)| u32::try_from(at).ok())
             .collect();
@@ -176,14 +177,6 @@ fn items_of(paths: &[String], below: Option<&str>) -> Vec<Item> {
             }
         })
         .collect()
-}
-
-fn contains(haystack: &str, term: &str) -> bool {
-    let (haystack, term) = (haystack.as_bytes(), term.as_bytes());
-    term.is_empty()
-        || haystack
-            .windows(term.len())
-            .any(|window| window.eq_ignore_ascii_case(term))
 }
 
 #[cfg(test)]

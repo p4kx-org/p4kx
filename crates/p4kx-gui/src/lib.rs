@@ -7,6 +7,7 @@
 //! tests can drive it headless.
 
 mod app;
+mod ascii_search;
 mod assembly_export;
 mod audio;
 mod backends;
