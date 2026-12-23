@@ -17,6 +17,10 @@ use crate::mission_places::Places;
 use crate::record_read::{self, RecordAdmission};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
+#[cfg(test)]
+#[path = "contract_guid_bench.rs"]
+mod index_tests;
+
 #[path = "contract_query_place_rows.rs"]
 mod place_rows;
 
@@ -81,6 +85,10 @@ impl<'source> Dependencies<'source> {
             | DependencyKey::MissionLocality { guid, record_index } => (guid, Some(record_index)),
         };
         let count = physical.map_or_else(|| self.by_guid.get(&guid).map_or(0, Vec::len), |_| 1);
+        #[cfg(test)]
+        if physical.is_none() {
+            crate::mission_places::trace::lookup(guid);
+        }
         let mut admitted = false;
         let mut failed = false;
         for slot in 0..count {
@@ -203,6 +211,8 @@ impl<'source> Dependencies<'source> {
                         .copied()
                         .filter(|index| self.objects.contains_key(index)),
                 );
+                #[cfg(test)]
+                crate::mission_places::trace::lookup(*guid);
             }
         }
         positions.sort_unstable();

@@ -15,6 +15,10 @@ use crate::mission_layers::items;
 use crate::record_fields::linked;
 use crate::record_read::ReadError;
 
+#[cfg(test)]
+#[path = "contract_guid_trace.rs"]
+pub(crate) mod trace;
+
 const LOCALITY: &str = "ContractPrerequisite_Locality";
 const LOCATION: &str = "ContractPrerequisite_Location";
 const SYSTEM: &str = "SolarSystem";
@@ -90,6 +94,10 @@ enum PlaceObjects<'s, 'f> {
 
 impl<'s, 'f> PlaceObjects<'s, 'f> {
     fn get(&self, guid: Guid) -> Option<&'s StarmapObject<'f>> {
+        #[cfg(test)]
+        if matches!(self, Self::Prepared { .. }) {
+            trace::lookup(guid);
+        }
         match self {
             Self::Local(objects) => objects.get(&guid).copied(),
             Self::Prepared {
