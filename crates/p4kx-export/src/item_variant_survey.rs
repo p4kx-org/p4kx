@@ -273,8 +273,10 @@ impl<'source> Cohort<'source> {
             admission,
             selected,
         } = *candidate;
-        let known_type = item_variant::known_item_type(tree);
-        if !selected && known_type.is_some_and(|kind| !self.requested_types.contains(kind)) {
+        if !selected
+            && let ComponentKeyRead::Unavailable(Some(kind)) = status
+            && !self.requested_types.contains(kind)
+        {
             return Ok(());
         }
         let scope = input.record_scope(record, tree)?;
@@ -282,7 +284,7 @@ impl<'source> Cohort<'source> {
         let components = item_variant::capture_component_key(tree, &originals, status)?;
         let header = inputs::observe_header(input, record, admission, true)?;
         let known = VariantEvidence::join(&input.origins().uses, [&header, &components], true)?;
-        if matches!(status, ComponentKeyRead::Unavailable) {
+        if let ComponentKeyRead::Unavailable(known_type) = status {
             let affected = known_type.map_or(&mut self.census_evidence, |kind| {
                 self.uncertain_types.entry(kind).or_default()
             });

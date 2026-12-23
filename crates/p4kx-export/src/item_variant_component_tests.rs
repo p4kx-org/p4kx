@@ -45,10 +45,6 @@ fn failed_component_reads_are_unavailable() -> TestResult {
             1,
             vec![invalid_pointer(), valid_attach(), compared(true)],
         ))
-        .record(item(
-            2,
-            vec![valid_attach(), compared(true), invalid_pointer()],
-        ))
         .record(item(3, vec![attachment(invalid_pointer()), compared(true)]))
         .record(item(
             4,
@@ -56,9 +52,18 @@ fn failed_component_reads_are_unavailable() -> TestResult {
                 attach(TestValue::Raw((u32::MAX - 1).to_le_bytes().to_vec())),
                 compared(true),
             ],
+        ));
+    check(&database, ComponentKeyRead::Unavailable(None))?;
+    let known = fixtures(TestType::String)
+        .record(item(
+            2,
+            vec![valid_attach(), compared(true), invalid_pointer()],
         ))
         .record(item(5, vec![valid_attach(), invalid_flag(COMPARED)]));
-    check(&database, ComponentKeyRead::Unavailable)
+    check(
+        &known,
+        ComponentKeyRead::Unavailable(Some("FixtureFutureType")),
+    )
 }
 
 #[test]
@@ -72,20 +77,23 @@ fn unreadable_attachment_payload_cannot_create_a_compared_member() -> TestResult
     check(&only_attachment, ComponentKeyRead::Ineligible)?;
 
     let unknown_membership = fixtures(TestType::String)
-        .record(item(1, vec![incomplete_definition(), invalid_pointer()]))
-        .record(item(2, vec![invalid_attachment_field(), invalid_pointer()]));
-    check(&unknown_membership, ComponentKeyRead::Unavailable)?;
+        .record(item(1, vec![incomplete_definition(), invalid_pointer()]));
+    check(&unknown_membership, ComponentKeyRead::Unavailable(None))?;
 
     let compared_member = fixtures(TestType::String)
-        .record(item(1, vec![invalid_attachment_field(), compared(true)]));
-    check(&compared_member, ComponentKeyRead::Unavailable)
+        .record(item(1, vec![invalid_attachment_field(), compared(true)]))
+        .record(item(2, vec![invalid_attachment_field(), invalid_pointer()]));
+    check(
+        &compared_member,
+        ComponentKeyRead::Unavailable(Some("FixtureFutureType")),
+    )
 }
 
 #[test]
 fn unsupported_attachment_type_storage_is_unavailable() -> TestResult {
     let database = fixtures(TestType::Bool)
         .record(item(1, vec![attach(TestValue::Bool(true)), compared(true)]));
-    check(&database, ComponentKeyRead::Unavailable)
+    check(&database, ComponentKeyRead::Unavailable(None))
 }
 
 #[test]
@@ -200,7 +208,10 @@ fn an_unreadable_compared_value_still_makes_the_key_unavailable() -> TestResult 
             2,
             vec![valid_attach(), invalid_flag(COMPARED), linked(MISSING_GUID)],
         ));
-    check(&database, ComponentKeyRead::Unavailable)
+    check(
+        &database,
+        ComponentKeyRead::Unavailable(Some("FixtureFutureType")),
+    )
 }
 
 #[test]
