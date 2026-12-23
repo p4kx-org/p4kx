@@ -103,6 +103,40 @@ fn check_channels(snapshot: &p4kx_channels::LauncherSnapshot, live: &Path, ptu: 
 }
 
 #[test]
+fn changing_profiles_and_taking_a_library_offline_refreshes_the_channels() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let recipe = SearchRecipe::explicit(SearchPaths::default());
+    for (name, change) in [("LIVE", "1001"), ("PTU", "1002")] {
+        let prefix = temporary.path().join(name);
+        let folder = prefix
+            .join("drive_c/Program Files/Roberts Space Industries/StarCitizen")
+            .join(name);
+        channel(&folder, change)?;
+        let settings = Settings {
+            wine: WineLocations::new(vec![prefix], Vec::new()),
+            ..Settings::default()
+        };
+        let report = recipe.snapshot_with_settings(&settings).detect();
+        assert!(report.is_complete(), "{:?}", report.issues());
+        let [detected] = report.value().channels() else {
+            return Err("expected exactly one channel for the current profile".into());
+        };
+        assert!(
+            fs::canonicalize(detected.archive())? == fs::canonicalize(folder.join("Data.p4k"))?,
+            "the selected profile supplies the archive"
+        );
+        fs::rename(folder.join("Data.p4k"), folder.join("offline"))?;
+        let offline = recipe.snapshot_with_settings(&settings).detect();
+        assert!(offline.is_complete(), "{:?}", offline.issues());
+        assert!(
+            offline.value().channels().is_empty(),
+            "offline archive is absent"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_saved_profile_roots_refresh_the_same_explicit_recipe() -> TestResult {
     let temporary = tempfile::tempdir()?;
     let file = temporary.path().join("settings.toml");
