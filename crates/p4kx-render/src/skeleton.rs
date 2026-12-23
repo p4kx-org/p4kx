@@ -140,11 +140,11 @@ impl Skeleton {
     #[must_use]
     pub fn bind(&self, animation: &Animation) -> Vec<Option<u32>> {
         let mut bindings = vec![None; self.bones.len()];
-        for (track, bone) in animation
+        let indexed = animation
             .track_binding_indices(&self.bones)
             .into_iter()
-            .enumerate()
-        {
+            .enumerate();
+        for (track, bone) in indexed {
             if let Some(slot) = bone.and_then(|index| bindings.get_mut(index)) {
                 *slot = u32::try_from(track).ok();
             }

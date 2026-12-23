@@ -4,11 +4,11 @@
 use p4kx_extraction::model::BoneTransform;
 
 use super::{Pose, Sample, Skeleton};
-use crate::fixtures::{skin_model, swing, unrelated};
+use crate::fixtures;
 use crate::rigid::IDENTITY_MATRIX;
 
 fn skeleton() -> Skeleton {
-    let model = skin_model();
+    let model = fixtures::skin_model();
     Skeleton::of(&model.bones).unwrap_or_else(|| panic!("a skeleton"))
 }
 
@@ -25,13 +25,46 @@ fn evaluated(skeleton: &Skeleton, clip: Option<Sample<'_>>) -> Pose {
 #[test]
 fn binding_keeps_the_first_matching_track_in_original_order() {
     let skeleton = skeleton();
-    let mut animation = unrelated("unbound");
+    let mut animation = fixtures::unrelated("unbound");
     assert!(!skeleton.moves(&animation));
     assert_eq!(skeleton.bind(&animation), [None, None]);
-    animation.tracks.extend(swing("first", 30).tracks);
-    animation.tracks.extend(swing("duplicate", 10).tracks);
+    let reference = fixtures::swing("first", 30);
+    animation.tracks.extend_from_slice(&reference.tracks);
+    animation
+        .tracks
+        .extend(fixtures::swing("duplicate", 10).tracks);
     assert!(skeleton.moves(&animation));
     assert_eq!(skeleton.bind(&animation), [None, Some(1)]);
+    let halfway = |animation: &p4kx_extraction::model::Animation| {
+        evaluated(
+            &skeleton,
+            Some(Sample {
+                animation,
+                bindings: &skeleton.bind(animation),
+                frame: 15.0,
+            }),
+        )
+    };
+    assert_eq!(
+        halfway(&animation).matrices(),
+        halfway(&reference).matrices(),
+        "only the first match moves the tip"
+    );
+}
+
+#[test]
+fn controller_identifiers_include_both_numeric_endpoints() {
+    let mut skeleton = skeleton();
+    let mut animation = fixtures::swing("endpoint", 30);
+    for id in [0, u32::MAX] {
+        skeleton.bones[1].controller_id = id;
+        animation.tracks[0].controller_id = id;
+        assert_eq!(
+            skeleton.bind(&animation),
+            [None, Some(0)],
+            "controller {id}"
+        );
+    }
 }
 
 #[test]
@@ -52,7 +85,7 @@ fn the_bind_pose_moves_no_bone() {
 #[test]
 fn an_animation_at_its_bind_key_leaves_the_pose_as_bound() {
     let skeleton = skeleton();
-    let animation = swing("swing", 30);
+    let animation = fixtures::swing("swing", 30);
     let bindings = skeleton.bind(&animation);
 
     let pose = evaluated(
@@ -72,7 +105,7 @@ fn an_animation_at_its_bind_key_leaves_the_pose_as_bound() {
 #[test]
 fn the_animated_bone_turns_and_its_parent_stays() {
     let skeleton = skeleton();
-    let animation = swing("swing", 30);
+    let animation = fixtures::swing("swing", 30);
     let bindings = skeleton.bind(&animation);
 
     let pose = evaluated(
@@ -95,7 +128,7 @@ fn the_animated_bone_turns_and_its_parent_stays() {
 #[test]
 fn a_frame_between_two_keys_lies_between_their_poses() {
     let skeleton = skeleton();
-    let animation = swing("swing", 30);
+    let animation = fixtures::swing("swing", 30);
     let bindings = skeleton.bind(&animation);
     let at = |frame| {
         evaluated(
@@ -123,7 +156,7 @@ fn a_frame_between_two_keys_lies_between_their_poses() {
 #[test]
 fn a_frame_after_the_last_key_holds_the_last_pose() {
     let skeleton = skeleton();
-    let animation = swing("swing", 30);
+    let animation = fixtures::swing("swing", 30);
     let bindings = skeleton.bind(&animation);
     let at = |frame| {
         evaluated(
@@ -143,9 +176,12 @@ fn a_frame_after_the_last_key_holds_the_last_pose() {
 fn only_an_animation_with_a_track_for_a_bone_moves_the_rig() {
     let skeleton = skeleton();
 
-    assert!(skeleton.moves(&swing("swing", 30)), "binds the tip");
     assert!(
-        !skeleton.moves(&unrelated("other")),
+        skeleton.moves(&fixtures::swing("swing", 30)),
+        "binds the tip"
+    );
+    assert!(
+        !skeleton.moves(&fixtures::unrelated("other")),
         "another skeleton's bones"
     );
 }
@@ -169,7 +205,7 @@ fn the_static_bones_hold_the_bind_position_and_the_parent() {
 #[test]
 fn a_skeleton_with_a_cycle_or_without_bones_has_no_rig() {
     assert!(Skeleton::of(&[]).is_none(), "no bones");
-    let mut model = skin_model();
+    let mut model = fixtures::skin_model();
     model.bones[0].parent = Some(1);
     assert!(Skeleton::of(&model.bones).is_none(), "a cycle");
 }
