@@ -26,6 +26,8 @@ pub struct LoadoutRecordCache<'source> {
     forge: &'source DataForge<'source>,
     entries: Mutex<BoundedReadCache<u32, Arc<RecordTree<'source>>>>,
     seed_saturated: bool,
+    #[cfg(feature = "verification")]
+    profile: std::sync::OnceLock<profile::ReadProfile>,
 }
 
 impl<'source> LoadoutRecordCache<'source> {
@@ -40,6 +42,8 @@ impl<'source> LoadoutRecordCache<'source> {
             forge,
             entries: Mutex::new(BoundedReadCache::new(max_entries, max_bytes)),
             seed_saturated: false,
+            #[cfg(feature = "verification")]
+            profile: std::sync::OnceLock::new(),
         }
     }
 
@@ -90,12 +94,20 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         if let Ok(entries) = self.entries.lock()
             && let Some(tree) = entries.get(index)
         {
+            #[cfg(feature = "verification")]
+            if let Some(profile) = self.profile.get() {
+                profile.hit();
+            }
             return Ok(Some(Arc::clone(tree)));
         }
         let Some(original) = self.forge.record(index) else {
             return Ok(None);
         };
         let tree = Arc::new(original.tree()?);
+        #[cfg(feature = "verification")]
+        if let Some(profile) = self.profile.get() {
+            profile.built(index);
+        }
         if let Some(bytes) = retained_bytes(&tree)
             && let Ok(mut entries) = self.entries.lock()
         {
@@ -137,6 +149,12 @@ fn retained_bytes(tree: &RecordTree<'_>) -> Option<usize> {
     });
     bytes
 }
+
+#[cfg(feature = "verification")]
+#[path = "loadout_read_profile.rs"]
+mod profile;
+#[cfg(feature = "verification")]
+pub use profile::LoadoutReadCounts;
 
 #[cfg(test)]
 #[path = "loadout_record_cache_tests.rs"]

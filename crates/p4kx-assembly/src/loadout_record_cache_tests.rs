@@ -30,6 +30,7 @@ fn shared_record_cache_keeps_physical_aliases_foreign_owners_and_fifo_separate()
         "fixture preserves a real GUID tie"
     );
     let cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
+    let _initial = cache.take_read_counts();
     let original = cache.read(&first)?.ok_or("first canonical tree")?;
     let reused = cache.read(&first)?.ok_or("retained canonical tree")?;
     assert!(
@@ -46,7 +47,15 @@ fn shared_record_cache_keeps_physical_aliases_foreign_owners_and_fifo_separate()
         other.is_from(&second) && !other.is_from(&first),
         "the physical alias is its own cache key"
     );
+    let before = cache.take_read_counts();
+    assert_eq!(before.hits, 1, "same physical tree was reused");
+    assert_eq!(before.built, 2, "foreign reads are excluded");
+    assert_eq!(before.rebuilt, 0, "aliases are distinct Records");
     let rebuilt = cache.read(&first)?.ok_or("rebuilt canonical tree")?;
+    let after = cache.take_read_counts();
+    assert_eq!(after.hits, 0, "window counters reset");
+    assert_eq!(after.built, 1, "one decoded tree");
+    assert_eq!(after.rebuilt, 1, "eviction crosses windows");
     assert!(
         !Arc::ptr_eq(&original, &rebuilt),
         "count limit evicts the oldest tree"
