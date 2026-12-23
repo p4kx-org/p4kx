@@ -71,6 +71,35 @@ slots). Original fields use SDK sourced values with game markers.
 See [joined item storage](catalog-inventory-storage.md#joined-item-storage)
 for joins and arithmetic limits.
 
+## Part index
+
+`p4kx catalog part-index <archive> --language en --language de --json` emits
+one compact JSON object. Omit `--json` for indentation. The command accepts
+marker provenance only. It stages the result on disk until the SDK visit and
+Archive checks succeed.
+
+`rows` preserves physical Record order, including aliases. Each row has
+`recordIndex`, canonical `guid`, `className`, `name`, `itemType`, `itemSubtype`,
+`size`, `grade`, `tags` and `requiredTags`. Missing optional fields are null.
+The fit fields come from the first attachment. Size and grade retain their
+source numeric representations. The public name includes its original key,
+translations and game markers. Items without an attachment can use a
+purchase name.
+
+`summary` contains `version` (1), `build` (null when unknown),
+`requestedLanguages` in canonical order, `complete` and `items`.
+Omitting `--language` requests all supported languages. Request only the
+languages you need to avoid gaps for missing translations.
+
+`items` contains `availability`, `ownerCount`, `rowCount`,
+`missingRecordIndices` and `coverage`. Inspect `unreadableHeaders`,
+`unreadableBodies`, `incompleteFields` and `skippedLeftovers` within coverage.
+Missing physical indices, unavailable declarations, unreadable Records or
+incomplete fields yield `complete: false` and exit 1. Policy exclusions
+alone do not indicate a partial read. A readable selection with no matching
+`--guid` returns empty rows and exits 0. Use `--record-index` to select one
+physical Record, or omit both selectors for all admitted Items.
+
 ## Board candidates
 
 `p4kx catalog board-candidates <archive> --json` emits the SDK's

@@ -581,6 +581,9 @@ for the detailed evidence, including source-use references, when the report supp
 - `p4kx catalog item-storage <archive> [--record-index N | --guid GUID] [--json]`
   streams item storage, mass, linked container definitions and Tag ancestry into a
   staged JSON response. See the [response fields](cli-json.md#item-storage).
+- `p4kx catalog part-index <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
+  streams physical Item identities, fit fields and public names into a staged JSON response.
+  Repeat `--language` for several languages. [Check coverage and exit status](cli-json.md#part-index).
 - `p4kx catalog board-candidates <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   lists original mission boards, shared contract summaries and static candidate
   links. The selector restricts board providers. Repeat `--language` to choose
