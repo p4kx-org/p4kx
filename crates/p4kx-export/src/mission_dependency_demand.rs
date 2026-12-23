@@ -53,13 +53,16 @@ impl PreparedDependencies {
         let mut prepared = prepared
             .lock()
             .map_err(|_| CatalogError::from(ExportAccountingError::ConflictingSourceDatum))?;
-        if !prepared.prepared.contains_key(&key) {
-            return Err(Box::new(DependencyRequired { key }));
-        }
-        if let DependencyKey::Place(guid) = key {
+        let ready = prepared.prepared.contains_key(&key);
+        if ready && let DependencyKey::Place(guid) = key {
             prepared.consulted_places.insert(guid);
         }
-        Ok(())
+        drop(prepared);
+        if ready {
+            Ok(())
+        } else {
+            Err(Box::new(DependencyRequired { key }))
+        }
     }
 
     pub(crate) fn begin_attempt(&self) -> Result<(), CatalogError> {
