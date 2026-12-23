@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_testkit::{DataForgeBuilder, TestEntity, TestInstance, TestStruct, TestType, TestValue};
+use std::path::Path;
+
+use p4kx_extraction::Archive;
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestRecord, TestStruct,
+    TestType, TestValue, test_key,
+};
 use serde_json::{Value, json};
 
 use super::TestResult;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
+use crate::reduced_basetool::explosive_payloads::{self, BOMBS};
+use crate::reduced_basetool::record_targets::RecordTargets;
+use crate::reduced_basetool::selected_texts::SelectedTexts;
+use crate::reduced_basetool::{ReducedError, item_definitions};
 
 const BOMB: &str = "SCItemBombParams";
 const MISSILE: &str = "SCItemMissileParams";
@@ -68,6 +79,66 @@ fn bombs_leave_the_missile_payloads_to_their_own_table() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn an_undeclared_bomb_type_is_absent_beside_declared_missiles() -> TestResult {
+    let data = schema(&[MISSILE]).record(missile()).build();
+    let root = super::component_document(data)?;
+    let tables = &root["catalog"]["configurations"];
+    assert_eq!(
+        tables["bombs"],
+        json!({"availability": "absent", "rows": []})
+    );
+    assert_eq!(tables["explosives"]["availability"], "available");
+    Ok(())
+}
+
+#[test]
+fn a_declared_bomb_type_without_an_exported_item_stays_available() -> TestResult {
+    let data = schema(&[BOMB]).record(template()).build();
+    let root = super::component_document(data)?;
+    assert_eq!(
+        root["catalog"]["configurations"]["bombs"],
+        json!({"availability": "available", "rows": []})
+    );
+    Ok(())
+}
+
+#[test]
+fn a_bomb_owner_must_have_the_guid_of_the_item_at_its_record() -> TestResult {
+    let foreign = schema(&[BOMB]).record(bomb(9)).build();
+    let items = with_queries(foreign, |parsed, scratch| {
+        let texts = &mut SelectedTexts::default();
+        let none = RecordTargets::default();
+        Ok(item_definitions::collect(parsed, scratch, None, texts, &none)?.targets)
+    })?;
+    with_queries(database(), |parsed, scratch| {
+        let result = explosive_payloads::collect(parsed, scratch, None, &items, Vec::new());
+        assert!(matches!(
+            result,
+            Err(ReducedError::UnresolvedRecordLink {
+                path: BOMBS,
+                index: 0
+            })
+        ));
+        Ok(())
+    })
+}
+
+fn with_queries<T>(
+    data: Vec<u8>,
+    inspect: impl FnOnce(&ParsedCatalogQueries<'_>, &Path) -> TestResult<T>,
+) -> TestResult<T> {
+    let scratch = tempfile::tempdir()?;
+    let path = scratch.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", data).encrypted())
+        .write_to(&path)?;
+    let archive = Archive::open_with_key(path, Some(test_key()))?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    inspect(&session.parsed(None)?, scratch.path())
+}
+
 fn check_settings(settings: &Value) -> TestResult {
     let single = |value| {
         json!({
@@ -113,45 +184,54 @@ fn physical_damage() -> TestValue {
 }
 
 fn database() -> Vec<u8> {
-    let ordnance_type = |name| {
-        TestStruct::new(name)
-            .parent("DataForgeComponentParams")
-            .field("armTime", TestType::Single)
-            .field("explosionParams", TestType::Class(EXPLOSION.into()))
-    };
-    let entity = |id, name, file| {
-        TestEntity::new(
-            id,
-            name,
-            format!("libs/foundry/records/entities/scitem/ships/weapons/{file}.xml"),
-        )
-        .attach_type("Misc")
-    };
-    p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
-        .structure(ordnance_type(BOMB).field("dragAreaRadius", TestType::Single))
-        .structure(ordnance_type(MISSILE))
+    schema(&[BOMB, MISSILE])
+        .record(bomb(1))
+        .record(missile())
+        .record(template())
+        .build()
+}
+
+fn bomb(guid: u128) -> TestRecord {
+    entity(guid, "FixtureBomb", "fixture_bomb")
+        .component(ordnance(BOMB, physical_damage()))
+        .component(ordnance(BOMB, TestValue::Null))
+        .record()
+}
+
+fn missile() -> TestRecord {
+    entity(2, "FixtureMissile", "fixture_missile")
+        .component(ordnance(MISSILE, physical_damage()))
+        .record()
+}
+
+fn template() -> TestRecord {
+    entity(3, "Fixture_Template", "fixture_bomb_template")
+        .component(ordnance(BOMB, physical_damage()))
+        .record()
+}
+
+fn entity(guid: u128, name: &str, file: &str) -> TestEntity {
+    let path = format!("libs/foundry/records/entities/scitem/ships/weapons/{file}.xml");
+    TestEntity::new(guid, name, path).attach_type("Misc")
+}
+
+/// Declares the given ordnance components beside the shared entity types.
+fn schema(ordnance: &[&str]) -> DataForgeBuilder {
+    let shared = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .structure(
             TestStruct::new(EXPLOSION)
                 .field("minRadius", TestType::Single)
                 .field("maxRadius", TestType::Single)
                 .field("damage", TestType::StrongPointer(DAMAGE.into())),
         )
-        .structure(TestStruct::new(DAMAGE).field("DamagePhysical", TestType::Single))
-        .record(
-            entity(1, "FixtureBomb", "fixture_bomb")
-                .component(ordnance(BOMB, physical_damage()))
-                .component(ordnance(BOMB, TestValue::Null))
-                .record(),
+        .structure(TestStruct::new(DAMAGE).field("DamagePhysical", TestType::Single));
+    ordnance.iter().fold(shared, |builder, name| {
+        builder.structure(
+            TestStruct::new(*name)
+                .parent("DataForgeComponentParams")
+                .field("armTime", TestType::Single)
+                .field("explosionParams", TestType::Class(EXPLOSION.into()))
+                .field("dragAreaRadius", TestType::Single),
         )
-        .record(
-            entity(2, "FixtureMissile", "fixture_missile")
-                .component(ordnance(MISSILE, physical_damage()))
-                .record(),
-        )
-        .record(
-            entity(3, "Fixture_Template", "fixture_bomb_template")
-                .component(ordnance(BOMB, physical_damage()))
-                .record(),
-        )
-        .build()
+    })
 }

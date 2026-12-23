@@ -306,7 +306,9 @@ missile in `explosives`, including the damage variant and the four radii.
 States and markers follow the full catalog. The full catalog keeps both
 variants in `explosives`. Here `explosives` holds missiles only, so a reader of
 missiles needs no change. Drag, drop angle and altitude settings stay in the
-full catalog. Older exports can omit the table.
+full catalog. Older exports can omit the table. `availability` follows the bomb
+component alone. A Build that does not declare it reports `absent`, and one
+without a bomb on an exported Item reports `available` with no rows.
 
 ### Mining laser values
 

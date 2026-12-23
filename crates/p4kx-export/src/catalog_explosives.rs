@@ -25,7 +25,7 @@ pub use super::ordnance_fields::{
 };
 pub use super::sensor_mine::{LaserTrigger, ProximityTrigger, SensorMine, SensorMineTrigger};
 use crate::CatalogError;
-use crate::catalog_table::CatalogTable;
+use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_v3::catalog_item_components::source_getters;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
@@ -50,6 +50,11 @@ pub(super) const SOURCE_TYPES: &[&str] = &[
     triggerable_device::SOURCE_TYPE,
     primeable::SOURCE_TYPE,
 ];
+
+/// Reports whether the source declares the bomb component, apart from the other explosives.
+pub(crate) fn bomb_availability(forge: &DataForge<'_>) -> DatasetAvailability {
+    DatasetAvailability::from_source_declarations(forge, |name| name == BOMB)
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum ExplosiveComponent {

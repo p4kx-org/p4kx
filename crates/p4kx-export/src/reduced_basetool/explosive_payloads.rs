@@ -20,10 +20,13 @@ use crate::catalog_queries::equipment::ordnance::{
 };
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
+use crate::catalog_v3::catalog_explosives;
 use crate::resource_float::ResourceFloat32;
 
 pub(super) const MISSILES: &str = "configurations.explosives";
 pub(super) const BOMBS: &str = "configurations.bombs";
+/// The scope that one pass over the explosives completes.
+const PAYLOADS: &str = "configurations.explosives and configurations.bombs";
 
 pub(super) struct Payloads {
     pub(super) missiles: StagedCatalogTable,
@@ -38,8 +41,12 @@ pub(super) fn collect(
     items: &RecordTargets,
     configured: Vec<ComponentKey>,
 ) -> Result<Payloads, ReducedError> {
+    let declared_bombs = parsed.project(cancel, |_, _, forge| {
+        Ok(catalog_explosives::bomb_availability(forge))
+    })?;
     parsed.with_explosives(CatalogRecordSelection::All, cancel, |snapshot| {
-        completeness::inventory(MISSILES, snapshot.availability(), snapshot.coverage())?;
+        completeness::inventory(PAYLOADS, snapshot.availability(), snapshot.coverage())?;
+        completeness::inventory(BOMBS, declared_bombs, snapshot.coverage())?;
         let mut missiles = StagedCatalogRows::new(scratch, cancel);
         let mut bombs = StagedCatalogRows::new(scratch, cancel);
         let expected_missiles = configured.len();
@@ -73,7 +80,7 @@ pub(super) fn collect(
         completeness::rows(MISSILES, expected_missiles, missiles.len())?;
         Ok(Payloads {
             missiles,
-            bombs: bombs.finish(snapshot.availability())?,
+            bombs: bombs.finish(declared_bombs)?,
         })
     })?
 }
