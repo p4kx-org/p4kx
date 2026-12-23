@@ -130,21 +130,23 @@ impl Skeleton {
     /// Returns whether `animation` has a track for at least one bone of the skeleton.
     #[must_use]
     pub fn moves(&self, animation: &Animation) -> bool {
-        !animation.bind(&self.bones).bound.is_empty()
+        animation
+            .track_binding_indices(&self.bones)
+            .iter()
+            .any(Option::is_some)
     }
 
     /// Returns, for each bone, the index of the track of `animation` that moves it.
     #[must_use]
     pub fn bind(&self, animation: &Animation) -> Vec<Option<u32>> {
         let mut bindings = vec![None; self.bones.len()];
-        for (bone, track) in animation.bind(&self.bones).bound {
-            let at = animation
-                .tracks
-                .iter()
-                .position(|candidate| std::ptr::eq(candidate, track))
-                .and_then(|at| u32::try_from(at).ok());
-            if let Some(slot) = bindings.get_mut(bone) {
-                *slot = at;
+        let indexed = animation
+            .track_binding_indices(&self.bones)
+            .into_iter()
+            .enumerate();
+        for (track, bone) in indexed {
+            if let Some(slot) = bone.and_then(|index| bindings.get_mut(index)) {
+                *slot = u32::try_from(track).ok();
             }
         }
         bindings
