@@ -12,7 +12,7 @@ use crate::catalog_origins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::catalog_item_components::read_item_purchase_rank;
-use crate::entity_selection::Selected;
+use crate::entity_selection::{HeaderSurvey, Selected};
 use crate::guid_text::CatalogGuid;
 use crate::item::Item;
 use crate::item_stats;
@@ -28,7 +28,7 @@ use crate::{CatalogError, ExportAccountingError, Kind, Playability, VariantCount
 
 #[path = "item_variant_survey_inputs.rs"]
 mod inputs;
-use self::inputs::{admission, observe_header};
+use self::inputs::observe_header;
 
 #[path = "item_variant_survey_finish.rs"]
 mod finishing;
@@ -169,6 +169,7 @@ fn read<'source>(
     };
     let uses = &input.origins().uses;
     let mut trees = TreeBuilder::new();
+    let mut headers = HeaderSurvey::default();
     if state.selection.components.is_empty() {
         let mut owners: Vec<_> = state.selection.owners.iter().copied().collect();
         owners.sort_unstable();
@@ -178,7 +179,7 @@ fn read<'source>(
                 .forge()
                 .record(index)
                 .ok_or(ExportAccountingError::MissingPhysicalReferenceTarget { index })?;
-            state.observe(input, &record, &mut trees, cancel)?;
+            state.observe(input, &record, &mut trees, &mut headers, cancel)?;
             catalog_origins::compact_record_use_batch(uses, offset + 1, cancel)?;
         }
         return state.finish(input, None);
@@ -186,7 +187,7 @@ fn read<'source>(
     let mut inspected_headers = 0;
     for record in input.forge().records() {
         checkpoint(cancel)?;
-        state.observe(input, &record, &mut trees, cancel)?;
+        state.observe(input, &record, &mut trees, &mut headers, cancel)?;
         inspected_headers += 1;
         catalog_origins::compact_record_use_batch(uses, inspected_headers, cancel)?;
     }
@@ -199,9 +200,10 @@ impl<'source> Cohort<'source> {
         input: &OriginalCatalogInput<'source, 'source>,
         record: &Record<'source>,
         trees: &mut TreeBuilder<'source>,
+        headers: &mut HeaderSurvey,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        let header = admission(record);
+        let header = headers.read(record, Kind::Items);
         let selected = self.selection.owners.contains(&record.index());
         let uses = &input.origins().uses;
         match header.selection {
@@ -245,6 +247,7 @@ impl<'source> Cohort<'source> {
             record,
             tree: &tree,
             admission: header.uses,
+            selected,
         };
         match item_variant::read_component_key(&tree) {
             ComponentKeyRead::Comparable(key)
@@ -269,8 +272,8 @@ impl<'source> Cohort<'source> {
             record,
             tree,
             admission,
+            selected,
         } = candidate;
-        let selected = self.selection.owners.contains(&record.index());
         let known_type = item_variant::known_item_type(tree);
         if !selected && known_type.is_some_and(|kind| !self.requested_types.contains(kind)) {
             return Ok(());
@@ -302,8 +305,8 @@ impl<'source> Cohort<'source> {
             record,
             tree,
             admission,
+            selected,
         } = candidate;
-        let selected = self.selection.owners.contains(&record.index());
         let scope = input.record_scope(record, tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let components = item_variant::capture_component_key(
@@ -372,5 +375,6 @@ impl<'source> Cohort<'source> {
 struct CandidateRead<'read, 'source> {
     record: &'read Record<'source>,
     tree: &'read RecordTree<'source>,
-    admission: Vec<(RecordHeaderInput, SourceUseRole)>,
+    admission: &'read [(RecordHeaderInput, SourceUseRole)],
+    selected: bool,
 }

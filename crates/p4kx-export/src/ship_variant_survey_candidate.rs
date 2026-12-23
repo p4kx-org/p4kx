@@ -15,7 +15,7 @@ use crate::catalog_v3::authored_fields::ship_source_read::{
     DefinitionMembership, read_variant_operands,
 };
 use crate::digest::Digest;
-use crate::entity_selection::{self, Selected};
+use crate::entity_selection::{Admission, HeaderSurvey, Selected};
 use crate::export_diagnostic::ExportSourceRole;
 use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::{Capture, structure_binding};
@@ -57,17 +57,18 @@ pub(super) struct Ranking<'source> {
 pub(super) fn admission(
     input: &OriginalCatalogInput<'_, '_>,
     record: &Record<'_>,
+    headers: &mut HeaderSurvey,
 ) -> Result<Candidate, CatalogError> {
-    let mut fields = Vec::new();
-    let actual = entity_selection::select_family_observed(record, Kind::Ships, |field, role| {
-        fields.push((field, role));
-    });
+    let Admission {
+        selection: actual,
+        uses: fields,
+    } = headers.read(record, Kind::Ships);
     if matches!(&actual, Ok(found) if *found != Some(Selected::Entity(Kind::Ships))) {
         return Ok(Candidate::Other);
     }
     let owner = input.record_context(record)?;
     let mut uses = Vec::new();
-    for (field, role) in fields {
+    for &(field, role) in fields {
         owner.append_header_input(field, role, &mut uses)?;
     }
     for field in [RecordHeaderField::RecordIndex, RecordHeaderField::Guid] {

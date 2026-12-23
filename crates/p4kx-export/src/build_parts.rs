@@ -276,6 +276,12 @@ pub(super) fn variants<'source>(
 ) -> Result<crate::VariantSummary, crate::CatalogError> {
     let cancel = run.options.cancel;
     run.begin(CatalogStage::ProjectShipVariants);
+    #[cfg(test)]
+    run.capture_retention(
+        CatalogStage::ProjectShipVariants,
+        &input.origins().uses,
+        &[&collected.ledger],
+    )?;
     let ships = crate::ship_variant_survey::project_for_catalog(
         archive,
         input,
@@ -284,6 +290,12 @@ pub(super) fn variants<'source>(
         cancel,
     )?;
     run.begin(CatalogStage::ProjectItemVariants);
+    #[cfg(test)]
+    run.capture_retention(
+        CatalogStage::ProjectItemVariants,
+        &input.origins().uses,
+        &[&collected.ledger],
+    )?;
     let items = crate::item_variant_survey::project_for_catalog(
         input,
         &mut collected.items,

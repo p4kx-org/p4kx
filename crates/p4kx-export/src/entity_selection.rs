@@ -16,6 +16,29 @@ pub(crate) enum Selected {
     Leftover(Kind),
 }
 
+/// The original header inputs of one family selection.
+pub(crate) struct Admission<'read> {
+    pub(crate) selection: Result<Option<Selected>, DataForgeError>,
+    pub(crate) uses: &'read [(RecordHeaderInput, SourceUseRole)],
+}
+
+/// Reusable storage for one Record at a time in a variant survey.
+#[derive(Default)]
+pub(crate) struct HeaderSurvey(Vec<(RecordHeaderInput, SourceUseRole)>);
+
+impl HeaderSurvey {
+    pub(crate) fn read(&mut self, record: &Record<'_>, family: Kind) -> Admission<'_> {
+        self.0.clear();
+        let selection = select_family_observed(record, family, |field, role| {
+            self.0.push((field, role));
+        });
+        Admission {
+            selection,
+            uses: &self.0,
+        }
+    }
+}
+
 /// Selects generic catalog Records by their declared type and filtered owning path.
 /// Dedicated readers select their own source scopes.
 pub(crate) fn select(
@@ -122,6 +145,10 @@ fn observed<T>(
     observe(field, role);
     value
 }
+
+#[cfg(test)]
+#[path = "entity_selection_survey_tests.rs"]
+mod survey_tests;
 
 const fn owns(kind: Kind) -> bool {
     !kind.has_dedicated_reader()

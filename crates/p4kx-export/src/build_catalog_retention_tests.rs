@@ -19,6 +19,8 @@ use crate::{CatalogOptions, Compression};
 const RETENTION_STAGES: &[CatalogStage] = &[
     CatalogStage::Records,
     CatalogStage::Projections,
+    CatalogStage::ProjectShipVariants,
+    CatalogStage::ProjectItemVariants,
     CatalogStage::ProjectLocations,
     CatalogStage::ProjectMissionBrokerEntries,
     CatalogStage::ProjectMissionLocationTemplates,
