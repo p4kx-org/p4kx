@@ -62,9 +62,21 @@ fn profile(parsed: &ParsedCatalogQueries<'_>, mode: SeedMode) -> TestResult<Orig
         None,
         |owner| -> TestResult {
             let inventory = &owner.source_inventory;
-            assert_eq!(inventory.provenance_mode(), ProvenanceMode::MarkersOnly);
-            assert_eq!(inventory.iter_sources().len(), 0);
-            assert_eq!(inventory.iter_uses().len(), 0);
+            assert_eq!(
+                inventory.provenance_mode(),
+                ProvenanceMode::MarkersOnly,
+                "profile must use marker provenance"
+            );
+            assert_eq!(
+                inventory.iter_sources().len(),
+                0,
+                "marker owner has physical sources"
+            );
+            assert_eq!(
+                inventory.iter_uses().len(),
+                0,
+                "marker owner has physical uses"
+            );
             serde_json::to_writer(
                 &mut digest,
                 &(

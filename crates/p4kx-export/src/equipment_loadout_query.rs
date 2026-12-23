@@ -59,6 +59,8 @@ pub use installed_configurations::{
 #[cfg(feature = "verification")]
 #[path = "equipment_loadout_profile.rs"]
 pub(super) mod profile;
+#[path = "equipment_loadout_roots.rs"]
+mod roots;
 #[path = "equipment_loadout_scope.rs"]
 mod scope;
 #[path = "equipment_loadout_visit.rs"]

@@ -10,10 +10,10 @@ use p4kx_assembly::{LoadoutReadCounts, LoadoutRecordCache};
 use p4kx_extraction::CancelToken;
 
 use super::read::Query;
-use super::visit::{self, parallel};
+use super::visit::parallel;
 use super::{
     CatalogError, LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary,
-    ParsedCatalogQueries,
+    ParsedCatalogQueries, roots,
 };
 use crate::ExportAccountingError;
 use crate::loadout::resolution::OWNERS_PER_BATCH;
@@ -142,7 +142,7 @@ impl ParsedCatalogQueries<'_> {
             };
             let limit = NonZeroUsize::new(OWNERS_PER_BATCH)
                 .ok_or_else(|| CatalogError::from(ExportAccountingError::ConflictingSourceDatum))?;
-            visit::with_profiled_roots(
+            roots::with_profiled_roots(
                 &query,
                 selection,
                 Some(seeds),

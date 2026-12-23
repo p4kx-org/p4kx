@@ -9,7 +9,9 @@ use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, Guid, SourceI
 
 pub(super) use super::fleet::visit_ship_roots;
 use super::read::{LoadoutCoverage, Query, ResolverInputs};
-use super::{Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, scope};
+use super::{
+    Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, roots, scope,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
@@ -19,8 +21,7 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::direct::DirectAlignment;
-use crate::loadout::resolution;
-use crate::texts::{TextSources, Texts};
+use crate::texts::Texts;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "equipment_loadout_parallel.rs"]
@@ -258,7 +259,7 @@ fn visit_owners<E: From<CatalogError>>(
     window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
-    with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
+    roots::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
         let delivery = parallel::Delivery {
             visit: &mut visit,
             #[cfg(feature = "verification")]
@@ -266,81 +267,6 @@ fn visit_owners<E: From<CatalogError>>(
         };
         parallel::deliver(query, inputs, texts, owners, window, summary, delivery)
     })
-}
-
-pub(super) fn with_ordered_roots<E: From<CatalogError>>(
-    query: &Query<'_>,
-    selection: LoadoutOwnerSelection<'_>,
-    deliver: impl FnOnce(
-        &ResolverInputs<'_>,
-        &Texts<'_>,
-        &mut dyn Iterator<Item = Wanted>,
-        &mut LoadoutVisitSummary,
-    ) -> Result<(), E>,
-) -> Result<LoadoutVisitSummary, E> {
-    with_profiled_roots(
-        query,
-        selection,
-        #[cfg(feature = "verification")]
-        None,
-        deliver,
-    )
-}
-
-pub(super) fn with_profiled_roots<E: From<CatalogError>>(
-    query: &Query<'_>,
-    selection: LoadoutOwnerSelection<'_>,
-    #[cfg(feature = "verification")] mode: Option<super::profile::SeedMode>,
-    deliver: impl FnOnce(
-        &ResolverInputs<'_>,
-        &Texts<'_>,
-        &mut dyn Iterator<Item = Wanted>,
-        &mut LoadoutVisitSummary,
-    ) -> Result<(), E>,
-) -> Result<LoadoutVisitSummary, E> {
-    let mut records = ResolverInputs::visit_record_cache(query.forge);
-    #[cfg(feature = "verification")]
-    if mode.is_some() {
-        let _initial = records.take_read_counts();
-    }
-    let mut has_seeds = false;
-    let seed_item_trees = matches!(
-        selection,
-        LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
-            | LoadoutOwnerSelection::RecordIndices(_)
-    );
-    #[cfg(feature = "verification")]
-    let seed_item_trees = seed_item_trees && mode != Some(super::profile::SeedMode::Disabled);
-    let scope::VisitScope {
-        owners: scope::Scope { wanted, coverage },
-        missing_record_indices,
-    } = scope::read_visit(query.forge, selection, query.cancel, |tree| {
-        if seed_item_trees {
-            has_seeds |= records.try_seed(tree);
-        }
-    })?;
-    let mut summary = LoadoutVisitSummary {
-        coverage,
-        missing_record_indices,
-        ..LoadoutVisitSummary::new(query)
-    };
-    if !wanted.is_empty() {
-        let locale = TextSources::read_languages(query.archive, &[])?;
-        let texts = Texts::parse(&locale)?;
-        let inputs = match wanted.len() {
-            1 if has_seeds => {
-                ResolverInputs::new(query.archive, query.forge).with_record_cache(records)
-            }
-            1 => ResolverInputs::new(query.archive, query.forge),
-            _ => ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?
-                .with_marker_reuse(query.entry.provenance_mode(), selection),
-        };
-        let mut ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
-        deliver(&inputs, &texts, &mut ordered, &mut summary)?;
-    }
-    summary.availability = query.availability(summary.row_count);
-    scope::finish_coverage(&mut summary.coverage);
-    Ok(summary)
 }
 
 fn read_owner(

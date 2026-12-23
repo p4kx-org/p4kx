@@ -13,6 +13,7 @@ use super::{
     LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary, ParsedCatalogQueries, Query,
     ResolverInputs, Texts, Wanted, checkpoint, read_owner, visit_owners,
 };
+use crate::loadout::resolution::OWNERS_PER_BATCH;
 
 /// Resolves up to `window` owners ahead using Rayon and visits them in canonical order.
 ///
@@ -137,7 +138,7 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
         }
         return Ok(());
     }
-    let limit = window.get().min(super::resolution::OWNERS_PER_BATCH);
+    let limit = window.get().min(OWNERS_PER_BATCH);
     let mut batch = Vec::new();
     let mut results = Vec::new();
     loop {
