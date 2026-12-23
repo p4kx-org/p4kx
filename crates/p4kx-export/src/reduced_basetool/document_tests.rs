@@ -97,6 +97,7 @@ fn verify_document(root: &Value) -> TestResult {
     for (path, selection) in [
         ("loadouts", "all"),
         ("configurations.ammoContainers", "all"),
+        ("configurations.bombs", "bombItems"),
         ("configurations.explosives", "missileItems"),
         ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),

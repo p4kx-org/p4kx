@@ -21,6 +21,8 @@ const GUIDANCE: &str = "SGuidanceAndControlParams";
 const TARGETING: &str = "STargetingParams";
 const EXPLOSION: &str = "ExplosionParams";
 
+#[path = "bomb_tests.rs"]
+mod bombs;
 #[path = "mining_laser_tests.rs"]
 mod mining_lasers;
 

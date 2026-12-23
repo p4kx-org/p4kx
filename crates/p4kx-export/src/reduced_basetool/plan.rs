@@ -7,12 +7,13 @@ pub(super) const LOCALES: [Language; 2] = [Language::English, Language::German];
 
 pub(super) const FORMAT: &str = "p4kx-basetool-catalog";
 pub(super) const FORMAT_VERSION: u32 = 1;
-pub(super) const SELECTION: [&str; 88] = [
+pub(super) const SELECTION: [&str; 89] = [
     "completeness",
     "configurations",
     "configurations.ammoContainers",
     "configurations.attachableModifiers",
     "configurations.blueprintTiers",
+    "configurations.bombs",
     "configurations.cargoLoadingGlobals",
     "configurations.clothing",
     "configurations.craftingGlobal",

@@ -10,65 +10,38 @@ use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
-use super::damage::Damage;
 use super::number::Number;
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::ordnance::{
-    ExplosionParameters, ExplosiveConfiguration, MissileConfiguration, MissileGuidance,
-    MissileTargeting, OrdnanceFields,
+    MissileConfiguration, MissileGuidance, MissileTargeting,
 };
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::resource_float::ResourceFloat32;
 
 pub(super) const CONFIGS: &str = "configurations.missileConfigurations";
-pub(super) const EXPLOSIVES: &str = "configurations.explosives";
 
+/// Stages every missile configuration and returns the physical slots in row order.
 pub(super) fn collect(
     parsed: &ParsedCatalogQueries<'_>,
     scratch: &Path,
     cancel: Option<&CancelToken>,
     items: &RecordTargets,
-) -> Result<(StagedCatalogTable, StagedCatalogTable), ReducedError> {
-    let (configs, keys) =
-        parsed.with_missile_configurations(CatalogRecordSelection::All, cancel, |snapshot| {
-            completeness::inventory(CONFIGS, snapshot.availability(), snapshot.coverage())?;
-            let mut rows = StagedCatalogRows::new(scratch, cancel);
-            let mut keys = Vec::new();
-            keys.try_reserve(snapshot.rows().len())
-                .map_err(crate::CatalogError::SourceUseAllocation)?;
-            for source in snapshot.rows() {
-                let key = ComponentKey::read(source.owner(), CONFIGS)?;
-                items.verify(CONFIGS, key.record, key.guid.get())?;
-                rows.append(&Configuration::read(source)?)?;
-                keys.push(key);
-            }
-            Ok::<_, ReducedError>((rows.finish(snapshot.availability())?, keys))
-        })??;
-    let payloads = parsed.with_explosives(CatalogRecordSelection::All, cancel, |snapshot| {
-        completeness::inventory(EXPLOSIVES, snapshot.availability(), snapshot.coverage())?;
+) -> Result<(StagedCatalogTable, Vec<ComponentKey>), ReducedError> {
+    parsed.with_missile_configurations(CatalogRecordSelection::All, cancel, |snapshot| {
+        completeness::inventory(CONFIGS, snapshot.availability(), snapshot.coverage())?;
         let mut rows = StagedCatalogRows::new(scratch, cancel);
-        // Both readers preserve physical Record and component order.
-        let mut expected = keys.into_iter();
+        let mut keys = Vec::new();
+        keys.try_reserve(snapshot.rows().len())
+            .map_err(crate::CatalogError::SourceUseAllocation)?;
         for source in snapshot.rows() {
-            let Some(ExplosiveConfiguration::Missile { value }) = source.configuration().value()
-            else {
-                continue;
-            };
-            if expected.next() != Some(ComponentKey::read(source.owner(), EXPLOSIVES)?) {
-                return Err(ReducedError::IncompleteScope(EXPLOSIVES));
-            }
-            rows.append(&Payload {
-                owner: source.owner().into(),
-                configuration: completeness::cell(EXPLOSIVES, source.configuration())?
-                    .try_map(|_| Variant::read(value))?,
-            })?;
+            let key = ComponentKey::read(source.owner(), CONFIGS)?;
+            items.verify(CONFIGS, key.record, key.guid.get())?;
+            rows.append(&Configuration::read(source)?)?;
+            keys.push(key);
         }
-        let table = rows.finish(snapshot.availability())?;
-        completeness::rows(EXPLOSIVES, configs.len(), table.len())?;
-        Ok(table)
-    })??;
-    Ok((configs, payloads))
+        Ok((rows.finish(snapshot.availability())?, keys))
+    })?
 }
 
 fn number(
@@ -133,61 +106,6 @@ impl<'read> Targeting<'read> {
             lock_range_min: number(CONFIGS, source.lock_range_min())?,
             lock_range_max: number(CONFIGS, source.lock_range_max())?,
             locking_angle: number(CONFIGS, source.locking_angle())?,
-        })
-    }
-}
-
-#[derive(Serialize)]
-struct Payload<'read> {
-    #[serde(flatten)]
-    owner: Component<'read>,
-    configuration: Cell<Variant>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
-enum Variant {
-    Missile(Settings),
-}
-
-impl Variant {
-    fn read(source: &OrdnanceFields<'_>) -> Result<Self, ReducedError> {
-        Ok(Self::Missile(Settings {
-            arm_time: number(EXPLOSIVES, source.arm_time())?,
-            projectile_proximity: number(EXPLOSIVES, source.projectile_proximity())?,
-            explosion_params: completeness::cell(EXPLOSIVES, source.explosion_params())?
-                .try_map(Explosion::read)?,
-        }))
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Settings {
-    arm_time: Cell<Number<'static>>,
-    projectile_proximity: Cell<Number<'static>>,
-    explosion_params: Cell<Explosion>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Explosion {
-    damage: Cell<Damage>,
-    min_radius: Cell<Number<'static>>,
-    max_radius: Cell<Number<'static>>,
-    min_phys_radius: Cell<Number<'static>>,
-    max_phys_radius: Cell<Number<'static>>,
-}
-
-impl Explosion {
-    fn read(source: &ExplosionParameters<'_>) -> Result<Self, ReducedError> {
-        let geometry = source.geometry();
-        Ok(Self {
-            damage: Damage::cell(EXPLOSIVES, source.damage())?,
-            min_radius: number(EXPLOSIVES, geometry.min_radius())?,
-            max_radius: number(EXPLOSIVES, geometry.max_radius())?,
-            min_phys_radius: number(EXPLOSIVES, geometry.min_phys_radius())?,
-            max_phys_radius: number(EXPLOSIVES, geometry.max_phys_radius())?,
         })
     }
 }

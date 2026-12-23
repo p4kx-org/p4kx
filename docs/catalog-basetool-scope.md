@@ -7,11 +7,13 @@ below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
 published paths below and the scope recorded in each document. The current scope covers
-88 paths and 77 completeness entries.
+89 paths and 78 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
-does not establish an empty dataset. The schema also accepts the complete 83-path profile with all Loadouts and 72 entries, and the two complete
-profiles with `shipAndVehicleRoots` Loadouts, with location inventories
+does not establish an empty dataset. The schema also accepts the complete 88-path
+profile without `bombs` and with 77 entries, the complete 83-path profile with
+all Loadouts and 72 entries, and the two complete profiles with
+`shipAndVehicleRoots` Loadouts, with location inventories
 (77 paths and 66 entries) or without them (76 paths and 65 entries). The
 tables, scope and coverage must agree. Update pinned strict validators before importing the
 extended profile.
@@ -52,14 +54,15 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 88 accepted dataset and container
-  paths. `catalog.completeness` lists the 77 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 89 accepted dataset and container
+  paths. `catalog.completeness` lists the 78 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all` unless
   the table has a narrower scope.
   `contractLocalities` selects referenced mission localities, `fuelTankOwners`
   selects resource containers on fuel tank Records, `miningLaserItems`
   selects lasers with matching physical Item definitions, `missileItems` selects
-  the matching subset of `explosives`, and `boundStarmapObjects` selects bound
+  the matching subset of `explosives`, `bombItems` selects bomb slots with
+  matching physical Item definitions, and `boundStarmapObjects` selects bound
   Starmap Placements. The text and pledge snapshots, source metadata and section
   containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
@@ -202,6 +205,7 @@ to report its canonical coverage for these Loadouts.
 | `ammoContainers` | Each physical Item container with `ownerGuid`, `ownerRecordIndex`, `componentOrdinal` and the sourced `initialAmmoCount`, `maxAmmoCount` and `maxRestockCount` cells. Preserve repeated components, zero counts and absence. |
 | `attachableModifiers` | Salvage multipliers and extraction efficiency, including ordered modifiers under item-port traversal, and source types for untyped entries. |
 | `blueprintTiers` | Every tier, craft time, required and optional material costs, quantity distinctions, resource and item links, count, quality, options, slot debug name, quantity context, modifier property GUIDs and ranges. Research and unlock data are optional. |
+| `bombs` | Every `bomb` slot of the full catalog's `explosives` on an exported Item. Test and template Records outside the Item catalog are excluded. The [row has the shape of an `explosives` row](#bomb-payloads) with the `bomb` variant. |
 | `cargoLoadingGlobals` | Base loading and unloading times, box-size times by SCU and cargo-deck loading time per SCU. |
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
 | `craftingGlobal` | Dismantle resource blacklist. Entity-class blacklist and default-known blueprints are optional. |
@@ -290,6 +294,18 @@ The rapid action on `TOAG_LaserGatling_S2` joins to
 `toag_lasergatling_s2_ammo` with heat 0, spin-up 0.167 and base penetration
 0.0375. The 173 Bullet declarations under `ammoparams/vehicle` have null
 `damageDropParams` pointers. A null pointer supplies no falloff curve.
+
+### Bomb payloads
+
+Join each `configurations.bombs.rows[]` entry to `definitions.items` through
+`ownerRecordIndex` and `ownerGuid`. Keep `componentOrdinal` to distinguish
+repeated components. `configuration.value.type` is `bomb`, and its `value` has
+the same `armTime`, `projectileProximity` and `explosionParams` cells as a
+missile in `explosives`, including the damage variant and the four radii.
+States and markers follow the full catalog. The full catalog keeps both
+variants in `explosives`. Here `explosives` holds missiles only, so a reader of
+missiles needs no change. Drag, drop angle and altitude settings stay in the
+full catalog. Older exports can omit the table.
 
 ### Mining laser values
 

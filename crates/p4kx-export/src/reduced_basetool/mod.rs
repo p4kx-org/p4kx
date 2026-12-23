@@ -47,6 +47,7 @@ mod dismantle_processes;
 mod document;
 mod durability;
 mod entities;
+mod explosive_payloads;
 mod faction_reputations;
 mod factions;
 mod flight;
