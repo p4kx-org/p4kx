@@ -56,7 +56,9 @@ impl Observer {
         let previous = self.0.take();
         if matches!(
             stage,
-            CatalogStage::ProjectShipVariants | CatalogStage::ProjectItemVariants
+            CatalogStage::ProjectShipVariants
+                | CatalogStage::ProjectItemVariants
+                | CatalogStage::ExportHealth
         ) {
             self.0.set(Some((stage, Instant::now())));
         }
@@ -75,7 +77,7 @@ impl Survey {
     )]
     pub(crate) fn report(&self) {
         eprintln!(
-            "catalog variants stage={} walks={} inspections={} headers={} selectors={} elapsed_us={}",
+            "catalog reads stage={} walks={} inspections={} headers={} selectors={} elapsed_us={}",
             self.stage.as_str(),
             self.reads.walks,
             self.reads.inspections,
