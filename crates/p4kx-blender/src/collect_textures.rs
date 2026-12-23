@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::hash_map::Entry;
+
 use p4kx_gltf::{DrawnMaterial, texture_path};
 use p4kx_model::{Material, TextureSlot};
 
@@ -86,8 +88,8 @@ impl Collected {
     ) -> usize {
         let identity = (path.to_ascii_lowercase(), mode);
         let vacant = match self.index_of.entry(identity) {
-            std::collections::hash_map::Entry::Occupied(entry) => return *entry.get(),
-            std::collections::hash_map::Entry::Vacant(entry) => entry,
+            Entry::Occupied(entry) => return *entry.get(),
+            Entry::Vacant(entry) => entry,
         };
         let position = self.wanted.len();
         vacant.insert(position);
