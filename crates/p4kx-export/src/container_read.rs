@@ -6,10 +6,15 @@
 use std::path::Path;
 
 use p4kx_extraction::{
-    Archive, Entry, InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole, SourceUses,
+    Archive, ArchiveError, Entry, InputScope, SourceInput, SourceLocation, SourceUse,
+    SourceUseRole, SourceUses,
 };
 
 use crate::{CatalogError, ExportAccountingError};
+
+#[cfg(test)]
+#[path = "container_read_counts.rs"]
+pub(crate) mod counts;
 
 /// The largest `.soc` file that is read, 64 MiB.
 pub(crate) const MAX_SOC_LEN: u64 = 64 << 20;
@@ -17,8 +22,46 @@ pub(crate) const MAX_SOC_LEN: u64 = 64 << 20;
 /// The extension of the entity file of a container.
 const SOC_EXTENSION: &str = "soc";
 
+/// Whether a reached descriptor already rules out a SOC member.
+#[derive(Clone, Copy)]
+pub(crate) enum SocLookup {
+    Open,
+    Absent,
+}
+
+impl SocLookup {
+    pub(crate) fn for_descriptor(socpak: &Entry, container: &Archive) -> Self {
+        if !socpak.is_encrypted() && soc_entries(container).next().is_none() {
+            Self::Absent
+        } else {
+            Self::Open
+        }
+    }
+
+    pub(crate) fn open(
+        self,
+        archive: &Archive,
+        socpak: &Entry,
+    ) -> Result<Option<Archive>, ArchiveError> {
+        match self {
+            Self::Open => open(archive, socpak).map(Some),
+            Self::Absent => Ok(None),
+        }
+    }
+}
+
+/// Opens the outer container for a descriptor or its SOC survey.
+pub(crate) fn open(archive: &Archive, socpak: &Entry) -> Result<Archive, ArchiveError> {
+    let container = archive.open_container(socpak)?;
+    #[cfg(test)]
+    counts::opened(socpak.index(), container.resident_len());
+    Ok(container)
+}
+
 /// Returns the `.soc` files of `container`, in stored order.
 pub(crate) fn soc_entries(container: &Archive) -> impl Iterator<Item = &Entry> {
+    #[cfg(test)]
+    counts::directory();
     container.entries().iter().filter(|inner| {
         Path::new(inner.path())
             .extension()

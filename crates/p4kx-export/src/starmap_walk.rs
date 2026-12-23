@@ -9,6 +9,7 @@ use p4kx_extraction::{Archive, CancelToken, Guid, SourceUse, SourcedValue};
 use crate::catalog_queries::starmap::{ContainerPlacementEvent, ContainerPlacementRowCounts};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
 use crate::catalog_rows::spool::RowSpoolWriter;
+use crate::container_read::SocLookup;
 use crate::harvest_locations::HarvestSurvey;
 use crate::starmap_containers::Limits;
 #[cfg(test)]
@@ -278,7 +279,12 @@ impl System<'_> {
 
     /// Notes that the container at `entry`, `external` containers below the system container,
     /// was opened and hangs below the record `under`.
-    fn opened(&mut self, entry: usize, path: &WalkPath) -> Result<(), CatalogError> {
+    fn opened(
+        &mut self,
+        entry: usize,
+        path: &WalkPath,
+        soc_lookup: SocLookup,
+    ) -> Result<(), CatalogError> {
         self.read.deepest = self.read.deepest.max(path.external);
         // A pure object lookup needs only physical membership for the unreferenced report.
         if matches!(
@@ -306,7 +312,7 @@ impl System<'_> {
         if let PlacementRows::Harvest(harvest) = &self.rows {
             self.read.distinct_entries.insert(entry);
             if harvest
-                .probe(self.archive, entry, self.capture, self.cancel)?
+                .probe(self.archive, entry, self.capture, self.cancel, soc_lookup)?
                 .is_some()
             {
                 self.read.harvest_occurrences.push(HarvestOccurrence {

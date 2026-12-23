@@ -9,6 +9,7 @@ use p4kx_extraction::{Archive, CancelToken, FieldOrigin, Guid, SourcedValue};
 use rayon::prelude::*;
 
 use crate::catalog_read::original::EntryCapture;
+use crate::container_read::SocLookup;
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
 use crate::mining_locations::HarvestableLocation;
@@ -251,17 +252,22 @@ impl<'providers> HarvestSurvey<'providers> {
         }
     }
 
+    pub(crate) fn reads_presets(&self) -> bool {
+        !self.presets.is_empty()
+    }
+
     pub(crate) fn probe(
         &self,
         archive: &Archive,
         entry: usize,
         capture: &EntryCapture<'_>,
         cancel: Option<&CancelToken>,
+        lookup: SocLookup,
     ) -> Result<Option<Guid>, CatalogError> {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }
-        if self.presets.is_empty() {
+        if !self.reads_presets() {
             return Ok(None);
         }
         let mut reads = self.reads.borrow_mut();
@@ -277,6 +283,7 @@ impl<'providers> HarvestSurvey<'providers> {
                 capture,
                 cancel,
                 self.presets,
+                lookup,
             )?;
             slot.insert(observed.fact);
             if let Some(preset) = observed.selected {
@@ -296,7 +303,7 @@ impl<'providers> HarvestSurvey<'providers> {
         capture: &EntryCapture<'_>,
     ) -> Result<(Located, HashMap<usize, SourcedValue<Guid>>), CatalogError> {
         for occurrence in opened {
-            let _ = self.probe(archive, occurrence.entry, capture, cancel)?;
+            let _ = self.probe(archive, occurrence.entry, capture, cancel, SocLookup::Open)?;
         }
         let SurveyReads {
             by_entry,

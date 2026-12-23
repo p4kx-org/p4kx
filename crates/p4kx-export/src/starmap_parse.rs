@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use p4kx_extraction::{Archive, CancelToken, Entry, Guid, PathKeys, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
+use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::starmap_containers::instance::ContainerFile;
@@ -134,6 +135,7 @@ pub(crate) enum Body {
     Parsed {
         root: Level,
         pending_external: bool,
+        soc_lookup: SocLookup,
         file: Box<ContainerFile>,
         fallback: Option<String>,
         gate: Option<Box<JumpGate>>,
@@ -283,8 +285,15 @@ fn parse_descriptor(
             crate::location_physics::GridRead::Unavailable
         );
     record_projection(ledger, main.source, &loss, grid_failed);
+    let soc_lookup = match bounds.scope {
+        DescriptorScope::Harvest { read_presets: true } => {
+            SocLookup::for_descriptor(socpak, &main.container)
+        }
+        _ => SocLookup::Open,
+    };
     Ok(Body::Parsed {
         root,
+        soc_lookup,
         file: Box::new(file),
         pending_external,
         fallback: main.fallback,

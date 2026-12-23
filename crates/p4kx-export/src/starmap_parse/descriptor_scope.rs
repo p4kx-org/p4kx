@@ -11,7 +11,7 @@ pub(crate) enum DescriptorScope {
     ContainerRows,
     LocationPlacements,
     ShopNames,
-    Harvest,
+    Harvest { read_presets: bool },
     OpenedContainers,
     LootPlacements,
 }
@@ -33,7 +33,7 @@ impl DescriptorScope {
     }
 
     pub(super) const fn resolves_placements(self) -> bool {
-        !matches!(self, Self::Harvest)
+        !matches!(self, Self::Harvest { .. })
     }
 
     pub(super) const fn reads_location_physics(self) -> bool {

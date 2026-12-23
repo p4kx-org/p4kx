@@ -4,15 +4,18 @@
 use std::collections::HashSet;
 
 use p4kx_extraction::{
-    Archive, FieldOrigin, Guid, InputScope, PhysicalSourceRef, SourceEncryptionState,
+    Archive, CancelToken, FieldOrigin, Guid, InputScope, PhysicalSourceRef, SourceEncryptionState,
     SourceInventory, SourceLocation, SourceUseDescription, SourceUseRole, SourceValue,
 };
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 
-use crate::ExportAccountingError;
 use crate::catalog_read::original::with_entry_capture;
+use crate::container_read::SocLookup;
 use crate::export_ledger::SourceDisposition;
 use crate::harvest_locations::Soc;
+use crate::starmap_index::Index;
+use crate::starmap_parse::{self, Body, DescriptorScope};
+use crate::{CatalogError, ExportAccountingError};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -45,6 +48,85 @@ fn an_empty_container_is_a_successful_source_without_an_invented_soc() -> TestRe
         SourceDisposition::Projected,
         "successful zero-row projection"
     );
+    Ok(())
+}
+
+#[test]
+fn harvest_reuses_empty_soc_directories_only_for_the_admitted_entry() -> TestResult {
+    let path = "harvest.socpak";
+    let empty = TestContainer::new()
+        .entry(TestEntry::stored("harvest.xml", "<ObjectContainer/>"))
+        .build();
+    let populated = TestContainer::new()
+        .entry(TestEntry::stored("other.xml", "<ObjectContainer/>"))
+        .entry(TestEntry::stored("other.SoC", "plain"))
+        .build();
+    for outer in [
+        TestEntry::stored(path, empty.as_slice()),
+        TestEntry::zstd(path, empty),
+    ] {
+        let folder = tempfile::tempdir()?;
+        let file = folder.path().join("Data.p4k");
+        ArchiveBuilder::new()
+            .entry(outer)
+            .entry(TestEntry::stored("other.socpak", populated.as_slice()))
+            .write_to(&file)?;
+        let archive = Archive::open(file)?;
+        check_empty_directory(&archive)?;
+    }
+    Ok(())
+}
+
+fn check_empty_directory(archive: &Archive) -> TestResult {
+    let presets = HashSet::from([PRESET.parse()?]);
+    with_entry_capture(archive, |capture| {
+        let descriptors = starmap_parse::read_all_scoped(
+            archive,
+            &Index::new(archive),
+            &[0, 1],
+            None,
+            (None, DescriptorScope::Harvest { read_presets: true }),
+            capture,
+        )?;
+        let Some(Body::Parsed { soc_lookup, .. }) = descriptors.bodies.get(&0) else {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        };
+        let outer = archive
+            .entries()
+            .first()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        assert!(
+            matches!(soc_lookup.open(archive, outer), Ok(None)),
+            "no container reopen"
+        );
+        assert!(
+            matches!(
+                descriptors.bodies.get(&1),
+                Some(Body::Parsed {
+                    soc_lookup: SocLookup::Open,
+                    ..
+                })
+            ),
+            "mixed-case SOC still requires a verified read"
+        );
+        let read =
+            |lookup, cancel| super::read_verified(archive, 0, capture, cancel, &presets, lookup);
+        let (cached, ledger) = read(*soc_lookup, None)?;
+        let (direct, expected) = read(SocLookup::Open, None)?;
+        assert_eq!(cached.fact, Soc::Plain);
+        assert_eq!(cached.fact, direct.fact);
+        assert_eq!(
+            ledger.entries, expected.entries,
+            "independent outer evidence"
+        );
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(matches!(
+            read(*soc_lookup, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ));
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -153,8 +235,14 @@ fn verified_ranges_are_bound_to_the_selected_inner_entry() -> TestResult {
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let preset: Guid = PRESET.parse()?;
     let (read, inner, inventory) = with_entry_capture(&archive, |capture| {
-        let (read, ledger) =
-            super::read_verified(&archive, 1, capture, None, &HashSet::from([preset]))?;
+        let (read, ledger) = super::read_verified(
+            &archive,
+            1,
+            capture,
+            None,
+            &HashSet::from([preset]),
+            SocLookup::Open,
+        )?;
         let inner = ledger
             .entries
             .get(1)
@@ -269,8 +357,14 @@ fn a_crc_failure_beyond_the_first_chunk_never_binds_early_preset_bytes() -> Test
     let preset: Guid = PRESET.parse()?;
     let (legacy, read, ledger, inventory) = with_entry_capture(&archive, |capture| {
         let (legacy, _) = super::read(&archive, 1, capture, None)?;
-        let (read, ledger) =
-            super::read_verified(&archive, 1, capture, None, &HashSet::from([preset]))?;
+        let (read, ledger) = super::read_verified(
+            &archive,
+            1,
+            capture,
+            None,
+            &HashSet::from([preset]),
+            SocLookup::Open,
+        )?;
         Ok((legacy, read, ledger, capture.source_uses().freeze()?))
     })?;
     assert_eq!(

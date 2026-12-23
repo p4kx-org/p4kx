@@ -86,7 +86,7 @@ pub(crate) fn main_xml_with_survey(
 ) -> Result<Result<MainXml, String>, CatalogError> {
     let source = EntrySource::outer(capture, archive, socpak)?.dependency();
     let attempt = source.receipt().payload_attempt()?;
-    let container = match archive.open_container(socpak) {
+    let container = match container_read::open(archive, socpak) {
         Ok(container) => container,
         Err(error) => {
             if let Some(survey) = survey {
@@ -140,12 +140,16 @@ fn read_main(
         .dependency()
         .operation(EntryOperation::ContainerXml);
     match read_descriptor(&container, xml, &source, survey)? {
-        Ok(bytes) => Ok(Ok(MainXml {
-            container,
-            source,
-            bytes,
-            fallback,
-        })),
+        Ok(bytes) => {
+            #[cfg(test)]
+            container_read::counts::xml(bytes.bytes().len());
+            Ok(Ok(MainXml {
+                container,
+                source,
+                bytes,
+                fallback,
+            }))
+        }
         Err(error) => {
             source.record(ledger, Kind::StarmapObjects, SourceDisposition::ReadFailed);
             Ok(Err(read_failure(xml, error)))

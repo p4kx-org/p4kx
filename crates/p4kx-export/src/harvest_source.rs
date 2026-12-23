@@ -4,9 +4,10 @@
 use std::collections::HashSet;
 use std::io;
 
-use p4kx_extraction::{Archive, CancelToken, Entry, EntryReader, Guid, SourcedValue};
+use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, EntryReader, Guid, SourcedValue};
 
 use crate::catalog_read::original::EntryCapture;
+use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
@@ -45,7 +46,7 @@ impl ReadMode<'_> {
         self,
         container: &'archive Archive,
         entry: &Entry,
-    ) -> Result<EntryReader<'archive>, p4kx_extraction::ArchiveError> {
+    ) -> Result<EntryReader<'archive>, ArchiveError> {
         match self {
             Self::FirstMatch => container.open_entry(entry),
             Self::Verified(_) => container
@@ -56,7 +57,7 @@ impl ReadMode<'_> {
 
     fn scan(
         self,
-        reader: EntryReader<'_>,
+        reader: impl io::Read,
         cancel: Option<&CancelToken>,
     ) -> io::Result<Option<Match>> {
         match self {
@@ -77,7 +78,14 @@ pub(crate) fn read(
     capture: &EntryCapture<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<(Soc, ExportLedger), CatalogError> {
-    let (observed, ledger) = read_with(archive, entry, capture, cancel, ReadMode::FirstMatch)?;
+    let (observed, ledger) = read_with(
+        archive,
+        entry,
+        capture,
+        cancel,
+        ReadMode::FirstMatch,
+        SocLookup::Open,
+    )?;
     Ok((observed.fact, ledger))
 }
 
@@ -88,8 +96,16 @@ pub(crate) fn read_verified(
     capture: &EntryCapture<'_>,
     cancel: Option<&CancelToken>,
     presets: &HashSet<Guid>,
+    lookup: SocLookup,
 ) -> Result<(SocRead, ExportLedger), CatalogError> {
-    read_with(archive, entry, capture, cancel, ReadMode::Verified(presets))
+    read_with(
+        archive,
+        entry,
+        capture,
+        cancel,
+        ReadMode::Verified(presets),
+        lookup,
+    )
 }
 
 fn read_with(
@@ -98,6 +114,7 @@ fn read_with(
     capture: &EntryCapture<'_>,
     cancel: Option<&CancelToken>,
     mode: ReadMode<'_>,
+    lookup: SocLookup,
 ) -> Result<(SocRead, ExportLedger), CatalogError> {
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(CatalogError::Cancelled);
@@ -108,7 +125,7 @@ fn read_with(
     };
     let source = EntrySource::outer(capture, archive, socpak)?;
     source.receipt().attempted_payload()?;
-    let Ok(container) = archive.open_container(socpak) else {
+    let Ok(container) = lookup.open(archive, socpak) else {
         source.record(
             &mut ledger,
             Kind::HarvestableLocations,
@@ -124,6 +141,9 @@ fn read_with(
         Kind::HarvestableLocations,
         SourceDisposition::Projected,
     );
+    let Some(container) = container else {
+        return Ok((Soc::Plain.into(), ledger));
+    };
     let observed = scan(
         archive,
         &container,
@@ -159,6 +179,8 @@ fn scan(
         );
         return Ok(Soc::Unreadable("its .soc cannot be opened").into());
     };
+    #[cfg(test)]
+    let reader = crate::container_read::counts::SocReader(reader);
     let read = mode.scan(reader, cancel);
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(CatalogError::Cancelled);
