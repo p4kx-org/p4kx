@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use p4kx_extraction::{Guid, StructValue, Value};
 
+use crate::contract_guid_index::{GuidIndex, Operation};
 use crate::contract_missions::PickupPlace;
 use crate::contract_offer::OfferedAt;
 use crate::contract_starmap::StarmapObject;
@@ -14,10 +15,6 @@ use crate::mission_index::demand::{DependencyKey, PreparedDependencies};
 use crate::mission_layers::items;
 use crate::record_fields::linked;
 use crate::record_read::ReadError;
-
-#[cfg(test)]
-#[path = "contract_guid_trace.rs"]
-pub(crate) mod trace;
 
 const LOCALITY: &str = "ContractPrerequisite_Locality";
 const LOCATION: &str = "ContractPrerequisite_Location";
@@ -87,27 +84,23 @@ pub(crate) struct Places<'s, 'f> {
 enum PlaceObjects<'s, 'f> {
     Local(HashMap<Guid, &'s StarmapObject<'f>>),
     Prepared {
-        records_by_guid: &'s BTreeMap<Guid, Vec<u32>>,
+        records_by_guid: &'s GuidIndex<'f>,
         objects_by_index: &'s BTreeMap<u32, StarmapObject<'f>>,
     },
 }
 
 impl<'s, 'f> PlaceObjects<'s, 'f> {
     fn get(&self, guid: Guid) -> Option<&'s StarmapObject<'f>> {
-        #[cfg(test)]
-        if matches!(self, Self::Prepared { .. }) {
-            trace::lookup(guid);
-        }
         match self {
             Self::Local(objects) => objects.get(&guid).copied(),
             Self::Prepared {
                 records_by_guid,
                 objects_by_index,
-            } => records_by_guid
-                .get(&guid)?
-                .iter()
-                .rev()
-                .find_map(|index| objects_by_index.get(index)),
+            } => records_by_guid.lookup(Operation::Place, guid, |rows| {
+                rows.iter()
+                    .rev()
+                    .find_map(|index| objects_by_index.get(index))
+            }),
         }
     }
 }
@@ -126,7 +119,7 @@ impl<'s, 'f> Places<'s, 'f> {
     }
 
     pub(crate) const fn from_prepared(
-        records_by_guid: &'s BTreeMap<Guid, Vec<u32>>,
+        records_by_guid: &'s GuidIndex<'f>,
         objects_by_index: &'s BTreeMap<u32, StarmapObject<'f>>,
         prepared: PreparedDependencies,
     ) -> Self {

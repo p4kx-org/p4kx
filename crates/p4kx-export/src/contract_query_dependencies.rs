@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Guid, RecordTree, TreeBuilder};
+use p4kx_extraction::{CancelToken, DataForge, DataForgeError, RecordTree, TreeBuilder};
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::tag_catalog::CapturedTags;
+use crate::contract_guid_index::{GuidIndex, Operation};
 use crate::contract_starmap::StarmapObject;
 use crate::mission_index::demand::{DependencyKey, PreparedDependencies, PreparedOutcome};
 use crate::mission_index::read::selection::{self, Action, SelectionError};
@@ -33,8 +34,7 @@ pub(super) struct Inputs<'context, 'source> {
 
 /// Original candidates read only in response to canonical typed lookups.
 pub(super) struct Dependencies<'source> {
-    forge: &'source DataForge<'source>,
-    by_guid: BTreeMap<Guid, Vec<u32>>,
+    by_guid: GuidIndex<'source>,
     trees: TreeBuilder<'source>,
     records: BTreeMap<u32, Result<RecordTree<'source>, DataForgeError>>,
     objects: BTreeMap<u32, StarmapObject<'source>>,
@@ -48,17 +48,8 @@ impl<'source> Dependencies<'source> {
         forge: &'source DataForge<'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
-        let mut by_guid: BTreeMap<Guid, Vec<u32>> = BTreeMap::new();
-        for record in forge.records() {
-            checkpoint(cancel)?;
-            by_guid
-                .entry(record.guid())
-                .or_default()
-                .push(record.index());
-        }
         Ok(Self {
-            forge,
-            by_guid,
+            by_guid: GuidIndex::new(forge, cancel)?,
             trees: TreeBuilder::new(),
             records: BTreeMap::new(),
             objects: BTreeMap::new(),
@@ -84,11 +75,10 @@ impl<'source> Dependencies<'source> {
             DependencyKey::MissionItem { guid, record_index }
             | DependencyKey::MissionLocality { guid, record_index } => (guid, Some(record_index)),
         };
-        let count = physical.map_or_else(|| self.by_guid.get(&guid).map_or(0, Vec::len), |_| 1);
-        #[cfg(test)]
-        if physical.is_none() {
-            crate::mission_places::trace::lookup(guid);
-        }
+        let count = physical.map_or_else(
+            || self.by_guid.lookup(Operation::Count, guid, <[u32]>::len),
+            |_| 1,
+        );
         let mut admitted = false;
         let mut failed = false;
         for slot in 0..count {
@@ -96,13 +86,11 @@ impl<'source> Dependencies<'source> {
             let position = if let Some(position) = physical {
                 position
             } else {
-                *self
-                    .by_guid
-                    .get(&guid)
-                    .and_then(|rows| rows.get(slot))
+                self.by_guid
+                    .lookup(Operation::Position, guid, |rows| rows.get(slot).copied())
                     .ok_or(ExportAccountingError::ConflictingSourceDatum)?
             };
-            let Some(record) = self.forge.record(position) else {
+            let Some(record) = self.by_guid.forge.record(position) else {
                 continue;
             };
             if record.guid() != guid {
@@ -135,6 +123,7 @@ impl<'source> Dependencies<'source> {
         coverage: &mut super::ContractQueryCoverage<'source>,
     ) -> Result<bool, CatalogError> {
         let record = self
+            .by_guid
             .forge
             .record(position)
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
@@ -166,7 +155,7 @@ impl<'source> Dependencies<'source> {
                 && !self.objects.contains_key(&position)
             {
                 let (object, diagnostics) = place_rows::read(
-                    self.forge,
+                    self.by_guid.forge,
                     &mut self.trees,
                     tree,
                     &self.types,
@@ -202,17 +191,15 @@ impl<'source> Dependencies<'source> {
     ) -> Result<(), CatalogError> {
         let mut positions = Vec::new();
         for key in consulted {
-            if let DependencyKey::Place(guid) = key
-                && let Some(records) = self.by_guid.get(guid)
-            {
-                positions.extend(
-                    records
-                        .iter()
-                        .copied()
-                        .filter(|index| self.objects.contains_key(index)),
-                );
-                #[cfg(test)]
-                crate::mission_places::trace::lookup(*guid);
+            if let DependencyKey::Place(guid) = key {
+                self.by_guid.lookup(Operation::Publish, *guid, |records| {
+                    positions.extend(
+                        records
+                            .iter()
+                            .copied()
+                            .filter(|index| self.objects.contains_key(index)),
+                    );
+                });
             }
         }
         positions.sort_unstable();
@@ -222,7 +209,7 @@ impl<'source> Dependencies<'source> {
                 .get(&position)
                 .and_then(|tree| tree.as_ref().ok())
                 .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            place_rows::publish_name(self.forge, tree, projection, cancel)?;
+            place_rows::publish_name(self.by_guid.forge, tree, projection, cancel)?;
         }
         Ok(())
     }

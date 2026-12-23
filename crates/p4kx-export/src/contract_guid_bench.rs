@@ -1,153 +1,85 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::hint;
-use std::io::{self, Write as _};
-use std::time::Instant;
+use std::collections::BTreeSet;
 
-use p4kx_extraction::{Archive, CancelToken, DataForge, Guid, OriginDigestWriter};
-use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, watchdog};
+use p4kx_extraction::Guid;
+use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use super::Dependencies;
-use crate::CatalogError;
-use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-};
-use crate::mission_places::trace;
-
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+use super::super::ContractQueryCoverage;
+use super::{Dependencies, Inputs};
+use crate::build::original_input::test_support::{self, TestResult};
+use crate::catalog_v3::tag_catalog;
+use crate::contract_guid_trace::{self, Strategy};
+use crate::mission_index::MissionIndex;
+use crate::mission_index::demand::DependencyKey;
+use crate::mission_places::Where;
 
 #[test]
-fn guid_lookup_replays_every_physical_candidate_and_honors_cancellation() -> TestResult {
+fn guid_lookup_keeps_the_first_broken_candidate_before_a_valid_alias() -> TestResult {
+    let place = |id, name: &str| {
+        TestRecord::new(
+            id,
+            "StarMapObject",
+            format!("StarMapObject.{name}"),
+            format!("libs/foundry/records/starmap/pu/{name}.xml"),
+        )
+        .value("name", TestValue::text("@fixture"))
+    };
     let bytes = DataForgeBuilder::new()
-        .structure(TestStruct::new("Owner"))
-        .record(TestRecord::new(1, "Owner", "Owner.First", "first.xml"))
-        .record(TestRecord::new(2, "Owner", "Owner.Second", "second.xml"))
-        .record(TestRecord::new(1, "Owner", "Owner.Third", "third.xml"))
+        .structure(TestStruct::new("StarMapObject").field("name", TestType::Locale))
+        .record(place(1, "Broken").with_instance_index(u16::MAX))
+        .record(place(2, "Unrelated"))
+        .record(place(1, "Valid"))
         .build();
-    let forge = DataForge::open(&bytes)?;
-    let guid = forge.record(0).ok_or("first owner")?.guid();
-    let dependencies = Dependencies::new(&forge, None)?;
-    assert_eq!(
-        dependencies.by_guid.get(&guid).map(Vec::as_slice),
-        Some([0, 2].as_slice()),
-        "duplicates keep definition order"
-    );
-    compare(&dependencies, &[guid, Guid::default(), guid]);
-    let cancel = CancelToken::new();
-    cancel.cancel();
-    assert!(
-        matches!(
-            Dependencies::new(&forge, Some(&cancel)),
-            Err(CatalogError::Cancelled)
-        ),
-        "index construction stops at the first checkpoint"
-    );
-    Ok(())
-}
-
-#[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
-fn bench_contract_guid_indexes() -> TestResult {
-    if !p4kx_testkit::bench_enabled() {
-        return Ok(());
-    }
-    watchdog::start();
-    let archive = Archive::open_with_key(
-        p4kx_testkit::real_archive_path()?,
-        Some(p4kx_testkit::real_archive_key()?),
-    )?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    let parsed = session.parsed(None)?;
-    let isolated = session.parsed(None)?;
-    let mut previous = None;
-    for run in ["cold", "reused"] {
-        let start = Instant::now();
-        let (result, keys) = trace::capture(|| {
-            parsed.with_contract_summaries(CatalogRecordSelection::All, None, |summary| {
-                let elapsed = start.elapsed();
-                let mut digest = OriginDigestWriter::new(io::sink());
-                write!(digest, "{summary:?}")?;
-                Ok::<_, io::Error>((elapsed, summary.rows.len(), digest.finish()?))
-            })
-        });
-        let (elapsed, rows, result) = result??;
-        assert!(!keys.is_empty(), "the query needs dependency lookups");
-        writeln!(
-            io::stderr().lock(),
-            "BENCH {run} query_ms={} summaries={} lookups={}",
-            elapsed.as_millis(),
-            rows,
-            keys.len()
-        )?;
-        if let Some(first) = previous.as_ref() {
-            assert_eq!(
-                first, &result,
-                "same summaries, locations, source data and coverage"
-            );
-        }
-        previous = Some(result);
-        isolated.project_fallible(None, |_, _, forge| measure(forge, &keys))?;
+    for strategy in [Strategy::Map, Strategy::Direct] {
+        let (result, counts) = contract_guid_trace::capture(strategy, || check(&bytes));
+        result?;
+        assert_eq!(counts.candidate_counts, 1);
+        assert_eq!(counts.positions, 2);
+        assert_eq!(counts.publications, 2);
+        assert_eq!(counts.places, 1);
+        assert_eq!(counts.misses, 1);
     }
     Ok(())
 }
 
-fn measure(forge: &DataForge<'_>, keys: &[Guid]) -> TestResult {
-    let start = Instant::now();
-    let dependencies = Dependencies::new(forge, None)?;
-    let map_build = start.elapsed();
-    let payload: usize = dependencies
-        .by_guid
-        .values()
-        .map(|rows| size_of::<(Guid, Vec<u32>)>() + rows.capacity() * size_of::<u32>())
-        .sum();
-    let first = keys.first().ok_or("empty trace")?;
-    let indexed = forge.records_by_guid_if_indexed(*first).is_some();
-    let start = Instant::now();
-    hint::black_box(forge.records_by_guid(*first).count());
-    let direct_build = start.elapsed();
-    let start = Instant::now();
-    for guid in keys {
-        for &position in positions(&dependencies, *guid) {
-            hint::black_box(forge.record(position));
-        }
-    }
-    let map_lookup = start.elapsed();
-    let start = Instant::now();
-    for guid in keys {
-        for record in forge.records_by_guid(*guid) {
-            hint::black_box(record);
-        }
-    }
-    let direct_lookup = start.elapsed();
-    compare(&dependencies, keys);
-    writeln!(
-        io::stderr().lock(),
-        "BENCH map_build_us={} map_lookup_us={} map_payload_bytes={} indexed={indexed} direct_first_us={} direct_lookup_us={} direct_payload_bytes={}",
-        map_build.as_micros(),
-        map_lookup.as_micros(),
-        payload,
-        direct_build.as_micros(),
-        direct_lookup.as_micros(),
-        forge.record_count() * size_of::<u32>()
-    )?;
-    Ok(())
-}
-
-fn positions<'read>(dependencies: &'read Dependencies<'_>, guid: Guid) -> &'read [u32] {
-    dependencies.by_guid.get(&guid).map_or(&[], Vec::as_slice)
-}
-
-fn compare(dependencies: &Dependencies<'_>, keys: &[Guid]) {
-    for guid in keys {
-        let direct = dependencies
-            .forge
-            .records_by_guid(*guid)
-            .map(|record| record.index());
-        assert!(
-            direct.eq(positions(dependencies, *guid).iter().copied()),
-            "all physical candidates agree in order"
+fn check(bytes: &[u8]) -> TestResult {
+    test_support::with_projection(bytes, |forge, projection| {
+        let first = forge.record(0).ok_or("broken place")?;
+        let error = first.tree().expect_err("missing instance");
+        let guid = first.guid();
+        let key = DependencyKey::Place(guid);
+        let mut dependencies = Dependencies::new(forge, None)?;
+        let mut index = MissionIndex::default();
+        let mut coverage = ContractQueryCoverage::default();
+        let (tags, _) = tag_catalog::read_contract_context(forge, projection.original(), None)?;
+        let inputs = Inputs {
+            original: projection.original(),
+            tags: &tags,
+            places: projection,
+            cancel: None,
+        };
+        dependencies.prepare(key, &inputs, &mut index, &mut coverage)?;
+        assert_eq!(coverage.dependencies.forward_records, [0, 2]);
+        let [failure] = coverage.dependencies.forward_failures.as_slice() else {
+            return Err("only the first place fails".into());
+        };
+        assert_eq!(failure.record().index(), 0);
+        assert_eq!(failure.canonical_error(), Some(&error));
+        let mut level = Where::default();
+        level.locations.push(guid);
+        let found = dependencies
+            .places()
+            .pickup(&index, &[&level])
+            .map_err(|_| "prepared place")?;
+        assert_eq!(
+            found.len(),
+            1,
+            "the later valid physical place is available"
         );
-    }
+        let consulted = BTreeSet::from([key, DependencyKey::Place(Guid::default())]);
+        dependencies.publish_place_names(&consulted, projection, None)?;
+        Ok(())
+    })
 }

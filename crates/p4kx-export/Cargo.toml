@@ -26,6 +26,9 @@ tempfile.workspace = true
 thiserror.workspace = true
 zstd.workspace = true
 
+[features]
+contract-index-verification = []
+
 [dev-dependencies]
 hashbrown = { version = "0.17.1", default-features = false }
 num-bigint = "0.4.8"
