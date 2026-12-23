@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Record, RecordTree, TreeBuilder};
+use std::num::NonZeroUsize;
+
+use p4kx_extraction::{CancelToken, DataForge, Record, RecordTree};
+
+#[path = "loadout_item_survey.rs"]
+mod item_survey;
+
+use self::item_survey::ItemSurvey;
 
 use crate::catalog_queries::record_selection::RecordVisit;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
@@ -9,7 +16,7 @@ use crate::catalog_query_session::checkpoint;
 use crate::contract_loadout::EntityKind;
 use crate::entity_selection::{self, Selected};
 use crate::guid_text::CatalogGuid;
-use crate::loadout::{PortAdmission, Wanted};
+use crate::loadout::Wanted;
 use crate::{CatalogError, Kind};
 
 /// Selects the physical roots of a resolved Loadout visit.
@@ -68,7 +75,23 @@ pub(super) fn read_visit<'source>(
     forge: &'source DataForge<'source>,
     selection: LoadoutOwnerSelection<'_>,
     cancel: Option<&CancelToken>,
-    mut retain_item_tree: impl FnMut(RecordTree<'source>),
+    retain_item_tree: impl FnMut(RecordTree<'source>),
+) -> Result<VisitScope, CatalogError> {
+    read_windowed(
+        forge,
+        selection,
+        cancel,
+        NonZeroUsize::MIN,
+        retain_item_tree,
+    )
+}
+
+pub(super) fn read_windowed<'source>(
+    forge: &'source DataForge<'source>,
+    selection: LoadoutOwnerSelection<'_>,
+    cancel: Option<&CancelToken>,
+    window: NonZeroUsize,
+    retain_item_tree: impl FnMut(RecordTree<'source>),
 ) -> Result<VisitScope, CatalogError> {
     let kinds = match selection {
         LoadoutOwnerSelection::Ships => RootKinds::Ships,
@@ -76,38 +99,23 @@ pub(super) fn read_visit<'source>(
     };
     let mut coverage = CatalogRecordCoverage::default();
     let mut ships = Vec::new();
-    let mut items = Vec::new();
-    let mut trees = TreeBuilder::new();
+    let mut items = ItemSurvey::new(window, retain_item_tree);
     let missing_record_indices = visit_records(forge, selection, cancel, |record| {
         checkpoint(cancel)?;
         let Some(kind) = classify(record, kinds, &mut coverage) else {
             return Ok(());
         };
-        let wanted = Wanted {
-            record_index: record.index(),
-            guid: CatalogGuid(record.guid()),
-            kind,
-        };
         match kind {
-            EntityKind::Ship => ships.push(wanted),
-            EntityKind::Item => match trees.build(record) {
-                Ok(tree) => {
-                    let admission = PortAdmission::read(&tree);
-                    if admission.wanted {
-                        items.push(wanted);
-                        retain_item_tree(tree);
-                    }
-                    if admission.incomplete {
-                        coverage.incomplete_fields.push(record.index());
-                    }
-                }
-                Err(DataForgeError::ObservationStopped) => return Err(CatalogError::Cancelled),
-                Err(_) => coverage.unreadable_bodies.push(record.index()),
-            },
+            EntityKind::Ship => ships.push(Wanted {
+                record_index: record.index(),
+                guid: CatalogGuid(record.guid()),
+                kind,
+            }),
+            EntityKind::Item => items.push(*record, &mut coverage, cancel)?,
         }
         Ok(())
     })?;
-    ships.extend(items);
+    ships.extend(items.finish(&mut coverage, cancel)?);
     Ok(VisitScope {
         owners: Scope {
             wanted: ships,

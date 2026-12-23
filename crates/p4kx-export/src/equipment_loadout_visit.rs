@@ -259,14 +259,19 @@ fn visit_owners<E: From<CatalogError>>(
     window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
-    roots::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
-        let delivery = parallel::Delivery {
-            visit: &mut visit,
-            #[cfg(feature = "verification")]
-            report: None,
-        };
-        parallel::deliver(query, inputs, texts, owners, window, summary, delivery)
-    })
+    roots::with_ordered_roots(
+        query,
+        selection,
+        window,
+        |inputs, texts, owners, summary| {
+            let delivery = parallel::Delivery {
+                visit: &mut visit,
+                #[cfg(feature = "verification")]
+                report: None,
+            };
+            parallel::deliver(query, inputs, texts, owners, window, summary, delivery)
+        },
+    )
 }
 
 fn read_owner(
