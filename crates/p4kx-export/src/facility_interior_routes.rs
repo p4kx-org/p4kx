@@ -89,6 +89,8 @@ fn open_selected(
     let Ok(opened) = archive.open_container(entry) else {
         return Ok(Err(InteriorFindingKind::UnreadableContainer));
     };
+    #[cfg(test)]
+    crate::catalog_queries::sdk_scope::Activity::RoomOpened(entry.index()).record();
     Ok(Ok(OpenedRoom {
         keys: PathKeys::new(&opened),
         archive: opened,
@@ -157,12 +159,18 @@ impl OpenedRoom {
             Selection::Missing => return Ok(Err(InteriorFindingKind::MissingDescriptor)),
             Selection::Ambiguous(_) => return Ok(Err(InteriorFindingKind::AmbiguousDescriptor)),
         };
+        #[cfg(test)]
+        crate::catalog_queries::sdk_scope::Activity::RoomXml(entry.index()).record();
         Ok(self
             .read(owner, capture, entry, cancel)?
             .map_err(|_| InteriorFindingKind::UnreadableDescriptor))
     }
 
     pub(super) fn can_reuse_stream(&self, read: &EntryRead) -> bool {
+        #[cfg(test)]
+        if crate::catalog_queries::sdk_scope::interiors::force_reopen() {
+            return false;
+        }
         read.receipt()
             .container_entry_index()
             .and_then(|index| self.archive.entries().get(index))
@@ -182,6 +190,8 @@ impl OpenedRoom {
             Selection::Missing => return Ok(Err(InteriorFindingKind::MissingStream)),
             Selection::Ambiguous(_) => return Ok(Err(InteriorFindingKind::AmbiguousStream)),
         };
+        #[cfg(test)]
+        crate::catalog_queries::sdk_scope::Activity::RoomSoc(entry.index()).record();
         Ok(self
             .read(owner, capture, entry, cancel)?
             .map_err(|_| InteriorFindingKind::UnreadableStream))

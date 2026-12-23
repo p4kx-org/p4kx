@@ -17,6 +17,10 @@ use crate::{CatalogError, CatalogOptions, CatalogPublicationMode};
 pub(crate) enum Activity {
     Stage(CatalogStage),
     ReadEntry(usize),
+    RoomOpened(usize),
+    RoomXml(usize),
+    RoomSoc(usize),
+    ReusedSoc(usize),
     SerializeCatalog,
 }
 
@@ -43,6 +47,9 @@ pub(super) fn observe<T>(
     let trace = TRACE.replace(previous).ok_or("missing SDK observation")?;
     Ok((result?, trace))
 }
+
+#[path = "sdk_scope_interiors.rs"]
+pub(crate) mod interiors;
 
 #[test]
 fn exact_library_query_skips_other_inputs_and_catalog_output() -> Result<(), Box<dyn Error>> {

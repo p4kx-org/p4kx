@@ -263,6 +263,8 @@ impl RoomReader<'_, '_> {
                 let stream = read.receipt().payload_reference(self.capture)?;
                 let route = StreamRoute::new(context, declaration, &stream, name)?;
                 self.project_stream(project, ship, coverage, &soc, &route)?;
+                #[cfg(test)]
+                crate::catalog_queries::sdk_scope::interiors::after_projection(self.cancel);
                 let Some(next) = pending.next_if(|next| {
                     next.name.as_str() == declaration.name.as_str()
                         && context.opened.can_reuse_stream(&read)
@@ -270,6 +272,10 @@ impl RoomReader<'_, '_> {
                     break;
                 };
                 routes::check_cancel(self.cancel)?;
+                #[cfg(test)]
+                if let Some(index) = read.receipt().container_entry_index() {
+                    crate::catalog_queries::sdk_scope::Activity::ReusedSoc(index).record();
+                }
                 declaration = next;
                 name = declaration.retain_name(self.capture, &project.origins.uses)?;
                 read.receipt().attempted_payload()?;
