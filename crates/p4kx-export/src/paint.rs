@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use crate::catalog_v3::tag_catalog::{CapturedTags, TagDependencies};
 use crate::contract::{Item, Paint};
 use crate::contract_entities::PaintFieldOrigins;
-use crate::guid_text::CatalogGuid;
+use crate::guid_text::{CatalogGuid, GuidText};
 use crate::paint_port::VehicleFacts;
 use crate::{CatalogError, ExportAccountingError, PaintSummary};
 
@@ -205,7 +205,7 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
 }
 
 fn summarise(paints: &[Paint], unreadable_vehicles: usize) -> PaintSummary {
-    let with_paints: HashSet<[u8; 36]> = paints
+    let with_paints: HashSet<GuidText> = paints
         .iter()
         .flat_map(|paint| paint.ship_guids.iter().map(|guid| guid.text()))
         .collect();

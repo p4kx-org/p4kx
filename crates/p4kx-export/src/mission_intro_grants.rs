@@ -11,7 +11,7 @@ use p4kx_extraction::{
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::CatalogRecordContext;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueEdge};
-use crate::guid_text::CatalogGuid;
+use crate::guid_text::{CatalogGuid, GuidText};
 use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -21,7 +21,7 @@ use super::read::{Evidence, Fact, Lookup, Reader};
 pub(crate) const INTRO_CONTRACTS: &str = "introContracts";
 
 type GrantList = SourcedValue<Vec<SourcedValue<CatalogGuid>>>;
-type ById = BTreeMap<[u8; 36], Grant>;
+type ById = BTreeMap<GuidText, Grant>;
 
 struct Grant {
     id: CatalogGuid,

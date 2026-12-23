@@ -28,7 +28,8 @@ impl Guid {
     }
 
     /// Returns the bytes in the order the text form prints them, so they sort as the text does.
-    pub(crate) fn text_order(&self) -> [u8; 16] {
+    #[must_use]
+    pub fn text_order(&self) -> [u8; 16] {
         TEXT_ORDER.map(|index| self.0.get(index).copied().unwrap_or_default())
     }
 }
