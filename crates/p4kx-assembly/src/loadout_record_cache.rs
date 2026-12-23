@@ -77,8 +77,12 @@ impl<'source> LoadoutRecordCache<'source> {
             self.seed_saturated = true;
             return false;
         }
-        entries.insert(index, bytes, Arc::new(tree));
-        true
+        let inserted = entries.insert(index, bytes, Arc::new(tree));
+        #[cfg(feature = "verification")]
+        if inserted && let Some(profile) = self.profile.get() {
+            profile.seed(index);
+        }
+        inserted
     }
 }
 
@@ -96,7 +100,7 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         {
             #[cfg(feature = "verification")]
             if let Some(profile) = self.profile.get() {
-                profile.hit();
+                profile.hit(index);
             }
             return Ok(Some(Arc::clone(tree)));
         }
@@ -105,7 +109,7 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         };
         let tree = Arc::new(original.tree()?);
         #[cfg(feature = "verification")]
-        let mut retained = false;
+        let mut counted = false;
         if let Some(bytes) = retained_bytes(&tree)
             && let Ok(mut entries) = self.entries.lock()
         {
@@ -117,15 +121,21 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
                 }
                 return Ok(Some(Arc::clone(tree)));
             }
-            entries.insert(index, bytes, Arc::clone(&tree));
             #[cfg(feature = "verification")]
-            {
-                retained = entries.get(index).is_some();
+            let before = entries.len();
+            let inserted = entries.insert(index, bytes, Arc::clone(&tree));
+            #[cfg(feature = "verification")]
+            if inserted && let Some(profile) = self.profile.get() {
+                profile.built(index, true);
+                counted = true;
+                profile.evicted(before + 1 - entries.len());
             }
+            #[cfg(not(feature = "verification"))]
+            let _ = inserted;
         }
         #[cfg(feature = "verification")]
-        if let Some(profile) = self.profile.get() {
-            profile.built(index, retained);
+        if !counted && let Some(profile) = self.profile.get() {
+            profile.built(index, false);
         }
         Ok(Some(tree))
     }

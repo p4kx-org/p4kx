@@ -177,6 +177,30 @@ fn seeding_keeps_original_trees_without_evicting_at_either_limit() -> TestResult
     Ok(())
 }
 
+#[cfg(feature = "verification")]
+#[test]
+fn seeded_hits_stop_after_physical_eviction() -> TestResult {
+    let bytes = alias_fixture::database();
+    let forge = DataForge::open(&bytes)?;
+    let first = forge.record(0).ok_or("seed")?;
+    let second = forge.record(1).ok_or("other alias")?;
+    let mut cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
+    let _initial = cache.take_read_counts();
+    assert!(cache.try_seed(first.tree()?), "seed fits");
+    cache.read(&first)?.ok_or("seed hit")?;
+    cache.read(&second)?.ok_or("other tree")?;
+    cache.read(&first)?.ok_or("new tree")?;
+    cache.read(&first)?.ok_or("regular hit")?;
+    let counts = cache.take_read_counts();
+    assert_eq!(counts.seeded, 1, "one admitted original");
+    assert_eq!(counts.seed_hits, 1, "only the retained original counts");
+    assert_eq!(counts.hits, 2, "seeded and normal hits");
+    assert_eq!(counts.evicted, 2, "both aliases displaced a tree");
+    assert_eq!(counts.built, 2, "two first builds after seeding");
+    assert_eq!(counts.rebuilt, 0, "selection reads precede resolution");
+    Ok(())
+}
+
 struct Observer<'tree> {
     expected: &'tree RecordTree<'tree>,
     reads: AtomicUsize,
