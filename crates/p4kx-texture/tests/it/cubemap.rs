@@ -159,11 +159,15 @@ fn a_split_dx10_cubemap_and_texture_array_merge_image_by_image() -> Result<(), T
     Ok(())
 }
 
-/// Parts whose part 2 claims its full length but delivers only its first 100 bytes.
-struct ShortPartTwo(Parts);
+/// The selected part reports its full length but delivers only its first 100 bytes.
+struct ShortPart(Parts, u32);
 
-impl SiblingReader for ShortPartTwo {
+impl SiblingReader for ShortPart {
     type Part<'a> = &'a [u8];
+
+    fn can_stream_surfaces(&self) -> bool {
+        self.0.can_stream_surfaces()
+    }
 
     fn part_len(&self, index: u32) -> io::Result<Option<u64>> {
         self.0.part_len(index)
@@ -171,7 +175,7 @@ impl SiblingReader for ShortPartTwo {
 
     fn open_part(&self, index: u32) -> io::Result<Self::Part<'_>> {
         self.0.open_part(index).map(|data| {
-            if index == 2 {
+            if index == self.1 {
                 data.get(..100).unwrap_or(data)
             } else {
                 data
@@ -182,30 +186,31 @@ impl SiblingReader for ShortPartTwo {
 
 #[test]
 fn a_cubemap_part_that_ends_early_is_truncated() {
-    let dds = SplitDds::new(TestTextureFormat::LegacyDxt1, 8, 8)
-        .cubemap()
-        .split(2);
-    let header = dds.header_bytes();
-    let all = ShortPartTwo(Parts::of(&dds));
-
-    let result = merge(
-        header.as_slice(),
-        header.len() as u64,
-        &all,
-        &mut io::sink(),
-    );
-
-    assert!(
-        matches!(
-            result,
-            Err(TextureError::TruncatedPart {
-                index: 2,
-                expected: 32,
-                actual: 4
-            })
-        ),
-        "face 3 of part 2 ends after 4 of its 32 bytes: {result:?}"
-    );
+    for split in [1, 2] {
+        let dds = SplitDds::new(TestTextureFormat::LegacyDxt1, 8, 8)
+            .cubemap()
+            .split(split);
+        let header = dds.header_bytes();
+        let all = ShortPart(Parts::of(&dds), split);
+        let result = merge(
+            header.as_slice(),
+            header.len() as u64,
+            &all,
+            &mut io::sink(),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(TextureError::TruncatedPart {
+                    index,
+                    expected: 32,
+                    actual: 4
+                }) if index == split
+            ),
+            "face 3 of part {split} ends after 4 of its 32 bytes: {result:?}"
+        );
+        assert_eq!(all.0.opens.get(), if split == 1 { 1 } else { 7 });
+    }
 }
 
 #[test]

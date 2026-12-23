@@ -9,7 +9,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 
 use p4kx_testkit::{ArchiveBuilder, SplitDds, TestEntry, TestTextureFormat};
-use p4kx_texture::{SiblingReader, TextureError, merge};
+use p4kx_texture::{SiblingReader, TextureError};
 
 use super::{CapturedPart, Capturing, Replay};
 use crate::source::SourceEntry;
@@ -54,15 +54,18 @@ fn streamed_archive_capture_preserves_verification_and_stops_on_write_errors() -
     let dds = SplitDds::new(TestTextureFormat::R8, 8, 8).array(6).split(1);
     let header = dds.header_bytes();
     let data = dds.part(1);
+    let mut prefix = data.clone();
+    *prefix.first_mut().ok_or("first surface")? ^= 1;
     let mut damaged = data.clone();
     *damaged.last_mut().ok_or("last surface")? ^= 1;
     let path = dir.path().join("parts.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::zstd("array.dds.1", data.as_slice()))
         .entry(TestEntry::stored("broken.dds.1", data.as_slice()).with_payload(damaged))
+        .entry(TestEntry::stored("prefix.dds.1", data.as_slice()).with_payload(prefix))
         .write_to(&path)?;
     let archive = Archive::open(&path)?;
-    assert_eq!(archive.entries().len(), 2);
+    assert_eq!(archive.entries().len(), 3);
     for (index, entry) in archive.entries().iter().enumerate() {
         let part = SourceEntry::of_archive(&archive, entry);
         let parts = Parts::Source {
@@ -77,10 +80,11 @@ fn streamed_archive_capture_preserves_verification_and_stops_on_write_errors() -
         };
         assert!(siblings.can_stream_surfaces());
         let mut output = Vec::new();
-        let write =
-            |out: &mut dyn io::Write| merge(header.as_slice(), header.len() as u64, &siblings, out);
+        let write = |out: &mut dyn io::Write| {
+            p4kx_texture::merge(header.as_slice(), header.len() as u64, &siblings, out)
+        };
         let result = write(&mut output);
-        if index == 1 {
+        if index != 0 {
             assert!(matches!(
                 result,
                 Err(TextureError::ReadPart { index: 1, .. })
