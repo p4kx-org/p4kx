@@ -59,6 +59,35 @@ fn wem_annotations_list_keeps_typed_labels_and_all_original_subchunks() -> TestR
 }
 
 #[test]
+fn label_terminators_preserve_both_sides_of_the_block_boundary() -> TestResult {
+    for length in [1023, 1024, 1025] {
+        let mut label = 9_u32.to_le_bytes().to_vec();
+        label.resize(label.len() + length, b'x');
+        label.extend_from_slice(&[0, 0xFF, 0]);
+        let list = list_body(*b"adtl", &[(*b"labl", &label)]);
+        let bytes = wave(false, &[(*b"LIST", &list)]);
+        let mut source = open(&bytes)?;
+        let mut cursor = source.chunk_cursor();
+        let entry = next_chunk(&mut source, &mut cursor)?;
+        let mut list = source.list(&entry)?;
+        let item = list.next().ok_or("boundary label")??;
+        let WemListPayload::Label(value) = item.payload() else {
+            return Err("expected label".into());
+        };
+        let end = 36 + length as u64;
+        assert_eq!(value.text_range, 36..end);
+        assert_eq!(value.utf8_input_range, value.text_range);
+        assert_eq!(value.terminator_offset, Some(end));
+        assert_eq!(value.raw_range, 36..end + 3);
+        assert_eq!(value.utf8, WemTextUtf8::Ascii);
+        let mut text = vec![0; length];
+        list.read_text(&item, &mut text)?;
+        assert_eq!(text, vec![b'x'; length]);
+    }
+    Ok(())
+}
+
+#[test]
 fn wem_annotations_validates_utf8_across_read_blocks_and_marks_missing_nul() -> TestResult {
     let mut label = 9_u32.to_le_bytes().to_vec();
     label.extend_from_slice(&[b'x'; 1023]);
