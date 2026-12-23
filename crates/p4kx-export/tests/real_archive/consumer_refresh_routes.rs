@@ -11,6 +11,8 @@ use serde::Serialize;
 
 use super::TestResult;
 
+#[path = "consumer_refresh_compact.rs"]
+mod compact;
 #[path = "consumer_refresh_equipment.rs"]
 mod equipment;
 #[path = "consumer_refresh_mining.rs"]

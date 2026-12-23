@@ -32,7 +32,7 @@ pub(super) fn collect(
     loadouts(scope, output, &ships, &items, window)
 }
 
-fn manufacturers(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
+pub(super) fn manufacturers(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     scope
         .parsed
