@@ -23,7 +23,9 @@ use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::StagedCatalogRows;
 #[cfg(test)]
 use crate::catalog_rows::staged::StagedCatalogTable;
-use crate::catalog_v3::catalog_weapon_actions::{ConditionalAction, WeaponActionKind};
+use crate::catalog_v3::catalog_weapon_actions::{
+    ConditionalAction, SequenceActionEntry, WeaponActionKind,
+};
 #[cfg(test)]
 use crate::item_stats::WEAPON_COMPONENT;
 use crate::resource_float::ResourceFloat32;
@@ -234,12 +236,7 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Sequence(sequence) => Self::Sequence {
                 mode: text(sequence.mode())?,
                 sequence_entries: completeness::list(PATH, sequence.sequence_entries(), |entry| {
-                    Ok(SequenceEntry {
-                        child: Child::read(weapon, entry.weapon_action())?,
-                        delay: quantity(entry.delay())?,
-                        unit: text(entry.unit())?,
-                        repetitions: completeness::cell(PATH, entry.repetitions())?,
-                    })
+                    SequenceEntry::read(weapon, entry)
                 })?,
             },
             WeaponActionKind::Parallel(parallel) => Self::Parallel {
@@ -288,6 +285,20 @@ struct SequenceEntry<'read> {
     delay: Quantity,
     unit: Cell<&'read str>,
     repetitions: Cell<&'read i32>,
+}
+
+impl<'read> SequenceEntry<'read> {
+    fn read(
+        weapon: &WeaponActions<'_>,
+        entry: &'read SequenceActionEntry<'_>,
+    ) -> Result<Self, ReducedError> {
+        Ok(Self {
+            child: Child::read(weapon, entry.weapon_action())?,
+            delay: quantity(entry.delay())?,
+            unit: text(entry.unit())?,
+            repetitions: completeness::cell(PATH, entry.repetitions())?,
+        })
+    }
 }
 
 #[derive(Serialize)]

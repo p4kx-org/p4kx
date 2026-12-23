@@ -179,11 +179,18 @@ pub(super) fn check_inherited_cases() -> TestResult {
             fixture.formula_version,
             fixture.catalog_schema_version
         ),
-        (1, 2, 3)
+        (1, 2, 3),
+        "loadout fixture, formula and catalog versions"
     );
-    assert_eq!(fixture.inherits, "catalog-combat-quality-v1.json");
+    assert_eq!(
+        fixture.inherits, "catalog-combat-quality-v1.json",
+        "parent fixture"
+    );
     combat_quality_parity::check_inherited_cases()?;
-    assert_eq!(fixture.measured_cases, Vec::<Value>::new());
+    assert!(
+        fixture.measured_cases.is_empty(),
+        "synthetic loadout cases only"
+    );
     for group in fixture.groups {
         let actual = group.assigned.as_deref().unwrap_or_else(|| group.preset());
         assert_eq!(actual, group.expected, "{}", group.slot);
@@ -193,10 +200,14 @@ pub(super) fn check_inherited_cases() -> TestResult {
         for mount in case.mounts {
             sum.add(mount.and_then(ChannelTotal::total).as_ref());
         }
-        assert_eq!(json!(sum.finish()), case.expected);
+        assert_eq!(
+            json!(sum.finish()),
+            case.expected,
+            "installed missile damage"
+        );
     }
     for burst in fixture.bursts {
-        assert_eq!(json!(burst.damage()), burst.expected);
+        assert_eq!(json!(burst.damage()), burst.expected, "single burst damage");
     }
     for scenario in &fixture.cargo {
         check_cargo(scenario);

@@ -113,7 +113,8 @@ fire-rate property, all under `fpsgear`. Matching creation `entityClass` GUIDs
 to physical weapon components under `scitem/ships` identified 128 Blueprints.
 None references the property. One cooler Blueprint has an unreadable output
 reference and no fire-rate reference. Leave the crafting mapping for ship
-weapons unverified. Use their authored RPM for the nominal model.
+weapons unverified. Use each action's authored RPM for its own nominal DPS.
+For an enclosing sequence, use the [step delays](#fire-sequences-in-formula-version-3).
 
 ## Weapon projection
 
@@ -261,7 +262,7 @@ Keep the source reason. Never skip a step or substitute a child rate for
 missing timing in an older export. The consumer computes this metric.
 Existing per-action projections retain their own formula version and values.
 
-On LIVE 5.0.0 (change 13468618), the 153 top-level ship weapon sequences
+On LIVE 5.0.205.33738 (change 13468618), the 153 top-level ship weapon sequences
 under `entities/scitem/ships/weapons/` included 99 single-step and 54
 multi-step sequences. All steps had one repetition. Nine rocket pod
 sequences had a delay of zero seconds. Preserve those zeros and report

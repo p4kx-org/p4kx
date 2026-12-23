@@ -14,7 +14,8 @@ const SECONDS_PER_MINUTE: f64 = 60.0;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Fixture {
-    fixture_version: u32,
+    #[serde(rename = "fixtureVersion")]
+    version: u32,
     formula_version: u32,
     catalog_schema_version: u32,
     inherits: String,
@@ -83,8 +84,10 @@ impl Sequence {
                 Unit::Seconds => delay,
                 Unit::Unknown => return None,
             };
-            damage += count * alpha;
-            time += count * interval;
+            let step_damage = count * alpha;
+            let step_time = count * interval;
+            damage += step_damage;
+            time += step_time;
         }
         let value = damage / time;
         value.is_finite().then_some(value)
@@ -96,7 +99,7 @@ fn shared_sequence_vectors_extend_version_two() -> TestResult {
     let fixture: Fixture = serde_json::from_str(VECTORS)?;
     assert_eq!(
         (
-            fixture.fixture_version,
+            fixture.version,
             fixture.formula_version,
             fixture.catalog_schema_version
         ),
@@ -113,10 +116,10 @@ fn shared_sequence_vectors_extend_version_two() -> TestResult {
     );
     assert!(!fixture.sequences.is_empty(), "missing sequence cases");
     for sequence in fixture.sequences {
-        let actual = match sequence.nominal_dps() {
-            Some(value) => json!({"status": "estimated", "value": value}),
-            None => json!({"status": "unavailable"}),
-        };
+        let actual = sequence.nominal_dps().map_or_else(
+            || json!({"status": "unavailable"}),
+            |value| json!({"status": "estimated", "value": value}),
+        );
         combat_quality_parity::compare(
             &actual,
             &sequence.expected,
