@@ -162,8 +162,7 @@ fn parent_indices_preserve_nested_and_root_occurrences_with_equal_names() -> Tes
     })
 }
 
-#[test]
-fn wide_nested_slots_keep_parent_order_and_stop_at_a_visitor_error() -> TestResult {
+fn nested_database(width: usize) -> Vec<u8> {
     let owner = TestEntity::new(
         1,
         "Fixture_Root",
@@ -182,15 +181,20 @@ fn wide_nested_slots_keep_parent_order_and_stop_at_a_visitor_error() -> TestResu
         "Fixture_Group",
         "libs/foundry/records/entities/scitem/fixture/group.xml",
     );
-    const WIDTH: usize = 64;
-    for index in 0..WIDTH {
+    for index in 0..width {
         group = group.port(TestPort::new(format!("leaf{index}")));
     }
-    let bytes = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+    p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .record(owner.record())
         .record(branch.record())
         .record(group.record())
-        .build();
+        .build()
+}
+
+#[test]
+fn wide_nested_slots_keep_parent_order_and_stop_at_a_visitor_error() -> TestResult {
+    const WIDTH: usize = 64;
+    let bytes = nested_database(WIDTH);
     ship_pool_test_input::with_input(&bytes, Vec::new(), |archive, _, _, _| {
         let session =
             CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
