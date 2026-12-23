@@ -175,5 +175,9 @@ impl<'context, 'source> Interpreter<'context, 'source> {
 }
 
 #[cfg(test)]
+#[path = "contract_guid_bench.rs"]
+mod index_tests;
+
+#[cfg(test)]
 #[path = "contract_query_transaction_tests.rs"]
 mod tests;

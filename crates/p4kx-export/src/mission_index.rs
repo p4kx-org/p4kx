@@ -22,6 +22,11 @@ pub(crate) use broker_reward_reads::BrokerRewardReads;
 
 #[path = "mission_dependency_demand.rs"]
 pub(crate) mod demand;
+#[path = "contract_guid_index.rs"]
+pub(crate) mod guid_index;
+#[cfg(any(test, feature = "verification"))]
+#[path = "contract_guid_trace.rs"]
+pub mod guid_trace;
 #[path = "mission_dependency_lookup.rs"]
 mod lookup;
 

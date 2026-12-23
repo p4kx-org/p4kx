@@ -52,6 +52,9 @@ pub use crate::localization_table::{
     LocalizationTableDatum, TableFormat, write_localization_table,
     write_observed_localization_table,
 };
+#[cfg(any(test, feature = "verification"))]
+#[doc(hidden)]
+pub use crate::mission_index::guid_trace as contract_guid_trace;
 pub use crate::options::CatalogStage;
 pub use crate::options::{CatalogOptions, CatalogOutputOptions, CatalogPhase, CatalogProgress};
 pub use crate::playability::{Playability, PlayabilityCounts, PlayabilitySummary};

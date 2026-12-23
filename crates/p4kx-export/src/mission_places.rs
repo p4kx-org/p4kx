@@ -11,6 +11,7 @@ use crate::contract_starmap::StarmapObject;
 use crate::guid_text::CatalogGuid;
 use crate::mission_index::MissionIndex;
 use crate::mission_index::demand::{DependencyKey, PreparedDependencies};
+use crate::mission_index::guid_index::{GuidIndex, Operation};
 use crate::mission_layers::items;
 use crate::record_fields::linked;
 use crate::record_read::ReadError;
@@ -83,7 +84,7 @@ pub(crate) struct Places<'s, 'f> {
 enum PlaceObjects<'s, 'f> {
     Local(HashMap<Guid, &'s StarmapObject<'f>>),
     Prepared {
-        records_by_guid: &'s BTreeMap<Guid, Vec<u32>>,
+        records_by_guid: &'s GuidIndex<'f>,
         objects_by_index: &'s BTreeMap<u32, StarmapObject<'f>>,
     },
 }
@@ -96,7 +97,7 @@ impl<'s, 'f> PlaceObjects<'s, 'f> {
                 records_by_guid,
                 objects_by_index,
             } => records_by_guid
-                .get(&guid)?
+                .lookup(Operation::Place, guid)
                 .iter()
                 .rev()
                 .find_map(|index| objects_by_index.get(index)),
@@ -118,7 +119,7 @@ impl<'s, 'f> Places<'s, 'f> {
     }
 
     pub(crate) const fn from_prepared(
-        records_by_guid: &'s BTreeMap<Guid, Vec<u32>>,
+        records_by_guid: &'s GuidIndex<'f>,
         objects_by_index: &'s BTreeMap<u32, StarmapObject<'f>>,
         prepared: PreparedDependencies,
     ) -> Self {
