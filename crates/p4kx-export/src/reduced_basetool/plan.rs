@@ -7,7 +7,7 @@ pub(super) const LOCALES: [Language; 2] = [Language::English, Language::German];
 
 pub(super) const FORMAT: &str = "p4kx-basetool-catalog";
 pub(super) const FORMAT_VERSION: u32 = 1;
-pub(super) const SELECTION: [&str; 89] = [
+pub(super) const SELECTION: [&str; 90] = [
     "completeness",
     "configurations",
     "configurations.ammoContainers",
@@ -57,6 +57,7 @@ pub(super) const SELECTION: [&str; 89] = [
     "definitions.factions",
     "definitions.gameplayProperties",
     "definitions.items",
+    "definitions.jurisdictions",
     "definitions.manufacturers",
     "definitions.missionLocalities",
     "definitions.reputationContexts",

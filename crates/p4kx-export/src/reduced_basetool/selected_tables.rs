@@ -252,11 +252,13 @@ pub(super) enum Selection {
     MiningLaserItems,
     MissileItems,
     BoundStarmapObjects,
+    StarmapObjectJurisdictions,
 }
 
 impl Selection {
     pub(super) fn for_path(path: &'static str) -> Self {
         match path {
+            super::jurisdictions::PATH => Self::StarmapObjectJurisdictions,
             super::mining_lasers::PATH => Self::MiningLaserItems,
             super::explosive_payloads::BOMBS => Self::BombItems,
             super::explosive_payloads::MISSILES => Self::MissileItems,

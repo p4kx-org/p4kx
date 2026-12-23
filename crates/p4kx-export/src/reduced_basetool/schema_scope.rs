@@ -5,9 +5,9 @@ use serde_json::{Map, Value, json};
 
 use super::super::selected_tables::{Selection, is_staged_dataset};
 use super::super::{
-    ammo_containers, explosive_payloads, flight, location_inventories, mining_lasers,
-    missile_tables, mission_localities, power_globals, power_pools, resource_containers,
-    turret_health,
+    ammo_containers, explosive_payloads, flight, jurisdictions, location_inventories,
+    mining_lasers, missile_tables, mission_localities, power_globals, power_pools,
+    resource_containers, turret_health,
 };
 use super::{CONNECTIONS, closed_object, plan};
 
@@ -50,7 +50,7 @@ fn without(paths: &[&'static str], removed: &[&str]) -> Vec<&'static str> {
         .collect()
 }
 
-const SUPPLEMENTS: [&str; 1] = [explosive_payloads::BOMBS];
+const SUPPLEMENTS: [&str; 2] = [explosive_payloads::BOMBS, jurisdictions::PATH];
 
 const LOADOUT: [&str; 5] = [
     flight::IFCS,

@@ -7,13 +7,13 @@ below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
 published paths below and the scope recorded in each document. The current scope covers
-89 paths and 78 completeness entries.
+90 paths and 79 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
 does not establish an empty dataset. The schema also accepts the complete 88-path
-profile without `bombs` and with 77 entries, the complete 83-path profile with
-all Loadouts and 72 entries, and the two complete profiles with
-`shipAndVehicleRoots` Loadouts, with location inventories
+profile without `bombs` and `jurisdictions` and with 77 entries, the complete
+83-path profile with all Loadouts and 72 entries, and the two complete profiles
+with `shipAndVehicleRoots` Loadouts, with location inventories
 (77 paths and 66 entries) or without them (76 paths and 65 entries). The
 tables, scope and coverage must agree. Update pinned strict validators before importing the
 extended profile.
@@ -54,16 +54,17 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 89 accepted dataset and container
-  paths. `catalog.completeness` lists the 78 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 90 accepted dataset and container
+  paths. `catalog.completeness` lists the 79 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all` unless
   the table has a narrower scope.
   `contractLocalities` selects referenced mission localities, `fuelTankOwners`
   selects resource containers on fuel tank Records, `miningLaserItems`
   selects lasers with matching physical Item definitions, `missileItems` selects
   the matching subset of `explosives`, `bombItems` selects bomb slots with
-  matching physical Item definitions, and `boundStarmapObjects` selects bound
-  Starmap Placements. The text and pledge snapshots, source metadata and section
+  matching physical Item definitions, `starmapObjectJurisdictions` selects the
+  jurisdictions that exported Starmap Objects name, and `boundStarmapObjects`
+  selects bound Starmap Placements. The text and pledge snapshots, source metadata and section
   containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
   `declarations`, `definitions`, `placements` and `projections` have
@@ -347,6 +348,7 @@ selected data.
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
+| `jurisdictions` | Every jurisdiction that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A jurisdiction without such a link is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
 | `manufacturers` | Code, names and description. |
 | `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |

@@ -102,6 +102,7 @@ fn verify_document(root: &Value) -> TestResult {
         ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),
         ("configurations.resourceContainers", "fuelTankOwners"),
+        ("definitions.jurisdictions", "starmapObjectJurisdictions"),
         ("definitions.missionLocalities", "contractLocalities"),
         ("placements.starmapPlacements", "boundStarmapObjects"),
     ] {

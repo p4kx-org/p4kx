@@ -15,6 +15,8 @@ const MEDICAL: u128 = 0x1177_9152;
 const LAW: u128 = 0x1177_9153;
 const AFFILIATION: u128 = 0x1177_9154;
 const PARENT: u128 = 0x1177_9155;
+const UNNAMED_LAW: u128 = 0x1177_9156;
+const UNUSED_LAW: u128 = 0x1177_9157;
 const ICON: &str = "NavPointIconEnum";
 
 pub(super) const KNOWN_ICON: &str = "Station";
@@ -34,7 +36,11 @@ pub(super) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
         .structure(object_schema(nav_icon))
         .structure(TestStruct::new(TYPE).field("name", TestType::String))
         .structure(TestStruct::new(AMENITY).field("name", TestType::String))
-        .structure(TestStruct::new(JURISDICTION))
+        .structure(
+            TestStruct::new(JURISDICTION)
+                .field("name", TestType::Locale)
+                .field("baseFine", TestType::Int32),
+        )
         .structure(TestStruct::new(LEGACY_FACTION))
         .structure(
             TestStruct::new(TRAVEL)
@@ -46,9 +52,15 @@ pub(super) fn database(nav_icon: NavIcon) -> DataForgeBuilder {
         .record(with_icon(child(), nav_icon, FUTURE_ICON))
         .record(named(OBJECT_TYPE, TYPE, "FixtureType").value("name", TestValue::text("Type")))
         .record(named(MEDICAL, AMENITY, "FixtureMedical").value("name", TestValue::text("Medical")))
-        .record(named(LAW, JURISDICTION, "FixtureLaw"))
+        .record(jurisdiction(LAW, "FixtureLaw", "@fixture_law"))
         .record(named(AFFILIATION, LEGACY_FACTION, "FixtureAffiliation"))
         .record(with_icon(parent(), nav_icon, KNOWN_ICON))
+        .record(jurisdiction(UNNAMED_LAW, "FixtureUnnamedLaw", ""))
+        .record(jurisdiction(
+            UNUSED_LAW,
+            "FixtureUnusedLaw",
+            "@fixture_unused_law",
+        ))
 }
 
 fn object_schema(nav_icon: NavIcon) -> TestStruct {
@@ -87,6 +99,7 @@ fn parent() -> TestRecord {
     object(PARENT, "FixtureParent")
         .value("name", TestValue::text("@fixture_object_parent"))
         .value("size", TestValue::Double(f64::NEG_INFINITY))
+        .value("jurisdiction", TestValue::Reference(LAW))
         .value("quantumTravelData", TestValue::Null)
 }
 
@@ -137,6 +150,12 @@ fn object(id: u128, name: &str) -> TestRecord {
         format!("{OBJECT}.{name}"),
         format!("libs/foundry/records/starmap/pu/system/{name}.xml"),
     )
+}
+
+fn jurisdiction(id: u128, name: &str, label: &str) -> TestRecord {
+    named(id, JURISDICTION, name)
+        .value("name", TestValue::text(label))
+        .value("baseFine", TestValue::Int32(500))
 }
 
 fn named(id: u128, kind: &str, name: &str) -> TestRecord {

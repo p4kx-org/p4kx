@@ -57,6 +57,7 @@ mod item;
 mod item_definitions;
 mod jump_inventory;
 mod jump_point_configuration;
+mod jurisdictions;
 mod loadout_fields;
 mod location_inventories;
 mod manufacturer;

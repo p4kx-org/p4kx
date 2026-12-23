@@ -22,6 +22,8 @@ use crate::catalog_queries::{
 
 #[path = "starmap_objects_fixture.rs"]
 mod fixture;
+#[path = "jurisdictions_tests.rs"]
+mod jurisdictions;
 
 use fixture::{FUTURE_ICON, KNOWN_ICON, NavIcon};
 
@@ -335,23 +337,25 @@ fn verify_texts(child: &Value, parent: &Value, texts: &Value) -> TestResult {
 
 fn archive(scratch: &Path, nav_icon: NavIcon) -> TestResult<Archive> {
     let path = scratch.join("Data.p4k");
-    let locale = |child, parent, description| {
+    let locale = |child, parent, description, law| {
         GlobalIniBuilder::new()
             .text("fixture_object_child", child)
             .text("fixture_object_parent", parent)
             .text("fixture_object_description", description)
             .text("fixture_unused_object_callout", "Unused")
+            .text("fixture_law", law)
+            .text("fixture_unused_law", "Unused")
             .build()
     };
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(nav_icon).build()).encrypted())
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
-            locale("Child", "Parent", "Description"),
+            locale("Child", "Parent", "Description", "Law"),
         ))
         .entry(TestEntry::stored(
             Language::German.global_ini_path(),
-            locale("Kind", "Elternobjekt", "Beschreibung"),
+            locale("Kind", "Elternobjekt", "Beschreibung", "Gesetz"),
         ))
         .write_to(&path)?;
     Ok(Archive::open_with_key(path, Some(test_key()))?)

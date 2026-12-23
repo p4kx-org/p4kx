@@ -7,7 +7,7 @@ use super::{TestResult, basetool_catalog_schema, fixture};
 
 const INVENTORIES: &str = "placements.locationInventories";
 
-const SUPPLEMENTS: [&str; 1] = ["configurations.bombs"];
+const SUPPLEMENTS: [&str; 2] = ["configurations.bombs", "definitions.jurisdictions"];
 
 const LOADOUT: [&str; 5] = [
     "configurations.ifcs",
@@ -169,6 +169,7 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
         ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),
         ("configurations.resourceContainers", "fuelTankOwners"),
+        ("definitions.jurisdictions", "starmapObjectJurisdictions"),
         ("definitions.missionLocalities", "contractLocalities"),
         ("loadouts", "all"),
     ] {
@@ -185,11 +186,7 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
         remove_table(&mut missing["catalog"], path)?;
         assert!(!validator.is_valid(&missing), "missing {path}");
         remove_manifests(&mut missing["catalog"], path)?;
-        assert_eq!(
-            validator.is_valid(&missing),
-            SUPPLEMENTS == [path],
-            "partial extension {path}"
-        );
+        assert!(!validator.is_valid(&missing), "partial extension {path}");
         let mut old = legacy()?;
         let (section, name) = path.split_once('.').ok_or("nested path")?;
         old["catalog"][section][name] = catalog[section][name].clone();
