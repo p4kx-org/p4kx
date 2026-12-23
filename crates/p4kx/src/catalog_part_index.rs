@@ -85,14 +85,16 @@ pub(super) fn stage(
 mod tests {
     use std::fs::OpenOptions;
     use std::io::Write as _;
+    use std::process::ExitCode;
 
     use p4kx_export::catalog_queries::{
         CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
     };
-    use p4kx_extraction::{Archive, CancelToken};
+    use p4kx_extraction::{Archive, ArchiveWatch, CancelToken};
     use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct};
 
     use super::StagedJson;
+    use crate::exit;
 
     #[test]
     fn cancelled_or_changed_input_aborts_before_publication() -> anyhow::Result<()> {
@@ -110,7 +112,26 @@ mod tests {
             CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
         let selection = CatalogRecordSelection::All;
         let cancel = CancelToken::new();
+        let watch = ArchiveWatch::new(&archive);
+        let stage = || -> anyhow::Result<StagedJson> {
+            let mut output = StagedJson::new(true)?;
+            super::stage(&session, selection, &cancel, &mut output)?;
+            Ok(output)
+        };
+        let cancelled = stage()?;
+        let changed = stage()?;
         cancel.cancel();
+        let mut stdout = Vec::new();
+        let error = cancelled
+            .publish_checked(&watch, &cancel, &mut stdout)
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("invalid stage was published"))?;
+        assert_eq!(
+            exit::for_error(&error),
+            ExitCode::from(exit::PARTIAL_FAILURE),
+            "cancelled exit"
+        );
+        assert!(stdout.is_empty(), "no bytes on cancellation");
         let mut output = StagedJson::new(true)?;
         assert!(
             super::stage(&session, selection, &cancel, &mut output).is_err(),
@@ -120,6 +141,16 @@ mod tests {
             .append(true)
             .open(&path)?
             .write_all(&[0])?;
+        let error = changed
+            .publish_checked(&watch, &CancelToken::new(), &mut stdout)
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("invalid stage was published"))?;
+        assert_eq!(
+            exit::for_error(&error),
+            ExitCode::from(exit::ARCHIVE_CHANGED),
+            "mutation exit"
+        );
+        assert!(stdout.is_empty(), "no bytes after Archive mutation");
         assert!(
             super::stage(&session, selection, &CancelToken::new(), &mut output).is_err(),
             "changed Archive"
