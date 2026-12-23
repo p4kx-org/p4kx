@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, SourcedValue};
+use p4kx_extraction::CancelToken;
 use serde::Serialize;
 
 use super::ReducedError;
@@ -13,7 +13,7 @@ use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
 use super::damage::Damage;
-use super::number::Number;
+use super::loadout_fields::{self, Scalar};
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::ordnance::{
     ExplosionParameters, Explosive, ExplosiveConfiguration, OrdnanceFields,
@@ -21,7 +21,6 @@ use crate::catalog_queries::equipment::ordnance::{
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_v3::catalog_explosives;
-use crate::resource_float::ResourceFloat32;
 
 pub(super) const MISSILES: &str = "configurations.explosives";
 pub(super) const BOMBS: &str = "configurations.bombs";
@@ -117,16 +116,16 @@ enum Variant {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
-    arm_time: Cell<Number<'static>>,
-    projectile_proximity: Cell<Number<'static>>,
+    arm_time: Scalar,
+    projectile_proximity: Scalar,
     explosion_params: Cell<Explosion>,
 }
 
 impl Settings {
     fn read(path: &'static str, source: &OrdnanceFields<'_>) -> Result<Self, ReducedError> {
         Ok(Self {
-            arm_time: number(path, source.arm_time())?,
-            projectile_proximity: number(path, source.projectile_proximity())?,
+            arm_time: loadout_fields::scalar(path, source.arm_time())?,
+            projectile_proximity: loadout_fields::scalar(path, source.projectile_proximity())?,
             explosion_params: completeness::cell(path, source.explosion_params())?
                 .try_map(|explosion| Explosion::read(path, explosion))?,
         })
@@ -137,10 +136,10 @@ impl Settings {
 #[serde(rename_all = "camelCase")]
 struct Explosion {
     damage: Cell<Damage>,
-    min_radius: Cell<Number<'static>>,
-    max_radius: Cell<Number<'static>>,
-    min_phys_radius: Cell<Number<'static>>,
-    max_phys_radius: Cell<Number<'static>>,
+    min_radius: Scalar,
+    max_radius: Scalar,
+    min_phys_radius: Scalar,
+    max_phys_radius: Scalar,
 }
 
 impl Explosion {
@@ -148,17 +147,10 @@ impl Explosion {
         let geometry = source.geometry();
         Ok(Self {
             damage: Damage::cell(path, source.damage())?,
-            min_radius: number(path, geometry.min_radius())?,
-            max_radius: number(path, geometry.max_radius())?,
-            min_phys_radius: number(path, geometry.min_phys_radius())?,
-            max_phys_radius: number(path, geometry.max_phys_radius())?,
+            min_radius: loadout_fields::scalar(path, geometry.min_radius())?,
+            max_radius: loadout_fields::scalar(path, geometry.max_radius())?,
+            min_phys_radius: loadout_fields::scalar(path, geometry.min_phys_radius())?,
+            max_phys_radius: loadout_fields::scalar(path, geometry.max_phys_radius())?,
         })
     }
-}
-
-fn number(
-    path: &'static str,
-    field: &SourcedValue<ResourceFloat32>,
-) -> Result<Cell<Number<'static>>, ReducedError> {
-    Ok(completeness::cell(path, field)?.map(Number::from))
 }

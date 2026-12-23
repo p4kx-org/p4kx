@@ -3,21 +3,20 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, SourcedValue};
+use p4kx_extraction::CancelToken;
 use serde::Serialize;
 
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
-use super::number::Number;
+use super::loadout_fields::{self, Scalar};
 use super::record_targets::RecordTargets;
 use crate::catalog_queries::equipment::ordnance::{
     MissileConfiguration, MissileGuidance, MissileTargeting,
 };
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
-use crate::resource_float::ResourceFloat32;
 
 pub(super) const CONFIGS: &str = "configurations.missileConfigurations";
 
@@ -44,13 +43,6 @@ pub(super) fn collect(
     })?
 }
 
-fn number(
-    path: &'static str,
-    field: &SourcedValue<ResourceFloat32>,
-) -> Result<Cell<Number<'static>>, ReducedError> {
-    Ok(completeness::cell(path, field)?.map(Number::from))
-}
-
 #[derive(Serialize)]
 struct Configuration<'read> {
     #[serde(flatten)]
@@ -72,17 +64,17 @@ impl<'read> Configuration<'read> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Guidance {
-    linear_speed: Cell<Number<'static>>,
-    boost_phase_duration: Cell<Number<'static>>,
-    fuel_tank_size: Cell<Number<'static>>,
+    linear_speed: Scalar,
+    boost_phase_duration: Scalar,
+    fuel_tank_size: Scalar,
 }
 
 impl Guidance {
     fn read(source: &MissileGuidance<'_>) -> Result<Self, ReducedError> {
         Ok(Self {
-            linear_speed: number(CONFIGS, source.linear_speed())?,
-            boost_phase_duration: number(CONFIGS, source.boost_phase_duration())?,
-            fuel_tank_size: number(CONFIGS, source.fuel_tank_size())?,
+            linear_speed: loadout_fields::scalar(CONFIGS, source.linear_speed())?,
+            boost_phase_duration: loadout_fields::scalar(CONFIGS, source.boost_phase_duration())?,
+            fuel_tank_size: loadout_fields::scalar(CONFIGS, source.fuel_tank_size())?,
         })
     }
 }
@@ -91,10 +83,10 @@ impl Guidance {
 #[serde(rename_all = "camelCase")]
 struct Targeting<'read> {
     tracking_signal_type: Cell<&'read str>,
-    lock_time: Cell<Number<'static>>,
-    lock_range_min: Cell<Number<'static>>,
-    lock_range_max: Cell<Number<'static>>,
-    locking_angle: Cell<Number<'static>>,
+    lock_time: Scalar,
+    lock_range_min: Scalar,
+    lock_range_max: Scalar,
+    locking_angle: Scalar,
 }
 
 impl<'read> Targeting<'read> {
@@ -102,10 +94,10 @@ impl<'read> Targeting<'read> {
         Ok(Self {
             tracking_signal_type: completeness::cell(CONFIGS, source.tracking_signal_type())?
                 .map(|name| *name),
-            lock_time: number(CONFIGS, source.lock_time())?,
-            lock_range_min: number(CONFIGS, source.lock_range_min())?,
-            lock_range_max: number(CONFIGS, source.lock_range_max())?,
-            locking_angle: number(CONFIGS, source.locking_angle())?,
+            lock_time: loadout_fields::scalar(CONFIGS, source.lock_time())?,
+            lock_range_min: loadout_fields::scalar(CONFIGS, source.lock_range_min())?,
+            lock_range_max: loadout_fields::scalar(CONFIGS, source.lock_range_max())?,
+            locking_angle: loadout_fields::scalar(CONFIGS, source.locking_angle())?,
         })
     }
 }
