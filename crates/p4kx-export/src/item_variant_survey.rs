@@ -28,7 +28,6 @@ use crate::{CatalogError, ExportAccountingError, Kind, Playability, VariantCount
 
 #[path = "item_variant_survey_inputs.rs"]
 mod inputs;
-use self::inputs::observe_header;
 
 #[path = "item_variant_survey_finish.rs"]
 mod finishing;
@@ -209,7 +208,7 @@ impl<'source> Cohort<'source> {
         match header.selection {
             Ok(Some(Selected::Entity(Kind::Items))) => {}
             Err(_) => {
-                let failed = observe_header(input, record, header.uses, false)?;
+                let failed = inputs::observe_header(input, record, header.uses, false)?;
                 self.census_evidence.push(failed.clone());
                 self.retain_local(record, selected, failed);
                 return Ok(());
@@ -220,7 +219,7 @@ impl<'source> Cohort<'source> {
                     .iter()
                     .any(|(_, role)| *role == SourceUseRole::Attempted) =>
             {
-                let exclusion = observe_header(input, record, header.uses, true)?;
+                let exclusion = inputs::observe_header(input, record, header.uses, true)?;
                 self.census_evidence
                     .push(VariantEvidence::from_origin(exclusion.origin));
                 return Ok(());
@@ -235,7 +234,7 @@ impl<'source> Cohort<'source> {
                     original_input::record_body_location(record.index()),
                     SourceUseRole::Attempted,
                 )?;
-                let incomplete = observe_header(input, record, header.uses, false)?;
+                let incomplete = inputs::observe_header(input, record, header.uses, false)?;
                 let body = VariantEvidence::from_uses(uses, &[body], false);
                 let failed = VariantEvidence::join(uses, [&incomplete, &body], false)?;
                 self.census_evidence.push(failed.clone());
@@ -281,7 +280,7 @@ impl<'source> Cohort<'source> {
         let scope = input.record_scope(record, tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let components = item_variant::capture_component_key(tree, &originals, status)?;
-        let header = observe_header(input, record, admission, true)?;
+        let header = inputs::observe_header(input, record, admission, true)?;
         let known = VariantEvidence::join(&input.origins().uses, [&header, &components], true)?;
         if matches!(status, ComponentKeyRead::Unavailable) {
             let affected = known_type.map_or(&mut self.census_evidence, |kind| {
@@ -314,7 +313,7 @@ impl<'source> Cohort<'source> {
             &originals,
             ComponentKeyRead::Comparable(component_key),
         )?;
-        let header = observe_header(input, record, admission, true)?;
+        let header = inputs::observe_header(input, record, admission, true)?;
         let stats = item_stats::read_scoped(input, record, tree, &originals, trees, cancel)?;
         let uses = &input.origins().uses;
         let stats_origin =
