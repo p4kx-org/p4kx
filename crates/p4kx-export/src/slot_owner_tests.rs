@@ -163,6 +163,73 @@ fn parent_indices_preserve_nested_and_root_occurrences_with_equal_names() -> Tes
 }
 
 #[test]
+fn wide_nested_slots_keep_parent_order_and_stop_at_a_visitor_error() -> TestResult {
+    let owner = TestEntity::new(
+        1,
+        "Fixture_Root",
+        "libs/foundry/records/entities/spaceships/root.xml",
+    )
+    .port(TestPort::new("root").default_item(2));
+    let branch = TestEntity::new(
+        2,
+        "Fixture_Branch",
+        "libs/foundry/records/entities/scitem/fixture/branch.xml",
+    )
+    .port(TestPort::new("branch").default_item(3))
+    .port(TestPort::new("sibling"));
+    let mut group = TestEntity::new(
+        3,
+        "Fixture_Group",
+        "libs/foundry/records/entities/scitem/fixture/group.xml",
+    );
+    const WIDTH: usize = 64;
+    for index in 0..WIDTH {
+        group = group.port(TestPort::new(format!("leaf{index}")));
+    }
+    let bytes = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+        .record(owner.record())
+        .record(branch.record())
+        .record(group.record())
+        .build();
+    ship_pool_test_input::with_input(&bytes, Vec::new(), |archive, _, _, _| {
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let mut visited = Vec::new();
+        let result = session.parsed(None)?.visit_slot_owners_parallel(
+            LoadoutOwnerSelection::RecordIndices(&[2, 0, 1, 0]),
+            NonZeroUsize::new(3).ok_or("window")?,
+            None,
+            |owner| -> TestResult {
+                visited.push(owner.record_index);
+                let Some([root, branch, leaves @ .., sibling]) = owner.slots else {
+                    return Err("missing nested slots".into());
+                };
+                assert_eq!(root.parent, None, "root position");
+                assert_eq!(branch.parent, Some(0), "branch position");
+                assert_eq!(leaves.len(), WIDTH, "all leaf ports");
+                for (index, leaf) in leaves.iter().enumerate() {
+                    assert_eq!(leaf.parent, Some(1), "leaf parent");
+                    assert_eq!(
+                        leaf.name,
+                        Some(format!("leaf{index}").as_str()),
+                        "leaf order"
+                    );
+                }
+                assert_eq!(sibling.parent, Some(0), "sibling after the nested group");
+                Err("visitor stopped".into())
+            },
+        );
+        assert_eq!(visited, [0], "no callback after the visitor error");
+        assert_eq!(
+            result.expect_err("visitor error").to_string(),
+            "visitor stopped",
+            "the caller receives the original error"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn empty_and_unresolved_owners_remain_distinct() -> TestResult {
     let broken = TestEntry::stored("Data/synthetic/broken.xml", "<broken>");
     ship_pool_test_input::with_input(&database(), vec![broken], |archive, _, _, _| {

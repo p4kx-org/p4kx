@@ -76,6 +76,18 @@ impl<'owner> Slot<'owner> {
         })
     }
 
+    fn count(ports: &[LoadoutPort], cancel: Option<&CancelToken>) -> Result<usize, CatalogError> {
+        let mut count = ports.len();
+        for port in ports {
+            catalog_query_session::checkpoint(cancel)?;
+            let children = port.ports();
+            if !children.is_empty() {
+                count += Self::count(children, cancel)?;
+            }
+        }
+        Ok(count)
+    }
+
     fn append(
         slots: &mut Vec<Self>,
         ports: &'owner [LoadoutPort],
@@ -98,7 +110,10 @@ impl<'owner> Slot<'owner> {
                 docked_vehicle: port.docked_vehicle(),
                 types: port.types(),
             });
-            Self::append(slots, port.ports(), Some(index), cancel)?;
+            let children = port.ports();
+            if !children.is_empty() {
+                Self::append(slots, children, Some(index), cancel)?;
+            }
         }
         Ok(())
     }
@@ -121,7 +136,7 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<LoadoutVisitSummary, E> {
         self.visit_loadout_owners_parallel(selection, window, cancel, |owner| {
             let slots = if let Some(row) = &owner.row {
-                let mut slots = Vec::with_capacity(row.ports().len());
+                let mut slots = Vec::with_capacity(Slot::count(row.ports(), cancel)?);
                 Slot::append(&mut slots, row.ports(), None, cancel)?;
                 Some(slots)
             } else {
