@@ -23,11 +23,14 @@ use crate::spawn_pools::SpawnPools;
 #[path = "../tests/it/catalog_contract_query_probe_fixture.rs"]
 mod fixture;
 
+#[path = "contract_query_retry_tests.rs"]
+mod retry;
+
 const FAILED: u32 = 0;
 const RETAINED: u32 = 4;
 
 #[test]
-fn summary_retries_publish_only_places_from_the_successful_attempt() -> TestResult {
+fn summary_retries_transfer_distinct_consulted_places_once() -> TestResult {
     test_support::with_projection(&fixture::database(None), |forge, projection| {
         let mut interpreter =
             Interpreter::new(forge, projection, None, GeneratorFacets::Summaries)?;
@@ -47,7 +50,8 @@ fn summary_retries_publish_only_places_from_the_successful_attempt() -> TestResu
                     let first = attempts.len() < 2;
                     let count = attempts.push_mut(0);
                     let prefix = first.then_some(discarded);
-                    for key in prefix.into_iter().chain([item, place, place]) {
+                    let demands = prefix.into_iter().chain([item, place, place]);
+                    for key in demands {
                         *count += 1;
                         prepared.require(key)?;
                     }
@@ -89,14 +93,7 @@ fn failed_generator_discards_rows_texts_sets_and_intro_grants_after_dependency_r
                 Interpreter::new(forge, projection, None, GeneratorFacets::Contracts)?;
             let mut coverage = ContractQueryCoverage::default();
             let mut output = Projected::default();
-            let mut transaction = Transaction {
-                retention: Retention::Details,
-                pending: Vec::new(),
-                grants: Grants::new(projection.origins()),
-                sets: MissionPropertySets::default(),
-                pools: SpawnPools::default(),
-                ledger: ExportLedger::default(),
-            };
+            let mut transaction = transaction(projection, Retention::Details);
             fail_after_resolution(
                 &mut interpreter,
                 &mut transaction,
@@ -118,6 +115,20 @@ fn failed_generator_discards_rows_texts_sets_and_intro_grants_after_dependency_r
             verify_publication(projection, &output)
         },
     )
+}
+
+fn transaction<'source>(
+    projection: &CatalogProjection<'_, 'source>,
+    retention: Retention,
+) -> Transaction<'source> {
+    Transaction {
+        retention,
+        pending: Vec::new(),
+        grants: Grants::new(projection.origins()),
+        sets: MissionPropertySets::default(),
+        pools: SpawnPools::default(),
+        ledger: ExportLedger::default(),
+    }
 }
 
 fn fail_after_resolution<'source>(
