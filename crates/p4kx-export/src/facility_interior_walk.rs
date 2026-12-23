@@ -217,6 +217,8 @@ impl RoomReader<'_, '_> {
         };
         for stream in &streams {
             self.stream(project, ship, coverage, &context, stream)?;
+            #[cfg(test)]
+            crate::catalog_queries::sdk_scope::interiors::after_projection(self.cancel);
         }
         let children = child::declarations(&xml, self.cancel)?;
         Ok(ActiveRoom {
