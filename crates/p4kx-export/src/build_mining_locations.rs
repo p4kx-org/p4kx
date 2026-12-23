@@ -26,7 +26,7 @@ use crate::mining_locations::{
 };
 use crate::record_observation::RecordObservation;
 use crate::starmap_containers::Placements;
-use crate::texts::{TextSources, Texts};
+use crate::texts::Texts;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "mining_location_rows.rs"]
@@ -119,7 +119,7 @@ fn read_archive(
     languages: &[Language],
 ) -> Result<MiningLocationSnapshot, CatalogError> {
     let cancel = options.cancel;
-    let sources = TextSources::read_languages(archive, languages)?;
+    let sources = entry.read_languages(archive, languages)?;
     let texts = Texts::parse(&sources)?;
     let origins = entry.with_texts(archive, &sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);
