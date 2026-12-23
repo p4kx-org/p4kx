@@ -24,7 +24,12 @@ def test_incomplete_pixel_is_rejected(tail):
 def test_empty_buffer_and_repeated_rgba_samples():
     assert stops(array("f")) is None
     samples = array("f", [0.25, 0.125, 0.5, 1, 0, 0, 0, 0])
-    assert stops(samples * 100) == pytest.approx(stops(samples[:4]))
+    assert stops(samples * 100) == pytest.approx(-0.076117550334)
+
+
+@pytest.mark.parametrize("red, expected", [(0.967, -0.149359737834), (0.968, -0.222601925334)])
+def test_red_luminance_straddles_histogram_bins_99_and_100(red, expected):
+    assert stops(array("f", [red, 0, 0, 1])) == pytest.approx(expected)
 
 
 def test_coverage_does_not_change_brightness():
