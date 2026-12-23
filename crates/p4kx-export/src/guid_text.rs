@@ -8,7 +8,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, Serializer};
 
 /// A canonical UUID text ordering key, packing each pair of hex digits into one byte.
-pub(crate) type GuidText = [u8; 16];
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct GuidText([u8; 16]);
 
 /// A GUID written as its canonical lower-case UUID text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,7 +24,7 @@ impl CatalogGuid {
 
     /// Returns the catalog key in canonical text order.
     pub(crate) fn text(self) -> GuidText {
-        self.0.text_order()
+        GuidText(self.0.text_order())
     }
 }
 

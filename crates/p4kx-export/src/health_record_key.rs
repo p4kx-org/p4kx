@@ -4,7 +4,7 @@
 use p4kx_extraction::Guid;
 
 use crate::HealthText;
-use crate::guid_text::GuidText;
+use crate::guid_text::{CatalogGuid, GuidText};
 
 /// Value-only identity for physical accounting and deterministic diagnostic samples.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +36,6 @@ impl RecordSubjectKey {
     }
 
     pub(crate) fn sample_guid(&self) -> GuidText {
-        self.guid.text_order()
+        CatalogGuid(self.guid).text()
     }
 }
