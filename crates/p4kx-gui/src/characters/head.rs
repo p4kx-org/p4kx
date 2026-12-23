@@ -108,8 +108,8 @@ fn open(source: &HeadSource, index: &EntryIndex) -> Result<(String, Vec<u8>), St
 /// Reads the CHF of `source` and makes the head of its Character, to learn its body and rig.
 pub(super) fn read(source: &HeadSource, index: &EntryIndex) -> Result<HeadPick, String> {
     let (name, bytes) = open(source, index)?;
-    let chf = Chf::read(&bytes).map_err(|error| describe(&error))?;
-    let head = Head::from_character(&chf.character).map_err(|error| describe(&error))?;
+    let character = Chf::read_character(&bytes).map_err(|error| describe(&error))?;
+    let head = Head::from_character(&character).map_err(|error| describe(&error))?;
     Ok(HeadPick {
         info: HeadInfo {
             name,
@@ -117,6 +117,6 @@ pub(super) fn read(source: &HeadSource, index: &EntryIndex) -> Result<HeadPick, 
             variant: head.variant(),
             rig: head.rig(),
         },
-        character: Arc::new(chf.character),
+        character: Arc::new(character),
     })
 }

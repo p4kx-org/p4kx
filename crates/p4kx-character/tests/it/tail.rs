@@ -35,6 +35,21 @@ fn edited(file: &[u8]) -> Result<Chf, Box<dyn Error>> {
 }
 
 #[test]
+fn inspection_returns_an_independent_character_and_checks_the_unused_tail() -> TestResult {
+    let mut bytes = file_with_tail(TAIL)?;
+    let expected = Chf::read(&bytes)?.character;
+    let character = Chf::read_character(&bytes)?;
+    *bytes.last_mut().ok_or("tail")? ^= 1;
+    assert!(matches!(
+        Chf::read_character(&bytes),
+        Err(ChfError::CrcMismatch { .. })
+    ));
+    drop(bytes);
+    assert_eq!(character, expected);
+    Ok(())
+}
+
+#[test]
 fn a_file_with_a_tail_is_written_back_unchanged() -> TestResult {
     let file = file_with_tail(TAIL)?;
 

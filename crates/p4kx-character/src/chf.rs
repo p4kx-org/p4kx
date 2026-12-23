@@ -63,10 +63,19 @@ impl Chf {
             character: Character::read(&body)?,
             container: ChfContainer {
                 flags,
-                frame,
-                padding,
+                frame: frame.to_vec(),
+                padding: container::trim_zeros(padding).to_vec(),
             },
         })
+    }
+
+    /// Reads the character without retaining the frame and padding used for round trips.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same validation errors as [`Self::read`].
+    pub fn read_character(bytes: &[u8]) -> Result<Character, ChfError> {
+        Character::read(&Container::read(bytes)?.body)
     }
 
     /// Writes the CHF file with a correct CRC-32C.

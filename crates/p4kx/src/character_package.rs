@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use p4kx_assembly::character::{CHF_SIZE, Chf};
+use p4kx_assembly::character::{CHF_SIZE, Character, Chf};
 use p4kx_assembly::{
     AnimationFolders, ArchiveFiles, ArchiveModels, Armour, AssemblyOptions, BodyVariant,
     CoveredBodyZones, Expressions, ForgeItems, ForgePalettes, Head, LoadoutResolver, Piece,
@@ -78,7 +78,7 @@ fn package(args: &CharacterPackageArgs, as_json: bool) -> Result<()> {
     if is_same_file(&args.out, &args.archive) {
         return Err(GlbOutputIsArchive(args.out.clone()).into());
     }
-    let chf = args.chf.as_deref().map(read_chf).transpose()?;
+    let character = args.chf.as_deref().map(read_character).transpose()?;
     let archive = crate::key::open(&args.archive)?;
     let cancel = cancel_on_interrupt()?;
     let protection = p4kx_extraction::ArchiveWriteProtection::new(archive.path(), cancel.flag())?;
@@ -86,13 +86,13 @@ fn package(args: &CharacterPackageArgs, as_json: bool) -> Result<()> {
 
     check_output_with_context(&args.out, &context)?;
     let default = select_default_chf(args, &archive, &cancel)?;
-    let chf = chf
+    let character = character
         .as_ref()
-        .or_else(|| default.as_ref().map(|input| input.chf.as_ref()));
+        .or_else(|| default.as_ref().map(|input| &input.chf.character));
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let files = Files::open(ArchiveFiles::new(&archive), args.loadout.as_deref())?;
-    let (mut selection, head) = select_character(args, &entry, &forge, &files, chf)?;
+    let (mut selection, head) = select_character(args, &entry, &forge, &files, character)?;
     if let Some((default, head)) = default.as_ref().zip(head.as_ref()) {
         default.check_rig(head.variant())?;
     }
@@ -156,7 +156,7 @@ fn select_character<'a>(
     entry: &DataForgeEntry,
     forge: &DataForge<'_>,
     files: &Files<'_>,
-    chf: Option<&Chf>,
+    character: Option<&Character>,
 ) -> Result<(Selection<'a>, Option<Head>)> {
     let mut resolver = LoadoutResolver::new(forge)
         .with_forge_entry(entry)
@@ -168,8 +168,8 @@ fn select_character<'a>(
         (&args.pieces, args.loadout.as_deref()),
         &expressions,
     )?;
-    let head = chf
-        .map(|chf| dress(&expressions, chf, &mut resolver))
+    let head = character
+        .map(|character| dress(&expressions, character, &mut resolver))
         .transpose()?;
     Ok((selection, head))
 }
@@ -261,19 +261,20 @@ fn store(
     )?)
 }
 
-fn read_chf(path: &Path) -> Result<Chf> {
+fn read_character(path: &Path) -> Result<Character> {
     let bytes = read_capped(path, CHF_SIZE as u64)?;
-    Ok(Chf::read(&bytes).map_err(|source| InvalidChf {
+    Ok(Chf::read_character(&bytes).map_err(|source| InvalidChf {
         path: path.to_owned(),
         source,
     })?)
 }
 
-fn dress(expressions: &Expressions, chf: &Chf, resolver: &mut LoadoutResolver<'_>) -> Result<Head> {
-    Ok(
-        Head::dressed(&chf.character, &mut ForgeItems::new(resolver))?
-            .with_expressions(expressions),
-    )
+fn dress(
+    expressions: &Expressions,
+    character: &Character,
+    resolver: &mut LoadoutResolver<'_>,
+) -> Result<Head> {
+    Ok(Head::dressed(character, &mut ForgeItems::new(resolver))?.with_expressions(expressions))
 }
 
 fn name_of(args: &CharacterPackageArgs, variant: BodyVariant) -> String {

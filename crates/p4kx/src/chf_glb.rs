@@ -108,7 +108,7 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
         return Err(GlbOutputIsArchive(args.out.clone()).into());
     }
     let input = read_capped_observed(&args.file, CHF_SIZE as u64)?;
-    let chf = Chf::read(input.bytes()).map_err(|source| InvalidChf {
+    let character = Chf::read_character(input.bytes()).map_err(|source| InvalidChf {
         path: args.file.clone(),
         source,
     })?;
@@ -119,7 +119,7 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let mut resolver = LoadoutResolver::new(&forge);
-    let head = Head::dressed(&chf.character, &mut ForgeItems::new(&mut resolver))?
+    let head = Head::dressed(&character, &mut ForgeItems::new(&mut resolver))?
         .with_expressions(&expressions_of(args));
     let models = ArchiveModels::new(&archive);
     let armour = armour_of(&head, &models, ForgePalettes::new(&forge), args.lod)?;
@@ -141,7 +141,7 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
         options: &glb,
         textures: &textures,
         input: &input,
-        dna: chf.character.dna.as_ref(),
+        dna: character.dna.as_ref(),
         forge: entry.origin(),
     };
     let (summary, projection, receipt) = origin::publish(args, &write_guard, &cancel, &export)?;
