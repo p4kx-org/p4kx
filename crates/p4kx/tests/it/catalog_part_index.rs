@@ -9,7 +9,10 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_extraction::{Archive, Language};
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntity, TestEntry, TestInstance,
+    TestRecord, TestStruct, TestType, TestValue,
+};
 use serde_json::{Value, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -35,6 +38,131 @@ fn fixture() -> TestResult<(tempfile::TempDir, PathBuf)> {
     Ok((dir, path))
 }
 
+fn complete_part() -> DataForgeBuilder {
+    const COMPONENT: &str = "DataForgeComponentParams";
+    const OWNER: &str = "EntityClassDefinition";
+    const ATTACHMENT: &str = "SAttachableComponentParams";
+    const DEFINITION: &str = "SItemDefinition";
+    const LOCALE: &str = "SCItemLocalization";
+    let name = TestInstance::new(LOCALE).value("Name", TestValue::text("@part_name"));
+    let definition = TestInstance::new(DEFINITION)
+        .value("Type", TestValue::text("PowerPlant"))
+        .value("SubType", TestValue::text("Standard"))
+        .value("Size", TestValue::UInt16(3))
+        .value("Grade", TestValue::Int32(2))
+        .value("Tags", TestValue::text("ship"))
+        .value("RequiredTags", TestValue::text("power"))
+        .value("Localization", TestValue::Struct(name));
+    let attachment =
+        TestInstance::new(ATTACHMENT).value("AttachDef", TestValue::Struct(definition));
+    let record = TestRecord::new(
+        7,
+        OWNER,
+        "EntityClassDefinition.Part",
+        "libs/foundry/records/entities/scitem/ships/powerplant/part.xml",
+    )
+    .value(
+        "Components",
+        TestValue::Array(vec![TestValue::Struct(attachment)]),
+    );
+    DataForgeBuilder::new()
+        .version(8)
+        .structure(
+            TestStruct::new(OWNER).array("Components", TestType::StrongPointer(COMPONENT.into())),
+        )
+        .structure(TestStruct::new(COMPONENT))
+        .structure(
+            TestStruct::new(ATTACHMENT)
+                .parent(COMPONENT)
+                .field("AttachDef", TestType::Class(DEFINITION.into())),
+        )
+        .structure(
+            TestStruct::new(DEFINITION)
+                .field("Type", TestType::String)
+                .field("SubType", TestType::String)
+                .field("Size", TestType::UInt16)
+                .field("Grade", TestType::Int32)
+                .field("Tags", TestType::String)
+                .field("RequiredTags", TestType::String)
+                .field("Localization", TestType::Class(LOCALE.into())),
+        )
+        .structure(TestStruct::new(LOCALE).field("Name", TestType::Locale))
+        .record(record)
+}
+
+#[test]
+fn explicit_languages_complete_a_localized_part_but_defaults_include_missing_sources() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    let mut builder =
+        ArchiveBuilder::new().entry(TestEntry::stored("Data/Game2.dcb", complete_part().build()));
+    for (language, name) in [(Language::English, "Power"), (Language::German, "Strom")] {
+        let bytes = GlobalIniBuilder::new().text("part_name", name).build();
+        builder = builder.entry(TestEntry::stored(language.global_ini_path(), bytes));
+    }
+    builder.write_to(&path)?;
+    let run = |languages: &[&str]| -> TestResult<(Option<i32>, Value)> {
+        let output = p4kx_testkit::p4kx()?
+            .args(["catalog", "part-index"])
+            .arg(&path)
+            .args(languages)
+            .output()?;
+        Ok((
+            output.status.code(),
+            serde_json::from_slice(&output.stdout)?,
+        ))
+    };
+    let (status, data) = run(&["--language", "en", "--language", "de"])?;
+    assert_eq!(status, Some(0), "both translations are present");
+    assert_eq!(data["summary"]["complete"], true, "all requested fields");
+    check_localized_row(&data["rows"][0]);
+    let (status, default) = run(&[])?;
+    assert_eq!(status, Some(1), "absent supported languages");
+    check_missing_languages(&default);
+    Ok(())
+}
+
+fn check_localized_row(row: &Value) {
+    assert_eq!(
+        row["guid"], "00000000-0000-0000-0000-000000000007",
+        "canonical identity"
+    );
+    assert_eq!(row["className"], "Part", "physical identity");
+    assert_eq!(row["requiredTags"], "power", "fit conditions");
+    let name = &row["name"];
+    assert_eq!(name["key"], marker("@part_name"), "public key");
+    let translations = &name["translations"];
+    assert_eq!(
+        translations["containsEncryptedSource"], false,
+        "clear language sources"
+    );
+    for (code, text) in [("en", "Power"), ("de", "Strom")] {
+        let forms = &translations["value"][code];
+        assert_eq!(forms["sourceText"], marker(text), "source {code}");
+        assert_eq!(forms["displayText"], marker(text), "display {code}");
+    }
+}
+
+fn check_missing_languages(default: &Value) {
+    let summary = &default["summary"];
+    assert_eq!(
+        summary["requestedLanguages"],
+        json!(Language::ALL.map(Language::code)),
+        "all supported languages"
+    );
+    assert_eq!(summary["complete"], false, "missing translations");
+    assert_eq!(
+        summary["items"]["coverage"]["incompleteFields"],
+        json!([0]),
+        "physical coverage"
+    );
+}
+
+fn marker(value: &str) -> Value {
+    json!({"state": "present", "value": value, "containsEncryptedSource": false})
+}
+
 #[test]
 fn compact_part_rows_and_coverage_match_the_sdk() -> TestResult {
     let (_dir, path) = fixture()?;
@@ -49,9 +177,11 @@ fn compact_part_rows_and_coverage_match_the_sdk() -> TestResult {
         ItemDefinitionSelection::Records(CatalogRecordSelection::All),
         None,
         |index, row| -> TestResult {
-            let mut fields = serde_json::to_value(row)?;
-            fields["recordIndex"] = json!(index);
-            expected.push(fields);
+            expected.push(json!({
+                "recordIndex": index, "guid": row.guid.to_string(), "className": row.class_name,
+                "name": row.name, "itemType": row.item_type, "itemSubtype": row.item_subtype,
+                "size": row.size, "grade": row.grade, "tags": row.tags, "requiredTags": row.required_tags
+            }));
             Ok(())
         },
     )?;
@@ -123,7 +253,11 @@ fn part_index_help_and_invalid_arguments_are_handled_before_reading_input() -> T
         .output()?;
     assert!(help.status.success(), "help");
     assert!(
-        std::str::from_utf8(&help.stdout)?.contains("--language"),
+        std::str::from_utf8(&help.stdout)?
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("all supported languages"),
         "language selector"
     );
     for flags in [
