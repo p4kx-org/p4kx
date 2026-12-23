@@ -27,6 +27,8 @@ use crate::progress::ProgressLine;
 
 #[path = "catalog_item_storage.rs"]
 mod item_storage;
+#[path = "catalog_part_index.rs"]
+mod part_index;
 #[path = "catalog_query_output.rs"]
 pub(crate) mod query_output;
 #[path = "catalog_refusal_progress.rs"]
@@ -51,11 +53,15 @@ pub(crate) fn run(
                     .with_board_candidates(selection, Some(cancel), |snapshot| {
                         output.write(&snapshot)
                     })
-                    .map_err(catalog_input::into_anyhow)?
+                    .map_err(catalog_input::into_anyhow)??;
+                Ok(exit::SUCCESS)
             },
         ),
         Some(CatalogCommand::ItemStorage(args)) => {
             item_storage::run(args, as_json, provenance_mode)
+        }
+        Some(CatalogCommand::PartIndex(args)) => {
+            query_output::run_localized(args, as_json, provenance_mode, part_index::stage)
         }
         Some(CatalogCommand::ShipFacilities(args)) => {
             ship_facilities::run(args, as_json, provenance_mode)
@@ -69,7 +75,8 @@ pub(crate) fn run(
                     .with_spawn_loadout_presets(selection, Some(cancel), |snapshot| {
                         output.write(&snapshot)
                     })
-                    .map_err(catalog_input::into_anyhow)?
+                    .map_err(catalog_input::into_anyhow)??;
+                Ok(exit::SUCCESS)
             },
         ),
         Some(CatalogCommand::Basetool(args)) => {

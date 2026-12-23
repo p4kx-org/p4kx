@@ -35,6 +35,7 @@ mod catalog_health_origins;
 mod catalog_item_storage;
 mod catalog_key;
 mod catalog_marker_profile;
+mod catalog_part_index;
 mod catalog_query_snapshots;
 mod catalog_snapshot_api;
 mod catalog_snapshot_inventory;

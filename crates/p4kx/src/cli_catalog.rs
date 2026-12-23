@@ -46,6 +46,8 @@ pub(crate) enum CatalogCommand {
     BoardCandidates(crate::catalog::query_output::LocalizedRecordArgs),
     /// Prints item mass, occupancy, linked storage and Tag ancestry as JSON.
     ItemStorage(crate::catalog::query_output::RecordArgs),
+    /// Prints physical Item identities, fit fields, localized names and coverage as JSON.
+    PartIndex(crate::catalog::query_output::LocalizedRecordArgs),
     /// Prints one ship's mounted and interior facility placements and their coverage as JSON.
     ShipFacilities(crate::catalog::ship_facilities::ShipArgs),
     /// Prints Arena Commander spawn rules and ordered loadout presets as JSON.

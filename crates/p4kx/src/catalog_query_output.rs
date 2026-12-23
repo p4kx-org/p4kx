@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Args;
+use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
@@ -66,7 +67,7 @@ pub(super) fn run_localized(
         CatalogRecordSelection,
         &CancelToken,
         &mut StagedJson,
-    ) -> Result<()>,
+    ) -> Result<u8>,
 ) -> Result<ExitCode> {
     require_markers(mode)?;
     let archive = key::open(&args.records.archive)?;
@@ -74,8 +75,8 @@ pub(super) fn run_localized(
     let session = CatalogQuerySession::open(&archive, args.languages(), Some(&cancel))
         .map_err(catalog_input::into_anyhow)?;
     let mut output = StagedJson::new(compact)?;
-    stage(&session, args.records.selection(), &cancel, &mut output)?;
-    output.publish()
+    let status = stage(&session, args.records.selection(), &cancel, &mut output)?;
+    output.publish().map(|_| ExitCode::from(status))
 }
 
 #[derive(Debug, Error)]
@@ -130,6 +131,47 @@ impl StagedJson {
     }
 }
 
+pub(super) struct Rows<'out> {
+    output: &'out mut StagedJson,
+    newline: &'static str,
+    first: bool,
+}
+
+impl<'out> Rows<'out> {
+    pub(super) fn start(output: &'out mut StagedJson) -> Result<Self> {
+        let newline = if output.compact() { "" } else { "\n" };
+        write!(output, "{{\"rows\":[{newline}")?;
+        Ok(Self {
+            output,
+            newline,
+            first: true,
+        })
+    }
+
+    pub(super) fn push(&mut self, row: &impl Serialize) -> Result<()> {
+        if !self.first {
+            write!(self.output, ",{}", self.newline)?;
+        }
+        self.first = false;
+        self.output.write(row)
+    }
+
+    pub(super) fn finish(self, summary: &impl Serialize) -> Result<()> {
+        let newline = self.newline;
+        write!(self.output, "{newline}],{newline}\"summary\":")?;
+        self.output.write(summary)?;
+        self.output.write_all(b"}")?;
+        Ok(())
+    }
+}
+
+pub(super) fn visitor_error(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast::<CatalogError>() {
+        Ok(error) => catalog_input::into_anyhow(error),
+        Err(error) => error,
+    }
+}
+
 impl Write for StagedJson {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.bytes.write(bytes)
@@ -137,5 +179,27 @@ impl Write for StagedJson {
 
     fn flush(&mut self) -> io::Result<()> {
         self.bytes.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::io::BufWriter;
+
+    use super::{Rows, StagedJson};
+
+    #[test]
+    fn unwritable_stage_refuses_rows() -> anyhow::Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        let mut output = StagedJson {
+            bytes: BufWriter::with_capacity(0, File::open(file.path())?),
+            compact: true,
+        };
+        assert!(
+            Rows::start(&mut output).is_err(),
+            "opening the JSON envelope must propagate write errors"
+        );
+        Ok(())
     }
 }
