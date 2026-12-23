@@ -7,12 +7,11 @@ use rayon::prelude::*;
 
 use super::table::LocalizationTable;
 
-/// A search text, folded to lower case once, matched against keys and texts without allocating.
+/// A search pattern matched against keys and translations without allocating per row.
 #[derive(Debug, Clone)]
-pub(super) struct Needle {
-    ascii: bool,
-    folded: Box<[char]>,
-    bytes: Box<[u8]>,
+pub(super) enum Needle {
+    Ascii(Box<[u8]>),
+    Unicode(Box<[char]>),
 }
 
 impl Needle {
@@ -23,60 +22,30 @@ impl Needle {
         if query.is_empty() {
             return None;
         }
-        let folded: Box<[char]> = query.chars().flat_map(char::to_lowercase).collect();
-        Some(Self {
-            ascii: query.is_ascii(),
-            bytes: query
-                .bytes()
-                .map(|byte| byte.to_ascii_lowercase())
-                .collect(),
-            folded,
-        })
+        if query.is_ascii() {
+            Some(Self::Ascii(query.as_bytes().into()))
+        } else {
+            Some(Self::Unicode(
+                query.chars().flat_map(char::to_lowercase).collect(),
+            ))
+        }
     }
 
     /// Returns whether `haystack` contains the needle, ignoring case.
     pub(super) fn is_in(&self, haystack: &str) -> bool {
-        if self.ascii {
-            self.is_in_bytes(haystack.as_bytes())
-        } else {
-            haystack.char_indices().any(|(at, _)| {
+        match self {
+            Self::Ascii(bytes) => {
+                p4kx_search::find_ascii_case_insensitive(haystack.as_bytes(), bytes).is_some()
+            }
+            Self::Unicode(pattern) => haystack.char_indices().any(|(at, _)| {
                 let mut folded = haystack
                     .get(at..)
                     .unwrap_or_default()
                     .chars()
                     .flat_map(char::to_lowercase);
-                self.folded
-                    .iter()
-                    .all(|&wanted| folded.next() == Some(wanted))
-            })
+                pattern.iter().all(|&wanted| folded.next() == Some(wanted))
+            }),
         }
-    }
-
-    fn is_in_bytes(&self, haystack: &[u8]) -> bool {
-        let Some((&first, _)) = self.bytes.split_first() else {
-            return true;
-        };
-        let length = self.bytes.len();
-        let mut from = 0;
-        while let Some(rest) = haystack.get(from..)
-            && rest.len() >= length
-        {
-            let starts = rest.get(..=rest.len() - length).unwrap_or_default();
-            let Some(at) = starts
-                .iter()
-                .position(|byte| byte.to_ascii_lowercase() == first)
-            else {
-                return false;
-            };
-            if rest
-                .get(at..at + length)
-                .is_some_and(|window| window.eq_ignore_ascii_case(&self.bytes))
-            {
-                return true;
-            }
-            from += at + 1;
-        }
-        false
     }
 }
 
@@ -87,6 +56,9 @@ pub(super) fn matching(
     needle: &Needle,
     cancelled: &AtomicBool,
 ) -> Option<Vec<u32>> {
+    if cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
     let by_key = rows_by_key(table, needle, cancelled);
     let by_text = rows_by_text(table, needle, cancelled);
     if cancelled.load(Ordering::Relaxed) {
@@ -203,6 +175,8 @@ mod tests {
         assert!(!finds("x", ""), "empty haystack");
         assert!(finds("a", "xxa"), "at the end");
         assert!(finds("aab", "aaab"), "after a false start");
+        assert!(finds("xY", "日本語_xy"), "ASCII in Unicode text");
+        assert!(!finds("i", "İ"), "ASCII queries only fold ASCII");
     }
 
     #[test]

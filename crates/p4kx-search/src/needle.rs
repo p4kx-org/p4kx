@@ -61,7 +61,8 @@ impl Needle {
     #[must_use]
     pub fn find(&self, haystack: &str) -> Option<Range<usize>> {
         match &self.ascii {
-            Some(needle) if haystack.is_ascii() => find_ascii(haystack.as_bytes(), needle),
+            Some(needle) if matches_start(haystack.as_bytes(), needle) => Some(0..needle.len()),
+            Some(needle) if haystack.is_ascii() => find_after_start(haystack.as_bytes(), needle),
             _ => self.find_folded(haystack),
         }
     }
@@ -115,25 +116,50 @@ pub(crate) fn fold(c: char) -> impl Iterator<Item = char> {
         .map(|lower| if lower == '\u{3c2}' { '\u{3c3}' } else { lower })
 }
 
-fn find_ascii(haystack: &[u8], needle: &[u8]) -> Option<Range<usize>> {
-    let (&first, rest) = needle.split_first()?;
-    let last_start = haystack.len().checked_sub(needle.len())?;
-    let mut from = 0;
-    while from <= last_start {
-        let window = haystack.get(from..=last_start)?;
-        let start = from
-            + window
-                .iter()
-                .position(|b| b.to_ascii_lowercase() == first)?;
-        let tail = haystack.get(start + 1..start + needle.len())?;
-        if tail
-            .iter()
-            .zip(rest)
-            .all(|(byte, wanted)| byte.to_ascii_lowercase() == *wanted)
-        {
-            return Some(start..start + needle.len());
-        }
-        from = start + 1;
+/// Returns the first byte range matching a nonempty pattern with ASCII case folded.
+/// Empty patterns return `None`. Non-ASCII bytes must match exactly.
+#[must_use]
+pub fn find_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> Option<Range<usize>> {
+    if matches_start(haystack, needle) {
+        return Some(0..needle.len());
     }
-    None
+    find_after_start(haystack, needle)
+}
+
+fn matches_start(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .get(..needle.len())
+            .is_some_and(|initial| initial.eq_ignore_ascii_case(needle))
+}
+
+fn find_after_start(haystack: &[u8], needle: &[u8]) -> Option<Range<usize>> {
+    let first = needle.first()?;
+    let initial = haystack.get(..needle.len())?;
+    // A common leading byte makes a poor filter for candidate positions.
+    let offset = if initial.iter().any(|byte| byte.eq_ignore_ascii_case(first)) {
+        needle.len() - 1
+    } else {
+        0
+    };
+    let candidate = *needle.get(offset)?;
+    let remaining = haystack.get(1..)?;
+    let positions = remaining.get(offset..offset + (haystack.len() - needle.len()))?;
+    let matches = |&at: &usize| {
+        remaining
+            .get(at..at + needle.len())
+            .is_some_and(|window| window.eq_ignore_ascii_case(needle))
+    };
+    let start = if candidate.is_ascii_alphabetic() {
+        memchr::memchr2_iter(
+            candidate.to_ascii_lowercase(),
+            candidate.to_ascii_uppercase(),
+            positions,
+        )
+        .find(matches)
+    } else {
+        memchr::memchr_iter(candidate, positions).find(matches)
+    }?;
+    let start = start + 1;
+    Some(start..start + needle.len())
 }
