@@ -29,7 +29,7 @@ pub(crate) struct ResolvedRows<'source> {
 pub(crate) fn read_rows<'source>(
     files: &ArchiveFiles<'_>,
     entities: &Arc<Entities<'source>>,
-    ordered: impl Iterator<Item = (usize, Wanted)>,
+    ordered: impl Iterator<Item = OrderedOwner>,
     sources: ResolverEvidence<'_>,
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
@@ -103,6 +103,10 @@ pub(crate) struct Wanted {
     pub(crate) kind: EntityKind,
 }
 
+/// An owner in stable GUID order paired with its failure-reporting position.
+/// Whole scans preserve the original input index. Each rejection batch restarts at zero.
+pub(crate) type OrderedOwner = (usize, Wanted);
+
 pub(crate) struct SelectedSources<'rows, 'source> {
     pub(crate) ledger: &'rows ExportLedger,
     pub(crate) alignment: &'rows ItemAlignmentRows<'source>,
@@ -140,9 +144,11 @@ impl LoadoutRetention {
 /// Bounds the number of owner results or retained resolution proofs in a batch.
 pub(crate) const OWNERS_PER_BATCH: usize = 32;
 
+/// Delivers consecutive catalog-ordered batches with local failure positions.
+/// Each successful callback consumes its whole batch.
 pub(crate) fn with_owner_batches(
     wanted: impl Iterator<Item = Wanted>,
-    mut resolve: impl FnMut(&mut dyn Iterator<Item = (usize, Wanted)>) -> Result<(), CatalogError>,
+    mut resolve: impl FnMut(&mut dyn Iterator<Item = OrderedOwner>) -> Result<(), CatalogError>,
 ) -> Result<(), CatalogError> {
     let mut ordered = in_catalog_order(wanted).map(|(_, owner)| owner);
     while let Some(first) = ordered.next() {
@@ -181,8 +187,9 @@ impl UseCompaction {
     }
 }
 
+/// Resolves owners in catalog order and returns failures by the supplied positions.
 pub(super) fn resolve_ordered<'source>(
-    ordered: impl Iterator<Item = (usize, Wanted)>,
+    ordered: impl Iterator<Item = OrderedOwner>,
     cancel: Option<&CancelToken>,
     mut read: impl FnMut(
         Wanted,
@@ -208,7 +215,7 @@ pub(super) fn resolve_ordered<'source>(
 
 pub(crate) fn in_catalog_order(
     wanted: impl Iterator<Item = Wanted>,
-) -> impl Iterator<Item = (usize, Wanted)> {
+) -> impl Iterator<Item = OrderedOwner> {
     // Defer sorting until the resolver has checked cancellation.
     std::iter::once_with(move || {
         let mut indexed = wanted.enumerate();

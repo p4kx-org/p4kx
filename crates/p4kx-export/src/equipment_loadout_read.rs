@@ -22,7 +22,9 @@ use crate::loadout::alignment::AlignmentLookup;
 use crate::loadout::alignment::direct::{AlignmentCaches, CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
 use crate::loadout::ledger::{CompleteInspections, MountFlagCapture, ResolverRejections};
-use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
+use crate::loadout::resolution::{
+    self, LoadoutRetention, OrderedOwner, ResolverEvidence, UseCompaction,
+};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
@@ -349,7 +351,7 @@ impl<'query> Query<'query> {
         let mut fold = EquipmentCoverageFold::default();
         let rejections = matches!(sources.retention, LoadoutRetention::MarkerFleet)
             .then(ResolverRejections::default);
-        let mut resolve = |ordered: &mut dyn Iterator<Item = (usize, Wanted)>| {
+        let mut resolve = |ordered: &mut dyn Iterator<Item = OrderedOwner>| {
             let read = resolution::read_rows(
                 &sources.files,
                 &sources.entities,
