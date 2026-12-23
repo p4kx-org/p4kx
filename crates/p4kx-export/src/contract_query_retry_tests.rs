@@ -110,16 +110,24 @@ fn project<'source>(
     let [discarded, retained] = places(interpreter.forge)?;
     let prepared = interpreter.dependencies.prepared.clone();
     let provisional = Cell::new(true);
+    let partial = Cell::new(0);
     let observed =
         record_read::project_observed(input, &admission, &record.tree()?, options, |attempt| {
             interpreter.resolve(
-                &|context| {
+                &|context, cursor| {
                     if provisional.get() {
                         prepared.require(discarded)?;
                         provisional.set(false);
                     }
                     prepared.require(retained)?;
-                    let draft = attempt(context)?;
+                    if cursor.is_partial() {
+                        partial.set(partial.get() + 1);
+                    }
+                    let draft = attempt(context, cursor)?;
+                    assert_eq!(
+                        draft.contracts.len(),
+                        if cursor.is_partial() { 1 } else { 3 }
+                    );
                     prepared.require(retained)?;
                     Ok(draft)
                 },
@@ -127,6 +135,7 @@ fn project<'source>(
                 coverage,
             )
         })?;
+    assert_eq!(partial.get(), 2, "resume twice at the third contract");
     Ok(observed)
 }
 
@@ -170,7 +179,7 @@ fn summary_retries_stop_at_the_first_error_or_cancellation() -> TestResult {
             let [discarded, retained] = places(forge)?;
             let mut coverage = ContractQueryCoverage::default();
             let result = interpreter.resolve(
-                &|_| {
+                &|_, _| {
                     prepared.require(discarded)?;
                     if cancel {
                         token.cancel();
