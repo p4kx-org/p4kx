@@ -22,7 +22,7 @@ use super::types::{
 use super::walk::{RoomReader, RootRoomTransform, StreamContext};
 use crate::CatalogError;
 use crate::catalog_read::original::{
-    EntryCapture, EntrySoc, EntrySocEntity, OriginalDatum, PhysicalEntryRef, SocSourceFields,
+    EntryCapture, EntrySocEntity, OriginalDatum, PhysicalEntryRef, SocSourceFields,
 };
 use crate::contract_entities::Ship;
 use crate::record_header_field::RecordHeaderField;
@@ -128,33 +128,7 @@ pub(super) fn scoped<'host>(
 }
 
 impl RoomReader<'_, '_> {
-    pub(super) fn project_stream(
-        &mut self,
-        project: &mut Projection<'_, '_, '_>,
-        ship: &ShipContext,
-        coverage: &mut InteriorRoomCoverage,
-        soc: &EntrySoc<'_>,
-        route: &StreamRoute<'_>,
-    ) -> Result<(), CatalogError> {
-        for chunk in soc.chunks() {
-            routes::check_cancel(self.cancel)?;
-            match chunk {
-                Ok(chunk) => {
-                    if chunk.is_lossy() {
-                        route.note(coverage, InteriorFindingKind::LossyEntityChunk);
-                    }
-                    for entity in chunk.entities() {
-                        routes::check_cancel(self.cancel)?;
-                        self.entity(project, coverage, ship, route, &entity)?;
-                    }
-                }
-                Err(_) => route.note(coverage, InteriorFindingKind::UnreadableEntityChunk),
-            }
-        }
-        Ok(())
-    }
-
-    fn entity(
+    pub(super) fn entity(
         &mut self,
         project: &mut Projection<'_, '_, '_>,
         coverage: &mut InteriorRoomCoverage,

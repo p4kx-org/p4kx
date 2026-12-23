@@ -20,7 +20,6 @@ pub(crate) enum Activity {
     RoomOpened(usize),
     RoomXml(usize),
     RoomSoc(usize),
-    ReusedSoc(usize),
     SerializeCatalog,
 }
 

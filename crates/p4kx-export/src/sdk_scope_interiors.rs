@@ -23,12 +23,7 @@ const STREAM: &str = "a.soc";
 const OTHER: &str = "b.soc";
 
 thread_local! {
-    static REOPEN: Cell<bool> = const { Cell::new(false) };
     static STOP: Cell<bool> = const { Cell::new(false) };
-}
-
-pub(crate) fn force_reopen() -> bool {
-    REOPEN.get()
 }
 
 pub(crate) fn after_projection(cancel: Option<&CancelToken>) {
@@ -143,13 +138,13 @@ fn fixture(layout: Layout) -> TestResult<(tempfile::TempDir, Archive)> {
 }
 
 #[test]
-fn interior_stream_reuse_is_local_to_consecutive_clear_members() -> TestResult<()> {
+fn interior_stream_reads_keep_each_physical_declaration_in_order() -> TestResult<()> {
     for (layout, reads, hits, rows) in [
-        (Layout::Adjacent, &[0, 1][..], 1, 2),
-        (Layout::Encrypted, &[0, 1, 1], 0, 2),
+        (Layout::Adjacent, &[0, 1, 1][..], 1, 2),
+        (Layout::Encrypted, &[0, 1, 1], 1, 2),
         (Layout::Interleaved, &[0, 1, 2, 1], 0, 3),
         (Layout::Siblings, &[0, 0, 1, 0, 1], 0, 2),
-        (Layout::Failed, &[0, 1, 1], 0, 0),
+        (Layout::Failed, &[0, 1, 1], 1, 0),
     ] {
         let (_folder, archive) = fixture(layout)?;
         let session =
@@ -164,13 +159,9 @@ fn interior_stream_reuse_is_local_to_consecutive_clear_members() -> TestResult<(
             })
             .collect();
         assert_eq!(actual, reads, "{layout:?} {events:?}");
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| matches!(event, Activity::ReusedSoc(1)))
-                .count(),
-            hits
-        );
+        let mut counts = Counts::default();
+        counts.record(&events);
+        assert_eq!(counts.consecutive, hits);
         assert_eq!(snapshot.rows.len(), rows);
         if matches!(layout, Layout::Failed) {
             let room = snapshot.coverage.rows.first().ok_or("coverage")?;
@@ -203,11 +194,6 @@ fn cancellation_after_the_first_projection_precedes_the_next_declaration() -> Te
             .count(),
         1
     );
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, Activity::ReusedSoc(_)))
-    );
     Ok(())
 }
 
@@ -216,18 +202,24 @@ struct Counts {
     rooms: usize,
     xml: usize,
     soc: usize,
-    reused: usize,
+    consecutive: usize,
     payloads: usize,
 }
 
 impl Counts {
     fn record(&mut self, events: &[Activity]) {
+        let mut previous = None;
         for event in events {
             match event {
-                Activity::RoomOpened(_) => self.rooms += 1,
+                Activity::RoomOpened(_) => {
+                    self.rooms += 1;
+                    previous = None;
+                }
                 Activity::RoomXml(_) => self.xml += 1,
-                Activity::RoomSoc(_) => self.soc += 1,
-                Activity::ReusedSoc(_) => self.reused += 1,
+                Activity::RoomSoc(index) => {
+                    self.soc += 1;
+                    self.consecutive += usize::from(previous.replace(index) == Some(index));
+                }
                 Activity::ReadEntry(_) => self.payloads += 1,
                 Activity::Stage(_) | Activity::SerializeCatalog => {}
             }
@@ -235,11 +227,12 @@ impl Counts {
     }
 }
 
-fn benchmark(reopen: bool) -> TestResult<()> {
+#[test]
+#[ignore = "timing of scoped room traversal"]
+fn bench_interior_rooms() -> TestResult<()> {
     let mut counts = Counts::default();
     let mut elapsed = std::time::Duration::ZERO;
     let mut rows = 0;
-    REOPEN.set(reopen);
     for layout in [
         Layout::Adjacent,
         Layout::Encrypted,
@@ -258,9 +251,9 @@ fn benchmark(reopen: bool) -> TestResult<()> {
         }
         elapsed += start.elapsed();
     }
-    REOPEN.set(false);
     assert_eq!(rows, 256 * 9);
     assert_eq!(counts.payloads, counts.xml + counts.soc);
+    assert_eq!(counts.consecutive, 2 * 256);
     writeln!(
         std::io::stderr().lock(),
         "BENCH interior {counts:?} rows={rows} time_us={}",
@@ -270,30 +263,8 @@ fn benchmark(reopen: bool) -> TestResult<()> {
 }
 
 #[test]
-#[ignore = "timing control with stream reuse disabled"]
-fn bench_interior_rooms_reopen() -> TestResult<()> {
-    benchmark(true)
-}
-
-#[test]
-#[ignore = "timing of scoped room traversal"]
-fn bench_interior_rooms_reuse() -> TestResult<()> {
-    benchmark(false)
-}
-
-#[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn installed_interior_room_reads() -> TestResult<()> {
-    installed(false)
-}
-
-#[test]
-#[ignore = "real Archive: control with forced stream reads"]
-fn installed_interior_room_control() -> TestResult<()> {
-    installed(true)
-}
-
-fn installed(reopen: bool) -> TestResult<()> {
     let archive = Archive::open_with_key(
         p4kx_testkit::real_archive_path()?,
         Some(p4kx_testkit::real_archive_key()?),
@@ -301,12 +272,10 @@ fn installed(reopen: bool) -> TestResult<()> {
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
-    REOPEN.set(reopen);
     let start = std::time::Instant::now();
     let (summary, events) =
         observe(|| parsed.visit_facility_interior_placements::<CatalogError>(None, |_| Ok(())))?;
     let elapsed = start.elapsed();
-    REOPEN.set(false);
     let mut counts = Counts::default();
     counts.record(&events);
     writeln!(
