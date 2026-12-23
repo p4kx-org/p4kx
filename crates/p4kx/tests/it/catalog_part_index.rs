@@ -116,14 +116,14 @@ fn explicit_languages_complete_a_localized_part_but_defaults_include_missing_sou
     let (status, data) = run(&["--language", "en", "--language", "de"])?;
     assert_eq!(status, Some(0), "both translations are present");
     assert_eq!(data["summary"]["complete"], true, "all requested fields");
-    check_localized_row(&data["rows"][0]);
+    check_localized_row(&data["rows"][0])?;
     let (status, default) = run(&[])?;
     assert_eq!(status, Some(1), "absent supported languages");
     check_missing_languages(&default);
     Ok(())
 }
 
-fn check_localized_row(row: &Value) {
+fn check_localized_row(row: &Value) -> TestResult {
     assert_eq!(
         row["guid"], "00000000-0000-0000-0000-000000000007",
         "canonical identity"
@@ -138,10 +138,14 @@ fn check_localized_row(row: &Value) {
         "clear language sources"
     );
     for (code, text) in [("en", "Power"), ("de", "Strom")] {
-        let forms = &translations["value"][code];
+        let forms = translations
+            .get("value")
+            .and_then(|values| values.get(code))
+            .ok_or("missing requested translation")?;
         assert_eq!(forms["sourceText"], marker(text), "source {code}");
         assert_eq!(forms["displayText"], marker(text), "display {code}");
     }
+    Ok(())
 }
 
 fn check_missing_languages(default: &Value) {
@@ -153,8 +157,8 @@ fn check_missing_languages(default: &Value) {
     );
     assert_eq!(summary["complete"], false, "missing translations");
     assert_eq!(
-        summary["items"]["coverage"]["incompleteFields"],
-        json!([0]),
+        summary.pointer("/items/coverage/incompleteFields"),
+        Some(&json!([0])),
         "physical coverage"
     );
 }
