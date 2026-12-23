@@ -223,6 +223,7 @@ fn ship_facilities_keep_ambiguous_room_coverage() -> TestResult {
 fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestResult {
     for (case, count, attached) in [
         (fixture::Case::Direct, 2, false),
+        (fixture::Case::RepeatedStream, 4, false),
         (fixture::Case::ItemRooms, 4, true),
         (fixture::Case::HelperFrame, 2, false),
         (fixture::Case::HelperRepeatsRotation, 2, false),

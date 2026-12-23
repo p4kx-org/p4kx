@@ -4,7 +4,10 @@
 use std::collections::BTreeSet;
 
 use p4kx_assembly::ChildContainerPath;
-use p4kx_extraction::{Archive, CancelToken, Entry, PathIndex, PathKeys, SourceUse, SourceValue};
+use p4kx_extraction::{
+    Archive, CancelToken, Entry, PathIndex, PathKeys, SourceUse, SourceUses, SourceValue,
+    SourcedValue,
+};
 
 use super::types::InteriorFindingKind;
 use crate::catalog_read::original::{
@@ -159,6 +162,13 @@ impl OpenedRoom {
             .map_err(|_| InteriorFindingKind::UnreadableDescriptor))
     }
 
+    pub(super) fn can_reuse_stream(&self, read: &EntryRead) -> bool {
+        read.receipt()
+            .container_entry_index()
+            .and_then(|index| self.archive.entries().get(index))
+            .is_some_and(|entry| !entry.is_encrypted())
+    }
+
     pub(super) fn stream(
         &self,
         owner: ContainerOwner<'_>,
@@ -235,6 +245,20 @@ pub(super) struct StreamDeclaration {
     pub(super) name: AuthoredEntryPath,
     pub(super) node_index: u32,
     pub(super) selection: SourceUse,
+}
+
+impl StreamDeclaration {
+    pub(super) fn retain_name(
+        &self,
+        capture: &EntryCapture<'_>,
+        sources: &SourceUses,
+    ) -> Result<SourcedValue<String>, CatalogError> {
+        Ok(self
+            .name
+            .retain_in(capture)?
+            .map(|text| text.as_str().to_owned())?
+            .into_cell(sources))
+    }
 }
 
 pub(super) fn declared_streams(

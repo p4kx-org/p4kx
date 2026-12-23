@@ -215,9 +215,7 @@ impl RoomReader<'_, '_> {
             route: &route,
             frame,
         };
-        for stream in &streams {
-            self.stream(project, ship, coverage, &context, stream)?;
-        }
+        self.streams(project, ship, coverage, &context, &streams)?;
         let children = child::declarations(&xml, self.cancel)?;
         Ok(ActiveRoom {
             descriptor: Some(routes::physical_ref(&descriptor)?.clone()),
@@ -226,58 +224,55 @@ impl RoomReader<'_, '_> {
         })
     }
 
-    fn stream(
+    fn streams(
         &mut self,
         project: &mut Projection<'_, '_, '_>,
         ship: &ShipContext,
         coverage: &mut InteriorRoomCoverage,
         context: &StreamContext<'_>,
-        declaration: &StreamDeclaration,
+        streams: &[StreamDeclaration],
     ) -> Result<(), CatalogError> {
-        routes::check_cancel(self.cancel)?;
-        let name = declaration
-            .name
-            .retain_in(self.capture)?
-            .map(|text| text.as_str().to_owned())?
-            .into_cell(&project.origins.uses);
-        let ordinal = Some(context.route.ordinal);
-        let read = match context.opened.stream(
-            context.owner,
-            context.index,
-            self.capture,
-            declaration.name.as_str(),
-            self.cancel,
-        )? {
-            Ok(read) => read,
-            Err(kind) => {
-                coverage.note(kind, ordinal, Some(name), None);
-                return Ok(());
-            }
-        };
-        let Ok(soc) = EntrySoc::parse(&read, self.capture)? else {
-            coverage.note(
-                InteriorFindingKind::UnreadableStream,
-                ordinal,
-                Some(name),
-                None,
-            );
-            return Ok(());
-        };
-        let stream = read.receipt().payload_reference(self.capture)?;
-        let route = StreamRoute::new(context, declaration, &stream, name)?;
-        for chunk in soc.chunks() {
+        let mut pending = streams.iter().peekable();
+        while let Some(mut declaration) = pending.next() {
             routes::check_cancel(self.cancel)?;
-            match chunk {
-                Ok(chunk) => {
-                    if chunk.is_lossy() {
-                        route.note(coverage, InteriorFindingKind::LossyEntityChunk);
-                    }
-                    for entity in chunk.entities() {
-                        routes::check_cancel(self.cancel)?;
-                        self.entity(project, coverage, ship, &route, &entity)?;
-                    }
+            let mut name = declaration.retain_name(self.capture, &project.origins.uses)?;
+            let ordinal = Some(context.route.ordinal);
+            let read = match context.opened.stream(
+                context.owner,
+                context.index,
+                self.capture,
+                declaration.name.as_str(),
+                self.cancel,
+            )? {
+                Ok(read) => read,
+                Err(kind) => {
+                    coverage.note(kind, ordinal, Some(name), None);
+                    continue;
                 }
-                Err(_) => route.note(coverage, InteriorFindingKind::UnreadableEntityChunk),
+            };
+            let Ok(soc) = EntrySoc::parse(&read, self.capture)? else {
+                coverage.note(
+                    InteriorFindingKind::UnreadableStream,
+                    ordinal,
+                    Some(name),
+                    None,
+                );
+                continue;
+            };
+            loop {
+                let stream = read.receipt().payload_reference(self.capture)?;
+                let route = StreamRoute::new(context, declaration, &stream, name)?;
+                self.project_stream(project, ship, coverage, &soc, &route)?;
+                let Some(next) = pending.next_if(|next| {
+                    next.name.as_str() == declaration.name.as_str()
+                        && context.opened.can_reuse_stream(&read)
+                }) else {
+                    break;
+                };
+                routes::check_cancel(self.cancel)?;
+                declaration = next;
+                name = declaration.retain_name(self.capture, &project.origins.uses)?;
+                read.receipt().attempted_payload()?;
             }
         }
         Ok(())
