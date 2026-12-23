@@ -359,15 +359,8 @@ const fn slot(kind: EntityKind) -> Option<usize> {
 /// Returns whether every term, in lower case, occurs in the class name or the record path of the
 /// Entity, ignoring ASCII case.
 pub(super) fn matches(entry: &EntitySummary, terms: &[String]) -> bool {
-    terms
-        .iter()
-        .all(|term| contains(entry.class_name(), term) || contains(entry.record_path(), term))
-}
-
-fn contains(haystack: &str, term: &str) -> bool {
-    let (haystack, term) = (haystack.as_bytes(), term.as_bytes());
-    term.is_empty()
-        || haystack
-            .windows(term.len())
-            .any(|window| window.eq_ignore_ascii_case(term))
+    let mut search = crate::ascii_search::AsciiSearch::default();
+    terms.iter().all(|term| {
+        search.contains(entry.class_name(), term) || search.contains(entry.record_path(), term)
+    })
 }
