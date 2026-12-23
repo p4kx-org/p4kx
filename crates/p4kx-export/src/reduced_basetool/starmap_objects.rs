@@ -9,12 +9,12 @@ use serde::{Serialize, Serializer};
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
+use super::jurisdictions::NamedJurisdictions;
 use super::number::Number;
 use super::record_identity::RecordIdentity;
 use super::record_link::RecordLink;
 use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
-use super::starmap_definitions::DefinitionFamily;
 use crate::catalog_queries::starmap::{
     StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
     StarmapDefinitionSnapshot, StarmapObjectDefinition, StarmapObjectLinks, StarmapQuantumTravel,
@@ -22,7 +22,7 @@ use crate::catalog_queries::starmap::{
 };
 use crate::catalog_queries::{CatalogRecordSelection, GameTextRef, ParsedCatalogQueries};
 use crate::catalog_query_session;
-use crate::catalog_rows::staged::StagedCatalogRows;
+use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::resource_float::ResourceFloat64;
 use crate::resource_number::ResourceNumber;
 use crate::source_value_catalog::SourceRecordReference;
@@ -34,13 +34,19 @@ pub(super) struct Dependencies<'staged> {
     pub(super) amenities: &'staged RecordTargets,
 }
 
+pub(super) struct Objects {
+    pub(super) table: StagedCatalogTable,
+    pub(super) targets: RecordTargets,
+    pub(super) jurisdictions: NamedJurisdictions,
+}
+
 pub(super) fn collect(
     parsed: &ParsedCatalogQueries<'_>,
     dependencies: &Dependencies<'_>,
     scratch: &Path,
     cancel: Option<&CancelToken>,
     texts: &mut SelectedTexts,
-) -> Result<DefinitionFamily, ReducedError> {
+) -> Result<Objects, ReducedError> {
     let selection = StarmapDefinitionSelection::new(
         StarmapDefinitionFamily::Objects,
         CatalogRecordSelection::All,
@@ -56,7 +62,7 @@ fn stage(
     scratch: &Path,
     cancel: Option<&CancelToken>,
     texts: &mut SelectedTexts,
-) -> Result<DefinitionFamily, ReducedError> {
+) -> Result<Objects, ReducedError> {
     let StarmapDefinitionRows::Objects(rows) = &snapshot.rows else {
         return Err(ReducedError::IncompleteScope(PATH));
     };
@@ -72,9 +78,13 @@ fn stage(
         targets.insert(PATH, header)?;
     }
 
+    let mut jurisdictions = NamedJurisdictions::default();
     let mut references = TextRefs::default();
     let mut output = StagedCatalogRows::new(scratch, cancel);
     for source in rows {
+        if let Some(link) = source.links.jurisdiction.value() {
+            jurisdictions.add(link)?;
+        }
         output.append(&Object::read(
             source,
             dependencies,
@@ -90,7 +100,11 @@ fn stage(
         &snapshot.game_texts,
         cancel,
     )?;
-    Ok(DefinitionFamily { table, targets })
+    Ok(Objects {
+        table,
+        targets,
+        jurisdictions,
+    })
 }
 
 #[derive(Serialize)]
@@ -100,6 +114,7 @@ struct Object<'read> {
     identity: RecordIdentity<'read>,
     name: Cell<&'read GameTextRef>,
     description: Cell<&'read GameTextRef>,
+    nav_icon: Cell<&'read str>,
     size: Cell<DisplaySize<'read>>,
     #[serde(flatten)]
     links: Links<'read>,
@@ -123,6 +138,7 @@ impl<'read> Object<'read> {
             identity: (&source.source).into(),
             name,
             description,
+            nav_icon: completeness::cell(PATH, &source.display.nav_icon)?.map(|label| *label),
             size: completeness::cell(PATH, &source.display.size)?.map(DisplaySize),
             links: Links::read(&source.links, dependencies, objects)?,
             visibility: Visibility::read(&source.visibility)?,

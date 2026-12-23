@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use p4kx_extraction::Guid;
 
 use super::ReducedError;
+use super::component::ComponentKey;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::variant_target::VariantTarget;
 use crate::{CatalogError, ExportAccountingError};
@@ -56,12 +57,24 @@ impl RecordTargets {
         Ok(())
     }
 
-    pub(super) fn contains_index(&self, index: u32) -> bool {
-        self.records.contains_key(&index)
+    /// Skips unselected owners but rejects a different Item at the same physical Record.
+    pub(super) fn contains_owner(
+        &self,
+        path: &'static str,
+        key: ComponentKey,
+    ) -> Result<bool, ReducedError> {
+        match self.records.get(&key.record) {
+            None => Ok(false),
+            Some(guid) if *guid == key.guid.get() => Ok(true),
+            Some(_) => Err(ReducedError::UnresolvedRecordLink {
+                path,
+                index: key.record,
+            }),
+        }
     }
 
     pub(super) fn verify_index(&self, path: &'static str, index: u32) -> Result<(), ReducedError> {
-        if !self.contains_index(index) {
+        if !self.records.contains_key(&index) {
             return Err(ReducedError::UnresolvedRecordLink { path, index });
         }
         Ok(())

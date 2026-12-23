@@ -5,8 +5,9 @@ use serde_json::{Map, Value, json};
 
 use super::super::selected_tables::{Selection, is_staged_dataset};
 use super::super::{
-    ammo_containers, flight, location_inventories, mining_lasers, missile_tables,
-    mission_localities, power_globals, power_pools, resource_containers, turret_health,
+    ammo_containers, explosive_payloads, flight, jurisdictions, location_inventories,
+    mining_lasers, missile_tables, mission_localities, power_globals, power_pools,
+    resource_containers, turret_health,
 };
 use super::{CONNECTIONS, closed_object, plan};
 
@@ -27,28 +28,31 @@ pub(super) fn completeness() -> Value {
 }
 
 /// Couples table presence to the ordered scope and coverage for each wire profile.
+#[must_use]
 pub(super) fn profiles() -> Value {
-    let equipment: Vec<_> = plan::SELECTION
-        .into_iter()
-        .filter(|path| !LOADOUT.contains(path))
-        .collect();
-    let previous: Vec<_> = equipment
-        .iter()
-        .copied()
-        .filter(|path| !ADDITIONS.contains(path))
-        .collect();
-    let initial: Vec<_> = previous
-        .iter()
-        .copied()
-        .filter(|path| *path != location_inventories::PATH)
-        .collect();
+    let loadout = without(&plan::SELECTION, &SUPPLEMENTS);
+    let equipment = without(&loadout, &LOADOUT);
+    let previous = without(&equipment, &ADDITIONS);
+    let initial = without(&previous, &[location_inventories::PATH]);
     json!({"oneOf": [
         manifests(&plan::SELECTION),
+        manifests(&loadout),
         manifests(&equipment),
         manifests(&previous),
         manifests(&initial)
     ]})
 }
+
+#[must_use]
+fn without(paths: &[&'static str], removed: &[&str]) -> Vec<&'static str> {
+    paths
+        .iter()
+        .copied()
+        .filter(|path| !removed.contains(path))
+        .collect()
+}
+
+const SUPPLEMENTS: [&str; 2] = [explosive_payloads::BOMBS, jurisdictions::PATH];
 
 const LOADOUT: [&str; 5] = [
     flight::IFCS,
@@ -61,15 +65,16 @@ const LOADOUT: [&str; 5] = [
 const ADDITIONS: [&str; 6] = [
     ammo_containers::PATH,
     mining_lasers::PATH,
-    missile_tables::EXPLOSIVES,
+    explosive_payloads::MISSILES,
     missile_tables::CONFIGS,
     resource_containers::PATH,
     mission_localities::PATH,
 ];
 
 fn versioned() -> impl Iterator<Item = &'static str> {
-    LOADOUT
+    SUPPLEMENTS
         .into_iter()
+        .chain(LOADOUT)
         .chain(ADDITIONS)
         .chain([location_inventories::PATH])
 }

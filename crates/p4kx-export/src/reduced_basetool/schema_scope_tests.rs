@@ -7,6 +7,8 @@ use super::{TestResult, basetool_catalog_schema, fixture};
 
 const INVENTORIES: &str = "placements.locationInventories";
 
+const SUPPLEMENTS: [&str; 2] = ["configurations.bombs", "definitions.jurisdictions"];
+
 const LOADOUT: [&str; 5] = [
     "configurations.ifcs",
     "configurations.thrusters",
@@ -46,12 +48,19 @@ fn remove_manifests(catalog: &mut Value, path: &str) -> TestResult {
     Ok(())
 }
 
+fn remove(catalog: &mut Value, paths: &[&str]) -> TestResult {
+    for path in paths {
+        remove_table(catalog, path)?;
+        remove_manifests(catalog, path)?;
+    }
+    Ok(())
+}
+
 fn legacy() -> TestResult<Value> {
     let mut document = fixture()?;
     let catalog = &mut document["catalog"];
-    for path in ADDITIONS.into_iter().chain(LOADOUT) {
-        remove_table(catalog, path)?;
-        remove_manifests(catalog, path)?;
+    for paths in [&SUPPLEMENTS[..], &LOADOUT, &ADDITIONS] {
+        remove(catalog, paths)?;
     }
     set_loadout_selection(catalog, "shipAndVehicleRoots")?;
     Ok(document)
@@ -69,16 +78,27 @@ fn set_loadout_selection(catalog: &mut Value, selection: &str) -> TestResult {
 }
 
 #[test]
-fn the_equipment_profile_keeps_all_loadouts_without_flight_or_power_tables() -> TestResult {
+fn the_loadout_profiles_keep_all_roots_without_later_tables() -> TestResult {
     let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
     let mut document = fixture()?;
-    for path in LOADOUT {
-        remove_table(&mut document["catalog"], path)?;
-        remove_manifests(&mut document["catalog"], path)?;
+    for (removed, paths, coverage) in [(&SUPPLEMENTS[..], 88, 77), (&LOADOUT, 83, 72)] {
+        let catalog = &mut document["catalog"];
+        remove(catalog, removed)?;
+        for (member, length) in [("/exportHealth/scope", paths), ("/completeness", coverage)] {
+            let entries = catalog.pointer(member).and_then(Value::as_array);
+            assert_eq!(entries.map(Vec::len), Some(length), "{member}");
+        }
+        assert!(
+            validator.is_valid(&document),
+            "{paths} paths with all roots"
+        );
+        set_loadout_selection(&mut document["catalog"], "shipAndVehicleRoots")?;
+        assert!(
+            !validator.is_valid(&document),
+            "{paths} paths with ship roots only"
+        );
+        set_loadout_selection(&mut document["catalog"], "all")?;
     }
-    assert!(validator.is_valid(&document));
-    set_loadout_selection(&mut document["catalog"], "shipAndVehicleRoots")?;
-    assert!(!validator.is_valid(&document));
     Ok(())
 }
 
@@ -141,10 +161,12 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
     let catalog = &document["catalog"];
     for (path, selection) in [
         ("configurations.ammoContainers", "all"),
+        ("configurations.bombs", "bombItems"),
         ("configurations.explosives", "missileItems"),
         ("configurations.miningLasers", "miningLaserItems"),
         ("configurations.missileConfigurations", "all"),
         ("configurations.resourceContainers", "fuelTankOwners"),
+        ("definitions.jurisdictions", "starmapObjectJurisdictions"),
         ("definitions.missionLocalities", "contractLocalities"),
         ("loadouts", "all"),
     ] {
@@ -156,7 +178,8 @@ fn rejects_partial_extensions_and_mismatched_selection() -> TestResult {
             .ok_or("expected coverage entry")?;
         assert_eq!(row["selection"], selection, "selection for {path}");
     }
-    for path in ADDITIONS.into_iter().chain(LOADOUT) {
+    let paths = SUPPLEMENTS.into_iter().chain(ADDITIONS).chain(LOADOUT);
+    for path in paths {
         let mut missing = document.clone();
         remove_table(&mut missing["catalog"], path)?;
         assert!(!validator.is_valid(&missing), "missing {path}");

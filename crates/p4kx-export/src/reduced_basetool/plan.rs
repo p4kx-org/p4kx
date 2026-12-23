@@ -7,17 +7,18 @@ pub(super) const LOCALES: [Language; 2] = [Language::English, Language::German];
 
 pub(super) const FORMAT: &str = "p4kx-basetool-catalog";
 pub(super) const FORMAT_VERSION: u32 = 1;
-pub(super) const SELECTION: [&str; 88] = [
+pub(super) const SELECTION: [&str; 90] = [
     "completeness",
     "configurations",
     "configurations.ammoContainers",
     "configurations.attachableModifiers",
     "configurations.blueprintTiers",
+    super::explosive_payloads::BOMBS,
     "configurations.cargoLoadingGlobals",
     "configurations.clothing",
     "configurations.craftingGlobal",
     "configurations.durability",
-    "configurations.explosives",
+    super::explosive_payloads::MISSILES,
     "configurations.facilities",
     "configurations.ifcs",
     "configurations.itemAttachmentConstraints",
@@ -56,6 +57,7 @@ pub(super) const SELECTION: [&str; 88] = [
     "definitions.factions",
     "definitions.gameplayProperties",
     "definitions.items",
+    super::jurisdictions::PATH,
     "definitions.manufacturers",
     "definitions.missionLocalities",
     "definitions.reputationContexts",

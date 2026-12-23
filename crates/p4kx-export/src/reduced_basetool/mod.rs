@@ -47,6 +47,7 @@ mod dismantle_processes;
 mod document;
 mod durability;
 mod entities;
+mod explosive_payloads;
 mod faction_reputations;
 mod factions;
 mod flight;
@@ -56,6 +57,7 @@ mod item;
 mod item_definitions;
 mod jump_inventory;
 mod jump_point_configuration;
+mod jurisdictions;
 mod loadout_fields;
 mod location_inventories;
 mod manufacturer;
@@ -182,6 +184,8 @@ mod shield_salvage_tests;
 mod ship_equipment_tests;
 #[cfg(test)]
 mod starmap_definitions_tests;
+#[cfg(test)]
+mod starmap_objects_fixture;
 #[cfg(test)]
 mod starmap_objects_tests;
 #[cfg(test)]

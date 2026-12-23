@@ -7,11 +7,13 @@ below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
 published paths below and the scope recorded in each document. The current scope covers
-88 paths and 77 completeness entries.
+90 paths and 79 completeness entries.
 The remaining paths describe metadata and containers. Version 1 readers can
 detect additions by path or field presence. A missing path in an earlier export
-does not establish an empty dataset. The schema also accepts the complete 83-path profile with all Loadouts and 72 entries, and the two complete
-profiles with `shipAndVehicleRoots` Loadouts, with location inventories
+does not establish an empty dataset. The schema also accepts the complete 88-path
+profile without `bombs` and `jurisdictions` and with 77 entries, the complete
+83-path profile with all Loadouts and 72 entries, and the two complete profiles
+with `shipAndVehicleRoots` Loadouts, with location inventories
 (77 paths and 66 entries) or without them (76 paths and 65 entries). The
 tables, scope and coverage must agree. Update pinned strict validators before importing the
 extended profile.
@@ -52,16 +54,18 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 88 accepted dataset and container
-  paths. `catalog.completeness` lists the 77 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 90 accepted dataset and container
+  paths. `catalog.completeness` lists the 79 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all` unless
   the table has a narrower scope.
   `contractLocalities` selects referenced mission localities, `fuelTankOwners`
   selects resource containers on fuel tank Records, `miningLaserItems`
   selects lasers with matching physical Item definitions, `missileItems` selects
-  the matching subset of `explosives`, and `boundStarmapObjects` selects bound
-  Starmap Placements. The text and pledge snapshots, source metadata and section
-  containers use the overall scope.
+  the matching subset of `explosives`, `bombItems` selects bomb slots with
+  matching physical Item definitions, `starmapObjectJurisdictions` selects the
+  Records of the exact type `Jurisdiction` that exported Starmap Objects name,
+  and `boundStarmapObjects` selects bound Starmap Placements. The text and pledge
+  snapshots, source metadata and section containers use the overall scope.
 - The top-level data leaves are arrays. Child datasets in `configurations`,
   `declarations`, `definitions`, `placements` and `projections` have
   `availability` and `rows`. An absent source family has an empty row array.
@@ -202,11 +206,12 @@ to report its canonical coverage for these Loadouts.
 | `ammoContainers` | Each physical Item container with `ownerGuid`, `ownerRecordIndex`, `componentOrdinal` and the sourced `initialAmmoCount`, `maxAmmoCount` and `maxRestockCount` cells. Preserve repeated components, zero counts and absence. |
 | `attachableModifiers` | Salvage multipliers and extraction efficiency, including ordered modifiers under item-port traversal, and source types for untyped entries. |
 | `blueprintTiers` | Every tier, craft time, required and optional material costs, quantity distinctions, resource and item links, count, quality, options, slot debug name, quantity context, modifier property GUIDs and ranges. Research and unlock data are optional. |
+| `bombs` | Every `bomb` slot of the full catalog's `explosives` on an exported Item. Test and template Records outside the Item catalog are excluded. The [row has the shape of an `explosives` row](#bomb-payloads) with the `bomb` variant. |
 | `cargoLoadingGlobals` | Base loading and unloading times, box-size times by SCU and cargo-deck loading time per SCU. |
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
 | `craftingGlobal` | Dismantle resource blacklist. Entity-class blacklist and default-known blueprints are optional. |
 | `durability` | Item health. |
-| `explosives` | Only the matching `missileConfigurations` slots. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
+| `explosives` | Only the matching `missileConfigurations` slots. Availability follows `missileConfigurations` even when other explosive types are declared. Keep `configuration` with the `missile` variant and its `armTime`, `projectileProximity` and `explosionParams` cells. Retain the authored damage variant and explicit channels, `minRadius`, `maxRadius`, `minPhysRadius` and `maxPhysRadius`. |
 | `facilities` | CargoGrid kind, SCU capacity, `miningOnly` and `invisible`. Keep the physical configuration keys used by placement links. |
 | `itemAttachmentConstraints` | Authored rules used for fitting parts, including restrictions on types, sizes and tags. |
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
@@ -291,6 +296,20 @@ The rapid action on `TOAG_LaserGatling_S2` joins to
 0.0375. The 173 Bullet declarations under `ammoparams/vehicle` have null
 `damageDropParams` pointers. A null pointer supplies no falloff curve.
 
+### Bomb payloads
+
+Join each `configurations.bombs.rows[]` entry to `definitions.items` through
+`ownerRecordIndex` and `ownerGuid`. Keep `componentOrdinal` to distinguish
+repeated components. `configuration.value.type` is `bomb`, and its `value` has
+the same `armTime`, `projectileProximity` and `explosionParams` cells as a
+missile in `explosives`, including the damage variant and the four radii.
+States and markers follow the full catalog. The full catalog keeps both
+variants in `explosives`. Here `explosives` holds missiles only, so a reader of
+missiles needs no change. Drag, drop angle and altitude settings stay in the
+full catalog. Older exports can omit the table. `availability` follows the bomb
+component alone. A Build that does not declare it reports `absent`, and one
+without a bomb on an exported Item reports `available` with no rows.
+
 ### Mining laser values
 
 `miningLaserModifiers.value` includes `isOptimalRateGood`, `laserInstability`,
@@ -331,6 +350,7 @@ selected data.
 | `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. Cargo attachments also carry `inventoryOccupancyVolume` and `inventoryOccupancyDimensions`. |
+| `jurisdictions` | Every Record of the exact type `Jurisdiction` that a `starmapObjects` row names, with its Record index and public `name`. Join the object's `jurisdiction.value` by `targetRecordIndex` and `guid`. A link whose `status` is not `present`, or whose `targetType` is a type derived from `Jurisdiction`, has no row. Its `status`, `targetType` and `recordPath` show the gap. Only linked Records are read. An unreadable linked Record fails the export with its Record index. A jurisdiction that no object names is left out, as are the [law and prison settings](catalog-law.md) of the full catalog. |
 | `manufacturers` | Code, names and description. |
 | `missionLocalities` | Physical Records referenced by contract `localityGuids`, with GUID, Record index, `recordName` and ordered `availableLocations` links to `starmapObjects`. Preserve repeated slots and nulls. Use the starmap object's name for display. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
@@ -342,8 +362,18 @@ selected data.
 | `resourceTypes` | Name, density, refined version, groups, default cargo containers, packaging validation, thumbnail paths and entity, and resource properties. |
 | `shopInventories` | Shop ID and ordered inventory IDs, buy and sell prices, current and maximum stock. These values describe design data. |
 | `starmapAmenities` | Name. |
-| `starmapObjects` | Names, description, type, parent, size, visibility, [obstruction, arrival and adoption radii in metres by convention](catalog-starmap-definitions.md#quantum-travel-radius-units), travel block, amenities, jurisdiction and affiliation. |
+| `starmapObjects` | Names, description, [navigation icon](#navigation-icon), type, parent, size, visibility, [obstruction, arrival and adoption radii in metres by convention](catalog-starmap-definitions.md#quantum-travel-radius-units), travel block, amenities, jurisdiction and affiliation. |
 | `starmapTypes` | Name, classification, quantum destination validity and obstacle policy. |
+
+### Navigation icon
+
+Read `navIcon` on each `definitions.starmapObjects.rows[]` entry as a sourced
+cell. It carries the authored `NavPointIconEnum` label with the state and marker
+of the full catalog. The labels come from the Archive and form an open set. A
+label unknown to the consumer stays `present` in its original spelling. A Build
+whose `StarMapObject` declares no `navIcon` yields `absent` with a null value.
+Older exports can omit the member. The label is neither a media reference nor a
+game text. It does not establish the object's type or its services.
 
 ### Cargo container measurements
 

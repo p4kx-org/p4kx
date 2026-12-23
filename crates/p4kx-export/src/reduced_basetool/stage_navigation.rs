@@ -11,8 +11,8 @@ use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::starmap_objects::Dependencies;
 use super::{
-    jump_point_configuration, location_inventories, quantum_drives, starmap_definitions,
-    starmap_objects, starmap_placements,
+    jump_point_configuration, jurisdictions, location_inventories, quantum_drives,
+    starmap_definitions, starmap_objects, starmap_placements,
 };
 use crate::StarmapTraversalBudget;
 use crate::catalog_queries::ParsedCatalogQueries;
@@ -43,6 +43,10 @@ pub(super) fn stage(
     tables.table(starmap_definitions::TYPES, types.table)?;
     tables.table(starmap_definitions::AMENITIES, amenities.table)?;
     tables.table(starmap_objects::PATH, objects.table)?;
+    tables.table(
+        jurisdictions::PATH,
+        jurisdictions::collect(parsed, objects.jurisdictions, scratch, cancel, texts)?,
+    )?;
     tables.table(starmap_placements::PATH, navigation.placements)?;
     tables.jumps(navigation.jumps)?;
     tables.table(

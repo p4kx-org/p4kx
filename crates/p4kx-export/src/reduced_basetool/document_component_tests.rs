@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::fs::File;
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use p4kx_extraction::{Archive, ArchiveWatch};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestStruct, TestType,
-    TestValue, entity_schema, test_key,
+    TestValue,
 };
 use serde_json::{Value, json};
 
@@ -21,16 +22,25 @@ const GUIDANCE: &str = "SGuidanceAndControlParams";
 const TARGETING: &str = "STargetingParams";
 const EXPLOSION: &str = "ExplosionParams";
 
+#[path = "bomb_tests.rs"]
+mod bombs;
 #[path = "mining_laser_tests.rs"]
 mod mining_lasers;
 
-fn component_document(data: Vec<u8>) -> TestResult<Value> {
-    let scratch = tempfile::tempdir()?;
-    let input = scratch.path().join("Data.p4k");
+fn component_archive(scratch: &Path, data: Vec<u8>) -> TestResult<Archive> {
+    let input = scratch.join("Data.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Game2.dcb", data).encrypted())
         .write_to(&input)?;
-    let archive = Archive::open_with_key(input, Some(test_key()))?;
+    Ok(Archive::open_with_key(
+        input,
+        Some(p4kx_testkit::test_key()),
+    )?)
+}
+
+fn component_document(data: Vec<u8>) -> TestResult<Value> {
+    let scratch = tempfile::tempdir()?;
+    let archive = component_archive(scratch.path(), data)?;
     let output = scratch.path().join("catalog.json.zst");
     let (_, file) = crate::write_basetool_catalog_file(
         &archive,
@@ -151,7 +161,7 @@ fn database() -> Vec<u8> {
                 .value("maxRestockCount", TestValue::UInt32(0)),
         )
     };
-    entity_schema(DataForgeBuilder::new().version(8))
+    p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .structure(
             component(CONTAINER)
                 .field("maxAmmoCount", TestType::Int32)

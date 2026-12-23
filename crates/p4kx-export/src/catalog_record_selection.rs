@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::borrow::Cow;
+
 use p4kx_extraction::{CancelToken, DataForge, Guid, Record};
 
 use crate::CatalogError;
@@ -67,7 +69,7 @@ impl CatalogRecordSelection {
 pub(crate) enum RecordVisit<'selection> {
     Records(CatalogRecordSelection),
     Indices {
-        indices: &'selection [u32],
+        indices: Cow<'selection, [u32]>,
         missing: &'selection mut Vec<u32>,
     },
 }
@@ -89,7 +91,7 @@ impl RecordVisit<'_> {
             Self::Records(selection) => selection.try_for_each(forge, cancel, read),
             Self::Indices { indices, missing } => {
                 checkpoint(cancel)?;
-                let mut indices = indices.to_vec();
+                let mut indices = indices.into_owned();
                 indices.sort_unstable();
                 indices.dedup();
                 for index in indices {
