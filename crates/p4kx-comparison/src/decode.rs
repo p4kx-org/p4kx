@@ -224,14 +224,39 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Option<String> {
     (!text.contains('\0')).then_some(text)
 }
 
+const BLOCK_BYTES: usize = 64 * 1024;
+
+#[expect(
+    clippy::naive_bytecount,
+    reason = "count bounded blocks with the standard library and stop at the line limit"
+)]
 fn exceeds_lines(text: &[u8], limit: usize) -> bool {
-    text.split_inclusive(|&byte| byte == b'\n')
-        .nth(limit)
-        .is_some()
+    if text.len() <= limit {
+        return false;
+    }
+    let mut lines = usize::from(!text.ends_with(b"\n"));
+    for block in text.chunks(BLOCK_BYTES) {
+        lines += block.iter().filter(|&&byte| byte == b'\n').count();
+        if lines > limit {
+            return true;
+        }
+    }
+    false
 }
 
 #[test]
 fn a_trailing_newline_does_not_start_an_extra_line() {
+    let mut block = vec![b'\n'; BLOCK_BYTES];
+    assert!(!exceeds_lines(&block, BLOCK_BYTES), "terminated block");
+    block.push(b'a');
+    assert!(
+        exceeds_lines(&block, BLOCK_BYTES),
+        "additional unterminated line"
+    );
+    assert!(
+        !exceeds_lines(&block, BLOCK_BYTES + 1),
+        "last line counted once"
+    );
     for (text, lines) in [("", 0), ("\r", 1), ("a\r\n", 1), ("a\nb", 2), ("\n\n", 2)] {
         for limit in 0..=2 {
             assert_eq!(

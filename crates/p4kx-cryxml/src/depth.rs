@@ -41,17 +41,22 @@ pub(crate) fn check_text_depth_with_limit(text: &str, limit: usize) -> Result<()
     let bytes = text.as_bytes();
     let mut depth = 0_usize;
     let mut at = 0;
-    while let Some(offset) = text.get(at..).and_then(|rest| rest.find('<')) {
+    while let Some(offset) = bytes.get(at..).and_then(|rest| {
+        rest.iter()
+            .take(size_of::<u64>())
+            .position(|&byte| byte == b'<')
+            .or_else(|| text.get(at..)?.find('<'))
+    }) {
         at = at.saturating_add(offset);
         let rest = bytes.get(at..).unwrap_or_default();
         if rest.starts_with(b"<!--") {
-            at = skip_past(text, at.saturating_add(4), "-->");
+            at = skip_past(bytes, at.saturating_add(4), b"-->");
         } else if rest.starts_with(b"<![CDATA[") {
-            at = skip_past(text, at.saturating_add(9), "]]>");
+            at = skip_past(bytes, at.saturating_add(9), b"]]>");
         } else if rest.starts_with(b"<?") {
-            at = skip_past(text, at.saturating_add(2), "?>");
+            at = skip_past(bytes, at.saturating_add(2), b"?>");
         } else if rest.starts_with(b"<!") {
-            at = skip_past(text, at.saturating_add(2), ">");
+            at = skip_past(bytes, at.saturating_add(2), b">");
         } else {
             let end = tag_end(bytes, at);
             let tag = bytes.get(at..end).unwrap_or_default();
@@ -69,10 +74,14 @@ pub(crate) fn check_text_depth_with_limit(text: &str, limit: usize) -> Result<()
     Ok(())
 }
 
-fn skip_past(text: &str, from: usize, needle: &str) -> usize {
-    text.get(from..)
-        .and_then(|rest| rest.find(needle))
-        .map_or(text.len(), |found| {
+fn skip_past(bytes: &[u8], from: usize, needle: &[u8]) -> usize {
+    bytes
+        .get(from..)
+        .and_then(|rest| {
+            rest.windows(needle.len())
+                .position(|window| window == needle)
+        })
+        .map_or(bytes.len(), |found| {
             from.saturating_add(found).saturating_add(needle.len())
         })
 }
