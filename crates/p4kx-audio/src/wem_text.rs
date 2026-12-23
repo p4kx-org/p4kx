@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ffi::CStr;
 use std::ops::Range;
 
 use crate::read_at::ReadAt;
 
 const BLOCK_LEN: usize = 1024;
 const CARRY_LEN: usize = 3;
+const BULK_SCAN_MIN_LEN: usize = 32;
 
 /// The observed UTF-8 validity of text bytes before the first NUL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +78,13 @@ fn scan_zstr<I: ReadAt>(input: &mut I, range: &Range<u64>) -> Result<TextScan, I
             .min(BLOCK_LEN);
         let bytes = buffer.split_at_mut(scan.carry).1.split_at_mut(len).0;
         input.read_at(offset, bytes)?;
-        let nul = bytes.iter().position(|&byte| byte == 0);
+        let nul = if bytes.len() < BULK_SCAN_MIN_LEN {
+            bytes.iter().position(|&byte| byte == 0)
+        } else {
+            CStr::from_bytes_until_nul(bytes)
+                .ok()
+                .map(|text| text.to_bytes().len())
+        };
         let observed = nul.unwrap_or(len);
         scan.observe(&mut buffer, observed, offset + observed as u64);
         if let Some(nul) = nul {
