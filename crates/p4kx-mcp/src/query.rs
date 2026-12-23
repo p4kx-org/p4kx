@@ -54,10 +54,10 @@ pub(crate) fn run(
     check_size(&query)?;
     let canonical = query.to_string();
     let (compiled, records) = compile_selection(target, &query, text, &canonical, cancel)?;
-    let selected = compiled.resume(records.records.to_vec());
-    let total = selected.len();
+    let total = records.records.len();
     page.check(total)?;
-    let rows = selected.rows_observed(page.offset()..page.offset().saturating_add(page.limit()));
+    let selected = compiled.resume(page.slice(&records.records).to_vec());
+    let rows = selected.rows_observed(0..selected.len());
     let maximum = write_rows(&compiled, &rows)?.taken;
     let response = |count, mode| {
         let prefix = rows.split_at(count).0;

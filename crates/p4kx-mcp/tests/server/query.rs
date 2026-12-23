@@ -91,6 +91,15 @@ fn query_results_page_with_a_cursor_bound_to_the_query() -> TestResult {
     assert_eq!((paths, pages), (expected, 3), "every row once, in order");
     let first = server.ok("run_query", &arguments)?;
     let cursor = first["next_cursor"].as_str().unwrap_or_default();
+    let mut next = arguments.clone();
+    next["cursor"] = json!(cursor);
+    let middle = server.ok("run_query", &next)?;
+    assert_eq!(middle["total"], 25);
+    next["cursor"] = middle["next_cursor"].clone();
+    let last = server.ok("run_query", &next)?;
+    assert_eq!(last["total"], 25);
+    assert_eq!(last["rows"], json!(rows.get(20..)));
+    assert!(last["next_cursor"].is_null());
     let message = server.error(
         "run_query",
         &json!({ "query": "from Item select size", "cursor": cursor }),
