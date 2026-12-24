@@ -34,28 +34,23 @@ fn empty_origin_fields_reuse_payloads_with_distinct_source_authority() -> TestRe
         let foreign = other.origin(&[], complete);
         let marker = complete.then_some(false);
         let decoded = FieldOrigin::from_wire(marker, Vec::new(), complete)?;
-        for origin in [&reused, &foreign, &decoded] {
-            assert!(
-                Arc::ptr_eq(&authored.fields, &origin.fields),
-                "the exact empty data is shared independently of the source inventory"
+        assert!(
+            Arc::ptr_eq(&authored.fields, &reused.fields),
+            "empty origins share the inventory's state"
+        );
+        assert_eq!(
+            sources.origin_with_origins([&reused], true)?,
+            authored,
+            "a locally shared origin retains authority"
+        );
+        for origin in [&foreign, &decoded] {
+            assert_eq!(origin, &authored, "equal empty contribution facts");
+            assert_eq!(
+                sources.origin_with_origins([origin], true),
+                Err(SourceEvidenceError::ForeignEvidence),
+                "foreign and decoded states cannot bind local fields"
             );
         }
-        let original_identity = authored
-            .identity
-            .as_ref()
-            .ok_or("original source authority")?;
-        assert!(
-            reused.belongs_to(original_identity),
-            "locally shared origin retains authority"
-        );
-        assert!(
-            !foreign.belongs_to(original_identity),
-            "shared fields grant no foreign authority"
-        );
-        assert!(
-            !decoded.belongs_to(original_identity),
-            "wire data grants no original authority"
-        );
         assert_eq!(
             serde_json::to_value(&authored)?,
             serde_json::json!({

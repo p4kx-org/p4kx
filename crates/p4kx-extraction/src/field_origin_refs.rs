@@ -159,8 +159,7 @@ impl FieldOrigin {
             return Self::unassessed(&shared.identity);
         };
         Self {
-            identity: Some(Arc::clone(&shared.identity)),
-            fields: basis.fields_with(facts),
+            fields: basis.fields_with(&shared.identity, facts),
         }
     }
 }

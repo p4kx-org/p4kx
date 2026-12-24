@@ -7,7 +7,7 @@ use crate::ProvenanceMode;
 use crate::source_inventory::SourceEncryptionState;
 use crate::source_use::{OriginUseId, SourceUseDescription, SourceUseRef, SourceUseRole};
 
-use super::{FieldOrigin, SharedFieldOrigin};
+use super::{FieldOrigin, OriginPool, SharedFieldOrigin};
 
 pub(super) struct OriginFacts {
     pub(super) contains_encrypted_source: Option<bool>,
@@ -99,11 +99,11 @@ impl OriginAccumulator {
         self.encryption = self.encryption.combine(encryption);
     }
 
-    pub(crate) fn finish(self, identity: Arc<()>) -> FieldOrigin {
+    pub(crate) fn finish(self, identity: &OriginPool) -> FieldOrigin {
         FieldOrigin::from_facts(identity, self.into_facts())
     }
 
-    pub(crate) fn finish_shared(self, identity: Arc<()>) -> SharedFieldOrigin {
+    pub(crate) fn finish_shared(self, identity: Arc<OriginPool>) -> SharedFieldOrigin {
         SharedFieldOrigin::from_facts(identity, self.into_facts())
     }
 
