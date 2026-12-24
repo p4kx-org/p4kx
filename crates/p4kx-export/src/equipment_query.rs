@@ -150,7 +150,7 @@ pub use loadout_query::{
 
 #[path = "equipment_query_batch.rs"]
 mod batch;
-pub use batch::EquipmentValues;
+pub use super::RecordValues as EquipmentValues;
 
 #[path = "equipment_ammo_query.rs"]
 mod ammo;

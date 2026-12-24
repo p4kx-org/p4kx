@@ -2076,6 +2076,17 @@ manufacturer. The returned text entries preserve the original key, source and di
 in the requested languages, and per-value encryption markers. A lookup with no admitted
 manufacturer opens no localization payloads.
 
+Use `parsed.values_only().with_manufacturer_names(selection, cancel, inspect)`
+for physical identities and full public names. For the other definition
+fields and protected descriptions use
+`parsed.values_only().with_manufacturers(selection, cancel, inspect)`.
+Both return `RecordValues` to the callback. They preserve GUID aliases, physical
+selection errors and the language selection. Names and descriptions still
+use separate text tables. The result and field origins report `unassessed`.
+Use `ManufacturerName::evidence_mode` to identify the mode even when keeping
+an individual row without its name. These calls cannot establish dependency
+completeness or encryption status.
+
 ## Contract Generator sources
 
 Use `with_contract_generators`, its `_from` form or the parsed session method to read

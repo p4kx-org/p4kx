@@ -150,7 +150,7 @@ pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
 mod values_only;
-pub use values_only::{ValueSelection, ValuesOnly};
+pub use values_only::{RecordValues, ValueSelection, ValuesOnly};
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
@@ -294,7 +294,6 @@ pub use gameplay_properties::{
     CatalogPublicName, GameplayPropertySnapshot, read_gameplay_properties,
     read_gameplay_properties_from,
 };
-
 pub use harvest_provider_presets::{
     HarvestableProviderPresetSnapshot, read_harvestable_provider_presets,
     read_harvestable_provider_presets_from,
