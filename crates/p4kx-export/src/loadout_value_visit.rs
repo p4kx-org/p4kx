@@ -3,17 +3,18 @@
 
 use std::num::NonZeroUsize;
 
-use p4kx_assembly::LoadoutError;
+use p4kx_assembly::{LoadoutError, LoadoutRecordCache};
 use p4kx_extraction::EvidenceStatus;
 
 use super::read::{Query, ResolverInputs};
+use super::scope::{self, Scope, VisitScope};
 use super::visit::parallel;
 use super::{
-    LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutValueOwner, LoadoutValueSummary, roots, scope,
+    LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutValueOwner, LoadoutValueSummary, roots,
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::DatasetAvailability;
+use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability};
 use crate::loadout::alignment::direct::DirectAlignment;
 use crate::loadout::ledger::MountFlagCapture;
 use crate::loadout::resolution::{self, Wanted};
@@ -27,11 +28,47 @@ pub(super) fn read<E: From<CatalogError>>(
     window: NonZeroUsize,
     survey: NonZeroUsize,
     mount_flags: MountFlagCapture,
-    mut visit: impl FnMut(LoadoutValueOwner) -> Result<(), E>,
+    visit: impl FnMut(LoadoutValueOwner) -> Result<(), E>,
 ) -> Result<LoadoutValueSummary, E> {
     let (selected, records) = roots::value_scope(query, selection, survey)?;
-    let scope::VisitScope {
-        owners: scope::Scope { wanted, coverage },
+    read_selected(query, selected, records, window, mount_flags, visit)
+}
+
+pub(super) fn read_ship(
+    query: &Query<'_>,
+    record_index: u32,
+) -> Result<(Option<LoadoutValueOwner>, CatalogRecordCoverage), CatalogError> {
+    let selected = VisitScope {
+        owners: scope::read_ship(query.forge, record_index, query.cancel)?,
+        missing_record_indices: Vec::new(),
+    };
+    let mut ship = None;
+    let summary = read_selected(
+        query,
+        selected,
+        ResolverInputs::visit_record_cache(query.forge),
+        NonZeroUsize::MIN,
+        MountFlagCapture::Normalized,
+        |owner| {
+            if ship.replace(owner).is_some() {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            }
+            Ok::<(), CatalogError>(())
+        },
+    )?;
+    Ok((ship, summary.selection))
+}
+
+fn read_selected<'source, E: From<CatalogError>>(
+    query: &Query<'source>,
+    selected: VisitScope,
+    records: LoadoutRecordCache<'source>,
+    window: NonZeroUsize,
+    mount_flags: MountFlagCapture,
+    mut visit: impl FnMut(LoadoutValueOwner) -> Result<(), E>,
+) -> Result<LoadoutValueSummary, E> {
+    let VisitScope {
+        owners: Scope { wanted, coverage },
         missing_record_indices,
     } = selected;
     let mut summary = LoadoutValueSummary {

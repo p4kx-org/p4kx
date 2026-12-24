@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Archive, CancelToken, DataForge, SourceUseRole};
+use p4kx_extraction::{Archive, CancelToken, DataForge};
 
 use self::hosts::{RoomAttachment, RoomOwners};
 use self::installed::InstalledConfigurations;
@@ -32,7 +32,6 @@ use crate::loadout::alignment::{AttachmentIdentity, LoadoutAlignment};
 use crate::loadout::join::{JoinPort, LoadoutJoin};
 use crate::loadout::staging::StagedLoadouts;
 use crate::options::{CatalogRun, CatalogStage};
-use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "facility_interior_child.rs"]
@@ -333,11 +332,7 @@ impl<'rows, 'origin, 'sink> Projection<'rows, 'origin, 'sink> {
     ) -> Result<(), CatalogError> {
         let root = loadout.record_index;
         let ship = ShipContext::read(self.origins, loadout.entity_guid.value, root)?;
-        let selector = self
-            .origins
-            .record(root)
-            .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?;
-        let walk = Path::new(root, selector);
+        let walk = Path::new(root, self.origins)?;
         let configurations = self.configuration_links(root)?;
         self.emit(&ship, &walk, None, configurations)?;
         let flight_links = flight.links(root)?;

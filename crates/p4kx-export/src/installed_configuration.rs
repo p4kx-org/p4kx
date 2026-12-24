@@ -245,6 +245,32 @@ impl<'source> FlightComponentReaders<'source> {
         }
     }
 
+    pub(crate) fn read_owner_values(
+        &self,
+        input: &OriginalCatalogInput<'_, 'source>,
+        record_index: u32,
+        cancel: Option<&CancelToken>,
+        mut observe: impl FnMut(FlightConfigurationKind, CatalogRecordCoverage),
+    ) -> Result<Vec<FlightConfigurationLink>, CatalogError> {
+        let mut links = Vec::new();
+        for (reader, kind) in [
+            (&self.controllers, FlightConfigurationKind::FlightController),
+            (&self.ifcs, FlightConfigurationKind::Ifcs),
+            (&self.thrusters, FlightConfigurationKind::Thruster),
+        ] {
+            let (owners, coverage) =
+                reader.read_with_partials(input, record_index, cancel, |owner, _, _| Ok(owner))?;
+            links.extend(
+                owners
+                    .into_iter()
+                    .map(|owner| FlightConfigurationLink { kind, owner }),
+            );
+            observe(kind, coverage);
+        }
+        FlightConfigurationLink::sort_for_owner(&mut links, record_index)?;
+        Ok(links)
+    }
+
     pub(crate) fn read_owner_links(
         &self,
         input: &OriginalCatalogInput<'_, 'source>,

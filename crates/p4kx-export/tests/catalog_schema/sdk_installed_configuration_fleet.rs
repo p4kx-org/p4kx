@@ -12,6 +12,9 @@ use super::{
     BROKEN_SHIP_RECORD, DOCKED_RECORD, SHIP_RECORD, TestResult, check_occurrences, compare, fixture,
 };
 
+#[path = "sdk_installed_configuration_values.rs"]
+mod values;
+
 const SHIP_ALIAS_RECORD: u32 = 7;
 const EMPTY_SHIP_RECORD: u32 = 8;
 const UNREADABLE_SHIP_RECORD: u32 = 9;
