@@ -39,24 +39,30 @@ type Decoded<T> = Result<T, RoomTransformUnavailable>;
 pub(in crate::catalog_v3) struct RoomOffset {
     pub(in crate::catalog_v3) transform: Decoded<Transform>,
     pub(in crate::catalog_v3) inputs: Vec<SourceUse>,
-    pub(in crate::catalog_v3) bone_input: SourceUse,
+    pub(in crate::catalog_v3) bone_input: Option<SourceUse>,
 }
 
 impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
-    pub(in crate::catalog_v3) fn room_offset(&self) -> Result<Option<RoomOffset>, CatalogError> {
-        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
-            return Ok(None);
+    pub(in crate::catalog_v3) fn room_offset(&self) -> Result<RoomOffset, CatalogError> {
+        let checked = self.originals.sources().evidence_mode() == EvidenceMode::Checked;
+        let mut inputs = Vec::new();
+        if checked {
+            inputs.push(self.kind()?);
         }
-        let mut inputs = vec![self.kind()?];
         let transform = self.read_room_offset(&mut inputs)?;
-        let bone_input = self
-            .selector_use("boneName")?
-            .map_or_else(|| self.originals.survey(self.owner), Ok)?;
-        Ok(Some(RoomOffset {
+        let bone_input = if checked {
+            Some(
+                self.selector_use("boneName")?
+                    .map_or_else(|| self.originals.survey(self.owner), Ok)?,
+            )
+        } else {
+            None
+        };
+        Ok(RoomOffset {
             transform,
             inputs,
             bone_input,
-        }))
+        })
     }
 
     fn read_room_offset(
@@ -86,7 +92,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         inputs: &mut Vec<SourceUse>,
     ) -> Result<Decoded<&'fact Fact<'scope, 'read, 'source>>, CatalogError> {
         let Some((_, fact)) = self.originals.field(owner, name)? else {
-            inputs.push(self.originals.survey(owner)?);
+            if self.originals.sources().evidence_mode() == EvidenceMode::Checked {
+                inputs.push(self.originals.survey(owner)?);
+            }
             return Ok(Err(RoomTransformUnavailable::Absent));
         };
         let storage = fact.field().storage();
@@ -98,22 +106,19 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
                 _ => RoomTransformUnavailable::Invalid,
             }));
         }
-        let (declared, declarations) = fact.observe_declared_target(self.input)?;
-        inputs.extend(declarations);
-        let role = if matches!(fact.value(), Value::Error(_)) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        };
-        inputs.push(fact.observe(OriginalValuePart::Value, role)?);
+        let (declared, declarations) = fact.projected_target(self.input)?;
+        inputs.extend(declarations.into_iter().flatten());
+        fact.observe_selection(|used| {
+            inputs.push(used);
+            Ok(())
+        })?;
         Ok(match fact.value() {
             Value::Null => Err(RoomTransformUnavailable::Null),
             Value::Error(_) => Err(RoomTransformUnavailable::Unreadable),
             Value::Struct(value)
                 if declared.ok() == Some(expected) && value.type_name() == expected =>
             {
-                inputs
-                    .push(fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?);
+                fact.push_selector(OriginalValuePart::ConcreteType, inputs)?;
                 Ok(fact)
             }
             Value::Struct(_) => Err(RoomTransformUnavailable::Unsupported),
@@ -146,7 +151,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         inputs: &mut Vec<SourceUse>,
     ) -> Result<Decoded<f32>, CatalogError> {
         let Some((_, fact)) = self.originals.field(Some(vector), name)? else {
-            inputs.push(self.originals.survey(Some(vector))?);
+            if vector.collects_evidence() {
+                inputs.push(self.originals.survey(Some(vector))?);
+            }
             return Ok(Err(RoomTransformUnavailable::Absent));
         };
         observe_value(fact, inputs, SourceUseRole::Payload)?;
@@ -171,12 +178,16 @@ fn observe_value(
     inputs: &mut Vec<SourceUse>,
     role: SourceUseRole,
 ) -> Result<(), CatalogError> {
-    for part in [
-        OriginalValuePart::FieldName,
-        OriginalValuePart::DataType,
-        OriginalValuePart::IsArray,
-    ] {
-        inputs.push(fact.observe(part, SourceUseRole::Selector)?);
+    if fact.collects_evidence() {
+        for part in [
+            OriginalValuePart::FieldName,
+            OriginalValuePart::DataType,
+            OriginalValuePart::IsArray,
+        ] {
+            inputs.push(fact.observe(part, SourceUseRole::Selector)?);
+        }
+    } else if !matches!(fact.value(), Value::Error(_)) {
+        return Ok(());
     }
     let role = if matches!(fact.value(), Value::Error(_)) {
         SourceUseRole::Attempted

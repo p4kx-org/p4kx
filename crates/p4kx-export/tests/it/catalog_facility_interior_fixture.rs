@@ -48,6 +48,7 @@ pub(super) enum Case {
     MissingStreamAndChild,
     AmbiguousStream,
     AmbiguousClass,
+    UnreadableClass,
     LossyDescriptor,
     UnexpectedDescriptorRoot,
     LossyChunk,
@@ -173,25 +174,27 @@ fn device_database(case: Case) -> DataForgeBuilder {
     )
     .attach_type("Misc")
     .component(TestValue::Struct(TestInstance::new(devices::CRAFTER)));
-    let interior = devices::panel(
-        SEAT,
-        if matches!(case, Case::Gateway) {
-            "libs/foundry/records/transportsystem/gatewayperipherals/fixture.xml"
-        } else {
-            "libs/foundry/records/entities/scitem/fixture/interior.xml"
-        },
-    );
+    let path = match case {
+        Case::Gateway => "libs/foundry/records/transportsystem/gatewayperipherals/fixture.xml",
+        _ => "libs/foundry/records/entities/scitem/fixture/interior.xml",
+    };
+    let interior = devices::panel(SEAT, path);
     devices::schema()
         .record(ship.record())
         .record(mounted.record())
-        .record(interior)
+        .record(match case {
+            Case::UnreadableClass => interior.with_instance_index(u16::MAX),
+            _ => interior,
+        })
 }
 
 fn database(case: Case) -> DataForgeBuilder {
     match case {
-        Case::Devices | Case::RoomCrafter | Case::MountedCrafter | Case::Gateway => {
-            device_database(case)
-        }
+        Case::Devices
+        | Case::RoomCrafter
+        | Case::MountedCrafter
+        | Case::Gateway
+        | Case::UnreadableClass => device_database(case),
         _ => seat_database(case),
     }
 }

@@ -84,8 +84,7 @@ pub(crate) struct EntrySocEntity<'read> {
 pub(crate) struct SocSourceFields {
     pub(crate) chunk_index: u32,
     pub(crate) entity_ordinal: u32,
-    pub(crate) selection: SourceUse,
-    pub(crate) class_selection: SourceUse,
+    pub(crate) selectors: Option<[SourceUse; 2]>,
     pub(crate) complete: bool,
     pub(crate) attributes: Vec<SocSourceAttribute>,
     pub(crate) local_transform: OriginalDatum<[[f32; 4]; 3]>,
@@ -122,30 +121,41 @@ impl<'read> EntrySocEntity<'read> {
     pub(crate) fn fields(&self) -> Result<SocSourceFields, CatalogError> {
         let chunk_index = ordinal(self.index)?;
         let entity_ordinal = ordinal(self.entity.ordinal())?;
-        let node = self.node_location(chunk_index)?;
-        let selection = self
-            .origin
-            .payload_at(node.clone(), SourceUseRole::Selector)?;
-        let mut transform_uses = vec![self.origin.payload_at(node, SourceUseRole::Conversion)?];
+        let checked = self.origin.collects_evidence();
+        let mut transform_uses = Vec::new();
+        let selection = if checked {
+            let node = self.node_location(chunk_index)?;
+            let selected = self
+                .origin
+                .payload_at(node.clone(), SourceUseRole::Selector)?;
+            transform_uses.push(self.origin.payload_at(node, SourceUseRole::Conversion)?);
+            Some(selected)
+        } else {
+            None
+        };
         let mut class_selection = None;
         let mut attributes = Vec::new();
         for attribute in self.entity.element().attributes() {
             let name = attribute.name();
-            let location = self.attribute_location(chunk_index, name, attribute.position())?;
-            attributes.push(self.authored_attribute(&attribute, location.clone())?);
+            let location = checked
+                .then(|| self.attribute_location(chunk_index, name, attribute.position()))
+                .transpose()?;
+            attributes.push(self.authored_attribute(&attribute, location.as_ref())?);
             if attribute.namespace().is_none() {
                 match name {
                     "EntityClassGUID" => {
-                        let used = self.origin.payload_at(location, SourceUseRole::Selector)?;
+                        let used = location
+                            .map(|site| self.origin.payload_at(site, SourceUseRole::Selector))
+                            .transpose()?;
                         if class_selection.replace(used).is_some() {
                             return Err(ExportAccountingError::ConflictingSourceDatum.into());
                         }
                     }
                     "Pos" | "Rotate" | "Scale" => {
-                        transform_uses.push(
-                            self.origin
-                                .payload_at(location, SourceUseRole::Conversion)?,
-                        );
+                        if let Some(site) = location {
+                            transform_uses
+                                .push(self.origin.payload_at(site, SourceUseRole::Conversion)?);
+                        }
                     }
                     _ => {}
                 }
@@ -153,39 +163,50 @@ impl<'read> EntrySocEntity<'read> {
         }
         let class_selection =
             class_selection.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let complete = checked && self.complete;
+        Ok(SocSourceFields {
+            chunk_index,
+            entity_ordinal,
+            selectors: selection.zip(class_selection).map(Into::into),
+            complete,
+            attributes,
+            local_transform: self.local_transform(transform_uses, complete),
+        })
+    }
+
+    fn local_transform(
+        &self,
+        uses: Vec<SourceUse>,
+        complete: bool,
+    ) -> OriginalDatum<[[f32; 4]; 3]> {
         let value = self
             .entity
             .local_transform()
             .map_or(SourceValue::Invalid, |matrix| {
                 SourceValue::Present(matrix.rows)
             });
-        Ok(SocSourceFields {
-            chunk_index,
-            entity_ordinal,
-            selection,
-            class_selection,
-            complete: self.complete,
-            attributes,
-            local_transform: OriginalDatum::observed(value, transform_uses, self.complete),
-        })
+        OriginalDatum::observed(value, uses, complete)
     }
 
     fn authored_attribute(
         &self,
         attribute: &SourceAttribute<'_>,
-        location: SourceLocation,
+        location: Option<&SourceLocation>,
     ) -> Result<SocSourceAttribute, CatalogError> {
-        let source = self.origin.payload_at(location, SourceUseRole::Payload)?;
+        let source = location
+            .map(|site| self.origin.payload_at(site.clone(), SourceUseRole::Payload))
+            .transpose()?;
+        let complete = source.is_some() && self.complete;
         Ok(SocSourceAttribute {
             name: OriginalDatum::observed(
                 SourceValue::Present(attribute.name().to_owned()),
-                vec![source.clone()],
-                self.complete,
+                source.as_slice().to_vec(),
+                complete,
             ),
             value: OriginalDatum::observed(
                 SourceValue::Present(attribute.value().to_owned()),
-                vec![source],
-                self.complete,
+                source.into_iter().collect(),
+                complete,
             ),
         })
     }

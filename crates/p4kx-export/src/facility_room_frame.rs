@@ -82,11 +82,8 @@ impl<'source> RoomFrame<'source> {
             Self::Attached => return Err(RoomTransformUnavailable::Unsupported),
             Self::Vehicle { room, helper } => (room, helper),
         };
-        let offset = room
-            .room_offset
-            .as_ref()
-            .ok_or(RoomTransformUnavailable::Unreadable)?;
-        inputs.push(offset.bone_input.clone());
+        let offset = &room.room_offset;
+        inputs.extend(offset.bone_input.iter().cloned());
         match room.bone_name.state() {
             SourceValueState::Absent => {}
             SourceValueState::Present

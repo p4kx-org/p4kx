@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_dataforge::{Guid, StructValue, Value, ValueError};
+use p4kx_dataforge::{Guid, RecordTree, StructValue, Value, ValueError};
 use p4kx_extraction::SourceLocation;
 
 use crate::character_path::is_rigged_path_outside_human_rigs;
@@ -220,7 +220,7 @@ impl Geometry {
 
     /// Reads the main geometry of a `SGeometryResourceParams` component.
     pub(crate) fn read(component: &StructValue<'_>, owner: GeometryComponent) -> Option<Self> {
-        let data = struct_field(struct_field(component, "Geometry")?, "Geometry")?;
+        let data = main_geometry(component)?;
         let path = model_path(data)?;
         let material_node = struct_field(component, "Material");
         let component_material = material_node.and_then(material_path);
@@ -330,6 +330,19 @@ impl Geometry {
 pub(crate) fn material_path<'source>(data: &StructValue<'source>) -> Option<&'source str> {
     let path = text(struct_field(data, "Material")?, "path");
     (!path.is_empty()).then_some(path)
+}
+
+/// Borrows the main model path without reading materials, palettes or field locations.
+#[must_use]
+pub fn read_geometry_path<'source>(tree: &RecordTree<'source>) -> Option<&'source str> {
+    let (_, component) = crate::spec::geometry_component(tree)?;
+    model_path(main_geometry(component)?)
+}
+
+fn main_geometry<'tree, 'source>(
+    component: &'tree StructValue<'source>,
+) -> Option<&'tree StructValue<'source>> {
+    struct_field(struct_field(component, "Geometry")?, "Geometry")
 }
 
 fn model_path<'source>(data: &StructValue<'source>) -> Option<&'source str> {

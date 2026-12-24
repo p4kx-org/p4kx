@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Field, SourceLocation, SourceUse, SourceUseRole, Value, ValueError};
+use p4kx_extraction::{Field, SourceLocation, SourceUse, SourceUseRole, Value};
 
 use super::super::tokens::{OriginalValueEdge, OriginalValuePart};
 use super::OriginalValueSite;
@@ -91,17 +91,6 @@ impl<'scope, 'read, 'source> OriginalValueFact<'scope, 'read, 'source> {
                 .map(|used| self.declaration_selectors(used))
                 .transpose()?,
         ))
-    }
-
-    /// Observes the exact nominal Struct target and its original declaration selectors.
-    pub(crate) fn observe_declared_target<'input>(
-        &self,
-        input: &'input crate::build::original_input::OriginalCatalogInput<'_, '_>,
-    ) -> Result<(Result<&'input str, ValueError>, [SourceUse; 5]), crate::CatalogError> {
-        self.check_input(input)?;
-        let (target, declaration) =
-            input.declared_struct_name(self.field().storage().target(), SourceUseRole::Selector)?;
-        Ok((target, self.declaration_selectors(declaration)?))
     }
 
     pub(crate) fn declaration_selectors(

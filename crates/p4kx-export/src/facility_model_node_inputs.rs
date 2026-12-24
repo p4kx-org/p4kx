@@ -15,7 +15,7 @@ use super::routes;
 use crate::CatalogError;
 
 pub(super) fn select(
-    scope: &SourceScope,
+    scope: Option<&SourceScope>,
     model: &Model,
     nodes: &ModelNodeSources,
     name: &str,
@@ -40,14 +40,16 @@ pub(super) fn select(
         let Some(name_range) = source.name() else {
             return Ok(Err(RoomTransformUnavailable::Unsupported));
         };
-        inputs.push(at_node(
-            scope,
-            ordinal,
-            source,
-            "name",
-            name_range,
-            SourceUseRole::Selector,
-        )?);
+        if let Some(scope) = scope {
+            inputs.push(at_node(
+                scope,
+                ordinal,
+                source,
+                "name",
+                name_range,
+                SourceUseRole::Selector,
+            )?);
+        }
         count += usize::from(node.name.eq_ignore_ascii_case(name));
     }
     let helper = match count {
@@ -60,7 +62,9 @@ pub(super) fn select(
     };
     for (ordinal, node) in nodes.lineage(model, helper.node()) {
         routes::check_cancel(cancel)?;
-        record_lineage_node(scope, ordinal, node, inputs)?;
+        if let Some(scope) = scope {
+            record_lineage_node(scope, ordinal, node, inputs)?;
+        }
     }
     if helper.transform().finite().is_none() {
         return Ok(Err(RoomTransformUnavailable::Invalid));
@@ -114,33 +118,35 @@ fn record_lineage_node(
 }
 
 fn capture_selection(
-    scope: &SourceScope,
+    scope: Option<&SourceScope>,
     selection: &ModelNodeSelection,
     inputs: &mut Vec<SourceUse>,
 ) -> Result<bool, CatalogError> {
-    for (field, start, end) in [
-        ("signature", 0, 4),
-        ("rowCount", 8, 12),
-        ("tableOffset", 12, 16),
-    ] {
-        inputs.push(selector(
-            scope,
-            "cryEngineChunkHeader",
-            field,
-            vec![start, end],
-        )?);
+    if let Some(scope) = scope {
+        for (field, start, end) in [
+            ("signature", 0, 4),
+            ("rowCount", 8, 12),
+            ("tableOffset", 12, 16),
+        ] {
+            inputs.push(selector(
+                scope,
+                "cryEngineChunkHeader",
+                field,
+                vec![start, end],
+            )?);
+        }
     }
     match selection {
         ModelNodeSelection::NodeMeshCombo { table, chunk } => {
-            if let Some(table) = table {
+            if let (Some(scope), Some(table)) = (scope, table) {
                 table_words(scope, table, "nodeMeshTypePrefix", inputs)?;
             }
-            if let Some(chunk) = chunk {
+            if let (Some(scope), Some(chunk)) = (scope, chunk) {
                 mesh_chunk(scope, chunk, inputs)?;
             }
         }
         ModelNodeSelection::CrCh { table } => {
-            if let Some(table) = table {
+            if let (Some(scope), Some(table)) = (scope, table) {
                 table_words(scope, table, "nodeTypeAndVersionWords", inputs)?;
             }
         }

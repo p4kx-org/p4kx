@@ -240,7 +240,7 @@ pub(super) fn check_cancel(cancel: Option<&CancelToken>) -> Result<(), CatalogEr
 pub(super) struct StreamDeclaration {
     pub(super) name: AuthoredEntryPath,
     pub(super) node_index: u32,
-    pub(super) selection: SourceUse,
+    pub(super) selection: Option<SourceUse>,
 }
 
 pub(super) fn declared_streams(
@@ -298,12 +298,12 @@ fn stream_declaration<'node>(
         return Ok(Ok(None));
     }
     let name = xml
-        .attribute_at(node, ordinal)?
+        .projected_attribute_at(node, ordinal)?
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
     let source = xml.node_source(node)?;
     Ok(Ok(Some(StreamDeclaration {
         name,
         node_index: source.index(),
-        selection: source.selected()?,
+        selection: source.selection()?,
     })))
 }

@@ -166,6 +166,22 @@ impl<'read, 'capture, 'input> EntryXml<'read, 'capture, 'input> {
         Ok(())
     }
 
+    pub(crate) fn projected_attribute_at<'node>(
+        &self,
+        node: impl Node<'node>,
+        ordinal: usize,
+    ) -> Result<Option<AuthoredEntryPath>, CatalogError> {
+        if self.entry.collects_evidence() {
+            return self.attribute_at(node, ordinal);
+        }
+        let (node, _) = self.checked_node(node)?;
+        self.entry.check_frame(self.capture.frame_handle())?;
+        node.attributes()
+            .nth(ordinal)
+            .map(|(_, value)| AuthoredEntryPath::captured(self.capture, value, Vec::new()))
+            .transpose()
+    }
+
     pub(crate) fn attribute_at<'node>(
         &self,
         node: impl Node<'node>,
@@ -285,6 +301,13 @@ pub(crate) struct XmlNodeSource {
 impl XmlNodeSource {
     pub(crate) const fn index(&self) -> u32 {
         self.index
+    }
+
+    pub(crate) fn selection(&self) -> Result<Option<SourceUse>, CatalogError> {
+        self.entry
+            .collects_evidence()
+            .then(|| self.selected())
+            .transpose()
     }
 
     pub(crate) fn selected(&self) -> Result<SourceUse, CatalogError> {

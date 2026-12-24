@@ -151,6 +151,11 @@ pub use loadout_query::{
     visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
 
+pub use loadout_query::{
+    FacilityInteriorCoverageValues, FacilityPlacementScope, FacilityPlacementValues,
+    FacilityValueSummary,
+};
+
 #[path = "equipment_query_batch.rs"]
 mod batch;
 pub use super::RecordValues as EquipmentValues;

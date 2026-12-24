@@ -309,7 +309,7 @@ fn components_of<'v, 'f>(tree: &'v RecordTree<'f>) -> Vec<&'v StructValue<'f>> {
         .collect()
 }
 
-fn geometry_component<'tree, 'source>(
+pub(crate) fn geometry_component<'tree, 'source>(
     tree: &'tree RecordTree<'source>,
 ) -> Option<(usize, &'tree StructValue<'source>)> {
     component_slots(tree).find(|(_, component)| component.type_name() == GEOMETRY_RESOURCE)

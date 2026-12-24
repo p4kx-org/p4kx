@@ -23,12 +23,22 @@ use crate::loadout::alignment::direct::DirectAlignment;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
-#[derive(Clone, Copy)]
-pub(super) enum Scope {
+/// Facility sources requested by one physical Ship query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum FacilityPlacementScope {
+    /// Room declarations and findings without model helpers or placements.
     Coverage,
+    /// Streamed room placements.
     Interior,
+    /// Resolved Loadout placements without room traversal.
+    Loadout,
+    /// Loadout placements followed by streamed room placements.
     Ship,
 }
+
+pub(super) use FacilityPlacementScope as Scope;
 
 pub(super) fn selected(
     query: &Query<'_>,
@@ -82,30 +92,20 @@ pub(super) fn finish_scope(
             .iter()
             .copied()
             .all(InteriorCoverageDependency::is_complete)
-        && rooms
-            .projected
-            .coverage
-            .iter()
-            .all(InteriorRoomCoverage::is_complete);
+        && rooms.coverage.iter().all(InteriorRoomCoverage::is_complete);
     let coverage = FacilityInteriorCoverageSnapshot {
         build: query.archive.build().cloned(),
         ship_record_index,
         root_state: loadout.root_state,
         loadout_state: loadout.state,
-        rows: rooms.projected.coverage,
+        rows: rooms.coverage,
         complete,
         loadout_coverage: loadout.coverage,
         loadout_dependencies: loadout.dependencies,
         dependencies: rooms.dependencies,
         source_inventory,
     };
-    let rows = if rooms.ports.rows.is_empty() {
-        rooms.projected.placements
-    } else {
-        let mut rows = rooms.ports.rows;
-        rows.extend(rooms.projected.placements);
-        rows
-    };
+    let rows = rooms.placements.rows;
     ShipFacilityPlacementSnapshot {
         availability: if rows.is_empty() {
             declared
@@ -114,7 +114,7 @@ pub(super) fn finish_scope(
         },
         rows,
         coverage,
-        configuration_dependencies: rooms.ports.dependencies,
+        configuration_dependencies: rooms.placements.dependencies,
     }
 }
 
@@ -191,9 +191,9 @@ fn resolve_loadout(
 
 #[derive(Default)]
 pub(super) struct ReadRooms {
-    ports: ProjectedPlacements,
-    projected: RoomProjection,
-    dependencies: Vec<InteriorCoverageDependency>,
+    pub(super) placements: ProjectedPlacements,
+    pub(super) coverage: Vec<InteriorRoomCoverage>,
+    pub(super) dependencies: Vec<InteriorCoverageDependency>,
 }
 
 pub(super) fn read_room_scope(
@@ -208,11 +208,19 @@ pub(super) fn read_room_scope(
     let Some(root) = root else {
         return Ok(ReadRooms::default());
     };
-    let include_placements = !matches!(scope, Scope::Coverage);
-    let ports = match (scope, loadout) {
-        (Scope::Ship, Some(row)) => read_placements(row, input.origins(), alignment, query.cancel)?,
+    let mut placements = match (scope, loadout) {
+        (Scope::Ship | Scope::Loadout, Some(row)) => {
+            read_placements(row, input.origins(), alignment, query.cancel)?
+        }
         _ => ProjectedPlacements::default(),
     };
+    if scope == Scope::Loadout {
+        return Ok(ReadRooms {
+            placements,
+            ..ReadRooms::default()
+        });
+    }
+    let include_placements = scope != Scope::Coverage;
     let mut room_reads = RoomReads::default();
     room_reads.read(root.record_index, alignment)?;
     let attachments = if let Some(loadout) = loadout {
@@ -228,7 +236,10 @@ pub(super) fn read_room_scope(
         attachments: &attachments,
     };
     let mut class_reads = ClassReads::new(alignment, include_placements);
-    let projected = project_rooms(
+    let RoomProjection {
+        coverage,
+        placements: interiors,
+    } = project_rooms(
         query.archive,
         input,
         scope,
@@ -237,9 +248,18 @@ pub(super) fn read_room_scope(
         include_placements,
         path_keys,
     )?;
+    if placements.rows.is_empty() {
+        placements.rows = interiors;
+    } else {
+        placements.rows.extend(interiors);
+    }
     Ok(ReadRooms {
-        ports,
-        projected,
-        dependencies: sources::dependencies(room_reads, class_reads),
+        placements,
+        coverage,
+        dependencies: sources::dependencies(
+            room_reads,
+            class_reads,
+            input.origins().uses.evidence_mode(),
+        ),
     })
 }

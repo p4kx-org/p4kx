@@ -6,8 +6,8 @@ use p4kx_assembly::{
 };
 use p4kx_extraction::model::ModelFile;
 use p4kx_extraction::{
-    CancelToken, DataForge, EntryOrigin, InputScope, PathIndex, PathKeys, SourceInput, SourceUse,
-    SourceUseRole,
+    CancelToken, DataForge, EntryOrigin, EvidenceMode, InputScope, PathIndex, PathKeys,
+    SourceInput, SourceUse, SourceUseRole,
 };
 
 use super::super::authored_fields::RoomTransformUnavailable;
@@ -25,12 +25,36 @@ pub(super) struct RoomHelperModels<'archive, 'forge, 'capture> {
     origins: &'capture CatalogOrigins,
     cancel: Option<&'capture CancelToken>,
     provider: Option<ArchiveModels<'archive>>,
-    host: Option<RoomHelperHost>,
+    host: Option<RoomHelperHost<'forge>>,
 }
 
-struct RoomHelperHost {
+enum RoomGeometry<'forge> {
+    Checked(Geometry),
+    Path(&'forge str),
+}
+
+impl RoomGeometry<'_> {
+    fn model_path(
+        &self,
+        origins: &CatalogOrigins,
+        inputs: &mut Vec<SourceUse>,
+    ) -> Result<&str, CatalogError> {
+        match self {
+            Self::Checked(geometry) => {
+                let selector = geometry
+                    .model_field()
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+                inputs.push(origins.dataforge.at(selector, SourceUseRole::Selector)?);
+                Ok(geometry.path())
+            }
+            Self::Path(path) => Ok(path),
+        }
+    }
+}
+
+struct RoomHelperHost<'forge> {
     record: u32,
-    geometry: Result<Geometry, RoomTransformUnavailable>,
+    geometry: Result<RoomGeometry<'forge>, RoomTransformUnavailable>,
     model: Option<Result<ProvidedModel, RoomTransformUnavailable>>,
 }
 
@@ -95,19 +119,11 @@ impl<'archive, 'forge, 'capture> RoomHelperModels<'archive, 'forge, 'capture> {
             .host
             .as_mut()
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let geometry = match &host.geometry {
-            Ok(geometry) => geometry,
+        let model_path = match &host.geometry {
+            Ok(geometry) => geometry.model_path(self.origins, inputs)?,
             Err(state) => return Ok(Err(*state)),
         };
-        let selector = geometry
-            .model_field()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        inputs.push(
-            self.origins
-                .dataforge
-                .at(selector, SourceUseRole::Selector)?,
-        );
-        let path = geometry.path().trim_start_matches(['/', '\\']);
+        let path = model_path.trim_start_matches(['/', '\\']);
         let under_data = format!("Data\\{path}");
         let archive = self.index.archive();
         let entry = match routes::select(self.index, [under_data.as_str(), path], self.cancel)? {
@@ -135,7 +151,7 @@ impl<'archive, 'forge, 'capture> RoomHelperModels<'archive, 'forge, 'capture> {
         });
         let model = host
             .model
-            .get_or_insert_with(|| read_model(provider, geometry.path()));
+            .get_or_insert_with(|| read_model(provider, model_path));
         routes::check_cancel(self.cancel)?;
         match model {
             Ok(model) => observe_helper(self.capture, &original, model, name, self.cancel, inputs),
@@ -149,7 +165,7 @@ impl<'archive, 'forge, 'capture> RoomHelperModels<'archive, 'forge, 'capture> {
     fn geometry(
         &self,
         record: u32,
-    ) -> Result<Result<Geometry, RoomTransformUnavailable>, CatalogError> {
+    ) -> Result<Result<RoomGeometry<'forge>, RoomTransformUnavailable>, CatalogError> {
         routes::check_cancel(self.cancel)?;
         let record = self
             .forge
@@ -158,7 +174,12 @@ impl<'archive, 'forge, 'capture> RoomHelperModels<'archive, 'forge, 'capture> {
         let Ok(tree) = record.tree() else {
             return Ok(Err(RoomTransformUnavailable::Unreadable));
         };
-        Ok(p4kx_assembly::read_geometry(&tree).ok_or(RoomTransformUnavailable::Unsupported))
+        let geometry = if self.origins.uses.evidence_mode() == EvidenceMode::Checked {
+            p4kx_assembly::read_geometry(&tree).map(RoomGeometry::Checked)
+        } else {
+            p4kx_assembly::read_geometry_path(&tree).map(RoomGeometry::Path)
+        };
+        Ok(geometry.ok_or(RoomTransformUnavailable::Unsupported))
     }
 }
 
@@ -206,8 +227,9 @@ fn observe_helper(
     if !origin.binding().is_same_entry(&original.binding()) {
         return Ok(Err(RoomTransformUnavailable::Unsupported));
     }
-    let scope = capture
-        .source_uses()
-        .observe(SourceInput::Archive(origin), InputScope::Payload)?;
-    node_inputs::select(&scope, &model.model, nodes, name, cancel, inputs)
+    let sources = capture.source_uses();
+    let scope = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| sources.observe(SourceInput::Archive(origin), InputScope::Payload))
+        .transpose()?;
+    node_inputs::select(scope.as_ref(), &model.model, nodes, name, cancel, inputs)
 }
