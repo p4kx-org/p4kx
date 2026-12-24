@@ -94,7 +94,8 @@ physical proof inventories belong to the Full Catalog export.
 A caller may explicitly choose the values-only view for resolved slots,
 standalone Store slugs, the Ship index and Ship sources with or without Store
 slugs, the part index, physical equipment components and their related
-definition queries, equipment records, facilities, cargo grids and Contract
+definition queries, equipment records, equipment owner visits, facilities,
+cargo grids and Contract
 details and summaries on a parsed SDK session. The view also supports
 manufacturer names and definitions.
 The view also supports reputation families, faction triggers, reward amounts,

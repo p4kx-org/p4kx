@@ -1323,6 +1323,30 @@ Each row retains the storage inputs used to compute capacity.
 of failures cannot certify that all capacity inputs were present. Use
 `with_facilities` with the session languages to include injury labels.
 
+### Physical equipment visits without optional evidence
+
+Use `parsed.values_only()` to visit one physical owner at a time. The
+visitor receives a borrowed `equipment::EquipmentValues` for each owner.
+The following methods take the same selection and cancellation token as
+the checked visitors.
+
+| Method | Selection | Callback arguments |
+| --- | --- | --- |
+| `visit_item_definitions` | `ItemDefinitionSelection` | Physical index and definitions |
+| `visit_item_bounds` | `CatalogRecordSelection` | Physical index and bounds |
+| `visit_item_ports` | `CatalogRecordSelection` | Physical index and ports |
+| `visit_attachment_constraints` | `CatalogRecordSelection` | Physical index and attachments |
+| `visit_interactions` | `CatalogRecordSelection` | Physical index and configurations |
+| `visit_declared_equipment` | `CatalogRecordSelection` | Declarations with their Ship or Item identity |
+
+On success `equipment::EquipmentValueSummary` reports availability, owner
+and row counts, and physical read failures. Only a batch selected with
+`ItemDefinitionSelection::RecordIndices` reports missing indices. An absent
+single `RecordIndex` yields no visits and an empty list of missing indices.
+An empty snapshot counts as a visited owner. Check the returned result
+before committing staged changes. A callback error or cancellation stops
+delivery. The snapshots and summary report `unassessed`.
+
 ### Physical definition values
 
 Use `parsed.values_only().with_consumable_subtypes(selection, cancel, inspect)`

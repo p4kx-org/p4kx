@@ -3,8 +3,9 @@
 
 use std::cell::OnceCell;
 
-use p4kx_extraction::{Build, CancelToken, Language, LocalizationNote, SourceInventory};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, Language, LocalizationNote, SourceUses};
 
+use super::batch::{self, Batch};
 use super::read::{self, Query};
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
@@ -16,9 +17,15 @@ use crate::catalog_queries::{
     CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
+use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
+
+#[path = "equipment_owner_values.rs"]
+mod values;
+
+pub use values::EquipmentValueSummary;
 
 /// Outcome of visiting a selected physical equipment family.
 #[derive(Debug, serde::Serialize)]
@@ -132,13 +139,21 @@ impl ParsedCatalogQueries<'_> {
             EquipmentSnapshot<'source, P::Row<'source>>,
         ) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
-        self.visit_equipment_rows::<P, E>(selection, scope, cancel, |index, owner| {
-            visit(index, owner.into_snapshot())
-        })
+        self.visit_equipment_rows::<P, E>(
+            EvidenceMode::Checked,
+            selection,
+            scope,
+            cancel,
+            |index, owner| {
+                let (archive, uses) = (owner.archive, owner.uses);
+                visit(index, owner.into_batch().checked(archive, uses, cancel)?)
+            },
+        )
     }
 
     pub(super) fn visit_equipment_rows<P: Projector, E: From<CatalogError>>(
         &self,
+        mode: EvidenceMode,
         selection: CatalogRecordSelection,
         scope: EntityScope<'_>,
         cancel: Option<&CancelToken>,
@@ -153,7 +168,7 @@ impl ParsedCatalogQueries<'_> {
                 languages: self.languages(),
                 cancel,
             }
-            .visit_equipment_owners::<P, E>(scope, visit)
+            .visit_equipment_owners::<P, E>(mode, scope, visit)
         })
     }
 }
@@ -161,6 +176,7 @@ impl ParsedCatalogQueries<'_> {
 impl Query<'_> {
     fn visit_equipment_owners<P: Projector, E: From<CatalogError>>(
         self,
+        mode: EvidenceMode,
         scope: EntityScope<'_>,
         mut inspect: impl for<'source> FnMut(
             u32,
@@ -177,7 +193,7 @@ impl Query<'_> {
             &mut missing_record_indices,
             |owner, inputs, aggregate| {
                 let index = owner.record.index();
-                self.visit_equipment_owner::<P, E>(owner, inputs, |result| {
+                self.visit_equipment_owner::<P, E>(mode, owner, inputs, |result| {
                     owner_count = owner_count.checked_add(1).ok_or_else(counter_overflow)?;
                     row_count = row_count
                         .checked_add(result.rows.len())
@@ -245,6 +261,7 @@ impl Query<'_> {
 
     pub(super) fn visit_equipment_owner<P: Projector, E: From<CatalogError>>(
         &self,
+        mode: EvidenceMode,
         owner: Owner<'_>,
         inputs: &OwnerInputs<'_, '_>,
         inspect: impl for<'source> FnOnce(OwnerRows<'_, 'source, P::Row<'source>>) -> Result<(), E>,
@@ -256,7 +273,7 @@ impl Query<'_> {
             languages,
             declared_availability,
         } = *inputs;
-        let origins = self.entry.with_texts(self.archive, sources)?;
+        let origins = batch::origins(mode, self.archive, self.entry, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
         let registry = CatalogTextRegistry::default();
         let family = P::FAMILY;
@@ -273,10 +290,9 @@ impl Query<'_> {
         drop(owner);
         P::finish(&input, &mut rows, &mut coverage, self.cancel)?;
         let names = projection.finish_rows()?;
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
         inspect(OwnerRows {
-            build: self.archive.build(),
+            archive: self.archive,
             availability: observed_availability(declared_availability, rows.len()),
             rows,
             public_names: names.public_names,
@@ -284,7 +300,7 @@ impl Query<'_> {
             languages,
             sources,
             localization_notes: texts.notes(),
-            source_inventory,
+            uses: &origins.uses,
             coverage,
         })
     }
@@ -295,20 +311,29 @@ pub(super) struct OwnerRows<'scope, 'source, Row> {
     pub(super) public_names: Vec<CanonicalText<'source, PublicNameRef>>,
     pub(super) languages: &'scope [Language],
     game_texts: Vec<CanonicalText<'source, GameTextRef>>,
-    build: Option<&'scope Build>,
+    archive: &'scope Archive,
     availability: DatasetAvailability,
     sources: &'scope TextSources,
     localization_notes: &'scope [LocalizationNote],
-    source_inventory: SourceInventory,
+    uses: &'scope SourceUses,
     coverage: CatalogRecordCoverage,
 }
 
 impl<'source, Row> OwnerRows<'_, 'source, Row> {
-    fn into_snapshot(self) -> EquipmentSnapshot<'source, Row> {
-        EquipmentSnapshot {
-            build: self.build.cloned(),
-            availability: self.availability,
-            rows: self.rows,
+    pub(super) fn validate_inventory(
+        &self,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(), CatalogError> {
+        self.uses.finish_with(|| checkpoint(cancel))?;
+        checkpoint(cancel)
+    }
+
+    fn into_batch(self) -> Batch<'source, Row> {
+        Batch {
+            table: CatalogTable {
+                availability: self.availability,
+                rows: self.rows,
+            },
             public_names: self.public_names,
             game_texts: self.game_texts,
             requested_languages: self.languages.to_vec(),
@@ -319,9 +344,8 @@ impl<'source, Row> OwnerRows<'_, 'source, Row> {
                 .filter(|language| self.sources.entry(*language).is_some())
                 .collect(),
             localization_notes: self.localization_notes.to_vec(),
-            source_inventory: self.source_inventory,
             coverage: self.coverage,
-            dependency_coverage: (),
+            dependencies: (),
         }
     }
 }

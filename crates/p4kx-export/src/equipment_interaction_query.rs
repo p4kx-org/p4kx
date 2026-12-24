@@ -124,7 +124,7 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-struct Interactions;
+pub(super) struct Interactions;
 
 impl Projector for Interactions {
     type Row<'source> = InteractionConfiguration<'source>;

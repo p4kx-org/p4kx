@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, RecordTree};
+use p4kx_extraction::{CancelToken, DataForge, EvidenceMode, RecordTree};
 
 use super::ItemDefinitionSelection;
 use super::owner_visit::{EntityScope, EquipmentVisitSummary};
@@ -49,10 +49,12 @@ impl ParsedCatalogQueries<'_> {
         let (records, indices) = selection.parts();
         let mut incomplete = Vec::new();
         let summary = self.visit_equipment_rows::<PartIndex, E>(
+            EvidenceMode::Checked,
             records,
             EntityScope::Items(indices),
             cancel,
             |index, owner| {
+                owner.validate_inventory(cancel)?;
                 let entry = PartIndexEntry::read(&owner.rows, |id| {
                     snapshot::find_public_name(&owner.public_names, id)
                 })?;
