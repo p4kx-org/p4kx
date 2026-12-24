@@ -350,6 +350,8 @@ mod scoped_location_links;
 mod scoped_location_variants;
 #[path = "../support/sdk_fixture_catalogs.rs"]
 mod sdk_fixture_catalogs;
+#[path = "../support/sdk_marker_values.rs"]
+mod sdk_marker_values;
 mod ship_base;
 mod ship_base_fixture;
 mod ship_base_key;

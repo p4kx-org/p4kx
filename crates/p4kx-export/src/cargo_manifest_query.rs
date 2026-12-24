@@ -6,14 +6,13 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
 use super::unlocalized_record_query::plan::Plan;
+use super::unlocalized_record_query::record_family;
+use super::values_only::Batch;
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_query_session::CatalogQuerySession;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::cargo_manifest;
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, Kind};
 
 pub use cargo_manifest::{
@@ -89,58 +88,25 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies selected cargo manifests from the parsed DataForge.
-    ///
-    /// # Errors
-    /// Returns the errors of [`with_cargo_manifests`].
-    pub fn with_cargo_manifests<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(CargoManifestSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(
+    with_cargo_manifests,
+    CargoManifestSnapshot,
+    CargoManifestDefinition,
+    project
+);
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(CargoManifestSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, Kind::CargoManifests, selection, cancel, None)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) = cargo_manifest::read(&owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
-    let table = cargo_manifest::table(forge, rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(CargoManifestSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        source_inventory,
-        coverage,
-    }))
+) -> Result<Batch<'source, CargoManifestDefinition<'source>>, CatalogError> {
+    let plan = Plan::read(forge, Kind::CargoManifests, selection, cancel, None)?;
+    plan.project(
+        forge,
+        origins,
+        cancel,
+        cargo_manifest::read,
+        cargo_manifest::table,
+    )
 }

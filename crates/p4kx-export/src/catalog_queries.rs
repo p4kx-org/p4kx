@@ -324,8 +324,8 @@ pub use reputation::{
     ReputationContextDefinition, ReputationMatch, ReputationPerk, ReputationPerkCategory,
     ReputationPerkDetails, ReputationPerkEntry, ReputationPerkList, ReputationRankIndex,
     ReputationRows, ReputationScopeContext, ReputationSelection, ReputationSnapshot,
-    SandboxTrigger, SandboxTriggerRecordDefinition, StandingRequirementMatch, with_reputation,
-    with_reputation_from,
+    ReputationValueRows, ReputationValues, SandboxTrigger, SandboxTriggerRecordDefinition,
+    StandingRequirementMatch, with_reputation, with_reputation_from,
 };
 pub use reputation_reward_amounts::{
     ReputationRewardAmountDefinition, ReputationRewardAmountSnapshot,

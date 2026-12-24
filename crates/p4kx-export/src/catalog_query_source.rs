@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, DataForgeEntry, Language, ProvenanceMode, SourceUses};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, EvidenceMode, Language, ProvenanceMode, SourceUses,
+};
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
@@ -67,6 +69,14 @@ impl<'query> CatalogQuerySource<'query> {
             archive,
             self.entry,
             self.provenance_mode,
+        )
+    }
+
+    pub(crate) fn record_values(self, archive: &Archive) -> Result<CatalogOrigins, CatalogError> {
+        CatalogOrigins::for_archive_records_with_uses(
+            archive,
+            self.entry,
+            SourceUses::for_field_projection(EvidenceMode::ValuesOnly),
         )
     }
 

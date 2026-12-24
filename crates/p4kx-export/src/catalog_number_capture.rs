@@ -86,20 +86,13 @@ impl CapturedNumber {
         owner: AuthoredNumberOwner,
         contract: ResourceNumberContract,
     ) -> Result<Option<Self>, CatalogError> {
-        let Some(token) =
-            FloatToken::read(fact.value()).filter(|_| contract.captures(fact.value()))
-        else {
-            return Ok(None);
-        };
-        let ordinal = fact.ordinal();
-        let occurrence = match owner {
+        Self::authored(originals, fact, contract, |ordinal| match owner {
             AuthoredNumberOwner::ItemComponent => NumberOccurrence::ItemComponentValue { ordinal },
             AuthoredNumberOwner::Configuration => NumberOccurrence::ConfigurationValue { ordinal },
             AuthoredNumberOwner::Definition => {
                 NumberOccurrence::AuthoredDefinitionValue { ordinal }
             }
-        };
-        Self::authored(originals, fact, occurrence, token, contract)
+        })
     }
 
     /// Retains an exact nonfinite scalar emitted inside an authored value subtree.
@@ -108,43 +101,41 @@ impl CapturedNumber {
         fact: &OriginalValueFact<'scope, 'read, 'source>,
         owner: AuthoredNumberOwner,
     ) -> Result<Option<Self>, CatalogError> {
-        let Some(token) = FloatToken::read(fact.value()) else {
-            return Ok(None);
-        };
-        let ordinal = fact.ordinal();
-        let occurrence = match owner {
-            AuthoredNumberOwner::Configuration => {
-                NumberOccurrence::ConfigurationRawValue { ordinal }
-            }
-            AuthoredNumberOwner::ItemComponent => {
-                NumberOccurrence::ItemComponentRawValue { ordinal }
-            }
-            AuthoredNumberOwner::Definition => {
-                NumberOccurrence::AuthoredDefinitionRawValue { ordinal }
-            }
-        };
         Self::authored(
             originals,
             fact,
-            occurrence,
-            token,
             ResourceNumberContract::Number,
+            |ordinal| match owner {
+                AuthoredNumberOwner::Configuration => {
+                    NumberOccurrence::ConfigurationRawValue { ordinal }
+                }
+                AuthoredNumberOwner::ItemComponent => {
+                    NumberOccurrence::ItemComponentRawValue { ordinal }
+                }
+                AuthoredNumberOwner::Definition => {
+                    NumberOccurrence::AuthoredDefinitionRawValue { ordinal }
+                }
+            },
         )
     }
 
     fn authored<'scope, 'read, 'source>(
         originals: &OriginalFlowFields<'scope, 'read, 'source>,
         fact: &OriginalValueFact<'scope, 'read, 'source>,
-        occurrence: NumberOccurrence,
-        token: FloatToken,
         contract: ResourceNumberContract,
+        occurrence: impl FnOnce(u64) -> NumberOccurrence,
     ) -> Result<Option<Self>, CatalogError> {
         if originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
             return Ok(None);
         }
+        let Some(token) =
+            FloatToken::read(fact.value()).filter(|_| contract.captures(fact.value()))
+        else {
+            return Ok(None);
+        };
         Ok(Some(Self {
             record_index: originals.record_index(),
-            occurrence,
+            occurrence: occurrence(fact.ordinal()),
             field: originals.logical_path(fact)?,
             token,
             source_type: fact.owner_type().to_owned(),

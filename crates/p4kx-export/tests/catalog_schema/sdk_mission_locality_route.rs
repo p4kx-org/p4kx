@@ -45,6 +45,21 @@ pub(super) fn read() -> TestResult<Route> {
         CatalogRecordSelection::RecordIndex(index),
         None,
         |snapshot| {
+            session
+                .parsed(None)?
+                .values_only()
+                .with_mission_localities(
+                    CatalogRecordSelection::RecordIndex(index),
+                    None,
+                    |values| {
+                        super::record_values::records(
+                            &snapshot.rows,
+                            snapshot.availability,
+                            &snapshot.coverage,
+                            &values,
+                        )
+                    },
+                )??;
             assert_marker_inventory(&snapshot.source_inventory);
             verify_slots(&snapshot, &catalogs, index)?;
             assert_eq!(

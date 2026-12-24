@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, EvidenceMode, EvidenceStatus, SourceUses,
-};
+use p4kx_extraction::{Archive, Build, CancelToken, DataForge, EvidenceStatus};
 
 use super::EquipmentSnapshot;
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_origins::CatalogOrigins;
 pub(super) use crate::catalog_queries::ValuesOnly;
 use crate::catalog_queries::{CatalogRecordSelection, DatasetAvailability, ValueSelection};
 use crate::catalog_query_session::{self, CatalogQuerySource};
@@ -135,11 +132,7 @@ pub(super) fn with_values<F: PhysicalComponent, T>(
     cancel: Option<&CancelToken>,
     inspect: impl for<'source> FnOnce(ComponentValues<'_, F::Row<'source>>) -> T,
 ) -> Result<T, CatalogError> {
-    let origins = CatalogOrigins::for_archive_records_with_uses(
-        archive,
-        entry.entry(),
-        SourceUses::for_field_projection(EvidenceMode::ValuesOnly),
-    )?;
+    let origins = entry.record_values(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
     let (table, coverage) = F::query(forge, &input, selection, cancel)?;
     catalog_query_session::checkpoint(cancel)?;

@@ -44,7 +44,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                     Value::Bool(value) => (SourceValue::Present(*value), SourceUseRole::Payload),
                     Value::Null => (SourceValue::Null, SourceUseRole::Selector),
                     other => (
-                        self.failure(&format!("{name}[{index}]"), other, "a nullable Bool", notes)?,
+                        self.failure((name, index), other, "a nullable Bool", notes)?,
                         SourceUseRole::Selector,
                     ),
                 };
@@ -88,12 +88,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             None => match fact.value() {
                 Value::Null => (SourceValue::Null, SourceUseRole::Selector),
                 other => (
-                    self.failure(
-                        &format!("{name}[{index}]"),
-                        other,
-                        "a nullable Single",
-                        notes,
-                    )?,
+                    self.failure((name, index), other, "a nullable Single", notes)?,
                     SourceUseRole::Selector,
                 ),
             },

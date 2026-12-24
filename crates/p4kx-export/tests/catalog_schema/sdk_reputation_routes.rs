@@ -28,13 +28,14 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
     )?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
-    CatalogQuerySession::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_reputation(ReputationSelection::all(), None, |snapshot| {
+    )?;
+    session.with_reputation(ReputationSelection::all(), None, |snapshot| {
+        super::record_values::reputation(&session, ReputationSelection::all(), &snapshot)?;
         let factions = snapshot
             .faction_reputations
             .ok_or("faction reputation result")?;

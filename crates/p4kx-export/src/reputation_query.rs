@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
 use super::{
@@ -12,9 +12,7 @@ use super::{
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::catalog_v3::reputation_faction_definition::FactionReputationDefinition;
 use crate::catalog_v3::reputation_scope_definition::ScopeDefinition;
@@ -37,7 +35,13 @@ pub use rank_index::{ReputationMatch, ReputationRankIndex, StandingRequirementMa
 
 #[path = "reputation_query_source.rs"]
 mod source;
-use source::SelectedReputation;
+use source::{ProjectedReputation, SelectedReputation};
+#[cfg(test)]
+#[path = "reputation_value_tests.rs"]
+mod tests;
+#[path = "reputation_values.rs"]
+mod values;
+pub use values::{ReputationValueRows, ReputationValues};
 
 /// Selects any combination of the original reputation definition families.
 #[derive(Clone, Copy, Debug, Default)]
@@ -147,9 +151,7 @@ impl<'source> ReputationSnapshot<'source> {
         &self,
         reference: &GameTextRef,
     ) -> Option<&CanonicalText<'source, GameTextRef>> {
-        self.game_texts
-            .iter()
-            .find(|row| row.id().value() == Some(reference))
+        super::values_only::game_text(&self.game_texts, reference)
     }
 
     /// Resolves a compatible standing link from this Archive among the selected standings.
@@ -158,12 +160,7 @@ impl<'source> ReputationSnapshot<'source> {
         &self,
         link: &SourceRecordReference<'_>,
     ) -> Option<&StandingDefinition<'source>> {
-        let index = link.resolved_index()?;
-        let guid = link.guid.value()?;
-        self.standings.as_ref()?.rows.iter().find(|standing| {
-            standing.source().record_index().value() == Some(&index)
-                && standing.source().guid.value() == Some(guid)
-        })
+        standing(&self.standings.as_ref()?.rows, link)
     }
 }
 
@@ -226,66 +223,93 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ReputationSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
+        self.project_reputation(selection, cancel, EvidenceMode::Checked, |batch, uses| {
+            let source_inventory = uses.finish_with(|| checkpoint(cancel))?;
+            checkpoint(cancel)?;
+            Ok(inspect(ReputationSnapshot {
+                build: batch.build,
+                faction_reputations: batch.rows.faction_reputations,
+                scopes: batch.rows.scopes,
+                standings: batch.rows.standings,
+                contexts: batch.rows.contexts,
+                perks: batch.rows.perks,
+                trigger_records: batch.rows.trigger_records,
+                public_names: batch.public_names,
+                game_texts: batch.game_texts,
+                requested_languages: batch.requested_languages,
+                available_languages: batch.available_languages,
+                localization_notes: batch.localization_notes,
+                source_inventory,
+            }))
+        })
+    }
+
+    fn project_reputation<T>(
+        &self,
+        selection: ReputationSelection,
+        cancel: Option<&CancelToken>,
+        mode: EvidenceMode,
+        finish: impl FnOnce(Batch<'_>, &SourceUses) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
+            let requested_languages = self.languages();
+            let selected = SelectedReputation::read(forge, selection, cancel)?;
+            let selected_languages = if selected.has_localized_records() {
+                requested_languages
+            } else {
+                &[]
+            };
+            checkpoint(cancel)?;
+            let localized = entry.localization(archive, selected_languages)?;
+            let sources = localized.sources();
+            checkpoint(cancel)?;
+            let origins = super::values_only::origins(mode, archive, entry, sources)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let texts = localized.parse()?;
+            let registry = CatalogTextRegistry::default();
+            let projection = CatalogProjection::new(&texts, &input, &registry);
+            let rows = selected.project(forge, &projection, cancel)?;
+            let text_rows = projection.finish_rows()?;
+            let available_languages = selected_languages
+                .iter()
+                .copied()
+                .filter(|language| sources.entry(*language).is_some())
+                .collect();
+
+            finish(
+                Batch {
+                    build: archive.build().cloned(),
+                    rows,
+                    public_names: text_rows.public_names,
+                    game_texts: text_rows.game_texts,
+                    requested_languages: requested_languages.to_vec(),
+                    available_languages,
+                    localization_notes: texts.into_notes(),
+                },
+                &origins.uses,
             )
         })
     }
 }
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: ReputationSelection,
-    requested_languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ReputationSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let selected = SelectedReputation::read(forge, selection, cancel)?;
-    let selected_languages = if selected.has_localized_records() {
-        requested_languages
-    } else {
-        &[]
-    };
-    checkpoint(cancel)?;
-    let localized = entry.localization(archive, selected_languages)?;
-    let sources = localized.sources();
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = localized.parse()?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry);
-    let rows = selected.project(forge, &projection, cancel)?;
-    let text_rows = projection.finish_rows()?;
-    let available_languages = selected_languages
-        .iter()
-        .copied()
-        .filter(|language| sources.entry(*language).is_some())
-        .collect();
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(ReputationSnapshot {
-        build: archive.build().cloned(),
-        faction_reputations: rows.faction_reputations,
-        scopes: rows.scopes,
-        standings: rows.standings,
-        contexts: rows.contexts,
-        perks: rows.perks,
-        trigger_records: rows.trigger_records,
-        public_names: text_rows.public_names,
-        game_texts: text_rows.game_texts,
-        requested_languages: requested_languages.to_vec(),
-        available_languages,
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-    }))
+struct Batch<'source> {
+    build: Option<Build>,
+    rows: ProjectedReputation<'source>,
+    public_names: Vec<CanonicalText<'source, PublicNameRef>>,
+    game_texts: Vec<CanonicalText<'source, GameTextRef>>,
+    requested_languages: Vec<Language>,
+    available_languages: Vec<Language>,
+    localization_notes: Vec<LocalizationNote>,
+}
+
+fn standing<'row, 'source>(
+    rows: &'row [StandingDefinition<'source>],
+    link: &SourceRecordReference<'_>,
+) -> Option<&'row StandingDefinition<'source>> {
+    let index = link.resolved_index()?;
+    let guid = link.guid.value()?;
+    rows.iter().find(|standing| {
+        standing.source().record_index().value() == Some(&index)
+            && standing.source().guid.value() == Some(guid)
+    })
 }

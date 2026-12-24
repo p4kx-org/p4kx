@@ -153,6 +153,8 @@ mod projectile_ammo_fixture;
 mod quality;
 #[path = "sdk_radar_options_route.rs"]
 mod radar_options;
+#[path = "sdk_record_values.rs"]
+mod record_values;
 #[path = "sdk_reputation_routes.rs"]
 mod reputation;
 #[path = "../it/reputation_fixture/mod.rs"]

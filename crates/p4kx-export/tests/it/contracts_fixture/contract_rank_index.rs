@@ -71,6 +71,11 @@ fn rank_index_keeps_contract_layers_aliases_and_selection_gaps() -> TestResult {
     parsed.with_reputation(selection, None, |snapshot| {
         check_selection(&snapshot.rank_index(), contract);
     })?;
+    parsed
+        .values_only()
+        .with_reputation(selection, None, |values| {
+            check_selection(&values.rank_index(), contract);
+        })?;
     Ok(())
 }
 

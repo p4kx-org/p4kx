@@ -33,6 +33,17 @@ pub(super) fn read() -> TestResult<Route> {
         None,
     )?;
     session.with_reputation_triggers(CatalogRecordSelection::All, None, |snapshot| {
+        session
+            .parsed(None)?
+            .values_only()
+            .with_reputation_triggers(CatalogRecordSelection::All, None, |values| {
+                super::record_values::records(
+                    &snapshot.rows,
+                    snapshot.availability,
+                    &snapshot.coverage,
+                    &values,
+                )
+            })??;
         compare(&snapshot, &catalog)?;
         Route::queried_rows(REPUTATION_TRIGGER_CONFIGURATIONS, &snapshot.rows, None)
     })?

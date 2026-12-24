@@ -44,6 +44,8 @@ mod revision;
 mod schema_navigation;
 #[path = "support/sdk_fixture_catalogs.rs"]
 mod sdk_fixture_catalogs;
+#[path = "support/sdk_marker_values.rs"]
+mod sdk_marker_values;
 
 use std::error::Error;
 use std::path::PathBuf;

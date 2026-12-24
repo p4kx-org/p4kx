@@ -3,7 +3,7 @@
 
 use p4kx_extraction::Guid;
 
-use super::{ReputationRows, ReputationSnapshot};
+use super::{ReputationSnapshot, ReputationValues};
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_queries::{
     FactionReputationDefinition, ScopeDefinition, StandingDefinition, StandingRequirement,
@@ -58,10 +58,40 @@ impl<'source> ReputationSnapshot<'source> {
     /// Indexes references to selected rows for repeated lookups without further Archive reads.
     #[must_use]
     pub fn rank_index(&self) -> ReputationRankIndex<'_, 'source> {
-        ReputationRankIndex {
-            factions: Family::new(self.faction_reputations.as_ref(), |row| guid(row.source())),
-            scopes: Family::new(self.scopes.as_ref(), |row| guid(row.source())),
-            standings: Family::new(self.standings.as_ref(), |row| guid(row.source())),
+        ReputationRankIndex::new(
+            self.faction_reputations
+                .as_ref()
+                .map(|family| family.rows.as_slice()),
+            self.scopes.as_ref().map(|family| family.rows.as_slice()),
+            self.standings.as_ref().map(|family| family.rows.as_slice()),
+        )
+    }
+}
+
+impl<'source> ReputationValues<'source> {
+    /// Indexes references to selected rows for repeated lookups without further Archive reads.
+    #[must_use]
+    pub fn rank_index(&self) -> ReputationRankIndex<'_, 'source> {
+        ReputationRankIndex::new(
+            self.faction_reputations
+                .as_ref()
+                .map(|family| family.rows.as_slice()),
+            self.scopes.as_ref().map(|family| family.rows.as_slice()),
+            self.standings.as_ref().map(|family| family.rows.as_slice()),
+        )
+    }
+}
+
+impl<'snapshot, 'source> ReputationRankIndex<'snapshot, 'source> {
+    fn new(
+        factions: Option<&'snapshot [FactionReputationDefinition<'source>]>,
+        scopes: Option<&'snapshot [ScopeDefinition<'source>]>,
+        standings: Option<&'snapshot [StandingDefinition<'source>]>,
+    ) -> Self {
+        Self {
+            factions: Family::new(factions, |row| guid(row.source())),
+            scopes: Family::new(scopes, |row| guid(row.source())),
+            standings: Family::new(standings, |row| guid(row.source())),
         }
     }
 }
@@ -117,10 +147,10 @@ struct Family<'snapshot, Row> {
 }
 
 impl<'snapshot, Row> Family<'snapshot, Row> {
-    fn new(family: Option<&'snapshot ReputationRows<Row>>, key: fn(&Row) -> Option<Guid>) -> Self {
+    fn new(family: Option<&'snapshot [Row]>, key: fn(&Row) -> Option<Guid>) -> Self {
         let rows = family.map(|family| {
             // Stored GUID order differs from displayed GUID order. Preserve physical aliases.
-            let mut rows: Vec<_> = family.rows.iter().collect();
+            let mut rows: Vec<_> = family.iter().collect();
             rows.sort_by_key(|row| key(row));
             rows
         });

@@ -4,7 +4,8 @@
 use p4kx_export::catalog_queries::equipment::{ComponentValues, EquipmentSnapshot};
 use p4kx_extraction::EvidenceStatus;
 use serde::Serialize;
-use serde_json::Value;
+
+use crate::sdk_marker_values as markers;
 
 pub(super) fn check(
     checked: &EquipmentSnapshot<'_, impl Serialize>,
@@ -15,14 +16,7 @@ pub(super) fn check(
         "values-only reads must not claim evidence"
     );
     assert_eq!(values.build, checked.build(), "Archive build");
-    let mut expected = serde_json::to_value(checked.rows())?;
-    let fields = replace_markers(&mut expected);
-    assert_eq!(fields > 0, !checked.rows().is_empty(), "checked fields");
-    assert_eq!(
-        serde_json::to_value(&values.rows)?,
-        expected,
-        "all selected fields"
-    );
+    markers::check(checked.rows(), &values.rows)?;
     assert_eq!(
         serde_json::to_value(values.availability)?,
         serde_json::to_value(checked.availability())?,
@@ -42,18 +36,4 @@ pub(super) fn check(
         "leftovers"
     );
     Ok(())
-}
-
-fn replace_markers(value: &mut Value) -> usize {
-    match value {
-        Value::Array(rows) => rows.iter_mut().map(replace_markers).sum(),
-        Value::Object(fields) => {
-            let found = fields.remove("containsEncryptedSource").is_some();
-            if found {
-                fields.insert("evidence".into(), Value::from("unassessed"));
-            }
-            usize::from(found) + fields.values_mut().map(replace_markers).sum::<usize>()
-        }
-        _ => 0,
-    }
 }

@@ -189,6 +189,9 @@ impl KindTextCoverage {
     }
 
     pub(super) fn finish(mut self) -> Vec<KindTextSummary> {
+        if self.by_owner.is_empty() {
+            return Vec::new();
+        }
         let mut summaries = Vec::new();
         let owners = Kind::ALL.into_iter().map(TextOwner::Catalog).chain([
             TextOwner::ItemRecoveryPolicy,
