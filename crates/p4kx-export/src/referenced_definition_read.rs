@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use p4kx_extraction::{
-    CancelToken, DataForge, DataForgeError, Filter, Record, RecordTree, TreeBuilder,
+    CancelToken, DataForge, DataForgeError, EvidenceMode, Filter, Record, RecordTree, TreeBuilder,
 };
 
 use super::authored_fields::Observed;
@@ -164,7 +164,8 @@ pub(super) fn read_selected<'source, Row>(
     ) -> Result<Row, CatalogError>,
 ) -> Result<ScopedSourceRead<Row>, CatalogError> {
     let read = read_row(tree, input, admission, inspection, cancel, project)?;
-    let complete = read.ledger.field_projection_complete(0, 0);
+    let complete = input.origins().uses.evidence_mode() == EvidenceMode::Checked
+        && read.ledger.field_projection_complete(0, 0);
     Ok(ScopedSourceRead::new(read.row, Vec::new(), complete))
 }
 
@@ -189,6 +190,13 @@ fn read_row<'source, Row>(
     let source = CanonicalRecordHeader::read(tree, input.origins())?;
     let mut notes = Vec::new();
     let row = project(tree.type_name(), source, fields, &mut notes)?;
+    if input.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(RowRead {
+            row,
+            numbers: Vec::new(),
+            ledger: ExportLedger::default(),
+        });
+    }
     let values = 0..originals.facts().len();
     let spans = (!values.is_empty()).then_some(values);
     let mut ledger = export_field_walk::inspect_configuration(

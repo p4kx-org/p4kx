@@ -135,7 +135,7 @@ impl<'a> CatalogRecordContext<'a> {
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         let (role, complete) = value_policy(&value);
-        self.bind_at(field.location(self.record_index), value, role, complete)
+        self.bind_at(|| field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn header_selector<T>(
@@ -144,7 +144,7 @@ impl<'a> CatalogRecordContext<'a> {
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         self.bind_at(
-            field.location(self.record_index),
+            || field.location(self.record_index),
             value,
             SourceUseRole::Selector,
             true,
@@ -162,7 +162,7 @@ impl<'a> CatalogRecordContext<'a> {
         } else {
             SourceUseRole::Attempted
         };
-        self.bind_at(field.location(self.record_index), value, role, complete)
+        self.bind_at(|| field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn observe_header(
@@ -213,12 +213,12 @@ impl<'a> CatalogRecordContext<'a> {
         role: SourceUseRole,
         complete: bool,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.bind_at(self.location(path), value, role, complete)
+        self.bind_at(|| self.location(path), value, role, complete)
     }
 
     fn bind_at<T>(
         &self,
-        location: SourceLocation,
+        location: impl FnOnce() -> SourceLocation,
         value: SourceValue<T>,
         role: SourceUseRole,
         complete: bool,
@@ -228,7 +228,7 @@ impl<'a> CatalogRecordContext<'a> {
         }
         Ok(self
             .sources
-            .value_at(self.dataforge, location, role, value, complete)?)
+            .value_at_with(self.dataforge, location, role, value, complete)?)
     }
 
     fn location(&self, path: &str) -> SourceLocation {

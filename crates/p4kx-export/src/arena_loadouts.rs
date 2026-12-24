@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, RecordTree};
+use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -68,9 +68,10 @@ pub(crate) fn read<'source>(
             _ => Err(ExportAccountingError::ConflictingSourceDatum.into()),
         },
     )?;
-    let complete = notes
-        .iter()
-        .all(|note| !note.description().issue.blocks_projection());
+    let complete = projection.original().origins().uses.evidence_mode() == EvidenceMode::Checked
+        && notes
+            .iter()
+            .all(|note| !note.description().issue.blocks_projection());
     Ok(ScopedSourceRead::new(
         row.into_definition(),
         notes,

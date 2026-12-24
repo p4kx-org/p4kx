@@ -12,8 +12,8 @@ use p4kx_export::catalog_queries::{
     DefinitionStatus, ResourceFloat32,
 };
 use p4kx_extraction::{
-    DataForgeEntry, Language, SourceInventory, SourceLocation, SourceUseRole, SourceValueState,
-    SourcedValue,
+    DataForgeEntry, EvidenceMode, EvidenceStatus, Language, SourceInventory, SourceLocation,
+    SourceUseRole, SourceValueState, SourcedValue,
 };
 use serde::Serialize;
 
@@ -308,4 +308,92 @@ fn assert_buff_and_gas(buff: &ConsumableEffect<'_>, gas: &ConsumableEffect<'_>) 
         "gas Reference remains dangling"
     );
     Ok(())
+}
+
+#[test]
+fn subtype_values_keep_selected_names_and_translations() -> TestResult {
+    let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let first = CatalogRecordSelection::RecordIndex(0);
+    values.with_consumable_subtypes(first, None, |result| -> TestResult {
+        assert!(
+            matches!(result.evidence, EvidenceStatus::Unassessed),
+            "explicit opt-in"
+        );
+        assert_eq!(result.rows.len(), 1, "one physical subtype");
+        assert_eq!(
+            result.available_languages,
+            [Language::English],
+            "selected locale"
+        );
+        assert!(
+            result
+                .public_names
+                .iter()
+                .any(|name| name.key().value().copied() == Some("@resource_name")),
+            "the selected name key survives"
+        );
+        let text = result
+            .game_texts
+            .iter()
+            .find(|text| text.key().value().copied() == Some("@own_description"))
+            .ok_or("effect description")?;
+        let translation = text
+            .translations()
+            .value()
+            .and_then(|items| items.get("en"))
+            .ok_or("selected English translation")?;
+        assert_eq!(
+            translation.source_text.value().map(AsRef::as_ref),
+            Some("Own description"),
+            "localized effect"
+        );
+        assert_eq!(
+            translation.source_text.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "no localization assessment"
+        );
+        Ok(())
+    })??;
+    Ok(())
+}
+
+#[test]
+fn unchecked_nulls_do_not_affect_later_checked_subtypes() -> TestResult {
+    let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let second = CatalogRecordSelection::RecordIndex(1);
+    values.with_consumable_subtypes(second, None, |result| -> TestResult {
+        let [row] = result.rows.as_slice() else {
+            return Err("second physical subtype".into());
+        };
+        let tint = row.tint_override();
+        assert_eq!(tint.state(), SourceValueState::Null, "authored null");
+        assert_eq!(
+            tint.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "unassessed null"
+        );
+        Ok(())
+    })??;
+    parsed.with_consumable_subtypes(second, None, |result| -> TestResult {
+        let [row] = result.rows() else {
+            return Err("checked second subtype".into());
+        };
+        assert_eq!(
+            row.tint_override().origin().contains_encrypted_source(),
+            Some(true),
+            "checked after opt-in"
+        );
+        Ok(())
+    })?
 }

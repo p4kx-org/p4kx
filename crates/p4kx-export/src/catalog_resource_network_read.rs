@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use p4kx_extraction::{CancelToken, DataForge, Filter, RecordTree, TreeBuilder, Value};
+use p4kx_extraction::{
+    CancelToken, DataForge, EvidenceMode, Filter, RecordTree, TreeBuilder, Value,
+};
 
 use super::authored_fields::Observed;
 use super::catalog_radar_options::{RADAR, RadarOptionsConfiguration};
@@ -144,7 +146,7 @@ pub(crate) fn read_radar_selected<'source>(
         &[RADAR_RULE],
         catalog_resource_network_configuration::read_radar,
     )?
-    .into_scoped_read())
+    .into_scoped_read(input.origins().uses.evidence_mode()))
 }
 
 pub(crate) fn read_network_selected<'source>(
@@ -161,7 +163,7 @@ pub(crate) fn read_network_selected<'source>(
         &[NETWORK_RULE],
         catalog_resource_network_configuration::read_network,
     )?
-    .into_scoped_read())
+    .into_scoped_read(input.origins().uses.evidence_mode()))
 }
 
 struct ModeProjection<Row> {
@@ -171,8 +173,8 @@ struct ModeProjection<Row> {
 }
 
 impl<Row> ModeProjection<Row> {
-    fn into_scoped_read(self) -> ScopedSourceRead<Row> {
-        let complete = self.ledger.field_projection_complete(0, 0);
+    fn into_scoped_read(self, mode: EvidenceMode) -> ScopedSourceRead<Row> {
+        let complete = mode == EvidenceMode::Checked && self.ledger.field_projection_complete(0, 0);
         ScopedSourceRead::new(self.rows, Vec::new(), complete)
     }
 }
@@ -198,6 +200,13 @@ fn project<'source, Row>(
     let mut notes = Vec::new();
     let rows = read(source, receiver, &mut notes)?;
     let mut ledger = ExportLedger::default();
+    if input.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(ModeProjection {
+            rows,
+            numbers: Vec::new(),
+            ledger,
+        });
+    }
     for &(field, configuration) in rules {
         let span = rule_span(&originals, field)?;
         ledger.merge(export_field_walk::inspect_configuration(

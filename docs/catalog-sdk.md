@@ -1286,6 +1286,28 @@ ledger and the final source inventory. It retains the original input and
 type checks needed to read declared components safely. Calling a checked
 method within the callback or after it still performs its usual checks.
 
+### Physical definition values
+
+Use `parsed.values_only().with_consumable_subtypes(selection, cancel, inspect)`
+to read typed definitions and their local texts. The callback receives
+`equipment::component_definitions::DefinitionValues`. It includes physical
+selection failures, requested and available languages, localization notes,
+public names and game texts. Each result and field origin reports
+`unassessed`. Use the checked query to establish dependency coverage.
+
+| Definition family | Methods |
+| --- | --- |
+| Consumables and presets | `with_consumable_types`, `with_consumable_subtypes`, `with_spawn_loadout_presets`, `with_interaction_condition_presets` |
+| Jump travel | `with_jump_drive_flight_tuning`, `with_jump_tunnel_forces`, `with_global_jump_point_configurations` |
+| Equipment and damage | `with_damage_resistance_macros`, `with_turret_health_modifiers`, `with_mining_laser_globals`, `with_radar_system_shared_params` |
+| Game modes and weather | `with_radar_options`, `with_resource_network_parameters`, `with_electrical_behaviors` |
+| Actors | `with_actor_force_reactions`, `with_actor_movement_modifiers`, `with_actor_status_effects` |
+| Displays and styles | `with_display_view_lists`, `with_display_views`, `with_ui_styles`, `with_ui_external_colors`, `with_canvas_bindings`, `with_canvas_styles` |
+
+Both paths discover compatible derived turret modifiers through incoming
+references. This discovery controls which definitions appear in the result.
+An empty selection alone cannot establish that a target is absent.
+
 ### Ship index values
 
 Use `parsed.values_only().with_ship_index(selection, cancel, inspect)` to
