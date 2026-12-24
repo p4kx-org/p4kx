@@ -69,21 +69,25 @@ fn interrupted_resume_stops_before_the_second_dependency() -> TestResult {
 #[test]
 fn late_dependencies_preserve_winners_subcontracts_and_coverage() -> TestResult {
     let bytes = fixture::with_siblings(SIBLINGS).build();
-    for retention in [Retention::Summaries, Retention::Details] {
-        let baseline = projection(&bytes, retention, Strategy::Restart)?;
-        let resumed = projection(&bytes, retention, Strategy::Resume)?;
+    for (retention, facets) in [
+        (Retention::Summaries, GeneratorFacets::Summaries),
+        (Retention::Details, GeneratorFacets::Contracts),
+    ] {
+        let baseline = projection(&bytes, retention, facets, Strategy::Restart)?;
+        let resumed = projection(&bytes, retention, facets, Strategy::Resume)?;
         assert_eq!(baseline, resumed);
     }
     Ok(())
 }
 
-fn projection(bytes: &[u8], retention: Retention, strategy: Strategy) -> TestResult<String> {
+fn projection(
+    bytes: &[u8],
+    retention: Retention,
+    facets: GeneratorFacets,
+    strategy: Strategy,
+) -> TestResult<String> {
     let mut snapshot = String::new();
     test_support::with_projection(bytes, |forge, projection| {
-        let facets = match retention {
-            Retention::Summaries => GeneratorFacets::Summaries,
-            Retention::Details => GeneratorFacets::Contracts,
-        };
         let mut interpreter = Interpreter::new(forge, projection, None, facets)?;
         let mut coverage = ContractQueryCoverage::default();
         let mut registry = CatalogTextRegistry::default();
