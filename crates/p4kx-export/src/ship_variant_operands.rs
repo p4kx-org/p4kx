@@ -16,6 +16,7 @@ use crate::source_fields::FieldError;
 /// Original operands of a physical Ship's implementation membership and playability rank.
 pub(crate) struct VariantOperands<'read, 'source> {
     pub(crate) vehicle: Option<&'read StructValue<'source>>,
+    pub(crate) definition_prefix_complete: bool,
     pub(crate) definition: SourcedValue<&'source str>,
     pub(crate) modification: SourcedValue<bool>,
     pub(crate) playability: OwnerProof,
@@ -48,12 +49,14 @@ pub(super) fn read_selected<'read, 'source>(
         vehicle.value,
         crew.value,
     )?;
+    let definition_prefix_complete = vehicle.prefix.complete;
     let vehicle = match vehicle.value {
         Some(Value::Struct(body)) => Some(body),
         _ => None,
     };
     Ok(VariantOperands {
         vehicle,
+        definition_prefix_complete,
         definition,
         modification,
         playability,

@@ -3,10 +3,11 @@
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
-use super::read::Query;
 use super::{Scope, ShipSource, ShipSourceSnapshot};
+use crate::catalog_queries::ship_source_values::ShipSourceValues;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    ValuesOnly,
 };
 use crate::variant_use_sets::VariantSourceUseSets;
 use crate::{CatalogError, CatalogProvenanceView};
@@ -94,6 +95,23 @@ impl CatalogQuerySession<'_> {
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Supplies Ship values and unfiltered variant decisions without assessing field origins.
+    /// Cargo totals can be partial.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_ships<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed
+            .project_ship_query(selection, cancel, |query| query.run_ship_values(inspect))
+    }
+}
+
 impl ParsedCatalogQueries<'_> {
     /// Supplies canonical Ships while reusing this parsed DataForge.
     ///
@@ -123,16 +141,6 @@ impl ParsedCatalogQueries<'_> {
         scope: Scope,
         inspect: impl FnOnce(ShipSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            Query {
-                archive,
-                entry,
-                forge,
-                selection,
-                languages: self.languages(),
-                cancel,
-            }
-            .run_ships(scope, inspect)
-        })
+        self.project_ship_query(selection, cancel, |query| query.run_ships(scope, inspect))
     }
 }

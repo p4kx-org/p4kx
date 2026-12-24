@@ -6,6 +6,7 @@ use std::sync::Arc;
 use p4kx_assembly::{ArchiveFiles, Entities, EntityNode, LoadoutResolver, VehicleImplementation};
 use p4kx_extraction::{CancelToken, EvidenceStatus, RecordTree};
 
+use super::super::variants;
 use super::{Owner, OwnerGroups, Query, checkpoint};
 use crate::Playability;
 use crate::build::original_input::OriginalCatalogInput;
@@ -23,24 +24,42 @@ use crate::record_observation::RecordObservation;
 use crate::ship_base::{GridValues, PhysicalMeasurements};
 use crate::{CatalogError, Kind, record_fields};
 
+#[cfg(test)]
+#[path = "equipment_ship_comparison_tests.rs"]
+mod comparison_tests;
+
 impl Query<'_> {
     pub(in super::super) fn run_index_values<T>(
         self,
         inspect: impl FnOnce(ShipIndexValues<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.run_values::<Index, T>(inspect)
+        self.run_values::<Index, T>(inspect, |_, _, _| Ok(()))
     }
 
     pub(in super::super) fn run_source_values<T>(
         self,
         inspect: impl FnOnce(ShipSourceValues<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.run_values::<Sources, T>(inspect)
+        self.run_values::<Sources, T>(inspect, |_, _, _| Ok(()))
+    }
+
+    pub(in super::super) fn run_ship_values<T>(
+        self,
+        inspect: impl FnOnce(ShipSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.run_values::<Sources, T>(inspect, |query, input, rows| {
+            variants::project_values(query.archive, input, rows, query.cancel)
+        })
     }
 
     fn run_values<P: Profile, T>(
         self,
         inspect: impl FnOnce(Snapshot<'_, P>) -> T,
+        finish: impl FnOnce(
+            &Self,
+            &OriginalCatalogInput<'_, '_>,
+            &mut [P::Row<'_>],
+        ) -> Result<(), CatalogError>,
     ) -> Result<T, CatalogError> {
         checkpoint(self.cancel)?;
         let localized;
@@ -72,6 +91,7 @@ impl Query<'_> {
             let projection =
                 CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Ships);
             self.project_values::<P>(&mut groups, owners, &projection, &mut result)?;
+            finish(&self, &input, &mut result.rows)?;
             let rows = projection.finish_rows()?;
             result.public_names = rows.public_names;
             result.game_texts = rows.game_texts;
@@ -118,7 +138,7 @@ impl Query<'_> {
             for owner in &owners {
                 checkpoint(self.cancel)?;
                 let record_index = owner.record.index();
-                let admission = RecordObservation::capture(input, &owner.record)?;
+                let admission = RecordObservation::project(input, &owner.record)?;
                 let fields = P::read(
                     &owner.tree,
                     projection,
@@ -250,6 +270,8 @@ impl Profile for Sources {
             vehicle_manufacturer: presentation.vehicle_manufacturer,
             attachment_manufacturer: presentation.attachment_manufacturer,
             vehicle_definition: fields.details.definition,
+            definition_prefix_complete: fields.details.definition_prefix_complete,
+            variant: None,
             vehicle_kind: measured.kind,
             size: presentation.size,
             item_port_tags: tag_source

@@ -18,6 +18,8 @@ use crate::contract_insurance::ShipInsurance;
 use crate::resource_number::ResourceNumber;
 pub use crate::ship_base::ShipCargoMountValue;
 use crate::ship_base::ShipCargoValues;
+use crate::variant_decision::VariantDecision;
+use crate::variant_target::VariantTarget;
 use crate::{MassBasis, Playability, VehicleKind};
 
 /// Ship values including insurance and installed grid positions.
@@ -84,4 +86,14 @@ pub struct ShipSourceValue<'source> {
     pub playability_inputs: ShipPlayabilityInputs<'source>,
     /// Source and dependency checks skipped for this Ship.
     pub evidence: EvidenceStatus,
+    pub(crate) definition_prefix_complete: bool,
+    pub(crate) variant: Option<VariantDecision>,
+}
+
+impl ShipSourceValue<'_> {
+    /// Borrows the unassessed physical variant decision when the query compared Ships.
+    #[must_use]
+    pub fn variant_of(&self) -> Option<&SourcedValue<VariantTarget>> {
+        self.variant.as_ref().map(VariantDecision::expanded)
+    }
 }

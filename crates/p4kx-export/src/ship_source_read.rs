@@ -173,6 +173,7 @@ pub(crate) struct SourceFields<'source, D> {
 }
 
 pub(crate) struct Direct<'source> {
+    pub(crate) definition_prefix_complete: bool,
     pub(crate) definition: SourcedValue<&'source str>,
     pub(crate) playability: Option<Playability>,
     pub(crate) physics_mass: Option<f32>,
@@ -193,6 +194,7 @@ pub(crate) fn values<'source>(
     let fields = Observed::definition(&originals, input, &capture, &numbers);
     read_fields(tree, projection, fields, |vehicle, _, notes| {
         Ok(Direct {
+            definition_prefix_complete: vehicle.prefix.complete,
             definition: variant_operands::definition(fields, vehicle, notes)?,
             playability: index::playability(tree, vehicle, evidence),
             physics_mass: aggregate::physics_value(fields)?,

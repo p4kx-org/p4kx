@@ -8,6 +8,9 @@ use crate::digest::Digest;
 use crate::guid_text::{CatalogGuid, GuidText};
 use crate::{Playability, VariantCounts};
 
+#[path = "variant_comparison.rs"]
+pub(crate) mod comparison;
+
 #[cfg(test)]
 #[path = "variant_observation.rs"]
 pub(crate) mod observation;

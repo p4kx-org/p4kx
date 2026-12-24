@@ -176,17 +176,20 @@ impl Scope<'_, '_> {
         location: Option<SourceLocation>,
         checked_absence: bool,
     ) -> VehicleXmlSite {
-        let lossless = !matches!(
+        VehicleXmlSite::new(
+            source.clone(),
+            location.filter(|_| !self.is_lossy()),
+            checked_absence,
+        )
+    }
+
+    pub(crate) const fn is_lossy(&self) -> bool {
+        matches!(
             self.decoding,
             LoadoutXmlDecoding::CryXml {
                 repaired_utf8: true,
                 ..
             }
-        );
-        VehicleXmlSite::new(
-            source.clone(),
-            location.filter(|_| lossless),
-            checked_absence,
         )
     }
 

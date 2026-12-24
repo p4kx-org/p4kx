@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use p4kx_extraction::CancelToken;
+
 use super::VehicleImplementation;
 use super::aggregate_evidence::VehicleEvidenceCapture;
 use super::elem::Modification;
@@ -46,6 +48,30 @@ struct Selection<'a> {
     aggregate: Option<VehicleEvidenceCapture>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ReadScope<'read> {
+    Implementation(Option<&'read Observation<'read>>),
+    Comparison(Option<&'read CancelToken>),
+}
+
+impl<'read> ReadScope<'read> {
+    pub(crate) const fn observation(self) -> Option<&'read Observation<'read>> {
+        match self {
+            Self::Implementation(observation) => observation,
+            Self::Comparison(_) => None,
+        }
+    }
+
+    pub(crate) fn checkpoint(self) -> Result<(), LoadoutError> {
+        if let Self::Comparison(Some(cancel)) = self
+            && cancel.is_cancelled()
+        {
+            return Err(LoadoutError::ObservationStopped);
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn load(
     files: &dyn LoadoutFiles,
     class_name: &str,
@@ -57,47 +83,75 @@ pub(crate) fn load(
         modification: LoadoutPath::unbound(modification),
         class_name: None,
     };
-    load_observed(files, class_name, &caller, None, &mut FileTrace::default())
+    load_observed(
+        files,
+        class_name,
+        &caller,
+        ReadScope::Implementation(None),
+        &mut FileTrace::default(),
+    )
+}
+
+struct VehiclePaths<'read> {
+    definition: &'read LoadoutPath,
+    modification: &'read LoadoutPath,
+    class_request: Cow<'read, LoadoutPath>,
+}
+
+impl<'read> VehiclePaths<'read> {
+    fn new(caller: &'read LoadoutRequest, class_name: &str) -> Result<Self, LoadoutError> {
+        let LoadoutRequest::Vehicle {
+            definition,
+            modification,
+            class_name: record_name,
+        } = caller
+        else {
+            return Err(issue(
+                class_name,
+                "the vehicle reader requires a vehicle caller",
+            ));
+        };
+        let class_request = record_name.as_ref().map_or_else(
+            || Cow::Owned(LoadoutPath::unbound(class_name)),
+            Cow::Borrowed,
+        );
+        Ok(Self {
+            definition,
+            modification,
+            class_request,
+        })
+    }
 }
 
 pub(crate) fn load_observed(
     files: &dyn LoadoutFiles,
     class_name: &str,
     caller: &LoadoutRequest,
-    observation: Option<&Observation<'_>>,
+    read: ReadScope<'_>,
     trace: &mut FileTrace,
 ) -> Result<VehicleImplementation, LoadoutError> {
-    let LoadoutRequest::Vehicle {
+    let observation = read.observation();
+    let VehiclePaths {
         definition,
         modification,
-        class_name: record_name,
-    } = caller
-    else {
-        return Err(issue(
-            class_name,
-            "the vehicle reader requires a vehicle caller",
-        ));
-    };
-    let class_request = record_name.as_ref().map_or_else(
-        || Cow::Owned(LoadoutPath::unbound(class_name)),
-        Cow::Borrowed,
-    );
+        class_request,
+    } = VehiclePaths::new(caller, class_name)?;
     let (path, bytes) = read_definition(
         files,
         class_name,
         definition,
-        class_request.as_ref(),
+        &class_request,
         caller,
         observation,
         trace,
     )?;
+    read.checkpoint()?;
     let physical = bytes.entry_origin();
     let mut budget = Budget::new(bytes.len());
     let (mut root, selected_element, aggregate) =
-        file_read::base(&path, bytes, &mut budget, modification, observation)?;
+        file_read::base(&path, bytes, &mut budget, modification, read)?;
+    read.checkpoint()?;
     let mut issues = Vec::new();
-
-    let selected = (!modification.is_empty()).then(|| modification.to_string());
     let selection = Selection {
         path: &path,
         stem: paths::file_stem(definition),
@@ -105,7 +159,7 @@ pub(crate) fn load_observed(
         definition,
         modification,
         selected: selected_element.as_ref(),
-        class_request: class_request.as_ref(),
+        class_request: &class_request,
         caller,
         aggregate,
     };
@@ -118,9 +172,10 @@ pub(crate) fn load_observed(
         observation,
         trace,
     )?;
+    read.checkpoint()?;
     Ok(project(
         path,
-        selected,
+        (!modification.is_empty()).then(|| modification.to_string()),
         &root,
         modified,
         issues,
@@ -141,21 +196,10 @@ fn project(
     let mut aggregate = modified.aggregate;
     let totals_observed = observation.is_some_and(Observation::observes_vehicle_totals);
     let ports_observed = observation.is_some_and(Observation::observes_vehicle_port_selection);
-    let port_documents = if ports_observed {
-        aggregate.as_ref().map(VehicleEvidenceCapture::checkpoint)
-    } else {
-        None
-    };
-    let rolling_documents = if totals_observed {
-        aggregate.as_ref().map(VehicleEvidenceCapture::checkpoint)
-    } else {
-        None
-    };
-    let totals = if totals_observed {
-        aggregate.as_mut()
-    } else {
-        None
-    };
+    let documents = aggregate.as_ref().map(VehicleEvidenceCapture::checkpoint);
+    let port_documents = documents.filter(|_| ports_observed);
+    let rolling_documents = documents.filter(|_| totals_observed);
+    let totals = aggregate.as_mut().filter(|_| totals_observed);
     let thresholds_observed = observation.is_some_and(Observation::observes_vehicle_thresholds);
     let parts = super::read::parts(root, totals, ports_observed, thresholds_observed);
     let (running_gear, gear_evidence) = parts.running_gear.map_or((None, None), |reader| {

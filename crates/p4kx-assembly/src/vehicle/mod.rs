@@ -41,7 +41,7 @@ pub(crate) use item_port::{
 };
 pub use item_port::{PortVisibility, VehicleItemPort, VehicleItemType};
 pub use light_ports::{VehicleLightAttachment, VehicleLightPort};
-pub(crate) use locate::{load, load_observed};
+pub(crate) use locate::{ReadScope, load, load_observed};
 pub use number_diagnostic::{VehicleNumberDiagnostic, VehicleNumberUse};
 pub use origin::ValueOrigin;
 pub use patch::ModificationReport;

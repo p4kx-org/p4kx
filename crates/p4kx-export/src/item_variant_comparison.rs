@@ -3,43 +3,12 @@
 
 use p4kx_extraction::{EvidenceMode, SourceUses, SourcedValue};
 
+use crate::CatalogError;
 use crate::playability_rules::PurchaseRank;
 use crate::variant_evidence::VariantEvidence;
-use crate::{CatalogError, ExportAccountingError};
-
-/// Whether an operand can decide the variant, with its proof only on checked reads.
-pub(crate) enum Comparison {
-    Checked(VariantEvidence),
-    Readable,
-    Unreadable,
-}
+pub(crate) use crate::variants::comparison::Comparison;
 
 impl Comparison {
-    pub(crate) const fn from_readable(readable: bool) -> Self {
-        if readable {
-            Self::Readable
-        } else {
-            Self::Unreadable
-        }
-    }
-
-    pub(crate) fn readable(&self) -> bool {
-        match self {
-            Self::Checked(evidence) => evidence.origin.source_set_complete(),
-            Self::Readable => true,
-            Self::Unreadable => false,
-        }
-    }
-
-    pub(crate) fn checked(&self) -> Result<&VariantEvidence, CatalogError> {
-        match self {
-            Self::Checked(evidence) => Ok(evidence),
-            Self::Readable | Self::Unreadable => {
-                Err(ExportAccountingError::MissingFieldInspection.into())
-            }
-        }
-    }
-
     pub(crate) fn with_rank(
         &self,
         uses: &SourceUses,
@@ -52,31 +21,6 @@ impl Comparison {
         }
         let evidence = VariantEvidence::from_origin(rank.origin().clone());
         VariantEvidence::join(uses, [self.checked()?, &evidence], ranked).map(Self::Checked)
-    }
-
-    pub(crate) fn join<'read>(
-        uses: &SourceUses,
-        inputs: impl IntoIterator<Item = &'read Self>,
-    ) -> Result<Self, CatalogError> {
-        let inputs = inputs.into_iter();
-        match uses.evidence_mode() {
-            EvidenceMode::Checked => {
-                VariantEvidence::try_join(uses, inputs.map(Self::checked), true).map(Self::Checked)
-            }
-            EvidenceMode::ValuesOnly => {
-                let mut readable = true;
-                for input in inputs {
-                    match input {
-                        Self::Readable => {}
-                        Self::Unreadable => readable = false,
-                        Self::Checked(_) => {
-                            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-                        }
-                    }
-                }
-                Ok(Self::from_readable(readable))
-            }
-        }
     }
 }
 
