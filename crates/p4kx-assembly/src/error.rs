@@ -17,8 +17,8 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum LoadoutError {
-    /// The optional source observer stopped the resolution.
-    #[error("the loadout source observer stopped resolution")]
+    /// A stop callback or source observer stopped resolution.
+    #[error("loadout resolution stopped")]
     ObservationStopped,
     /// A Reference names a Record that does not exist.
     #[error("the Reference refers to the Record {guid}, which does not exist")]

@@ -241,7 +241,7 @@ fn only_consumed_xml_replays_its_original_replacements_for_each_caller() -> Test
     )
     .with_files(&sources);
     let first = forge.record(0).ok_or("first root")?;
-    resolver.prefetch(first);
+    resolver.prefetch(first)?;
     assert!(
         lock(&probe.records).contains(&5),
         "the later displaced Entity has already been prefetched"

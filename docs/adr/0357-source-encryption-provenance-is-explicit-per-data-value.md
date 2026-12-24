@@ -61,12 +61,21 @@ Archive owns physical declaration capture; extraction owns the common serializab
 contract consumed by export, media, assembly, Blender, CLI, GUI and MCP. Extend existing source
 and container identities, not a second traversal/registry system.
 
-The default Catalog and all public selective SDK queries retain the immediate
-`containsEncryptedSource` marker for each source-backed value. SDK queries always
-use MarkersOnly. They expose typed game values, value states, text and media
+The default Catalog and selective SDK queries retain the immediate
+`containsEncryptedSource` marker for each source-backed value. The default SDK
+profile is MarkersOnly. These queries expose typed game values, value states, text and media
 references, and the marker. Protected text and typed media roles remain explicit
 in the result schema. Field source-use references, source-set completeness and
 physical proof inventories belong to the Full Catalog export.
+
+A caller may explicitly choose the values-only slot view on a parsed SDK session.
+It resolves the same physical owners and attachments without constructing field
+origins or assessing dependency completeness. Its distinct result types carry
+selection diagnostics and root failures. Neither the presence of values nor an
+empty list of failures establishes a complete or unencrypted source set.
+The choice is local to the view. Archive binding, change detection, access rules,
+cancellation and protected-content policy still apply. The view cannot supply an
+origin receipt, a publication check or a replacement for a checked Catalog.
 
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries

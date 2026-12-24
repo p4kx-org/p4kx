@@ -159,7 +159,7 @@ impl PortDefinitionPosition {
 /// One item type a port takes, e.g. `WeaponGun` with the sub-type `Gun`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortType {
-    pub(crate) name: String,
+    name: Option<String>,
     pub(crate) sub_types: Vec<String>,
 }
 
@@ -167,7 +167,13 @@ impl PortType {
     /// Returns the type name.
     #[must_use]
     pub fn name(&self) -> &str {
-        &self.name
+        self.declared_name().unwrap_or_default()
+    }
+
+    /// Returns the original type text, distinguishing an empty name from an unavailable name.
+    #[must_use]
+    pub fn declared_name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Returns the sub-types; empty when the port takes every sub-type.
@@ -257,7 +263,10 @@ pub(crate) fn read_definition(
         max_size: unsigned(port, "MaxSize"),
         types: struct_items(port, "Types")
             .map(|item_type| PortType {
-                name: text(item_type, "Type").to_owned(),
+                name: item_type
+                    .field("Type")
+                    .and_then(crate::read::optional_text)
+                    .map(str::to_owned),
                 sub_types: texts(item_type, "SubTypes"),
             })
             .collect(),

@@ -10,7 +10,7 @@ use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use crate::resolver::SpecResult;
 use crate::resolver_observation::{self, LoadoutReadEvent};
 use crate::spec::{EntrySpec, LoadoutSpec};
-use crate::{LoadoutResolver, MAX_LOADOUT_DEPTH};
+use crate::{LoadoutError, LoadoutResolver, MAX_LOADOUT_DEPTH};
 
 /// The entries nested below a target whose spec is not read yet.
 type Deferred = (Guid, Arc<[EntrySpec]>);
@@ -18,25 +18,21 @@ type Deferred = (Guid, Arc<[EntrySpec]>);
 impl<'f> LoadoutResolver<'f> {
     /// Reads the specs of the Entities reachable from `root` through Record Loadouts and port
     /// defaults in parallel, level by level, as deep as a tree is resolved.
-    pub(crate) fn prefetch(&mut self, root: Record<'f>) {
+    pub(crate) fn prefetch(&mut self, root: Record<'f>) -> Result<(), LoadoutError> {
         let mut frontier = vec![root];
         let mut deferred = Vec::new();
         for depth in 0..=MAX_LOADOUT_DEPTH {
             if self.stopped() {
-                break;
+                return Err(LoadoutError::ObservationStopped);
             }
             let (cached, missing): (Vec<_>, Vec<_>) = frontier
                 .into_iter()
                 .partition(|record| self.specs.contains_key(&record.index()));
             for record in &cached {
-                if resolver_observation::notify(
+                resolver_observation::notify(
                     self.observation.as_deref(),
                     LoadoutReadEvent::Reused { record },
-                )
-                .is_err()
-                {
-                    return;
-                }
+                )?;
             }
             let observation = self.observation.clone();
             let forge = self.entities.forge();
@@ -74,6 +70,7 @@ impl<'f> LoadoutResolver<'f> {
                 break;
             }
         }
+        Ok(())
     }
 
     /// Returns the Records the specs name that are not read yet, each once.

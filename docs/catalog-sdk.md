@@ -107,7 +107,7 @@ available list. Compare physical Record indices only within the same DataForge i
 
 ## Provenance detail
 
-All selective SDK queries use `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
+Selective SDK queries default to `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
 decoded-Entry readers, sessions and visitor callbacks. Where the API returns a
 `SourceInventory`, it reports the profile and has zero physical source and use rows.
 Sourced values serialize with `state`, `value` and `containsEncryptedSource`. Read a payload
@@ -1186,6 +1186,25 @@ before publishing a staged cache. A window of 32 bounds read-ahead independently
 of the thread count. The [installed refresh test](../crates/p4kx-export/tests/real_archive/real_archive_equipment_index.rs)
 shows the combined Store read, checks owner joins and compares selected values
 with the fuller SDK readers.
+
+### Slot values without dependency checks
+
+For a local preview that can tolerate missing attachments, use
+`parsed.values_only().visit_slot_owners_parallel(selection, window, cancel, visit)`.
+The view skips field origins and dependency assessment before projection. It uses
+the same physical selection, owner ordering, slot layout and bounded read-ahead.
+It leaves the session and concurrent calls unchanged.
+
+The callback receives a `SlotValueOwner`. A failed root has a `resolution_error`.
+An Item with no resolved ports may have no row even when resolving the root
+succeeded. A Ship with no ports has a present empty slice. An unresolved
+attachment can still name an authored class or GUID.
+
+`SlotValueSummary` reports owner and row counts, selection diagnostics, missing
+requested indices and failed roots. It provides no assertion about the
+completeness of dependencies or the encryption of the inputs. Keep the default
+visitor when validating a cache for publication. Handle cancellation and Archive
+changes in either mode and discard staged output on failure.
 
 ## Declared ship and item equipment
 
