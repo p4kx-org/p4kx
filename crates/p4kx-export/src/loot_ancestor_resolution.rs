@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, btree_map};
 
 use p4kx_extraction::{
     CancelToken, DataForge, DataForgeError, Filter, Guid, Record, SourceUseRef, SourceUseRole,
-    SourcedValue, TreeBuilder,
+    SourceValueState, SourcedValue, TreeBuilder,
 };
 
 use crate::build::original_input::OriginalCatalogInput;
@@ -82,12 +82,20 @@ impl AncestorFacts {
                 &mut facts.coverage,
                 &mut facts.failed_source_uses,
             )?;
-            let ObjectPlacement {
-                placed_under_guid,
-                proof,
-                ..
-            } = ObjectPlacement::select(CatalogGuid(guid), placements);
-            let above = placed_under_guid.map(CatalogGuid::get);
+            let (above, proof) = if input.collects_evidence() {
+                let placement = ObjectPlacement::select(CatalogGuid(guid), placements);
+                (
+                    placement.placed_under_guid.map(CatalogGuid::get),
+                    placement.proof,
+                )
+            } else {
+                (
+                    placements
+                        .get(guid)
+                        .and_then(|placement| placement.placed_under),
+                    placements.ambiguity_proof(guid),
+                )
+            };
             if aliases.owners.last().is_some_and(PhysicalMarker::is_marker) {
                 pending.extend(above);
             }
@@ -174,7 +182,12 @@ fn read_aliases<'source>(
             continue;
         };
         let index = record.index();
-        if !marker.origin().source_set_complete() {
+        let unreadable = if input.collects_evidence() {
+            !marker.origin().source_set_complete()
+        } else {
+            marker.state() == SourceValueState::Unreadable
+        };
+        if unreadable {
             coverage.incomplete_fields.push(index);
         }
         if owners
@@ -215,7 +228,7 @@ fn observe_alias<'source>(
             }
         },
         |record, tree| {
-            let admission = RecordObservation::capture(input, record)?;
+            let admission = RecordObservation::project(input, record)?;
             observed = Some(starmap_object_definition::read_location_marker(
                 tree, input, &admission, cancel,
             )?);
@@ -232,7 +245,7 @@ fn observe_alias<'source>(
         }
         Err(error) => return Err(error),
     }
-    if coverage.unreadable_headers.len() != headers_before {
+    if input.collects_evidence() && coverage.unreadable_headers.len() != headers_before {
         record_failed_header(input, record.index(), failed_header, failed_source_uses)?;
     }
     Ok(observed)

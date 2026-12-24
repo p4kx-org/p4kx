@@ -24,6 +24,8 @@ mod parent_origin;
 mod sdk;
 #[path = "loot_container_system_origin.rs"]
 mod system_origin;
+#[path = "loot_document_values_tests.rs"]
+mod values;
 
 const ROOT: &str = "Data/ObjectContainers/PU/system/synthetic/syntheticsystem.socpak";
 const TARGET: &str = "Data/ObjectContainers/PU/synthetic/missing.socpak";
@@ -169,6 +171,7 @@ fn repaired_authoring_paths_publish_with_original_literal_and_reach_the_exact_ta
     });
     let source =
         source_documents_and_targets(originals, [TestEntry::stored(ALIAS_TARGET, target)])?;
+    values::check_repaired_targets(&source)?;
     let published = build_catalog_from(
         &source.archive,
         &source.entry,

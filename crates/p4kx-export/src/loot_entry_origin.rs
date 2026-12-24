@@ -26,7 +26,9 @@ pub(crate) fn weight<'source>(
                 (None, Value::Error(_)) => (SourceValue::Unreadable, SourceUseRole::Attempted),
                 (None, _) => (SourceValue::Invalid, SourceUseRole::Selector),
             };
-            uses.push(fact.observe(OriginalValuePart::Value, role)?);
+            if role == SourceUseRole::Attempted || fact.collects_evidence() {
+                uses.push(fact.observe(OriginalValuePart::Value, role)?);
+            }
             (number, value)
         }
         None => (None, SourceValue::Absent),
@@ -42,7 +44,7 @@ pub(crate) fn dupe_limit<'source>(
     let owner = source.owner_of(entry)?;
     let (number, value) = match declaration(source, owner, "optionalData", &mut uses)? {
         Some(fact) => {
-            uses.push(selector(fact)?);
+            select(fact, &mut uses)?;
             match fact.value() {
                 Value::Array(slots) => first_dupe_limit(source, slots, &mut uses)?,
                 Value::Null => (None, SourceValue::Null),
@@ -63,7 +65,7 @@ fn first_dupe_limit<'source>(
     let mut unselected = SourceValue::Absent;
     for slot in slots {
         let slot_fact = source.fact(slot)?;
-        uses.push(selector(slot_fact)?);
+        select(slot_fact, uses)?;
         if !matches!(slot, Value::Struct(_)) {
             continue;
         }
@@ -76,10 +78,12 @@ fn first_dupe_limit<'source>(
             } else {
                 SourceUseRole::Conversion
             };
-            uses.push(candidate.observe(OriginalValuePart::Value, role)?);
+            if candidate.collects_evidence() {
+                uses.push(candidate.observe(OriginalValuePart::Value, role)?);
+            }
             return Ok((Some(number), reference(candidate)));
         }
-        uses.push(selector(candidate)?);
+        select(candidate, uses)?;
         unselected = match candidate.value() {
             Value::Null if matches!(unselected, SourceValue::Absent) => SourceValue::Null,
             Value::Null | Value::Error(_) => unselected,
@@ -101,20 +105,23 @@ fn declaration<'fields, 'scope, 'read, 'source>(
     uses: &mut Vec<SourceUse>,
 ) -> Result<Option<&'fields OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
     let Some((_, fact)) = source.field(owner, name)? else {
-        uses.push(source.survey(owner)?);
+        if source.collects_evidence() {
+            uses.push(source.survey(owner)?);
+        }
         return Ok(None);
     };
-    uses.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+    fact.push_selector(OriginalValuePart::FieldName, uses)?;
     Ok(Some(fact))
 }
 
-fn selector(fact: &OriginalValueFact<'_, '_, '_>) -> Result<SourceUse, CatalogError> {
-    let role = if matches!(fact.value(), Value::Error(_)) {
-        SourceUseRole::Attempted
-    } else {
-        SourceUseRole::Selector
-    };
-    fact.observe(OriginalValuePart::Value, role)
+fn select(
+    fact: &OriginalValueFact<'_, '_, '_>,
+    uses: &mut Vec<SourceUse>,
+) -> Result<(), CatalogError> {
+    fact.observe_selection(|used| {
+        uses.push(used);
+        Ok(())
+    })
 }
 
 const fn reference(fact: &OriginalValueFact<'_, '_, '_>) -> SourceValue<SourceValueRef> {

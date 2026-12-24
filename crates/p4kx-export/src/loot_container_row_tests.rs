@@ -198,7 +198,7 @@ fn interleaved_seeds_preserve_the_first_author_and_null_parent_reason()
                 winner.root.system.as_ref(),
                 winner.root.entry,
                 winner.placed.target,
-                winner.location,
+                winner.location.result,
             )
         })
         .collect();

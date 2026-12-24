@@ -51,11 +51,15 @@ impl<'source> DependencyReader<'_, 'source> {
         }
 
         let mut uses = Vec::new();
-        append_record_guid_inventory(self.input, &mut uses)?;
+        if self.input.collects_evidence() {
+            append_record_guid_inventory(self.input, &mut uses)?;
+        }
         let origins = self.input.origins();
         let (facts, complete, failure) = if let Some(record) = self.forge.record_by_guid(guid.0) {
             let header = self.input.record_context(&record)?;
-            uses.push(header.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?);
+            if self.input.collects_evidence() {
+                uses.push(header.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?);
+            }
             if let Ok(tree) = self.trees.build(&record) {
                 (Some(project(self, &record, &tree)?), true, None)
             } else {
@@ -96,13 +100,17 @@ pub(super) fn preset<'source>(
     let scope = reader.input.record_scope(record, tree)?;
     let original = OriginalFlowFields::read(&scope, reader.cancel)?;
     let header = reader.input.record_context(record)?;
-    let class_origin = original.sources().origin(
-        &[
-            header.observe_header(RecordHeaderField::RecordName, SourceUseRole::Conversion)?,
-            header.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
-        ],
-        true,
-    );
+    let class_origin = if original.collects_evidence() {
+        original.sources().origin(
+            &[
+                header.observe_header(RecordHeaderField::RecordName, SourceUseRole::Conversion)?,
+                header.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
+            ],
+            true,
+        )
+    } else {
+        original.sources().origin(&[], false)
+    };
     Ok(PresetFacts {
         class_name: Some(class_name(tree)),
         class_origin,
@@ -114,7 +122,7 @@ pub(super) fn preset<'source>(
 #[derive(Clone)]
 pub(super) struct PresetReference {
     source: SourceScope,
-    declaration: SourceLocation,
+    declaration: Option<SourceLocation>,
     value: Option<(SourceLocation, SourceUseRole)>,
     guid: Option<CatalogGuid>,
     complete: bool,
@@ -128,7 +136,10 @@ impl PresetReference {
         let Some((_, fact)) = original.field(None, "entityClass")? else {
             return Ok(Self {
                 source: source.clone(),
-                declaration: original.survey_location(None)?,
+                declaration: original
+                    .collects_evidence()
+                    .then(|| original.survey_location(None))
+                    .transpose()?,
                 value: None,
                 guid: None,
                 complete: true,
@@ -147,18 +158,24 @@ impl PresetReference {
         };
         Ok(Self {
             source: source.clone(),
-            declaration: fact.location(OriginalValuePart::FieldName),
-            value: Some((fact.location(OriginalValuePart::Value), role)),
+            declaration: fact
+                .collects_evidence()
+                .then(|| fact.location(OriginalValuePart::FieldName)),
+            value: (fact.collects_evidence() || !readable)
+                .then(|| (fact.location(OriginalValuePart::Value), role)),
             guid,
             complete: readable,
         })
     }
 
     pub(super) fn resolve(&self, sources: &SourceUses) -> Result<SelectedReference, CatalogError> {
-        let mut uses = vec![
-            self.source
-                .at(self.declaration.clone(), SourceUseRole::Selector)?,
-        ];
+        let mut uses = Vec::new();
+        if let Some(declaration) = &self.declaration {
+            uses.push(
+                self.source
+                    .at(declaration.clone(), SourceUseRole::Selector)?,
+            );
+        }
         if let Some((location, role)) = &self.value {
             uses.push(self.source.at(location.clone(), *role)?);
         }

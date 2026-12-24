@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourceUse;
+use p4kx_extraction::{EvidenceMode, SourceUse};
 
 use super::{Bounds, Level, children, entxml, hcd};
 use crate::CatalogError;
@@ -76,9 +76,11 @@ pub(super) fn read(
             bounds.directory.as_ref(),
         )?;
     }
-    let survey_document = (bounds.scope.captures_loot_survey() && !xml.is_lossy())
-        .then(|| xml.document_source())
-        .transpose()?;
+    let survey_document = (bounds.scope.captures_loot_survey()
+        && files.capture.source_uses().evidence_mode() == EvidenceMode::Checked
+        && !xml.is_lossy())
+    .then(|| xml.document_source())
+    .transpose()?;
     Ok(Ok(ParsedRoot {
         root,
         pending_external,

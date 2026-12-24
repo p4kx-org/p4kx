@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::slice::from_ref;
 
-use p4kx_extraction::{Archive, CancelToken, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    Archive, CancelToken, EvidenceMode, SourceUse, SourceUses, SourceValue, SourcedValue,
+};
 use rayon::prelude::*;
 
 use crate::catalog_query_session::checkpoint;
@@ -13,7 +15,7 @@ use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::contract_loot::{LootContainer, TagCount};
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
-use crate::harvest_locations::{NoObject, Objects};
+use crate::harvest_locations::{Objects, SelectedLocation};
 use crate::loot_soc_source::Counted as Tags;
 use crate::loot_unreadable::{Unreadable, UnreadableContainer};
 use crate::loot_walk::{Explored, Placed, PlacedTarget, Summary, explore, path_of};
@@ -33,7 +35,7 @@ mod ancestor_resolution;
 
 #[path = "loot_container_query_read.rs"]
 mod scoped;
-pub(crate) use scoped::read_physical_container;
+pub(crate) use scoped::{read_physical_container, select_physical};
 
 #[path = "loot_container_list_read.rs"]
 mod list;
@@ -152,10 +154,7 @@ fn rows<'source>(
     tags: &HashMap<usize, Tags>,
     sources: &SourceUses,
     cancel: Option<&CancelToken>,
-    mut placement: impl FnMut(
-        &Opened,
-        Result<CatalogGuid, NoObject>,
-    ) -> Result<PlacementValues, CatalogError>,
+    mut placement: impl FnMut(&Opened, SelectedLocation) -> Result<PlacementValues, CatalogError>,
 ) -> Result<Vec<LootContainer>, CatalogError> {
     selected
         .map(
@@ -264,16 +263,16 @@ fn project_tag_counts(
         rows.try_reserve(counts.by_tag.len())
             .map_err(CatalogError::SourceUseAllocation)?;
         for (&guid, &count) in &counts.by_tag {
-            let use_ref = read
-                .first_tag_uses
-                .get(&guid)
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            rows.push(TagCount {
-                tag_guid: sources.value(
-                    SourceValue::Present(CatalogGuid(guid)),
-                    from_ref(use_ref),
-                    true,
+            let uses: &[SourceUse] = match sources.evidence_mode() {
+                EvidenceMode::ValuesOnly => &[],
+                EvidenceMode::Checked => from_ref(
+                    read.first_tag_uses
+                        .get(&guid)
+                        .ok_or(ExportAccountingError::ConflictingSourceDatum)?,
                 ),
+            };
+            rows.push(TagCount {
+                tag_guid: sources.value(SourceValue::Present(CatalogGuid(guid)), uses, true),
                 entities: survey.map_ref(|_| count),
             });
         }

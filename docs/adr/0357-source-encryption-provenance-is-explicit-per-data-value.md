@@ -139,6 +139,12 @@ selection and report observed Tag graph issues alongside physical selection
 failures. These observations cannot establish dependency completeness.
 Only the checked query collects field diagnostics and Tag path evidence.
 
+Values-only Loot reads retain physical owner selection, ancestor ambiguity,
+path repair, weighted entries and preset resolution. They omit the source
+survey for entity links and the individual contributors to aggregate tag
+counts. Observed read failures and traversal limits remain visible. Only a
+checked traversal can certify absence or complete reachability.
+
 For weapon action recoil, procedural animations and clips, and actor recoil
 configurations and modifiers, the values-only view selects each definition
 by its own physical Record type. A resolved clip or modifier link identifies

@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use p4kx_extraction::{Archive, CancelToken, FieldOrigin, Guid};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, FieldOrigin, Guid};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::catalog_query_session::checkpoint;
@@ -141,6 +141,17 @@ pub(crate) struct Walked {
     pub(crate) document_census: Option<FieldOrigin>,
 }
 
+fn frontier_output<Visit>(
+    documents: Option<&DocumentVisit<Visit>>,
+    mode: EvidenceMode,
+) -> DocumentOutput {
+    match documents {
+        Some(visit) if visit.selected.is_none() => DocumentOutput::Keep(None),
+        None if mode == EvidenceMode::Checked => DocumentOutput::LinkCensus,
+        _ => DocumentOutput::LinksOnly,
+    }
+}
+
 /// Walks physically seeded `EntXML` links, optionally delivering document rows.
 pub(crate) fn visit_documents(
     archive: &Archive,
@@ -170,14 +181,10 @@ pub(crate) fn visit_documents(
         )
     };
     let selected = documents.as_ref().and_then(|documents| documents.selected);
-    let mut census = documents
-        .is_none()
-        .then(|| LinkCensus::new(capture.source_uses(), directory.as_ref()));
-    let frontier_output = match (&census, selected) {
-        (Some(_), _) => DocumentOutput::LinkCensus,
-        (None, Some(_)) => DocumentOutput::LinksOnly,
-        (None, None) => DocumentOutput::Keep(None),
-    };
+    let sources = capture.source_uses();
+    let output = frontier_output(documents.as_ref(), sources.evidence_mode());
+    let mut census = matches!(output, DocumentOutput::LinkCensus)
+        .then(|| LinkCensus::new(sources, directory.as_ref()));
     while !frontier.is_empty() {
         checkpoint(cancel)?;
         frontier.sort_unstable();
@@ -198,7 +205,7 @@ pub(crate) fn visit_documents(
         walked.visit_layer(
             &layer,
             &mut frontier,
-            |entry| read(entry, frontier_output),
+            |entry| read(entry, output),
             &mut documents,
             &mut census,
             cancel,
@@ -255,7 +262,7 @@ impl Walked {
         census: &mut Option<LinkCensus<'_>>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        let batch_width = if census.is_some() {
+        let batch_width = if documents.is_none() {
             rayon::current_num_threads()
         } else {
             layer.len().max(1)

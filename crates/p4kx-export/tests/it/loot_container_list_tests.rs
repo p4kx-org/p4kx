@@ -78,17 +78,30 @@ fn loot_list_preserves_traversal_limits_and_cancellation() -> TestResult {
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?;
-    let limited = session.read_loot_containers(
-        StarmapTraversalBudget::new().with_placed_children_per_system(0),
-        None,
-    )?;
+    let budget = StarmapTraversalBudget::new().with_placed_children_per_system(0);
+    let limited = session.read_loot_containers(budget, None)?;
     assert!(
         !limited.coverage.is_complete(),
         "a truncated placement graph cannot establish absence"
     );
     let parsed = session.parsed(None)?;
+    let values = parsed.values_only().read_loot_containers(budget, None)?;
+    crate::sdk_marker_values::check(&limited.rows, &values.rows)?;
+    assert!(
+        values.issues.interrupted_placements,
+        "limited traversal remains observable"
+    );
     let cancel = CancelToken::new();
     cancel.cancel();
+    assert!(
+        matches!(
+            parsed
+                .values_only()
+                .read_loot_containers(StarmapTraversalBudget::new(), Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ),
+        "a cancelled values read returns no rows"
+    );
     assert!(
         matches!(
             parsed.read_loot_containers(StarmapTraversalBudget::new(), Some(&cancel)),

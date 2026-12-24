@@ -27,7 +27,11 @@ pub(crate) fn read<'source>(
 ) -> Result<LootDefinition<'source>, CatalogError> {
     let scope = input.record_scope(record, tree)?;
     let mut observation = FieldObservation::default();
-    let output = source_value_catalog::read_arena(&scope, cancel, |site| observation.read(site))?;
+    let output = source_value_catalog::read_arena(&scope, cancel, |site| {
+        if input.collects_evidence() {
+            observation.read(site);
+        }
+    })?;
     definition(tree, input, output, observation)
 }
 
@@ -87,8 +91,11 @@ pub(crate) fn read_projected<'source, T>(
 ) -> Result<(LootDefinition<'source>, T), CatalogError> {
     let scope = input.record_scope(record, tree)?;
     let mut observation = FieldObservation::default();
-    let indexed =
-        source_value_catalog::read_indexed_arena(&scope, cancel, |site| observation.read(site))?;
+    let indexed = source_value_catalog::read_indexed_arena(&scope, cancel, |site| {
+        if input.collects_evidence() {
+            observation.read(site);
+        }
+    })?;
     let projected = project(&indexed.facts)?;
     Ok((
         definition(tree, input, indexed.source, observation)?,

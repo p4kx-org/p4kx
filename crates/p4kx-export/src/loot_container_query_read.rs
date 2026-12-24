@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForge, FieldOrigin, Guid, ProvenanceMode, SourceUseRef,
-    SourceValueState,
+    Archive, CancelToken, DataForge, EvidenceMode, FieldOrigin, Guid, ProvenanceMode, SourceUseRef,
+    SourceValueState, SourcedValue,
 };
 
 use super::ancestor_resolution::{AncestorFacts, AncestorOwner};
@@ -13,11 +13,13 @@ use crate::build::original_input::OriginalCatalogInput;
 
 use crate::catalog_queries::loot::{
     LootContainerOccurrence, LootContainerQuery, LootContainerSnapshot, LootContainerStatus,
+    LootReadIssues,
 };
 use crate::catalog_queries::{CatalogRecordCoverage, starmap_name_owners};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::EntryCapture;
 use crate::contract_loot::LootContainer;
+use crate::export_entry_ledger::ArchiveEntryObservation;
 use crate::guid_text::CatalogGuid;
 use crate::harvest_locations::Objects;
 use crate::loot_entxml::documents::LootEntityContainerDocument;
@@ -37,17 +39,19 @@ use requested_ancestor::RequestedOwner;
 pub(super) type DocumentCallback =
     fn(usize, LootEntityContainerDocument) -> Result<(), CatalogError>;
 
-struct Outcome {
-    status: LootContainerStatus,
-    row: Option<LootContainer>,
-    occurrence: Option<LootContainerOccurrence>,
+pub(crate) struct Outcome {
+    pub(crate) issues: LootReadIssues,
+    tag_entries: Vec<ArchiveEntryObservation>,
+    pub(crate) status: LootContainerStatus,
+    pub(crate) row: Option<LootContainer>,
+    pub(crate) occurrence: Option<LootContainerOccurrence>,
     admission_origin: Option<FieldOrigin>,
     ancestor_selection_origin: Option<FieldOrigin>,
     placement_survey: Option<FieldOrigin>,
     failed_source_uses: Vec<SourceUseRef>,
     entity_link_survey: Option<FieldOrigin>,
-    records: CatalogRecordCoverage,
-    requested_aliases: Vec<u32>,
+    pub(crate) records: CatalogRecordCoverage,
+    pub(crate) requested_aliases: Vec<u32>,
 }
 
 impl Outcome {
@@ -61,6 +65,8 @@ impl Outcome {
 impl Default for Outcome {
     fn default() -> Self {
         Self {
+            issues: LootReadIssues::default(),
+            tag_entries: Vec::new(),
             status: LootContainerStatus::Unavailable,
             row: None,
             occurrence: None,
@@ -82,6 +88,36 @@ pub(crate) fn read_physical_container<'source>(
     query: LootContainerQuery<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<LootContainerSnapshot, CatalogError> {
+    let (anchor, outcome) = select_physical(archive, forge, input, query, cancel)?;
+    let source_inventory = input.origins().uses.finish_with(|| checkpoint(cancel))?;
+    Ok(LootContainerSnapshot {
+        build: archive.build().cloned(),
+        system_anchor: anchor,
+        status: outcome.status,
+        row: outcome.row,
+        occurrence: outcome.occurrence,
+        admission_origin: outcome.admission_origin,
+        ancestor_selection_origin: outcome.ancestor_selection_origin,
+        placement_survey: outcome.placement_survey,
+        failed_source_uses: if source_inventory.provenance_mode() == ProvenanceMode::Full {
+            outcome.failed_source_uses
+        } else {
+            Vec::new()
+        },
+        entity_link_survey: outcome.entity_link_survey,
+        records: outcome.records,
+        requested_aliases: outcome.requested_aliases,
+        source_inventory,
+    })
+}
+
+pub(crate) fn select_physical<'source>(
+    archive: &Archive,
+    forge: &'source DataForge<'source>,
+    input: &OriginalCatalogInput<'_, 'source>,
+    query: LootContainerQuery<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<(SourcedValue<String>, Outcome), CatalogError> {
     let capture = EntryCapture::for_input(input);
     let index = Index::new(archive);
     let mut systems = SystemOrigins::try_new(archive, &capture, &index)?;
@@ -110,26 +146,7 @@ pub(crate) fn read_physical_container<'source>(
         Outcome::default()
     };
     checkpoint(cancel)?;
-    let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
-    Ok(LootContainerSnapshot {
-        build: archive.build().cloned(),
-        system_anchor: anchor,
-        status: outcome.status,
-        row: outcome.row,
-        occurrence: outcome.occurrence,
-        admission_origin: outcome.admission_origin,
-        ancestor_selection_origin: outcome.ancestor_selection_origin,
-        placement_survey: outcome.placement_survey,
-        failed_source_uses: if source_inventory.provenance_mode() == ProvenanceMode::Full {
-            outcome.failed_source_uses
-        } else {
-            Vec::new()
-        },
-        entity_link_survey: outcome.entity_link_survey,
-        records: outcome.records,
-        requested_aliases: outcome.requested_aliases,
-        source_inventory,
-    })
+    Ok((anchor, outcome))
 }
 
 fn select_row<'source>(
@@ -145,7 +162,7 @@ fn select_row<'source>(
     let Some(requested) = outcome.admit_ancestor(forge, input.origins(), query, cancel)? else {
         return Ok(outcome);
     };
-    let (mut placements, walked) =
+    let (mut placements, mut walked) =
         linked_inputs(archive, index, capture, forge, query, folder, cancel)?;
     if let Some(survey) = placements.loot_survey.take() {
         outcome.placement_survey = Some(survey.origin);
@@ -188,6 +205,12 @@ fn select_row<'source>(
         )?;
     }
 
+    if !input.collects_evidence() {
+        outcome.issues.interrupted_placements = placements.placement_routes_incomplete;
+        outcome.issues.retain_failures(placements.ledger.entries)?;
+        walked.ledger.entries.append(&mut outcome.tag_entries);
+        outcome.issues.retain_failures(walked.ledger.entries)?;
+    }
     outcome.failed_source_uses.extend(facts.failed_source_uses);
     outcome.records = facts.coverage;
     Ok(outcome)
@@ -325,7 +348,10 @@ fn complete_row(
         }
         return Ok(());
     };
-    let (tags, _) = read_tags(archive, placed.target.entry().into_iter(), cancel, capture)?;
+    let (tags, ledger) = read_tags(archive, placed.target.entry().into_iter(), cancel, capture)?;
+    if capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+        outcome.tag_entries = ledger.entries;
+    }
     let mut systems = SystemOrigins::try_new(archive, capture, index)?;
     let mut parents = ParentOrigins::new(objects, capture.source_uses());
     let system = systems.project(root)?;

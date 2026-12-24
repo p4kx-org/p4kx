@@ -25,6 +25,7 @@ pub(crate) struct Read {
     pub(crate) original_scope_unknown: bool,
     pub(crate) ledger: ExportLedger,
     pub(crate) census: Option<Vec<SourceUse>>,
+    projection: loot_entxml::Projection,
 }
 
 /// One exact original entity document and its captured payload.
@@ -60,6 +61,7 @@ pub(crate) enum EntityReadScope {
     All,
     Exact(usize),
     Census,
+    LinksOnly,
 }
 
 /// Reads each selected entity file once and retains read and XML projection failures.
@@ -75,6 +77,13 @@ pub(crate) fn read(
     }
     let mut read = Read {
         census: matches!(scope, EntityReadScope::Census).then(Vec::new),
+        projection: if matches!(scope, EntityReadScope::LinksOnly)
+            && capture.source_uses().evidence_mode() == p4kx_extraction::EvidenceMode::ValuesOnly
+        {
+            loot_entxml::Projection::SelectedLink
+        } else {
+            loot_entxml::Projection::Document
+        },
         ..Read::default()
     };
     let Some(socpak) = archive.entries().get(entry) else {
@@ -208,7 +217,13 @@ fn read_entity(
         read.unreadable = Some(Unreadable::EntityFile);
         return Ok(());
     };
-    match loot_entxml::read_original(&bytes, capture, cancel, read.census.as_mut())? {
+    match loot_entxml::read_original(
+        &bytes,
+        capture,
+        cancel,
+        read.census.as_mut(),
+        read.projection,
+    )? {
         Ok(link) => {
             let author = EntXmlAuthor::from_read(&bytes)?;
             read.original_scope_unknown |= !link.original_complete();

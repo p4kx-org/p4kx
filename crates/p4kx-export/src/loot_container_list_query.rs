@@ -118,14 +118,13 @@ impl ParsedCatalogQueries<'_> {
         self.project(cancel, |archive, entry, forge| {
             let origins = entry.records(archive)?;
             let input = OriginalCatalogInput::new(forge, &origins);
-            let (rows, coverage) =
-                loot_containers::read_all(archive, forge, &input, budget, cancel)?;
+            let result = loot_containers::read_all(archive, forge, &input, budget, cancel)?;
             checkpoint(cancel)?;
             let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
             Ok(LootContainerListSnapshot {
                 build: archive.build().cloned(),
-                rows,
-                coverage,
+                rows: result.rows,
+                coverage: result.coverage,
                 source_inventory,
             })
         })

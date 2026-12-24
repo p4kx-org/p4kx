@@ -5,7 +5,7 @@ use std::mem;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use p4kx_extraction::{Archive, CancelToken, Entry, Guid, PathKeys, SourceUse};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Guid, PathKeys, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::container_read::SocLookup;
@@ -179,7 +179,10 @@ fn parse(
     capture: &EntryCapture<'_>,
 ) -> Result<DescriptorRead, CatalogError> {
     let mut ledger = ExportLedger::default();
-    let mut observations = DescriptorObservations::new(bounds.scope.captures_loot_survey());
+    let mut observations = DescriptorObservations::new(
+        bounds.scope.captures_loot_survey()
+            && capture.source_uses().evidence_mode() == EvidenceMode::Checked,
+    );
     let body = parse_body(
         archive,
         index,
@@ -209,19 +212,14 @@ fn parse_body(
         ledger.incomplete_inventory(Kind::StarmapObjects);
         return Ok(Body::Unreadable("no such entry".to_owned()));
     };
-    let opened = match &mut observations.survey {
-        Some(inputs) => starmap_read::main_xml_with_survey(
-            archive,
-            socpak,
-            capture,
-            ledger,
-            Some(DescriptorSurveyRead {
-                inputs,
-                cancel: bounds.cancel,
-            }),
-        ),
-        None => starmap_read::main_xml(archive, socpak, capture, ledger),
-    }?;
+    let request = bounds
+        .scope
+        .captures_loot_survey()
+        .then_some(DescriptorSurveyRead {
+            inputs: observations.survey.as_mut(),
+            cancel: bounds.cancel,
+        });
+    let opened = starmap_read::main_xml_with_survey(archive, socpak, capture, ledger, request)?;
     let main = match opened {
         Ok(main) => main,
         Err(reason) => {

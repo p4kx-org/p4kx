@@ -2341,6 +2341,32 @@ and [paired measurements](catalog-sdk-comparisons.md#batch-and-individual-missio
 See [Contract queries](catalog-contract-queries.md) for callback lifetimes, parsed-session reuse,
 global duplicate and intro semantics, complete original views and field markers.
 
+## Loot values without evidence
+
+Use `parsed.values_only()` for an explicitly unassessed read. Pass the same
+selectors, budgets, cancellation token and callbacks as for checked reads.
+The choice applies only to calls on this view. The default SDK reads and
+Catalog exports retain their evidence checks.
+
+| Method | Observations retained |
+| --- | --- |
+| `with_legacy_loot_tables`, `with_legacy_loot_archetypes` | Physical aliases, nested groups and local references |
+| `with_loot_definitions` | Original definitions, weighted views, slot presets and warnings for unreadable dependencies |
+| `read_loot_container` | Canonical row and physical occurrence when observed, requested aliases and competing ancestor identities |
+| `read_loot_containers` | Ordered rows, tag counts, unresolved parents and observed traversal failures |
+| `read_loot_documents` | Original document identities, authored paths, repaired selectors and reached containers |
+
+Weighted and slot-preset rows carry their own `evidence` marker, including
+tables without entries. In Rust, read the projection through `.value`.
+Serialized rows expose the projection fields and `evidence` together. The
+slot preset's `fieldOrigins` map stays empty on this view.
+
+Record availability describes the declared family. A row or collection with
+`evidence` set to `unassessed` provides no assurance about encryption or
+dependency coverage. Container and document reads report observed failures
+in `issues`. An empty result or an empty list of failures cannot establish
+absence or an exhaustive search. Use a checked query to make that decision.
+
 ## Older loot Record queries
 
 `CatalogQuerySession` and `ParsedCatalogQueries` expose `with_legacy_loot_tables` and

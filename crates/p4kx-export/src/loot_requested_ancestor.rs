@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, DataForge, FieldOrigin, Guid, Record, SourceUseRef, SourceUseRole,
+    CancelToken, DataForge, EvidenceMode, FieldOrigin, Guid, Record, SourceUseRef, SourceUseRole,
 };
 
-use super::super::admission::{Admission, admit, record_count_source};
+use super::super::admission::{self, Admission, admit, record_count_source};
 use super::Outcome;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_queries::loot::{
@@ -159,6 +159,11 @@ impl Outcome {
         let Some(owner) = owner else {
             return Ok(None);
         };
+        if origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+            let paths = admission::scan(forge, origins, query.catalog_filter, cancel)?;
+            self.issues.unreadable_admission = paths.first_unreadable;
+            return Ok((paths.status == LootDocumentAdmission::Selected).then_some(owner));
+        }
         let activation = admit(forge, origins, query.catalog_filter, cancel)?;
         Ok(self.admit_record_paths(activation).then_some(owner))
     }

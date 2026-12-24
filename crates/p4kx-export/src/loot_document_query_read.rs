@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForge};
+use p4kx_extraction::{Archive, CancelToken, DataForge, EvidenceStatus};
 
 use super::{
     LootDocumentAdmission, LootDocumentCoverage, LootDocumentQuery, LootDocumentReachability,
@@ -9,11 +9,12 @@ use super::{
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::DatasetAvailability;
-use crate::catalog_queries::loot::{entries_complete, entry_counts};
+use crate::catalog_queries::loot::{self, LootDocumentValues, LootReadIssues};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_read::original::EntryCapture;
 use crate::export_entry_counts::ExportEntryCounts;
-use crate::loot_containers::admission::{RecordPaths, scan};
+use crate::export_entry_ledger::ArchiveEntryObservation;
+use crate::loot_containers::admission::{self, RecordPaths};
 use crate::loot_entxml::documents::LootEntityContainerDocument;
 use crate::loot_walk::{self, DocumentVisit, SelectedDocument};
 use crate::starmap_containers::{PlacementScope, Placements};
@@ -30,7 +31,7 @@ pub(super) fn run(
 ) -> Result<LootDocumentSnapshot, CatalogError> {
     let origins = entry.records(archive)?;
     let original = OriginalCatalogInput::new(forge, &origins);
-    let admission = scan(forge, &origins, query.catalog_filter, cancel)?;
+    let admission = admission::scan(forge, &origins, query.catalog_filter, cancel)?;
     read(
         archive,
         query,
@@ -38,6 +39,42 @@ pub(super) fn run(
         cancel,
         &EntryCapture::for_input(&original),
     )
+}
+
+pub(in super::super) fn values(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &DataForge<'_>,
+    query: LootDocumentQuery<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<LootDocumentValues, CatalogError> {
+    let origins = entry.record_values(archive)?;
+    let input = OriginalCatalogInput::new(forge, &origins);
+    let admission = admission::scan(forge, &origins, query.catalog_filter, cancel)?;
+    let mut result = LootDocumentValues {
+        build: archive.build().cloned(),
+        selection: query.selection,
+        admission_record: admission.record,
+        rows: Vec::new(),
+        visited_loot_containers: 0,
+        reached_container: false,
+        issues: LootReadIssues {
+            unreadable_admission: admission.first_unreadable,
+            ..LootReadIssues::default()
+        },
+        evidence: EvidenceStatus::Unassessed,
+    };
+    if admission.status == LootDocumentAdmission::Selected {
+        result.rows = read_selected(
+            archive,
+            query,
+            cancel,
+            &EntryCapture::for_input(&input),
+            Inspection::Values(&mut result),
+        )?;
+    }
+    checkpoint(cancel)?;
+    Ok(result)
 }
 
 fn read(
@@ -65,7 +102,13 @@ fn read(
         loot_entries: ExportEntryCounts::default(),
     };
     let rows = if coverage.admission == LootDocumentAdmission::Selected {
-        read_selected(archive, query, cancel, capture, &mut coverage)?
+        read_selected(
+            archive,
+            query,
+            cancel,
+            capture,
+            Inspection::Checked(&mut coverage),
+        )?
     } else {
         Vec::new()
     };
@@ -88,24 +131,31 @@ fn read(
     })
 }
 
+enum Inspection<'read> {
+    Checked(&'read mut LootDocumentCoverage),
+    Values(&'read mut LootDocumentValues),
+}
+
 fn read_selected(
     archive: &Archive,
     query: LootDocumentQuery<'_>,
     cancel: Option<&CancelToken>,
     capture: &EntryCapture<'_>,
-    coverage: &mut LootDocumentCoverage,
+    mut inspection: Inspection<'_>,
 ) -> Result<Vec<LootEntityContainerDocument>, CatalogError> {
     let selected = match selection(archive, query.selection)? {
         Selection::All => None,
         Selection::Physical(document) => Some(document),
         Selection::Missing => {
-            let observed_count = capture
-                .source_uses()
-                .observe_root_directory_entry_count(archive)?
-                .is_some();
-            coverage.documents_complete = observed_count && coverage.directory_complete;
-            coverage.reachability =
-                reachability(query.selection, false, coverage.documents_complete);
+            if let Inspection::Checked(coverage) = inspection {
+                let observed_count = capture
+                    .source_uses()
+                    .observe_root_directory_entry_count(archive)?
+                    .is_some();
+                coverage.documents_complete = observed_count && coverage.directory_complete;
+                coverage.reachability =
+                    reachability(query.selection, false, coverage.documents_complete);
+            }
             return Ok(Vec::new());
         }
     };
@@ -119,14 +169,11 @@ fn read_selected(
         capture,
         PlacementScope::RecordSelection,
     )?;
-    let routes_complete = placements
-        .loot_survey
-        .as_ref()
-        .is_some_and(PlacementSurvey::is_complete);
-    coverage.placement_entries = entry_counts(placements.ledger.entries, Kind::StarmapObjects)?;
-    coverage.placements_complete = coverage.directory_complete
-        && routes_complete
-        && entries_complete(coverage.placement_entries);
+    inspection.placements(
+        placements.loot_survey.as_ref(),
+        placements.placement_routes_incomplete,
+        placements.ledger.entries,
+    )?;
     let mut rows = Vec::new();
     let walked = loot_walk::visit_documents(
         archive,
@@ -142,15 +189,58 @@ fn read_selected(
             },
         }),
     )?;
-    coverage.visited_loot_containers = walked.summaries.len();
-    coverage.loot_entries = entry_counts(walked.ledger.entries, Kind::LootContainers)?;
-    let exhausted = coverage.placements_complete
-        && walked.routes_complete
-        && entries_complete(coverage.loot_entries);
-    coverage.reachability = reachability(query.selection, walked.found_owner, exhausted);
-    coverage.documents_complete = walked.documents_complete && (walked.found_owner || exhausted);
+    inspection.finish(query.selection, walked)?;
     rows.sort_unstable_by_key(|(key, _)| *key);
     Ok(rows.into_iter().map(|(_, row)| row).collect())
+}
+
+impl Inspection<'_> {
+    fn placements(
+        &mut self,
+        survey: Option<&PlacementSurvey>,
+        interrupted: bool,
+        entries: Vec<ArchiveEntryObservation>,
+    ) -> Result<(), CatalogError> {
+        match self {
+            Self::Values(values) => {
+                values.issues.interrupted_placements = interrupted;
+                values.issues.retain_failures(entries)?;
+            }
+            Self::Checked(coverage) => {
+                coverage.placement_entries = loot::entry_counts(entries, Kind::StarmapObjects)?;
+                coverage.placements_complete = coverage.directory_complete
+                    && survey.is_some_and(PlacementSurvey::is_complete)
+                    && loot::entries_complete(coverage.placement_entries);
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(
+        self,
+        selection: LootDocumentSelection,
+        walked: loot_walk::Walked,
+    ) -> Result<(), CatalogError> {
+        match self {
+            Self::Values(values) => {
+                values.visited_loot_containers = walked.summaries.len();
+                values.reached_container = walked.found_owner;
+                values.issues.retain_failures(walked.ledger.entries)?;
+            }
+            Self::Checked(coverage) => {
+                coverage.visited_loot_containers = walked.summaries.len();
+                coverage.loot_entries =
+                    loot::entry_counts(walked.ledger.entries, Kind::LootContainers)?;
+                let exhausted = coverage.placements_complete
+                    && walked.routes_complete
+                    && loot::entries_complete(coverage.loot_entries);
+                coverage.reachability = reachability(selection, walked.found_owner, exhausted);
+                coverage.documents_complete =
+                    walked.documents_complete && (walked.found_owner || exhausted);
+            }
+        }
+        Ok(())
+    }
 }
 
 enum Selection {
