@@ -8,11 +8,9 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
-use crate::catalog_template_modules::template_prepared_owner::PreparedOwner;
+use crate::catalog_template_modules::template_prepared_owner::{PreparedOwner, SelectedOwner};
 use crate::mission_flow_owner::FlowOwnerKind;
-use crate::record_observation::RecordObservation;
-use crate::template_configuration::{MissionFlowRef, MissionPropertyRef};
-use crate::template_field_capture::TemplateFieldCapture;
+use crate::template_configuration::{DeclarationOutput, MissionFlowRef, MissionPropertyRef};
 use crate::template_source::TemplateSource;
 
 pub(crate) struct MissionOwnerDefinition<'source> {
@@ -50,19 +48,25 @@ pub(crate) fn read_selected<'source>(
 ) -> Result<ScopedSourceRead<MissionOwnerDefinition<'source>>, CatalogError> {
     let scope = input.record_scope(record, tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let admission = RecordObservation::capture(input, record)?;
-    let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
-    let PreparedOwner {
-        plan,
-        members,
-        mut references,
-    } = PreparedOwner::read(&fields, &capture, owner)?;
-    let (_, flows) = crate::template_flow_configuration_read::read(&members, &plan, owner)?;
-    let (_, properties) =
-        crate::template_property_configuration_read::read(&members, &plan.objectives, owner)?;
-    let (source, failure) =
-        crate::template_meanings::read(&members, &plan.flow, references.get_mut(), None, &capture)?;
-    let complete = failure.is_none() && members.retained_source_complete();
-    let row = MissionOwnerDefinition::read(input, &fields, tree, source, (flows, properties))?;
+    let SelectedOwner {
+        declarations,
+        source,
+        complete,
+    } = PreparedOwner::project(&fields, owner, |prepared| {
+        let (_, flows) = crate::template_flow_configuration_read::project(
+            &prepared.members,
+            &prepared.plan,
+            owner,
+            DeclarationOutput::Links,
+        )?;
+        let (_, properties) = crate::template_property_configuration_read::project(
+            &prepared.members,
+            &prepared.plan.objectives,
+            owner,
+            DeclarationOutput::Links,
+        )?;
+        Ok((flows, properties))
+    })?;
+    let row = MissionOwnerDefinition::read(input, &fields, tree, source, declarations)?;
     Ok(ScopedSourceRead::new(row, Vec::new(), complete))
 }

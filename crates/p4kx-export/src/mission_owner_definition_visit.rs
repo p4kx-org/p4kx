@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Visits complete Template and Broker definitions with each owner's source inventory.
+//! Visits original Template or Broker definitions one physical owner at a time.
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, SourceInventory,
+    SourceUses,
+};
 
 use super::{BrokerDefinition, TemplateDefinition, owner_definitions};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection,
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
 };
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_table::DatasetAvailability;
 use crate::mission_flow_owner::FlowOwnerKind;
 
@@ -131,37 +134,118 @@ impl CatalogQuerySession<'_> {
 }
 
 impl ParsedCatalogQueries<'_> {
-    /// Visits original definitions of selected physical mission owners in the parsed DataForge.
+    /// Visits selected original mission owners in the parsed DataForge.
     ///
     /// # Errors
-    ///
     /// Returns the errors of [`visit_mission_owner_definitions`].
     pub fn visit_mission_owner_definitions<E: From<CatalogError>>(
         &self,
         selection: MissionOwnerDefinitionSelection,
         cancel: Option<&CancelToken>,
-        visit: impl for<'source> FnMut(&MissionOwnerDefinitionSnapshot<'source>) -> Result<(), E>,
+        mut visit: impl for<'source> FnMut(&MissionOwnerDefinitionSnapshot<'source>) -> Result<(), E>,
     ) -> Result<MissionOwnerDefinitionVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
-            visit_definitions(archive, entry, forge, selection, cancel, visit)
+            visit_definitions(
+                archive,
+                forge,
+                selection,
+                cancel,
+                || entry.records(archive),
+                |row, fields_complete, uses| {
+                    let snapshot = MissionOwnerDefinitionSnapshot {
+                        row,
+                        source_inventory: uses
+                            .finish_with(|| catalog_query_session::checkpoint(cancel))?,
+                        fields_complete,
+                    };
+                    catalog_query_session::checkpoint(cancel)?;
+                    visit(&snapshot)
+                },
+            )
         })
+    }
+}
+
+/// One physical owner definition with its source arena and declaration links.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionOwnerDefinitionValues<'source> {
+    /// The selected Template or Broker.
+    pub row: MissionOwnerDefinitionRow<'source>,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+/// Physical selection and counts for a values-only owner definition visit.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionOwnerDefinitionValueSummary {
+    /// The installed Archive Build, when available.
+    pub build: Option<Build>,
+    /// Availability of the requested definition family.
+    pub availability: DatasetAvailability,
+    /// Number of readable physical owners supplied.
+    pub owner_count: usize,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Visits one original Template or Broker definition at a time without field evidence.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change, cancellation or visitor errors.
+    pub fn visit_mission_owner_definitions<E: From<CatalogError>>(
+        &self,
+        selection: MissionOwnerDefinitionSelection,
+        cancel: Option<&CancelToken>,
+        mut visit: impl for<'source> FnMut(&MissionOwnerDefinitionValues<'source>) -> Result<(), E>,
+    ) -> Result<MissionOwnerDefinitionValueSummary, E> {
+        self.parsed
+            .project_fallible(cancel, |archive, entry, forge| {
+                let summary = visit_definitions(
+                    archive,
+                    forge,
+                    selection,
+                    cancel,
+                    || entry.record_values(archive),
+                    |row, _, _| {
+                        catalog_query_session::checkpoint(cancel)?;
+                        visit(&MissionOwnerDefinitionValues {
+                            row,
+                            evidence: EvidenceStatus::Unassessed,
+                        })
+                    },
+                )?;
+                Ok(MissionOwnerDefinitionValueSummary {
+                    build: summary.build,
+                    availability: summary.availability,
+                    owner_count: summary.owner_count,
+                    selection: ValueSelection::physical(summary.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                })
+            })
     }
 }
 
 fn visit_definitions<'source, E: From<CatalogError>>(
     archive: &Archive,
-    entry: CatalogQuerySource<'_>,
     forge: &'source DataForge<'source>,
     selection: MissionOwnerDefinitionSelection,
     cancel: Option<&CancelToken>,
-    mut visit: impl FnMut(&MissionOwnerDefinitionSnapshot<'source>) -> Result<(), E>,
+    open: impl Fn() -> Result<CatalogOrigins, CatalogError>,
+    mut visit: impl FnMut(MissionOwnerDefinitionRow<'source>, bool, &SourceUses) -> Result<(), E>,
 ) -> Result<MissionOwnerDefinitionVisitSummary, E> {
     let (family, records) = selection.split();
     let kind = family.catalog_kind();
     let plan = owner_definitions::plan(forge, kind, records, cancel)?;
     let mut owner_count = 0;
     let coverage = plan.visit::<E>(cancel, |owner, coverage| {
-        let origins = entry.records(archive)?;
+        let origins = open()?;
         let input = OriginalCatalogInput::new(forge, &origins);
         let read = owner_definitions::read_owner(&input, owner, coverage, family, cancel)?;
         let row = match family {
@@ -172,13 +256,7 @@ fn visit_definitions<'source, E: From<CatalogError>>(
                 MissionOwnerDefinitionRow::MissionBrokerEntry(read.value.into())
             }
         };
-        let snapshot = MissionOwnerDefinitionSnapshot {
-            row,
-            source_inventory: origins.uses.finish_with(|| checkpoint(cancel))?,
-            fields_complete: read.selection_complete,
-        };
-        checkpoint(cancel)?;
-        visit(&snapshot)?;
+        visit(row, read.selection_complete, &origins.uses)?;
         owner_count += 1;
         Ok(())
     })?;

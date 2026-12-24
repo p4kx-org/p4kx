@@ -181,59 +181,46 @@ impl<'fields, 'scope, 'read, 'source> TemplateReferences<'fields, 'scope, 'read,
         &self,
         selected: &TargetSelection<'fields, 'scope, 'read, 'source>,
     ) -> Result<(Vec<SourceUse>, bool), CatalogError> {
+        let checked = self.fields.collects_evidence();
         let Some(caller) = selected.caller else {
-            return Ok((vec![self.fields.survey(selected.parent)?], true));
+            let survey = self.fields.projected_survey(selected.parent)?;
+            return Ok((survey.into_iter().collect(), checked));
         };
         self.fields.span(caller)?;
         let mut inputs = Vec::new();
-        let mut complete = true;
+        let mut complete = checked;
         for (fact, part) in &selected.selectors {
             self.fields.span(fact)?;
-            let readable = !matches!(fact.value(), Value::Error(_));
-            inputs.push(fact.observe(
-                *part,
-                if readable {
-                    SourceUseRole::Selector
-                } else {
-                    SourceUseRole::Attempted
-                },
-            )?);
-            complete &= readable;
+            complete &= retain_input(fact, *part, SourceUseRole::Selector, &mut inputs)?;
         }
         if selected.resolved {
-            inputs.push(caller.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
-            inputs.push(caller.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+            if checked {
+                inputs.push(caller.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+                inputs.push(caller.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+            }
             if let TargetSelectionKind::Instance { owner, field } = selected.kind {
                 self.fields.span(owner)?;
                 if let Some(field) = field {
                     self.fields.span(field)?;
-                    let readable = !matches!(field.value(), Value::Error(_));
-                    inputs.push(field.observe(
+                    complete &= retain_input(
+                        field,
                         OriginalValuePart::Value,
-                        if readable {
-                            SourceUseRole::Payload
-                        } else {
-                            SourceUseRole::Attempted
-                        },
-                    )?);
-                    complete &= readable;
+                        SourceUseRole::Payload,
+                        &mut inputs,
+                    )?;
                 } else {
-                    inputs.push(self.fields.survey(Some(owner))?);
+                    inputs.extend(self.fields.projected_survey(Some(owner))?);
                 }
             }
         } else if let Some(failure) = failure::inputs(caller)? {
             inputs.extend(failure);
         } else {
-            let readable = !matches!(caller.value(), Value::Error(_));
-            inputs.push(caller.observe(
+            complete &= retain_input(
+                caller,
                 OriginalValuePart::Value,
-                if readable {
-                    SourceUseRole::Payload
-                } else {
-                    SourceUseRole::Attempted
-                },
-            )?);
-            complete &= readable;
+                SourceUseRole::Payload,
+                &mut inputs,
+            )?;
         }
         Ok((inputs, complete))
     }
@@ -248,4 +235,21 @@ impl<'fields, 'scope, 'read, 'source> TemplateReferences<'fields, 'scope, 'read,
             None => source_value_catalog::read_scalar(fact, self.fields.sources()),
         }
     }
+}
+
+fn retain_input(
+    fact: &OriginalValueFact<'_, '_, '_>,
+    part: OriginalValuePart,
+    role: SourceUseRole,
+    inputs: &mut Vec<SourceUse>,
+) -> Result<bool, CatalogError> {
+    let role = if matches!(fact.value(), Value::Error(_)) {
+        SourceUseRole::Attempted
+    } else if fact.collects_evidence() {
+        role
+    } else {
+        return Ok(true);
+    };
+    inputs.push(fact.observe(part, role)?);
+    Ok(role != SourceUseRole::Attempted)
 }
