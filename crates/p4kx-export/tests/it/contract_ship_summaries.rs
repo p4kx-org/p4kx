@@ -91,3 +91,49 @@ fn compact_encounters_follow_final_contract_and_subcontract_rows() -> TestResult
     assert!(!called, "cancelled queries cannot deliver a snapshot");
     Ok(())
 }
+
+#[test]
+fn a_shadowed_physical_candidate_cannot_publish_encounters() -> TestResult {
+    use crate::commodity_v3_fixture::{self, DcbOrigin};
+
+    let database = spawns_fixture::database().record(spawns_fixture::generator_query::generator());
+    let (_folder, archive) = commodity_v3_fixture::open(&database, DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let (loser, winner) = parsed
+        .with_contract_summaries(CatalogRecordSelection::All, None, |summary| {
+            summary
+                .coverage
+                .shadowed_candidates
+                .first()
+                .map(|row| (row.selected_record_index, row.winner_record_index))
+        })?
+        .ok_or("competing Ship encounter generators")?;
+    let root = CatalogRecordSelection::RecordIndex(loser);
+    parsed.with_contracts(root, None, |details| {
+        assert!(
+            !details.ship_spawns.is_empty(),
+            "the detailed projection contains pools"
+        );
+        assert!(details.rows.is_empty(), "the selected parent lost globally");
+    })?;
+    let coverage =
+        parsed.with_contract_summaries(root, None, |summary| format!("{:?}", summary.coverage))?;
+    parsed.with_contract_summaries_and_ship_spawns(root, None, |view| -> TestResult {
+        let summary = view.summaries();
+        assert_eq!(
+            format!("{:?}", summary.coverage),
+            coverage,
+            "coverage and diagnostics"
+        );
+        let [shadowed] = summary.coverage.shadowed_candidates.as_slice() else {
+            return Err("one losing physical owner".into());
+        };
+        assert_eq!(shadowed.selected_record_index, loser);
+        assert_eq!(shadowed.winner_record_index, winner);
+        assert_eq!(view.rows().len(), 0, "no losing links");
+        assert!(view.ship_spawns().is_empty());
+        Ok(())
+    })?
+}

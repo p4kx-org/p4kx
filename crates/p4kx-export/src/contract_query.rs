@@ -26,6 +26,8 @@ pub use board_query::{
 
 #[path = "contract_board_index.rs"]
 mod board_index;
+#[path = "contract_summaries_with_ship_spawns.rs"]
+mod contract_summaries_with_ship_spawns;
 #[path = "contract_query_coverage.rs"]
 mod coverage;
 #[path = "contract_query_dependencies.rs"]
@@ -51,8 +53,6 @@ mod read;
 mod reverse_evidence_tests;
 #[path = "contract_query_rows.rs"]
 mod rows;
-#[path = "contract_ship_summaries.rs"]
-mod ship_summaries;
 #[path = "contract_summary_query.rs"]
 mod summary;
 #[path = "contract_query_survey.rs"]
@@ -60,9 +60,9 @@ mod survey;
 
 pub use crate::mission_intros::CompletionRequirement;
 pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
+pub use contract_summaries_with_ship_spawns::ContractSummariesWithShipSpawns;
 pub use key::{ContractKey, with_contract, with_contract_from};
 pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};
-pub use ship_summaries::ContractSummariesWithShipSpawns;
 pub use summary::{
     ContractSummaries, ContractSummary, with_contract_summaries, with_contract_summaries_from,
     with_contract_summary, with_contract_summary_from,
