@@ -4,16 +4,19 @@
 //! Selective access to the original Player Mannequin graph.
 
 use p4kx_assembly::Entities;
-use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceStatus, SourceInventory,
+};
 
-use super::EquipmentDependencyCoverage;
+use super::{EquipmentDependencyCoverage, EquipmentEntryFailure};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projections::weapon_reload;
+use crate::catalog_projections::weapon_reload::{self, WeaponAnimationProjection};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ParsedCatalogQueries,
+    ValuesOnly,
 };
-use crate::catalog_query_session::checkpoint;
+use crate::catalog_query_session;
 
 pub use crate::catalog_projections::weapon_reload::{
     MannequinActorBinding, MannequinAssetLink, MannequinAssetState, MannequinBranch,
@@ -45,6 +48,23 @@ pub struct WeaponAnimationSourcesSnapshot<'source> {
     pub graph_coverage: WeaponAnimationGraphCoverage,
     /// Failed required operations on reached Archive Entries.
     pub dependency_coverage: EquipmentDependencyCoverage,
+}
+
+/// Physical Player graph with unassessed origins and dependency scope.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct WeaponAnimationSourceValues<'source> {
+    /// Build identified by the Archive when available.
+    pub build: Option<&'source Build>,
+    /// Availability of a readable database in the reached graph.
+    pub availability: DatasetAvailability,
+    /// Player records, bindings and XML documents in canonical order.
+    pub sources: WeaponAnimationSources<'source>,
+    /// Failed reads or projections of reached physical Entries.
+    pub failed_entries: Vec<EquipmentEntryFailure>,
+    /// Source and dependency assessment status for this query.
+    pub evidence: EvidenceStatus,
 }
 
 /// Supplies the source graph reached from Player animation component locators.
@@ -110,14 +130,14 @@ impl ParsedCatalogQueries<'_> {
         self.project(cancel, |archive, entry, forge| {
             let origins = entry.records(archive)?;
             let input = OriginalCatalogInput::new(forge, &origins);
-            let players = Entities::records_of_class(forge, "Player");
-            checkpoint(cancel)?;
-            let projected = weapon_reload::project_sources(archive, &players, &input, cancel)?;
-            let graph_coverage = projected.sources.graph_coverage(players.len());
+            let (projected, player_count) = project(archive, &input, cancel)?;
+            let graph_coverage = projected.sources.graph_coverage(player_count);
             let mut dependency_coverage = EquipmentDependencyCoverage::default();
             dependency_coverage.finish(archive, &projected.ledger)?;
-            let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-            checkpoint(cancel)?;
+            let source_inventory = origins
+                .uses
+                .finish_with(|| catalog_query_session::checkpoint(cancel))?;
+            catalog_query_session::checkpoint(cancel)?;
             Ok(inspect(WeaponAnimationSourcesSnapshot {
                 build: archive.build(),
                 availability: projected.availability,
@@ -128,4 +148,42 @@ impl ParsedCatalogQueries<'_> {
             }))
         })
     }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies the reached Player graph without assessing origins or dependency coverage.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_player_weapon_animation_sources<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(WeaponAnimationSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let (projected, _) = project(archive, &input, cancel)?;
+            let failed_entries = projected.failed_entries();
+            catalog_query_session::checkpoint(cancel)?;
+            Ok(inspect(WeaponAnimationSourceValues {
+                build: archive.build(),
+                availability: projected.availability,
+                sources: projected.sources,
+                failed_entries,
+                evidence: EvidenceStatus::Unassessed,
+            }))
+        })
+    }
+}
+
+fn project<'source>(
+    archive: &Archive,
+    input: &OriginalCatalogInput<'source, 'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<(WeaponAnimationProjection<'source>, usize), CatalogError> {
+    let players = Entities::records_of_class(input.forge(), "Player");
+    catalog_query_session::checkpoint(cancel)?;
+    let projected = weapon_reload::project_sources(archive, &players, input, cancel)?;
+    Ok((projected, players.len()))
 }

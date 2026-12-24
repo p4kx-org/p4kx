@@ -231,6 +231,8 @@ pub mod weapon_animation_sources;
 pub mod actor_procedural_recoil;
 #[path = "equipment_weapon_animation_query.rs"]
 mod weapon_animation;
+#[path = "equipment_weapon_animation_values.rs"]
+mod weapon_animation_values;
 #[path = "equipment_weapon_combat_query.rs"]
 mod weapon_combat;
 #[path = "equipment_weapon_combat_read.rs"]
@@ -357,6 +359,7 @@ pub use weapon_animation::{
     visit_weapon_animation_candidates_from, with_weapon_animation_candidates,
     with_weapon_animation_candidates_from,
 };
+pub use weapon_animation_values::{WeaponAnimationValueSummary, WeaponAnimationValues};
 pub use weapon_recoil::{
     WeaponActionRecoilDefinition, WeaponRecoilSnapshot, with_weapon_recoil_definitions,
     with_weapon_recoil_definitions_from,

@@ -6,6 +6,7 @@ use p4kx_testkit::{
 };
 
 pub(super) const WEAPON: u32 = 1;
+pub(super) const WEAPON_GUID: u128 = 0x1054;
 pub(super) const OTHER_ITEM: u32 = 2;
 
 const COMPONENT_BASE: &str = "DataForgeComponentParams";
@@ -68,27 +69,44 @@ pub(super) fn database_without_weapon() -> Vec<u8> {
 }
 
 pub(super) fn database_with_player_assets(controller: &str, database: &str) -> Vec<u8> {
+    records(controller, database).build()
+}
+
+pub(super) fn records(controller: &str, database: &str) -> DataForgeBuilder {
+    records_with_components(
+        controller,
+        database,
+        vec![attachment("WeaponPersonal", "matching_tag")],
+    )
+}
+
+pub(super) fn attachment(item_type: &str, tags: &str) -> TestValue {
+    TestValue::Struct(
+        TestInstance::new(ATTACHMENT).value(
+            "AttachDef",
+            TestValue::Struct(
+                TestInstance::new(ITEM)
+                    .value("Type", TestValue::text(item_type))
+                    .value("Tags", TestValue::text(tags)),
+            ),
+        ),
+    )
+}
+
+pub(super) fn records_with_components(
+    controller: &str,
+    database: &str,
+    components: Vec<TestValue>,
+) -> DataForgeBuilder {
     player_database(controller, database)
         .record(
             TestRecord::new(
-                0x1054,
+                WEAPON_GUID,
                 ENTITY,
                 "EntityClassDefinition.SyntheticWeapon",
                 "libs/foundry/records/entities/scitem/weapons/synthetic_reload.xml",
             )
-            .value(
-                "Components",
-                TestValue::Array(vec![TestValue::Struct(
-                    TestInstance::new(ATTACHMENT).value(
-                        "AttachDef",
-                        TestValue::Struct(
-                            TestInstance::new(ITEM)
-                                .value("Type", TestValue::text("WeaponPersonal"))
-                                .value("Tags", TestValue::text("matching_tag")),
-                        ),
-                    ),
-                )]),
-            ),
+            .value("Components", TestValue::Array(components)),
         )
         .record(
             TestRecord::new(
@@ -99,14 +117,17 @@ pub(super) fn database_with_player_assets(controller: &str, database: &str) -> V
             )
             .value("Components", TestValue::Array(Vec::new())),
         )
-        .build()
 }
 
 pub(super) fn documents() -> Vec<TestEntry> {
+    documents_with_candidate(CANDIDATE)
+}
+
+pub(super) fn documents_with_candidate(candidate: &str) -> Vec<TestEntry> {
     [
         ("TestController.xml", r#"<ControllerDef><Fragments filename="Animations/SharedFragments.xml"/></ControllerDef>"#),
         ("TestRoot.adb", ROOT),
-        ("Candidate.adb", CANDIDATE),
+        ("Candidate.adb", candidate),
         ("WrongScope.adb", WRONG_SCOPE),
         ("SharedFragments.xml", r#"<TagDefinition version="2"><Tags><Tag name="Reload"/></Tags></TagDefinition>"#),
         ("OtherFragments.xml", r#"<TagDefinition version="2"><Tags><Tag name="Reload"/></Tags></TagDefinition>"#),

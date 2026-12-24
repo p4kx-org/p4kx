@@ -33,6 +33,21 @@ pub struct EquipmentEntryFailure {
 }
 
 impl EquipmentEntryFailure {
+    pub(super) fn from_observation(row: &ArchiveEntryObservation) -> Option<Self> {
+        let stage = match row.disposition {
+            SourceDisposition::ReadFailed => EquipmentFailureStage::SourceRead,
+            SourceDisposition::ProjectionFailed => EquipmentFailureStage::Projection,
+            _ => return None,
+        };
+        Some(Self {
+            operation: row.operation,
+            entry_index: row.entry_index,
+            container_entry_index: row.container_entry_index,
+            path: row.path.to_string(),
+            stage,
+        })
+    }
+
     /// Returns the actual required operation.
     #[must_use]
     pub const fn operation(&self) -> EntryOperation {
@@ -177,17 +192,8 @@ impl EquipmentCoverageFold {
     }
 
     fn observe_entry(&mut self, row: &ArchiveEntryObservation) {
-        let stage = match row.disposition {
-            SourceDisposition::ReadFailed => EquipmentFailureStage::SourceRead,
-            SourceDisposition::ProjectionFailed => EquipmentFailureStage::Projection,
-            _ => return,
-        };
-        let failure = EquipmentEntryFailure {
-            operation: row.operation,
-            entry_index: row.entry_index,
-            container_entry_index: row.container_entry_index,
-            path: row.path.to_string(),
-            stage,
+        let Some(failure) = EquipmentEntryFailure::from_observation(row) else {
+            return;
         };
         let next = self.entry_operations.len();
         self.entry_operations.entry(failure).or_insert(next);

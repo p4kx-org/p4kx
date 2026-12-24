@@ -55,23 +55,27 @@ pub(super) fn read<'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<SourcedValue<Vec<PlayerMotion<'source>>>, CatalogError> {
-    let source = input.origins().dataforge.at(
-        SourceLocation::Metadata {
-            field: "entityClassIndex".into(),
-        },
-        SourceUseRole::Selector,
-    )?;
     let sources = &input.origins().uses;
+    let source = if input.collects_evidence() {
+        Some(input.origins().dataforge.at(
+            SourceLocation::Metadata {
+                field: "entityClassIndex".into(),
+            },
+            SourceUseRole::Selector,
+        )?)
+    } else {
+        None
+    };
     if candidates.is_empty() {
-        return Ok(sources.value(SourceValue::Absent, &[source], true));
+        return Ok(sources.value(SourceValue::Absent, source.as_slice(), true));
     }
     let mut rows = Vec::new();
     for candidate in candidates {
         super::document::check_cancel(cancel)?;
         let Ok(tree) = candidate.tree() else {
-            return Ok(sources.value(SourceValue::Unreadable, &[source], false));
+            return Ok(sources.value(SourceValue::Unreadable, source.as_slice(), false));
         };
-        let admission = RecordObservation::capture(input, candidate)?;
+        let admission = RecordObservation::project(input, candidate)?;
         let scope = input.record_scope(candidate, &tree)?;
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
@@ -97,5 +101,5 @@ pub(super) fn read<'source>(
             components,
         });
     }
-    Ok(sources.value(SourceValue::Present(rows), &[source], true))
+    Ok(sources.value(SourceValue::Present(rows), source.as_slice(), true))
 }

@@ -64,8 +64,13 @@ impl EntryReceipt {
         } else {
             SourceUseRole::Attempted
         };
-        let source = self.payload_entry()?.payload_read(role)?;
-        Ok(self.source_uses().value(value, &[source], read_succeeded))
+        let entry = self.payload_entry()?;
+        let source = (entry.collects_evidence() || !read_succeeded)
+            .then(|| entry.payload_read(role))
+            .transpose()?;
+        Ok(self
+            .source_uses()
+            .value(value, source.as_slice(), read_succeeded))
     }
 }
 
@@ -114,44 +119,74 @@ impl<'read> EntrySourceXml<'read> {
         let location = self.node_location(node, "$node")?;
         let proof = self
             .entry
-            .payload_at(location.clone(), SourceUseRole::Selector)?;
-        Ok(self.project(SourceValue::Present(location), &[proof]))
+            .collects_evidence()
+            .then(|| {
+                self.entry
+                    .payload_at(location.clone(), SourceUseRole::Selector)
+            })
+            .transpose()?;
+        Ok(self.project(SourceValue::Present(location), proof.as_slice()))
     }
 
     pub(crate) fn name(
         &self,
         node: SourceElement<'_>,
     ) -> Result<SourcedValue<String>, CatalogError> {
-        let proof = self
-            .entry
-            .payload_at(self.node_location(node, "$name")?, SourceUseRole::Payload)?;
-        Ok(self.project(SourceValue::Present(node.name().to_owned()), &[proof]))
+        let proof = if self.entry.collects_evidence() {
+            Some(
+                self.entry
+                    .payload_at(self.node_location(node, "$name")?, SourceUseRole::Payload)?,
+            )
+        } else {
+            self.check_element(node)?;
+            None
+        };
+        Ok(self.project(
+            SourceValue::Present(node.name().to_owned()),
+            proof.as_slice(),
+        ))
     }
 
     pub(crate) fn attributes(
         &self,
         node: SourceElement<'_>,
     ) -> Result<Vec<SourceXmlAttribute>, CatalogError> {
-        if !self.document.owns_element(node) {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
+        self.attributes_matching(node, |_| true)
+    }
+
+    pub(crate) fn attributes_matching(
+        &self,
+        node: SourceElement<'_>,
+        include: impl Fn(&str) -> bool,
+    ) -> Result<Vec<SourceXmlAttribute>, CatalogError> {
+        self.check_element(node)?;
         node.attributes()
+            .filter(|attribute| include(attribute.name()))
             .map(|attribute| {
-                let location = attribute_location(attribute.position(), attribute.name())?;
-                let selector = self
-                    .entry
-                    .payload_at(location.clone(), SourceUseRole::Selector)?;
-                let value = self.entry.payload_at(location, SourceUseRole::Payload)?;
+                let (selector, value) = if self.entry.collects_evidence() {
+                    let location = attribute_location(attribute.position(), attribute.name())?;
+                    (
+                        Some(
+                            self.entry
+                                .payload_at(location.clone(), SourceUseRole::Selector)?,
+                        ),
+                        Some(self.entry.payload_at(location, SourceUseRole::Payload)?),
+                    )
+                } else {
+                    (None, None)
+                };
                 let name = self.project(
                     SourceValue::Present(attribute.name().to_owned()),
-                    &[selector],
+                    selector.as_slice(),
                 );
                 let namespace = name.map_ref(|_| attribute.namespace().map(str::to_owned));
                 Ok(SourceXmlAttribute {
                     name,
                     namespace,
-                    value: self
-                        .project(SourceValue::Present(attribute.value().to_owned()), &[value]),
+                    value: self.project(
+                        SourceValue::Present(attribute.value().to_owned()),
+                        value.as_slice(),
+                    ),
                 })
             })
             .collect()
@@ -173,14 +208,19 @@ impl<'read> EntrySourceXml<'read> {
             .value(value, references, !self.document.is_lossy())
     }
 
+    fn check_element(&self, node: SourceElement<'_>) -> Result<(), CatalogError> {
+        if !self.document.owns_element(node) {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
+        Ok(())
+    }
+
     fn node_location(
         &self,
         node: SourceElement<'_>,
         field: &str,
     ) -> Result<SourceLocation, CatalogError> {
-        if !self.document.owns_element(node) {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
+        self.check_element(node)?;
         let (shape, coordinates) = match node.position() {
             SourceElementPosition::Text(range) => (
                 "text",
