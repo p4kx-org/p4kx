@@ -58,20 +58,35 @@ impl Parents {
         self.sources.push(source);
     }
 
-    pub(crate) fn choice(
+    fn target(
         &self,
-        child: &Guid,
-        cancel: Option<&CancelToken>,
-    ) -> Result<ParentChoice<'_>, CatalogError> {
-        let chosen = self.parents.get(child);
-        let target = chosen
+        chosen: Option<&Occurrence>,
+    ) -> Result<Option<&ParentTarget>, ExportAccountingError> {
+        chosen
             .map(|chosen| {
                 self.sources
                     .get(chosen.source)
                     .and_then(|source| source.target.as_ref())
                     .ok_or(ExportAccountingError::ConflictingFieldInspection)
             })
-            .transpose()?;
+            .transpose()
+    }
+
+    pub(crate) fn value_choice(&self, child: &Guid) -> Result<ParentChoice<'_>, CatalogError> {
+        Ok(ParentChoice {
+            target: self.target(self.parents.get(child))?,
+            inputs: Vec::new(),
+            complete: false,
+        })
+    }
+
+    pub(crate) fn choice(
+        &self,
+        child: &Guid,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ParentChoice<'_>, CatalogError> {
+        let chosen = self.parents.get(child);
+        let target = self.target(chosen)?;
         let mut inputs = Vec::new();
         let mut complete = true;
         for (position, source) in self.sources.iter().enumerate() {

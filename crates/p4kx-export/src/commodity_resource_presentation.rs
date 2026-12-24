@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    RecordTree, SourceUse, SourceUseRole, SourcedValue, StructValue, Value, ValueError,
+    EvidenceMode, RecordTree, SourceUse, SourceUseRole, SourcedValue, StructValue, Value,
+    ValueError,
 };
 
 use crate::CatalogError;
@@ -24,6 +25,9 @@ pub(crate) fn first_group(
     let Some(subtype) = subtype else {
         return Ok(inputs.value(None));
     };
+    if origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(inputs.value(groups.of_resource(&subtype.0)));
+    }
     let choice = groups.first_of_resource(&subtype.0);
     for source in choice.selectors() {
         for field in [

@@ -1373,6 +1373,32 @@ Both paths discover compatible derived turret modifiers through incoming
 references. This discovery controls which definitions appear in the result.
 An empty selection alone cannot establish that a target is absent.
 
+### Resource groups, commodities and quality values
+
+Call the following methods on `parsed.values_only()` with the same physical
+selection, cancellation token and callback shape as their checked counterparts.
+
+| Method | Callback result |
+| --- | --- |
+| `with_resource_groups` | `ResourceGroupValues` with matching `definitions` and `members` |
+| `with_resource_group_parents` | `RecordValues` with the first observed non-self parent for each group |
+| `with_commodities` | `commodities::CommodityValues` with matching `definitions` and `presentations` |
+| `with_quality_distributions` | `RecordValues` with distributions and location overrides |
+| `with_quality_quantizations` | `RecordValues` with authored bands |
+| `with_quality_quantization_resources` | `RecordValues` with eligibility and distinct resource GUIDs |
+
+Groups and commodities include the requested local texts. Commodity selection
+still accounts for represented resources and eligible fallbacks. Membership
+queries keep the first eligible physical winner even when another alias was
+requested. Direct quality reads skip the inverse survey.
+
+Each result reports `evidence` as `Unassessed`. Its `selection` lists unreadable
+physical headers and bodies and counts excluded leftovers. In `CommodityValues`,
+`projection_failures` lists the physical indices of selected entities omitted
+because their resource bindings could not be read. An empty relationship does
+not prove absence. Use the checked call on `parsed` for field markers and
+dependency coverage.
+
 ### Contract values
 
 Use the following methods on `parsed.values_only()` to read contracts without

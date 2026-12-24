@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, Guid, Record, RecordTree, SourceUse, SourceUseRole, Value, ValueError,
+    CancelToken, EvidenceMode, Guid, Record, RecordTree, SourceUse, SourceUseRole, Value,
+    ValueError,
 };
 
 use crate::catalog_origins::CatalogOrigins;
@@ -48,6 +49,7 @@ impl ParentSource {
         cancel: Option<&CancelToken>,
     ) -> Result<(Self, Vec<(usize, Guid)>), CatalogError> {
         let context = origins.record(tree.record_index());
+        let checked = origins.uses.evidence_mode() == EvidenceMode::Checked;
         let mut source = Self {
             target: Some(ParentTarget {
                 guid: CatalogGuid(tree.guid()),
@@ -55,14 +57,20 @@ impl ParentSource {
                 record_path: tree.record_path().to_owned(),
                 source_type: tree.type_name().to_owned(),
             }),
-            inputs: headers(&context)?,
+            inputs: if checked {
+                headers(&context)?
+            } else {
+                Vec::new()
+            },
             slots: Vec::new(),
-            complete: true,
+            complete: false,
         };
         let value = tree.field("groups");
-        let (role, complete) = observation(value);
-        source.inputs.push(context.observe("groups", role)?);
-        source.complete = complete;
+        if checked || matches!(value, Some(Value::Error(_))) {
+            let (role, complete) = observation(value);
+            source.inputs.push(context.observe("groups", role)?);
+            source.complete = complete;
+        }
         let children = if let Some(Value::Array(values)) = value {
             source.read_slots(values, &context, cancel)?
         } else {
@@ -78,13 +86,21 @@ impl ParentSource {
         cancel: Option<&CancelToken>,
     ) -> Result<Vec<(usize, Guid)>, CatalogError> {
         let mut children = Vec::new();
-        self.slots.reserve(values.len());
+        let checked = context.sources().evidence_mode() == EvidenceMode::Checked;
+        if checked {
+            self.slots.reserve(values.len());
+        }
         for (ordinal, value) in values.iter().enumerate() {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(CatalogError::Cancelled);
             }
-            let (slot, target) = slot(value, ordinal, context)?;
-            self.slots.push(slot);
+            let target = match value {
+                Value::Reference(target) if target.location().is_none() => Some(target.guid()),
+                _ => None,
+            };
+            if checked || matches!(value, Value::Error(_)) {
+                self.slots.push(slot(value, ordinal, target, context)?);
+            }
             if let Some(target) = target {
                 children.push((ordinal, target));
             }
@@ -209,27 +225,18 @@ const fn observation(value: Option<&Value<'_>>) -> (SourceUseRole, bool) {
 fn slot(
     value: &Value<'_>,
     ordinal: usize,
+    target: Option<Guid>,
     context: &CatalogRecordContext<'_>,
-) -> Result<(Slot, Option<Guid>), CatalogError> {
+) -> Result<Slot, CatalogError> {
     let (role, complete) = observation(Some(value));
     let input = context.observe(&format!("groups[{ordinal}]"), role)?;
-    let (target, self_guid) = if let Value::Reference(target) = value
-        && target.location().is_none()
-    {
-        (
-            Some(target.guid()),
-            Some(context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?),
-        )
-    } else {
-        (None, None)
-    };
-    Ok((
-        Slot {
-            value: input,
-            self_guid,
-            target,
-            complete,
-        },
+    let self_guid = target
+        .map(|_| context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector))
+        .transpose()?;
+    Ok(Slot {
+        value: input,
+        self_guid,
         target,
-    ))
+        complete,
+    })
 }

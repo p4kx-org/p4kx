@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, RecordTree};
+use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree};
 
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::NumberCapture;
 use crate::catalog_origins::CatalogOrigins;
-use crate::catalog_read::CatalogFields;
+use crate::catalog_read::CatalogRecordContext;
 use crate::guid_text::CatalogGuid;
 use crate::quality_source_read;
+use crate::resource_value_read;
 use crate::source_fields::{FieldCapture, FieldError};
 
 use super::contract::{QualityDistributionDefinition, QualityOwner, QualityQuantizationDefinition};
@@ -23,14 +24,11 @@ pub(crate) fn distribution<'f>(
     tree: &RecordTree<'f>,
     origins: &CatalogOrigins,
     cancel: Option<&CancelToken>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<Read<QualityDistributionDefinition<'f>>, CatalogError> {
     let numbers = NumberCapture::default();
-    let context = origins
-        .record(tree.record_index())
-        .with_numbers(&numbers)
-        .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, capture)?;
+    let context = context(origins, tree, &numbers, cancel);
+    let fields = resource_value_read::fields(tree.root(), "", &context, capture)?;
     let mut notes = Vec::new();
     fields.check_observed(
         if tree.type_name() == "CraftingQualityDistributionRecord" {
@@ -48,7 +46,7 @@ pub(crate) fn distribution<'f>(
                 "qualityDistribution",
                 &context,
                 &mut notes,
-                Some(capture),
+                capture,
             )
         })?;
     let location_override =
@@ -60,7 +58,7 @@ pub(crate) fn distribution<'f>(
                     "locationOverride",
                     &context,
                     &mut notes,
-                    Some(capture),
+                    capture,
                 )
             })?;
     Ok(Read {
@@ -79,14 +77,11 @@ pub(crate) fn quantization<'f>(
     tree: &RecordTree<'f>,
     origins: &CatalogOrigins,
     cancel: Option<&CancelToken>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<Read<QualityQuantizationDefinition<'f>>, CatalogError> {
     let numbers = NumberCapture::default();
-    let context = origins
-        .record(tree.record_index())
-        .with_numbers(&numbers)
-        .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, capture)?;
+    let context = context(origins, tree, &numbers, cancel);
+    let fields = resource_value_read::fields(tree.root(), "", &context, capture)?;
     let mut notes = Vec::new();
     fields.check_observed(&["qualityQuantization"], &mut notes)?;
     let quality_quantization = fields
@@ -97,7 +92,7 @@ pub(crate) fn quantization<'f>(
                 "qualityQuantization",
                 &context,
                 &mut notes,
-                Some(capture),
+                capture,
             )
         })?;
     Ok(Read {
@@ -109,6 +104,19 @@ pub(crate) fn quantization<'f>(
         },
         notes,
     })
+}
+
+const fn context<'read>(
+    origins: &'read CatalogOrigins,
+    tree: &RecordTree<'_>,
+    numbers: &'read NumberCapture,
+    cancel: Option<&'read CancelToken>,
+) -> CatalogRecordContext<'read> {
+    let context = origins.record(tree.record_index()).with_cancel(cancel);
+    match origins.uses.evidence_mode() {
+        EvidenceMode::Checked => context.with_numbers(numbers),
+        EvidenceMode::ValuesOnly => context,
+    }
 }
 
 pub(crate) const fn owner<'f>(tree: &RecordTree<'f>) -> QualityOwner<'f> {

@@ -147,16 +147,7 @@ impl<'source> plan::Plan<'source> {
             }
             rows.push(row);
         }
-        Ok(Batch {
-            table: table(forge, rows),
-            public_names: Vec::new(),
-            game_texts: Vec::new(),
-            requested_languages: Vec::new(),
-            available_languages: Vec::new(),
-            localization_notes: Vec::new(),
-            coverage,
-            dependencies: (),
-        })
+        Ok(Batch::unlocalized(table(forge, rows), coverage, ()))
     }
 }
 

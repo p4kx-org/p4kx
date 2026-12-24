@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{CancelToken, CanonicalReadObserver};
+use p4kx_extraction::{CancelToken, CanonicalReadObserver, EvidenceMode, SourceUses};
 
 use super::request::Query;
 use super::snapshot::ResourceGroupSnapshot;
@@ -11,6 +11,7 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
+use crate::catalog_queries::values_only::{self, Batch};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::resource_group_catalog::{
@@ -19,7 +20,6 @@ use crate::catalog_v3::resource_group_catalog::{
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::FieldError;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 struct DirectRows<'source> {
@@ -40,6 +40,35 @@ impl Query<'_> {
         observer: Option<Arc<dyn CanonicalReadObserver>>,
         inspect: impl FnOnce(ResourceGroupSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
+        self.project_direct(EvidenceMode::Checked, observer, |batch, members, uses| {
+            let source_inventory = uses.finish_with(|| checkpoint(self.cancel))?;
+            checkpoint(self.cancel)?;
+            Ok(inspect(ResourceGroupSnapshot {
+                build: self.archive.build().cloned(),
+                availability: batch.table.availability,
+                definitions: batch.table.rows,
+                members,
+                public_names: batch.public_names,
+                game_texts: batch.game_texts,
+                requested_languages: batch.requested_languages,
+                available_languages: batch.available_languages,
+                localization_notes: batch.localization_notes,
+                source_inventory,
+                coverage: batch.coverage,
+            }))
+        })
+    }
+
+    pub(super) fn project_direct<T>(
+        &self,
+        mode: EvidenceMode,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+        finish: impl for<'source> FnOnce(
+            Batch<'source, ResourceGroupDefinition<'source>>,
+            Vec<ResourceGroupMembers>,
+            &SourceUses,
+        ) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
         let Plan {
             owners,
             mut coverage,
@@ -55,11 +84,12 @@ impl Query<'_> {
         } else {
             self.languages
         };
-        let sources = TextSources::read_languages(self.archive, languages)?;
+        let localization = self.entry.localization(self.archive, languages)?;
+        let sources = localization.sources();
         checkpoint(self.cancel)?;
-        let origins = self.entry.with_texts(self.archive, &sources)?;
+        let origins = values_only::origins(mode, self.archive, self.entry, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
-        let texts = Texts::parse(&sources)?;
+        let texts = localization.parse()?;
         let registry = CatalogTextRegistry::default();
         let projection =
             CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::ResourceGroups);
@@ -70,13 +100,8 @@ impl Query<'_> {
             rows.definitions,
         );
         let text_rows = projection.finish_rows()?;
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(ResourceGroupSnapshot {
-            build: self.archive.build().cloned(),
-            availability: table.availability,
-            definitions: table.rows,
-            members: rows.members,
+        let batch = Batch {
+            table,
             public_names: text_rows.public_names,
             game_texts: text_rows.game_texts,
             requested_languages: self.languages.to_vec(),
@@ -86,9 +111,10 @@ impl Query<'_> {
                 .filter(|language| sources.entry(*language).is_some())
                 .collect(),
             localization_notes: texts.notes().to_vec(),
-            source_inventory,
             coverage,
-        }))
+            dependencies: (),
+        };
+        finish(batch, rows.members, &origins.uses)
     }
 }
 
@@ -101,7 +127,7 @@ fn project<'source>(
     let mut rows = Vec::with_capacity(owners.len());
     for owner in owners {
         checkpoint(cancel)?;
-        let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+        let admission = RecordObservation::project(projection.original(), &owner.record)?;
         let definition = crate::resource_group_read::read_definition(
             &owner.tree,
             projection,
@@ -114,7 +140,9 @@ fn project<'source>(
             &admission,
             cancel,
         )?;
-        if blocked(&definition.notes) || blocked(&notes) {
+        if projection.original().collects_evidence()
+            && (blocked(&definition.notes) || blocked(&notes))
+        {
             coverage.incomplete_fields.push(owner.record.index());
         }
         rows.push((

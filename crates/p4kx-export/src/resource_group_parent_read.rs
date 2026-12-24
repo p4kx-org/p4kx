@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRole, SourceValue};
+use p4kx_extraction::{EvidenceMode, SourceUseRole, SourceValue};
 
 use super::contract::ResourceGroupParent;
 use crate::CatalogError;
@@ -21,12 +21,18 @@ pub(crate) fn read(
 ) -> Result<ResourceGroupParent, CatalogError> {
     let context = origins.record(record_index);
     let mut inputs = choice.inputs;
-    inputs.push(context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?);
+    let checked = origins.uses.evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        inputs.push(context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?);
+    }
     let value = choice
         .target
         .map(|target| {
             let parent = origins.record(target.record_index);
-            inputs.push(parent.observe_header(RecordHeaderField::Guid, SourceUseRole::Payload)?);
+            if checked {
+                inputs
+                    .push(parent.observe_header(RecordHeaderField::Guid, SourceUseRole::Payload)?);
+            }
             Ok::<_, CatalogError>(CatalogRecordReference {
                 target_record_index: parent.header_selector(
                     RecordHeaderField::RecordIndex,

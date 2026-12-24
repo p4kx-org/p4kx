@@ -10,8 +10,11 @@ use super::snapshot::QualityDefinitionSnapshot;
 use super::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_queries::values_only::Batch;
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_table::CatalogTable;
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::template_field_capture::TemplateFieldCapture;
@@ -32,18 +35,30 @@ impl Query<'_> {
     ) -> Result<T, CatalogError> {
         checkpoint(self.cancel)?;
         let origins = self.entry.records(self.archive)?;
-        let input = OriginalCatalogInput::new(self.forge, &origins);
-        let mut coverage = CatalogRecordCoverage::default();
-        let rows = self.read_rows::<P>(&input, &mut coverage)?;
+        let batch = self.project::<P>(&origins)?;
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
         Ok(inspect(QualityDefinitionSnapshot {
             build: self.archive.build().cloned(),
+            availability: batch.table.availability,
+            rows: batch.table.rows,
+            source_inventory,
+            coverage: batch.coverage,
+        }))
+    }
+
+    pub(super) fn project<'source, P: Projector>(
+        &'source self,
+        origins: &CatalogOrigins,
+    ) -> Result<Batch<'source, P::Row<'source>>, CatalogError> {
+        let input = OriginalCatalogInput::new(self.forge, origins);
+        let mut coverage = CatalogRecordCoverage::default();
+        let rows = self.read_rows::<P>(&input, &mut coverage)?;
+        let table = CatalogTable {
             availability: P::FAMILY.availability(self.forge, rows.len()),
             rows,
-            source_inventory,
-            coverage,
-        }))
+        };
+        Ok(Batch::unlocalized(table, coverage, ()))
     }
 
     fn read_rows<'source, P: Projector>(
@@ -66,15 +81,20 @@ impl Query<'_> {
                 coverage.unreadable_bodies.push(record.index());
                 return Ok(());
             };
-            let admission = RecordObservation::capture(input, record)?;
+            let admission = RecordObservation::project(input, record)?;
             let scope = input.record_scope(admission.record(), &tree)?;
-            let original = OriginalFlowFields::read(&scope, self.cancel)?;
-            let capture = TemplateFieldCapture::new(&original, input, &admission)?;
-            let found = P::read(&tree, input.origins(), self.cancel, &capture)?;
-            if found
-                .notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
+            let found = if input.collects_evidence() {
+                let original = OriginalFlowFields::read(&scope, self.cancel)?;
+                let capture = TemplateFieldCapture::new(&original, input, &admission)?;
+                P::read(&tree, input.origins(), self.cancel, Some(&capture))?
+            } else {
+                P::read(&tree, input.origins(), self.cancel, None)?
+            };
+            if input.collects_evidence()
+                && found
+                    .notes
+                    .iter()
+                    .any(|note| note.description().issue.blocks_projection())
             {
                 coverage.incomplete_fields.push(record.index());
             }

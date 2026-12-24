@@ -397,6 +397,7 @@ pub use blueprints::{
 
 pub use resource_groups::{
     ResourceGroupDefinition, ResourceGroupMembers, ResourceGroupParent,
-    ResourceGroupParentSnapshot, ResourceGroupSnapshot, with_resource_group_parents,
-    with_resource_group_parents_from, with_resource_groups, with_resource_groups_from,
+    ResourceGroupParentSnapshot, ResourceGroupSnapshot, ResourceGroupValues,
+    with_resource_group_parents, with_resource_group_parents_from, with_resource_groups,
+    with_resource_groups_from,
 };

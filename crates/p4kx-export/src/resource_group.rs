@@ -85,6 +85,31 @@ impl ResourceGroupChoice<'_> {
     }
 }
 impl Groups {
+    /// Retains only the earliest physical group for each resource in a commodity read.
+    pub(crate) fn add_first_memberships(
+        &mut self,
+        tree: &RecordTree<'_>,
+        origins: &CatalogOrigins,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(), CatalogError> {
+        if resources_role(tree) == SourceUseRole::Attempted {
+            let _attempt = origins
+                .record(tree.record_index())
+                .observe("resources", SourceUseRole::Attempted)?;
+            return Ok(());
+        }
+        let group = CatalogGuid(tree.guid());
+        visit_resources(tree, cancel, |member| {
+            if let Some((_, resource)) = member {
+                self.insert_first(resource, group);
+            }
+        })
+    }
+
+    fn insert_first(&mut self, resource: Guid, group: CatalogGuid) {
+        self.by_resource.entry(resource).or_insert(group);
+    }
+
     pub(crate) fn add(
         &mut self,
         listing: Listing,
@@ -102,7 +127,7 @@ impl Groups {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(CatalogError::Cancelled);
             }
-            self.by_resource.entry(resource).or_insert(group);
+            self.insert_first(resource, group);
             let memberships = self.all_by_resource.entry(resource).or_default();
             let source = MembershipSource {
                 record_index: listing.record_index,
@@ -214,13 +239,17 @@ pub(crate) fn listing(
         resources,
         children,
         parent_source,
-        resources_role: if matches!(tree.field("resources"), Some(Value::Error(_))) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        },
+        resources_role: resources_role(tree),
         complete,
     })
+}
+
+fn resources_role(tree: &RecordTree<'_>) -> SourceUseRole {
+    if matches!(tree.field("resources"), Some(Value::Error(_))) {
+        SourceUseRole::Attempted
+    } else {
+        SourceUseRole::Selector
+    }
 }
 
 /// Visits resolved resource positions, signaling malformed declarations with `None`.

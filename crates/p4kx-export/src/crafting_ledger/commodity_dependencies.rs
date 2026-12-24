@@ -15,7 +15,7 @@ use crate::catalog_query_session;
 use crate::crafting_records;
 use crate::crafting_tier;
 use crate::export_ledger::ExportLedger;
-use crate::quality_catalog::{Assembly, Fallbacks, Step};
+use crate::quality_catalog::{Assembly, Fallbacks, Step, read, scan};
 use crate::record_observation::RecordObservation;
 
 pub(crate) struct CommodityDependencies {
@@ -51,11 +51,17 @@ impl CommodityDependencies {
                 quality.add(mode.failed(&record, Some(selected.action))?)?;
                 continue;
             };
-            let admission = RecordObservation::capture(input, &record)?;
+            let admission = RecordObservation::project(input, &record)?;
             if selected.action == Action::Blueprint {
                 blueprints.push(blueprint_resource_inputs(
                     &tree, projection, &admission, cancel,
                 )?);
+                continue;
+            }
+            if selected.action == Action::Quantization && !input.collects_evidence() {
+                let eligibility =
+                    scan::inverse_candidate(&tree, &admission, input, selected.role, cancel)?;
+                quality.retain_quantizer(read::owner(&tree), eligibility, selected.retention());
                 continue;
             }
             let mut ledger = ExportLedger::default();
@@ -109,8 +115,12 @@ fn blueprint_resource_inputs<'source>(
     let scope = projection
         .original()
         .record_scope(admission.record(), tree)?;
-    let fields = crate::catalog_read::original::OriginalFlowFields::read(&scope, cancel)?;
+    let fields = projection
+        .original()
+        .collects_evidence()
+        .then(|| crate::catalog_read::original::OriginalFlowFields::read(&scope, cancel))
+        .transpose()?;
     let source = crafting_records::blueprint_source(tree);
     let interpreted = crafting_tier::tiers(source, tree, &mut Vec::new(), cancel)?;
-    blueprint_backfill_source::read(&interpreted, &fields)
+    blueprint_backfill_source::read(&interpreted, tree.record_index(), fields.as_ref(), cancel)
 }

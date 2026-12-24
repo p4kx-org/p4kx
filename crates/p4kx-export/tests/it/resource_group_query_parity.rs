@@ -6,7 +6,7 @@ use p4kx_export::catalog_queries::{
     ResourceGroupParentSnapshot, ResourceGroupSnapshot,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{Archive, DataForgeEntry, EvidenceStatus};
 use serde_json::Value;
 
 use super::{fixture, texts, walk};
@@ -15,6 +15,7 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values as markers;
 
 #[test]
 fn group_queries_match_all_canonical_getters_and_origin_states() -> TestResult {
@@ -35,10 +36,35 @@ fn group_queries_match_all_canonical_getters_and_origin_states() -> TestResult {
         )?;
         let parsed = session.parsed(None)?;
         parsed.with_resource_groups(CatalogRecordSelection::All, None, |snapshot| {
+            parsed.values_only().with_resource_groups(
+                CatalogRecordSelection::All,
+                None,
+                |values| -> TestResult {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "direct group evidence"
+                    );
+                    markers::check(snapshot.definitions(), &values.definitions)?;
+                    markers::check(snapshot.members(), &values.members)?;
+                    markers::check(snapshot.public_names(), &values.public_names)?;
+                    markers::check(snapshot.game_texts(), &values.game_texts)
+                },
+            )??;
             direct(&snapshot, &projected)?;
             texts::verify(&snapshot, &catalog, marker)
         })??;
         parsed.with_resource_group_parents(CatalogRecordSelection::All, None, |snapshot| {
+            parsed.values_only().with_resource_group_parents(
+                CatalogRecordSelection::All,
+                None,
+                |values| {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "group parent evidence"
+                    );
+                    markers::check(snapshot.rows(), &values.rows)
+                },
+            )??;
             parents(&snapshot, &projected)
         })??;
         proof::closure(&catalog)?;

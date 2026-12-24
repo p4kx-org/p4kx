@@ -126,11 +126,7 @@ impl<'context, 'source> ReadMode<'context, 'source> {
         let Some(input) = self.input() else {
             return Ok(None);
         };
-        let retention = match (selected.role, selected.policy) {
-            (_, ReadPolicy::SkipAfter) => Retention::Leftover,
-            (ExportSourceRole::Dependency, _) => Retention::Dependency,
-            _ => Retention::Selected,
-        };
+        let retention = selected.retention();
         match selected.action {
             Action::Distribution => scan::distribution(
                 tree,
@@ -293,6 +289,16 @@ impl<'context, 'source> ReadMode<'context, 'source> {
             return Ok(Step::default());
         };
         failed_quality(input, record, action)
+    }
+}
+
+impl Selection {
+    pub(super) const fn retention(self) -> Retention {
+        match (self.role, self.policy) {
+            (_, ReadPolicy::SkipAfter) => Retention::Leftover,
+            (ExportSourceRole::Dependency, _) => Retention::Dependency,
+            _ => Retention::Selected,
+        }
     }
 }
 

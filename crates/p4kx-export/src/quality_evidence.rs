@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value};
+use p4kx_extraction::{
+    EvidenceMode, SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value,
+};
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
@@ -31,6 +33,9 @@ impl Evidence {
         field: RecordHeaderInput,
         readable: bool,
     ) -> Result<(), CatalogError> {
+        if readable && context.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
         self.uses
             .try_reserve(2)
             .map_err(CatalogError::SourceUseAllocation)?;
@@ -58,7 +63,7 @@ impl Evidence {
         let value = parent.field(name);
         if let Some(value) = value {
             self.field(context, path, value)?;
-        } else {
+        } else if context.sources().evidence_mode() == EvidenceMode::Checked {
             self.keep(survey()?)?;
         }
         Ok(value)
@@ -71,6 +76,9 @@ impl Evidence {
         value: &Value<'_>,
     ) -> Result<(), CatalogError> {
         let readable = !matches!(value, Value::Error(_));
+        if readable && context.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
         let role = if readable {
             SourceUseRole::Selector
         } else {
@@ -87,7 +95,9 @@ impl Evidence {
         path: &str,
         value: &StructValue<'source>,
     ) -> Result<&'source str, CatalogError> {
-        self.keep(context.observe(&format!("{path}.$type"), SourceUseRole::Selector)?)?;
+        if context.sources().evidence_mode() == EvidenceMode::Checked {
+            self.keep(context.observe(&format!("{path}.$type"), SourceUseRole::Selector)?)?;
+        }
         Ok(value.type_name())
     }
 
