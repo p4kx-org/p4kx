@@ -178,10 +178,10 @@ pub mod factions;
 #[path = "equipment_item_storage.rs"]
 mod item_storage;
 pub use item_storage::{
-    ItemStorageRow, ItemStorageSummary, StorageCheck, StorageComparison, StorageComponent,
-    StorageField, StorageFootprint, StorageItem, StorageOccupancy, StorageOrientation,
-    StoragePathEnd, StorageSpace, StorageTag, StorageTagEdge, visit_item_storage,
-    visit_item_storage_from,
+    ItemStorageRow, ItemStorageSummary, ItemStorageValueSummary, StorageCheck, StorageComparison,
+    StorageComponent, StorageField, StorageFootprint, StorageItem, StorageOccupancy,
+    StorageOrientation, StoragePathEnd, StorageSpace, StorageTag, StorageTagEdge,
+    visit_item_storage, visit_item_storage_from,
 };
 
 #[path = "equipment_inventory_query.rs"]
@@ -313,13 +313,13 @@ pub use inventory::{
     with_inventory_configurations_from, with_inventory_containers, with_inventory_containers_from,
 };
 pub use item_mount_visit::{
-    ItemWithDefaultMountsVisitSummary, visit_items_with_default_mounts,
-    visit_items_with_default_mounts_from,
+    ItemWithDefaultMountsValueSummary, ItemWithDefaultMountsVisitSummary,
+    visit_items_with_default_mounts, visit_items_with_default_mounts_from,
 };
 #[cfg(test)]
 pub(crate) use item_sources::{observe_item_source_query, with_item_source_evidence};
 pub use item_sources::{with_item_sources, with_item_sources_from};
-pub use item_visit::{ItemVisitSummary, visit_items, visit_items_from};
+pub use item_visit::{ItemValueSummary, ItemVisitSummary, visit_items, visit_items_from};
 pub use items::{with_items, with_items_from};
 pub use owner_visit::{EquipmentValueSummary, EquipmentVisitSummary};
 pub use projectile_ammo::{

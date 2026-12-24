@@ -17,7 +17,7 @@ use crate::loadout::alignment::{AlignmentLookup, AlignmentMode, LoadoutAlignment
 use crate::loadout::issue_reporting::{
     LoadoutIssueReporting, ReducedIssueCollector, ReportableLoadoutIssues,
 };
-use crate::loadout::ledger::{Capture, VehiclePortRead};
+use crate::loadout::ledger::{Capture, MountFlagCapture, VehiclePortRead};
 use crate::loadout_port_values::{Declarations, LoadoutPortValues};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -110,9 +110,10 @@ impl<'rows> PortReader<'rows> {
         input: &OriginalCatalogInput<'_, '_>,
         records: &dyn LoadoutRecordReader,
         alignment: &'rows mut dyn AlignmentLookup,
+        mount_flags: MountFlagCapture,
         cancel: Option<&CancelToken>,
     ) -> Result<(Vec<LoadoutPort>, Vec<&'static str>), CatalogError> {
-        let values = LoadoutPortValues::new(input, records, cancel);
+        let values = LoadoutPortValues::new(input, records, mount_flags, cancel);
         let mut reader = Self {
             alignment: Some(alignment),
             ..Self::new()

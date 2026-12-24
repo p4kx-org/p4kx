@@ -93,5 +93,30 @@ fn survey(
     assert_eq!(result.fleet.owner_count, 0, "no admitted vehicle");
     assert_eq!(result.fleet.row_count, 0, "no emitted vehicle");
     assert_eq!(result.mounts.vehicle_records, 0, "no observed vehicle");
+    let values = session
+        .parsed(None)?
+        .values_only()
+        .visit_items_with_default_mounts(all, None, |_, item| -> TestResult {
+            let state = item.default_mount_editability().state();
+            let expected = if path == ITEM_PATH {
+                SourceValueState::Present
+            } else {
+                SourceValueState::Unreadable
+            };
+            assert_eq!(state, expected, "damaged header still controls fleet scope");
+            Ok(())
+        })?;
+    assert_eq!(
+        values.items.row_count, result.items.row_count,
+        "readable Items"
+    );
+    assert_eq!(
+        values.items.selection.unreadable_headers, result.items.coverage.unreadable_headers,
+        "unreadable Item candidates"
+    );
+    assert_eq!(
+        values.fleet.selection.unreadable_headers, result.fleet.coverage.unreadable_headers,
+        "unreadable vehicle candidates"
+    );
     Ok(result)
 }

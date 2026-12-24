@@ -2721,6 +2721,23 @@ and unresolved or unbound ports. Resolved siblings still count. A zero describes
 the surveyed scope. If no vehicle row could be observed and the original headers cannot
 prove an empty fleet, the cell stays unreadable.
 
+Use `parsed.values_only().visit_items(selection, cancel, visit)` for the
+same canonical order, variant candidates and English classification without
+field or dependency assessment. Choose `visit_items_with_default_mounts` on
+the same view to include placements, original flag text and normalized
+flags. This still surveys the whole fleet. `summary.fleet.selection` covers
+admission only. Check `summary.fleet.failed_roots` for admitted vehicles whose
+Loadouts failed to resolve and `summary.mounts` for unresolved ports or
+unbound attachments on observed vehicles.
+
+Use `parsed.values_only().visit_item_storage(selection, cancel, visit)` to
+join each physical Item to container definitions and Tag ancestors. The
+summary retains missing requested indices, unreadable headers and bodies,
+and the count of unresolved Tag edges. Derived measurements and comparisons
+expose `StorageField::evidence_mode()`. Values-only results report
+`unassessed` even when no Item matches. Use checked calls when you need
+evidence of completeness or encryption.
+
 The [fleet comparison](catalog-sdk-comparisons.md#items-with-default-mounts)
 checked the complete placement fields and markers on LIVE 13220821 and PTU 13350365.
 

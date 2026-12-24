@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, SourceUses};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceUses, SourceValue};
 
 use super::Item;
 use crate::CatalogError;
@@ -50,11 +50,20 @@ pub(crate) fn attach_default_mounts(
             .value()
             .copied()
             .ok_or(crate::ExportAccountingError::MissingFieldInspection)?;
-        let identity =
-            uses.origin_with_origins([header.record_index.origin(), header.guid.origin()], true)?;
-        item.default_mount_editability = mounts
-            .take_full(index, item.identity.guid, uses, &identity)?
-            .map(Box::new);
+        item.default_mount_editability = match uses.evidence_mode() {
+            EvidenceMode::Checked => {
+                let identity = uses.origin_with_origins(
+                    [header.record_index.origin(), header.guid.origin()],
+                    true,
+                )?;
+                mounts.take_full(index, item.identity.guid, uses, &identity)?
+            }
+            EvidenceMode::ValuesOnly => {
+                let mounts = mounts.take_values(index, item.identity.guid)?;
+                uses.value(SourceValue::Present(mounts), &[], false)
+            }
+        }
+        .map(Box::new);
     }
     Ok(())
 }

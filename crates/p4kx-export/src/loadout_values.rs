@@ -14,6 +14,7 @@ use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, ValuesOnly,
 };
+use crate::loadout::ledger::MountFlagCapture;
 
 /// One physical owner and its resolved loadout, if present.
 #[derive(Debug)]
@@ -179,7 +180,14 @@ impl ValuesOnly<'_, '_> {
                     forge,
                     cancel,
                 };
-                loadout_value_visit::read(&query, selection, window, survey, visit)
+                loadout_value_visit::read(
+                    &query,
+                    selection,
+                    window,
+                    survey,
+                    MountFlagCapture::Normalized,
+                    visit,
+                )
             })
     }
 }

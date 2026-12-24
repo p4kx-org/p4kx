@@ -18,7 +18,7 @@ use crate::catalog_query_session;
 use crate::contract_loadout::{LoadoutPort, PortSubTypes, PortType};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::{AlignmentLookup, AlignmentMode, LoadoutAlignment};
-use crate::loadout::ledger;
+use crate::loadout::ledger::{self, MountFlagCapture};
 use crate::{CatalogError, ExportAccountingError};
 
 /// Siblings can share even an oversized or partially decoded tree rejected by the visit cache.
@@ -28,6 +28,7 @@ pub(super) struct Declarations<'read>(Option<Arc<RecordTree<'read>>>);
 pub(super) struct LoadoutPortValues<'read> {
     input: &'read OriginalCatalogInput<'read, 'read>,
     records: &'read dyn LoadoutRecordReader,
+    mount_flags: MountFlagCapture,
     cancel: Option<&'read CancelToken>,
 }
 
@@ -35,11 +36,13 @@ impl<'read> LoadoutPortValues<'read> {
     pub(super) const fn new(
         input: &'read OriginalCatalogInput<'read, 'read>,
         records: &'read dyn LoadoutRecordReader,
+        mount_flags: MountFlagCapture,
         cancel: Option<&'read CancelToken>,
     ) -> Self {
         Self {
             input,
             records,
+            mount_flags,
             cancel,
         }
     }
@@ -86,6 +89,18 @@ impl<'read> LoadoutPortValues<'read> {
             Attachment::Entity(child) => {
                 row.item_guid = self.present(CatalogGuid(child.guid()));
                 row.item_class_name = self.present(child.class_name().to_owned());
+                if self.mount_flags == MountFlagCapture::OriginalAndNormalized
+                    && !child.is_docked_vehicle()
+                {
+                    let raw = match port.definition() {
+                        Some(definition) => row.flags.map_ref(|_| definition.flags().to_owned()),
+                        None => self.value(optional(
+                            xml.and_then(|selected| selected.port().flags_source().0),
+                            str::to_owned,
+                        )),
+                    };
+                    row.raw_flags = Some(Box::new(raw));
+                }
             }
             Attachment::Unresolved(target) => match target.target() {
                 Target::Reference(guid) => row.item_guid = self.present(CatalogGuid(*guid)),

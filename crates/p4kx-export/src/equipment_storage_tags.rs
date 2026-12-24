@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::{Key, key};
 use crate::canonical_record_header::CanonicalRecordHeader;
-use crate::catalog_queries::tags::{TagDeclarationSnapshot, TagDefinition};
+use crate::catalog_queries::tags::{TagDeclarationRows, TagDefinition, TagRoots};
 use crate::catalog_queries::{DatasetAvailability, DefinitionStatus};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_record_reference::CatalogRecordReference;
@@ -25,7 +25,7 @@ pub struct StorageTagEdge<'row, 'source> {
     pub owner: &'row CanonicalRecordHeader<'source>,
     /// Zero-based slot in the original children or roots array.
     pub ordinal: usize,
-    /// Reference with game markers.
+    /// Original reference in its selected evidence mode.
     pub reference: &'row SourcedValue<CatalogRecordReference>,
 }
 
@@ -72,17 +72,12 @@ pub(super) fn target(reference: &SourcedValue<CatalogRecordReference>) -> Option
 
 impl<'row, 'source> Graph<'row, 'source> {
     pub(super) fn new(
-        snapshot: &'row TagDeclarationSnapshot<'source>,
+        definitions: Option<&'row TagDeclarationRows<TagDefinition<'source>>>,
+        roots: Option<&'row TagDeclarationRows<TagRoots<'source>>>,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
-        let definitions = snapshot
-            .definitions
-            .as_ref()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let roots = snapshot
-            .roots
-            .as_ref()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let definitions = definitions.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let roots = roots.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let mut graph = Self {
             nodes: HashMap::with_capacity(definitions.rows.len()),
             tag_availability: definitions.availability,
