@@ -99,7 +99,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         Ok(())
     }
 
-    pub(super) fn failure<'name, T>(
+    pub(in crate::catalog_v3) fn failure<'name, T>(
         &self,
         name: impl Into<DiagnosticField<'name>>,
         value: &Value<'source>,

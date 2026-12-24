@@ -397,6 +397,9 @@ impl<'source> Capture<'_, 'source, '_> {
     }
 }
 
+#[path = "location_tag_context.rs"]
+mod location;
+
 #[cfg(test)]
 #[path = "tag_capture_tests.rs"]
 mod tests;

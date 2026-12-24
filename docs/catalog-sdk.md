@@ -1921,6 +1921,16 @@ The snapshot carries protected name rows for the requested locales and encryptio
 markers for the returned sourced cells. Read the callback's data into consumer-owned
 values and publish them after the query succeeds.
 
+For template values alone, call
+`parsed.values_only().with_mission_location_templates(selection, cancel, inspect)`.
+`MissionLocationTemplateValues` preserves physical aliases, tag paths, authored
+slot order and protected translations. Resolve each selected name with
+`game_text()`. Inspect `selection` for unreadable headers, unreadable bodies
+and skipped development leftovers. An empty selection leaves `tag_issues`
+unset. When the query builds the Tag graph, this field reports issues observed
+during that lookup. The result and its sourced fields report `unassessed`.
+Use the checked method for field coverage and encryption markers.
+
 The Full query completed in a separate native AMD64 Windows process for each
 installed Build. Verifier `0c6a32835428872cf8a79305602d4bcd4a9e7c92` used the
 binary SHA-256 `cf42dcf36124b543d5b654313159865249bafb5b1f49da58144adeba7f31869f`.

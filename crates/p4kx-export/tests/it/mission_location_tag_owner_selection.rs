@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, with_mission_location_templates,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{SourceInventory, SourceLocation, SourceUseRole};
@@ -40,24 +40,22 @@ fn mission_location_tag_descendants_retain_failed_ancestor_selection() -> TestRe
         proof::closure(&catalog)?;
         let mut expected = row.clone();
         project_full_value(&mut expected)?;
-        with_mission_location_templates(
-            &archive,
-            CatalogRecordSelection::Guid(guid(LOCATION_A).parse()?),
-            CatalogLanguageSelection::Selected(&[]),
-            None,
-            |snapshot| {
-                let [row] = snapshot.rows.as_slice() else {
-                    return Err("one selected legacy template".into());
-                };
-                assert_eq!(
-                    serde_json::to_value(row)?,
-                    expected,
-                    "canonical marker row after selection failure"
-                );
-                assert_marker_inventory(&snapshot.source_inventory);
-                Ok::<_, Box<dyn std::error::Error>>(())
-            },
-        )??;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let selection = CatalogRecordSelection::Guid(guid(LOCATION_A).parse()?);
+        parsed.with_mission_location_templates(selection, None, |snapshot| {
+            let [row] = snapshot.rows.as_slice() else {
+                return Err("one selected legacy template".into());
+            };
+            assert_eq!(
+                serde_json::to_value(row)?,
+                expected,
+                "canonical marker row after selection failure"
+            );
+            assert_marker_inventory(&snapshot.source_inventory);
+            crate::mission_location_values::check(&parsed, selection, &snapshot)
+        })??;
     }
     Ok(())
 }

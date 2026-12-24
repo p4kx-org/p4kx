@@ -36,11 +36,12 @@ pub(crate) fn read<'fields, 'scope, 'read, 'source>(
 ) -> Result<LocationSourceFields<'source>, CatalogError> {
     let selected = reader.original_owner(&["locationData"])?;
     let sources = originals.sources();
+    let numbers = RefCell::default();
+    let fields = Observed::definition(originals, input, capture, &numbers);
     let (disabled, is_security_network_host, entity_cluster_member) = if let Some(owner) =
         selected.value()
     {
-        let numbers = RefCell::default();
-        let fields = Observed::definition(originals, input, capture, &numbers).at_owner(owner);
+        let fields = fields.at_owner(owner);
         let origin = selected.origin();
         (
             sources.add_value_origins(fields.boolean("disabled", notes)?, &[origin])?,
@@ -63,7 +64,7 @@ pub(crate) fn read<'fields, 'scope, 'read, 'source>(
         disabled,
         is_security_network_host,
         entity_cluster_member,
-        names: names::read(originals, capture, reader, projection, notes)?,
+        names: names::read(originals, fields, reader, projection, notes)?,
     })
 }
 
