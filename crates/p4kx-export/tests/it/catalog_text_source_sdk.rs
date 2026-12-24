@@ -3,10 +3,12 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::CatalogLanguageSelection;
 use p4kx_export::catalog_queries::localization::{SourceIniEncoding, with_language_sources};
+use p4kx_export::catalog_queries::{ArchiveValuesOnly, CatalogLanguageSelection};
 use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, Language, ProvenanceMode, SourceValueState};
+use p4kx_extraction::{
+    Archive, CancelToken, EvidenceMode, EvidenceStatus, Language, ProvenanceMode, SourceValueState,
+};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
 use serde_json::{Value, json};
 
@@ -122,6 +124,84 @@ fn language_source_sdk_rechecks_cancellation_after_the_consumer() -> TestResult 
         |_| cancel.cancel(),
     );
     assert!(matches!(outcome, Err(CatalogError::Cancelled)));
+    Ok(())
+}
+
+#[test]
+fn language_values_keep_present_missing_and_malformed_sources() -> TestResult {
+    let (_directory, archive) = fixture(None)?;
+    let requested = [Language::German, Language::French, Language::German];
+    let choice = CatalogLanguageSelection::Selected(&requested);
+    let view = ArchiveValuesOnly::new(&archive);
+    let (checked, notes) = with_language_sources(&archive, choice, None, |report| {
+        (serde_json::to_value(report.sources), report.notes)
+    })?;
+    let checked = checked?;
+    view.with_language_sources(choice, None, |report| -> TestResult {
+        assert!(
+            matches!(report.evidence, EvidenceStatus::Unassessed),
+            "unassessed selection"
+        );
+        assert_eq!(
+            report.sources.len(),
+            checked.as_object().ok_or("source map")?.len(),
+            "same languages"
+        );
+        assert_eq!(report.notes, notes, "same decoding notes");
+        let [note] = report.notes.as_slice() else {
+            return Err("expected one malformed line note".into());
+        };
+        assert_eq!(note.skipped(), 1, "skipped line count");
+        let german = report.sources.get("de").ok_or("missing German")?;
+        let source = german.value().ok_or("missing German payload")?;
+        let french = report.sources.get("fr").ok_or("missing French row")?;
+        assert_eq!(french.state(), SourceValueState::Absent, "absent locale");
+        let actual = serde_json::to_value(source)?;
+        for (field, cell) in actual.as_object().ok_or("German fields")? {
+            assert_eq!(
+                cell.get("value"),
+                checked.pointer(&format!("/de/value/{field}/value")),
+                "original {field}"
+            );
+        }
+        for origin in [
+            german.origin(),
+            source.path().origin(),
+            source.encoding().origin(),
+            source.lossy_decoding().origin(),
+            source.skipped_malformed_lines().origin(),
+            french.origin(),
+        ] {
+            assert_eq!(
+                origin.evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "field mode"
+            );
+        }
+        Ok(())
+    })??;
+    Ok(())
+}
+
+#[test]
+fn language_values_require_verified_payloads_and_check_callback_cancellation() -> TestResult {
+    let (_directory, archive) = fixture(None)?;
+    let view = ArchiveValuesOnly::new(&archive);
+    assert!(
+        view.with_language_sources(CatalogLanguageSelection::AllAvailable, None, |_| ())
+            .is_err(),
+        "encrypted inputs still require the key"
+    );
+    let cancel = CancelToken::new();
+    let result = view.with_language_sources(
+        CatalogLanguageSelection::Selected(&[Language::German]),
+        Some(&cancel),
+        |_| cancel.cancel(),
+    );
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)),
+        "callback cancellation"
+    );
     Ok(())
 }
 

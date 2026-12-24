@@ -4,10 +4,11 @@
 //! Selective access to the Catalog's localization Entry metadata.
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, LocalizationNote, ProvenanceMode, SourceInventory,
-    SourceUses,
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceMode, EvidenceStatus, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
+use super::ArchiveValuesOnly;
 use crate::CatalogError;
 use crate::catalog_origins::CatalogLocaleOrigins;
 use crate::catalog_query_session::{CatalogLanguageSelection, checkpoint};
@@ -46,6 +47,74 @@ pub fn with_language_sources<T>(
     cancel: Option<&CancelToken>,
     inspect: impl FnOnce(LanguageSourcesSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
+    read(
+        archive,
+        selection,
+        cancel,
+        EvidenceMode::Checked,
+        |registry| registry.finish_with(|| checkpoint(cancel)),
+        |sources, notes, source_inventory| {
+            inspect(LanguageSourcesSnapshot {
+                build: archive.build(),
+                sources,
+                notes,
+                source_inventory,
+            })
+        },
+    )
+}
+
+/// Selected localization metadata without field origins or coverage claims.
+#[must_use]
+#[non_exhaustive]
+pub struct LanguageSourceValues<'source> {
+    /// Build identified by the Archive, when available.
+    pub build: Option<&'source Build>,
+    /// Canonical source rows, including missing selected languages.
+    pub sources: CatalogLanguageSources<'source>,
+    /// Diagnostics from opening and indexing the selected Entries.
+    pub notes: Vec<LocalizationNote>,
+    /// Field origins and coverage were skipped.
+    pub evidence: EvidenceStatus,
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Supplies localization metadata without requiring DataForge.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_language_sources<T>(
+        &self,
+        selection: CatalogLanguageSelection<'_>,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(LanguageSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        read(
+            self.archive,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |_| Ok(EvidenceStatus::Unassessed),
+            |sources, notes, evidence| {
+                inspect(LanguageSourceValues {
+                    build: self.archive.build(),
+                    sources,
+                    notes,
+                    evidence,
+                })
+            },
+        )
+    }
+}
+
+fn read<T, Receipt>(
+    archive: &Archive,
+    selection: CatalogLanguageSelection<'_>,
+    cancel: Option<&CancelToken>,
+    mode: EvidenceMode,
+    finish: impl FnOnce(&SourceUses) -> Result<Receipt, CatalogError>,
+    inspect: impl FnOnce(CatalogLanguageSources<'_>, Vec<LocalizationNote>, Receipt) -> T,
+) -> Result<T, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
@@ -55,18 +124,16 @@ pub fn with_language_sources<T>(
     let inputs = inputs?;
     checkpoint(cancel)?;
     let texts = Texts::parse(&inputs)?;
-    let registry = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly);
-    let origins = CatalogLocaleOrigins::read(archive, &inputs, &registry)?;
+    let registry = SourceUses::for_field_projection(mode);
+    let origins = match mode {
+        EvidenceMode::Checked => CatalogLocaleOrigins::read(archive, &inputs, &registry)?,
+        EvidenceMode::ValuesOnly => CatalogLocaleOrigins::default(),
+    };
     let sources = language_sources(&texts, &registry, &origins, &languages)?;
-    let source_inventory = registry.finish_with(|| checkpoint(cancel))?;
+    let receipt = finish(&registry)?;
     watch.check()?;
     checkpoint(cancel)?;
-    let result = inspect(LanguageSourcesSnapshot {
-        build: archive.build(),
-        sources,
-        notes: texts.into_notes(),
-        source_inventory,
-    });
+    let result = inspect(sources, texts.into_notes(), receipt);
     watch.check()?;
     checkpoint(cancel)?;
     Ok(result)
