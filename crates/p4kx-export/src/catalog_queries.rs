@@ -78,9 +78,9 @@ pub use contracts::{
     BoardCandidateSnapshot, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
     CandidateFailure, CandidateLocalizationNote, CareerCandidates, CompletionRequirement,
     ContractBoardIndex, ContractLocationSet, ContractLocationSlot, ContractSummaries,
-    ContractSummary, LocationOverride, with_board_candidates, with_board_candidates_from,
-    with_contract_summaries, with_contract_summaries_from, with_contract_summary,
-    with_contract_summary_from,
+    ContractSummariesWithShipSpawns, ContractSummary, LocationOverride, with_board_candidates,
+    with_board_candidates_from, with_contract_summaries, with_contract_summaries_from,
+    with_contract_summary, with_contract_summary_from,
 };
 
 #[path = "catalog_query_build.rs"]

@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::collections::BTreeSet;
+use std::error::Error;
+
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
+};
+use p4kx_extraction::{Archive, CancelToken};
+use serde_json::Value;
+
+use super::{TestResult, full_rows, verify_summary};
+use crate::spawns_fixture;
+
+fn referenced_pools(snapshot: &ContractSnapshot<'_>) -> serde_json::Result<Value> {
+    let linked: BTreeSet<_> = snapshot
+        .rows
+        .iter()
+        .flat_map(|row| row.base.ship_spawns.iter().map(|link| link.pool_guid.get()))
+        .collect();
+    let pools: Vec<_> = snapshot
+        .ship_spawns
+        .iter()
+        .filter(|pool| linked.contains(&pool.guid.get()))
+        .collect();
+    assert_eq!(
+        pools.len(),
+        linked.len(),
+        "a single pool per referenced identity"
+    );
+    assert!(
+        !pools.is_empty(),
+        "the selected contracts retain Ship links"
+    );
+    assert!(
+        pools.len() < snapshot.ship_spawns.len(),
+        "overridden pools are excluded"
+    );
+    serde_json::to_value(pools)
+}
+
+#[test]
+fn compact_encounters_follow_final_contract_and_subcontract_rows() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = Archive::open_with_key(
+        spawns_fixture::write_archive(folder.path())?,
+        Some(p4kx_testkit::test_key()),
+    )?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let (rows, pools, links) = parsed.with_contracts(all, None, |details| {
+        let links = details
+            .rows
+            .iter()
+            .map(|row| serde_json::to_value(&row.base.ship_spawns))
+            .collect::<serde_json::Result<Vec<_>>>()?;
+        Ok::<_, Box<dyn Error>>((full_rows(&details)?, referenced_pools(&details)?, links))
+    })??;
+    parsed.with_contract_summaries_and_ship_spawns(all, None, |view| -> TestResult {
+        verify_summary(view.summaries(), &rows)?;
+        assert_eq!(
+            serde_json::to_value(view.ship_spawns())?,
+            pools,
+            "ordered options and groups"
+        );
+        assert_eq!(view.rows().len(), links.len(), "one link slice per summary");
+        for ((_, actual), expected) in view.rows().zip(links) {
+            assert_eq!(
+                serde_json::to_value(actual)?,
+                expected,
+                "winning layer and link order"
+            );
+        }
+        Ok(())
+    })??;
+    let absent = CatalogRecordSelection::RecordIndex(u32::MAX);
+    parsed.with_contract_summaries_and_ship_spawns(absent, None, |view| {
+        assert_eq!(view.rows().len(), 0, "no replacement owner");
+        assert!(view.ship_spawns().is_empty(), "no unrelated pools");
+    })?;
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut called = false;
+    let result =
+        parsed.with_contract_summaries_and_ship_spawns(all, Some(&cancel), |_| called = true);
+    assert!(matches!(result, Err(CatalogError::Cancelled)));
+    assert!(!called, "cancelled queries cannot deliver a snapshot");
+    Ok(())
+}
