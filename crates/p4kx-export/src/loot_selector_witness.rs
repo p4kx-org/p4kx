@@ -222,7 +222,7 @@ fn read_member(
     if xml.is_lossy() {
         return Ok((State::ParseUnavailable, false));
     }
-    let link = super::read_document(&xml, None)?;
+    let link = super::read_document(&xml, None, super::Projection::Document)?;
     let Some(admitted) = link.selected_container() else {
         return Ok((State::DifferentSelection, false));
     };

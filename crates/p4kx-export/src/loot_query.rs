@@ -42,6 +42,13 @@ mod read;
 #[path = "loot_document_query.rs"]
 mod documents;
 
+#[path = "loot_values.rs"]
+mod values;
+pub use values::{
+    LootContainerListValues, LootContainerValues, LootDefinitionValues, LootDocumentValues,
+    LootEntryFailure, LootProjection, LootReadIssues,
+};
+
 #[path = "loot_container_list_query.rs"]
 mod list;
 pub use list::{LootContainerCoverage, LootContainerListSnapshot, read_loot_containers};

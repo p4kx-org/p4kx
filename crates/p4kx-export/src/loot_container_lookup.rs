@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
-use p4kx_extraction::{CancelToken, SourceUses, SourceValueState};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceUses, SourceValueState};
 
 use super::super::selection::{ContainerKey, SelectedPlacement};
 use crate::CatalogError;
@@ -53,11 +53,13 @@ pub(super) fn first_match<'source>(
     survey_complete: bool,
     cancel: Option<&CancelToken>,
 ) -> Result<(Option<SelectedPlacement<'source>>, bool), CatalogError> {
-    let mut complete = true;
+    let mut complete = sources.evidence_mode() == EvidenceMode::Checked;
     for &Candidate { root, placed } in candidates {
         checkpoint(cancel)?;
-        let location = objects.location(root.under);
-        complete &= parent_complete(objects, root, location, sources, survey_complete)?;
+        let location = objects.select_location(root.under);
+        if sources.evidence_mode() == EvidenceMode::Checked {
+            complete &= parent_complete(objects, root, location.result, sources, survey_complete)?;
+        }
         let candidate = SelectedPlacement {
             root,
             placed,

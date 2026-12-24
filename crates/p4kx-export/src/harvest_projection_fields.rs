@@ -35,8 +35,12 @@ impl Inputs {
         } else {
             role
         };
-        self.uses
-            .push(fact.observe(OriginalValuePart::Value, role)?);
+        if fact.collects_evidence() {
+            self.uses
+                .push(fact.observe(OriginalValuePart::Value, role)?);
+        } else if role == SourceUseRole::Attempted {
+            fact.observe(OriginalValuePart::Value, role)?;
+        }
         Ok(())
     }
 
@@ -90,7 +94,9 @@ impl<'facts, 'scope, 'tree, 'source> Projection<'facts, 'scope, 'tree, 'source> 
         for fact in array {
             inputs.select(fact)?;
             if let Value::Struct(structure) = fact.value() {
-                inputs.uses.push(self.fields.observe_type(structure)?);
+                if self.fields.collects_evidence() {
+                    inputs.uses.push(self.fields.observe_type(structure)?);
+                }
                 if structure.type_name() == type_name {
                     return Ok(Object {
                         structure: Some(structure),
@@ -243,6 +249,9 @@ impl<'facts, 'scope, 'tree, 'source> Projection<'facts, 'scope, 'tree, 'source> 
         name: &str,
         project: impl FnOnce(&mut Self) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
+        if !self.fields.collects_evidence() {
+            return project(self);
+        }
         self.output.push_field(name).map_err(path_error)?;
         let result = project(self);
         self.output.pop();
@@ -254,6 +263,9 @@ impl<'facts, 'scope, 'tree, 'source> Projection<'facts, 'scope, 'tree, 'source> 
         index: usize,
         project: impl FnOnce(&mut Self) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
+        if !self.fields.collects_evidence() {
+            return project(self);
+        }
         self.output.push_index(index).map_err(path_error)?;
         let result = project(self);
         self.output.pop();
@@ -279,6 +291,9 @@ impl<'facts, 'scope, 'tree, 'source> Projection<'facts, 'scope, 'tree, 'source> 
     }
 
     fn insert(&mut self, origin: FieldOrigin) -> Result<(), CatalogError> {
+        if !self.fields.collects_evidence() {
+            return Ok(());
+        }
         self.origins
             .insert(self.output.clone(), origin)
             .map_err(|_| ExportAccountingError::ConflictingSourceDatum.into())
@@ -295,12 +310,12 @@ impl<'facts, 'scope, 'tree, 'source> Projection<'facts, 'scope, 'tree, 'source> 
         };
         let parent = self.fields.owner_of(structure)?;
         let Some((_, fact)) = self.fields.field(parent, field)? else {
-            inputs.uses.push(self.fields.survey(parent)?);
+            if self.fields.collects_evidence() {
+                inputs.uses.push(self.fields.survey(parent)?);
+            }
             return Ok((None, inputs));
         };
-        inputs
-            .uses
-            .push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        fact.push_selector(OriginalValuePart::FieldName, &mut inputs.uses)?;
         Ok((Some(fact), inputs))
     }
 

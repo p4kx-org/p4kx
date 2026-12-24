@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Guid, SourceUses, SourcedValue};
+use p4kx_extraction::{EvidenceMode, Guid, SourceUses, SourcedValue};
 
 use crate::CatalogError;
 use crate::guid_text::CatalogGuid;
-use crate::harvest_locations::{NoObject, Objects};
+use crate::harvest_locations::{Objects, SelectedLocation};
 use crate::starmap_walk::Opened;
 
 pub(super) struct ParentOrigins<'source, 'object> {
@@ -28,14 +28,17 @@ impl<'source, 'object> ParentOrigins<'source, 'object> {
     pub(super) fn project(
         &mut self,
         opened: &Opened,
-        location: Result<CatalogGuid, NoObject>,
+        location: SelectedLocation,
         system: &SourcedValue<String>,
     ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(self.sources.value(location.state(), &[], false));
+        }
         let selected = match self.by_start.entry(opened.under) {
             std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
             std::collections::hash_map::Entry::Vacant(vacant) => vacant.insert(
                 self.objects
-                    .location_origin(opened.under, location, self.sources)?,
+                    .location_origin(opened.under, location.result, self.sources)?,
             ),
         };
         let (inputs, known) = opened.parent.inputs()?;

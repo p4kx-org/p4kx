@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::StarmapTraversalBudget;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::chunks::ChunkFile;
 use p4kx_testkit::{ArchiveBuilder, TestChunkFile, TestEntry};
 use serde_json::{Value, json};
@@ -8,6 +10,22 @@ use serde_json::{Value, json};
 use super::{ALIAS_TARGET, LITERAL, main_system, normal_catalog, only_row, source};
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::TestResult;
+
+#[test]
+fn values_keep_repaired_selectors_and_mixed_member_tag_counts() -> TestResult {
+    let fixture = source([main_system(super::ALIAS)], [target(soc(&clear_xml()))])?;
+    let session = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let budget = StarmapTraversalBudget::new();
+    let values = parsed.values_only().read_loot_containers(budget, None)?;
+    let checked = parsed.read_loot_containers(budget, None)?;
+    assert_eq!(checked.rows.len(), 1, "repaired placement");
+    crate::sdk_marker_values::check(&checked.rows, &values.rows)
+}
 
 const CLEAR: &str = "687af3db-4c0d-4e8d-9261-102274f8b6ec";
 const ENCRYPTED: &str = "687af3db-4c0d-4e8d-9261-102274f8b6ed";

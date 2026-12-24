@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, hash_map};
 
-use p4kx_extraction::{Archive, FieldOrigin, SourceValue, SourcedValue};
+use p4kx_extraction::{Archive, EvidenceMode, FieldOrigin, SourceValue, SourcedValue};
 
 use crate::catalog_read::original::{EntryCapture, EntryReceipt};
 use crate::export_archive_health;
@@ -74,7 +74,11 @@ fn system_folder(
     let sources = capture.source_uses();
     let Some(entry) = archive.entries().get(slot) else {
         let count = sources.observe_root_directory_entry_count(archive)?;
-        let complete = directory.source_set_complete() && count.is_some();
+        let directory_known = match sources.evidence_mode() {
+            EvidenceMode::Checked => directory.source_set_complete(),
+            EvidenceMode::ValuesOnly => export_archive_health::inventory(archive).is_none(),
+        };
+        let complete = directory_known && count.is_some();
         let range = sources.origin(count.as_slice(), complete);
         let outcome = if complete {
             SourceValue::Absent

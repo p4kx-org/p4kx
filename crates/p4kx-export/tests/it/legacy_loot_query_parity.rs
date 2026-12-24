@@ -13,7 +13,40 @@ use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::{loot_fixture, starmap_fixture};
+use crate::{loot_fixture, sdk_marker_values, starmap_fixture};
+
+#[test]
+fn legacy_values_keep_table_aliases_and_nested_archetype_groups() -> TestResult {
+    let bytes = loot_fixture::database_with_legacy_loot_alias().build();
+    let fixture = loot_fixture::source_fixture(&bytes, Input::Encrypted)?;
+    let session = CatalogQuerySession::from_entry(
+        &fixture.archive,
+        &fixture.entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let guid = starmap_fixture::guid_text(loot_fixture::LEGACY_TABLE).parse()?;
+    let tables = CatalogRecordSelection::Guid(guid);
+    parsed.with_legacy_loot_tables(tables, None, |checked| -> TestResult {
+        assert_eq!(checked.rows.len(), 2, "both physical aliases");
+        parsed
+            .values_only()
+            .with_legacy_loot_tables(tables, None, |values| {
+                sdk_marker_values::check(&checked.rows, &values.rows)
+            })?
+    })??;
+    let all = CatalogRecordSelection::All;
+    parsed.with_legacy_loot_archetypes(all, None, |checked| -> TestResult {
+        assert_eq!(checked.rows.len(), 1, "declared archetype");
+        parsed
+            .values_only()
+            .with_legacy_loot_archetypes(all, None, |values| {
+                sdk_marker_values::check(&checked.rows, &values.rows)
+            })?
+    })??;
+    Ok(())
+}
 
 #[test]
 fn legacy_loot_queries_keep_both_physical_owners_and_their_actual_datum_origins() -> TestResult {

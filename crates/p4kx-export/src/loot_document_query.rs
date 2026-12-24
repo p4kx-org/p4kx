@@ -11,7 +11,7 @@ use crate::loot_entxml::documents::LootEntityContainerDocument;
 use crate::{CatalogError, Filter, StarmapTraversalBudget};
 
 #[path = "loot_document_query_read.rs"]
-mod read;
+pub(super) mod read;
 
 #[cfg(test)]
 #[path = "loot_document_query_source_tests.rs"]

@@ -36,22 +36,24 @@ pub(crate) fn slotpreset_config<'source>(
     use SourceUseRole::{Conversion, Payload, Selector};
 
     let mut projection = Projection::new(originals);
-    let source = originals.sources();
-    for (name, uses) in [
-        ("guid", vec![header.observe_header(Guid, Payload)?]),
-        (
-            "className",
-            vec![
-                header.observe_header(RecordName, Conversion)?,
-                header.observe_header(SourceType, Selector)?,
-            ],
-        ),
-        (
-            "recordPath",
-            vec![header.observe_header(FileName, Conversion)?],
-        ),
-    ] {
-        projection.named(name, source.origin(&uses, true))?;
+    if originals.collects_evidence() {
+        let source = originals.sources();
+        for (name, uses) in [
+            ("guid", vec![header.observe_header(Guid, Payload)?]),
+            (
+                "className",
+                vec![
+                    header.observe_header(RecordName, Conversion)?,
+                    header.observe_header(SourceType, Selector)?,
+                ],
+            ),
+            (
+                "recordPath",
+                vec![header.observe_header(FileName, Conversion)?],
+            ),
+        ] {
+            projection.named(name, source.origin(&uses, true))?;
+        }
     }
     let root = projection.root();
     let multi = projection.object(&root, "multiConfig")?;

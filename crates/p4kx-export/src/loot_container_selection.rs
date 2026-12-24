@@ -9,7 +9,7 @@ use p4kx_extraction::{CancelToken, Guid};
 use crate::CatalogError;
 use crate::catalog_query_session::checkpoint;
 use crate::guid_text::{CatalogGuid, GuidText};
-use crate::harvest_locations::{NoObject, Objects};
+use crate::harvest_locations::{Objects, SelectedLocation};
 use crate::loot_walk::{self, Placed, Summary};
 use crate::starmap_walk::Opened;
 
@@ -40,7 +40,7 @@ impl<'source> ContainerKey<'source> {
 pub(super) struct SelectedPlacement<'source> {
     pub(super) root: &'source Opened,
     pub(super) placed: &'source Placed,
-    pub(super) location: Result<CatalogGuid, NoObject>,
+    pub(super) location: SelectedLocation,
 }
 
 impl<'source> SelectedPlacement<'source> {
@@ -49,7 +49,7 @@ impl<'source> SelectedPlacement<'source> {
             self.placed.config,
             &self.placed.path,
             &self.root.system,
-            self.location.ok(),
+            self.location.result.ok(),
         )
     }
 }
@@ -57,7 +57,7 @@ impl<'source> SelectedPlacement<'source> {
 struct Occurrence<'source> {
     order: usize,
     root: &'source Opened,
-    location: Result<CatalogGuid, NoObject>,
+    location: SelectedLocation,
 }
 
 impl Occurrence<'_> {
@@ -65,7 +65,7 @@ impl Occurrence<'_> {
         (
             self.root.entry,
             &self.root.system,
-            self.location.ok().map(CatalogGuid::get),
+            self.location.result.ok().map(CatalogGuid::get),
         )
     }
 }
@@ -89,7 +89,7 @@ pub(super) fn first_placements<'source>(
         seeds.push(Occurrence {
             order,
             root,
-            location: objects.location(root.under),
+            location: objects.select_location(root.under),
         });
     }
     seeds.sort_unstable_by(|left, right| {

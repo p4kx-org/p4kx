@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::ChildContainerPath;
-use p4kx_extraction::{Archive, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{Archive, EvidenceMode, SourceUse, SourceUseRole, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -81,6 +81,7 @@ pub(super) struct ResolvedTargets<'index> {
     candidates: &'index [usize],
     pub(super) literal: &'index [usize],
     inputs: Vec<SourceUse>,
+    selector_resolved: bool,
 }
 
 impl<'index> ResolvedTargets<'index> {
@@ -94,13 +95,19 @@ impl<'index> ResolvedTargets<'index> {
     }
 
     pub(super) fn selected_target(&self) -> Option<SelectedTarget<'index>> {
-        if !self.targets.target_status.origin().source_set_complete()
-            || !self
-                .targets
-                .target_candidates
-                .origin()
-                .source_set_complete()
-        {
+        let status = self.targets.target_status.origin();
+        let resolved = match status.evidence_mode() {
+            EvidenceMode::Checked => {
+                status.source_set_complete()
+                    && self
+                        .targets
+                        .target_candidates
+                        .origin()
+                        .source_set_complete()
+            }
+            EvidenceMode::ValuesOnly => self.selector_resolved,
+        };
+        if !resolved {
             return None;
         }
         Some(SelectedTarget {
@@ -191,6 +198,7 @@ pub(super) fn resolve<'index>(
         candidates: entries,
         literal: literal.unwrap_or_default(),
         inputs,
+        selector_resolved: complete,
     })
 }
 

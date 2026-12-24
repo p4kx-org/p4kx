@@ -55,6 +55,9 @@ pub(crate) fn read_location_marker<'source>(
         PreparedDefinition::read_original(tree, input, admission, cancel, |_, fields, _| {
             location_marker(fields)
         })?;
+    if !input.collects_evidence() {
+        return Ok(prepared.into_definition());
+    }
     let origins = input.origins();
     let membership = location_membership(tree, origins)?;
     Ok(origins

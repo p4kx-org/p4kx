@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_extraction::{CancelToken, Guid, SourceUse, SourceValue, SourcedValue};
+use p4kx_extraction::{CancelToken, EvidenceMode, Guid, SourceUse, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -205,16 +205,22 @@ fn node(
     source: &XmlNodeSource,
 ) -> Result<LootEntityLinkNode, CatalogError> {
     let sources = xml.capture().source_uses();
-    let selected = source.selected()?;
+    let selected = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| source.selected())
+        .transpose()?;
     let complete = !xml.is_lossy();
     Ok(LootEntityLinkNode {
         node_index: sources.value(
             SourceValue::Present(source.index()),
-            std::slice::from_ref(&selected),
+            selected.as_slice(),
             complete,
         ),
-        parent_node_index: related_node(xml, visit.parent, &selected)?,
-        entity_node_index: related_node(xml, visit.entity.map(|owner| owner.node), &selected)?,
+        parent_node_index: related_node(xml, visit.parent, selected.as_ref())?,
+        entity_node_index: related_node(
+            xml,
+            visit.entity.map(|owner| owner.node),
+            selected.as_ref(),
+        )?,
         name: xml
             .name(visit.node)?
             .retain_in(xml.capture())?
@@ -227,12 +233,18 @@ fn node(
 fn related_node(
     xml: &EntryXml<'_, '_, '_>,
     related: Option<Root<'_>>,
-    selected: &SourceUse,
+    selected: Option<&SourceUse>,
 ) -> Result<SourcedValue<u32>, CatalogError> {
-    let mut inputs = vec![selected.clone(), xml.document_source()?];
+    let mut inputs = Vec::new();
+    if let Some(selected) = selected {
+        inputs.push(selected.clone());
+        inputs.push(xml.document_source()?);
+    }
     let value = if let Some(related) = related {
         let source = xml.node_source(related)?;
-        inputs.push(source.selected()?);
+        if selected.is_some() {
+            inputs.push(source.selected()?);
+        }
         SourceValue::Present(source.index())
     } else {
         SourceValue::Absent

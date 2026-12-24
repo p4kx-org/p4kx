@@ -28,15 +28,14 @@ pub(crate) struct Read {
 }
 
 impl Read {
-    fn new(scope: DescriptorScope, directory: Option<&SourceUse>) -> Self {
+    fn new(scope: DescriptorScope, directory: Option<&SourceUse>, mode: EvidenceMode) -> Self {
         Self {
             ledger: ExportLedger::default(),
             bodies: HashMap::new(),
             #[cfg(test)]
             parsed: 0,
             name_inputs_complete: true,
-            survey: scope
-                .captures_loot_survey()
+            survey: (scope.captures_loot_survey() && mode == EvidenceMode::Checked)
                 .then(|| DescriptorSurvey::new(directory.cloned())),
         }
     }
@@ -111,7 +110,11 @@ pub(crate) fn read_all_scoped(
             EvidenceMode::ValuesOnly => None,
         },
     };
-    let mut observed = Read::new(scope, bounds.directory.as_ref());
+    let mut observed = Read::new(
+        scope,
+        bounds.directory.as_ref(),
+        capture.source_uses().evidence_mode(),
+    );
     let mut pending = HashSet::new();
     let mut frontier: Vec<usize> = roots
         .iter()
