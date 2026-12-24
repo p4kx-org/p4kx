@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{Archive, CancelToken, Entry, Filter};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Filter};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -131,7 +131,10 @@ fn visit(
 ) -> Result<DatasetAvailability, CatalogError> {
     let mut available = false;
     let mut unknown = ledger.archive_inventory_problem.is_some();
-    ledger.inventory(KIND);
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        ledger.inventory(KIND);
+    }
     let candidates = entries.iter().filter(|entry| in_scope(entry.path()));
     for entry in candidates {
         check_cancel(cancel)?;
@@ -141,19 +144,21 @@ fn visit(
         }
         let source =
             EntrySource::outer(capture, archive, entry)?.operation(EntryOperation::SourceXml);
-        match observe(archive, entry, &source, capture, cancel)? {
+        let disposition = match observe(archive, entry, &source, capture, cancel)? {
             Observation::Projected(row) => {
                 emit(row)?;
                 available = true;
-                source.record(ledger, KIND, SourceDisposition::Projected);
+                SourceDisposition::Projected
             }
-            Observation::OtherRoot => {
-                source.record(ledger, KIND, SourceDisposition::SkippedAfterRead);
-            }
+            Observation::OtherRoot => SourceDisposition::SkippedAfterRead,
             Observation::Failed(disposition, diagnosis) => {
                 unknown = true;
                 source.diagnosed(ledger, KIND, disposition, diagnosis);
+                continue;
             }
+        };
+        if checked {
+            source.record(ledger, KIND, disposition);
         }
     }
     Ok(if available {

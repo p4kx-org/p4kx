@@ -314,8 +314,7 @@ impl TextureResolver<'_, '_, '_, '_> {
             .and_then(loose_definition::reference_issue)
         {
             let issue = DefinitionIssue { field, code };
-            issue.record(self.ledger, KIND);
-            issues.push(issue);
+            issue.retain_link(issues, resolved.state.origin(), self.ledger, KIND)?;
         }
         Ok(resolved)
     }

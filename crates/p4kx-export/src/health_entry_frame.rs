@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::ProvenanceMode;
-
-use p4kx_extraction::{Archive, ArchiveInputOrigin, EntryOrigin, SourceEvidenceError, SourceUses};
+use p4kx_extraction::{
+    Archive, ArchiveInputOrigin, EntryOrigin, EvidenceMode, ProvenanceMode, SourceEvidenceError,
+    SourceUses,
+};
 
 use super::health_reference_receipt::ReferenceFrame;
 use crate::build::original_input::OriginalCatalogInput;
@@ -136,8 +137,30 @@ pub(crate) fn with_entry_capture_mode<T>(
     provenance_mode: ProvenanceMode,
     read: impl FnOnce(&EntryCapture<'_>) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let sources = SourceUses::with_provenance_mode(provenance_mode);
-    let frame = Arc::new(EntryFrame::new(archive, &sources));
+    capture_entries(
+        archive,
+        &SourceUses::with_provenance_mode(provenance_mode),
+        read,
+    )
+}
+
+pub(crate) fn with_entry_values<T>(
+    archive: &Archive,
+    read: impl FnOnce(&EntryCapture<'_>) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    capture_entries(
+        archive,
+        &SourceUses::for_field_projection(EvidenceMode::ValuesOnly),
+        read,
+    )
+}
+
+fn capture_entries<T>(
+    archive: &Archive,
+    sources: &SourceUses,
+    read: impl FnOnce(&EntryCapture<'_>) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    let frame = Arc::new(EntryFrame::new(archive, sources));
     let texts = super::HealthTextCapture::new();
     read(&EntryCapture {
         frame: &frame,

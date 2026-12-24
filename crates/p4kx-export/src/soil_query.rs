@@ -3,13 +3,13 @@
 
 //! Selective access to original loose soil definitions.
 
-use p4kx_extraction::{Archive, CancelToken, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken};
 
-use super::loose_definitions::{self, LooseDefinitionSnapshot};
-use crate::catalog_query_session::checkpoint;
-use crate::catalog_read::loose_archive_path;
+use super::loose_definitions::{DefinitionRead, LooseDefinitionSnapshot, LooseDefinitionValues};
+use super::{ArchiveValuesOnly, terrain};
+use crate::catalog_query_session;
 pub use crate::catalog_read::loose_definition::{DefinitionIssue, LooseDefinitionSelection};
-use crate::catalog_v3::catalog_definitions::{planet_tech_definitions, soil, soil_texture_set};
+use crate::catalog_v3::catalog_definitions::{soil, soil_texture_set};
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_read::catalog_json_number::CatalogJsonNumber;
@@ -28,6 +28,26 @@ pub type SoilSnapshot = LooseDefinitionSnapshot<Soil>;
 /// Selected original soil texture sets with their encryption markers and coverage.
 pub type SoilTextureSetSnapshot = LooseDefinitionSnapshot<SoilTextureSet>;
 
+const SOILS: DefinitionRead<Soil> = DefinitionRead::Entries(
+    Kind::Soils,
+    |archive, capture, ledger, options, selection| {
+        let mut table = soil::read_selected(archive, capture, ledger, options, selection)?;
+        let index = terrain::target_index(
+            archive,
+            capture,
+            options.cancel,
+            table.rows.iter().flat_map(Soil::required_guids),
+        )?;
+        for row in &mut table.rows {
+            catalog_query_session::checkpoint(options.cancel)?;
+            row.link(&index, capture, ledger)?;
+        }
+        Ok(table)
+    },
+);
+const TEXTURE_SETS: DefinitionRead<SoilTextureSet> =
+    DefinitionRead::Paths(Kind::SoilTextureSets, soil_texture_set::read_selected);
+
 /// Reads selected soils and their authored texture-set links.
 ///
 /// Nonzero links consult the canonical terrain GUID families. Duplicate diagnostics
@@ -40,33 +60,7 @@ pub fn read_soils(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<SoilSnapshot, CatalogError> {
-    loose_definitions::read_with_provenance_mode(
-        archive,
-        selection,
-        cancel,
-        Kind::Soils,
-        ProvenanceMode::MarkersOnly,
-        |capture, ledger, options| {
-            let mut table = soil::read_selected(archive, capture, ledger, options, selection)?;
-            let wanted = planet_tech_definitions::requested_terrain_guids(
-                table.rows.iter().flat_map(Soil::required_guids),
-                cancel,
-            )?;
-            let index = planet_tech_definitions::TerrainGuidIndex::read(
-                archive,
-                capture,
-                cancel,
-                None,
-                planet_tech_definitions::terrain_target_families(),
-                &wanted,
-            )?;
-            for row in &mut table.rows {
-                checkpoint(cancel)?;
-                row.link(&index, capture, ledger)?;
-            }
-            Ok(table)
-        },
-    )
+    SOILS.read(archive, selection, cancel)
 }
 
 /// Reads selected original soil texture sets and their texture path directory links.
@@ -80,17 +74,31 @@ pub fn read_soil_texture_sets(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<SoilTextureSetSnapshot, CatalogError> {
-    loose_definitions::read_with_provenance_mode(
-        archive,
-        selection,
-        cancel,
-        Kind::SoilTextureSets,
-        ProvenanceMode::MarkersOnly,
-        |capture, ledger, options| {
-            let mut paths = loose_archive_path::Resolver::new(archive, capture, cancel);
-            soil_texture_set::read_selected(
-                archive, capture, ledger, options, &mut paths, selection,
-            )
-        },
-    )
+    TEXTURE_SETS.read(archive, selection, cancel)
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Reads selected soils and texture-set links without assessing field origins or coverage.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_soils(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<Soil>, CatalogError> {
+        SOILS.values(self.archive, selection, cancel)
+    }
+
+    /// Reads soil texture sets and directory links without assessing field origins or coverage.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_soil_texture_sets(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<SoilTextureSet>, CatalogError> {
+        TEXTURE_SETS.values(self.archive, selection, cancel)
+    }
 }

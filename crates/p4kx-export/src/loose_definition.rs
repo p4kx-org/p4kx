@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::slice;
 
-use p4kx_extraction::{Archive, Entry, EvidenceMode, Guid, SourceValueState, SourcedValue};
+use p4kx_extraction::{
+    Archive, Entry, EvidenceMode, FieldOrigin, Guid, SourceValueState, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -82,6 +84,19 @@ impl DefinitionIssue {
     #[must_use]
     pub const fn code(&self) -> ExportDiagnosticCode {
         self.code
+    }
+
+    pub(crate) fn retain_link(
+        self,
+        issues: &mut Vec<Self>,
+        origin: &FieldOrigin,
+        ledger: &mut ExportLedger,
+        kind: Kind,
+    ) -> Result<(), CatalogError> {
+        if origin.evidence_mode() == EvidenceMode::Checked {
+            self.record(ledger, kind);
+        }
+        parsed_entry_json::push(issues, self)
     }
 
     pub(crate) fn record(&self, ledger: &mut ExportLedger, kind: Kind) {

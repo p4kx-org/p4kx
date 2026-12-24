@@ -15,6 +15,19 @@ use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::texts::TextSources;
 
+/// A borrowed Archive view that skips optional evidence on each read.
+#[must_use]
+pub struct ArchiveValuesOnly<'archive> {
+    pub(super) archive: &'archive Archive,
+}
+
+impl<'archive> ArchiveValuesOnly<'archive> {
+    /// Borrows an Archive without changing the evidence policy of other readers.
+    pub const fn new(archive: &'archive Archive) -> Self {
+        Self { archive }
+    }
+}
+
 /// A borrowed query view that skips optional evidence for each call.
 ///
 /// Results cannot establish complete dependencies or unencrypted inputs.

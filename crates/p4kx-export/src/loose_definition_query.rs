@@ -10,9 +10,12 @@ use p4kx_extraction::{
 
 use super::ParsedCatalogQueries;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::checkpoint;
+use crate::catalog_query_session;
+use crate::catalog_read::loose_archive_path::Resolver;
 use crate::catalog_read::loose_definition::Selection;
-use crate::catalog_read::original::{EntryCapture, EntryReceipt, with_entry_capture_mode};
+use crate::catalog_read::original::{
+    EntryCapture, EntryReceipt, with_entry_capture_mode, with_entry_values,
+};
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::export_archive_health;
 use crate::export_entry_counts::ExportEntryCounts;
@@ -22,6 +25,10 @@ use crate::{CatalogError, CatalogOptions, ExportDiagnosticCode, Kind, export_hea
 #[cfg(test)]
 #[path = "loose_definition_values_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "archive_definition_values_tests.rs"]
+mod archive_tests;
 
 /// A physical definition that could not be read, selected or projected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +87,75 @@ impl<Row> LooseDefinitionSnapshot<Row> {
     }
 }
 
+type ReadEntries<Row> = fn(
+    &Archive,
+    &EntryCapture<'_>,
+    &mut ExportLedger,
+    &CatalogOptions<'_>,
+    Selection<'_>,
+) -> Result<CatalogTable<Row>, CatalogError>;
+
+type ResolvePaths<Row> = fn(
+    &Archive,
+    &EntryCapture<'_>,
+    &mut ExportLedger,
+    &CatalogOptions<'_>,
+    &mut Resolver<'_, '_, '_>,
+    Selection<'_>,
+) -> Result<CatalogTable<Row>, CatalogError>;
+
+pub(super) enum DefinitionRead<Row> {
+    Entries(Kind, ReadEntries<Row>),
+    Paths(Kind, ResolvePaths<Row>),
+}
+
+impl<Row> DefinitionRead<Row> {
+    pub(super) fn read(
+        &self,
+        archive: &Archive,
+        selection: Selection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionSnapshot<Row>, CatalogError> {
+        let (Self::Entries(kind, _) | Self::Paths(kind, _)) = self;
+        read_with_provenance_mode(
+            archive,
+            selection,
+            cancel,
+            *kind,
+            ProvenanceMode::MarkersOnly,
+            |capture, ledger, options| self.rows(archive, capture, ledger, options, selection),
+        )
+    }
+
+    pub(super) fn values(
+        &self,
+        archive: &Archive,
+        selection: Selection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+        read_archive_values(archive, cancel, |capture, ledger, options| {
+            self.rows(archive, capture, ledger, options, selection)
+        })
+    }
+
+    fn rows(
+        &self,
+        archive: &Archive,
+        capture: &EntryCapture<'_>,
+        ledger: &mut ExportLedger,
+        options: &CatalogOptions<'_>,
+        selection: Selection<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError> {
+        match self {
+            Self::Entries(_, read) => read(archive, capture, ledger, options, selection),
+            Self::Paths(_, read) => {
+                let mut paths = Resolver::new(archive, capture, options.cancel);
+                read(archive, capture, ledger, options, &mut paths, selection)
+            }
+        }
+    }
+}
+
 pub(super) fn read_values<Row>(
     parsed: &ParsedCatalogQueries<'_>,
     cancel: Option<&CancelToken>,
@@ -98,31 +174,58 @@ pub(super) fn read_values<Row>(
         let (table, ledger) = project(archive, cancel, |ledger, options| {
             read_rows(archive, &original, &capture, ledger, options)
         })?;
-        // Each physical owner contributes at most one failure, in directory order.
-        let mut failed_entries = Vec::with_capacity(ledger.entries.len());
-        for entry in ledger.entries {
-            if !entry.disposition.failed() {
-                continue;
-            }
-            let index = entry
-                .entry_index
-                .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-            failed_entries.push(LooseDefinitionFailure {
-                entry_index: u32::try_from(index)
-                    .map_err(|_| ExportAccountingError::CounterOverflow)?,
-                code: entry
-                    .diagnosis
-                    .code
-                    .ok_or(ExportAccountingError::UnobservedFailure)?,
-            });
-        }
-        Ok(LooseDefinitionValues {
-            build: archive.build().cloned(),
-            availability: table.availability,
-            rows: table.rows,
-            failed_entries,
-            evidence: EvidenceStatus::Unassessed,
+        finish_values(archive, table, ledger)
+    })
+}
+
+pub(super) fn read_archive_values<Row>(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    read_rows: impl FnOnce(
+        &EntryCapture<'_>,
+        &mut ExportLedger,
+        &CatalogOptions<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError>,
+) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+    watched(archive, cancel, || {
+        with_entry_values(archive, |capture| {
+            let (table, ledger) = project(archive, cancel, |ledger, options| {
+                read_rows(capture, ledger, options)
+            })?;
+            finish_values(archive, table, ledger)
         })
+    })
+}
+
+fn finish_values<Row>(
+    archive: &Archive,
+    table: CatalogTable<Row>,
+    ledger: ExportLedger,
+) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+    // Each physical owner contributes at most one failure, in directory order.
+    let mut failed_entries = Vec::new();
+    for entry in ledger.entries {
+        if !entry.disposition.failed() {
+            continue;
+        }
+        let index = entry
+            .entry_index
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        failed_entries.push(LooseDefinitionFailure {
+            entry_index: u32::try_from(index)
+                .map_err(|_| ExportAccountingError::CounterOverflow)?,
+            code: entry
+                .diagnosis
+                .code
+                .ok_or(ExportAccountingError::UnobservedFailure)?,
+        });
+    }
+    Ok(LooseDefinitionValues {
+        build: archive.build().cloned(),
+        availability: table.availability,
+        rows: table.rows,
+        failed_entries,
+        evidence: EvidenceStatus::Unassessed,
     })
 }
 
@@ -156,17 +259,27 @@ pub(super) fn read_with_provenance_mode<Row>(
         &CatalogOptions<'_>,
     ) -> Result<CatalogTable<Row>, CatalogError>,
 ) -> Result<LooseDefinitionSnapshot<Row>, CatalogError> {
-    checkpoint(cancel)?;
+    watched(archive, cancel, || {
+        with_entry_capture_mode(archive, provenance_mode, |capture| {
+            let (table, ledger) = project(archive, cancel, |ledger, options| {
+                read_rows(capture, ledger, options)
+            })?;
+            finish(archive, capture, selection, cancel, kind, table, ledger)
+        })
+    })
+}
+
+fn watched<T>(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    read: impl FnOnce() -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    catalog_query_session::checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
-    let snapshot = with_entry_capture_mode(archive, provenance_mode, |capture| {
-        let (table, ledger) = project(archive, cancel, |ledger, options| {
-            read_rows(capture, ledger, options)
-        })?;
-        finish(archive, capture, selection, cancel, kind, table, ledger)
-    });
+    let snapshot = read();
     watch.check()?;
-    checkpoint(cancel)?;
+    catalog_query_session::checkpoint(cancel)?;
     snapshot
 }
 
@@ -187,7 +300,9 @@ pub(super) fn finish<Row>(
     )?;
     let observed = export_health_entries::compile(ledger.entries)?;
     let entries = export_health_entries::counts(kind, &observed.sources)?;
-    let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
+    let source_inventory = capture
+        .source_uses()
+        .finish_with(|| catalog_query_session::checkpoint(cancel))?;
     Ok(LooseDefinitionSnapshot {
         build: archive.build().cloned(),
         availability: table.availability,
