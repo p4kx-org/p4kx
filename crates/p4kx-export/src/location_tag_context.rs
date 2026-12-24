@@ -42,7 +42,7 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
     }
 }
 
-fn observe<'source>(
+pub(super) fn observe<'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     event: &TagBuildEvent<'_, 'source>,
     cancel: Option<&CancelToken>,

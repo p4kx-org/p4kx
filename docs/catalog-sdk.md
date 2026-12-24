@@ -2210,7 +2210,11 @@ Record coverage.
 
 For authored mission locations use `with_contract_location_queries` for one
 physical owner or `visit_contract_location_queries` for several. The latter
-shares tag ancestry across the batch. See the
+shares tag ancestry across the batch. Both methods also accept the same
+selectors on `parsed.values_only()`. The callback receives
+`ContractLocationValues` with plain content GUIDs, original ordinals,
+physical selection diagnostics and observed property and tag errors. The
+visit summary reports `unassessed` even for an empty batch. See the
 [selectors and callback contract](catalog-contract-queries.md#location-queries-of-a-known-physical-owner)
 and [paired measurements](catalog-sdk-comparisons.md#batch-and-individual-mission-location-reads).
 

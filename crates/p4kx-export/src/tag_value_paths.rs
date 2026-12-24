@@ -11,11 +11,11 @@ use p4kx_extraction::{
 };
 
 use super::{Capture, DependencyCapture};
-use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart, TagRelationReceipts};
 use crate::record_observation::RecordObservation;
 use crate::template_field_capture::TemplateFieldCapture;
+use crate::{CatalogError, CatalogReadFailure};
 
 #[derive(Default)]
 pub(super) struct TagValues {
@@ -41,6 +41,17 @@ impl<'source> Capture<'_, 'source, '_> {
                 let relations = diagnose_relations.then_some(&mut self.relations);
                 self.values
                     .read(self.input, record, tree, relations, self.cancel)?;
+            }
+            TagBuildEvent::CanonicalRead {
+                record,
+                outcome: Err(error),
+            }
+            | TagBuildEvent::MetadataFailed { record, error } => {
+                super::location::observe(self.input, event, self.cancel)?;
+                if diagnose_relations || self.rows.is_some() {
+                    return Ok(false);
+                }
+                self.failures.push(CatalogReadFailure::of(record, *error));
             }
             TagBuildEvent::PathChosen {
                 record,
