@@ -7,20 +7,24 @@
 mod declarations;
 
 pub use declarations::{
-    TagDeclarationFamily, TagDeclarationRows, TagDeclarationSnapshot, TagDefinition, TagRoots,
-    with_tag_declarations, with_tag_declarations_from,
+    TagDeclarationFamily, TagDeclarationRows, TagDeclarationSnapshot, TagDeclarationValues,
+    TagDefinition, TagRoots, with_tag_declarations, with_tag_declarations_from,
 };
 
 use p4kx_assembly::ENTITY_TYPE;
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, SourceInventory,
+};
 
 use super::unlocalized_record_query::plan::Plan;
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
+};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_v3::tag_catalog;
 use crate::record_observation::RecordObservation;
@@ -107,30 +111,81 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(EntityTagSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, selection, cancel, inspect)
+            let origins = entry.records(archive)?;
+            let (table, coverage) = read(forge, &origins, selection, cancel)?;
+            let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
+            checkpoint(cancel)?;
+            Ok(inspect(EntityTagSnapshot {
+                build: archive.build().cloned(),
+                availability: table.availability,
+                rows: table.rows,
+                source_inventory,
+                coverage,
+            }))
         })
     }
 }
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+/// Physical Entity tag declarations without an assessment of their origins.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct EntityTagValues<'source> {
+    /// The installed Archive Build, when known.
+    pub build: Option<Build>,
+    /// Availability of the Entity family independently of selection.
+    pub availability: DatasetAvailability,
+    /// Declarations ordered by GUID then physical Record index.
+    pub rows: Vec<EntityTags<'source>>,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Source and dependency checks skipped for this query.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies Entity tag declarations without field origins or dependency assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_entity_tags<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(EntityTagValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let (table, coverage) = read(forge, &origins, selection, cancel)?;
+            checkpoint(cancel)?;
+            Ok(inspect(EntityTagValues {
+                build: archive.build().cloned(),
+                availability: table.availability,
+                rows: table.rows,
+                selection: ValueSelection::physical(coverage),
+                evidence: EvidenceStatus::Unassessed,
+            }))
+        })
+    }
+}
+
+fn read<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(EntityTagSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
+) -> Result<(CatalogTable<EntityTags<'source>>, CatalogRecordCoverage), CatalogError> {
+    let input = OriginalCatalogInput::new(forge, origins);
     let mut rows = Vec::new();
     let coverage =
         Plan::visit_entities::<CatalogError>(forge, selection, None, cancel, |owner, coverage| {
             checkpoint(cancel)?;
-            let admission = RecordObservation::capture(&input, &owner.record)?;
+            let admission = RecordObservation::project(&input, &owner.record)?;
             let (row, notes) = tag_catalog::entity(&owner.tree, &input, &admission, cancel)?;
-            if notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
+            if input.collects_evidence()
+                && notes
+                    .iter()
+                    .any(|note| note.description().issue.blocks_projection())
             {
                 coverage.incomplete_fields.push(owner.record.index());
             }
@@ -138,20 +193,12 @@ fn project<T>(
             Ok(())
         })?;
     rows.sort_unstable_by_key(EntityTags::order_key);
-    let table = CatalogTable::new(forge, &[ENTITY_TYPE], rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(EntityTagSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        source_inventory,
-        coverage,
-    }))
+    Ok((CatalogTable::new(forge, &[ENTITY_TYPE], rows), coverage))
 }
 
 #[path = "tag_path_query.rs"]
 mod paths;
 pub use paths::{
-    TagPath, TagPathParentHeader, TagPathRow, TagPathSnapshot, with_tag_paths, with_tag_paths_from,
+    TagPath, TagPathParentHeader, TagPathRow, TagPathSnapshot, TagPathValue, TagPathValues,
+    with_tag_paths, with_tag_paths_from,
 };

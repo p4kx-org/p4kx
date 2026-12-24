@@ -68,10 +68,14 @@ fn read_parts<'source>(
 ) -> Result<Parts<'source>, CatalogError> {
     let context = input.origins().record(tree.record_index());
     let scope = input.record_scope(admission.record(), tree)?;
+    let is_database = tree.type_name() == TAG_DATABASE_TYPE;
+    if project_rows && relations.is_none() && !input.collects_field_diagnostics() {
+        let fields = CatalogFields::new(tree.root(), "", &context);
+        return project(tree, input, admission, &fields, None, is_database, cancel);
+    }
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
     let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
-    let is_database = tree.type_name() == TAG_DATABASE_TYPE;
     if let Some(relations) = relations {
         let edge = if is_database {
             TagPathEdgeKind::Root
@@ -98,7 +102,7 @@ fn read_parts<'source>(
         input,
         admission,
         &fields,
-        &original,
+        Some(&original),
         is_database,
         cancel,
     )
@@ -109,7 +113,7 @@ fn project<'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     fields: &CatalogFields<'_, 'source, '_>,
-    original: &OriginalFlowFields<'_, '_, 'source>,
+    original: Option<&OriginalFlowFields<'_, '_, 'source>>,
     is_database: bool,
     cancel: Option<&CancelToken>,
 ) -> Result<Parts<'source>, CatalogError> {
@@ -123,7 +127,13 @@ fn project<'source>(
         (Declaration::Roots(row), None)
     } else {
         fields.check_observed(&["tagName", "legacyGUID", "children"], &mut notes)?;
-        let (tag_name, name) = fields::name(fields, original, &mut notes)?;
+        let (tag_name, name) = match original {
+            Some(original) => {
+                let (value, evidence) = fields::name(fields, original, &mut notes)?;
+                (value, Some(evidence))
+            }
+            None => (fields.text("tagName", &mut notes)?, None),
+        };
         let legacy_guid = fields::legacy_guid(fields, &mut notes)?;
         let row = TagDefinition {
             source: header::read(tree, input.origins())?,
@@ -131,9 +141,9 @@ fn project<'source>(
             legacy_guid,
             children: fields::references(fields, "children", &mut notes, cancel)?,
         };
-        (Declaration::Definition(row), Some(name))
+        (Declaration::Definition(row), name)
     };
-    if tree.guid() == Guid::default() {
+    if input.collects_field_diagnostics() && tree.guid() == Guid::default() {
         notes.push(
             FieldError::Malformed {
                 source_type: tree.type_name().to_owned(),

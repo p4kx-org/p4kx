@@ -100,14 +100,14 @@ impl TagPath {
             }
             None => TagPathParent::Root,
         };
-        Ok(TagPathRow {
-            guid: &node.guid_cell,
-            record_index: &node.record_index_cell,
+        Ok(TagPathRow::new(
+            &node.guid_cell,
+            &node.record_index_cell,
             path,
             depth,
             listed,
-            parent: uses.value(SourceValue::Present(parent), &selection, true),
-        })
+            uses.value(SourceValue::Present(parent), &selection, true),
+        ))
     }
 }
 
@@ -155,7 +155,7 @@ impl JsonSchema for TagPath {
     rename_all_fields = "camelCase"
 )]
 #[schemars(transform = every_field_required)]
-enum TagPathParent<'receipt> {
+pub(super) enum TagPathParent<'receipt> {
     Root,
     Tag {
         guid: &'receipt SourcedValue<CatalogGuid>,
@@ -180,13 +180,31 @@ pub struct TagPathRow<'receipt> {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct TagPathParentHeader<'receipt> {
-    /// The parent's original GUID and its header evidence.
+    /// The parent's original GUID.
     pub guid: &'receipt SourcedValue<CatalogGuid>,
     /// The parent's exact physical Record index.
     pub record_index: &'receipt SourcedValue<u32>,
 }
 
 impl<'receipt> TagPathRow<'receipt> {
+    pub(super) const fn new(
+        guid: &'receipt SourcedValue<CatalogGuid>,
+        record_index: &'receipt SourcedValue<u32>,
+        path: SourcedValue<String>,
+        depth: SourcedValue<u32>,
+        listed: SourcedValue<bool>,
+        parent: SourcedValue<TagPathParent<'receipt>>,
+    ) -> Self {
+        Self {
+            guid,
+            record_index,
+            path,
+            depth,
+            listed,
+            parent,
+        }
+    }
+
     /// Returns the GUID of the first selected original Tag.
     #[must_use]
     pub const fn guid(&self) -> &SourcedValue<CatalogGuid> {
@@ -199,7 +217,7 @@ impl<'receipt> TagPathRow<'receipt> {
         self.record_index
     }
 
-    /// Returns the constructed path with its original lineage evidence.
+    /// Returns the constructed path.
     #[must_use]
     pub const fn path(&self) -> &SourcedValue<String> {
         &self.path
@@ -228,7 +246,7 @@ impl<'receipt> TagPathRow<'receipt> {
         }
     }
 
-    /// Returns the original topology uses that select the root or parent.
+    /// Returns the origin of the selected root or parent.
     #[must_use]
     pub const fn parent_origin(&self) -> &FieldOrigin {
         self.parent.origin()

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, SourceValue, SourcedValue, Value, ValueError};
+use std::borrow::Cow;
+use std::cell::LazyCell;
+
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceValue, SourcedValue, Value, ValueError};
 
 use super::path_capture::NameEvidence;
 use crate::CatalogError;
@@ -60,7 +63,7 @@ pub(super) fn references(
                 if cancel.is_some_and(CancelToken::is_cancelled) {
                     return Err(CatalogError::Cancelled);
                 }
-                element(fields, value, &format!("{name}[{ordinal}]"), notes)
+                element(fields, value, name, ordinal, notes)
             })
             .collect::<Result<Vec<_>, CatalogError>>()
     })
@@ -69,14 +72,20 @@ pub(super) fn references(
 fn element<'s, 'f>(
     fields: &CatalogFields<'s, 'f, '_>,
     value: &'s Value<'f>,
-    path: &str,
+    name: &str,
+    ordinal: usize,
     notes: &mut Vec<FieldError>,
 ) -> Result<SourcedValue<CatalogRecordReference>, CatalogError> {
+    let path = LazyCell::new(|| format!("{name}[{ordinal}]"));
+    let location = match fields.context().sources().evidence_mode() {
+        EvidenceMode::Checked => fields.field_path(&path),
+        EvidenceMode::ValuesOnly => Cow::Borrowed(name),
+    };
     let reference = match value {
         Value::Reference(target) if target.location().is_none() => {
             let mut reference = CatalogRecordReference::resolved(
                 fields.context(),
-                &fields.location(path),
+                &location,
                 target.record_index(),
                 CatalogGuid(target.guid()),
                 target.record_path(),
@@ -84,14 +93,14 @@ fn element<'s, 'f>(
             )?;
             if target.type_name() != "Tag" {
                 reference.status = DefinitionStatus::UnexpectedTargetType;
-                notes.push(fields.invalid(path, value, "a Tag Record Reference")?);
+                notes.push(fields.invalid(&path, value, "a Tag Record Reference")?);
             }
             Some(reference)
         }
         Value::Error(ValueError::DanglingReference { guid }) => {
             Some(CatalogRecordReference::unresolved(
                 fields.context(),
-                &fields.location(path),
+                &location,
                 CatalogGuid(*guid),
                 DefinitionStatus::Dangling,
             )?)
@@ -99,7 +108,7 @@ fn element<'s, 'f>(
         Value::Error(ValueError::UnexpectedReferenceType { guid, .. }) => {
             Some(CatalogRecordReference::unresolved(
                 fields.context(),
-                &fields.location(path),
+                &location,
                 CatalogGuid(*guid),
                 DefinitionStatus::UnexpectedTargetType,
             )?)
@@ -110,7 +119,7 @@ fn element<'s, 'f>(
         || {
             fields.read_value(
                 Some(value),
-                path,
+                &path,
                 "a nullable Tag Record Reference",
                 notes,
                 |_| None,
@@ -119,7 +128,7 @@ fn element<'s, 'f>(
         |reference| {
             fields
                 .context()
-                .value(&fields.location(path), SourceValue::Present(reference))
+                .value(&location, SourceValue::Present(reference))
         },
     )
 }

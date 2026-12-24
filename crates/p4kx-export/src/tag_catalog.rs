@@ -21,6 +21,8 @@ mod header;
 mod path_capture;
 #[path = "tag_path_row.rs"]
 mod path_row;
+#[path = "tag_path_value.rs"]
+mod tag_path_value;
 
 pub use capture::OriginalTagPath;
 pub(crate) use capture::{
@@ -33,3 +35,4 @@ pub use contract::{EntityTags, TagDefinition, TagRoots};
 pub(crate) use declaration::{Declaration, read_declaration};
 pub(crate) use entities::{read as entity, references as entity_references};
 pub use path_row::{TagPath, TagPathParentHeader, TagPathRow};
+pub use tag_path_value::TagPathValue;

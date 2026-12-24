@@ -8,7 +8,8 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode};
 use p4kx_extraction::{
-    CancelToken, DataForgeEntry, InputScope, SourceUseRole, SourceValueState, SourcedValue,
+    CancelToken, DataForgeEntry, EvidenceStatus, InputScope, SourceUseRole, SourceValueState,
+    SourcedValue,
 };
 use p4kx_testkit::TestValue;
 use serde_json::json;
@@ -16,6 +17,7 @@ use serde_json::json;
 use crate::catalog_tags_fixture as fixture;
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult};
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+use crate::sdk_marker_values;
 
 const TABLE: &str = "/declarations/entityTags";
 const ITEM_RECORD: u32 = 5;
@@ -208,5 +210,49 @@ fn entity_tag_sdk_cancellation_does_not_publish_a_snapshot() -> TestResult {
         matches!(result, Err(CatalogError::Cancelled)),
         "cancellation interrupts the query"
     );
+    Ok(())
+}
+
+#[test]
+fn entity_tag_values_keep_repeated_references_empty_arrays_and_physical_selection() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(&fixture::entities(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    for selection in [
+        CatalogRecordSelection::All,
+        CatalogRecordSelection::RecordIndex(ITEM_RECORD),
+        CatalogRecordSelection::RecordIndex(TAG_RECORD),
+    ] {
+        parsed
+            .values_only()
+            .with_entity_tags(selection, None, |values| -> TestResult {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "explicit opt-in"
+                );
+                parsed.with_entity_tags(selection, None, |checked| {
+                    assert_eq!(values.build, checked.build, "Archive build");
+                    assert_eq!(
+                        json!(values.availability),
+                        json!(checked.availability),
+                        "family"
+                    );
+                    assert_eq!(
+                        values.selection.unreadable_headers, checked.coverage.unreadable_headers,
+                        "headers"
+                    );
+                    assert_eq!(
+                        values.selection.unreadable_bodies, checked.coverage.unreadable_bodies,
+                        "bodies"
+                    );
+                    assert_eq!(
+                        values.selection.skipped_leftovers, checked.coverage.skipped_leftovers,
+                        "leftovers"
+                    );
+                    sdk_marker_values::check(&checked.rows, &values.rows)
+                })?
+            })??;
+    }
     Ok(())
 }
