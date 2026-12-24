@@ -28,10 +28,11 @@ use crate::source_fields::FieldError;
 mod component_read;
 pub use component_read::WeaponSource;
 pub(crate) use component_read::{
-    read, read_ammo_containers, read_degradation, read_distortion, read_emp, read_explosives,
-    read_hacking_chips, read_health, read_jump_drives, read_magazine_resolution,
-    read_missile_configurations, read_projectile_ammo, read_quantum_drives,
-    read_quantum_interdiction_generators, read_shield_generators, read_weapon_source,
+    component_selection_complete, read, read_ammo_containers, read_degradation, read_distortion,
+    read_emp, read_explosives, read_hacking_chips, read_health, read_jump_drives,
+    read_magazine_resolution, read_missile_configurations, read_projectile_ammo,
+    read_quantum_drives, read_quantum_interdiction_generators, read_shield_generators,
+    read_weapon_source,
 };
 
 #[path = "equipment_item_definition_read.rs"]

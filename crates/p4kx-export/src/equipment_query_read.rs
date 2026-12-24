@@ -314,7 +314,8 @@ impl<'query> Query<'query> {
                 entry: self.entry,
                 forge: self.forge,
                 cancel: self.cancel,
-            },
+            }
+            .for_weapons(),
             alignment: if matches!(
                 family,
                 Family::Attachments | Family::ItemPorts | Family::DeclaredEquipment

@@ -3,16 +3,18 @@
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
+use super::owner_visit::EntityScope;
 use super::read::{self, Query};
 use super::rows::{Family, Projector, ReadOptions, WEAPON_SOURCE_TYPES};
-use super::weapon::WeaponSourceSnapshot;
+use super::weapon::{WeaponSource, WeaponSourceSnapshot};
 use super::weapon_rows::WeaponSources;
+use super::{EquipmentValueSummary, EquipmentValues};
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, ValuesOnly,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::texts::{TextSources, Texts};
@@ -135,6 +137,34 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Visits selected weapon sources in physical order without optional evidence.
+    /// An exact Item index also delivers an owner with no weapon rows.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change, cancellation or visitor errors.
+    pub fn visit_weapon_sources<E: From<CatalogError>>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        visit: impl for<'source> FnMut(
+            u32,
+            &EquipmentValues<'source, WeaponSource<'source>>,
+        ) -> Result<(), E>,
+    ) -> Result<EquipmentValueSummary, E> {
+        let scope =
+            source_types(selection).map_or(EntityScope::Items(None), EntityScope::ItemComponents);
+        self.visit_equipment_values::<WeaponSources, E>(selection, scope, cancel, visit)
+    }
+}
+
+const fn source_types(selection: CatalogRecordSelection) -> Option<&'static [&'static str]> {
+    match selection {
+        CatalogRecordSelection::RecordIndex(_) => None,
+        _ => Some(WEAPON_SOURCE_TYPES),
+    }
+}
+
 impl Query<'_> {
     fn visit_weapon_sources<E: From<CatalogError>>(
         self,
@@ -147,10 +177,7 @@ impl Query<'_> {
         let mut row_count = 0_usize;
         let coverage = Plan::visit_items::<E>(
             self.forge,
-            match self.selection {
-                CatalogRecordSelection::RecordIndex(_) => None,
-                _ => Some(WEAPON_SOURCE_TYPES),
-            },
+            source_types(self.selection),
             self.selection,
             self.cancel,
             None,

@@ -86,7 +86,8 @@ pub(crate) fn read_weapon_source<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<Vec<WeaponSource<'source>>>, CatalogError> {
-    let selection_complete = component_selection_complete(tree);
+    let selection_complete =
+        projection.original().collects_evidence() && component_selection_complete(tree);
     with_components(
         tree,
         projection,
@@ -303,7 +304,7 @@ fn components<'read, 'source>(tree: &'read RecordTree<'source>) -> &'read [Value
     }
 }
 
-fn component_selection_complete(tree: &RecordTree<'_>) -> bool {
+pub(crate) fn component_selection_complete(tree: &RecordTree<'_>) -> bool {
     let mut declarations = tree
         .fields()
         .iter()

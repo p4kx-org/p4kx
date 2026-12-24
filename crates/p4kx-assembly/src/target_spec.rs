@@ -4,7 +4,7 @@
 use p4kx_dataforge::{StructValue, Value, ValueError};
 
 use crate::loadout_path::PathRead;
-use crate::{LoadoutClassName, LoadoutReference, LoadoutReferenceSelection};
+use crate::{LoadoutClassName, LoadoutError, LoadoutReference, LoadoutReferenceSelection, Target};
 
 /// What a Loadout entry or a port default names to attach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +56,15 @@ pub(crate) fn reference_target_at(
 }
 
 impl TargetSpec {
+    pub(crate) fn named(&self) -> Result<Option<Target>, LoadoutError> {
+        match self {
+            Self::None => Ok(None),
+            Self::Invalid(reason) => Err(LoadoutError::InvalidReference { reason: *reason }),
+            Self::Reference(reference) => Ok(Some(Target::Reference(reference.guid()))),
+            Self::ClassName(name) => Ok(Some(Target::ClassName(name.value().to_owned()))),
+        }
+    }
+
     pub(crate) const fn reference_selection(&self) -> Option<&LoadoutReferenceSelection> {
         match self {
             Self::Reference(reference) => reference.selection(),

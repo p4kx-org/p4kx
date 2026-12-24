@@ -85,6 +85,7 @@ impl EquipmentVisitSummary {
 pub(super) enum EntityScope<'selection> {
     All,
     Items(Option<&'selection [u32]>),
+    ItemComponents(&'static [&'static str]),
     Kinds(&'static [Kind]),
     Components(&'static [&'static str]),
 }
@@ -110,6 +111,14 @@ impl EntityScope<'_> {
                 );
                 Plan::visit_items(query.forge, None, selection, query.cancel, None, visit)
             }
+            Self::ItemComponents(types) => Plan::visit_items(
+                query.forge,
+                Some(types),
+                query.selection,
+                query.cancel,
+                None,
+                visit,
+            ),
             Self::Kinds(kinds) => Plan::visit_entities(
                 query.forge,
                 query.selection,
@@ -226,10 +235,10 @@ impl Query<'_> {
         ) -> Result<(), E>,
     ) -> Result<(DatasetAvailability, CatalogRecordCoverage), E> {
         let declared_availability = family.availability(self.forge, 0);
-        let options = self.read_options(family, None)?;
         let languages = self.requested(family);
         let source_cache = OnceCell::new();
         let text_cache = OnceCell::new();
+        let options = self.read_options(family, None)?;
         let coverage = scope.visit::<E>(self, missing, |owner, aggregate| {
             checkpoint(self.cancel)?;
             let sources = if let Some(sources) = source_cache.get() {

@@ -79,6 +79,7 @@ pub struct LoadoutResolver<'f> {
     /// Lower-case names of the assortment groups met while resolving with picks.
     pub(crate) seen_groups: HashSet<String>,
     pub(crate) stop_at_docked: bool,
+    pub(crate) retain_root_targets: bool,
     pub(crate) vehicle_appearance: bool,
     stop: Option<&'f (dyn Fn() -> bool + Sync)>,
     pub(crate) serial_reads: usize,
@@ -124,6 +125,7 @@ impl<'f> LoadoutResolver<'f> {
             picks: LoadoutPicks::new(),
             seen_groups: HashSet::new(),
             stop_at_docked: false,
+            retain_root_targets: false,
             vehicle_appearance: false,
             stop: None,
             serial_reads: 0,

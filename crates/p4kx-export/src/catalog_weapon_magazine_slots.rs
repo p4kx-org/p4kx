@@ -44,7 +44,7 @@ impl<'source> WeaponMagazineSlots<'source> {
     ) -> Result<Self, CatalogError> {
         Ok(Self {
             owner,
-            attachments: FullReport::default(),
+            attachments: FullReport::for_mode(source.sources().evidence_mode()),
             ammo_container_record: source.record_link_to(
                 PRIMARY_MAGAZINE_FIELD,
                 MAGAZINE_TARGET,

@@ -25,6 +25,12 @@ const VISIT_RECORD_CACHE_BYTES: usize = 32 << 20;
 const VISIT_XML_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(256 - 1);
 const VISIT_XML_CACHE_BYTES: usize = 8 << 20;
 
+#[derive(Clone, Copy)]
+enum TargetRetention {
+    Resolved,
+    RootSelectors,
+}
+
 pub(super) struct ResolverInputs<'source> {
     pub(super) files: ArchiveFiles<'source>,
     pub(super) entities: Arc<Entities<'source>>,
@@ -93,6 +99,23 @@ impl<'source> ResolverInputs<'source> {
         want: Wanted,
         cancel: Option<&CancelToken>,
     ) -> Result<Result<EntityNode, LoadoutError>, CatalogError> {
+        self.resolve_with_targets(want, cancel, TargetRetention::Resolved)
+    }
+
+    pub(super) fn resolve_weapon_owner(
+        &self,
+        want: Wanted,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Result<EntityNode, LoadoutError>, CatalogError> {
+        self.resolve_with_targets(want, cancel, TargetRetention::RootSelectors)
+    }
+
+    fn resolve_with_targets(
+        &self,
+        want: Wanted,
+        cancel: Option<&CancelToken>,
+        targets: TargetRetention,
+    ) -> Result<Result<EntityNode, LoadoutError>, CatalogError> {
         let record = self
             .entities
             .forge()
@@ -103,6 +126,9 @@ impl<'source> ResolverInputs<'source> {
         let mut resolver = LoadoutResolver::with_entities(Arc::clone(&self.entities))
             .with_files(&self.files)
             .stopping_at_docked_vehicles();
+        if matches!(targets, TargetRetention::RootSelectors) {
+            resolver = resolver.retaining_root_targets();
+        }
         if cancel.is_some() {
             resolver = resolver.with_stop(&stop);
         }
