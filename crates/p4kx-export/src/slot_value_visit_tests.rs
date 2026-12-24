@@ -12,6 +12,7 @@ fn failed_roots_are_delivered_without_a_row_in_visit_order() -> Result<(), Catal
         selection: super::CatalogRecordCoverage::default(),
         missing_record_indices: Vec::new(),
         failed_roots: Vec::new(),
+        owners_with_issues: 0,
     };
     let error = LoadoutError::UnknownClass {
         name: "Missing".into(),
@@ -26,6 +27,10 @@ fn failed_roots_are_delivered_without_a_row_in_visit_order() -> Result<(), Catal
         summary.deliver(want, &Err(error.clone()), None, &mut |owner| {
             assert_eq!(owner.resolution_error, Some(&error));
             assert!(owner.slots.is_none());
+            assert!(
+                owner.observed_issues.is_none(),
+                "failed root has no child assessment"
+            );
             delivered.push(owner.record_index);
             Ok::<_, CatalogError>(())
         })?;
@@ -33,5 +38,6 @@ fn failed_roots_are_delivered_without_a_row_in_visit_order() -> Result<(), Catal
     assert_eq!(delivered, [9, 4]);
     assert_eq!(summary.failed_roots, delivered);
     assert_eq!(summary.row_count, 0);
+    assert_eq!(summary.owners_with_issues, 0, "root failures are separate");
     Ok(())
 }
