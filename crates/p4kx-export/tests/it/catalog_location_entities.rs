@@ -16,6 +16,8 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 mod fixture;
 #[path = "catalog_location_entity_hauling.rs"]
 mod hauling;
+#[path = "location_query_values.rs"]
+mod values;
 
 use fixture::{DUPLICATE, MISSING, database};
 

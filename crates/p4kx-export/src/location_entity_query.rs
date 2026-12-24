@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::convert;
+
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Filter, Language, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
-use super::unlocalized_record_query::{
-    self,
-    plan::{Owner, Plan},
+use super::unlocalized_record_query;
+use super::unlocalized_record_query::plan::LocalizedOwners;
+use super::values_only::{self, Batch};
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, RecordValues,
+    ValuesOnly,
 };
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
-use crate::catalog_table::{CatalogTable, DatasetAvailability};
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
+use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::catalog_v3::location_entity_declaration::{self, LocationEntityDeclaration};
 use crate::catalog_v3::prepared_definition::PreparedDefinition;
-use crate::record_observation::RecordObservation;
 use crate::source_value_catalog::SourceRecordReference;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 const KIND: Kind = Kind::LocationEntityDeclarations;
@@ -59,16 +59,34 @@ impl<'source> LocationEntityDeclarationSnapshot<'source> {
         &self,
         reference: &SourceRecordReference<'_>,
     ) -> Option<&LocationEntityDeclaration<'source>> {
-        let index = reference.resolved_index()?;
-        let guid = reference.guid();
-        let guid = guid.value()?;
-        self.rows.iter().find(|row| {
-            row.source().record_index().value() == Some(&index)
-                && row.source().guid().value() == Some(guid)
-                && reference.target_type().value().copied()
-                    == Some(location_entity_declaration::SOURCE_TYPE)
-        })
+        resolve(&self.rows, reference)
     }
+}
+
+impl<'source> RecordValues<'source, LocationEntityDeclaration<'source>> {
+    /// Joins a compatible resolved link from the same DataForge to a selected physical row.
+    #[must_use]
+    pub fn resolve(
+        &self,
+        reference: &SourceRecordReference<'_>,
+    ) -> Option<&LocationEntityDeclaration<'source>> {
+        resolve(&self.rows, reference)
+    }
+}
+
+fn resolve<'rows, 'source>(
+    rows: &'rows [LocationEntityDeclaration<'source>],
+    reference: &SourceRecordReference<'_>,
+) -> Option<&'rows LocationEntityDeclaration<'source>> {
+    let index = reference.resolved_index()?;
+    let guid = reference.guid();
+    let guid = guid.value()?;
+    rows.iter().find(|row| {
+        row.source().record_index().value() == Some(&index)
+            && row.source().guid().value() == Some(guid)
+            && reference.target_type().value().copied()
+                == Some(location_entity_declaration::SOURCE_TYPE)
+    })
 }
 
 /// Supplies canonical location entity declarations without building the Catalog.
@@ -133,103 +151,119 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(LocationEntityDeclarationSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                filter,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        project(
+            self,
+            selection,
+            filter,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, archive, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LocationEntityDeclarationSnapshot {
+                    build: archive.build().cloned(),
+                    availability: batch.table.availability,
+                    rows: batch.table.rows,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parsed source, query selection and callback"
-)]
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+impl ValuesOnly<'_, '_> {
+    /// Supplies authored location entities and protected descriptions without a dependency audit.
+    ///
+    /// # Errors
+    /// Returns input, localization, Archive-change or cancellation errors.
+    pub fn with_location_entity_declarations<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        filter: Option<&Filter>,
+        cancel: Option<&CancelToken>,
+        inspect: impl for<'source> FnOnce(
+            RecordValues<'source, LocationEntityDeclaration<'source>>,
+        ) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            selection,
+            filter,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, archive, _| Ok(inspect(batch.values(archive, cancel, convert::identity)?)),
+        )
+    }
+}
+
+type EntityBatch<'source> = Batch<'source, LocationEntityDeclaration<'source>>;
+
+fn project<T>(
+    parsed: &ParsedCatalogQueries<'_>,
     selection: CatalogRecordSelection,
     filter: Option<&Filter>,
-    requested_languages: &[Language],
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(LocationEntityDeclarationSnapshot<'_>) -> T,
+    mode: EvidenceMode,
+    finish: impl FnOnce(EntityBatch<'_>, &Archive, &SourceUses) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read_with(forge, selection, cancel, None, |record, _, coverage| {
-        let selected = unlocalized_record_query::selected(record, KIND, coverage);
-        Ok(selected
-            && filter
-                .is_none_or(|filter| record.record_path().is_ok_and(|path| filter.matches(path))))
-    })?;
-    let selected_languages = if owners.is_empty() {
-        &[]
-    } else {
-        requested_languages
-    };
-    let sources = TextSources::read_languages(archive, selected_languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
-    let rows = read_rows(owners, &mut coverage, &input, &projection, cancel)?;
-    let table = CatalogTable::new(forge, &[location_entity_declaration::SOURCE_TYPE], rows);
-    let text_rows = projection.finish_rows()?;
-    let available_languages = selected_languages
-        .iter()
-        .copied()
-        .filter(|language| sources.entry(*language).is_some())
-        .collect();
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(LocationEntityDeclarationSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        game_texts: text_rows.game_texts,
-        requested_languages: requested_languages.to_vec(),
-        available_languages,
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage,
-    }))
-}
-
-fn read_rows<'source>(
-    owners: Vec<Owner<'source>>,
-    coverage: &mut CatalogRecordCoverage,
-    input: &OriginalCatalogInput<'_, 'source>,
-    projection: &CatalogProjection<'_, 'source>,
-    cancel: Option<&CancelToken>,
-) -> Result<Vec<LocationEntityDeclaration<'source>>, CatalogError> {
-    let mut prepared = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let observation = RecordObservation::capture(input, &owner.record)?;
-        let (row, notes) =
-            location_entity_declaration::prepare(&owner.tree, projection, &observation, cancel)?;
-        if notes
+    parsed.project(cancel, |archive, entry, forge| {
+        let mut records = Vec::new();
+        let mut coverage = CatalogRecordCoverage::default();
+        selection.for_each(forge, cancel, |record| {
+            catalog_query_session::checkpoint(cancel)?;
+            if unlocalized_record_query::selected(record, KIND, &mut coverage)
+                && filter.is_none_or(|filter| {
+                    record.record_path().is_ok_and(|path| filter.matches(path))
+                })
+            {
+                records.push(*record);
+            }
+            Ok(())
+        })?;
+        let owners = LocalizedOwners::start(records, coverage, cancel, None)?;
+        let requested_languages = parsed.languages();
+        let selected_languages = owners.languages(requested_languages);
+        let localized = entry.localization(archive, selected_languages)?;
+        let sources = localized.sources();
+        catalog_query_session::checkpoint(cancel)?;
+        let origins = values_only::origins(mode, archive, entry, sources)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let texts = localized.parse()?;
+        let registry = CatalogTextRegistry::default();
+        let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
+        let (mut prepared, coverage) = owners.project(cancel, |owner, coverage| {
+            owner.project(&input, coverage, |tree, admission| {
+                location_entity_declaration::prepare(tree, &projection, admission, cancel)
+            })
+        })?;
+        PreparedDefinition::order(&mut prepared);
+        let table =
+            PreparedDefinition::table(forge, location_entity_declaration::SOURCE_TYPE, prepared);
+        let text_rows = projection.finish_rows()?;
+        let available_languages = selected_languages
             .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        prepared.push(row);
-    }
-    PreparedDefinition::order(&mut prepared);
-    Ok(prepared
-        .into_iter()
-        .map(PreparedDefinition::into_definition)
-        .collect())
+            .copied()
+            .filter(|language| sources.entry(*language).is_some())
+            .collect();
+        finish(
+            Batch {
+                table,
+                public_names: text_rows.public_names,
+                game_texts: text_rows.game_texts,
+                requested_languages: requested_languages.to_vec(),
+                available_languages,
+                localization_notes: texts.into_notes(),
+                coverage,
+                dependencies: (),
+            },
+            archive,
+            &origins.uses,
+        )
+    })
 }

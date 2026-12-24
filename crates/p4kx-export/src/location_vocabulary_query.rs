@@ -3,20 +3,23 @@
 
 //! Selective access to original location vocabulary definitions.
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, EvidenceStatus, SourceInventory,
+    SourceUses,
+};
 
+use super::unlocalized_record_query;
 use super::unlocalized_record_query::plan::Plan;
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_query_session;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::location_vocabulary::{
     LocationVocabulary, LocationVocabularyPick, LocationVocabularyTables,
 };
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, Kind};
 
 pub use super::equipment::contract_scopes::{
@@ -27,6 +30,10 @@ pub use crate::catalog_v3::location_vocabulary::LocationResourceSlot;
 pub use crate::catalog_v3::location_vocabulary_definition::{
     LocationClassDefinition, LocationDictionaryEntry, LocationRegistry,
 };
+
+#[cfg(test)]
+#[path = "location_query_values_tests.rs"]
+mod tests;
 
 /// Selects the original family of location vocabulary Records.
 #[derive(Debug, Clone, Copy)]
@@ -131,6 +138,23 @@ pub struct LocationVocabularySnapshot<'source> {
     pub coverage: CatalogRecordCoverage,
 }
 
+/// Selected vocabulary definitions without an assessment of origins or dependencies.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct LocationVocabularyValues<'source> {
+    /// Originating installed Build, when known.
+    pub build: Option<Build>,
+    /// Availability of the selected family independently of selection.
+    pub availability: DatasetAvailability,
+    /// Selected definitions in canonical GUID and physical Record order.
+    pub rows: LocationVocabularyRows<'source>,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field and dependency assessment status.
+    pub evidence: EvidenceStatus,
+}
+
 /// Supplies original location vocabulary by physical identity.
 /// Publish consumer-owned results after this function succeeds.
 ///
@@ -197,52 +221,104 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(LocationVocabularySnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, family, selection, cancel, inspect)
-        })
+        project(
+            self,
+            family,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, archive, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LocationVocabularySnapshot {
+                    build: archive.build().cloned(),
+                    availability: batch.availability,
+                    rows: batch.rows,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Supplies typed location vocabulary without field origins or dependency assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_location_vocabulary<T>(
+        &self,
+        family: LocationVocabularyFamily,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(LocationVocabularyValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            family,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, archive, _| {
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LocationVocabularyValues {
+                    build: archive.build().cloned(),
+                    availability: batch.availability,
+                    rows: batch.rows,
+                    selection: ValueSelection::physical(batch.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                }))
+            },
+        )
+    }
+}
+
+struct Batch<'source> {
+    availability: DatasetAvailability,
+    rows: LocationVocabularyRows<'source>,
+    coverage: CatalogRecordCoverage,
+}
+
 fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
     family: LocationVocabularyFamily,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(LocationVocabularySnapshot<'_>) -> T,
+    mode: EvidenceMode,
+    finish: impl FnOnce(Batch<'_>, &Archive, &SourceUses) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let kind = family.kind();
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, kind, selection, cancel, None)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut definitions = LocationVocabulary::default();
-    for owner in owners {
-        checkpoint(cancel)?;
-        let observed = RecordObservation::capture(&input, &owner.record)?;
-        let (pick, notes) =
-            LocationVocabularyPick::read_original(kind, &owner.tree, &input, &observed, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        definitions.push(pick);
-    }
-    definitions.order();
-    let (availability, rows) =
-        LocationVocabularyRows::select(family, definitions.into_tables(forge));
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(LocationVocabularySnapshot {
-        build: archive.build().cloned(),
-        availability,
-        rows,
-        source_inventory,
-        coverage,
-    }))
+    parsed.project(cancel, |archive, entry, forge| {
+        let kind = family.kind();
+        let origins = entry.records_for(archive, mode)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let mut definitions = LocationVocabulary::default();
+        let coverage = Plan::visit_with::<CatalogError>(
+            forge,
+            selection,
+            cancel,
+            None,
+            |record, _, coverage| Ok(unlocalized_record_query::selected(record, kind, coverage)),
+            |owner, coverage| {
+                catalog_query_session::checkpoint(cancel)?;
+                definitions.push(owner.project(&input, coverage, |tree, admission| {
+                    LocationVocabularyPick::read_original(kind, tree, &input, admission, cancel)
+                })?);
+                Ok(())
+            },
+        )?;
+        definitions.order();
+        let (availability, rows) =
+            LocationVocabularyRows::select(family, definitions.into_tables(forge));
+        finish(
+            Batch {
+                availability,
+                rows,
+                coverage,
+            },
+            archive,
+            &origins.uses,
+        )
+    })
 }

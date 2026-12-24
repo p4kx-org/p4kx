@@ -91,11 +91,7 @@ impl<'source> Plan<'source> {
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         Self::read_with(forge, selection, cancel, None, |record, _, coverage| {
-            let Ok(name) = record.type_name() else {
-                coverage.unreadable_headers.push(record.index());
-                return Ok(false);
-            };
-            Ok(name == source_type)
+            Ok(has_type(record, source_type, coverage))
         })
     }
 
@@ -167,6 +163,18 @@ impl<'source> Plan<'source> {
             })?;
         Ok(coverage)
     }
+}
+
+pub(in crate::build::catalog_queries) fn has_type(
+    record: &Record<'_>,
+    source_type: &str,
+    coverage: &mut CatalogRecordCoverage,
+) -> bool {
+    let Ok(name) = record.type_name() else {
+        coverage.unreadable_headers.push(record.index());
+        return false;
+    };
+    name == source_type
 }
 
 fn item_selection<'source>(

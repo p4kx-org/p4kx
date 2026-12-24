@@ -229,6 +229,13 @@ Record order. Scope labels, resource slot tags and registry members keep the aut
 values and original positions. Resolved registry members retain target header evidence.
 Use the target family's query to inspect the reached definition.
 
+Use `parsed.values_only().with_location_vocabulary(family, selection, cancel, inspect)`
+for a preview of any of the seven families. `LocationVocabularyValues` retains
+the typed rows, including definitions with only a header, repeated members,
+null slots and dangling references. Its `selection` reports physical read
+failures and skipped Records. The result and sourced fields report
+`unassessed` even when the selection is empty.
+
 The query reads selected DataForge bodies and any required target headers. It opens
 no locale or placement payloads. Before publishing consumer-owned results, check outer
 query success and the selected coverage.
@@ -285,14 +292,26 @@ A placement alone cannot establish player access or shared storage.
 Use `with_location_entity_declarations` or `with_location_entity_declarations_from` for the
 canonical `definitions.locationEntityDeclarations` rows. This API supports All, GUID, and physical
 RecordIndex selection, with an optional ordinary Catalog path Filter. The same entry points are
-available on a query session or its parsed view. The query reads the selected physical definitions
-and requested localization payloads for delivery descriptions. An empty selection reads no locale.
+available on a query session or its parsed view. The query opens the requested localization
+payloads for delivery descriptions after it finds a readable definition. Inside
+`with_localized_queries`, checked and values-only reads reuse the selected index and report
+their own localization notes. An empty selection or one containing only unreadable definitions
+reports no available languages.
+
+Entity declarations, location inventories and vocabulary queries process one decoded owner
+tree at a time. They retain the projected rows for canonical ordering and the callback.
 
 The snapshot retains duplicate physical owners, selection coverage, protected texts and
 encryption markers. `resolve` joins a compatible resolved Reference from the same DataForge
 to a returned physical definition. Consumers distinguish a dangling source Reference from a
 resolved target excluded by the active selection using the Reference's source status. A link does
 not cause the target's payload to be read automatically.
+
+Use `parsed.values_only().with_location_entity_declarations(selection, filter, cancel, inspect)`
+for the same physical rows and selected translations without field origins
+or a dependency assessment. The returned `RecordValues` exposes the same
+`resolve` join. Its `game_text` lookup keeps delivery descriptions in the
+protected domain. Check `selection` for unreadable headers and bodies.
 
 The `hauling_target_bindings()` accessor on a ContractGenerator definition addresses the original
 pickup and drop-off arrays through the same definition's source arena. It is available in both the
@@ -929,9 +948,10 @@ fn counts(session: &CatalogQuerySession<'_>) -> Result<(usize, usize), CatalogEr
 ```
 
 Contract reads, Ship sources, the part index, localized component definitions,
-manufacturers, mission location templates and reputation can reuse the index when
-their language selection matches. Other selections read their own inputs. Each
-query keeps its own evidence, notes and counters. The scope retains the selected
+manufacturers, location entity declarations, mission location templates and
+reputation can reuse the index when their language selection matches. Other
+selections read their own inputs. Each query keeps its own evidence, notes and
+counters. The scope retains the selected
 text and index until the callback returns, including during concurrent reads.
 The scope checks the Archive and its cancellation token around each query.
 Pass the token to each query as well for checkpoints during long reads.
@@ -4781,6 +4801,10 @@ registered Starmap locations, their flags and explicit storage redirects.
 `owner.location_index().resolve(guid)` follows the declared links within one
 owner. Reuse the index for multiple locations. Actual freight elevator access
 and additional shared inventories require gameplay evidence.
+Use `parsed.values_only().with_location_inventories(selection, cancel, inspect)`
+for the same registration and redirect slots without a field assessment.
+The `LocationInventoryValues` result retains the requested `scope` and
+physical `selection` diagnostics. Its rows support the same `location_index()`.
 See [freight elevator messages](catalog-location-inventories.md#freight-elevator-messages)
 for reusable language lookups, the configured capacity join and transfer limits.
 

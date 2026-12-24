@@ -97,7 +97,8 @@ pub use jump_inventory::{
     JumpConnectionInventory, JumpInventoryCoverage, JumpInventorySnapshot, read_jump_inventory,
 };
 pub use location_inventories::{
-    LocationInventorySnapshot, with_location_inventories, with_location_inventories_from,
+    LocationInventorySnapshot, LocationInventoryValues, with_location_inventories,
+    with_location_inventories_from,
 };
 pub use locations::{
     AreaEntity, ChildLocation, EntXmlCandidate, EntXmlDocument, EntXmlLink, HarvestableComponent,
