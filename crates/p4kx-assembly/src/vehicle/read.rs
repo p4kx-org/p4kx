@@ -301,12 +301,17 @@ fn read_types(port: &Element) -> Vec<VehicleItemType> {
                 item_type: element.attribute(ITEM_TYPE_ATTRIBUTE)?.to_owned(),
                 subtypes: element
                     .attribute(ITEM_SUBTYPES_ATTRIBUTE)
-                    .unwrap_or_default()
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|subtype| !subtype.is_empty())
-                    .map(str::to_owned)
-                    .collect(),
+                    .filter(|value| {
+                        !value.is_empty() || !element.origins.value_omitted(ITEM_SUBTYPES_ATTRIBUTE)
+                    })
+                    .map(|subtypes| {
+                        subtypes
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|subtype| !subtype.is_empty())
+                            .map(str::to_owned)
+                            .collect()
+                    }),
                 assignment: element.origins.evidence(ITEM_TYPE_ATTRIBUTE).cloned(),
                 subtypes_assignment: element.origins.evidence(ITEM_SUBTYPES_ATTRIBUTE).cloned(),
                 collection: collection_site.clone(),

@@ -52,6 +52,24 @@ pub(super) fn admit<'source>(
     })
 }
 
+pub(super) fn value_scope<'source>(
+    query: &Query<'source>,
+    selection: LoadoutOwnerSelection<'_>,
+    survey: NonZeroUsize,
+) -> Result<(scope::VisitScope, LoadoutRecordCache<'source>), CatalogError> {
+    let mut records = ResolverInputs::visit_record_cache(query.forge);
+    let mut scope = admit(
+        query,
+        selection,
+        &mut records,
+        seed_trees(selection),
+        survey,
+    )?
+    .selected;
+    scope::finish_coverage(&mut scope.owners.coverage);
+    Ok((scope, records))
+}
+
 pub(super) fn with_ordered_roots<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,

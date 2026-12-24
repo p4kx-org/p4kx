@@ -141,6 +141,14 @@ directory absence proofs and the inventory receipt. An unresolved external
 target stays unavailable. Only a checked read can certify that a missing
 target is absent from an intact directory.
 
+Values-only Loadout queries resolve each physical owner without a source
+observer. They still read the selected port declarations and configuration
+placements to preserve field states, aliases and links. Unassessed XML types
+retain the distinction between absent and explicitly empty subtypes.
+Owner visits report observed issues and root failures, including owners with
+no row. Neither those outcomes nor the terminal counts certify dependencies.
+The checked view keeps its source observations and coverage checks.
+
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry

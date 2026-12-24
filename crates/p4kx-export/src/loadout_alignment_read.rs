@@ -66,7 +66,7 @@ impl<'source> DemandReader<'source> {
             Err(state) => return Ok(Prepared::unavailable(state)),
         };
         let projection = self.projection;
-        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let admission = RecordObservation::project(projection.original(), &record)?;
         let cancel = self.cancel;
         let options = self.alignment_options()?;
         match role {

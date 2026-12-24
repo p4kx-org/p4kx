@@ -22,6 +22,7 @@ struct AttributeOrigin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Slot {
     Effective,
+    OmittedValue,
     Donor(usize),
     RetainedName,
 }
@@ -71,6 +72,16 @@ impl AttributeOrigins {
             .find(|entry| entry.is_effective(name))?
             .evidence
             .as_ref()
+    }
+
+    pub(crate) fn value_omitted(&self, name: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.slot == Slot::OmittedValue && entry.name.eq_ignore_ascii_case(name))
+    }
+
+    pub(crate) fn mark_omitted_value(&mut self, name: &str) {
+        self.update(name, |entry| entry.slot = Slot::OmittedValue);
     }
 
     pub(crate) fn retain_donor(
@@ -155,6 +166,7 @@ impl AttributeOrigins {
             return;
         }
         self.update(name, |entry| {
+            entry.slot = Slot::Effective;
             entry.origin = marked;
             entry.evidence = evidence;
         });
@@ -182,7 +194,8 @@ impl AttributeOrigins {
 
 impl AttributeOrigin {
     fn is_effective(&self, name: &str) -> bool {
-        self.slot == Slot::Effective && self.name.eq_ignore_ascii_case(name)
+        matches!(self.slot, Slot::Effective | Slot::OmittedValue)
+            && self.name.eq_ignore_ascii_case(name)
     }
 }
 

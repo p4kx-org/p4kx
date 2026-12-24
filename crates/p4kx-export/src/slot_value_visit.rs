@@ -121,22 +121,11 @@ fn read<E: From<CatalogError>>(
     survey: NonZeroUsize,
     mut visit: impl FnMut(&SlotValueOwner<'_>) -> Result<(), E>,
 ) -> Result<SlotValueSummary, E> {
-    let mut records = ResolverInputs::visit_record_cache(query.forge);
+    let (selected, records) = roots::value_scope(query, selection, survey)?;
     let scope::VisitScope {
-        owners: scope::Scope {
-            wanted,
-            mut coverage,
-        },
+        owners: scope::Scope { wanted, coverage },
         missing_record_indices,
-    } = roots::admit(
-        query,
-        selection,
-        &mut records,
-        roots::seed_trees(selection),
-        survey,
-    )?
-    .selected;
-    scope::finish_coverage(&mut coverage);
+    } = selected;
     let mut summary = SlotValueSummary {
         owner_count: wanted.len(),
         row_count: 0,

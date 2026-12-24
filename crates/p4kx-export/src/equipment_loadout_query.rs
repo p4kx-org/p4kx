@@ -56,6 +56,12 @@ pub use installed_configurations::{
     visit_installed_configurations_from,
 };
 
+#[path = "loadout_value_visit.rs"]
+mod loadout_value_visit;
+#[path = "loadout_values.rs"]
+mod loadout_values;
+pub use loadout_values::{LoadoutValueOwner, LoadoutValueSummary, LoadoutValues};
+
 #[path = "loadout_item_survey.rs"]
 mod item_survey;
 #[cfg(feature = "verification")]

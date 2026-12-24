@@ -97,7 +97,7 @@ fn read_elems(
             elems.push(ElemOverride {
                 id_ref: id_ref.to_owned(),
                 name: name.to_owned(),
-                value: value.map_or("", |(_, value)| value).to_owned(),
+                value: value.map(|(_, value)| value.to_owned()),
                 port_name,
                 structure_value: (aggregate.is_some()
                     && evidence.is_none()
@@ -225,7 +225,7 @@ fn observe_attribute(
 pub struct ElemOverride {
     pub(super) id_ref: String,
     pub(super) name: String,
-    pub(super) value: String,
+    pub(super) value: Option<String>,
     pub(super) port_name: Option<LoadoutPath>,
     pub(super) light_bone: Option<p4kx_cryxml::SourceAttributePosition>,
     pub(super) evidence: Option<Arc<VehicleAttributeEvidence>>,
@@ -237,7 +237,7 @@ impl PartialEq for ElemOverride {
     fn eq(&self, other: &Self) -> bool {
         self.id_ref == other.id_ref
             && self.name == other.name
-            && self.value == other.value
+            && self.value() == other.value()
             && self.port_name == other.port_name
             && self.light_bone == other.light_bone
     }
@@ -261,6 +261,6 @@ impl ElemOverride {
     /// Returns the value the override sets.
     #[must_use]
     pub fn value(&self) -> &str {
-        &self.value
+        self.value.as_deref().unwrap_or_default()
     }
 }

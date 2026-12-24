@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::num::NonZeroUsize;
+
+use p4kx_assembly::LoadoutError;
+use p4kx_extraction::EvidenceStatus;
+
+use super::read::{Query, ResolverInputs};
+use super::visit::parallel;
+use super::{
+    LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutValueOwner, LoadoutValueSummary, roots, scope,
+};
+use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
+use crate::catalog_queries::DatasetAvailability;
+use crate::loadout::alignment::direct::DirectAlignment;
+use crate::loadout::resolution::{self, Wanted};
+use crate::loadout_port::PortReader;
+use crate::texts::{TextSources, Texts};
+use crate::{CatalogError, ExportAccountingError, Kind};
+
+pub(super) fn read<E: From<CatalogError>>(
+    query: &Query<'_>,
+    selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
+    survey: NonZeroUsize,
+    mut visit: impl FnMut(LoadoutValueOwner) -> Result<(), E>,
+) -> Result<LoadoutValueSummary, E> {
+    let (selected, records) = roots::value_scope(query, selection, survey)?;
+    let scope::VisitScope {
+        owners: scope::Scope { wanted, coverage },
+        missing_record_indices,
+    } = selected;
+    let mut summary = LoadoutValueSummary {
+        build: query.archive.build().cloned(),
+        availability: DatasetAvailability::Absent,
+        owner_count: wanted.len(),
+        row_count: 0,
+        selection: coverage,
+        missing_record_indices,
+        failed_roots: Vec::new(),
+        owners_with_issues: 0,
+        evidence: EvidenceStatus::Unassessed,
+    };
+    if !wanted.is_empty() {
+        let locales = TextSources::read_languages(query.archive, &[])?;
+        let texts = Texts::parse(&locales)?;
+        let inputs = ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?;
+        let ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
+        parallel::ordered_windows(
+            query,
+            #[cfg(feature = "verification")]
+            &inputs,
+            ordered,
+            window,
+            |want| resolve(query, &inputs, &texts, want),
+            |want, owner| {
+                if owner.resolution_error.is_some() {
+                    summary.failed_roots.push(want.record_index);
+                }
+                summary.owners_with_issues += usize::from(!owner.issues().is_empty());
+                summary.row_count += usize::from(owner.row.is_some());
+                visit(owner)
+            },
+            #[cfg(feature = "verification")]
+            None,
+        )?;
+    }
+    summary.availability = query.availability(summary.row_count);
+    Ok(summary)
+}
+
+fn resolve(
+    query: &Query<'_>,
+    inputs: &ResolverInputs<'_>,
+    texts: &Texts<'_>,
+    want: Wanted,
+) -> Result<LoadoutValueOwner, CatalogError> {
+    let mut owner = LoadoutValueOwner {
+        record_index: want.record_index,
+        entity_guid: want.guid.get(),
+        entity_kind: want.kind,
+        row: None,
+        resolution_error: None,
+        evidence: EvidenceStatus::Unassessed,
+        portless_issues: Vec::new(),
+    };
+    let node = match inputs.resolve_values(want, query.cancel)? {
+        Ok(node) => node,
+        Err(error) => {
+            owner.resolution_error = Some(error);
+            return Ok(owner);
+        }
+    };
+    if want.kind == LoadoutOwnerKind::Item && node.ports().is_empty() {
+        owner.portless_issues = node.issues().iter().map(LoadoutError::kind).collect();
+        owner.portless_issues.sort_unstable();
+        owner.portless_issues.dedup();
+        return Ok(owner);
+    }
+    let origins = query.entry.record_values(query.archive)?;
+    let input = OriginalCatalogInput::new(query.forge, &origins);
+    let registry = CatalogTextRegistry::default();
+    let projection = CatalogProjection::new(texts, &input, &registry).for_kind(Kind::Loadouts);
+    let mut alignment = inputs.configure_alignment(DirectAlignment::new(&projection, query.cancel));
+    let records = inputs
+        .record_reader()
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let (ports, issues) = PortReader::values(&node, &input, records, &mut alignment, query.cancel)?;
+    owner.row = Some(resolution::value_row(
+        want,
+        &node,
+        &origins.uses,
+        ports,
+        issues,
+    ));
+    Ok(owner)
+}

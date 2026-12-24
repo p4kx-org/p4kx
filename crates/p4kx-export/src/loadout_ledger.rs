@@ -44,11 +44,11 @@ mod path_observer;
 mod path_proofs;
 #[path = "loadout_ledger/port_attributes.rs"]
 mod port_attributes;
-pub(crate) use port_attributes::{flag_words, tag_words};
+pub(crate) use port_attributes::{flag_words, port_field, tag_words, text as port_text};
 #[path = "loadout_ledger/port_type_attributes.rs"]
 mod port_type_attributes;
 #[path = "loadout_ledger/root_index.rs"]
-mod root_index;
+pub(super) mod root_index;
 #[path = "loadout_ledger/running_gear.rs"]
 mod running_gear;
 #[path = "loadout_ledger/standalone_placement.rs"]

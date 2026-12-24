@@ -3918,6 +3918,23 @@ no ports carries its identity and succeeds without a row. An admitted owner
 with a failed resolution can supply diagnostics without a row. Docked vehicles
 retain their root occurrence and can be visited independently.
 
+On `parsed.values_only()`, `read_loadouts` returns `LoadoutValues` with
+`rows` and a `LoadoutValueSummary`. The same view offers `visit_loadouts`,
+`visit_loadout_owners`, `visit_loadout_owners_parallel` and
+`visit_loadout_owners_with_parallel_survey` with the same selections,
+ordering, bounded windows and cancellation as checked visits. Each callback
+receives a `LoadoutValueOwner`. Use `resolution_error` to distinguish a
+failed root from an admitted Item without ports. `issues()` also reports
+issues on owners without a row. The terminal summary retains physical
+`selection` diagnostics, including malformed Item declarations under
+`selection.incomplete_fields`, missing batch indices, failed root indices and
+the number of owners reporting issues.
+
+The values-only view preserves nested ports, physical configuration links,
+authored empty lists and unresolved targets. Field origins and dependency
+coverage are unassessed even on empty results. Use the checked methods
+directly on the parsed session when a consumer needs these assessments.
+
 The terminal `LoadoutVisitSummary.owners_with_incomplete_dependencies` counts
 physical owners for which `owner.dependencies.is_complete()` returned false.
 Each callback contributes at most one, even when several dependencies failed

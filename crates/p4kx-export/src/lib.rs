@@ -25,10 +25,9 @@
 //! containers and a link to the starmap object of their location ([`ShopSummary`] counts the
 //! result, ADR-0069) and the item GUIDs of the inventory file their containers name (ADR-0071).
 //!
-//! [`build_ship_base`] reads the base data of every ship: hull mass and hit points from the
-//! vehicle implementation, cargo capacity from the cargo grids of the default Loadout, size and
-//! the Loadout itself, each value with its source file and field (`docs/ship-base-data.md`);
-//! [`ShipReader`] reads one ship.
+//! [`build_ship_base`] reads vehicle hull mass and hit points, size, default Loadout and cargo
+//! grid capacity for every ship. Each value carries its source file and field
+//! (`docs/ship-base-data.md`). [`ShipReader`] reads one ship.
 //!
 //! [`read_variant_groups`] finds the variant groups of the ships and items (ADR-0066) with the
 //! rule of the catalog's `variantOf` and without building a catalog, for a front-end that folds
@@ -187,6 +186,7 @@ mod line_writer;
 mod loadout;
 mod loadout_owner_value;
 mod loadout_port;
+mod loadout_port_values;
 mod localization_table;
 mod location_hauling_targets;
 mod location_physics;
