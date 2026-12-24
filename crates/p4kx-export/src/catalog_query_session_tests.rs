@@ -163,6 +163,21 @@ fn a_cancelled_request_leaves_owned_results_and_session_available() -> TestResul
 }
 
 #[test]
+fn a_changed_archive_prevents_ship_sources_and_store_slug_delivery() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = open_fixture(folder.path())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    write_manifest(folder.path(), REPLACEMENT_CHANGE)?;
+    let mut called = false;
+    let result = parsed.with_ship_sources_and_store_slugs(None, |_, _, _| called = true);
+    assert!(matches!(result, Err(CatalogError::ArchiveChanged(_))));
+    assert!(!called, "no Ship or Store data from a changed Archive");
+    Ok(())
+}
+
+#[test]
 fn an_archive_change_observed_at_query_end_permanently_invalidates_the_session() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = open_fixture(folder.path())?;
