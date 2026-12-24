@@ -32,13 +32,14 @@ fn compact_keys_own_their_bytes_and_release_oversized_scratch() {
     };
     let value = subresource("dataforgeValue", &[3, 7], "$value");
     let first = at(&mut references, &value);
+    assert!(matches!(
+        &references,
+        UseReferences::CompactCoordinates { scratch, .. }
+            if (first.as_str().len()..=MAX_RETAINED_KEY_BYTES).contains(&scratch.capacity())
+    ));
     let field = "é".repeat(MAX_RETAINED_KEY_BYTES);
-    let long = at(
-        &mut references,
-        &SourceLocation::Metadata {
-            field: field.clone(),
-        },
-    );
+    let expected = format!("c4:a0.1psm{field}");
+    let long = at(&mut references, &SourceLocation::Metadata { field });
     assert!(matches!(
         &references,
         UseReferences::CompactCoordinates { scratch, .. } if scratch.capacity() <= MAX_RETAINED_KEY_BYTES
@@ -48,7 +49,7 @@ fn compact_keys_own_their_bytes_and_release_oversized_scratch() {
         &SourceLocation::Metadata { field: "x".into() },
     );
     assert_eq!(next.as_str(), "c4:a0.1psmx");
-    assert_eq!(long.as_str(), format!("c4:a0.1psm{field}"));
+    assert_eq!(long.as_str(), expected);
     assert_eq!(first.as_str(), "c4:a0.1pssv3.7.:$value");
     assert_eq!(at(&mut references, &value), first);
 }
