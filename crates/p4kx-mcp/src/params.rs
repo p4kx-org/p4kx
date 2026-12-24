@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceMode;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -11,6 +12,9 @@ pub(crate) const MAX_PATH_LEN: usize = 1024;
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChannelsParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// The `next_cursor` of the previous page; omit it for the first page.
     pub(crate) cursor: Option<String>,
     /// The page size, 100 by default, at most 1000.
@@ -21,6 +25,9 @@ pub(crate) struct ChannelsParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ArchiveParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -30,6 +37,9 @@ pub(crate) struct ArchiveParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -47,6 +57,9 @@ pub(crate) struct ListParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SearchParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -66,6 +79,9 @@ pub(crate) struct SearchParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TextParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -82,6 +98,9 @@ pub(crate) struct TextParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BytesParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,

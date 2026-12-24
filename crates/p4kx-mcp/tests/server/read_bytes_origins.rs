@@ -118,8 +118,8 @@ fn the_output_schema_declares_the_field_origins_and_their_exact_result_pointers(
         .ok_or("read bytes tool")?["outputSchema"];
     let fields = &schema["$defs"]["BytesFieldOrigins"];
     assert_eq!(fields["additionalProperties"], false);
-    assert!(schema["properties"]["fieldOrigins"].is_object());
-    assert!(schema["properties"]["provenance"].is_object());
+    assert!(crate::tool_list::checked_schema(schema)?["properties"]["fieldOrigins"].is_object());
+    assert!(crate::tool_list::checked_schema(schema)?["properties"]["provenance"].is_object());
     let required = fields["required"].as_array().ok_or("required origins")?;
     assert!(required.contains(&json!("/structuredContent/data")));
     assert!(!required.contains(&json!("/structuredContent/next_offset")));

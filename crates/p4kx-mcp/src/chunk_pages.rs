@@ -78,7 +78,11 @@ impl Listing<'_> {
     fn response(&self, selected: &[ChunkRow<'_>]) -> Result<ChunksResult, ToolError> {
         let container = self.source.file().container();
         let next_cursor = self.page.next_cursor_after(selected.len(), self.total)?;
-        let (field_origins, provenance) = self.origins(selected, next_cursor.is_some())?;
+        let origins = self
+            .page
+            .evidence
+            .assess(|| self.origins(selected, next_cursor.is_some()))?
+            .map(Into::into);
         Ok(ChunksResult {
             archive: self.archive.clone(),
             path: self.source.name().to_owned(),
@@ -95,8 +99,7 @@ impl Listing<'_> {
                 })
                 .collect(),
             next_cursor,
-            field_origins,
-            provenance,
+            origins,
         })
     }
 

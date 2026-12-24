@@ -22,7 +22,7 @@ pub(crate) fn soundbank_wems(
     page: Page,
 ) -> Result<SoundbankWemsResult, ToolError> {
     let path = capped("soundbank", &params.soundbank, MAX_NAME_LEN * 4)?;
-    let bank = super::open_bank(opened, path)?;
+    let bank = super::open_bank(opened, path, page.evidence)?;
     let soundbank = bank.soundbank();
     let wems = soundbank.wems();
     let total = wems.len();
@@ -37,7 +37,10 @@ pub(crate) fn soundbank_wems(
             .get(..count)
             .ok_or(EvidenceError::InvalidPrefix)?;
         let next_cursor = page.next_cursor_after(count, total)?;
-        let (field_origins, provenance) = origins::capture(&bank, rows, next_cursor.as_deref())?;
+        let origins = page
+            .evidence
+            .assess(|| origins::capture(&bank, rows, next_cursor.as_deref()))?
+            .map(Into::into);
         Ok(SoundbankWemsResult {
             archive: opened.archive().path().display().to_string(),
             soundbank: bank.name().to_owned(),
@@ -46,8 +49,7 @@ pub(crate) fn soundbank_wems(
             total,
             wems: rows.iter().map(shape).collect(),
             next_cursor,
-            field_origins,
-            provenance,
+            origins,
         })
     };
     let (_, result) = fit_prefix(candidates.len(), response, || {

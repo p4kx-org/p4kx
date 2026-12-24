@@ -20,6 +20,8 @@ use crate::page::Page;
 
 #[derive(Debug, Error)]
 pub(crate) enum EvidenceError {
+    #[error("a checked model page requires an evidence producer")]
+    MissingProducer,
     #[error(transparent)]
     Source(#[from] SourceEvidenceError),
     #[error(transparent)]
@@ -56,6 +58,14 @@ impl ModelItemPage<'_> {
             .find(|read| read.file() == ModelFile::Model)
     }
 
+    pub(crate) fn publish_values(
+        &self,
+        total: usize,
+        values: impl IntoIterator<Item = Result<Value, ToolError>>,
+    ) -> Result<ModelItemsResult, ToolError> {
+        self.publish(total, values, |_, _| Err(EvidenceError::MissingProducer))
+    }
+
     pub(crate) fn publish(
         &self,
         total: usize,
@@ -73,7 +83,10 @@ impl ModelItemPage<'_> {
             |len| {
                 let next_cursor = self.page.next_cursor_after(len, total)?;
                 let start = self.page.offset();
-                let origins = origins(start..start + len, next_cursor.as_deref())?;
+                let origins = self
+                    .page
+                    .evidence
+                    .assess(|| origins(start..start + len, next_cursor.as_deref()))?;
                 Ok(ModelItemsResult {
                     archive: archive.clone(),
                     model: self.source.name().to_owned(),
@@ -81,7 +94,7 @@ impl ModelItemPage<'_> {
                     total,
                     items: items.split_at(len).0,
                     next_cursor,
-                    origins: Some(origins),
+                    origins,
                 })
             },
             || format!("item {} of {section}", self.page.offset()),

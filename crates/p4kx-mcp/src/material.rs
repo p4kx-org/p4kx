@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::model::{MaterialLibrary, MaterialReadError, MaterialSourceLimits};
-use p4kx_extraction::{Archive, Entry, find_entry, read_bytes};
+use p4kx_extraction::{Archive, Entry, EvidenceMode, find_entry, read_bytes};
 
 use crate::budget::{self, Budget};
 use crate::container::Place;
@@ -45,14 +45,17 @@ pub(crate) fn summary(
         |length| {
             let materials = shapes.split_at(length).0;
             let next_cursor = page.next_cursor_after(length, header.total)?;
-            let (field_origins, provenance) =
-                observations.project(archive, entry, materials, &header, next_cursor.as_deref())?;
+            let origins = page
+                .evidence
+                .assess(|| {
+                    observations.project(archive, entry, materials, &header, next_cursor.as_deref())
+                })?
+                .map(Into::into);
             Ok(MaterialsResult {
                 header: &header,
                 materials,
                 next_cursor,
-                field_origins,
-                provenance,
+                origins,
             })
         },
         || {
@@ -64,8 +67,7 @@ pub(crate) fn summary(
     )?;
     let MaterialsResult {
         next_cursor,
-        field_origins,
-        provenance,
+        origins,
         ..
     } = result;
     shapes.truncate(keep);
@@ -73,8 +75,7 @@ pub(crate) fn summary(
         header,
         materials: shapes,
         next_cursor,
-        field_origins,
-        provenance,
+        origins,
     })
 }
 
@@ -127,7 +128,10 @@ fn read(
         &data.bytes,
         limits,
         || Ok(()),
-        |site| observations.retain(page, site),
+        |site| match page.evidence {
+            EvidenceMode::Checked => observations.retain(page, site),
+            EvidenceMode::ValuesOnly => Ok(()),
+        },
     )
     .map_err(|error| match error {
         MaterialReadError::Material(source) => ToolError::Material {

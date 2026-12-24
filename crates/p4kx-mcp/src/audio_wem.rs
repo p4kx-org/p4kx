@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::audio::MAX_SOUNDBANK_LEN;
-use p4kx_extraction::{AudioError, Bank};
+use p4kx_extraction::{AudioError, Bank, EvidenceMode};
 
 use crate::archives::Opened;
 
@@ -41,7 +41,11 @@ fn unreadable(id: Option<u32>, size: u64, error: Option<&AudioError>) -> WemShap
 }
 
 /// Reads the soundbank Entry at `path`, refusing one larger than the audio index reads.
-pub(crate) fn open_bank(opened: &Opened, path: &str) -> Result<Bank, ToolError> {
+pub(crate) fn open_bank(
+    opened: &Opened,
+    path: &str,
+    mode: EvidenceMode,
+) -> Result<Bank, ToolError> {
     if let Some(entry) = opened.index().find(path)
         && entry.uncompressed_size() > MAX_SOUNDBANK_LEN
     {
@@ -50,6 +54,9 @@ pub(crate) fn open_bank(opened: &Opened, path: &str) -> Result<Bank, ToolError> 
             limit: MAX_SOUNDBANK_LEN,
         });
     }
-    Bank::from_archive_observed(opened.archive(), path)
-        .map_err(|error| ToolError::converted(path, "a soundbank", error))
+    let open = match mode {
+        EvidenceMode::Checked => Bank::from_archive_observed,
+        EvidenceMode::ValuesOnly => Bank::from_archive,
+    };
+    open(opened.archive(), path).map_err(|error| ToolError::converted(path, "a soundbank", error))
 }

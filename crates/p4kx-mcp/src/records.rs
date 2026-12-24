@@ -4,7 +4,8 @@
 use std::io;
 
 use p4kx_extraction::{
-    DataForge, DataForgeOrigin, Guid, JsonLayout, Record, RecordJson, TreeBuilder,
+    Assessment, DataForge, DataForgeOrigin, EvidenceMode, EvidenceStatus, Guid, JsonLayout, Record,
+    RecordJson, TreeBuilder,
 };
 use serde_json::value::RawValue;
 
@@ -44,7 +45,8 @@ pub(crate) fn get(
     page: Page,
 ) -> Result<RecordResult, ToolError> {
     let records = select(forge, selector)?;
-    let navigation = Navigation::new(forge, selector);
+    let navigation =
+        (page.evidence == EvidenceMode::Checked).then(|| Navigation::new(forge, selector));
     let captured = capture_page(&records, archive, page)?;
     let first = records.get(page.offset());
     let (_, response) = fit_prefix(
@@ -52,12 +54,17 @@ pub(crate) fn get(
         |count| {
             let selected = captured.rows.split_at(count).0;
             let next_cursor = page.next_cursor_after(count, records.len())?;
-            let origins = record_origins::project(
-                origin,
-                &navigation,
-                selected,
-                next_cursor.as_ref().map(|_| captured.examined.as_slice()),
-            )?;
+            let origins = match &navigation {
+                Some(navigation) => Assessment::Checked(record_origins::project(
+                    origin,
+                    navigation,
+                    selected,
+                    next_cursor.as_ref().map(|_| captured.examined.as_slice()),
+                )?),
+                None => Assessment::Skipped {
+                    evidence: EvidenceStatus::Unassessed,
+                },
+            };
             Ok(RecordResult {
                 archive: archive.to_owned(),
                 total: records.len(),
@@ -89,11 +96,16 @@ fn capture_page(
     let mut writer = RecordJson::new(JsonLayout::Compact);
     let mut captured = CapturedPage::default();
     for record in page.slice(records) {
-        captured.examined.push(record.index());
-        let tree = builder.build_positioned(record)?;
         let mut out = Capped::new(budget.left());
         let mut capture = Capture::new(budget.left());
-        match writer.write_observed(&tree, &mut out, &mut capture) {
+        let result = match page.evidence {
+            EvidenceMode::Checked => {
+                captured.examined.push(record.index());
+                writer.write_observed(&builder.build_positioned(record)?, &mut out, &mut capture)
+            }
+            EvidenceMode::ValuesOnly => writer.write(&builder.build(record)?, &mut out),
+        };
+        match result {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
                 if captured.rows.is_empty() {

@@ -991,6 +991,23 @@ third parties, for example the cloud model provider behind the client. Game text
 not be redistributed. You remain responsible for complying with the Star Citizen EULA and Terms of
 Service.
 
+Every tool accepts the optional argument `evidence`. Omitting it or choosing
+`"checked"` keeps the standard result with field origins. For a local
+inspection, use `"evidence": "valuesOnly"`, for example
+`{"folder":"Data","limit":10,"evidence":"valuesOnly"}` with `list_entries`.
+For game data, `structuredContent` then includes `"evidence":"unassessed"`
+and omits the optional field origins and provenance inventory. Soundbank
+objects also omit the `source_fields` and `node_fields` evidence trees.
+`list_channels` accepts both choices and always reports
+`originApplicability: "notApplicable"`.
+
+Choose the same mode for every page. Changing it requires starting at the first
+page because the evidence affects how many rows fit. Each new call defaults to
+checked, including retries. Use checked results to assess sources before
+publication. A successful values-only call makes no claim about source
+encryption or complete dependencies. File errors, result limits and content
+restrictions still apply.
+
 A tool that reads an Archive of a test Channel (`PTU`, `EPTU`, `HOTFIX`, `TECH-PREVIEW`) adds
 the test-build notice of [ADR-0038](adr/0038-test-build-archives-carry-a-notice.md) to its
 result as one more text content block. The structured content and the output schemas do not

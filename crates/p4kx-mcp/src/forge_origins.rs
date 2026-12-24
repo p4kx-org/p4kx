@@ -12,6 +12,8 @@ use crate::forge_shapes::ForgeFieldOrigins;
 
 #[derive(Debug, Error)]
 pub(crate) enum EvidenceError {
+    #[error("the requested record survey was not collected")]
+    MissingSurvey,
     #[error(transparent)]
     Source(#[from] SourceEvidenceError),
     #[error(transparent)]

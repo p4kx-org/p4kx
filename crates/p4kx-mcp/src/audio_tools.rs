@@ -54,7 +54,12 @@ impl Server {
             )?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("search_audio_triggers", opened.version(), search);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             audio::search(&opened, &params, page)
         })
         .await
@@ -84,7 +89,12 @@ impl Server {
             let entity = capped("entity", &params.entity, MAX_PATH_LEN)?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("get_entity_sounds", opened.version(), entity);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             audio::entity_sounds(&opened, &params, page)
         })
         .await
@@ -136,7 +146,12 @@ impl Server {
                 &params.fallback_lang,
                 params.max_visits,
             );
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             audio::resolve(&opened, &params, page)
         })
         .await
@@ -166,7 +181,12 @@ impl Server {
             let soundbank = capped("soundbank", &params.soundbank, MAX_PATH_LEN)?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("list_soundbank_wems", opened.version(), soundbank);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let _permit = state.model().hold()?;
             audio_wem::soundbank_wems(&opened, &params, page)
         })
@@ -213,7 +233,12 @@ impl Server {
                 kind,
                 params.id,
             );
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let _permit = state.model().hold()?;
             audio_objects::soundbank_objects(&opened, &params, page)
         })
@@ -249,7 +274,12 @@ impl Server {
                 params.wem_id,
                 params.path.as_deref(),
             );
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let _permit = state.model().hold()?;
             audio_wem::info(&opened, &params, page)
         })

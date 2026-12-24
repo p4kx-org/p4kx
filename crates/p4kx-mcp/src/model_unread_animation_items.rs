@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use p4kx_extraction::{
-    ArchiveModelAnimations, FieldOrigins, FieldPath, PositionedUnreadAnimation, SourceUse,
-    SourceUseRole, UnreadInfo,
+    ArchiveModelAnimationSummary, ArchiveModelAnimations, EvidenceMode, FieldOrigins, FieldPath,
+    PositionedUnreadAnimation, SourceUse, SourceUseRole, UnreadInfo,
 };
 
 use crate::content_origin::EntryPageSources;
@@ -17,6 +17,16 @@ use p4kx_extraction::model_info::animation_origin_sites::{self, AnimationChunkSi
 
 pub(crate) fn list(request: &ModelItemPage<'_>, path: &str) -> Result<ModelItemsResult, ToolError> {
     let index = request.opened.index();
+    if request.page.evidence == EvidenceMode::ValuesOnly {
+        let (_, unread) = ArchiveModelAnimationSummary::read_values(&index, request.source.name())
+            .map_err(|error| models::converted(path, "a model with its animations", error))?;
+        let values = request
+            .page
+            .slice(&unread)
+            .iter()
+            .map(|row| serde_json::to_value(UnreadInfo::of(row)).map_err(ToolError::from));
+        return request.publish_values(unread.len(), values);
+    }
     let unread = ArchiveModelAnimations::read_unread(&index, request.source.name())
         .map_err(|error| models::converted(path, "a model with its animations", error))?;
     let values = request

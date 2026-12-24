@@ -62,7 +62,11 @@ struct OriginScope {
 
 impl Evidence<'_> {
     fn described(&self, selection: &Selection<'_>, fields: &mut FieldOrigins) -> Result<Identity> {
-        let description = &selection.description;
+        let description = selection
+            .description
+            .proof
+            .as_ref()
+            .ok_or(EvidenceError::MissingHeader)?;
         let origin = description.owner.as_ref();
         let binding = origin.map_or(SourceInput::Unknown, SourceInput::Archive);
         let complete = origin.is_some_and(|source| source.ancestors().all(|step| step.is_some()));

@@ -39,7 +39,12 @@ impl Server {
             let path = capped("path", &params.path, MAX_PATH_LEN)?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("mtl_summary", opened.version(), path);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let (place, inner) = opened.place(path)?;
             material::summary(&place, inner, page)
         })
