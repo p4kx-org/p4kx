@@ -56,6 +56,7 @@ fn check(fault: Fault) -> TestResult {
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     parsed.with_mission_broker_context(CatalogRecordSelection::All, None, |snapshot| {
+        check_values(&parsed, &snapshot)?;
         assert!(matches!(
             snapshot.availability,
             DatasetAvailability::Available
@@ -335,4 +336,54 @@ fn entry(guid: u128, name: &str, fault: Fault) -> TestRecord {
         );
     }
     record
+}
+
+fn check_values(
+    parsed: &ParsedCatalogQueries<'_>,
+    checked: &MissionBrokerContextSnapshot<'_>,
+) -> TestResult {
+    parsed.values_only().with_mission_broker_context(
+        CatalogRecordSelection::All,
+        None,
+        |values| -> TestResult {
+            assert_eq!(
+                values.reward_failures, checked.reward_failures,
+                "observed reward failures"
+            );
+            assert_eq!(
+                values.available_languages, checked.available_languages,
+                "locale reads"
+            );
+            assert_eq!(
+                values.localization_notes, checked.localization_notes,
+                "locale diagnostics"
+            );
+            for row in &values.rows {
+                let owner = values
+                    .owner(row.value.broker())
+                    .ok_or("physical context owner")?;
+                assert_eq!(
+                    owner.header().guid().origin().evidence_mode(),
+                    p4kx_extraction::EvidenceMode::ValuesOnly,
+                    "unassessed owner"
+                );
+            }
+            super::context_values::check(
+                &values,
+                (
+                    &checked.owners,
+                    &checked.rows,
+                    &checked.ship_spawns,
+                    &checked.npc_spawns,
+                    &checked.entity_spawns,
+                    &checked.location_queries,
+                    &checked.game_texts,
+                ),
+                &checked.coverage,
+                &checked.contextual_failures,
+                checked.tag_ancestry_surveyed,
+                &checked.tag_failures,
+            )
+        },
+    )?
 }

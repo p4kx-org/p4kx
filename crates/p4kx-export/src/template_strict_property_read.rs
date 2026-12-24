@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRole, SourceValue, SourcedValue, Value};
+use p4kx_extraction::{SourceValue, SourcedValue, Value};
 
 use crate::catalog_read::original::{OriginalValueFact, OriginalValuePart};
 use crate::scoped_location_link::PropertyReferenceStatus;
@@ -30,7 +30,7 @@ pub(crate) fn read<'fields, 'scope, 'read, 'source>(
             let Value::Struct(source) = owner.value() else {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             };
-            inputs.push(owner.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?);
+            owner.push_selector(OriginalValuePart::ConcreteType, &mut inputs)?;
             if source.type_name() == "MissionProperty" {
                 match field.map(OriginalValueFact::value) {
                     Some(Value::String(_)) => PropertyReferenceStatus::Resolved,

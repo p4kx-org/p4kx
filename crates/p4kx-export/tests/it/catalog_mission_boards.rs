@@ -196,6 +196,7 @@ fn combined_board_candidates_preserve_markers_and_share_summary_indices() -> Tes
         parsed.with_contract_summaries(all, None, |rows| serde_json::to_value(rows.rows))??;
     let payload = parsed.with_board_candidates(all, None, |snapshot| -> TestResult<Value> {
         check_tabs(&snapshot)?;
+        check_candidate_values(&parsed, &snapshot)?;
         Ok(serde_json::to_value(snapshot)?)
     })??;
     assert_eq!(
@@ -214,6 +215,15 @@ fn combined_board_candidates_preserve_markers_and_share_summary_indices() -> Tes
     assert!(capacity.get("sourceUsesRefs").is_none());
     check_local_links(&payload)?;
     let missing = CatalogRecordSelection::RecordIndex(u32::MAX);
+    parsed
+        .values_only()
+        .with_board_candidates(missing, None, |values| {
+            assert!(values.boards.is_empty(), "missing board selection");
+            assert!(
+                !values.summaries.rows.is_empty(),
+                "independent summary selection"
+            );
+        })?;
     parsed.with_board_candidates(missing, None, |snapshot| {
         assert!(
             snapshot.boards.is_empty(),
@@ -344,4 +354,43 @@ fn export(origin: DcbOrigin, filter: Option<&Filter>) -> TestResult<Value> {
     Ok(serde_json::from_slice(
         build_catalog(&archive, options.with_full_provenance())?.json(),
     )?)
+}
+
+fn check_candidate_values(
+    parsed: &p4kx_export::catalog_queries::ParsedCatalogQueries<'_>,
+    checked: &p4kx_export::catalog_queries::BoardCandidateSnapshot<'_, '_>,
+) -> TestResult {
+    use p4kx_export::catalog_queries::CatalogRecordSelection;
+    use p4kx_extraction::EvidenceStatus;
+    let all = CatalogRecordSelection::All;
+    let view = parsed.values_only();
+    let expected =
+        view.with_contract_summaries(all, None, |summary| serde_json::to_value(summary.rows))??;
+    view.with_board_candidates(all, None, |values| -> TestResult {
+        assert!(
+            matches!(values.evidence, EvidenceStatus::Unassessed),
+            "candidate status"
+        );
+        assert!(
+            matches!(values.summaries.evidence, EvidenceStatus::Unassessed),
+            "summary status"
+        );
+        crate::sdk_marker_values::check(&checked.boards, &values.boards)?;
+        assert_eq!(
+            serde_json::to_value(values.summaries.rows)?,
+            expected,
+            "shared summaries"
+        );
+        assert_eq!(values.notice, checked.notice, "Notice links");
+        assert_eq!(
+            serde_json::to_value(values.career)?,
+            serde_json::to_value(&checked.career)?,
+            "Career groups"
+        );
+        assert_eq!(
+            values.unassigned_career, checked.unassigned_career,
+            "unassigned links"
+        );
+        Ok(())
+    })?
 }

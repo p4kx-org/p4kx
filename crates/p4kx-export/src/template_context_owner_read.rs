@@ -29,16 +29,18 @@ pub(crate) fn read<'fields, 'scope, 'read, 'source>(
     }
     let captured = references.observation(owner)?.class_name(input)?;
     if let Some(error) = captured.error {
-        let admission = RecordObservation::capture(input, &captured.record)?;
-        ledger.observe(
-            admission
-                .source(
-                    Some(kind.catalog_kind()),
-                    ExportSourceRole::Dependency,
-                    SourceDisposition::ReadFailed,
-                )?
-                .diagnosed(crate::export_source_failure::diagnosis(&error)),
-        );
+        if input.collects_evidence() {
+            let admission = RecordObservation::capture(input, &captured.record)?;
+            ledger.observe(
+                admission
+                    .source(
+                        Some(kind.catalog_kind()),
+                        ExportSourceRole::Dependency,
+                        SourceDisposition::ReadFailed,
+                    )?
+                    .diagnosed(crate::export_source_failure::diagnosis(&error)),
+            );
+        }
         failures.push(CatalogReadFailure::of(&captured.record, &error));
     }
     Ok(Some(TemplateOwnerProjection {

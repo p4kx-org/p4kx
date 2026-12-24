@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DecimalU64, SourceUseRole, SourceValue, Value};
+use p4kx_extraction::{DecimalU64, Value};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::TemplateDatasetCondition;
-use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
+use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
 use crate::location_condition_kind::LocationConditionKind;
 use crate::schema_fields::every_field_required;
 use crate::source_value_catalog::SourceValueRef;
@@ -124,20 +124,10 @@ pub(crate) fn dataset_conditions<'scope, 'read, 'source>(
                 && matches!(kind, Some(LocationConditionKind::SpecificItems)))
             .then(|| TemplateSpecificItems::read(fields, fact, &value_ref))
             .transpose()?;
-            let mut kind = fact.bind(
-                OriginalValuePart::ConcreteType,
-                SourceValue::Present(kind),
-                SourceUseRole::Selector,
-                true,
-            )?;
-            if fact.collects_evidence() {
-                kind.contribute(
-                    fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?,
-                );
-            }
+            let kind = fact.type_meaning(kind)?;
             Ok(TemplateDatasetCondition {
                 source: value_ref(fact)?,
-                kind: kind.into_cell(fields.sources()),
+                kind,
                 specific_items,
             })
         })

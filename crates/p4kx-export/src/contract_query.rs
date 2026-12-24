@@ -18,8 +18,8 @@ use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 #[path = "contract_board_query.rs"]
 mod board_query;
 pub use board_query::{
-    BoardCandidateSnapshot, CandidateBoard, CandidateCoverage, CandidateFailure,
-    CandidateLocalizationNote, with_board_candidates, with_board_candidates_from,
+    BoardCandidateSnapshot, BoardCandidateValues, CandidateBoard, CandidateCoverage,
+    CandidateFailure, CandidateLocalizationNote, with_board_candidates, with_board_candidates_from,
 };
 
 #[path = "contract_board_index.rs"]

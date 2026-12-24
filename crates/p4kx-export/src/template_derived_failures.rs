@@ -25,25 +25,40 @@ pub(crate) fn retain<'source>(
     if errors.is_empty() {
         return Ok(());
     }
-    let admission = RecordObservation::capture(input, record)?;
+    let admission = input
+        .collects_evidence()
+        .then(|| RecordObservation::capture(input, record))
+        .transpose()?;
     for error in errors {
-        let diagnosis = crate::export_source_failure::diagnosis(error.as_ref());
-        for kind in [
-            Kind::ContractTemplates,
-            Kind::ContractShipSpawns,
-            Kind::ContractNpcSpawns,
-            Kind::ContractEntitySpawns,
-            Kind::ContractLocationQueries,
-        ] {
-            ledger.derived_failure(DerivedFailure::of_subject(
-                admission.subject().clone(),
-                kind,
-                Kind::ContractTemplates,
-                ExportSourceRole::DerivedInput,
-                diagnosis.clone(),
-            )?);
+        if let Some(admission) = &admission {
+            observe(ledger, admission, Kind::ContractTemplates, error.as_ref())?;
         }
         failures.push(CatalogReadFailure::of(record, error.as_ref()));
+    }
+    Ok(())
+}
+
+pub(crate) fn observe(
+    ledger: &mut ExportLedger,
+    admission: &RecordObservation<'_, '_>,
+    family: Kind,
+    error: &(dyn std::error::Error + 'static),
+) -> Result<(), CatalogError> {
+    let diagnosis = crate::export_source_failure::diagnosis(error);
+    for kind in [
+        family,
+        Kind::ContractShipSpawns,
+        Kind::ContractNpcSpawns,
+        Kind::ContractEntitySpawns,
+        Kind::ContractLocationQueries,
+    ] {
+        ledger.derived_failure(DerivedFailure::of_subject(
+            admission.subject().clone(),
+            kind,
+            family,
+            ExportSourceRole::DerivedInput,
+            diagnosis.clone(),
+        )?);
     }
     Ok(())
 }

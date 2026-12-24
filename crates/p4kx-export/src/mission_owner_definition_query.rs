@@ -6,13 +6,12 @@ use p4kx_extraction::{CancelToken, DataForge, Record};
 use super::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::unlocalized_record_query::plan::{
-    self as record_plan, OrderedOwnerPlan, Owner, Plan,
+    self as record_plan, OrderedOwnerPlan, Owner,
 };
 use crate::catalog_query_session;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_template_modules::mission_owner_definition::{self, MissionOwnerDefinition};
-use crate::guid_text::{self, CatalogGuid};
 use crate::mission_flow_owner::FlowOwnerKind;
 use crate::record_read::{self, RecordAdmission};
 use crate::{CatalogError, Kind};
@@ -26,19 +25,6 @@ pub(in crate::build::catalog_queries) fn plan<'source>(
     OrderedOwnerPlan::select(forge, selection, cancel, |record, coverage| {
         admits(record, kind, selection, coverage)
     })
-}
-
-pub(in crate::build::catalog_queries) fn read_owners<'source>(
-    forge: &'source DataForge<'source>,
-    kind: Kind,
-    selection: CatalogRecordSelection,
-    cancel: Option<&CancelToken>,
-) -> Result<Plan<'source>, CatalogError> {
-    let mut plan = Plan::read_with(forge, selection, cancel, None, |record, _, coverage| {
-        Ok(admits(record, kind, selection, coverage))
-    })?;
-    guid_text::sort_by_guid(&mut plan.owners, |owner| CatalogGuid(owner.record.guid()));
-    Ok(plan)
 }
 
 pub(in crate::build::catalog_queries) fn admits(

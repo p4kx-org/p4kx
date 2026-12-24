@@ -115,6 +115,14 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+The same opt-in applies to board candidates, contract scenarios, Template
+contexts and Broker contexts. Candidate links use all canonical summaries
+even for a narrow board selection. Scenario rows retain the reached Faction
+reputation reference. Context queries retain original owners, required
+interpretation failures, reached rewards and on-demand Tag ancestry. They
+skip optional source inspection and dependency assessments. Only the checked
+queries expose incomplete-field lists or coverage.
+
 Values-only Paint compatibility retains typed owner selection, Tag ancestry
 matching, effective vehicle ports and physical aliases. It reports observed
 Record and file failures. Physical indices identify unreadable Paint inputs

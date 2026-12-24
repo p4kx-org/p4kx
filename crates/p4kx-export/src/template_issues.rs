@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use p4kx_extraction::StructValue;
+use p4kx_extraction::{EvidenceMode, StructValue};
 use thiserror::Error;
 
 use crate::catalog_read::original::ExampleBodyReceipt;
@@ -66,7 +66,10 @@ impl TemplateError {
 
 /// Counts unsupported vocabulary by technical category.
 #[derive(Debug, Default)]
-pub(crate) struct Unknowns(Mutex<WarningState>);
+pub(crate) struct Unknowns {
+    state: Mutex<WarningState>,
+    mode: EvidenceMode,
+}
 
 #[derive(Debug, Default)]
 struct WarningState {
@@ -81,6 +84,13 @@ pub(crate) struct UnknownVocabularyReport {
 }
 
 impl Unknowns {
+    pub(crate) fn for_mode(mode: EvidenceMode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
     /// Interprets an authored value and counts an unsupported value by category.
     pub(crate) fn parse<T>(
         &self,
@@ -120,9 +130,9 @@ impl Unknowns {
         example: impl FnOnce() -> Result<Option<ExampleObservation>, CatalogError>,
     ) -> Result<Option<T>, CatalogError> {
         let parsed = parse(stored);
-        if parsed.is_none() {
+        if parsed.is_none() && self.mode == EvidenceMode::Checked {
             let example = example()?;
-            let mut state = crate::export_evidence_lock::lock(&self.0)?;
+            let mut state = crate::export_evidence_lock::lock(&self.state)?;
             let count = state.counts.entry(label()).or_insert(0);
             *count = count
                 .checked_add(1)
@@ -135,7 +145,7 @@ impl Unknowns {
     /// Returns exact category counts and bounded original field examples.
     pub(crate) fn into_report(self) -> Result<UnknownVocabularyReport, CatalogError> {
         let WarningState { counts, evidence } = self
-            .0
+            .state
             .into_inner()
             .map_err(|_| ExportAccountingError::PoisonedEvidence)?;
         let count = counts.values().try_fold(0_usize, |total, count| {
@@ -205,7 +215,7 @@ mod tests {
     fn poisoned_warning_accounting_refuses_both_observation_and_finish() {
         let unknowns = Unknowns::default();
         assert!(
-            export_evidence_lock::poison(&unknowns.0),
+            export_evidence_lock::poison(&unknowns.state),
             "the actual warning lock is poisoned"
         );
         assert!(

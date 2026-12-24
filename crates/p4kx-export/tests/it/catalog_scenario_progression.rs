@@ -31,6 +31,7 @@ fn equal_guid_and_path_scenarios_keep_distinct_physical_owners_and_numbers() -> 
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?;
+    check_scenario_values(&session)?;
     for (row, index, threshold_bits) in [(first, 0, "3f800000"), (second, 1, "40000000")] {
         let full = format!("/contractScenarios/{index}");
         let original = proof::at(&catalog.full, &full)?;
@@ -247,5 +248,32 @@ fn check_completion_pointer(progression: &Value) -> TestResult {
         }),
         "the uninterpreted completion member is retained"
     );
+    Ok(())
+}
+
+fn check_scenario_values(session: &CatalogQuerySession<'_>) -> TestResult {
+    let parsed = session.parsed(None)?;
+    for selection in [
+        CatalogRecordSelection::All,
+        CatalogRecordSelection::RecordIndex(1),
+        CatalogRecordSelection::RecordIndex(u32::MAX),
+    ] {
+        parsed.with_contract_scenarios(selection, None, |checked| -> TestResult {
+            parsed
+                .values_only()
+                .with_contract_scenarios(selection, None, |values| {
+                    assert!(
+                        matches!(values.evidence, p4kx_extraction::EvidenceStatus::Unassessed),
+                        "scenario status"
+                    );
+                    assert_eq!(values.build, checked.build, "selected Archive");
+                    assert_eq!(
+                        values.selection.unreadable_bodies, checked.coverage.unreadable_bodies,
+                        "physical omissions"
+                    );
+                    crate::sdk_marker_values::check(&checked.rows, &values.rows)
+                })?
+        })??;
+    }
     Ok(())
 }

@@ -32,7 +32,13 @@ enum RewardHeaders {
 }
 
 impl RewardHeaders {
-    fn selected(admission: &RecordObservation<'_, '_>) -> Result<Self, CatalogError> {
+    fn selected(
+        input: &OriginalCatalogInput<'_, '_>,
+        admission: &RecordObservation<'_, '_>,
+    ) -> Result<Self, CatalogError> {
+        if !input.collects_evidence() {
+            return Ok(Self::None);
+        }
         let path = admission
             .subject()
             .key()
@@ -69,7 +75,7 @@ impl RewardRead {
         let Some(original) = tree.field("reputationAmount") else {
             return Ok(Self {
                 subject: admission.subject().clone(),
-                headers: RewardHeaders::selected(admission)?,
+                headers: RewardHeaders::selected(input, admission)?,
                 value: SourceValue::Absent,
                 origin: input.collects_evidence().then(|| {
                     (
@@ -102,7 +108,7 @@ impl RewardRead {
             };
             return Ok(Self {
                 subject: admission.subject().clone(),
-                headers: RewardHeaders::selected(admission)?,
+                headers: RewardHeaders::selected(input, admission)?,
                 value,
                 origin: (input.collects_evidence() || role == SourceUseRole::Attempted).then(
                     || {
@@ -133,7 +139,7 @@ impl RewardRead {
         }
         Ok(Self {
             subject: admission.subject().clone(),
-            headers: RewardHeaders::selected(admission)?,
+            headers: RewardHeaders::selected(input, admission)?,
             value: SourceValue::Unreadable,
             origin: Some((
                 context.dataforge().clone(),

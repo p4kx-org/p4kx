@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use p4kx_extraction::{
     EvidenceMode, ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
-    Value,
+    SourcedValue, Value,
 };
 
 use super::{OriginalDatum, OriginalValueFact, OriginalValuePart};
@@ -65,6 +65,23 @@ impl OriginalValueFact<'_, '_, '_> {
             vec![input],
             complete && readable,
         ))
+    }
+
+    /// Binds an interpretation of a concrete Struct type to its selection and conversion.
+    pub(crate) fn type_meaning<T>(&self, meaning: T) -> Result<SourcedValue<T>, CatalogError> {
+        let checked = self.collects_evidence();
+        let inputs: &[SourceUse] = if checked {
+            &[
+                self.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
+                self.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?,
+            ]
+        } else {
+            &[]
+        };
+        Ok(self
+            .scope()
+            .sources()
+            .value(SourceValue::Present(meaning), inputs, checked))
     }
 
     /// Retains an optional selector only for assessed projections.

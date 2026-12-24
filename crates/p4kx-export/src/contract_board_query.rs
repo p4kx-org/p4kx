@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, LocalizationNote};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, EvidenceStatus, Language, LocalizationNote,
+};
 use serde::Serialize;
 
 use super::board_index::{BoardSelection, CareerCandidates, Groups};
 use super::summary::find_item_reward;
-use super::{ContractLocationSet, ContractSummaries, ContractSummary, LocationQuery};
+use super::{
+    ContractLocationSet, ContractSummaries, ContractSummary, ContractSummaryValues, LocationQuery,
+};
 use crate::catalog_queries::equipment::mission_boards::{MissionBoard, MissionBoardSnapshot};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
@@ -111,24 +115,67 @@ impl<'source> BoardCandidateSnapshot<'_, 'source> {
     }
 }
 
-fn snapshot<'read, 'source>(
-    boards: &'read MissionBoardSnapshot<'source>,
-    summaries: &'read ContractSummaries<'source>,
+/// Static board links and summary values without origin or completeness assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct BoardCandidateValues<'read, 'source> {
+    /// Selected board components in source order.
+    pub boards: Vec<CandidateBoard<'read, 'source>>,
+    /// Presence of the board declaration in the original schema.
+    pub board_availability: DatasetAvailability,
+    /// Physical selection failures for the requested boards.
+    pub board_selection: ValueSelection,
+    /// All summaries, their shared lookups and their independent selection facts.
+    pub summaries: ContractSummaryValues<'source>,
+    /// Summary indices for every Notice board.
+    pub notice: Vec<usize>,
+    /// Shared Career groups in first-encounter order.
+    pub career: Vec<CareerCandidates<usize>>,
+    /// Career indices without an explicit handler faction.
+    pub unassigned_career: Vec<usize>,
+    /// Origin and dependency assessment status for both reads.
+    pub evidence: EvidenceStatus,
+}
+
+struct Candidates<'read, 'source> {
+    boards: Vec<CandidateBoard<'read, 'source>>,
+    groups: Groups<usize>,
+}
+
+fn candidates<'read, 'source>(
+    boards: &'read [MissionBoard<'source>],
+    summaries: &[ContractSummary<'_>],
     cancel: Option<&CancelToken>,
-) -> Result<BoardCandidateSnapshot<'read, 'source>, CatalogError> {
+) -> Result<Candidates<'read, 'source>, CatalogError> {
     let mut groups = Groups::default();
-    for (index, row) in summaries.rows.iter().enumerate() {
+    for (index, row) in summaries.iter().enumerate() {
         checkpoint(cancel)?;
         groups.insert(row, index);
     }
-    let mut selected = Vec::with_capacity(boards.rows().len());
-    for board in boards.rows() {
+    let mut selected = Vec::with_capacity(boards.len());
+    for board in boards {
         checkpoint(cancel)?;
         selected.push(CandidateBoard {
             board,
             selection: groups.select(board),
         });
     }
+    Ok(Candidates {
+        boards: selected,
+        groups,
+    })
+}
+
+fn snapshot<'read, 'source>(
+    boards: &'read MissionBoardSnapshot<'source>,
+    summaries: &'read ContractSummaries<'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<BoardCandidateSnapshot<'read, 'source>, CatalogError> {
+    let Candidates {
+        boards: selected,
+        mut groups,
+    } = candidates(boards.rows(), &summaries.rows, cancel)?;
     Ok(BoardCandidateSnapshot {
         version: 1,
         build: summaries.build.as_ref().map(Into::into),
@@ -226,6 +273,38 @@ impl ParsedCatalogQueries<'_> {
         self.with_mission_boards(selection, cancel, |boards| {
             self.with_contract_summaries(CatalogRecordSelection::All, cancel, |summaries| {
                 snapshot(&boards, &summaries, cancel).map(inspect)
+            })?
+        })?
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies static candidates with zero-based links into the same response's summaries.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_board_candidates<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(BoardCandidateValues<'_, '_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.with_mission_boards(selection, cancel, |boards| {
+            self.with_contract_summaries(CatalogRecordSelection::All, cancel, |summaries| {
+                let Candidates {
+                    boards: selected,
+                    mut groups,
+                } = candidates(&boards.rows, &summaries.rows, cancel)?;
+                Ok(inspect(BoardCandidateValues {
+                    boards: selected,
+                    board_availability: boards.availability,
+                    board_selection: boards.selection,
+                    summaries,
+                    career: groups.ordered_career(),
+                    notice: groups.notice,
+                    unassigned_career: groups.unassigned,
+                    evidence: EvidenceStatus::Unassessed,
+                }))
             })?
         })?
     }
