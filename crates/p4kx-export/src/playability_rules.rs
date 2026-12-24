@@ -38,6 +38,7 @@ const MISSION_PREFIXES: [&str; 2] = [
     "libs/foundry/records/entities/scitem/missionstorage/",
 ];
 
+#[derive(Clone, Copy)]
 enum Found {
     Crewed(Guid),
     Unmanned(Guid),
@@ -83,6 +84,38 @@ impl Evidence {
             .flatten()
             .collect();
         Self::gather(found, |failure: &CatalogFailure| failure.guid)
+    }
+
+    fn read_values(
+        records: &[Record<'_>],
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self, CatalogError> {
+        let mut trees = TreeBuilder::new();
+        let mut evidence = Self::default();
+        for record in records {
+            crate::catalog_query_session::checkpoint(cancel)?;
+            if evidence_record(record) {
+                match trees.build(record) {
+                    Ok(tree) => evidence.include(project_evidence(&tree)),
+                    Err(_) => {
+                        evidence.unreadable.insert(record.guid());
+                    }
+                }
+            }
+        }
+        Ok(evidence)
+    }
+
+    fn include(&mut self, found: Option<Found>) {
+        match found {
+            Some(Found::Crewed(guid)) => {
+                self.crewed.insert(guid);
+            }
+            Some(Found::Unmanned(guid)) => {
+                self.unmanned.insert(guid);
+            }
+            None => {}
+        }
     }
 
     /// Reads playability dependencies and retains their actual canonical field inspections.
@@ -169,13 +202,7 @@ impl Evidence {
         let mut failures = Vec::new();
         for result in found {
             match result {
-                Ok(Some(Found::Crewed(guid))) => {
-                    evidence.crewed.insert(guid);
-                }
-                Ok(Some(Found::Unmanned(guid))) => {
-                    evidence.unmanned.insert(guid);
-                }
-                Ok(None) => {}
+                Ok(found) => evidence.include(found),
                 Err(failure) => {
                     evidence.unreadable.insert(guid(&failure));
                     failures.push(failure);

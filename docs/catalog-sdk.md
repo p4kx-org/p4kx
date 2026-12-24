@@ -1286,6 +1286,22 @@ ledger and the final source inventory. It retains the original input and
 type checks needed to read declared components safely. Calling a checked
 method within the callback or after it still performs its usual checks.
 
+### Ship index values
+
+Use `parsed.values_only().with_ship_index(selection, cancel, inspect)` to
+preview physical Ships. For all Ships and curated Store mappings together,
+use `parsed.values_only().with_ship_index_and_store_slugs(cancel, inspect)`.
+Both callbacks receive `ship_index::ShipIndexValues`. Match public names by
+reference and retain the physical Record index when a GUID has aliases.
+
+The preview resolves playability and the default Loadout. It skips the
+dependency ledger, mount provenance, coverage assessment and source inventory.
+The result lists failed roots separately from unreadable headers and bodies.
+There is no completeness flag. A missing playability decision is `None`.
+A measured cargo amount can be partial even with zero reported grid issues.
+`installed_scu` includes dedicated storage. Only `freight_scu` describes
+ordinary freight. Use a checked query to certify capacities for loading.
+
 ### Standalone Store values
 
 Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`

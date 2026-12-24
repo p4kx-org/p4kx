@@ -299,24 +299,14 @@ fn mount_purpose(
         .observe_header(RecordHeaderField::RecordName, SourceUseRole::Selector)?;
     let class = uses.origin(&[header], true);
     let mut operands = vec![&class, target, flag.origin(), storage];
-    let Some(source) = capacity else {
+    let Some(policy) = capacity.and_then(|source| source.storage_policy(&mut operands)) else {
         return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
     };
-    operands.push(source.record_index.origin());
-    let Some(selection) = &source.storage else {
-        return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
-    };
-    operands.push(&selection.identity);
-    let Some(policy) = &selection.ordinary else {
-        return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
-    };
-    let mining = if flag.state() == SourceValueState::Absent {
+    if flag.state() == SourceValueState::Absent {
         operands.push(policy.origin());
-        (policy.value() == Some(&true)).then_some(false)
-    } else {
-        flag.value().copied()
-    };
-    Ok(uses.value_with_origins(CargoPurpose::classify(node.class_name(), mining), &operands)?)
+    }
+    let purpose = CargoPurpose::from_storage(node.class_name(), flag, policy);
+    Ok(uses.value_with_origins(purpose, &operands)?)
 }
 
 fn position_port<'a>(

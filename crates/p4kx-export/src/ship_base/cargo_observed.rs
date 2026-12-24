@@ -129,14 +129,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             Ok(index) => self.root = Some(index),
             Err(error) => self.error = Some(error),
         }
-        self.unresolved_loadout = unresolved(root);
-        self.unresolved_cargo = self.unresolved_loadout;
-        for entry in entries {
-            if entry.entity().is_none_or(unresolved) {
-                self.unresolved_loadout = true;
-                self.unresolved_cargo |= entry.entity().is_some() || declared_cargo_port(entry);
-            }
-        }
+        (self.unresolved_loadout, self.unresolved_cargo) = unresolved_ports(root, entries);
     }
 
     fn root_index(
@@ -299,6 +292,18 @@ impl<'read, 'source> Observation<'read, 'source> {
             unresolved_loadout: self.unresolved_loadout,
         })
     }
+}
+
+pub(super) fn unresolved_ports(root: &EntityNode, entries: &[LoadoutEntry<'_>]) -> (bool, bool) {
+    let mut loadout = unresolved(root);
+    let mut cargo = loadout;
+    for entry in entries {
+        if entry.entity().is_none_or(unresolved) {
+            loadout = true;
+            cargo |= entry.entity().is_some() || declared_cargo_port(entry);
+        }
+    }
+    (loadout, cargo)
 }
 
 fn unresolved(node: &EntityNode) -> bool {

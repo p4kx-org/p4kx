@@ -40,7 +40,8 @@ use crate::build::source;
 use crate::guid_text::CatalogGuid;
 use crate::{CatalogFailure, CatalogProgress};
 
-pub(crate) use cargo::Observation as ShipCargoObservation;
+pub use cargo::ShipCargoValues;
+pub(crate) use cargo::{GridValues, Observation as ShipCargoObservation};
 pub use cargo::{ShipCargoMountSource, ShipCargoSource};
 pub use evidence::ShipBaseEvidence;
 pub(crate) use evidence::{ShipSize, SizeSourceOrigins};

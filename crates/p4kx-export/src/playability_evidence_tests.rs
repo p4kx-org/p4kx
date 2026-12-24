@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::DataForge;
+use p4kx_extraction::{CancelToken, DataForge};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
 use crate::export_diagnostic::{ExportDiagnosticCode, ExportSourceRole};
 use crate::export_ledger::SourceDisposition;
-use crate::{HealthText, Kind};
+use crate::{CatalogError, HealthText, Kind};
 
 use super::Evidence;
 
@@ -29,6 +29,17 @@ fn catalog_and_variant_evidence_share_the_same_successful_projection() -> TestRe
     let forge = DataForge::open(&bytes)?;
     let records: Vec<_> = forge.records().collect();
     let (legacy, failures) = Evidence::read(&records);
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert!(
+        matches!(
+            Evidence::read_values(&records, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ),
+        "stop before the first alias"
+    );
+    let values = Evidence::read_values(&records, None)?;
+    assert_eq!(values.unmanned, legacy.unmanned, "serial manifest decision");
     let (catalog, catalog_failures, ledger) = Evidence::read_catalog(&records, None)?;
     assert!(
         failures.is_empty() && catalog_failures.is_empty(),
@@ -72,6 +83,11 @@ fn failed_manifest_reads_retain_exact_dependency_identities() -> TestResult {
     let forge = DataForge::open(&bytes)?;
     let records: Vec<_> = forge.records().collect();
     let (evidence, failures, ledger) = Evidence::read_catalog(&records, None)?;
+    let values = Evidence::read_values(&records, None)?;
+    assert_eq!(
+        values.unreadable, evidence.unreadable,
+        "manifest read failures"
+    );
     let source = ledger.sources.first().ok_or("failed dependency missing")?;
     assert_eq!(
         source.disposition,

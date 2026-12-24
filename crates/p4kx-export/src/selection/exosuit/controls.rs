@@ -185,9 +185,14 @@ fn controls_seat(seat: &StructValue<'_>, record: &Record<'_>) -> bool {
 }
 
 pub(crate) fn supported(tree: &RecordTree<'_>) -> bool {
-    Exosuit::from_header(tree.record_path(), tree.name(), tree.type_name()).is_some_and(|exosuit| {
-        matches!(Control::read(exosuit, tree.root()), ControlRead::Present(_))
-    })
+    Exosuit::from_header(tree.record_path(), tree.name(), tree.type_name())
+        .is_some_and(|exosuit| exosuit.supports_control(tree))
+}
+
+impl Exosuit {
+    pub(crate) fn supports_control(self, tree: &RecordTree<'_>) -> bool {
+        matches!(Control::read(self, tree.root()), ControlRead::Present(_))
+    }
 }
 
 pub(crate) fn admit(exosuit: Exosuit, record: &Record<'_>) -> bool {

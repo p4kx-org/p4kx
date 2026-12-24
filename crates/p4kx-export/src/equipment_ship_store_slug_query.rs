@@ -9,7 +9,8 @@ use p4kx_extraction::{
 
 use super::ShipSourceSnapshot;
 use super::read::Query;
-use crate::catalog_queries::ship_index::ShipIndexSnapshot;
+use crate::catalog_queries::ValuesOnly;
+use crate::catalog_queries::ship_index::{ShipIndexSnapshot, ShipIndexValues};
 use crate::catalog_queries::unlocalized_record_query::plan::Plan;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
@@ -227,6 +228,39 @@ impl ParsedCatalogQueries<'_> {
                 }))
             })?
         })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Resolves Store slugs over unassessed Ship values in one pass.
+    /// Missing targets can reflect unobserved dependencies.
+    ///
+    /// # Errors
+    /// Returns mapping, input, Archive-change or cancellation errors.
+    pub fn with_ship_index_and_store_slugs<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipIndexValues<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        catalog_query_session::checkpoint(cancel)?;
+        self.with_index_mapping(&StoreSlugs::embedded()?, cancel, inspect)
+    }
+
+    fn with_index_mapping<T>(
+        &self,
+        mapping: &StoreSlugs,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipIndexValues<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        self.with_ship_index(CatalogRecordSelection::All, cancel, |snapshot| {
+            let identities = snapshot
+                .rows
+                .iter()
+                .map(|row| Ok((row.guid, row.class_name)));
+            let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
+            catalog_query_session::checkpoint(cancel)?;
+            Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
+        })?
     }
 }
 

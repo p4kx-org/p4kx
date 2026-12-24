@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use p4kx_extraction::{
-    SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue, is_placeholder_key,
+    EvidenceMode, SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+    is_placeholder_key,
 };
 
 #[path = "catalog_protected_key.rs"]
@@ -40,7 +41,7 @@ struct Pending<'source> {
     key: &'source str,
     payloads: Vec<SourceUse>,
     selectors: Vec<SourceUse>,
-    lookup: Lookup,
+    lookup: Option<Lookup>,
 }
 
 #[derive(Default)]
@@ -146,6 +147,20 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         let &Value::Locale(key) = fact.value() else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
+        if self.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+            let mut state = crate::export_evidence_lock::lock(&self.registry.state)?;
+            state
+                .pending
+                .entry((domain, key))
+                .or_insert_with(|| Pending {
+                    key,
+                    payloads: Vec::new(),
+                    selectors: Vec::new(),
+                    lookup: None,
+                });
+            drop(state);
+            return Ok(identifier(domain, key));
+        }
         let payload = fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?;
         let selector = fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
         self.register_uses(domain, key, payload, selector)?;
@@ -268,6 +283,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
                 Lookup::Placeholder
             } else {
                 row.lookup
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?
             };
             lookup.recount(self.texts);
             coverage.record(owner, lookup);
@@ -314,7 +330,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
                 key,
                 payloads: Vec::new(),
                 selectors: Vec::new(),
-                lookup,
+                lookup: Some(lookup),
             });
         row.payloads.push(payload);
         row.selectors.push(selector);

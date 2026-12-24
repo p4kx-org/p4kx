@@ -92,15 +92,17 @@ in the result schema. Field source-use references, source-set completeness and
 physical proof inventories belong to the Full Catalog export.
 
 A caller may explicitly choose the values-only view for resolved slots,
-standalone Store slugs, the part index and physical equipment components on a
-parsed SDK session. It preserves physical selection, language and ordering.
+standalone Store slugs, the Ship index with or without Store slugs, the part
+index and physical equipment components on a parsed SDK session. It preserves
+physical selection, language and ordering. The Ship index reports observed
+cargo values and root failures without certifying the storage totals.
 Component reads retain the typed fields and declaration availability. They
 skip the configuration audit and inventory receipt. Both the component result
 and its field origins explicitly report `unassessed`.
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry
-selection diagnostics and, for slots, root failures. Neither the presence of
+selection diagnostics and, for slots and Ships, root failures. Neither the presence of
 values nor an empty list of failures establishes a complete or unencrypted
 source set.
 The choice is local to the view. Archive binding, change detection, access rules,

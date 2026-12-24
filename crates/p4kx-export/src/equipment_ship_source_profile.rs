@@ -122,7 +122,7 @@ impl Profile for Index {
             context.cancel,
         )?;
         let resolved = context.pool.read_index_cargo(
-            &fields.aggregate,
+            &fields.details.aggregate,
             admission.record(),
             &owner.tree,
             ledger,
@@ -138,7 +138,7 @@ impl Profile for Index {
             ExportSourceRole::Selected,
             admission,
             &owner.tree,
-            fields.notes,
+            fields.details.notes,
             ledger,
         )?;
         let naming = RecordNaming::read(&owner.tree, context.input.origins())?;
@@ -156,7 +156,7 @@ impl Profile for Index {
             name: fields.name,
             manufacturer_guid: fields.manufacturer_guid,
             attachment_tags: fields.attachment_tags,
-            playability: fields.playability,
+            playability: fields.details.playability,
             cargo_scu: cargo.scu().clone(),
             cargo_by_use: cargo.by_use().clone(),
             cargo_scu_complete: cargo.scu_complete(),

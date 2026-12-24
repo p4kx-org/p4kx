@@ -3,11 +3,13 @@
 
 //! Physical Ship identities, localized names, playability and cargo totals.
 
-use p4kx_extraction::{Guid, SourcedValue};
+use super::{DatasetAvailability, ValueSelection};
+pub use crate::ship_base::ShipCargoValues;
+use p4kx_extraction::{Build, EvidenceStatus, Guid, Language, LocalizationNote, SourcedValue};
 
 use super::equipment::{EquipmentSnapshot, ShipSourceDependencyCoverage};
 use crate::Playability;
-use crate::catalog_text_contract::PublicNameRef;
+use crate::catalog_text_contract::{CanonicalText, PublicNameRef};
 use crate::ship_base::CargoByUse;
 
 /// Ship index rows and the public names reached by the selected Records.
@@ -96,6 +98,57 @@ impl<'source> ShipIndexRow<'source> {
     pub const fn cargo_grids_with_issue(&self) -> &SourcedValue<u64> {
         &self.cargo_grids_with_issue
     }
+}
+
+/// Compact Ship rows with local names and no dependency or source assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct ShipIndexValues<'source> {
+    /// Build of the Archive.
+    pub build: Option<Build>,
+    /// Presence of the entity declaration or selected rows.
+    pub availability: DatasetAvailability,
+    /// Physical Ships in the same order as the checked index.
+    pub rows: Vec<ShipIndexValue<'source>>,
+    /// Public names reached by the selected Ships.
+    pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
+    /// Requested languages in query order.
+    pub requested_languages: Vec<Language>,
+    /// Requested languages with available files.
+    pub available_languages: Vec<Language>,
+    /// Problems encountered reading the selected translations.
+    pub localization_notes: Vec<LocalizationNote>,
+    /// Physical selection diagnostics.
+    pub selection: ValueSelection,
+    /// Selected Records whose root Loadout failed to resolve.
+    pub failed_roots: Vec<u32>,
+    /// Values cannot certify completeness or unencrypted inputs.
+    pub evidence: EvidenceStatus,
+}
+
+/// Physical Ship identity and selected game values.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ShipIndexValue<'source> {
+    /// Physical index within this DataForge.
+    pub record_index: u32,
+    /// Original GUID, which may occur on multiple Records.
+    pub guid: Guid,
+    /// Normalized class name.
+    pub class_name: &'source str,
+    /// Name reference into the result's public names.
+    pub name: SourcedValue<PublicNameRef>,
+    /// Manufacturer declared by the vehicle.
+    pub manufacturer_guid: SourcedValue<Guid>,
+    /// Unsplit attachment tags.
+    pub attachment_tags: SourcedValue<&'source str>,
+    /// Playability when a decision was possible.
+    pub playability: Option<Playability>,
+    /// Reached capacities, potentially partial even when present.
+    pub cargo: ShipCargoValues,
+    /// Source and dependency checks skipped for this Ship.
+    pub evidence: EvidenceStatus,
 }
 
 #[cfg(test)]

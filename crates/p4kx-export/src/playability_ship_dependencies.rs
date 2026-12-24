@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{CancelToken, Guid, Record, RecordTree};
+use p4kx_extraction::{CancelToken, EvidenceMode, Guid, Record, RecordTree};
 
 use super::{Evidence, manifest_guid, tag_guids};
 use crate::CatalogError;
@@ -88,6 +88,10 @@ fn read_targets(
         records.extend(input.forge().records_by_guid(*guid));
     }
     records.sort_by_key(Record::index);
+    if input.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        let evidence = Evidence::read_values(&records, cancel)?;
+        return Ok((evidence, ExportLedger::default()));
+    }
     let (evidence, _, ledger) = Evidence::read_captured(&records, input, cancel)?;
     Ok((evidence, ledger))
 }
