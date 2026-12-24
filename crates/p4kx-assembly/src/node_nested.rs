@@ -61,7 +61,7 @@ impl LoadoutResolver<'_> {
         walk: &mut Walk,
         issues: &mut Vec<LoadoutError>,
     ) -> Vec<PortNode> {
-        if self.observation_stopped() {
+        if walk.interrupt_if(self.stopped()) {
             return Vec::new();
         }
         let Some(loadout) = loadout else {
@@ -82,7 +82,7 @@ impl LoadoutResolver<'_> {
         let mut ports = Vec::new();
         walk.nesting = walk.nesting.saturating_add(1);
         for entry in entries.specs() {
-            if self.observation_stopped() {
+            if walk.interrupt_if(self.stopped()) {
                 break;
             }
             walk.enter(&entry.port);

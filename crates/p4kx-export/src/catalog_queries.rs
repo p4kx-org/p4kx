@@ -148,6 +148,9 @@ pub mod equipment;
 pub mod part_index;
 pub mod ship_index;
 pub mod slot_owner;
+mod slot_values;
+mod values_only;
+pub use values_only::ValuesOnly;
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
