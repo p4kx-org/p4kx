@@ -177,6 +177,53 @@ fn interior_stream_reads_keep_each_physical_declaration_in_order() -> TestResult
 }
 
 #[test]
+fn values_only_skips_field_and_entry_observations_without_changing_reads() -> TestResult<()> {
+    use crate::catalog_read::original::{EntryCapture, OriginalValueFact};
+
+    for layout in [Layout::Encrypted, Layout::Siblings, Layout::Failed] {
+        let (_folder, archive) = fixture(layout)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let fields = OriginalValueFact::observation_count();
+        let entries = EntryCapture::optional_observation_count();
+        let (values, reads) =
+            observe(|| parsed.values_only().read_ship_facility_placements(0, None))?;
+        assert_eq!(
+            EntryCapture::optional_observation_count(),
+            entries,
+            "no optional Entry observations"
+        );
+        assert_eq!(
+            OriginalValueFact::observation_count(),
+            fields,
+            "no optional field observations"
+        );
+        let (checked, control) = observe(|| parsed.read_ship_facility_placements(0, None))?;
+        assert_eq!(
+            reads, control,
+            "physical Entry reads including failed streams"
+        );
+        assert_eq!(values.rows().len(), checked.rows.len(), "same placements");
+        assert!(
+            EntryCapture::optional_observation_count() > entries,
+            "checked Entry observations"
+        );
+        assert!(
+            OriginalValueFact::observation_count() > fields,
+            "checked field observations"
+        );
+        let (_, ports) = observe(|| {
+            parsed
+                .values_only()
+                .read_loadout_facility_placements(0, None)
+        })?;
+        assert!(ports.is_empty(), "Loadout-only projection opens no rooms");
+    }
+    Ok(())
+}
+
+#[test]
 fn cancellation_after_the_first_projection_precedes_the_next_declaration() -> TestResult<()> {
     let (_folder, archive) = fixture(Layout::Adjacent)?;
     let session =

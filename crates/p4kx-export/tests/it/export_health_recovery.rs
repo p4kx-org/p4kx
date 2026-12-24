@@ -167,6 +167,43 @@ fn recovered_directory_can_be_incomplete_without_any_loadout_owner_failures() ->
 }
 
 #[test]
+fn recovered_directory_preserves_facility_absence_and_unreadable_loadout_states() -> TestResult {
+    use p4kx_extraction::SourceValueState::{Absent, Unreadable};
+
+    let (_directory, archive) = archive(true)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    for index in [0, u32::MAX] {
+        let checked = parsed.read_facility_interior_coverage(index, None)?;
+        assert_eq!(checked.root_state, Absent, "non-Ship or missing Record");
+        assert_eq!(checked.loadout_state, Unreadable, "recovered directory");
+        for coverage in [
+            values.read_facility_interior_coverage(index, None)?,
+            values
+                .read_facility_interior_placements(index, None)?
+                .coverage,
+            values.read_ship_facility_placements(index, None)?.coverage,
+        ] {
+            assert_eq!(coverage.root_state, checked.root_state, "same root state");
+            assert_eq!(
+                coverage.loadout_state, checked.loadout_state,
+                "same Loadout state"
+            );
+        }
+        let ports = parsed.read_loadout_facility_placements(index, None)?;
+        assert_eq!(ports.loadout_state, Absent, "Loadout-only absence");
+        let projected = values.read_loadout_facility_placements(index, None)?;
+        assert_eq!(
+            projected.coverage.loadout_state, ports.loadout_state,
+            "same Loadout-only state"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn an_actual_recovered_directory_refuses_normal_in_memory_publication() -> TestResult {
     let (_directory, archive) = archive(true)?;
     let result = build_catalog(

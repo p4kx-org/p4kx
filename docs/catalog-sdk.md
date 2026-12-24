@@ -5312,6 +5312,39 @@ Each Ship is resolved once and shared configuration dependencies are reused with
 Use the decoded-Entry form or the equivalent session and parsed-view methods to reuse
 inputs. Check terminal coverage before committing callback output.
 
+### Values-only facility reads
+
+Use `parsed.values_only()` with the same physical Ship selector and cancellation
+token as the checked reads. For a fleet visit, supply the token and a fallible
+callback. The visitor delivers one `FacilityPlacementValues` per admitted Ship
+in canonical Loadout order, including empty owners and failed resolutions.
+
+| Read | Fleet visit | Scope |
+| --- | --- | --- |
+| `read_loadout_facility_placements` | `visit_loadout_facility_placements` | Loadout ports only |
+| `read_facility_interior_placements` | `visit_facility_interior_placements` | Direct and attached rooms |
+| `read_ship_facility_placements` | `visit_ship_facility_placements` | Loadout ports followed by rooms |
+| `read_facility_interior_coverage` | — | Room declarations and findings without model helpers |
+
+Placement results expose `rows()`, `availability` and `configuration_read_failures`.
+Their `coverage` and the coverage-only result share `FacilityInteriorCoverageValues`.
+Inspect `scope`, `ship_record_index`, `root_state`, `loadout_state`, `loadout_selection`,
+`resolution_error`, `loadout_issues` and `room_read_failures` there. The room
+`rows()` retain physical occurrences and traversal findings. Both accessors borrow
+the rows to keep unassessed data separate from checked receipts. The Loadout-only
+scope leaves room rows empty because it does not open rooms. The failure lists
+retain unreadable Records and malformed component slots alongside any usable
+siblings. A recovered directory can leave `loadout_state` unreadable for an
+absent root when rooms are requested. Loadout-only reads keep it absent.
+
+`FacilityValueSummary` reports delivered counts, fleet selection, failed
+roots and owners with resolver issues. Each result carries `unassessed`
+evidence even when no rows were returned. The SDK serializes root resolution
+errors by kind. Only the checked view can establish dependency completeness
+or supply the versioned ship facilities response.
+
+### Checking Loadout placements
+
 For complete-visit acceptance, run the ignored tests
 `installed_all_loadout_facility_placements_cold_visit` and
 `installed_all_loadout_facility_placements_match_retained_complete_catalog`

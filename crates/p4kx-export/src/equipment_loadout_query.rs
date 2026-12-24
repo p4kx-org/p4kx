@@ -35,10 +35,11 @@ pub use facility_placements::{
 #[path = "equipment_facility_interior_query.rs"]
 mod facility_interiors;
 pub use facility_interiors::{
-    FacilityInteriorCoverageSnapshot, FacilityInteriorPlacementSnapshot,
-    FacilityInteriorPlacementVisitSummary, InteriorChild, InteriorChildPosition,
-    InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind,
-    InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
+    FacilityInteriorCoverageSnapshot, FacilityInteriorCoverageValues,
+    FacilityInteriorPlacementSnapshot, FacilityInteriorPlacementVisitSummary,
+    FacilityPlacementScope, FacilityPlacementValues, FacilityValueSummary, InteriorChild,
+    InteriorChildPosition, InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding,
+    InteriorFindingKind, InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
     ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
     read_facility_interior_coverage, read_facility_interior_coverage_from,
     read_facility_interior_placements, read_facility_interior_placements_from,

@@ -33,6 +33,8 @@ mod scoped_coverage;
 mod scoped_placement;
 #[path = "catalog_facility_ship_frame.rs"]
 mod ship_frame;
+#[path = "catalog_facility_values.rs"]
+mod values;
 #[path = "catalog_facility_interior_visit_sdk.rs"]
 mod visit_placement;
 

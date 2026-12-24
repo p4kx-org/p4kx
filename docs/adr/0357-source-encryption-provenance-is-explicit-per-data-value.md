@@ -115,6 +115,15 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Values-only facility queries use the same physical Loadout links, room
+declarations, Archive ancestry checks, class selection and model transform
+validation. They retain attempted reads, unresolved targets and traversal
+findings. They skip field attribution, dependency assessments and source
+inventory finalization. A room occurrence identifies an observed position.
+Its presence or an empty list of findings cannot establish complete coverage.
+The SDK labels each owner and fleet summary as unassessed and reserves the
+versioned Ship placement response for checked queries.
+
 The same opt-in applies to board candidates, contract scenarios, Template
 contexts and Broker contexts. Candidate links use all canonical summaries
 even for a narrow board selection. Scenario rows retain the reached Faction

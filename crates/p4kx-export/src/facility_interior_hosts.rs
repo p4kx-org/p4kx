@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{SourceUse, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUse, SourcedValue};
 
 use super::super::facility_instance::ShipContext;
 use super::super::item_component_owner::ComponentOwner;
@@ -92,14 +92,14 @@ pub(super) struct RoomHost<'host> {
 }
 
 pub(super) struct RoomSelection<'source> {
-    file: &'source SourceUse,
+    file: Option<&'source SourceUse>,
     attachment: Option<&'source RoomAttachment>,
     pub(super) frame: Option<RoomFrame<'source>>,
 }
 
 impl RoomSelection<'_> {
     pub(super) fn inputs(&self) -> impl Iterator<Item = &SourceUse> {
-        std::iter::once(self.file).chain(
+        self.file.into_iter().chain(
             self.attachment
                 .into_iter()
                 .flat_map(|attachment| &attachment.selectors),
@@ -180,9 +180,11 @@ impl RoomSlot<'_> {
         };
         let mut observed = InteriorRoomCoverage::declared(identity, self.file);
         if let Some(&path) = self.file.value().filter(|path| !path.trim().is_empty()) {
-            let file = self
-                .selector
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            if self.selector.is_none()
+                && project.origins.uses.evidence_mode() == EvidenceMode::Checked
+            {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            }
             let attached = host.attachment.is_some();
             let emits_facilities = models.is_some();
             let helper = models
@@ -190,7 +192,7 @@ impl RoomSlot<'_> {
                 .transpose()?
                 .flatten();
             let selection = RoomSelection {
-                file,
+                file: self.selector,
                 attachment: host.attachment,
                 frame: emits_facilities
                     .then(|| RoomFrame::read(attached, self.vehicle, helper.as_ref())),
