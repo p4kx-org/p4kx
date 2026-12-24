@@ -6,11 +6,12 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Args;
-use p4kx_export::catalog_queries::equipment::read_ship_facility_placements;
-use p4kx_extraction::ProvenanceMode;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
-use super::query_output::{StagedJson, require_markers};
-use crate::{catalog_input, extract::cancel_on_interrupt, key};
+use super::query_output::{self, StagedJson, VersionedValues};
+use crate::cli_provenance::ProvenanceArg;
+use crate::{catalog_input, exit};
 
 #[derive(Debug, Args)]
 pub(crate) struct ShipArgs {
@@ -21,13 +22,41 @@ pub(crate) struct ShipArgs {
     record_index: u32,
 }
 
-pub(crate) fn run(args: &ShipArgs, compact: bool, mode: ProvenanceMode) -> Result<ExitCode> {
-    require_markers(mode)?;
-    let archive = key::open(&args.archive)?;
-    let cancel = cancel_on_interrupt()?;
-    let snapshot = read_ship_facility_placements(&archive, args.record_index, Some(&cancel))
+pub(super) fn run(args: &ShipArgs, compact: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    query_output::run(
+        &args.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        args.record_index,
+        compact,
+        mode,
+        stage,
+    )
+}
+
+fn stage(
+    session: &CatalogQuerySession<'_>,
+    record_index: u32,
+    cancel: &CancelToken,
+    output: &mut StagedJson,
+    mode: EvidenceMode,
+) -> Result<u8> {
+    let parsed = session
+        .parsed(Some(cancel))
         .map_err(catalog_input::into_anyhow)?;
-    let mut output = StagedJson::new(compact)?;
-    output.write(&snapshot)?;
-    output.publish()
+    match mode {
+        EvidenceMode::Checked => {
+            let snapshot = parsed
+                .read_ship_facility_placements(record_index, Some(cancel))
+                .map_err(catalog_input::into_anyhow)?;
+            output.write(&snapshot)?;
+        }
+        EvidenceMode::ValuesOnly => {
+            let snapshot = parsed
+                .values_only()
+                .read_ship_facility_placements(record_index, Some(cancel))
+                .map_err(catalog_input::into_anyhow)?;
+            output.write(&VersionedValues::new(snapshot))?;
+        }
+    }
+    Ok(exit::SUCCESS)
 }

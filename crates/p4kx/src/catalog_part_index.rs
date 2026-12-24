@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::part_index::{PartIndexEntry, PartValueSummary}
 use p4kx_export::catalog_queries::{
     CatalogQuerySession, CatalogRecordSelection, DatasetAvailability, QueryBuild,
 };
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 use serde::Serialize;
 
 use super::query_output::{self, Rows, StagedJson};
@@ -15,7 +15,6 @@ use crate::json::Unassessed;
 use crate::{catalog_input, exit};
 
 const CHECKED_VERSION: u8 = 1;
-const VALUES_VERSION: u8 = 2;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,7 +76,11 @@ pub(super) fn stage(
     selection: CatalogRecordSelection,
     cancel: &CancelToken,
     output: &mut StagedJson,
+    mode: EvidenceMode,
 ) -> Result<u8> {
+    if mode == EvidenceMode::ValuesOnly {
+        return stage_values(session, selection, cancel, output);
+    }
     let parsed = session
         .parsed(Some(cancel))
         .map_err(catalog_input::into_anyhow)?;
@@ -108,7 +111,7 @@ pub(super) fn stage(
     })
 }
 
-pub(super) fn stage_values(
+fn stage_values(
     session: &CatalogQuerySession<'_>,
     selection: CatalogRecordSelection,
     cancel: &CancelToken,
@@ -133,7 +136,7 @@ pub(super) fn stage_values(
         || !items.selection.unreadable_bodies.is_empty();
     rows.finish(&summary(
         session,
-        VALUES_VERSION,
+        query_output::VALUES_VERSION,
         Unassessed::new(Values { items }),
     ))?;
     Ok(if failed {
@@ -152,7 +155,7 @@ mod tests {
     use p4kx_export::catalog_queries::{
         CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
     };
-    use p4kx_extraction::{Archive, ArchiveWatch, CancelToken};
+    use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, EvidenceMode};
     use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct};
 
     use super::StagedJson;
@@ -160,8 +163,10 @@ mod tests {
 
     #[test]
     fn cancelled_or_changed_input_aborts_before_publication() -> anyhow::Result<()> {
-        for render in [super::stage, super::stage_values] {
-            check_stage(render)?;
+        for mode in [EvidenceMode::Checked, EvidenceMode::ValuesOnly] {
+            check_stage(|session, selection, cancel, output| {
+                super::stage(session, selection, cancel, output, mode)
+            })?;
         }
         Ok(())
     }

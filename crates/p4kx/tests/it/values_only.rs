@@ -191,13 +191,14 @@ fn compare_plain_localization(path: &Path) -> Result {
 fn contradictory_receipts_fail_before_writing() -> Result {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("Data.p4k");
-    let out = dir.path().join("receipt");
+    let out = dir.path().join("receipt.json.zst");
     std::fs::write(&out, b"preserve")?;
     for (command, args) in [
         (&["cryxml"][..], &["--origin-out"][..]),
         (&["dcb", "query"], &["SELECT * FROM Test", "--origin-out"]),
         (&["loc", "export"], &["--out"]),
         (&["catalog"], &["--out"]),
+        (&["catalog", "basetool"], &["--out"]),
         (&["media", "export"], &["--out"]),
         (&["entity", "audio"], &["TEST_ScreenShip", "--extract"]),
         (&["socpak", "extract"], &["Data/room.socpak", "--out"]),
