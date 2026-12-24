@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue, StructValue};
+use p4kx_extraction::{
+    CancelToken, DataForge, EvidenceMode, Guid, RecordTree, SourcedValue, StructValue,
+};
 
 use super::display;
 use super::manufacturer_definition::{
@@ -58,7 +60,7 @@ pub(crate) fn read_name<'source>(
             let Some(source) = fields.structure("Localization", notes)?.into_value() else {
                 return Ok(None);
             };
-            let fields = CatalogFields::observed(source, "Localization", context, capture)?;
+            let fields = CatalogFields::for_projection(source, "Localization", context, capture)?;
             Ok(name(&fields, tree.record_index(), projection, notes)?.into_value())
         },
     )
@@ -81,12 +83,14 @@ fn read_with<'source, T>(
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
     let mut notes = Vec::new();
-    check_guid(tree, input, admission, &mut notes)?;
+    if input.origins().uses.evidence_mode() == EvidenceMode::Checked {
+        check_guid(tree, input, admission, &mut notes)?;
+    }
     let context = projection
         .origins()
         .record(tree.record_index())
         .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let fields = CatalogFields::for_projection(tree.root(), "", &context, &capture)?;
     let value = decode(&fields, &context, &capture, &mut notes)?;
     Ok(ManufacturerRead { value, notes })
 }
@@ -182,7 +186,7 @@ fn localization<'source>(
     capture: &dyn FieldCapture<'source>,
     notes: &mut Vec<FieldError>,
 ) -> Result<ManufacturerLocalization<'source>, CatalogError> {
-    let fields = CatalogFields::observed(source, "Localization", context, capture)?;
+    let fields = CatalogFields::for_projection(source, "Localization", context, capture)?;
     fields.check_observed(
         &["Name", "Description", "ShortName", "displayFeatures"],
         notes,

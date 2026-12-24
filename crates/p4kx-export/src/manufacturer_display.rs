@@ -12,7 +12,14 @@ use crate::catalog_text_contract::GameTextRef;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::{FieldCapture, FieldError};
 
-const DISPLAY: &str = "Localization.displayFeatures";
+macro_rules! display_field {
+    () => {
+        "Localization.displayFeatures"
+    };
+    ($name:literal) => {
+        ($name, concat!(display_field!(), ".", $name))
+    };
+}
 
 /// Owned manufacturer display feature fields with original evidence.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -141,7 +148,7 @@ pub(super) fn read<'source>(
     capture: &dyn FieldCapture<'source>,
     notes: &mut Vec<FieldError>,
 ) -> Result<ManufacturerDisplayFeatures<'source>, CatalogError> {
-    let fields = CatalogFields::observed(source, DISPLAY, context, capture)?;
+    let fields = CatalogFields::for_projection(source, display_field!(), context, capture)?;
     fields.check_observed(
         &[
             "Callout1",
@@ -156,17 +163,12 @@ pub(super) fn read<'source>(
         ],
         notes,
     )?;
-    let mut localized = |name| {
-        projection.description(
-            fields.locale(name, notes)?,
-            record_index,
-            &format!("{DISPLAY}.{name}"),
-        )
-    };
-    let callout1 = localized("Callout1")?;
-    let callout2 = localized("Callout2")?;
-    let callout3 = localized("Callout3")?;
-    let history = localized("History")?;
+    let mut localized =
+        |(name, path)| projection.description(fields.locale(name, notes)?, record_index, path);
+    let callout1 = localized(display_field!("Callout1"))?;
+    let callout2 = localized(display_field!("Callout2"))?;
+    let callout3 = localized(display_field!("Callout3"))?;
+    let history = localized(display_field!("History"))?;
     Ok(ManufacturerDisplayFeatures {
         source_type: fields.source_type()?,
         callout1,
@@ -176,14 +178,14 @@ pub(super) fn read<'source>(
         history,
         location_audio_play_trigger: audio(
             &fields,
-            "locationAudioPlayTrigger",
+            display_field!("locationAudioPlayTrigger"),
             context,
             capture,
             notes,
         )?,
         location_audio_stop_trigger: audio(
             &fields,
-            "locationAudioStopTrigger",
+            display_field!("locationAudioStopTrigger"),
             context,
             capture,
             notes,
@@ -203,14 +205,13 @@ pub(super) fn read<'source>(
 
 fn audio<'source>(
     fields: &CatalogFields<'_, 'source, '_>,
-    name: &str,
+    (name, path): (&str, &str),
     context: &CatalogRecordContext<'_>,
     capture: &dyn FieldCapture<'source>,
     notes: &mut Vec<FieldError>,
 ) -> Result<SourcedValue<ManufacturerAudioTrigger<'source>>, CatalogError> {
     fields.structure(name, notes)?.try_map(|source| {
-        let path = format!("{DISPLAY}.{name}");
-        let fields = CatalogFields::observed(source, &path, context, capture)?;
+        let fields = CatalogFields::for_projection(source, path, context, capture)?;
         fields.check_observed(&["audioTrigger"], notes)?;
         Ok(ManufacturerAudioTrigger {
             source_type: fields.source_type()?,

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
-use p4kx_extraction::{SourceEvidenceError, SourceValue, SourcedValue, StructValue, Value};
+use p4kx_extraction::{
+    EvidenceMode, SourceEvidenceError, SourceValue, SourcedValue, StructValue, Value,
+};
 
 use super::CatalogRecordContext;
 use crate::catalog_record_reference::CatalogRecordReference;
@@ -52,6 +55,20 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
         })
     }
 
+    /// Binds the parent and physical record, retaining diagnostic receipts for checked projections.
+    pub(crate) fn for_projection(
+        source: &'s StructValue<'f>,
+        path: &'s str,
+        context: &'s CatalogRecordContext<'c>,
+        capture: &'s dyn FieldCapture<'f>,
+    ) -> Result<Self, CatalogError> {
+        let mut fields = Self::observed(source, path, context, capture)?;
+        if context.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            fields.capture = None;
+        }
+        Ok(fields)
+    }
+
     fn violations<'scan>(
         &'scan self,
         known: &'scan [&str],
@@ -85,6 +102,9 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
         known: &[&str],
         notes: &mut Vec<FieldError>,
     ) -> Result<(), CatalogError> {
+        if self.context.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
         for violation in self.violations(known) {
             notes.push(self.failure(violation)?);
         }
@@ -126,15 +146,18 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
         notes: &mut Vec<FieldError>,
         project: impl FnOnce(&'value Value<'f>) -> Option<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.context
-            .read_with(value, &self.location(name), notes, project, |value| {
-                self.invalid(name, value, expected)
-            })
+        self.context.read_with(
+            value,
+            || self.field_path(name),
+            notes,
+            project,
+            |value| self.invalid(name, value, expected),
+        )
     }
 
     pub(crate) fn source_type(&self) -> Result<SourcedValue<&'f str>, CatalogError> {
-        self.context.selector(
-            &self.location("$type"),
+        self.context.selector_with(
+            || self.field_path("$type"),
             SourceValue::Present(self.source.type_name()),
         )
     }
@@ -204,7 +227,7 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
         super::catalog_reference_read::reference_with_failure(
             self.context,
             value,
-            &self.location(name),
+            &self.field_path(name),
             notes,
             |value| self.invalid(name, value, "a nullable Record Reference"),
         )
@@ -310,10 +333,14 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
     }
 
     pub(crate) fn location(&self, name: &str) -> String {
+        self.field_path(name).into_owned()
+    }
+
+    fn field_path<'field>(&self, name: &'field str) -> Cow<'field, str> {
         if self.path.is_empty() {
-            name.to_owned()
+            Cow::Borrowed(name)
         } else {
-            format!("{}.{}", self.path, name)
+            Cow::Owned(format!("{}.{}", self.path, name))
         }
     }
 }

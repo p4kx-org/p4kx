@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
-use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestValue};
+use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestValue};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin};
@@ -199,9 +199,11 @@ fn verify_full_localization(catalog: &Value) -> TestResult {
     Ok(())
 }
 
-#[test]
-fn manufacturer_guids_keep_physical_aliases() -> TestResult {
-    let database = fixture::database().record(
+#[path = "manufacturer_values.rs"]
+mod values;
+
+fn alias_database() -> DataForgeBuilder {
+    fixture::database().record(
         fixture::record(
             fixture::MAKER,
             "Alias",
@@ -209,7 +211,12 @@ fn manufacturer_guids_keep_physical_aliases() -> TestResult {
         )
         .value("Code", TestValue::text("ALIAS"))
         .value("Localization", TestValue::Null),
-    );
+    )
+}
+
+#[test]
+fn manufacturer_guids_keep_physical_aliases() -> TestResult {
+    let database = alias_database();
     let (_folder, archive) = archive_fixture::open(&database, DcbOrigin::Plain)?;
     let guid = fixture::guid(fixture::MAKER).parse()?;
     let positions = with_manufacturers(

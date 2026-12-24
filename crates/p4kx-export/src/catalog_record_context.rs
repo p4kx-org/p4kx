@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue,
-    SourcedValue, StructValue, Value,
+    CancelToken, EvidenceMode, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue, StructValue, Value,
 };
 
 use crate::CatalogError;
@@ -116,7 +116,20 @@ impl<'a> CatalogRecordContext<'a> {
         path: &str,
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.bind(path, value, SourceUseRole::Selector, true)
+        self.selector_with(|| path, value)
+    }
+
+    pub(crate) fn selector_with<T, P: AsRef<str>>(
+        &self,
+        path: impl FnOnce() -> P,
+        value: SourceValue<T>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        self.bind_at(
+            || self.location(path().as_ref()),
+            value,
+            SourceUseRole::Selector,
+            true,
+        )
     }
 
     /// Observes an actual operation through this original physical Record context.
@@ -200,6 +213,9 @@ impl<'a> CatalogRecordContext<'a> {
     }
 
     pub(crate) fn reference_observation(&self, path: &str) -> Result<(), CatalogError> {
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
         let _observation = self
             .dataforge
             .at(self.location(path), SourceUseRole::Reference)?;
@@ -274,26 +290,32 @@ impl<'a> CatalogRecordContext<'a> {
         notes: &mut Vec<FieldError>,
         project: impl FnOnce(&'s Value<'f>) -> Option<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.read_with(value, path, notes, project, |value| {
-            Ok(match value {
-                Value::Error(source) => FieldError::Unreadable {
-                    source_type: owner.to_owned(),
-                    field: path.to_owned(),
-                    source: *source,
-                },
-                _ => FieldError::Malformed {
-                    source_type: owner.to_owned(),
-                    field: path.to_owned(),
-                    expected,
-                },
-            })
-        })
+        self.read_with(
+            value,
+            || path,
+            notes,
+            project,
+            |value| {
+                Ok(match value {
+                    Value::Error(source) => FieldError::Unreadable {
+                        source_type: owner.to_owned(),
+                        field: path.to_owned(),
+                        source: *source,
+                    },
+                    _ => FieldError::Malformed {
+                        source_type: owner.to_owned(),
+                        field: path.to_owned(),
+                        expected,
+                    },
+                })
+            },
+        )
     }
 
-    pub(super) fn read_with<'s, 'f, T>(
+    pub(super) fn read_with<'s, 'f, T, P: AsRef<str>>(
         &self,
         value: Option<&'s Value<'f>>,
-        path: &str,
+        path: impl FnOnce() -> P,
         notes: &mut Vec<FieldError>,
         project: impl FnOnce(&'s Value<'f>) -> Option<T>,
         failure: impl FnOnce(&'s Value<'f>) -> Result<FieldError, CatalogError>,
@@ -314,7 +336,8 @@ impl<'a> CatalogRecordContext<'a> {
                 }
             }
         };
-        self.value(path, state)
+        let (role, complete) = value_policy(&state);
+        self.bind_at(|| self.location(path().as_ref()), state, role, complete)
     }
 }
 

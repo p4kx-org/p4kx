@@ -48,7 +48,7 @@ pub(crate) fn reference_with_failure<'source, 'field>(
         _ => None,
     };
     reference.map_or_else(
-        || context.read_with(value, path, notes, |_| None, failure),
+        || context.read_with(value, || path, notes, |_| None, failure),
         |reference| context.value(path, SourceValue::Present(reference)),
     )
 }
