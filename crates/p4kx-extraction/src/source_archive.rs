@@ -7,7 +7,6 @@ use p4kx_archive::{
     EntryOrigin, EntryOriginStep, ObservedEntry, ObservedEntryBinding, SourceEncryption,
 };
 
-use crate::DecimalU64;
 use crate::source_archive_binding::{ArchiveSourceBinding, SourceNonce};
 use crate::source_details::SourceDetails;
 use crate::source_inventory::{
@@ -15,6 +14,7 @@ use crate::source_inventory::{
 };
 use crate::source_registration;
 use crate::source_registry::{InputIdentity, RegisteredSource, SourceRegistry};
+use crate::{DecimalU64, EvidenceMode};
 
 #[derive(Clone, Copy)]
 enum IdentityPolicy {
@@ -308,6 +308,10 @@ impl SourceRegistry {
         details: SourceDetails,
         binding: Option<ArchiveSourceBinding>,
     ) {
+        let details = match self.evidence {
+            EvidenceMode::Checked => details,
+            EvidenceMode::ValuesOnly => SourceDetails::CaptureLimited,
+        };
         let upgrade = self.sources.get(id).is_some_and(|source| {
             matches!(source.source, PhysicalSourceKind::ArchiveEntryProof(_))
         }) && details == SourceDetails::Full;

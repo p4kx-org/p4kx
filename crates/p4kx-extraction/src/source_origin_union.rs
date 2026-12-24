@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::ProvenanceMode;
 use crate::field_origin::OriginAccumulator;
 use crate::source_evidence_error::{self, SourceEvidenceError};
+use crate::{EvidenceMode, ProvenanceMode};
 use crate::{
     FieldOrigin, SharedFieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceValue,
     SourcedValue,
@@ -56,6 +56,10 @@ impl SourceUses {
         uses: impl IntoIterator<Item = &'source SourceUse>,
         complete: bool,
     ) -> Result<SharedFieldOrigin, SourceEvidenceError> {
+        if self.evidence == EvidenceMode::ValuesOnly {
+            self.check_identities(uses)?;
+            return Ok(SharedFieldOrigin::unassessed(&self.identity));
+        }
         Ok(self
             .measure_uses(uses, complete)?
             .finish_shared(Arc::clone(&self.identity)))
@@ -70,9 +74,26 @@ impl SourceUses {
         if !shared.belongs_to(&self.identity) {
             return Err(SourceEvidenceError::ForeignEvidence);
         }
+        if self.evidence == EvidenceMode::ValuesOnly {
+            self.check_identities(uses)?;
+            return Ok(FieldOrigin::unassessed(&self.identity));
+        }
         Ok(self
             .measure_uses(uses, complete)?
             .finish_with_shared(shared))
+    }
+
+    fn check_identities<'a>(
+        &self,
+        uses: impl IntoIterator<Item = &'a SourceUse>,
+    ) -> Result<(), SourceEvidenceError> {
+        if uses
+            .into_iter()
+            .any(|used| !Arc::ptr_eq(&used.identity, &self.identity))
+        {
+            return Err(SourceEvidenceError::ForeignEvidence);
+        }
+        Ok(())
     }
 
     fn measure_uses<'source>(
@@ -160,6 +181,16 @@ impl SourceUses {
         complete: bool,
     ) -> Result<FieldOrigin, SourceEvidenceError> {
         let registry = source_evidence_error::lock(&self.registry)?;
+        if self.evidence == EvidenceMode::ValuesOnly {
+            drop(registry);
+            if origins
+                .into_iter()
+                .any(|origin| !origin.belongs_to(&self.identity))
+            {
+                return Err(SourceEvidenceError::ForeignEvidence);
+            }
+            return Ok(FieldOrigin::unassessed(&self.identity));
+        }
         if self.mode == ProvenanceMode::MarkersOnly {
             drop(registry);
             return self.combine_markers(origins, complete);

@@ -120,6 +120,9 @@ impl<'de> Deserialize<'de> for OriginField {
                     "containsEncryptedSource" => OriginField::Encrypted,
                     "sourceUsesRefs" => OriginField::References,
                     "sourceSetComplete" => OriginField::Complete,
+                    "evidence" => {
+                        return Err(E::custom("unexpected evidence status in a checked field"));
+                    }
                     _ => OriginField::Other,
                 })
             }
