@@ -300,6 +300,12 @@ fn verify_name_uses(catalog: &Value, row: &Value) -> TestResult {
 fn empty_mission_location_template_queries_skip_tags_and_locked_locales() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = locked_locale_archive(folder.path())?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
     for (selection, skipped) in [
         (CatalogRecordSelection::All, 1),
         (CatalogRecordSelection::RecordIndex(0), 0),
@@ -312,28 +318,10 @@ fn empty_mission_location_template_queries_skip_tags_and_locked_locales() -> Tes
             CatalogLanguageSelection::Selected(&[Language::English]),
             None,
             |snapshot| {
-                assert!(
-                    matches!(snapshot.availability, DatasetAvailability::Available),
-                    "the source declares the type"
-                );
-                assert_eq!(
-                    snapshot.coverage.skipped_leftovers, skipped,
-                    "only in-scope leftovers"
-                );
-                assert_eq!(
-                    snapshot.requested_languages,
-                    [Language::English],
-                    "caller language policy preserved"
-                );
-                assert!(
-                    snapshot.available_languages.is_empty(),
-                    "nothing needs opened locale data"
-                );
-                assert!(snapshot.rows.is_empty(), "nothing is admitted");
-                assert!(snapshot.game_texts.is_empty(), "no selected text");
-                assert!(snapshot.tag_issues.is_none(), "no Tag graph built");
+                check_empty_template(&snapshot, skipped);
+                crate::mission_location_values::check(&parsed, selection, &snapshot)
             },
-        )?;
+        )??;
     }
     assert_eq!(
         archive.key_demand().snapshot().unread(),
@@ -342,6 +330,17 @@ fn empty_mission_location_template_queries_skip_tags_and_locked_locales() -> Tes
     );
     let cancel = CancelToken::new();
     cancel.cancel();
+    assert!(
+        matches!(
+            parsed.values_only().with_mission_location_templates(
+                CatalogRecordSelection::All,
+                Some(&cancel),
+                |_| panic!("cancelled values query must not call the reader"),
+            ),
+            Err(CatalogError::Cancelled)
+        ),
+        "a cancelled values query yields no templates"
+    );
     assert!(
         matches!(
             with_mission_location_templates(
@@ -356,6 +355,29 @@ fn empty_mission_location_template_queries_skip_tags_and_locked_locales() -> Tes
         "a cancelled query yields no snapshot"
     );
     Ok(())
+}
+
+fn check_empty_template(snapshot: &MissionLocationTemplateSnapshot<'_>, skipped: usize) {
+    assert!(
+        matches!(snapshot.availability, DatasetAvailability::Available),
+        "the source declares the type"
+    );
+    assert_eq!(
+        snapshot.coverage.skipped_leftovers, skipped,
+        "only in-scope leftovers"
+    );
+    assert_eq!(
+        snapshot.requested_languages,
+        [Language::English],
+        "caller language policy preserved"
+    );
+    assert!(
+        snapshot.available_languages.is_empty(),
+        "nothing needs opened locale data"
+    );
+    assert!(snapshot.rows.is_empty(), "nothing is admitted");
+    assert!(snapshot.game_texts.is_empty(), "no selected text");
+    assert!(snapshot.tag_issues.is_none(), "no Tag graph built");
 }
 
 fn locked_locale_archive(folder: &std::path::Path) -> Result<Archive, Box<dyn std::error::Error>> {

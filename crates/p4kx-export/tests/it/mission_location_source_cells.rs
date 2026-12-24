@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, MissionLocationTemplateSnapshot,
-    with_mission_location_templates,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, MissionLocationTemplate,
+    MissionLocationTemplateSnapshot, with_mission_location_templates,
 };
 use std::cell::Cell;
 use std::error::Error;
@@ -15,6 +15,7 @@ use p4kx_export::{
     write_catalog_from,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState};
+use p4kx_testkit::TestRecord;
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
@@ -41,25 +42,86 @@ fn location_identity_flags_names_and_cluster_links_have_direct_original_cells() 
             let full = build_catalog(&archive, options.with_full_provenance())?;
             let catalog: Value = serde_json::from_slice(full.json())?;
             let row = original::at(&catalog, "/missionLocationTemplates/0")?;
-            with_mission_location_templates(
-                &archive,
-                CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
-                CatalogLanguageSelection::Selected(&[]),
-                None,
-                |snapshot| {
-                    proof::verify(
-                        &snapshot,
-                        row,
-                        full.summary().source_inventory(),
-                        case,
-                        marker,
-                    )
-                },
-            )??;
+            let session =
+                CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+            let parsed = session.parsed(None)?;
+            let selection = CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?);
+            parsed.with_mission_location_templates(selection, None, |snapshot| {
+                crate::mission_location_values::check(&parsed, selection, &snapshot)?;
+                proof::verify(
+                    &snapshot,
+                    row,
+                    full.summary().source_inventory(),
+                    case,
+                    marker,
+                )
+            })??;
             original::closure(&catalog)?;
         }
     }
     Ok(())
+}
+
+#[test]
+fn location_values_distinguish_aliases_unreadable_bodies_and_missing_indices() -> TestResult {
+    let broken = TestRecord::new(
+        fixture::OWNER,
+        "MissionLocationTemplate",
+        "MissionLocationTemplate.Broken",
+        "libs/foundry/records/missiondata/pu_locations/fixture/broken.xml",
+    )
+    .with_instance_index(u16::MAX);
+    let database = fixture::duplicated().record(broken);
+    let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let guid = common::guid(fixture::OWNER).parse()?;
+    for (selection, expected, failures) in [
+        (CatalogRecordSelection::Guid(guid), &[0, 2][..], &[3][..]),
+        (CatalogRecordSelection::RecordIndex(2), &[2], &[]),
+        (CatalogRecordSelection::RecordIndex(3), &[], &[3]),
+        (CatalogRecordSelection::RecordIndex(u32::MAX), &[], &[]),
+    ] {
+        parsed.with_mission_location_templates(selection, None, |snapshot| {
+            let indices: Vec<_> = snapshot
+                .rows
+                .iter()
+                .map(MissionLocationTemplate::record_index)
+                .collect();
+            assert_eq!(indices, expected, "admitted physical owners");
+            assert_eq!(
+                snapshot.coverage.unreadable_bodies, failures,
+                "failed reads"
+            );
+            crate::mission_location_values::check(&parsed, selection, &snapshot)
+        })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn location_values_retain_failed_header_and_tag_classification() -> TestResult {
+    let unknown = TestRecord::new(
+        fixture::OWNER,
+        fixture::OTHER,
+        format!("{}.Unknown", fixture::OTHER),
+        "libs/foundry/records/missiondata/pu_locations/fixture/unknown.xml",
+    );
+    let mut bytes = fixture::duplicated().record(unknown).build();
+    original::declaration_fixture::corrupt_definition_name(&mut bytes, fixture::OTHER)?;
+    let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?);
+    parsed.with_mission_location_templates(selection, None, |snapshot| {
+        assert_eq!(snapshot.rows.len(), 2, "readable aliases");
+        assert_eq!(snapshot.coverage.unreadable_headers, [3], "failed header");
+        let issues = snapshot.tag_issues.ok_or("selected locations need Tags")?;
+        assert_eq!(issues.unclassified(), 1, "failed Tag classification");
+        crate::mission_location_values::check(&parsed, selection, &snapshot)
+    })?
 }
 
 #[test]

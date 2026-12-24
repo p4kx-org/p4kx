@@ -314,8 +314,8 @@ pub use mission_localities::{
     with_mission_localities_from,
 };
 pub use mission_location_templates::{
-    MissionLocationTemplateSnapshot, with_mission_location_templates,
-    with_mission_location_templates_from,
+    MissionLocationTemplateSnapshot, MissionLocationTemplateValues,
+    with_mission_location_templates, with_mission_location_templates_from,
 };
 pub use mission_types::{
     MissionType, MissionTypeSnapshot, with_mission_types, with_mission_types_from,

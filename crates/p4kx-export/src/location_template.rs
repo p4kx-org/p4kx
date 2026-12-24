@@ -24,7 +24,7 @@ use crate::contract::every_field_required;
 use crate::guid_text::CatalogGuid;
 use crate::mission_location_tag::{MissionLocationTag, MissionLocationTagTerm, Reader};
 use crate::record_observation::RecordObservation;
-use crate::record_read::{KindRead, ReadError, RecordProjection, read_kind_with_notes};
+use crate::record_read::{self, KindRead, RecordProjection};
 use crate::selection::Kind;
 use crate::source_value_catalog::SourceRecordReference;
 use crate::template_field_capture::TemplateFieldCapture;
@@ -189,12 +189,12 @@ pub(crate) fn read<'f>(
     filter: Option<&Filter>,
     cancel: Option<&CancelToken>,
 ) -> Result<LocationTemplates<'f>, CatalogError> {
-    read_kind_with_notes(
+    record_read::read_kind_with_notes(
         forge,
         projection.original(),
         Kind::MissionLocationTemplates,
         (filter, cancel, None),
-        |admission, tree| template(projection, admission, tree, tags, cancel),
+        |admission, tree| Ok(template(projection, admission, tree, tags, cancel)?),
         |template| template.guid,
     )
 }
@@ -205,7 +205,7 @@ pub(crate) fn template<'f>(
     tree: &RecordTree<'f>,
     tags: &CapturedTags<'_, 'f>,
     cancel: Option<&CancelToken>,
-) -> Result<RecordProjection<MissionLocationTemplate<'f>>, ReadError> {
+) -> Result<RecordProjection<MissionLocationTemplate<'f>>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;

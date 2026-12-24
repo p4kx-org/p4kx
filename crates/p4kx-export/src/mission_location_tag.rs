@@ -79,6 +79,11 @@ pub(crate) struct Reader<'context, 'fields, 'scope, 'read, 'source> {
     tags: &'context CapturedTags<'context, 'source>,
 }
 
+pub(crate) struct NameVariants<'fields, 'scope, 'read, 'source> {
+    pub(crate) original: &'fields Fact<'scope, 'read, 'source>,
+    pub(crate) failures: Vec<SourceUse>,
+}
+
 #[derive(Default)]
 struct SelectionInputs {
     uses: Vec<SourceUse>,
@@ -105,14 +110,22 @@ impl<'context, 'fields, 'scope, 'read, 'source> Reader<'context, 'fields, 'scope
         })
     }
 
-    /// Selects one original field without losing null or unsupported value shapes.
-    pub(crate) fn original_value(
+    /// Retains the original collection and its failed prefix selections in a single traversal.
+    pub(crate) fn variants(
         &self,
-        members: &[&str],
-    ) -> Result<SourcedValue<&'fields Fact<'scope, 'read, 'source>>, CatalogError> {
-        self.read(None, members, &[], |fact, _| {
-            Ok((SourceValue::Present(fact), true))
-        })
+    ) -> Result<SourcedValue<NameVariants<'fields, 'scope, 'read, 'source>>, CatalogError> {
+        self.read(
+            None,
+            &["locationData", "stringVariants", "variants"],
+            &[],
+            |original, inputs| {
+                let variants = NameVariants {
+                    original,
+                    failures: std::mem::take(&mut inputs.failures),
+                };
+                Ok((SourceValue::Present(variants), true))
+            },
+        )
     }
 
     pub(crate) fn location(&self) -> Result<LocationTags, CatalogError> {
@@ -124,17 +137,6 @@ impl<'context, 'fields, 'scope, 'read, 'source> Reader<'context, 'fields, 'scope
         })
     }
 
-    pub(crate) fn variant_failures(&self) -> Result<Vec<SourceUse>, CatalogError> {
-        let mut inputs = SelectionInputs::default();
-        self.select(
-            None,
-            &["locationData", "stringVariants", "variants"],
-            &mut inputs,
-            |_, _| Ok((SourceValue::Present(()), true)),
-        )?;
-        Ok(inputs.failures)
-    }
-
     pub(crate) fn variant(
         &self,
         owner: &'fields Fact<'scope, 'read, 'source>,
@@ -144,7 +146,9 @@ impl<'context, 'fields, 'scope, 'read, 'source> Reader<'context, 'fields, 'scope
             return self.operand(fact, failures);
         }
         let mut uses = failures.to_vec();
-        uses.push(self.fields.survey(Some(owner))?);
+        if self.fields.collects_evidence() {
+            uses.push(self.fields.survey(Some(owner))?);
+        }
         Ok(MissionLocationTag {
             path: ContextualSourcedValue::immediate(self.fields.sources().value(
                 SourceValue::Absent,
@@ -229,12 +233,12 @@ impl<'context, 'fields, 'scope, 'read, 'source> Reader<'context, 'fields, 'scope
             .split_first()
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let Some((_, fact)) = self.fields.field(owner, name)? else {
-            inputs.uses.push(self.fields.survey(owner)?);
+            if self.fields.collects_evidence() {
+                inputs.uses.push(self.fields.survey(owner)?);
+            }
             return Ok((SourceValue::Absent, true));
         };
-        inputs
-            .uses
-            .push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        fact.push_selector(OriginalValuePart::FieldName, &mut inputs.uses)?;
         if remaining.is_empty() {
             let (state, complete) = decode(fact, inputs)?;
             return field_value(fact, &mut inputs.uses, state, complete);
@@ -321,21 +325,21 @@ fn select_owner<'fields, 'scope, 'read, 'source>(
     inputs: &mut SelectionInputs,
 ) -> Result<(Option<&'fields Fact<'scope, 'read, 'source>>, bool), CatalogError> {
     if matches!(fact.value(), Value::Struct(_) | Value::Array(_)) {
-        inputs
-            .uses
-            .push(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+        fact.push_selector(OriginalValuePart::Value, &mut inputs.uses)?;
     }
     let mut complete = true;
     let owner = fields.first_struct_observed(fact, |item| {
         let fact = fields.fact(item)?;
-        let selector = fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
-        if matches!(item, Value::Error(_)) {
-            complete = false;
-            let attempt = fact.observe(OriginalValuePart::Value, SourceUseRole::Attempted)?;
-            inputs.failures.extend([selector.clone(), attempt.clone()]);
-            inputs.uses.push(attempt);
+        if !matches!(item, Value::Error(_)) {
+            return fact.push_selector(OriginalValuePart::Value, &mut inputs.uses);
         }
-        inputs.uses.push(selector);
+        complete = false;
+        let attempt = fact.observe(OriginalValuePart::Value, SourceUseRole::Attempted)?;
+        if fact.collects_evidence() {
+            let selector = fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+            inputs.failures.extend([selector.clone(), attempt.clone()]);
+            inputs.uses.extend([attempt, selector]);
+        }
         Ok(())
     })?;
     Ok((owner, complete))

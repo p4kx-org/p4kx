@@ -292,6 +292,7 @@ mod mining_fixture;
 mod mission_canonical_health;
 mod mission_canonical_text;
 mod mission_investigation_names;
+mod mission_location_values;
 mod mission_property_capture_fixture;
 mod mission_property_capture_source;
 mod mission_property_capture_tests;

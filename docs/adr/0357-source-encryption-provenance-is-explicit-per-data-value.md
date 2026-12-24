@@ -114,6 +114,12 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Values-only mission location templates resolve Tag operands and protected
+name variants from the admitted input. They retain failed reads during owner
+selection and report observed Tag graph issues alongside physical selection
+failures. These observations cannot establish dependency completeness.
+Only the checked query collects field diagnostics and Tag path evidence.
+
 For weapon action recoil, procedural animations and clips, and actor recoil
 configurations and modifiers, the values-only view selects each definition
 by its own physical Record type. A resolved clip or modifier link identifies

@@ -100,11 +100,15 @@ fn verify_fixture(
         let mut expected = full_rows.clone();
         project_full_value(&mut expected)?;
         let full_rows = full_rows.as_array().ok_or("physical location rows")?;
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_mission_location_templates(CatalogRecordSelection::All, None, |snapshot| {
-                verify_snapshot(&snapshot, &expected, marker)?;
-                verify(&snapshot, full_rows)
-            })??;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let selection = CatalogRecordSelection::All;
+        parsed.with_mission_location_templates(selection, None, |snapshot| {
+            verify_snapshot(&snapshot, &expected, marker)?;
+            crate::mission_location_values::check(&parsed, selection, &snapshot)?;
+            verify(&snapshot, full_rows)
+        })??;
     }
     Ok(())
 }
