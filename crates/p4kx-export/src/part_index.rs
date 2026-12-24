@@ -9,19 +9,24 @@ use super::{CanonicalText, PublicNameRef, ResourceNumber};
 use crate::catalog_v3::catalog_item_components::item_definition::part_index_read::PartIndexRow;
 use crate::{CatalogError, ExportAccountingError};
 
+#[path = "part_values.rs"]
+mod values;
+
+pub use values::{PartNameValue, PartTextValue, PartValue, PartValueSummary};
+
 /// A borrowed part identity and the first physical attachment's fit fields.
 /// Missing fields are absent even when a later attachment supplies them.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct PartIndexEntry<'read> {
+pub struct PartIndexEntry<'read, Name = CanonicalText<'read, PublicNameRef>> {
     /// Original Item GUID, shared by physical aliases.
     #[serde(serialize_with = "crate::guid_text::serialize_guid")]
     pub guid: Guid,
     /// Entity class label without its Record type prefix.
     pub class_name: Option<&'read str>,
     /// Public attachment name, or the first purchase name for an Item without an attachment.
-    pub name: Option<&'read CanonicalText<'read, PublicNameRef>>,
+    pub name: Option<&'read Name>,
     /// Original attachment type label.
     pub item_type: Option<&'read str>,
     /// Original attachment subtype label.

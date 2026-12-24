@@ -15,6 +15,9 @@ use crate::reduced_basetool::item_definitions_fixture as fixture;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[path = "part_value_tests.rs"]
+mod values;
+
 fn with_parts(
     database: &DataForgeBuilder,
     languages: &[Language],

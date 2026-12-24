@@ -1198,6 +1198,42 @@ completeness of dependencies or the encryption of the inputs. Keep the default
 visitor when validating a cache for publication. Handle cancellation and Archive
 changes in either mode and discard staged output on failure.
 
+### Standalone Store values
+
+Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`
+when you need the curated mappings and no Ship details. The query checks
+the same physical candidates and reads their bodies one at a time. It
+joins the GUID and class name to the curated mapping without evaluating
+loadouts, cargo or Ship dependency coverage. `ShipStoreSlugValues` retains
+the Build, filter, ordered rows, mapping summary and physical selection
+diagnostics. An unfiltered stale mapping describes the identity join only.
+The absence of unreadable bodies says nothing about Ship dependencies.
+
+### Part values without field assessments
+
+Use `parsed.values_only().visit_part_index(selection, cancel, visit)` to
+read physical part identities, fit fields and public names for a preview.
+The callback receives a physical Record index and a borrowed `PartValue`.
+The first attachment wins even when it lacks a field. A purchase component
+can supply the name only when there is no attachment.
+
+`PartNameValue` retains the public identifier and locale token. Its
+`translations` map contains one entry per available requested language.
+A missing translation is `None`. A present empty string stays present.
+`PartTextValue` contains both the decoded and display forms. No fallback
+language is added.
+
+Directly declared scalar fields skip the original-field index and per-owner
+inventory. Derived pointers, ambiguous declarations and selected field errors
+can require the full decoder for that owner. The callback still receives only
+values. `PartValueSummary` reports availability, owner count, missing requested
+indices and physical selection diagnostics. These do not describe field
+completeness or encryption. Use the checked visitor before publishing results.
+Both visitors propagate cancellation and callback errors. The Archive is
+checked before and after the query. A change during the query can allow
+callbacks to run but prevents a successful summary. Discard staged rows
+on any failure.
+
 ## Declared ship and item equipment
 
 Use `equipment::visit_declared_equipment`, its decoded-Entry variant, or the

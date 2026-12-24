@@ -15,7 +15,7 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_item_components::item_definition::part_index_read::PartIndexRow;
 use crate::record_observation::RecordObservation;
 
-struct PartIndex;
+pub(super) struct PartIndex;
 
 impl Projector for PartIndex {
     type Row<'source> = PartIndexRow<'source>;
