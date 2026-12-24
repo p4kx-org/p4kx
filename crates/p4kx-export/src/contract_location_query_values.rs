@@ -3,9 +3,9 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::{CancelToken, Guid, Record, SourceValue, Value};
+use p4kx_extraction::{CancelToken, Guid, Record, Value};
 
-use super::super::ContractLocationOccurrence;
+use super::super::projection::Projection;
 use super::Content;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::unlocalized_record_query::plan::Owner;
@@ -23,16 +23,16 @@ use crate::template_spawn_plan::TemplateSpawnPlan;
 use crate::template_tag_cache::{DemandTagContext, TemplateTagCache, TemplateTagInput};
 use crate::{CatalogError, CatalogReadFailure, ExportAccountingError, Kind};
 
-pub(super) fn read<'source>(
+pub(super) fn read<'source, P: Projection<'source>>(
     owner: &Owner<'source>,
     kind: Kind,
     input: &OriginalCatalogInput<'_, 'source>,
     tags: &dyn DemandTagContext<'source>,
     selected: Option<Guid>,
-    output: &mut Content<'source>,
+    output: &mut Content<'source, P::Occurrence>,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
-    let admission = RecordObservation::capture(input, &owner.record)?;
+    let admission = RecordObservation::project(input, &owner.record)?;
     let scope = input.record_scope(&owner.record, &owner.tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
@@ -58,13 +58,12 @@ pub(super) fn read<'source>(
             Ok(Some(Spawn::Location(row)))
                 if selected.is_none_or(|guid| guid == row.guid.get()) =>
             {
-                let key = context
-                    .finish()
-                    .bind(SourceValue::Present(row.guid), fields.sources())?;
-                output.occurrences.push(ContractLocationOccurrence {
-                    value_ordinal: fact.ordinal(),
-                    query_guid: key.sourced()?.into_owned(),
-                });
+                output.occurrences.push(P::occurrence(
+                    fact.ordinal(),
+                    row.guid,
+                    context.finish(),
+                    fields.sources(),
+                )?);
                 output.rows.entry(row.guid.text()).or_insert(row);
             }
             Ok(Some(Spawn::Location(_))) => {}

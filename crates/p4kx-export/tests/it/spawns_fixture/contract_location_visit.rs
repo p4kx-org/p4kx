@@ -121,7 +121,7 @@ fn catalog_templates_keep_occurrences_and_exclude_other_owners() -> TestResult {
     Ok(())
 }
 
-fn malformed_database() -> TestResult<(DataForgeBuilder, u32)> {
+pub(super) fn malformed_database() -> TestResult<(DataForgeBuilder, u32)> {
     let tags = tag_records();
     let first = u32::try_from(tags.len())?;
     let [database, remaining @ ..] = tags;
@@ -338,7 +338,11 @@ fn check_changed_build(restore_after_detection: bool) -> TestResult {
     Ok(())
 }
 
-pub(super) fn check_partial(archive: &Archive, owner: u32) -> TestResult {
+pub(super) fn check_partial(
+    archive: &Archive,
+    parsed: &ParsedCatalogQueries<'_>,
+    owner: u32,
+) -> TestResult {
     let requests = [
         ContractLocationSelection::owner(owner),
         ContractLocationSelection::content(owner, p4kx_extraction::Guid::default()),
@@ -365,10 +369,10 @@ pub(super) fn check_partial(archive: &Archive, owner: u32) -> TestResult {
         summary.occurrence_count, 2,
         "the two intact properties remain visible"
     );
-    Ok(())
+    super::values::compare_selected(parsed, &requests)
 }
 
-fn selection_cases(
+pub(super) fn selection_cases(
     parsed: &ParsedCatalogQueries<'_>,
     index: u32,
 ) -> TestResult<[ContractLocationSelection; 5]> {

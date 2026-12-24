@@ -19,6 +19,8 @@ use super::{
     template_query,
 };
 
+#[path = "contract_location_values.rs"]
+mod values;
 #[path = "contract_location_visit.rs"]
 mod visit;
 
@@ -242,7 +244,7 @@ fn contract_location_queries_keep_aliases_and_report_unreadable_properties() -> 
             assert_eq!(result.coverage.incomplete_fields, [owner]);
         },
     )?;
-    visit::check_partial(&archive, owner)?;
+    visit::check_partial(&archive, &parsed, owner)?;
     parsed.with_contract_location_queries(
         ContractLocationSelection::content(owner, Guid::default()),
         None,

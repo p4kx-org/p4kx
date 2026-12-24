@@ -153,6 +153,13 @@ discovery and membership source positions. An empty group list cannot prove
 absence of membership. Original numeric representations and protected text
 domains remain part of the values.
 
+For authored mission location queries the values-only view projects each
+occurrence directly to its source ordinal and plain content GUID. Computing
+the GUID still requires the original operands and tag resolution. Single-owner
+reads and visits keep physical admission, observed failures and demand for
+tag ancestry. They skip contributor binding and inventory finalization.
+The same session can continue to issue checked reads.
+
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries
 `state`, `value` and `containsEncryptedSource`. Consumers can use this marker directly on nested

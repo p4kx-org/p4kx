@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::CatalogRecordCoverage;
 use p4kx_export::catalog_queries::contract_locations::{self, ContractLocationBatch};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage,
+};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType};
 
 use crate::commodity_v3_fixture::{self, DcbOrigin, TestResult};
@@ -59,6 +61,7 @@ fn all_visits_distinguish_uncertain_headers_failed_bodies_and_empty_owners() -> 
         ContractLocationBatch::CatalogTemplates,
     ] {
         check_damaged_owners(&archive, batch)?;
+        check_damaged_values(&archive, batch)?;
     }
     Ok(())
 }
@@ -100,5 +103,59 @@ fn check_damaged_owners(
     assert_eq!(summary.owner_count, 3, "count both damaged candidates");
     assert_eq!(summary.row_count, 0, "the readable owner is empty");
     assert_eq!(summary.occurrence_count, 0, "no invented declarations");
+    Ok(())
+}
+
+fn check_damaged_values(
+    archive: &p4kx_extraction::Archive,
+    batch: ContractLocationBatch<'_>,
+) -> TestResult {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let mut observed = Vec::new();
+    let summary =
+        parsed
+            .values_only()
+            .visit_contract_location_queries(batch, None, |row| -> TestResult {
+                observed.push(row.record_index);
+                let index = row.record_index;
+                assert_eq!(
+                    row.owner_guid.is_some(),
+                    index != 0,
+                    "physical admission at {index}"
+                );
+                assert!(
+                    row.selection
+                        .unreadable_headers
+                        .iter()
+                        .copied()
+                        .eq((index == 0).then_some(index)),
+                    "only the unreadable header belongs to the first candidate"
+                );
+                assert!(
+                    row.selection
+                        .unreadable_bodies
+                        .iter()
+                        .copied()
+                        .eq((index == 2).then_some(index)),
+                    "a broken body remains distinct from an empty owner"
+                );
+                assert!(row.failures.is_empty(), "physical failures stay separate");
+                Ok(())
+            })?;
+    assert_eq!(
+        observed,
+        [0, 2, 3],
+        "keep possible headers and skip the foreign path"
+    );
+    assert_eq!(
+        summary.counts.owner_count, 3,
+        "all candidates are delivered"
+    );
+    assert_eq!(
+        summary.counts.occurrence_count, 0,
+        "no synthetic location declarations"
+    );
     Ok(())
 }

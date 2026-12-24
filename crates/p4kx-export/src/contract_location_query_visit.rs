@@ -103,15 +103,12 @@ impl ParsedCatalogQueries<'_> {
         &self,
         batch: ContractLocationBatch<'_>,
         cancel: Option<&CancelToken>,
-        mut visit: impl FnMut(&ContractLocationSnapshot<'_>) -> Result<(), E>,
+        visit: impl FnMut(&ContractLocationSnapshot<'_>) -> Result<(), E>,
     ) -> Result<ContractLocationVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
-            read::visit(archive, entry, forge, batch, cancel, |row| {
-                self.check_archive()?;
-                visit(row)?;
-                self.check_archive()?;
-                Ok(())
-            })
+            read::visit::<ContractLocationSnapshot<'_>, E>(
+                self, archive, entry, forge, batch, cancel, visit,
+            )
         })
     }
 }

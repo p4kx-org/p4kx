@@ -15,10 +15,17 @@ use crate::catalog_table::DatasetAvailability;
 use crate::guid_text::CatalogGuid;
 use crate::{CatalogError, CatalogReadFailure};
 
+#[path = "contract_location_query_projection.rs"]
+mod projection;
 #[path = "contract_location_query_read.rs"]
 mod read;
+#[path = "contract_location_values.rs"]
+mod values;
 #[path = "contract_location_query_visit.rs"]
 mod visit;
+pub use values::{
+    ContractLocationValueOccurrence, ContractLocationValueSummary, ContractLocationValues,
+};
 pub use visit::{
     ContractLocationBatch, ContractLocationVisitSummary, visit_contract_location_queries,
     visit_contract_location_queries_from,
@@ -151,7 +158,9 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ContractLocationSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            let snapshot = read::selected(archive, entry, forge, selection, cancel)?;
+            let snapshot = read::selected::<ContractLocationSnapshot<'_>>(
+                archive, entry, forge, selection, cancel,
+            )?;
             Ok(inspect(snapshot))
         })
     }
