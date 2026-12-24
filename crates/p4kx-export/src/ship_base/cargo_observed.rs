@@ -22,7 +22,7 @@ use crate::catalog_v3::cargo_source;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
-use crate::ship_base::{Cargo, CargoGrid};
+use crate::ship_base::{Cargo, CargoByUse, CargoGrid};
 use crate::{CatalogError, ExportAccountingError};
 pub use cargo_mount_source::ShipCargoMountSource;
 
@@ -32,6 +32,7 @@ pub use cargo_mount_source::ShipCargoMountSource;
 #[schemars(transform = every_field_required)]
 pub struct ShipCargoSource {
     scu: SourcedValue<f64>,
+    by_use: CargoByUse,
     scu_complete: bool,
     grids_with_issue: SourcedValue<u64>,
     unresolved_loadout: bool,
@@ -53,7 +54,13 @@ impl ShipCargoSource {
         self.cells.as_deref()
     }
 
-    /// Borrows the known SCU total and its observed positive contributors.
+    /// Borrows the disjoint freight, crafting and mining capacities.
+    #[must_use]
+    pub const fn by_use(&self) -> &CargoByUse {
+        &self.by_use
+    }
+
+    /// Borrows the installed SCU total, including dedicated storage.
     #[must_use]
     pub const fn scu(&self) -> &SourcedValue<f64> {
         &self.scu
@@ -280,8 +287,11 @@ impl<'read, 'source> Observation<'read, 'source> {
             .map_err(|_| ExportAccountingError::CounterOverflow)?;
         let grids_with_issue =
             uses.value_with_origins(SourceValue::Present(issue_count), &origins)?;
+        let scu_complete = cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo;
+        let by_use = CargoByUse::collect(uses, &scu, scu_complete, &self.mounts)?;
         Ok(ShipCargoSource {
-            scu_complete: cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo,
+            scu_complete,
+            by_use,
             scu,
             grids_with_issue,
             mounts: self.mounts,
@@ -304,7 +314,7 @@ fn declared_cargo_port(entry: &LoadoutEntry<'_>) -> bool {
 }
 
 pub(super) fn capacity<'source>(
-    capture: &Capture<'_>,
+    capture: &Capture<'source>,
     record: &Record<'source>,
     tree: &RecordTree<'source>,
 ) -> Option<(MeasuredCapacity<'source>, CapacitySource)> {
@@ -344,6 +354,7 @@ pub(super) fn unreadable(capture: &Capture<'_>, record: &Record<'_>) -> Option<C
             None
         };
         Ok(CapacitySource {
+            storage: None,
             record_index: context.header_selector(
                 RecordHeaderField::RecordIndex,
                 SourceValue::Present(record.index()),

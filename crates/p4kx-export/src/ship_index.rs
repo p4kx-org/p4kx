@@ -8,6 +8,7 @@ use p4kx_extraction::{Guid, SourcedValue};
 use super::equipment::{EquipmentSnapshot, ShipSourceDependencyCoverage};
 use crate::Playability;
 use crate::catalog_text_contract::PublicNameRef;
+use crate::ship_base::CargoByUse;
 
 /// Ship index rows and the public names reached by the selected Records.
 pub type ShipIndexSnapshot<'source> =
@@ -24,11 +25,18 @@ pub struct ShipIndexRow<'source> {
     pub(super) attachment_tags: SourcedValue<&'source str>,
     pub(super) playability: SourcedValue<Playability>,
     pub(super) cargo_scu: SourcedValue<f64>,
+    pub(super) cargo_by_use: CargoByUse,
     pub(super) cargo_scu_complete: bool,
     pub(super) cargo_grids_with_issue: SourcedValue<u64>,
 }
 
 impl<'source> ShipIndexRow<'source> {
+    /// Borrows cargo capacity by role, separating freight from dedicated storage.
+    #[must_use]
+    pub const fn cargo_by_use(&self) -> &CargoByUse {
+        &self.cargo_by_use
+    }
+
     /// Borrows the physical Record index within this DataForge.
     #[must_use]
     pub const fn record_index(&self) -> &SourcedValue<u32> {

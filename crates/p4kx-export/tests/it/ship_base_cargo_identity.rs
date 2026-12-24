@@ -1,11 +1,74 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::UNIX_EPOCH;
+
+use p4kx_export::{ShipBaseOptions, build_ship_base_from};
+use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_testkit::{
+    ArchiveBuilder, TestCargoGridLayout, TestEntry, cargo_grid_facility_database_for,
+};
 
 use serde_json::Value;
 
-use super::{TestResult, references};
+use super::{TestResult, by_id, original_record_index, references};
+
+#[test]
+fn rejected_capacity_roles_retain_the_deciding_container_headers() -> TestResult {
+    for layout in [
+        TestCargoGridLayout::WrongContainerType,
+        TestCargoGridLayout::AmbiguousContainer,
+    ] {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("Data.p4k");
+        let database = cargo_grid_facility_database_for(layout);
+        ArchiveBuilder::new()
+            .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
+            .write_to(&path)?;
+        let archive = Archive::open(path)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let forge = entry.open()?;
+        let selected = original_record_index(&forge, "InventoryContainer.FixtureCargoStorage")?;
+        let built = build_ship_base_from(&archive, &entry, &ShipBaseOptions::new(UNIX_EPOCH))?;
+        let mut bytes = Vec::new();
+        built.write_json(&mut bytes)?;
+        let json: Value = serde_json::from_slice(&bytes)?;
+        let uses = by_id(&json["provenance"], "uses")?;
+        let split = &json["ships"][0]["cargoByUse"];
+        assert_eq!(split["complete"], false);
+        for amount in ["freightScu", "craftingScu", "miningScu"] {
+            let field = &split[amount];
+            assert_eq!(field["state"], "unreadable");
+            let headers = references(field)?
+                .into_iter()
+                .filter_map(|id| {
+                    let usage = uses.get(id)?;
+                    let location = &usage["location"];
+                    if usage["role"] != "selector"
+                        || location["namespace"] != "dataforgeRecordHeader"
+                    {
+                        return None;
+                    }
+                    Some((
+                        location["indices"][0].as_str()?,
+                        location["field"].as_str()?,
+                    ))
+                })
+                .collect::<BTreeSet<_>>();
+            assert!(headers.contains(&(selected.as_str(), "sourceType")));
+            assert!(headers.contains(&(selected.as_str(), "guid")));
+            if layout == TestCargoGridLayout::AmbiguousContainer {
+                let other = original_record_index(
+                    &forge,
+                    "InventoryContainer.FixtureCompetingCargoStorage",
+                )?;
+                assert!(headers.contains(&(other.as_str(), "guid")));
+            }
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn verify_grid_guid_origin(
     row: &Value,

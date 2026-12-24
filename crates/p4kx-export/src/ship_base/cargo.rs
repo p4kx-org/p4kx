@@ -43,15 +43,15 @@ enum ContainerReadError {
     Missing,
     Unreadable {
         error: DataForgeError,
-        origin: Option<CapacitySource>,
+        origin: Option<Box<CapacitySource>>,
     },
 }
 
 impl ContainerReadError {
-    const fn origin(&self) -> Option<&CapacitySource> {
+    fn origin(&self) -> Option<&CapacitySource> {
         match self {
             Self::Missing => None,
-            Self::Unreadable { origin, .. } => origin.as_ref(),
+            Self::Unreadable { origin, .. } => origin.as_deref(),
         }
     }
 
@@ -203,7 +203,8 @@ impl<'f> CargoReader<'f> {
                 .map_err(|error| ContainerReadError::Unreadable {
                     error,
                     origin: capture
-                        .and_then(|capture| cargo_observed::unreadable(capture, &record)),
+                        .and_then(|capture| cargo_observed::unreadable(capture, &record))
+                        .map(Box::new),
                 })?;
             let observed =
                 capture.and_then(|capture| cargo_observed::capacity(capture, &record, &tree));

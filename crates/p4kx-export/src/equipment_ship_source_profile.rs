@@ -158,6 +158,7 @@ impl Profile for Index {
             attachment_tags: fields.attachment_tags,
             playability: fields.playability,
             cargo_scu: cargo.scu().clone(),
+            cargo_by_use: cargo.by_use().clone(),
             cargo_scu_complete: cargo.scu_complete(),
             cargo_grids_with_issue: cargo.grids_with_issue().clone(),
         }))

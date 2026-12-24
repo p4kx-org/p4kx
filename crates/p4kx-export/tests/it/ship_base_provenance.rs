@@ -271,9 +271,14 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
         refs.extend(references(origin)?);
     }
     include_read_attempts(row, &local_uses, &mut refs)?;
-    refs.extend(references(
-        row.get("playability").ok_or("sourced playability")?,
-    )?);
+    for pointer in [
+        "/playability",
+        "/cargoByUse/freightScu",
+        "/cargoByUse/craftingScu",
+        "/cargoByUse/miningScu",
+    ] {
+        refs.extend(references(row.pointer(pointer).ok_or(pointer)?)?);
+    }
     assert!(
         refs.iter().copied().eq(local_uses.keys().copied()),
         "selected uses match row references exactly"

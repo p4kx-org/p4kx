@@ -8,7 +8,7 @@ use p4kx_extraction::{
 };
 use serde::Serialize;
 
-use super::{ShipBase, ShipBaseError, ShipCargoSource, VehicleKind, cargo_evidence};
+use super::{CargoByUse, ShipBase, ShipBaseError, ShipCargoSource, VehicleKind, cargo_evidence};
 use crate::canonical_record_header::CanonicalRecordHeader;
 
 use crate::loadout::ledger::{LoadoutPlacementOrigins, ShipAggregateValues};
@@ -32,6 +32,7 @@ pub struct ShipBaseEvidence {
     vehicle_kind_state: SourceValueState,
     running_gear_state: SourceValueState,
     playability: SourcedValue<Playability>,
+    cargo_by_use: CargoByUse,
     field_origins: FieldOrigins,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     field_read_attempts: BTreeMap<FieldPath, Vec<SourceUseRef>>,
@@ -97,6 +98,7 @@ impl ShipBaseEvidence {
             vehicle_kind_state: kind.state(),
             running_gear_state: values.vehicle.running_gear.state(),
             playability,
+            cargo_by_use: values.cargo.by_use().clone(),
             field_origins,
             field_read_attempts: BTreeMap::new(),
         })
@@ -178,6 +180,12 @@ impl ShipBaseEvidence {
         self.running_gear_state
     }
 
+    /// Borrows the cargo capacities by storage role.
+    #[must_use]
+    pub const fn cargo_by_use(&self) -> &CargoByUse {
+        &self.cargo_by_use
+    }
+
     /// Borrows the canonical sourced playability decision.
     #[must_use]
     pub const fn playability(&self) -> &SourcedValue<Playability> {
@@ -201,6 +209,7 @@ impl ShipBaseEvidence {
             .iter()
             .map(|(_, origin)| origin)
             .chain(std::iter::once(self.playability.origin()))
+            .chain(self.cargo_by_use.origins())
             .flat_map(FieldOrigin::source_uses_refs)
             .chain(self.field_read_attempts.values().flatten())
     }

@@ -1,6 +1,43 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::{StructValue, Value};
+
+use super::catalog_facility::CARGO_GRID_SOURCE_TYPE;
+use super::catalog_item_alignment::ATTACHABLE;
+use super::inventory_owner_storage::ITEM_COMPONENT;
+
+#[derive(Default)]
+pub(crate) struct GridComponents<'tree, 'source> {
+    pub(crate) explicit: Option<&'tree Value<'source>>,
+    storage: Option<usize>,
+    attachment: Option<&'tree StructValue<'source>>,
+    ambiguous: bool,
+}
+
+impl<'tree, 'source> GridComponents<'tree, 'source> {
+    pub(crate) fn read(components: &'tree [Value<'source>]) -> Self {
+        let mut result = Self::default();
+        for (ordinal, slot) in components.iter().enumerate() {
+            let Value::Struct(component) = slot else {
+                result.ambiguous |= !matches!(slot, Value::Null);
+                continue;
+            };
+            result.ambiguous |= match component.type_name() {
+                CARGO_GRID_SOURCE_TYPE => result.explicit.replace(slot).is_some(),
+                ITEM_COMPONENT => result.storage.replace(ordinal).is_some(),
+                ATTACHABLE => result.attachment.replace(component).is_some(),
+                _ => false,
+            };
+        }
+        result
+    }
+
+    pub(crate) fn unique_storage(&self) -> Option<(usize, &'tree StructValue<'source>)> {
+        (!self.ambiguous).then_some((self.storage?, self.attachment?))
+    }
+}
+
 pub(crate) const BASE: &str = "SBaseCargoUnit";
 pub(crate) const STANDARD: &str = "SStandardCargoUnit";
 pub(crate) const CENTI: &str = "SCentiCargoUnit";
@@ -12,6 +49,10 @@ const CUBIC_METRES_PER_SCU: f64 = 1.953_125;
 
 pub(crate) const fn is_grid(item_type: &str) -> bool {
     item_type.eq_ignore_ascii_case("CargoGrid")
+}
+
+pub(crate) fn unrelated_exclusion(item_type: &str) -> bool {
+    !matches!(item_type, "" | "UNDEFINED" | "Cargo" | "Container")
 }
 
 /// A concrete authored cargo amount unit.

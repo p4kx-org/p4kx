@@ -68,6 +68,9 @@ pub(super) fn index(row: &ShipIndexRow<'_>) -> bool {
         && known(row.attachment_tags())
         && known(row.playability())
         && known(row.cargo_scu())
+        && known(row.cargo_by_use().freight_scu())
+        && known(row.cargo_by_use().crafting_scu())
+        && known(row.cargo_by_use().mining_scu())
         && known(row.cargo_grids_with_issue())
         && row.cargo_scu_complete()
 }

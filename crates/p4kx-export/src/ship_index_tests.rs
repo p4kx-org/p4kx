@@ -170,9 +170,13 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
             assert_eq!(row.cargo_scu_complete(), complete);
             if complete {
                 assert_eq!(row.cargo_scu().value(), Some(&4.0));
+                assert_eq!(row.cargo_by_use().freight_scu().value(), Some(&4.0));
+                assert_eq!(row.cargo_by_use().crafting_scu().value(), Some(&0.0));
+                assert_eq!(row.cargo_by_use().mining_scu().value(), Some(&0.0));
                 assert_eq!(row.cargo_grids_with_issue().value(), Some(&0));
             } else {
                 assert_eq!(row.cargo_grids_with_issue().value(), Some(&2));
+                assert_eq!(row.cargo_by_use().freight_scu().value(), None);
                 assert_eq!(index.coverage().incomplete_fields, [0]);
                 assert!(!index.dependency_coverage().is_complete());
             }
@@ -180,6 +184,7 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
                 let [source] = full.rows() else {
                     return Err("one source owner".into());
                 };
+                assert_eq!(row.cargo_by_use(), source.cargo().by_use());
                 assert_eq!(row.cargo_scu().state(), source.cargo().scu().state());
                 assert_eq!(row.cargo_scu().value(), source.cargo().scu().value());
                 assert_eq!(
@@ -190,6 +195,45 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
                 Ok(())
             })?
         })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn ambiguous_or_restricted_storage_never_certifies_freight() -> TestResult {
+    for layout in [
+        TestCargoGridLayout::DuplicateStorage,
+        TestCargoGridLayout::AmbiguousContainer,
+        TestCargoGridLayout::WrongContainerType,
+        TestCargoGridLayout::InventoryOnly {
+            always_open: true,
+            exclude_cargo: true,
+        },
+    ] {
+        let folder = tempfile::tempdir()?;
+        let archive = open(folder.path(), &cargo_grid_facility_database_for(layout))?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        session.parsed(None)?.with_ship_index(
+            CatalogRecordSelection::All,
+            None,
+            |index| -> TestResult {
+                let [row] = index.rows() else {
+                    return Err("one cargo host".into());
+                };
+                let split = row.cargo_by_use();
+                assert!(!split.is_complete());
+                assert_eq!(split.freight_scu().value(), None);
+                assert_eq!(split.crafting_scu().value(), None);
+                assert_eq!(split.mining_scu().value(), None);
+                assert_eq!(index.coverage().incomplete_fields, [0]);
+                if matches!(layout, TestCargoGridLayout::InventoryOnly { .. }) {
+                    assert_eq!(row.cargo_scu().value(), Some(&4.0));
+                    assert!(row.cargo_scu_complete());
+                }
+                Ok(())
+            },
+        )??;
     }
     Ok(())
 }

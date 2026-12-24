@@ -360,7 +360,7 @@ pub use crate::catalog_v3::authored_fields::ship_source_read::ShipPlayabilityInp
 pub use crate::catalog_v3::radar_cross_section::{CrossSection, RadarProperties};
 pub use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
 pub use crate::ship::ShipSource;
-pub use crate::ship_base::{ShipCargoMountSource, ShipCargoSource};
+pub use crate::ship_base::{CargoByUse, CargoPurpose, ShipCargoMountSource, ShipCargoSource};
 pub use crate::ship_store_pledge::{
     ShipPledgeProductionStatus, ShipStorePledge, ShipStorePledgeScope, ShipStorePledgeSnapshot,
     ShipStorePledges, ship_store_pledges,

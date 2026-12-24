@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use p4kx_assembly::{Attachment, EntityNode, LoadoutEntry, PortNode};
 use p4kx_extraction::{
-    FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
+    FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue, SourceValueState,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -16,9 +17,10 @@ use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::AttachmentIdentity;
 use crate::loadout::ledger::Capture;
+use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
-use crate::ship_base::CargoGrid;
 use crate::ship_base::cargo::cargo_geometry_origin::DimensionsOrigin;
+use crate::ship_base::{CargoGrid, CargoPurpose};
 use crate::{CatalogError, ExportAccountingError};
 
 /// A physical contributing attachment and its selected inventory capacity operands.
@@ -37,6 +39,7 @@ pub struct ShipCargoMountSource {
     pub(super) standalone: Option<Box<StandaloneCargoMount>>,
     pub(super) inventory_record_index: SourcedValue<u32>,
     pub(super) capacity_scu: SourcedValue<f64>,
+    purpose: SourcedValue<CargoPurpose>,
 }
 
 #[derive(Debug)]
@@ -92,6 +95,12 @@ pub(in crate::ship_base) struct CargoReadAttempts<'read> {
 }
 
 impl ShipCargoMountSource {
+    /// Borrows the storage role of this physical mount.
+    #[must_use]
+    pub const fn purpose(&self) -> &SourcedValue<CargoPurpose> {
+        &self.purpose
+    }
+
     /// Borrows the resolved Loadout port path for this occurrence.
     #[must_use]
     pub fn port_path(&self) -> &str {
@@ -209,17 +218,16 @@ pub(super) fn capture(
         entry,
         attachment.target_record_index().origin(),
     )?;
-    let state = grid
-        .scu
-        .map_or(SourceValue::Unreadable, SourceValue::Present);
-    let capacity_scu = if let Some(capacity) = capacity {
-        uses.value_with_origins(state, &[&capacity.origin])?
-    } else {
-        if grid.scu.is_some() {
-            return Err(ExportAccountingError::UnobservedFailure.into());
-        }
-        uses.value(state, &[], false)
-    };
+    let capacity_scu = mount_capacity(uses, grid, capacity)?;
+    let purpose = mount_purpose(
+        input,
+        node,
+        record_index,
+        attachment.target_record_index().origin(),
+        &storage.mining_only,
+        storage.lookup.origin(),
+        capacity,
+    )?;
     let standalone = if let Some(storage_proof) = storage.standalone {
         let unavailable = match storage_proof.reference {
             Some(reference) => UnavailableCargoOrigins::observe(
@@ -251,7 +259,64 @@ pub(super) fn capture(
             |source| source.record_index.clone(),
         ),
         capacity_scu,
+        purpose,
     })
+}
+
+fn mount_capacity(
+    uses: &SourceUses,
+    grid: &CargoGrid,
+    capacity: Option<&CapacitySource>,
+) -> Result<SourcedValue<f64>, CatalogError> {
+    let state = grid
+        .scu
+        .map_or(SourceValue::Unreadable, SourceValue::Present);
+    if let Some(capacity) = capacity {
+        return Ok(uses.value_with_origins(state, &[&capacity.origin])?);
+    }
+    if grid.scu.is_some() {
+        return Err(ExportAccountingError::UnobservedFailure.into());
+    }
+    Ok(uses.value(state, &[], false))
+}
+
+fn mount_purpose(
+    input: &OriginalCatalogInput<'_, '_>,
+    node: &EntityNode,
+    record_index: u32,
+    target: &FieldOrigin,
+    flag: &SourcedValue<bool>,
+    storage: &FieldOrigin,
+    capacity: Option<&CapacitySource>,
+) -> Result<SourcedValue<CargoPurpose>, CatalogError> {
+    let uses = &input.origins().uses;
+    let record = input
+        .forge()
+        .record(record_index)
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let header = input
+        .record_context(&record)?
+        .observe_header(RecordHeaderField::RecordName, SourceUseRole::Selector)?;
+    let class = uses.origin(&[header], true);
+    let mut operands = vec![&class, target, flag.origin(), storage];
+    let Some(source) = capacity else {
+        return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
+    };
+    operands.push(source.record_index.origin());
+    let Some(selection) = &source.storage else {
+        return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
+    };
+    operands.push(&selection.identity);
+    let Some(policy) = &selection.ordinary else {
+        return Ok(uses.value_with_origins(SourceValue::Unreadable, &operands)?);
+    };
+    let mining = if flag.state() == SourceValueState::Absent {
+        operands.push(policy.origin());
+        (policy.value() == Some(&true)).then_some(false)
+    } else {
+        flag.value().copied()
+    };
+    Ok(uses.value_with_origins(CargoPurpose::classify(node.class_name(), mining), &operands)?)
 }
 
 fn position_port<'a>(

@@ -3,7 +3,9 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue};
+use p4kx_extraction::{
+    CancelToken, DataForge, Guid, Record, RecordTree, SourceUses, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -11,6 +13,7 @@ use super::authored_fields::Observed;
 use super::inventory_container_type::{self, InventoryContainerType};
 use super::inventory_dimensions::InventoryVector3;
 use super::inventory_item_type_filter::{self, InventoryItemTypeFilter};
+use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::CapturedNumber;
 use crate::catalog_projection::CatalogProjection;
@@ -102,24 +105,14 @@ impl<'source> InventoryContainerDefinition<'source> {
         source: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
-        let excluded_item_sub_types = source.class_array_to(
-            "excludedItemSubTypes",
-            inventory_item_type_filter::SOURCE_TYPE,
-            notes,
-            InventoryItemTypeFilter::read,
-        )?;
+        let excluded_item_sub_types = read_exclusions(source, notes)?;
         let interior_dimensions = source.declared_class_to(
             "interiorDimensions",
             "Vec3",
             notes,
             InventoryVector3::read,
         )?;
-        let inventory_type = source.strong_pointer_family_to(
-            "inventoryType",
-            inventory_container_type::BASE,
-            notes,
-            InventoryContainerType::read,
-        )?;
+        let inventory_type = read_inventory_type(source, notes)?;
         let additional_fields = source.authored_members_except([
             ("excludedItemSubTypes", excluded_item_sub_types.state()),
             ("interiorDimensions", interior_dimensions.state()),
@@ -133,6 +126,75 @@ impl<'source> InventoryContainerDefinition<'source> {
             additional_fields,
         })
     }
+}
+
+pub(crate) fn storage_policy<'source>(
+    input: &OriginalCatalogInput<'_, 'source>,
+    record: &Record<'source>,
+    originals: &OriginalFlowFields<'_, '_, 'source>,
+) -> Result<SourcedValue<bool>, CatalogError> {
+    let admission = RecordObservation::capture(input, record)?;
+    let capture = TemplateFieldCapture::new(originals, input, &admission)?;
+    let numbers = RefCell::new(Vec::new());
+    let fields = Observed::definition(originals, input, &capture, &numbers);
+    let mut notes = Vec::new();
+    let policy = read_inventory_type(fields, &mut notes)?;
+    let exclusions = read_exclusions(fields, &mut notes)?;
+    open_freight(&policy, &exclusions, &input.origins().uses)
+}
+
+fn read_inventory_type<'source>(
+    fields: Observed<'_, '_, '_, 'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<InventoryContainerType<'source>>, CatalogError> {
+    fields.strong_pointer_family_to(
+        "inventoryType",
+        inventory_container_type::BASE,
+        notes,
+        InventoryContainerType::read,
+    )
+}
+
+fn read_exclusions<'source>(
+    fields: Observed<'_, '_, '_, 'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<Vec<SourcedValue<InventoryItemTypeFilter<'source>>>>, CatalogError> {
+    fields.class_array_to(
+        "excludedItemSubTypes",
+        inventory_item_type_filter::SOURCE_TYPE,
+        notes,
+        InventoryItemTypeFilter::read,
+    )
+}
+
+pub(crate) fn open_freight(
+    policy: &SourcedValue<InventoryContainerType<'_>>,
+    exclusions: &SourcedValue<Vec<SourcedValue<InventoryItemTypeFilter<'_>>>>,
+    sources: &SourceUses,
+) -> Result<SourcedValue<bool>, CatalogError> {
+    let mut origins = vec![policy.origin(), exclusions.origin()];
+    let permits = if let Some(InventoryContainerType::Open { source }) = policy.value() {
+        let overrides = source.override_storable_item_types();
+        origins.push(overrides.origin());
+        overrides.value().is_some_and(Vec::is_empty)
+            && exclusions.value().is_some_and(|filters| {
+                filters.iter().all(|filter| {
+                    origins.push(filter.origin());
+                    let Some(restriction) = filter.value() else {
+                        return false;
+                    };
+                    let item_type = restriction.item_type();
+                    origins.push(item_type.origin());
+                    item_type
+                        .value()
+                        .copied()
+                        .is_some_and(super::cargo_source::unrelated_exclusion)
+                })
+            })
+    } else {
+        false
+    };
+    Ok(sources.value_with_origins(SourceValue::Present(permits), &origins)?)
 }
 
 /// Reads one selected inventory Record with its original field occurrences.

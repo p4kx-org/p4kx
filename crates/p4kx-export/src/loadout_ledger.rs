@@ -340,7 +340,7 @@ impl<'f> Capture<'f> {
 
     pub(crate) fn cargo_context(
         &self,
-    ) -> Result<(&OriginalCatalogInput<'_, '_>, Option<&CancelToken>), CatalogError> {
+    ) -> Result<(&'f OriginalCatalogInput<'f, 'f>, Option<&CancelToken>), CatalogError> {
         let input = self
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
