@@ -69,7 +69,12 @@ impl<'fields, 'scope, 'read, 'source> OriginalMissingField<'fields, 'scope, 'rea
             .map(Option::unwrap_or_default)
     }
 
-    pub(crate) fn survey_location(&self) -> Result<SourceLocation, CatalogError> {
-        self.fields.survey_location(self.parent)
+    pub(crate) fn survey_location(&self) -> Result<Option<SourceLocation>, CatalogError> {
+        if self.fields.collects_evidence() {
+            self.fields.survey_location(self.parent).map(Some)
+        } else {
+            self.fields.check_survey_parent(self.parent)?;
+            Ok(None)
+        }
     }
 }

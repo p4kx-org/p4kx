@@ -106,6 +106,9 @@ pub(super) fn dangling_guid(
     if fact.field().storage().data_type() != DataType::Reference {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
+    if !fact.collects_evidence() {
+        return Ok(ReferenceDatum::unproved(*guid));
+    }
     Ok(ReferenceDatum::captured(
         SourceValue::Present(*guid),
         vec![ReferenceUse::for_fact(

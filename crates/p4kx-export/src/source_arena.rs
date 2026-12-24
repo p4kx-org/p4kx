@@ -101,6 +101,24 @@ pub(crate) fn read_indexed<'scope, 'read, 'source>(
     })
 }
 
+/// Assembles a whole owner arena from the indexed facts without rendering field paths.
+pub(crate) fn read_indexed_values<'scope, 'read, 'source>(
+    scope: &'scope OriginalRecordScope<'read, 'source>,
+    cancel: Option<&'scope CancelToken>,
+) -> Result<IndexedSourceArena<'scope, 'read, 'source>, CatalogError> {
+    let mut arena = SourceArena::default();
+    let sources = scope.sources();
+    let facts = OriginalFlowFields::read_facts(scope, cancel, |fact| {
+        arena.close_to_parent(fact.parent_ordinal(), sources)?;
+        arena.visit(fact, sources, || Ok(()))
+    })?;
+    arena.close_to_parent(None, sources)?;
+    Ok(IndexedSourceArena {
+        facts,
+        source: arena.finish()?,
+    })
+}
+
 /// Retains one original field's complete value subtree with arena-local links.
 pub(crate) fn read_subtree<'scope, 'read, 'source>(
     fields: &OriginalFlowFields<'scope, 'read, 'source>,
