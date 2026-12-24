@@ -12,6 +12,7 @@ use p4kx_testkit::{
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -96,6 +97,35 @@ fn open(folder: &Path, database: &DataForgeBuilder) -> TestResult<Archive> {
         )
         .write_to(&path)?;
     Ok(Archive::open(path)?)
+}
+
+#[test]
+fn localized_scope_preserves_physical_ships_and_text_tables() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = open(folder.path(), &database())?;
+    let languages = [Language::French, Language::English];
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&languages),
+        None,
+    )?;
+    let read = |parsed: &ParsedCatalogQueries<'_>| {
+        parsed.with_ship_sources(CatalogRecordSelection::All, None, |ships| {
+            assert_eq!(ships.rows().len(), 2);
+            assert_eq!(ships.requested_languages(), session.languages());
+            assert_eq!(ships.available_languages(), [Language::English]);
+            assert!(
+                ships
+                    .public_names()
+                    .iter()
+                    .any(|name| name.translations().value().is_some())
+            );
+            format!("{ships:?}")
+        })
+    };
+    let expected = read(&session.parsed(None)?)?;
+    assert_eq!(session.with_localized_queries(None, read)?, expected);
+    Ok(())
 }
 
 #[test]

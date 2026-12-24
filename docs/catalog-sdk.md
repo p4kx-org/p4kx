@@ -883,7 +883,8 @@ manufacturers, mission location templates and reputation can reuse the index whe
 their language selection matches. Other selections read their own inputs. Each
 query keeps its own evidence, notes and counters. The scope retains the selected
 text and index until the callback returns, including during concurrent reads.
-Archive and cancellation checks still apply.
+The scope checks the Archive and its cancellation token around each query.
+Pass the token to each query as well for checkpoints during long reads.
 
 Use `read_harvestable_provider_presets` or its session method to read
 `harvestableProviderPresets` by GUID, physical Record index or dataset. The query follows the

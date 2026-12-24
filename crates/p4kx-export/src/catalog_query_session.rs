@@ -58,6 +58,7 @@ pub struct ParsedCatalogQueries<'session> {
     session: &'session CatalogQuerySession<'session>,
     forge: DataForge<'session>,
     localization: Option<&'session Texts<'session>>,
+    scope_cancel: Option<&'session CancelToken>,
 }
 
 enum QueryEntry<'archive> {
@@ -187,11 +188,13 @@ impl<'archive> CatalogQuerySession<'archive> {
             session: self,
             forge: forge?,
             localization: None,
+            scope_cancel: None,
         })
     }
 
     /// Opens a parsed view sharing an immutable localization index across compact queries.
-    /// The requested languages are read up front. Each query keeps its own evidence and counters.
+    /// Reads selected languages up front and checks the scope token around each query.
+    /// Pass the token to individual queries for cancellation within a read.
     ///
     /// # Errors
     /// Returns input, localization, Archive-change, cancellation or callback errors.
@@ -206,6 +209,7 @@ impl<'archive> CatalogQuerySession<'archive> {
             let texts = Texts::parse(&sources)?;
             let mut parsed = self.parsed(cancel)?;
             parsed.localization = Some(&texts);
+            parsed.scope_cancel = cancel;
             inspect(&parsed)
         })
     }
@@ -259,11 +263,14 @@ impl ParsedCatalogQueries<'_> {
         project: impl FnOnce(&Archive, CatalogQuerySource<'_>, &DataForge<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         self.session.project_fallible(cancel, |archive, entry| {
-            project(
+            checkpoint(self.scope_cancel)?;
+            let result = project(
                 archive,
                 entry.with_localization(self.localization),
                 &self.forge,
-            )
+            );
+            checkpoint(self.scope_cancel)?;
+            result
         })
     }
 }

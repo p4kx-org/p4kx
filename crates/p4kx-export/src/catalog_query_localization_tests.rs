@@ -144,6 +144,44 @@ fn preparing_languages_preserves_input_errors_and_lazy_defaults() -> TestResult 
 }
 
 #[test]
+fn scoped_cancellation_guards_each_read_independently() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = open_fixture(folder.path())?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?;
+    let outer = CancelToken::new();
+    let inner = CancelToken::new();
+    let stopped = CancelToken::new();
+    stopped.cancel();
+    let result = session.with_localized_queries(Some(&outer), |parsed| {
+        let all = CatalogRecordSelection::All;
+        let cancelled =
+            parsed.with_manufacturer_names(all, Some(&stopped), |_| panic!("cancelled read ran"));
+        assert!(matches!(cancelled, Err(CatalogError::Cancelled)));
+        let during_read = parsed.with_manufacturer_names(all, None, |_| outer.cancel());
+        assert!(matches!(during_read, Err(CatalogError::Cancelled)));
+        for token in [None, Some(&inner)] {
+            let after = parsed.with_manufacturer_names(all, token, |_| {
+                panic!("read ran after scope cancellation")
+            });
+            assert!(matches!(after, Err(CatalogError::Cancelled)));
+        }
+        Ok::<_, CatalogError>(())
+    });
+    assert!(matches!(result, Err(CatalogError::Cancelled)));
+    assert!(!inner.is_cancelled());
+    session.parsed(None)?.with_manufacturer_names(
+        CatalogRecordSelection::All,
+        Some(&inner),
+        |_| (),
+    )?;
+    Ok(())
+}
+
+#[test]
 fn localized_scope_checks_callback_failure_cancellation_and_archive_changes() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = open_fixture(folder.path())?;
