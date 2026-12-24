@@ -56,7 +56,7 @@ impl PortVisibility {
 #[derive(Debug, Clone)]
 pub struct VehicleItemType {
     pub(crate) item_type: String,
-    pub(crate) subtypes: Vec<String>,
+    pub(crate) subtypes: Option<Vec<String>>,
     pub(super) assignment: Option<Arc<VehicleAttributeEvidence>>,
     pub(super) subtypes_assignment: Option<Arc<VehicleAttributeEvidence>>,
     pub(super) collection: Option<Arc<VehicleXmlSite>>,
@@ -65,7 +65,7 @@ pub struct VehicleItemType {
 
 impl PartialEq for VehicleItemType {
     fn eq(&self, other: &Self) -> bool {
-        self.item_type == other.item_type && self.subtypes == other.subtypes
+        self.item_type == other.item_type && self.subtypes() == other.subtypes()
     }
 }
 
@@ -97,7 +97,13 @@ impl VehicleItemType {
     /// element names none, which takes every sub-type.
     #[must_use]
     pub fn subtypes(&self) -> &[String] {
-        &self.subtypes
+        self.declared_subtypes().unwrap_or_default()
+    }
+
+    /// Returns the effective subtype declaration, distinguishing absence from empty text.
+    #[must_use]
+    pub fn declared_subtypes(&self) -> Option<&[String]> {
+        self.subtypes.as_deref()
     }
 
     /// Borrows the original attribute that supplied or omitted these subtypes.
@@ -181,7 +187,7 @@ impl VehicleItemPort {
         let authored = self
             .display_name
             .as_deref()
-            .filter(|_| !evidence.is_some_and(|site| site.original().checked_absence()));
+            .filter(|name| !name.is_empty() || !self.origins.value_omitted("display_name"));
         (authored, evidence)
     }
 

@@ -344,7 +344,7 @@ fn set_elems<'e>(
         seen.insert(*key);
         let target = element.origins.evidence("id").cloned();
         for elem in elems {
-            budget.charge_set(element.attributes.len(), &elem.name, &elem.value)?;
+            budget.charge_set(element.attributes.len(), &elem.name, elem.value())?;
             let evidence = elem.evidence.as_ref().map(|assignment| {
                 VehicleAttributeEvidence::with_targets(assignment, &[target.as_ref()])
             });
@@ -368,7 +368,10 @@ fn set_elems<'e>(
                     });
                 element.origins.retain_name(&elem.name, label);
             }
-            element.set_attribute(&elem.name, &elem.value, ValueOrigin::Elem, evidence);
+            element.set_attribute(&elem.name, elem.value(), ValueOrigin::Elem, evidence);
+            if elem.value.is_none() {
+                element.origins.mark_omitted_value(&elem.name);
+            }
             if elem.name.eq_ignore_ascii_case("name") {
                 element.port_name.clone_from(&elem.port_name);
             }

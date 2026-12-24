@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{Attachment, PortDefinitionPosition, PortNode};
-use p4kx_extraction::{SourceUse, SourcedValue};
+use p4kx_extraction::{SourceUse, SourceUses, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -166,8 +166,8 @@ impl LoadoutAlignment {
 
     pub(crate) fn read(
         port: &PortNode,
-        index: &mut (impl AlignmentLookup + ?Sized),
-        capture: &Capture<'_>,
+        index: &mut dyn AlignmentLookup,
+        mode: AlignmentMode<'_, '_>,
     ) -> Result<CapturedAlignment, CatalogError> {
         let port_definition = port
             .definition()
@@ -176,20 +176,43 @@ impl LoadoutAlignment {
         let (attached_item, target) = match port.attachment() {
             Attachment::Entity(child) => match child.record_index() {
                 Some(record) => {
-                    let captured = capture.capture_attachment(
-                        child.guid(),
-                        record,
-                        child.attachment_target(),
-                    )?;
+                    let (identity, proof, target) = match mode {
+                        AlignmentMode::Checked(capture) => {
+                            let captured = capture.capture_attachment(
+                                child.guid(),
+                                record,
+                                child.attachment_target(),
+                            )?;
+                            (captured.identity, Some(captured.proof), captured.target)
+                        }
+                        AlignmentMode::Values(sources) => {
+                            let identity = AttachmentIdentity {
+                                target_guid: sources.value(
+                                    SourceValue::Present(CatalogGuid(child.guid())),
+                                    &[],
+                                    false,
+                                ),
+                                target_record_index: sources.value(
+                                    SourceValue::Present(record),
+                                    &[],
+                                    false,
+                                ),
+                            };
+                            (identity, None, None)
+                        }
+                    };
                     let item = AttachedItem {
-                        identity: captured.identity,
-                        proof: Some(captured.proof),
+                        identity,
+                        proof,
                         definition: index
                             .attachment(record, child.attachable_component_ordinal())?,
                     };
-                    (Some(item), captured.target)
+                    (Some(item), target)
                 }
-                None => (None, capture.attached_target(child)?),
+                None => match mode {
+                    AlignmentMode::Checked(capture) => (None, capture.attached_target(child)?),
+                    AlignmentMode::Values(_) => (None, None),
+                },
             },
             Attachment::Empty | Attachment::Unresolved(_) => (None, None),
         };
@@ -201,4 +224,10 @@ impl LoadoutAlignment {
             target,
         })
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AlignmentMode<'read, 'input> {
+    Checked(&'read Capture<'input>),
+    Values(&'read SourceUses),
 }

@@ -367,3 +367,6 @@ mod parallel;
 
 #[path = "catalog_loadout_port_reuse_sdk.rs"]
 mod port_reuse;
+
+#[path = "catalog_loadout_values.rs"]
+mod values;
