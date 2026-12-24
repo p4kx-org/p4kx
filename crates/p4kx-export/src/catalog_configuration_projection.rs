@@ -4,13 +4,13 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree, Value};
+use p4kx_extraction::{CancelToken, RecordTree, Value};
 
 use super::super::{ConfigurationKind, EntityConfigurationRows};
 use super::scope::{ConfigurationOwner, Scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
-use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::catalog_facility::{Facility, OwnerComponents};
@@ -23,6 +23,8 @@ mod coordinates;
 use crate::export_field_inspection::ConfigurationInspection;
 use crate::export_field_walk;
 use crate::record_observation::RecordObservation;
+use crate::source_fields::FieldError;
+use crate::source_value_catalog::retained_facts_complete;
 use crate::template_field_capture::TemplateFieldCapture;
 use crate::{CatalogError, ExportAccountingError};
 use coordinates::OwnerCoordinates;
@@ -106,7 +108,7 @@ fn project_scope<'source>(
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let requested = requested.for_record(tree, admission)?;
-    let checked = input.origins().uses.evidence_mode() == EvidenceMode::Checked;
+    let checked = input.collects_evidence();
     let mut selection_complete = checked && requested.selection_complete(tree, input, cancel)?;
     let mut rows = EntityConfigurationRows::default();
     let mut notes = Vec::new();
@@ -125,11 +127,6 @@ fn project_scope<'source>(
         .record(tree.record_index())
         .with_cancel(cancel);
     let numbers = RefCell::new(Vec::new());
-    let inspection = if checked {
-        requested.inspection()
-    } else {
-        None
-    };
     let mut spans = Vec::new();
     for (component, configuration) in components {
         originals.check_cancel()?;
@@ -144,11 +141,11 @@ fn project_scope<'source>(
         if let Some(coordinates) = coordinates.as_mut() {
             coordinates.capture(tree.record_index(), &originals, component, &rows)?;
         }
-        if inspection.is_some() {
-            requested.append_inspection_spans(&originals, component, &mut spans)?;
-        }
+        inspect_component(
+            requested, input, &originals, component, &mut spans, &mut notes,
+        )?;
     }
-    if let Some(inspection) = inspection {
+    if checked && let Some(inspection) = requested.inspection() {
         if requested.inspected_members().is_some() {
             spans.sort_unstable_by_key(|span| span.start);
         }
@@ -163,6 +160,57 @@ fn project_scope<'source>(
     )?;
     rows.numbers = numbers.into_inner();
     Ok(ScopedSourceRead::new(rows, notes, selection_complete))
+}
+
+fn inspect_component<'scope, 'read, 'source>(
+    requested: Scope,
+    input: &OriginalCatalogInput<'_, '_>,
+    originals: &OriginalFlowFields<'scope, 'read, 'source>,
+    component: &OriginalValueFact<'scope, 'read, 'source>,
+    spans: &mut Vec<Range<usize>>,
+    notes: &mut Vec<FieldError>,
+) -> Result<(), CatalogError> {
+    if input.collects_evidence() {
+        if requested.inspection().is_some() {
+            requested.visit_inspection_spans(originals, component, |span| {
+                spans.push(span);
+                Ok(())
+            })?;
+        }
+    } else if input.collects_field_diagnostics()
+        && matches!(
+            requested,
+            Scope::ResourceComponents | Scope::ResourceTopology(_)
+        )
+    {
+        requested.visit_inspection_spans(originals, component, |span| {
+            retained_issues(originals, span, notes)
+        })?;
+    }
+    Ok(())
+}
+
+fn retained_issues(
+    originals: &OriginalFlowFields<'_, '_, '_>,
+    span: Range<usize>,
+    notes: &mut Vec<FieldError>,
+) -> Result<(), CatalogError> {
+    let facts = originals
+        .facts()
+        .get(span)
+        .ok_or(ExportAccountingError::MissingFieldInspection)?;
+    for fact in facts {
+        if let Value::Error(source) = fact.value()
+            && !retained_facts_complete(std::slice::from_ref(fact))
+        {
+            notes.push(FieldError::Unreadable {
+                source_type: fact.owner_type().to_owned(),
+                field: originals.logical_path(fact)?,
+                source: *source,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn inspected_scope_complete<'source>(
@@ -190,6 +238,28 @@ fn retain_cargo_owner(
             .push(OwnerComponents::read(index, originals, components)?);
     }
     Ok(())
+}
+
+/// Reports an unreadable component list or slot independently of the selected roles.
+pub(crate) fn unreadable_components(
+    tree: &RecordTree<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<bool, CatalogError> {
+    let Some(list) = tree.field("Components") else {
+        return Ok(false);
+    };
+    let Value::Array(components) = list else {
+        return Ok(!matches!(list, Value::Null));
+    };
+    for component in components {
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(CatalogError::Cancelled);
+        }
+        if !matches!(component, Value::Struct(_) | Value::Null) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn selected_components<'scope, 'source>(

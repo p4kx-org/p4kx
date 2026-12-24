@@ -2,23 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceMode, Language,
+    LocalizationNote, SourceInventory, SourceUses,
 };
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
+use crate::catalog_queries::unlocalized_record_query::plan::LocalizedOwners;
 use crate::catalog_queries::{
     CanonicalText, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage,
     CatalogRecordSelection, DatasetAvailability, GameTextRef, ParsedCatalogQueries, PublicNameRef,
+    unlocalized_record_query, values_only,
 };
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_v3::starmap_definition_kinds::{
     StarmapDefinitionPick, StarmapDefinitionTables, StarmapDefinitions,
 };
 use crate::record_observation::RecordObservation;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_v3::starmap_amenity_definition::StarmapAmenityDefinition;
@@ -31,11 +31,14 @@ pub use crate::catalog_v3::starmap_object_definition::{
 pub use crate::catalog_v3::starmap_preset_definition::StarmapPresetDefinition;
 pub use crate::catalog_v3::starmap_type_definition::StarmapTypeDefinition;
 
+#[path = "starmap_definition_values.rs"]
+mod definition_values;
 #[path = "starmap_navigation_targets.rs"]
 mod navigation_targets;
+pub use definition_values::StarmapDefinitionValues;
 pub use navigation_targets::{
-    NavigationData, NavigationRecord, NavigationSettings, NavigationTargets, NavigationType,
-    read_navigation_targets, read_navigation_targets_from,
+    NavigationData, NavigationRecord, NavigationSettings, NavigationTargetValues,
+    NavigationTargets, NavigationType, read_navigation_targets, read_navigation_targets_from,
 };
 
 /// Selects the authored starmap definition family.
@@ -220,9 +223,40 @@ impl ParsedCatalogQueries<'_> {
                 requested_languages: self.languages(),
                 cancel,
             }
-            .read(archive, entry, forge, inspect)
+            .read(
+                archive,
+                entry,
+                forge,
+                EvidenceMode::Checked,
+                |batch, uses| {
+                    let source_inventory = uses.finish_with(|| checkpoint(cancel))?;
+                    checkpoint(cancel)?;
+                    Ok(inspect(StarmapDefinitionSnapshot {
+                        build: archive.build().cloned(),
+                        availability: batch.availability,
+                        rows: batch.rows,
+                        public_names: batch.public_names,
+                        game_texts: batch.game_texts,
+                        requested_languages: self.languages().to_vec(),
+                        available_languages: batch.available_languages,
+                        localization_notes: batch.localization_notes,
+                        source_inventory,
+                        coverage: batch.coverage,
+                    }))
+                },
+            )
         })
     }
+}
+
+struct DefinitionBatch<'source> {
+    availability: DatasetAvailability,
+    rows: StarmapDefinitionRows<'source>,
+    public_names: Vec<CanonicalText<'source, PublicNameRef>>,
+    game_texts: Vec<CanonicalText<'source, GameTextRef>>,
+    available_languages: Vec<Language>,
+    localization_notes: Vec<LocalizationNote>,
+    coverage: CatalogRecordCoverage,
 }
 
 struct Query<'query> {
@@ -237,60 +271,63 @@ impl Query<'_> {
         archive: &Archive,
         entry: CatalogQuerySource<'_>,
         forge: &DataForge<'_>,
-        inspect: impl FnOnce(StarmapDefinitionSnapshot<'_>) -> T,
+        mode: EvidenceMode,
+        finish: impl FnOnce(DefinitionBatch<'_>, &SourceUses) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
         let StarmapDefinitionSelection { family, records } = self.selection;
         let kind = family.kind();
-        let Plan {
-            owners,
-            mut coverage,
-        } = Plan::read(forge, kind, records, self.cancel, None)?;
-        let languages = if owners.is_empty() || kind == Kind::ArMarkerConfigurations {
+        let mut selected = Vec::new();
+        let mut coverage = CatalogRecordCoverage::default();
+        records.for_each(forge, self.cancel, |record| {
+            if unlocalized_record_query::selected(record, kind, &mut coverage) {
+                selected.push(*record);
+            }
+            Ok(())
+        })?;
+        let owners = LocalizedOwners::start(selected, coverage, self.cancel, None)?;
+        let languages = if kind == Kind::ArMarkerConfigurations {
             &[]
         } else {
-            self.requested_languages
+            owners.languages(self.requested_languages)
         };
-        let sources = TextSources::read_languages(archive, languages)?;
+        let localized = entry.localization(archive, languages)?;
+        let sources = localized.sources();
         checkpoint(self.cancel)?;
-        let origins = entry.with_texts(archive, &sources)?;
-        let input = OriginalCatalogInput::new(forge, &origins);
-        let texts = Texts::parse(&sources)?;
+        let origins = values_only::origins(mode, archive, entry, sources)?;
+        let input = OriginalCatalogInput::new(forge, &origins).with_field_diagnostics();
+        let texts = localized.parse()?;
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
-        let definitions = self.project(kind, owners, &projection, &mut coverage)?;
+        let (definitions, coverage) = self.project(kind, owners, &projection)?;
         let (availability, rows) = family.rows(definitions.into_tables(forge));
         let texts_used = projection.finish_rows()?;
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(StarmapDefinitionSnapshot {
-            build: archive.build().cloned(),
-            availability,
-            rows,
-            public_names: texts_used.public_names,
-            game_texts: texts_used.game_texts,
-            requested_languages: self.requested_languages.to_vec(),
-            available_languages: languages
-                .iter()
-                .copied()
-                .filter(|language| sources.entry(*language).is_some())
-                .collect(),
-            localization_notes: texts.notes().to_vec(),
-            source_inventory,
-            coverage,
-        }))
+        finish(
+            DefinitionBatch {
+                availability,
+                rows,
+                public_names: texts_used.public_names,
+                game_texts: texts_used.game_texts,
+                available_languages: languages
+                    .iter()
+                    .copied()
+                    .filter(|language| sources.entry(*language).is_some())
+                    .collect(),
+                localization_notes: texts.notes().to_vec(),
+                coverage,
+            },
+            &origins.uses,
+        )
     }
 
     fn project<'source>(
         &self,
         kind: Kind,
-        owners: Vec<Owner<'source>>,
+        owners: LocalizedOwners<'source>,
         projection: &CatalogProjection<'_, 'source>,
-        coverage: &mut CatalogRecordCoverage,
-    ) -> Result<StarmapDefinitions<'source>, CatalogError> {
+    ) -> Result<(StarmapDefinitions<'source>, CatalogRecordCoverage), CatalogError> {
         let mut definitions = StarmapDefinitions::default();
-        for owner in owners {
-            checkpoint(self.cancel)?;
-            let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+        let coverage = owners.visit(self.cancel, |owner, coverage| {
+            let admission = RecordObservation::project(projection.original(), &owner.record)?;
             let (row, notes) = StarmapDefinitionPick::read(
                 kind,
                 &owner.tree,
@@ -305,8 +342,9 @@ impl Query<'_> {
                 coverage.incomplete_fields.push(owner.record.index());
             }
             definitions.push(row);
-        }
+            Ok(())
+        })?;
         definitions.order();
-        Ok(definitions)
+        Ok((definitions, coverage))
     }
 }

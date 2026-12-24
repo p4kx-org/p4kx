@@ -16,6 +16,8 @@ use crate::catalog_queries::{AssetReadError, terrain};
 
 #[path = "harvest_placement_marker_tests.rs"]
 mod harvest_markers;
+#[path = "harvest_placement_values_tests.rs"]
+mod harvest_values;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

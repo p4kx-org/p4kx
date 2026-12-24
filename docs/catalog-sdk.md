@@ -2474,6 +2474,16 @@ The convenience rows follow the selected harvestable presets and Entities.
 projection. Use the original definitions for authored values, reference
 dispositions and field encryption markers.
 
+For one physical SOCPAK, call
+`parsed.values_only().read_harvest_placements(entry_index, cancel)`.
+`HarvestPlacementValues` keeps the descriptor index, ordered children and
+entity documents keyed by their local member indices. Follow each child's
+`link` to distinguish a unique physical Record from ambiguous or missing
+owners, containers and configurations. The reader verifies each selected
+member and stops on malformed XML. The result and its serialized placement,
+entity and configuration rows report `unassessed`. Use the checked reader on
+`parsed` for the individual encryption markers.
+
 ### Installed query memory
 
 On Windows AMD64, a separate fresh process queried all admitted slot presets for each
@@ -3975,6 +3985,14 @@ The query checks structures and only resolves the selected root and its reached
 configuration roles. Docked ships can be queried independently. The host keeps
 the docking occurrence and any attached resource components it uses.
 
+On `parsed.values_only()`, `read_resource_topology_placements` returns
+`ResourceTopologyPlacementValues`. Inspect `root_state`, `selection` and
+`resolution_error` to distinguish an empty Loadout from a failed read.
+`declaration_failures` lists observed errors by Record and declaration role.
+The three tables preserve physical port paths, candidate order, room bindings
+and docked vehicle boundaries. Even an unoccupied node carries an explicit
+unassessed status. Only a checked read can establish dependency coverage.
+
 On installed PTU `13340069`, the Windows AMD64 debug verifier
 `c2cd86b214ed356ca860c115365f01e86680675d` matched both independently
 selected Ship roots against their original declarations and scoped Full
@@ -4786,6 +4804,18 @@ The query returns only the referenced public names and protected texts under the
 session's language policy. It reports family availability, selected Record coverage
 and encryption markers. References can consult the original target headers.
 The only payloads read are the selected Record bodies and the requested localization. A parsed session reuses the opened DataForge across repeated selections.
+
+Use `parsed.values_only().with_starmap_definitions(selection, cancel, inspect)`
+for a `StarmapDefinitionValues` callback. It preserves all five families,
+physical aliases, language policy, local texts and observed field issues
+under `selection`. Empty selections and marker configurations skip localization.
+
+`parsed.values_only().read_navigation_targets(targets, cancel)` follows
+the requested GUIDs and their direct object types without localization.
+On `NavigationTargetValues`, `candidates(guid)` returns `None` for an unqueried
+GUID and an empty slice for a query with no observed match. Each candidate
+reports `unassessed`, including excluded, unrelated and unreadable Records.
+Both methods leave the checked view on `parsed` unchanged.
 
 ## Starmap object placement
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, SourcedValue};
+use p4kx_extraction::{CancelToken, DataForge, EvidenceStatus, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -120,6 +120,9 @@ pub struct ResourceNetworkNode {
     pub(super) vehicle_boundary: Option<SourcedValue<bool>>,
     pub(super) resource_components: Vec<InstalledResourceComponent>,
     pub(super) fuse_evidence: FuseEvidence,
+    #[schemars(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) evidence: Option<EvidenceStatus>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

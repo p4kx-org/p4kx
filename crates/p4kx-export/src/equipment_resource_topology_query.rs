@@ -32,7 +32,7 @@ pub use crate::catalog_v3::resource_network_placements::{
 };
 pub use placements::{
     ResourceTopologyDependency, ResourceTopologyDependencyRole, ResourceTopologyPlacementSnapshot,
-    ResourceTopologyRootState, read_resource_topology_placements,
+    ResourceTopologyPlacementValues, ResourceTopologyRootState, read_resource_topology_placements,
     read_resource_topology_placements_from,
 };
 

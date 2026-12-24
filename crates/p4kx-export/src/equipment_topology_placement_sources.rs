@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
 use super::super::{ResourceTopologyDependency, ResourceTopologyDependencyRole as Role};
 use crate::CatalogError;
@@ -32,6 +32,12 @@ enum Context {
     Declaring,
 }
 
+#[derive(Clone, Copy)]
+enum Observation {
+    Checked,
+    ValuesOnly { unreadable_components: bool },
+}
+
 pub(super) fn read<'source>(
     root: &Loadout,
     alignment: &mut DirectAlignment<'source>,
@@ -44,6 +50,13 @@ pub(super) fn read<'source>(
             index,
             ConfigurationOwners::Entities,
             |tree, projection, admission, cancel| {
+                let observation = match projection.origins().uses.evidence_mode() {
+                    EvidenceMode::Checked => Observation::Checked,
+                    EvidenceMode::ValuesOnly => Observation::ValuesOnly {
+                        unreadable_components:
+                            catalog_entity_configurations::unreadable_components(tree, cancel)?,
+                    },
+                };
                 let resources = catalog_entity_configurations::read_resource_components(
                     tree,
                     projection,
@@ -52,13 +65,14 @@ pub(super) fn read<'source>(
                     cancel,
                 )?;
                 let mut record = Originals::default();
-                record.resources = record.capture(index, Role::ResourceComponents, resources);
+                record.resources =
+                    record.capture(index, Role::ResourceComponents, resources, observation);
                 if context == Context::Declaring {
                     for (kind, role) in DECLARATIONS {
                         let read = catalog_entity_configurations::read_resource_topology(
                             tree, projection, admission, kind, cancel,
                         )?;
-                        let declarations = record.capture(index, role, read);
+                        let declarations = record.capture(index, role, read, observation);
                         record.declarations.extend(declarations);
                     }
                 }
@@ -112,12 +126,25 @@ fn reached(
 }
 
 impl Originals<'_> {
-    fn capture<T>(&mut self, index: u32, role: Role, read: ScopedSourceRead<T>) -> T {
-        self.dependencies.push(dependency(
-            index,
-            role,
-            AlignmentDependencyState::from_scoped_read(&read),
-        ));
+    fn capture<T>(
+        &mut self,
+        index: u32,
+        role: Role,
+        read: ScopedSourceRead<T>,
+        observation: Observation,
+    ) -> T {
+        let state = match observation {
+            Observation::Checked => AlignmentDependencyState::from_scoped_read(&read),
+            Observation::ValuesOnly {
+                unreadable_components,
+            } => {
+                if !unreadable_components && !read.has_blocking_notes() {
+                    return read.value;
+                }
+                AlignmentDependencyState::IncompleteProjection
+            }
+        };
+        self.dependencies.push(dependency(index, role, state));
         read.value
     }
 

@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use p4kx_extraction::{
-    SharedFieldOrigin, SourceUse, SourceUses, SourceValue, SourceValueState, SourcedValue, Step,
+    EvidenceMode, SharedFieldOrigin, SourceUse, SourceUses, SourceValue, SourceValueState,
+    SourcedValue, Step,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -105,7 +106,7 @@ pub(super) struct LocalPorts<'scope, 'rows, Port> {
     ports: &'rows [Port],
     physical_uses: HashMap<PhysicalPort, &'rows SourceUse>,
     sources: &'scope SourceUses,
-    origin: SharedFieldOrigin,
+    origin: Option<SharedFieldOrigin>,
     by_name: HashMap<String, Vec<EndpointCandidate>>,
     by_physical_port: HashMap<PhysicalPort, Vec<EndpointCandidate>>,
     complete: bool,
@@ -119,15 +120,20 @@ impl<'scope, 'rows, Port: JoinPort> LocalPorts<'scope, 'rows, Port> {
         complete: bool,
         sources: &'scope SourceUses,
     ) -> Result<Self, CatalogError> {
-        let origin = name_inventory_origin(sources, ports, definitions, inventory, complete)?;
-        let physical_uses = definitions
-            .iter()
-            .filter_map(|definition| {
-                definition
-                    .name_use
-                    .map(|original| (definition.position, original))
-            })
-            .collect();
+        let (origin, physical_uses) = if sources.evidence_mode() == EvidenceMode::Checked {
+            let origin = name_inventory_origin(sources, ports, definitions, inventory, complete)?;
+            let physical_uses = definitions
+                .iter()
+                .filter_map(|definition| {
+                    definition
+                        .name_use
+                        .map(|original| (definition.position, original))
+                })
+                .collect();
+            (Some(origin), physical_uses)
+        } else {
+            (None, HashMap::new())
+        };
         let mut local = Self {
             ports,
             physical_uses,
@@ -182,8 +188,15 @@ impl<'scope, 'rows, Port: JoinPort> LocalPorts<'scope, 'rows, Port> {
         original: Option<&SourceUse>,
     ) -> Result<SourcedValue<NetworkEndpoint>, CatalogError> {
         let result = self.resolve_name(source);
-        if source.value().is_some_and(|name| !name.is_empty()) {
-            self.bind_name(result, source, original)
+        if let Some(origin) = &self.origin
+            && source.value().is_some_and(|name| !name.is_empty())
+        {
+            Ok(self.sources.value_with_shared_origin(
+                SourceValue::Present(result),
+                origin,
+                original.map_or(&[], std::slice::from_ref),
+                original.is_some() && source.origin().source_set_complete(),
+            )?)
         } else {
             Ok(self.bind_original(result, source, original))
         }
@@ -223,6 +236,10 @@ impl<'scope, 'rows, Port: JoinPort> LocalPorts<'scope, 'rows, Port> {
                 false,
             ));
         };
+        let result = self.select(candidates);
+        if self.origin.is_none() {
+            return Ok(self.sources.value(SourceValue::Present(result), &[], false));
+        }
         let mut uses: Vec<_> = original.into_iter().cloned().collect();
         let mut complete = original.is_some() && source.origin().source_set_complete();
         if let Some(original) = self.physical_uses.get(&physical) {
@@ -242,26 +259,11 @@ impl<'scope, 'rows, Port: JoinPort> LocalPorts<'scope, 'rows, Port> {
                 .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
             complete &= port.append_name_uses(&mut uses)?;
         }
-        let result = self.select(candidates);
         Ok(self.sources.value(
             SourceValue::Present(result),
             &uses,
             complete && self.complete,
         ))
-    }
-
-    fn bind_name<T>(
-        &self,
-        result: NetworkEndpoint,
-        source: &SourcedValue<T>,
-        original: Option<&SourceUse>,
-    ) -> Result<SourcedValue<NetworkEndpoint>, CatalogError> {
-        Ok(self.sources.value_with_shared_origin(
-            SourceValue::Present(result),
-            &self.origin,
-            original.map_or(&[], std::slice::from_ref),
-            original.is_some() && source.origin().source_set_complete(),
-        )?)
     }
 
     fn bind_original<T>(

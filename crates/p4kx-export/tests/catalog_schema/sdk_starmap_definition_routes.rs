@@ -5,6 +5,8 @@
 mod ar_marker_configurations;
 #[path = "sdk_starmap_navigation.rs"]
 mod navigation;
+#[path = "sdk_starmap_values.rs"]
+mod values;
 
 use std::time::UNIX_EPOCH;
 

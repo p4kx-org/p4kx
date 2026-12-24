@@ -3,14 +3,14 @@
 
 use std::num::NonZeroUsize;
 
-use p4kx_assembly::{LoadoutError, LoadoutRecordCache};
+use p4kx_assembly::{EntityNode, LoadoutError, LoadoutRecordCache};
 use p4kx_extraction::EvidenceStatus;
 
 use super::read::{Query, ResolverInputs};
 use super::scope::{self, Scope, VisitScope};
 use super::visit::parallel;
 use super::{
-    LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutValueOwner, LoadoutValueSummary, roots,
+    Loadout, LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutValueOwner, LoadoutValueSummary, roots,
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
@@ -118,6 +118,48 @@ fn resolve(
     texts: &Texts<'_>,
     want: Wanted,
 ) -> Result<LoadoutValueOwner, CatalogError> {
+    resolve_with(query, inputs, want, |node| {
+        let origins = query.entry.record_values(query.archive)?;
+        let input = OriginalCatalogInput::new(query.forge, &origins);
+        let registry = CatalogTextRegistry::default();
+        let projection = CatalogProjection::new(texts, &input, &registry).for_kind(Kind::Loadouts);
+        let mut alignment =
+            inputs.configure_alignment(DirectAlignment::new(&projection, query.cancel));
+        project(query, inputs, want, node, &input, &mut alignment)
+    })
+}
+
+impl Query<'_> {
+    pub(in super::super) fn resolve_value_owner(
+        &self,
+        want: Wanted,
+        input: &OriginalCatalogInput<'_, '_>,
+        alignment: &mut DirectAlignment<'_>,
+    ) -> Result<LoadoutValueOwner, CatalogError> {
+        let inputs = ResolverInputs::new(self.archive, self.forge)
+            .with_record_cache(ResolverInputs::visit_record_cache(self.forge));
+        resolve_aligned(self, &inputs, want, input, alignment)
+    }
+}
+
+pub(super) fn resolve_aligned(
+    query: &Query<'_>,
+    inputs: &ResolverInputs<'_>,
+    want: Wanted,
+    input: &OriginalCatalogInput<'_, '_>,
+    alignment: &mut DirectAlignment<'_>,
+) -> Result<LoadoutValueOwner, CatalogError> {
+    resolve_with(query, inputs, want, |node| {
+        project(query, inputs, want, node, input, alignment)
+    })
+}
+
+fn resolve_with(
+    query: &Query<'_>,
+    inputs: &ResolverInputs<'_>,
+    want: Wanted,
+    project: impl FnOnce(&EntityNode) -> Result<Loadout, CatalogError>,
+) -> Result<LoadoutValueOwner, CatalogError> {
     let mut owner = LoadoutValueOwner {
         record_index: want.record_index,
         entity_guid: want.guid.get(),
@@ -140,28 +182,34 @@ fn resolve(
         owner.portless_issues.dedup();
         return Ok(owner);
     }
-    let origins = query.entry.record_values(query.archive)?;
-    let input = OriginalCatalogInput::new(query.forge, &origins);
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(texts, &input, &registry).for_kind(Kind::Loadouts);
-    let mut alignment = inputs.configure_alignment(DirectAlignment::new(&projection, query.cancel));
+    owner.row = Some(project(&node)?);
+    Ok(owner)
+}
+
+fn project(
+    query: &Query<'_>,
+    inputs: &ResolverInputs<'_>,
+    want: Wanted,
+    node: &EntityNode,
+    input: &OriginalCatalogInput<'_, '_>,
+    alignment: &mut DirectAlignment<'_>,
+) -> Result<Loadout, CatalogError> {
     let records = inputs
         .record_reader()
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
     let (ports, issues) = PortReader::values(
-        &node,
-        &input,
+        node,
+        input,
         records,
-        &mut alignment,
+        alignment,
         inputs.mount_flags,
         query.cancel,
     )?;
-    owner.row = Some(resolution::value_row(
+    Ok(resolution::value_row(
         want,
-        &node,
-        &origins.uses,
+        node,
+        &input.origins().uses,
         ports,
         issues,
-    ));
-    Ok(owner)
+    ))
 }

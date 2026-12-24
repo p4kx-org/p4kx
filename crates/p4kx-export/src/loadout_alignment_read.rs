@@ -210,7 +210,7 @@ impl<'source> DemandReader<'source> {
             Ok(owner) => owner,
             Err(state) => return Ok(Err(state)),
         };
-        let admission = RecordObservation::capture(self.projection.original(), &record)?;
+        let admission = RecordObservation::project(self.projection.original(), &record)?;
         read(tree.as_ref(), self.projection, &admission, self.cancel).map(Ok)
     }
 
