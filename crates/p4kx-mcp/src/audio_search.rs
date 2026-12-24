@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use p4kx_assembly::audio::{AudioIndex, SearchPage, TriggerHit};
-use p4kx_extraction::{Archive, DataForgeOrigin};
+use p4kx_extraction::{Archive, Assessment, DataForgeOrigin};
 
 use crate::archives::Opened;
 use crate::audio_convert as convert;
 use crate::audio_params::{DEFAULT_ENTITIES, MAX_ENTITIES, SearchTriggersParams};
 use crate::audio_shapes::{IssueShape, TriggerHitShape, TriggerSearchResult};
-use crate::budget::{Budget, MAX_RESPONSE_LEN, fill_within, fit_prefix, json_len, structured_len};
+use crate::budget::{Budget, fill_within, json_len};
 use crate::budget_text;
 use crate::error::ToolError;
 use crate::forge_shapes::ForgeFieldOrigins;
@@ -58,6 +58,7 @@ pub(crate) fn search(
             forge,
             request.found.hits(),
             usize::try_from(wanted).unwrap_or(usize::MAX),
+            page.evidence,
         );
         Ok(render(
             held.archive(),
@@ -159,7 +160,7 @@ impl Envelope {
         &self,
         rows: &[TriggerHitShape],
         next_cursor: Option<String>,
-        origins: ForgeFieldOrigins,
+        origins: Assessment<ForgeFieldOrigins>,
     ) -> TriggerSearchResult {
         TriggerSearchResult {
             archive: self.archive.clone(),
@@ -201,34 +202,31 @@ fn render(
         let hits = hits.get(..count).ok_or_else(position_error)?;
         let rows = rows.get(..count).ok_or_else(position_error)?;
         let next_cursor = request.page.next_cursor_after(count, envelope.total)?;
-        let origins = origins::capture(&origins::Page {
-            archive,
-            index,
-            hits,
-            rows,
-            filtered: envelope
-                .search
-                .as_ref()
-                .is_some_and(|filter| !filter.is_empty()),
-            issues: envelope.issues.len(),
-            users,
-            skipped: skipped.is_some(),
-            cursor: next_cursor.is_some(),
-            mode,
+        let origins = request.page.evidence.assess(|| {
+            origins::capture(&origins::Page {
+                archive,
+                index,
+                hits,
+                rows,
+                filtered: envelope
+                    .search
+                    .as_ref()
+                    .is_some_and(|filter| !filter.is_empty()),
+                issues: envelope.issues.len(),
+                users,
+                skipped: skipped.is_some(),
+                cursor: next_cursor.is_some(),
+                mode,
+            })
         })?;
         Ok(envelope.response(rows, next_cursor, origins))
     };
-    let (kept, witness) = fit_prefix(
+    request.page.fit_evidence(
         rows.len(),
         |count| response(count, SurveyMode::Witness),
+        |count| response(count, SurveyMode::Complete),
         || "audio trigger".to_owned(),
-    )?;
-    let complete = response(kept, SurveyMode::Complete)?;
-    if structured_len(&complete) <= MAX_RESPONSE_LEN {
-        Ok(complete)
-    } else {
-        Ok(witness)
-    }
+    )
 }
 
 fn hit(plan: &TriggerHit<'_>, users: Option<&Users<'_>>) -> Result<TriggerHitShape, ToolError> {

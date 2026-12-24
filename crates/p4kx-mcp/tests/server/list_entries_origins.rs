@@ -194,9 +194,6 @@ fn a_large_folder_uses_one_complete_range_and_an_empty_root_uses_zero() -> TestR
         .iter()
         .find(|tool| tool["name"] == "list_entries")
         .ok_or("list tool")?;
-    let required = list["outputSchema"]["required"]
-        .as_array()
-        .ok_or("required fields")?;
-    assert!(required.contains(&json!("fieldOrigins")) && required.contains(&json!("provenance")));
+    crate::tool_list::assert_origin_schema(list)?;
     Ok(())
 }

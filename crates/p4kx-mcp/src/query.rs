@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 use p4kx_extraction::query::{
     CompiledQuery, Condition, Query, QueryError, ResultFormat, ResultWriter, Row,
 };
-use p4kx_extraction::{CancelToken, DataForge, DataForgeOrigin};
+use p4kx_extraction::{
+    Assessment, CancelToken, DataForge, DataForgeOrigin, EvidenceMode, EvidenceStatus,
+};
 use serde_json::value::RawValue;
 
-use crate::budget::{Counter, MAX_RESPONSE_LEN, fit_prefix, json_len};
+use crate::budget::{Counter, MAX_RESPONSE_LEN, json_len};
 use crate::error::{ToolError, chain};
 use crate::forge_file::ForgeSource;
 use crate::forge_shapes::{ColumnShape, FailedRow, QueryResult};
@@ -53,25 +55,34 @@ pub(crate) fn run(
     let query = Query::parse(text).map_err(|error| invalid(&error, text))?;
     check_size(&query)?;
     let canonical = query.to_string();
-    let (compiled, records) = compile_selection(target, &query, text, &canonical, cancel)?;
+    let (compiled, records) =
+        compile_selection(target, &query, text, &canonical, cancel, page.evidence)?;
     let total = records.records.len();
     let selected = compiled.resume(records.page_indices(page)?);
-    let rows = selected.rows_observed(0..selected.len());
+    let rows = match page.evidence {
+        EvidenceMode::Checked => selected.rows_observed(0..selected.len()),
+        EvidenceMode::ValuesOnly => selected.rows(0..selected.len()),
+    };
     let maximum = write_rows(&compiled, &rows)?.taken;
     let response = |count, mode| {
         let prefix = rows.split_at(count).0;
         let written = write_rows(&compiled, prefix)?;
         let next_cursor = page.next_cursor_after(count, total)?;
-        let origins = query_origins::project(&PageEvidence {
-            origin: target.origin,
-            compiled: &compiled,
-            rows: prefix,
-            examined: &rows,
-            columns: &written.column_positions,
-            survey: &records.survey,
-            mode,
-            cursor: next_cursor.is_some(),
-        })?;
+        let origins = match &records.survey {
+            Some(survey) => Assessment::Checked(query_origins::project(&PageEvidence {
+                origin: target.origin,
+                compiled: &compiled,
+                rows: prefix,
+                examined: &rows,
+                columns: &written.column_positions,
+                survey,
+                mode,
+                cursor: next_cursor.is_some(),
+            })?),
+            None => Assessment::Skipped {
+                evidence: EvidenceStatus::Unassessed,
+            },
+        };
         Ok(QueryResult {
             archive: target.archive.clone(),
             query: canonical.clone(),
@@ -84,22 +95,17 @@ pub(crate) fn run(
             origins,
         })
     };
-    let (keep, witness) = fit_prefix(
+    page.fit_evidence(
         maximum,
         |count| response(count, SurveyMode::Witness),
+        |count| response(count, SurveyMode::Complete),
         || {
             rows.first().map_or_else(
                 || "query result".to_owned(),
                 |row| format!("row of {}", row.record_path()),
             )
         },
-    )?;
-    let complete = response(keep, SurveyMode::Complete)?;
-    if crate::budget::structured_len(&complete) <= MAX_RESPONSE_LEN {
-        Ok(complete)
-    } else {
-        Ok(witness)
-    }
+    )
 }
 
 fn compile_selection<'source>(
@@ -108,11 +114,22 @@ fn compile_selection<'source>(
     text: &str,
     canonical: &str,
     cancel: &CancelToken,
+    evidence: EvidenceMode,
 ) -> Result<(CompiledQuery<'source>, Arc<SelectionReceipt>), ToolError> {
-    if let Some(records) = target.opened.selection(canonical) {
+    let checked = evidence == EvidenceMode::Checked;
+    if let Some(records) = target.opened.selection(canonical)
+        && records.survey.is_some() == checked
+    {
         let compiled = query
             .compile(target.forge)
             .map_err(|error| invalid(&error, text))?;
+        return Ok((compiled, records));
+    }
+    if !checked {
+        let compiled = query
+            .compile(target.forge)
+            .map_err(|error| invalid(&error, text))?;
+        let records = selection(target.opened, &compiled, canonical, cancel, None)?;
         return Ok((compiled, records));
     }
     let mut survey = Survey::default();
@@ -120,7 +137,7 @@ fn compile_selection<'source>(
         .compile_observing_references(target.forge, |source| survey.record(source))
         .map_err(|error| invalid(&error, text))?;
     survey.set_reference_coverage(coverage);
-    let records = selection(target.opened, &compiled, canonical, cancel, survey)?;
+    let records = selection(target.opened, &compiled, canonical, cancel, Some(survey))?;
     Ok((compiled, records))
 }
 
@@ -129,24 +146,28 @@ fn selection(
     compiled: &CompiledQuery<'_>,
     canonical: &str,
     cancel: &CancelToken,
-    survey: Survey,
+    survey: Option<Survey>,
 ) -> Result<Arc<SelectionReceipt>, ToolError> {
     let deadline = Instant::now() + TIME_LIMIT;
-    let survey = Mutex::new(survey);
-    let run = compiled
-        .run_observed(
-            || !cancel.is_cancelled() && Instant::now() < deadline,
-            |source| {
-                survey
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .record(source);
-            },
-        )?
-        .ok_or(ToolError::QueryStopped(TIME_LIMIT.as_secs()))?;
+    let proceed = || !cancel.is_cancelled() && Instant::now() < deadline;
+    let survey = survey.map(Mutex::new);
+    let run = match &survey {
+        Some(observed) => compiled.run_observed(proceed, |source| {
+            observed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .record(source);
+        })?,
+        None => compiled.run_while(proceed)?,
+    }
+    .ok_or(ToolError::QueryStopped(TIME_LIMIT.as_secs()))?;
     let receipt = Arc::new(SelectionReceipt {
         records: run.indexes().into(),
-        survey: survey.into_inner().unwrap_or_else(PoisonError::into_inner),
+        survey: survey.map(|observed| {
+            observed
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+        }),
     });
     opened.keep_selection(canonical, Arc::clone(&receipt));
     Ok(receipt)

@@ -6,6 +6,21 @@ It does not change key policy, decryption policy, filtering, file contents or pu
 [ADR 0418](0418-paired-zip-flags-in-containers.md) defines the separate positive
 header evidence for ordinary ZIP members inside Containers.
 
+## Request-local evidence
+
+MCP clients can explicitly request values without optional field attribution or
+dependency checks on an individual read. The default remains checked. The
+shared SDK policy uses `EvidenceMode` and a separate skipped result in
+`Assessment`. A skipped assessment records `unassessed`. It cannot establish
+a complete source set or the absence of encrypted input. Where there is no
+game data to assess, the existing applicability statement stands.
+
+Keep the choice local to each request and separate the corresponding cursors
+and cached projections. Preserve physical input selection, access rules,
+limits, read failures, cancellation and content restrictions in either mode.
+This exception gives no permission to skip mandatory artifact validation,
+issue a receipt from an unassessed read or change a versioned export format.
+
 ## Physical observations and actual contributions
 
 Each physical source retains identity, ordered container ancestry and storedEncryption with closed

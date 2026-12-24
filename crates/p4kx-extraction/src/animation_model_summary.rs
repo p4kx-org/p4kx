@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use super::open_entry;
 use super::{ArchiveAnimationAdmission, PositionedUnreadAnimation, read_model};
 use crate::animation_select::ReadEvidence;
-use crate::{ConversionError, PathIndex};
+use crate::animation_set::{folder_entries, source_of};
+use crate::{ConversionError, PathIndex, UnreadAnimation, animation_select};
 
 /// Decoded model animation counts and the original metadata examined for their selection.
 #[derive(Debug)]
@@ -18,6 +20,21 @@ pub struct ArchiveModelAnimationSummary {
 }
 
 impl ArchiveModelAnimationSummary {
+    /// Counts decoded clips and returns unread rows without recording admission evidence.
+    ///
+    /// # Errors
+    /// As [`crate::AnimationSet::from_archive`] for [`crate::AnimationChoice::All`].
+    pub fn read_values(
+        index: &PathIndex<'_>,
+        model_entry: &str,
+    ) -> Result<(usize, Vec<UnreadAnimation>), ConversionError> {
+        let sources = folder_entries(index, model_entry)
+            .into_iter()
+            .map(source_of)
+            .collect();
+        animation_select::summarize(sources, |label| open_entry(index, label, None, None))
+    }
+
     /// Counts the original decoded clip and unread selections without retaining decoded tracks.
     ///
     /// # Errors

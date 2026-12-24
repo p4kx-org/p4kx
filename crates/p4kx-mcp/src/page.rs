@@ -3,6 +3,8 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use p4kx_extraction::EvidenceMode;
+
 use crate::error::ToolError;
 
 /// The page size when a call gives none.
@@ -19,12 +21,46 @@ const MAX_CURSOR_LEN: usize = MAX_OFFSET_LEN + 1 + LISTING_LEN;
 /// so a cursor only continues the listing that returned it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Page {
+    pub(crate) evidence: EvidenceMode,
     offset: usize,
     limit: usize,
     listing: u64,
 }
 
 impl Page {
+    /// Fits rows once and adds the full survey only when it fits the same page.
+    pub(crate) fn fit_evidence<T: serde::Serialize>(
+        self,
+        count: usize,
+        witness: impl Fn(usize) -> Result<T, ToolError>,
+        complete: impl FnOnce(usize) -> Result<T, ToolError>,
+        describe: impl FnOnce() -> String,
+    ) -> Result<T, ToolError> {
+        let (kept, fitting) = crate::budget::fit_prefix(count, witness, describe)?;
+        if self.evidence == EvidenceMode::Checked {
+            let full = complete(kept)?;
+            if crate::budget::structured_len(&full) <= crate::budget::MAX_RESPONSE_LEN {
+                return Ok(full);
+            }
+        }
+        Ok(fitting)
+    }
+
+    /// Keeps checked cursors stable and separates listings without an assessment.
+    pub(crate) fn with_evidence(
+        listing: &impl Hash,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+        evidence: EvidenceMode,
+    ) -> Result<Self, ToolError> {
+        let mut page = match evidence {
+            EvidenceMode::Checked => Self::new(listing, cursor, limit)?,
+            EvidenceMode::ValuesOnly => Self::new(&(evidence, listing), cursor, limit)?,
+        };
+        page.evidence = evidence;
+        Ok(page)
+    }
+
     /// Creates the page a call of the listing `listing` asks for with its `cursor` and `limit`.
     pub(crate) fn new(
         listing: &impl Hash,
@@ -46,6 +82,7 @@ impl Page {
                 .clamp(1, MAX_LIMIT)
         });
         Ok(Self {
+            evidence: EvidenceMode::Checked,
             offset,
             limit,
             listing,

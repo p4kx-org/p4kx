@@ -15,6 +15,8 @@ mod default_material_receipt;
 mod entity_material_effects;
 #[path = "entry_directory_origins.rs"]
 mod entry_directory_origins;
+#[path = "evidence_mode.rs"]
+mod evidence;
 #[path = "glb_mesh_origins.rs"]
 mod glb_mesh_origins;
 #[path = "glb_primitive_origins.rs"]
@@ -47,6 +49,7 @@ pub use self::canvas_bindings::{
 pub use self::entity_material_effects::{
     EntityMaterialEffects, EntityMaterialEffectsComponent, EntityMaterialEffectsError,
 };
+pub use self::evidence::{Assessment, EvidenceMode, EvidenceStatus};
 pub use self::mode::ProvenanceMode;
 pub use self::observed_tag_tree::{ObservedTagTree, TagPathOrigins};
 pub use self::origin_applicability::OriginApplicability;

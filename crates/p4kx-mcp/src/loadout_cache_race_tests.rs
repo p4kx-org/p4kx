@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use p4kx_assembly::LoadoutPicks;
 use p4kx_export::{ArchiveKeyState, ArchiveKeyUse};
+use p4kx_extraction::EvidenceMode;
 
 use super::Cache;
 use crate::archives::{Archives, Opened};
@@ -37,29 +38,34 @@ impl Race {
         let source = Arc::clone(&opened);
         let worker = thread::spawn(move || {
             let winner = kept
-                .get_or_resolve(source.archive(), "Entity", (false, &NONE), || {
-                    let entry = source
-                        .archive()
-                        .entries()
-                        .iter()
-                        .find(|entry| entry.path() == key_fixture::SECRET)
-                        .ok_or(ToolError::Stopped)?;
-                    let error = source
-                        .archive()
-                        .open_entry(entry)
-                        .err()
-                        .ok_or(ToolError::Stopped)?;
-                    assert!(
-                        error.is_key_required(),
-                        "winner actually requested an encrypted Entry without a key"
-                    );
-                    assert!(read_tx.send(()).is_ok(), "winner read signal is received");
-                    assert!(
-                        entered_rx.recv_timeout(DEADLINE).is_ok(),
-                        "loser must enter resolution before winner publishes"
-                    );
-                    Ok(vec![1])
-                })
+                .get_or_resolve(
+                    source.archive(),
+                    "Entity",
+                    (false, &NONE, EvidenceMode::Checked),
+                    || {
+                        let entry = source
+                            .archive()
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.path() == key_fixture::SECRET)
+                            .ok_or(ToolError::Stopped)?;
+                        let error = source
+                            .archive()
+                            .open_entry(entry)
+                            .err()
+                            .ok_or(ToolError::Stopped)?;
+                        assert!(
+                            error.is_key_required(),
+                            "winner actually requested an encrypted Entry without a key"
+                        );
+                        assert!(read_tx.send(()).is_ok(), "winner read signal is received");
+                        assert!(
+                            entered_rx.recv_timeout(DEADLINE).is_ok(),
+                            "loser must enter resolution before winner publishes"
+                        );
+                        Ok(vec![1])
+                    },
+                )
                 .map_err(|error| error.message())?;
             published_tx.send(winner).map_err(|error| error.to_string())
         });
@@ -86,19 +92,22 @@ fn resolve_loser(race: &Race) -> Result<Loser, Box<dyn Error>> {
     key_report::watch(&race.opened);
     let mut winner = None;
     let mut protocol_error: Option<Box<dyn Error>> = None;
-    let resolved =
-        race.cache
-            .get_or_resolve(race.opened.archive(), "Entity", (false, &NONE), || {
-                race.entered.send(()).map_err(|error| {
-                    protocol_error = Some(error.into());
-                    ToolError::Stopped
-                })?;
-                winner = Some(race.published.recv_timeout(DEADLINE).map_err(|error| {
-                    protocol_error = Some(error.into());
-                    ToolError::Stopped
-                })?);
-                Ok(vec![2])
-            });
+    let resolved = race.cache.get_or_resolve(
+        race.opened.archive(),
+        "Entity",
+        (false, &NONE, EvidenceMode::Checked),
+        || {
+            race.entered.send(()).map_err(|error| {
+                protocol_error = Some(error.into());
+                ToolError::Stopped
+            })?;
+            winner = Some(race.published.recv_timeout(DEADLINE).map_err(|error| {
+                protocol_error = Some(error.into());
+                ToolError::Stopped
+            })?);
+            Ok(vec![2])
+        },
+    );
     if let Some(error) = protocol_error {
         return Err(error);
     }

@@ -12,7 +12,7 @@ use crate::page::Page;
 #[derive(Debug)]
 pub(crate) struct SelectionReceipt {
     pub(crate) records: Box<[u32]>,
-    pub(crate) survey: Survey,
+    pub(crate) survey: Option<Survey>,
 }
 
 impl SelectionReceipt {
@@ -101,7 +101,7 @@ mod tests {
     fn large_selection_materializes_only_the_requested_indices() -> Result<(), ToolError> {
         let selection = SelectionReceipt {
             records: (0..100_000).collect(),
-            survey: Survey::default(),
+            survey: Some(Survey::default()),
         };
         let first = Page::new(&"items", None, Some(100))?;
         let cursor = first.next_cursor_after(4_200, selection.records.len())?;

@@ -7,7 +7,7 @@ use p4kx_archive::EntryOrigin;
 
 use rayon::prelude::*;
 
-use crate::animation_load::{Described, Kind, Loaded, kind};
+use crate::animation_load::{self, Described, Kind, Loaded, kind};
 use crate::animation_set::{ADDITIVE_REASON, Source, names, normalised, stem};
 use crate::{
     AnimationChoice, ChunkSource, ConversionError, PositionedUnreadAnimation, UnreadAnimation,
@@ -219,11 +219,7 @@ fn keep<'a, T: Described>(
                 None
             };
             let row = PositionedUnreadAnimation::new(
-                UnreadAnimation {
-                    source: source.label.clone(),
-                    name: Some(animation.name().to_owned()),
-                    reason: ADDITIVE_REASON.to_owned(),
-                },
+                additive_row(source, animation.name().to_owned()),
                 coordinates,
             );
             set.unread.push(row.with_origin(origin));
@@ -268,4 +264,63 @@ fn unread_source(label: &str, error: &ConversionError) -> PositionedUnreadAnimat
         },
         None,
     )
+}
+
+/// Retains counts and unread rows in source order without storing accepted clips.
+pub(crate) fn summarize(
+    mut sources: Vec<Source>,
+    open: impl Fn(&str) -> Result<ChunkSource, ConversionError> + Sync,
+) -> Result<(usize, Vec<UnreadAnimation>), ConversionError> {
+    merge_sources(&mut sources);
+    let summaries: Vec<_> = sources
+        .par_iter()
+        .filter_map(|source| {
+            let kind = kind(&source.label)?;
+            Some(summarize_source(source, kind, &open))
+        })
+        .collect();
+    let mut count = 0;
+    let mut unread = Vec::new();
+    for summary in summaries {
+        let (accepted, rows) = summary?;
+        count += accepted;
+        unread.extend(rows);
+    }
+    Ok((count, unread))
+}
+
+fn summarize_source(
+    source: &Source,
+    kind: Kind,
+    open: impl Fn(&str) -> Result<ChunkSource, ConversionError>,
+) -> Result<(usize, Vec<UnreadAnimation>), ConversionError> {
+    let read =
+        open(&source.label).and_then(|file| animation_load::load(&file, &source.label, kind));
+    let decoded = match read {
+        Ok(decoded) => decoded,
+        Err(error) if is_fatal(source, &error) => return Err(error),
+        Err(error) => return Ok((0, vec![unread_source(&source.label, &error).into_unread()])),
+    };
+    let mut unread: Vec<_> = decoded
+        .unread
+        .into_iter()
+        .map(PositionedUnreadAnimation::into_unread)
+        .collect();
+    let mut count = 0;
+    for clip in decoded.animations {
+        if clip.additive && !(source.explicit && kind == Kind::Caf) {
+            unread.push(additive_row(source, clip.name));
+        } else {
+            count += 1;
+        }
+    }
+    Ok((count, unread))
+}
+
+fn additive_row(source: &Source, name: String) -> UnreadAnimation {
+    UnreadAnimation {
+        source: source.label.clone(),
+        name: Some(name),
+        reason: ADDITIVE_REASON.to_owned(),
+    }
 }

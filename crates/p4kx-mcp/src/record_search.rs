@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_extraction::{DataForge, DataForgeOrigin, Filter, Record};
+use p4kx_extraction::{
+    Assessment, DataForge, DataForgeOrigin, EvidenceMode, EvidenceStatus, Filter, Record,
+};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -23,7 +25,7 @@ pub(crate) fn search(
 ) -> Result<RecordSearchResult, ToolError> {
     let path = path.map(Filter::parse).transpose()?;
     let type_name = type_name.map(Filter::parse).transpose()?;
-    let (matches, survey) = select(forge, path.as_ref(), type_name.as_ref());
+    let (matches, survey) = select(forge, path.as_ref(), type_name.as_ref(), page.evidence);
     let total = matches.len();
     let items = page
         .slice(&matches)
@@ -40,13 +42,18 @@ pub(crate) fn search(
             |len| {
                 let next_cursor = page.next_cursor_after(len, total)?;
                 let selected = rows.split_at(len).0;
-                let origins = record_search_origins::project(
-                    origin,
-                    &survey,
-                    selected,
-                    next_cursor.is_some(),
-                    navigation,
-                )?;
+                let origins = match &survey {
+                    Some(survey) => Assessment::Checked(record_search_origins::project(
+                        origin,
+                        survey,
+                        selected,
+                        next_cursor.is_some(),
+                        navigation,
+                    )?),
+                    None => Assessment::Skipped {
+                        evidence: EvidenceStatus::Unassessed,
+                    },
+                };
                 Ok(RecordSearchResult {
                     archive: archive.to_owned(),
                     total,
@@ -113,13 +120,25 @@ fn select(
     forge: &DataForge<'_>,
     path: Option<&Filter>,
     type_name: Option<&Filter>,
-) -> (Vec<u32>, Survey) {
+    evidence: EvidenceMode,
+) -> (Vec<u32>, Option<Survey>) {
     let order = forge.path_order();
     let eligible = order.par_iter().filter_map(|&index| {
         let record = forge.record(index)?;
         path.is_none_or(|filter| record.record_path().is_ok_and(|text| filter.matches(text)))
             .then_some(record)
     });
+    if evidence == EvidenceMode::ValuesOnly {
+        let matches = eligible
+            .filter(|record| {
+                type_name.is_none_or(|filter| {
+                    test_type(record, filter).is_some_and(|check| check.matches)
+                })
+            })
+            .map(|record| record.index())
+            .collect();
+        return (matches, None);
+    }
     let mut type_records = Vec::new();
     let mut type_definitions = BTreeSet::new();
     let mut complete = true;
@@ -150,7 +169,7 @@ fn select(
         type_definitions,
         complete,
     );
-    (matches, survey)
+    (matches, Some(survey))
 }
 
 fn test_type(record: &Record<'_>, filter: &Filter) -> Option<TypeMatch> {

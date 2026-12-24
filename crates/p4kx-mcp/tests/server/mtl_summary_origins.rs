@@ -145,7 +145,7 @@ fn a_plain_cryxml_winner_does_not_inherit_an_encrypted_duplicate_or_a_named_depe
         .iter()
         .find(|tool| tool["name"] == "mtl_summary")
         .ok_or("material tool")?["outputSchema"];
-    let required = schema["required"]
+    let required = crate::tool_list::checked_schema(schema)?["required"]
         .as_array()
         .ok_or("required result fields")?;
     assert!(required.contains(&json!("fieldOrigins")));

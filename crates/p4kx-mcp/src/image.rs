@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CUBE_FACE_NAMES, DdsHeader, SourceInventory, SourceUses, Texture};
+use p4kx_extraction::{Assessment, CUBE_FACE_NAMES, DdsHeader, EvidenceMode, SourceUses, Texture};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::container::Place;
 use crate::error::ToolError;
 use crate::image_origin::ImageFieldOrigins;
+use crate::shapes::FieldEvidence;
 
 /// The side length a preview fits when a call gives none.
 pub(crate) const DEFAULT_SIDE: u32 = 512;
@@ -24,6 +25,9 @@ const MAX_MIP_LEN: u64 = 128 << 20;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImageParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -77,11 +81,8 @@ pub(crate) struct ImageResult {
     pub(crate) mime_type: &'static str,
     /// The size of the PNG in bytes.
     pub(crate) png_bytes: usize,
-    /// Actual source evidence for each returned value and the image content block.
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: ImageFieldOrigins,
-    /// The referenced physical inputs and their observed use coordinates.
-    pub(crate) provenance: SourceInventory,
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<FieldEvidence<ImageFieldOrigins>>,
 }
 
 /// Returns the preview of the texture whose header is `path` in `place` and its PNG.
@@ -111,10 +112,12 @@ pub(crate) fn preview(
             shown.image().png.len()
         )));
     }
-    let uses = SourceUses::new();
-    let field_origins =
-        ImageFieldOrigins::capture(&shown, &uses, params.mip.is_none(), face.is_some())?;
-    let provenance = uses.freeze()?;
+    let origins = params.evidence.assess(|| -> Result<_, ToolError> {
+        let uses = SourceUses::new();
+        let field_origins =
+            ImageFieldOrigins::capture(&shown, &uses, params.mip.is_none(), face.is_some())?;
+        Ok((field_origins, uses.freeze()?).into())
+    })?;
     let shown = shown.into_image();
     let result = ImageResult {
         archive: place.archive().path().display().to_string(),
@@ -133,8 +136,7 @@ pub(crate) fn preview(
         alpha_tail: texture.has_alpha_tail(),
         mime_type: "image/png",
         png_bytes: shown.png.len(),
-        field_origins,
-        provenance,
+        origins,
     };
     Ok((result, shown.png))
 }

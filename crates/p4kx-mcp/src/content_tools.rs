@@ -45,6 +45,7 @@ impl Server {
                 inner,
                 params.offset.unwrap_or_default(),
                 params.max_bytes,
+                params.evidence,
                 || runtime.block_on(decoders.acquire_owned()),
             )?;
             result.path = place.shown(&result.path);
@@ -81,6 +82,7 @@ impl Server {
                 inner,
                 params.offset.unwrap_or_default(),
                 params.max_bytes,
+                params.evidence,
             )?;
             result.path = place.shown(&result.path);
             Ok(result)

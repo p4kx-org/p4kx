@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use p4kx_channels::{DiscoveryLimits, SearchPaths, SearchRecipe, WineEnvironment};
+use p4kx_extraction::EvidenceMode;
 use p4kx_settings::KeyText;
 use p4kx_testkit::{ArchiveBuilder, TestEntry, write_build_manifest};
 use rmcp::handler::server::wrapper::Parameters;
@@ -163,6 +164,7 @@ async fn missing_channel_errors_preserve_measured_discovery_failure_reasons() ->
     );
     let outcome = server
         .archive_info(Parameters(ArchiveParams {
+            evidence: EvidenceMode::Checked,
             archive: Some("LIVE".to_owned()),
         }))
         .await;

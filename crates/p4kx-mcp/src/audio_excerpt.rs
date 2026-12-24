@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use p4kx_extraction::AudioError;
+use p4kx_extraction::EvidenceMode;
 
 use crate::archives::Opened;
 use crate::audio_excerpt_origin::{ExcerptFieldOrigins, ExcerptPcm};
@@ -66,6 +67,7 @@ fn seconds_of(frames: u64, rate: u32) -> f64 {
 /// The window an excerpt asks for.
 #[derive(Debug, Clone, Copy)]
 struct Ask {
+    evidence: EvidenceMode,
     start: Duration,
     requested: Duration,
     id_from_path: bool,
@@ -77,6 +79,7 @@ pub(crate) fn excerpt(
     params: &ExcerptParams,
 ) -> Result<(ExcerptResult, Vec<u8>), ToolError> {
     let ask = Ask {
+        evidence: params.evidence,
         start: seconds("start_seconds", params.start_seconds, Duration::ZERO)?,
         requested: seconds("duration_seconds", params.duration_seconds, DEFAULT_EXCERPT)?,
         id_from_path: params.wem_id.is_none(),
@@ -183,18 +186,22 @@ fn decode_wem(
     if wav.len() > MAX_EXCERPT_BYTES {
         return Err(audio_error(name, AudioError::WavTooLarge));
     }
-    let (field_origins, provenance) = ExcerptFieldOrigins::capture(
-        wem,
-        ask.id_from_path,
-        ExcerptPcm {
-            retained: pcm_start..pcm_start + kept.pcm.len() as u64,
-            observed_len: kept.seen,
-        },
-    )
-    .map_err(ToolError::EntryEvidence)?;
+    let origins = ask
+        .evidence
+        .assess(|| {
+            ExcerptFieldOrigins::capture(
+                wem,
+                ask.id_from_path,
+                ExcerptPcm {
+                    retained: pcm_start..pcm_start + kept.pcm.len() as u64,
+                    observed_len: kept.seen,
+                },
+            )
+            .map_err(ToolError::EntryEvidence)
+        })?
+        .map(Into::into);
     let result = ExcerptResult {
-        field_origins,
-        provenance,
+        origins,
         archive: opened.archive().path().display().to_string(),
         wem_id: id,
         source: place.location.clone(),
