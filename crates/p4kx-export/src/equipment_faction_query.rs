@@ -95,6 +95,8 @@ impl ParsedCatalogQueries<'_> {
 
 struct Factions;
 
+super::record_query::values!(Factions, FactionDefinition<'_>, with_factions);
+
 impl Projector for Factions {
     type Row<'source> = FactionDefinition<'source>;
     const FAMILY: Family = Family::Factions;

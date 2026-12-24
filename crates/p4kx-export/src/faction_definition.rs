@@ -17,8 +17,6 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_record_reference::CatalogRecordReference;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
-use crate::export_diagnostic::ExportSourceRole;
-use crate::export_field_walk;
 use crate::record_observation::RecordObservation;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
@@ -198,19 +196,15 @@ pub(crate) fn read_selected<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<FactionDefinition<'source>>, CatalogError> {
     let FactionRead { value, notes } = read(tree, projection, admission, cancel)?;
-    let inspection = export_field_walk::inspect_observed(
-        Some(projection.original()),
-        tree,
-        admission,
-        Some(Kind::Factions),
-        ExportSourceRole::Selected,
-        cancel,
-    )?;
-    Ok(ScopedSourceRead::new(
+    ScopedSourceRead::selected(
         value.definition,
         notes,
-        inspection.field_projection_complete(0, 0),
-    ))
+        tree,
+        projection,
+        admission,
+        Kind::Factions,
+        cancel,
+    )
 }
 
 impl<'source> FactionDefinition<'source> {

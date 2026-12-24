@@ -4,22 +4,23 @@
 //! Selects physical faction identity declarations and their localized text.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
 use super::unlocalized_record_query::plan::{Owner, Plan};
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
+use super::values_only::{self, Batch};
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, RecordValues,
+    ValuesOnly,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::catalog_v3::faction_identity_definition::{self, PreparedFactionIdentity};
 use crate::record_observation::RecordObservation;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_v3::faction_identity_definition::{
@@ -124,65 +125,110 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(FactionIdentitySnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        read(
+            self,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, archive, uses| {
+                let source_inventory = uses.finish_with(|| checkpoint(cancel))?;
+                checkpoint(cancel)?;
+                Ok(inspect(FactionIdentitySnapshot {
+                    build: archive.build().cloned(),
+                    availability: batch.table.availability,
+                    rows: batch.table.rows,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+impl ValuesOnly<'_, '_> {
+    /// Supplies faction identities and their protected text without assessing sources.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_faction_identities<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, FactionIdentityDefinition<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        read(
+            self.parsed,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, archive, _| {
+                Ok(inspect(batch.values(
+                    archive,
+                    cancel,
+                    std::convert::identity,
+                )?))
+            },
+        )
+    }
+}
+
+fn read<T>(
+    parsed: &ParsedCatalogQueries<'_>,
     selection: CatalogRecordSelection,
-    requested_languages: &[Language],
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(FactionIdentitySnapshot<'_>) -> T,
+    mode: EvidenceMode,
+    finish: impl for<'source> FnOnce(
+        Batch<'source, FactionIdentityDefinition<'source>>,
+        &Archive,
+        &SourceUses,
+    ) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, KIND, selection, cancel, None)?;
-    let languages = if owners.is_empty() {
-        &[]
-    } else {
-        requested_languages
-    };
-    let sources = TextSources::read_languages(archive, languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
-    let rows = project(owners, &projection, &mut coverage, cancel)?;
-    let table = faction_identity_definition::table(forge, rows);
-    let canonical_texts = projection.finish_rows()?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(FactionIdentitySnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        game_texts: canonical_texts.game_texts,
-        requested_languages: requested_languages.to_vec(),
-        available_languages: languages
+    parsed.project(cancel, |archive, entry, forge| {
+        let Plan {
+            owners,
+            mut coverage,
+        } = Plan::read(forge, KIND, selection, cancel, None)?;
+        checkpoint(cancel)?;
+        let languages = if owners.is_empty() {
+            &[]
+        } else {
+            parsed.languages()
+        };
+        let localized = entry.localization(archive, languages)?;
+        let sources = localized.sources();
+        checkpoint(cancel)?;
+        let origins = values_only::origins(mode, archive, entry, sources)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let texts = localized.parse()?;
+        let registry = CatalogTextRegistry::default();
+        let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
+        let rows = project(owners, &projection, &mut coverage, cancel)?;
+        let table = faction_identity_definition::table(forge, rows);
+        let canonical_texts = projection.finish_rows()?;
+        let available_languages = languages
             .iter()
             .copied()
             .filter(|language| sources.entry(*language).is_some())
-            .collect(),
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage,
-    }))
+            .collect();
+        finish(
+            Batch {
+                table,
+                public_names: canonical_texts.public_names,
+                game_texts: canonical_texts.game_texts,
+                requested_languages: parsed.languages().to_vec(),
+                available_languages,
+                localization_notes: texts.into_notes(),
+                coverage,
+                dependencies: (),
+            },
+            archive,
+            &origins.uses,
+        )
+    })
 }
 
 fn project<'source>(
@@ -194,12 +240,13 @@ fn project<'source>(
     let mut rows = Vec::with_capacity(owners.len());
     for owner in owners {
         checkpoint(cancel)?;
-        let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+        let admission = RecordObservation::project(projection.original(), &owner.record)?;
         let (row, notes) =
             faction_identity_definition::read(&owner.tree, projection, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+        if projection.original().collects_evidence()
+            && notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
         {
             coverage.incomplete_fields.push(owner.record.index());
         }
@@ -208,3 +255,7 @@ fn project<'source>(
     faction_identity_definition::order(&mut rows);
     Ok(rows)
 }
+
+#[cfg(test)]
+#[path = "faction_definition_values_tests.rs"]
+mod tests;

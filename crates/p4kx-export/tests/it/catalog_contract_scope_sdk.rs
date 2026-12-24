@@ -130,6 +130,30 @@ fn check_label(
 }
 
 #[test]
+fn contract_scope_values_keep_texts_and_partial_rows() -> TestResult {
+    let full = fixture::database(fixture::Layout::Complete);
+    let partial = fixture::database(fixture::Layout::Unreadable);
+    for (database, selection) in [
+        (&full, CatalogRecordSelection::All),
+        (&partial, CatalogRecordSelection::RecordIndex(0)),
+    ] {
+        let (_dir, archive) = common::open(database, DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+        session.with_localized_queries(None, |parsed| -> TestResult {
+            parsed.with_contract_scopes(selection, None, |checked| -> TestResult {
+                parsed
+                    .values_only()
+                    .with_contract_scopes(selection, None, |view| {
+                        crate::sdk_equipment_values::check(&checked, &view)
+                    })?
+            })?
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn contract_scope_sdk_keeps_readable_slots_when_one_icon_is_unreadable() -> TestResult {
     let (_folder, archive) = common::open(
         &fixture::database(fixture::Layout::Unreadable),

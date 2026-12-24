@@ -3092,6 +3092,12 @@ serializes the same snapshot.
 
 ### Installed mission board and contract scope queries
 
+The parsed `values_only()` view accepts `with_factions`, `with_faction_identities`
+and `with_contract_scopes` with the same physical selections as checked reads.
+It keeps public names, protected text, duplicate owners and partial field states.
+Physical selection diagnostics remain available. These results carry no
+assessment of field origins or dependency completeness.
+
 The independent `location_vocabulary::with_contract_scopes` query reads
 `definitions.contractScopes` by original Record selection. On Windows AMD64,
 both queries ran separately in fresh processes and matched their Build's

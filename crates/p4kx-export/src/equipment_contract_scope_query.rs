@@ -99,6 +99,12 @@ impl ParsedCatalogQueries<'_> {
 
 struct ContractScopes;
 
+super::record_query::values!(
+    ContractScopes,
+    ContractScopeGlobalParams<'_>,
+    with_contract_scopes
+);
+
 impl Projector for ContractScopes {
     type Row<'source> = ContractScopeGlobalParams<'source>;
     const FAMILY: Family = Family::ContractScopes;
