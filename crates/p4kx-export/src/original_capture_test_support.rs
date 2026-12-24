@@ -184,9 +184,21 @@ pub(crate) fn with_archive_projection<E: From<CatalogError>>(
         &CatalogProjection<'context, 'source>,
     ) -> Result<(), E>,
 ) -> Result<(), E> {
+    with_archive_projection_in_mode(archive, sources, ProvenanceMode::Full, inspect)
+}
+
+pub(crate) fn with_archive_projection_in_mode<E: From<CatalogError>>(
+    archive: &Archive,
+    sources: &TextSources,
+    mode: ProvenanceMode,
+    inspect: impl for<'source, 'context> FnOnce(
+        &'source DataForge<'source>,
+        &CatalogProjection<'context, 'source>,
+    ) -> Result<(), E>,
+) -> Result<(), E> {
     let entry = DataForgeEntry::read(archive).map_err(CatalogError::Load)?;
     let forge = entry.open().map_err(CatalogError::DataForge)?;
-    let origins = CatalogOrigins::new(archive, &entry, sources)?;
+    let origins = CatalogOrigins::new_with_provenance_mode(archive, &entry, sources, mode)?;
     let input = OriginalCatalogInput::new(&forge, &origins);
     let texts = crate::texts::Texts::parse(sources)?;
     let registry = CatalogTextRegistry::default();
