@@ -65,6 +65,11 @@ selection/conversion. Matching descriptors or a later target lookup cannot suppl
 contributions. The original target admission and field declaration must be retained at
 the actual read; source value equality does not establish that authority.
 
+For direct localization metadata the Archive values view preserves the
+original paths, decoding facts, malformed-line counts and notes. It skips
+optional source registration and supplies no source inventory. The report
+and each language field are unassessed, including absent language rows.
+
 ## Filter index
 
 For a precisely named data/result scope, containsEncryptedSource is:

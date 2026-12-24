@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::slice;
 
 use p4kx_extraction::{
-    IniEncoding, InputScope, Language, LocalizationEntry, SourceLocation, SourceScope, SourceUse,
-    SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    EvidenceMode, IniEncoding, InputScope, Language, LocalizationEntry, SourceLocation,
+    SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -138,11 +138,19 @@ pub(crate) fn language_sources<'source>(
     let mut sources = BTreeMap::new();
     for &language in languages {
         let entry = match (texts.source_entry(language), origins.get(language)) {
-            (Some(entry), Some(input)) => {
+            (Some(entry), input) => {
+                let scope = match registry.evidence_mode() {
+                    EvidenceMode::Checked => Some(
+                        input
+                            .ok_or(ExportAccountingError::ConflictingSourceDatum)?
+                            .scope(),
+                    ),
+                    EvidenceMode::ValuesOnly => None,
+                };
                 let skipped = texts
                     .skipped_lines(language)
                     .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-                present(registry, input.scope(), entry, skipped)?
+                present(registry, scope, entry, skipped)?
             }
             (None, None) => {
                 let survey = origins.directory();
@@ -161,49 +169,57 @@ pub(crate) fn language_sources<'source>(
 
 fn present<'source>(
     registry: &SourceUses,
-    scope: &SourceScope,
+    scope: Option<&SourceScope>,
     entry: &'source LocalizationEntry,
     skipped: usize,
 ) -> Result<SourcedValue<CatalogLanguageSource<'source>>, CatalogError> {
-    let complete = entry
-        .origin()
-        .is_some_and(|origin| origin.ancestors().all(|ancestor| ancestor.is_some()));
+    let uses = scope.map(language_observations).transpose()?;
+    let complete = uses.is_some()
+        && entry
+            .origin()
+            .is_some_and(|origin| origin.ancestors().all(|ancestor| ancestor.is_some()));
+    let [path, encoding, lossy, malformed_lines] = uses.as_ref().map_or_else(
+        || [&[][..]; 4],
+        |fields| fields.each_ref().map(slice::from_ref),
+    );
+    let source = CatalogLanguageSource {
+        path: registry.value(SourceValue::Present(entry.path()), path, complete),
+        encoding: registry.value(
+            SourceValue::Present(entry.text().encoding().into()),
+            encoding,
+            complete,
+        ),
+        lossy_decoding: registry.value(
+            SourceValue::Present(entry.text().is_lossy()),
+            lossy,
+            complete,
+        ),
+        skipped_malformed_lines: registry.value(
+            SourceValue::Present(skipped),
+            malformed_lines,
+            complete,
+        ),
+    };
+    Ok(registry.value(
+        SourceValue::Present(source),
+        uses.as_slice().as_flattened(),
+        complete,
+    ))
+}
+
+fn language_observations(scope: &SourceScope) -> Result<[SourceUse; 4], CatalogError> {
     let path = scope.for_scope(InputScope::ArchiveDirectoryMetadata).at(
         SourceLocation::Metadata {
             field: "path".into(),
         },
         SourceUseRole::Payload,
     )?;
-    let encoding = observation(scope, "encoding")?;
-    let lossy = observation(scope, "lossyDecoding")?;
-    let malformed_lines = observation(scope, "skippedMalformedLines")?;
-    let source = CatalogLanguageSource {
-        path: registry.value(
-            SourceValue::Present(entry.path()),
-            slice::from_ref(&path),
-            complete,
-        ),
-        encoding: registry.value(
-            SourceValue::Present(entry.text().encoding().into()),
-            slice::from_ref(&encoding),
-            complete,
-        ),
-        lossy_decoding: registry.value(
-            SourceValue::Present(entry.text().is_lossy()),
-            slice::from_ref(&lossy),
-            complete,
-        ),
-        skipped_malformed_lines: registry.value(
-            SourceValue::Present(skipped),
-            slice::from_ref(&malformed_lines),
-            complete,
-        ),
-    };
-    Ok(registry.value(
-        SourceValue::Present(source),
-        &[path, encoding, lossy, malformed_lines],
-        complete,
-    ))
+    Ok([
+        path,
+        observation(scope, "encoding")?,
+        observation(scope, "lossyDecoding")?,
+        observation(scope, "skippedMalformedLines")?,
+    ])
 }
 
 fn observation(scope: &SourceScope, field: &str) -> Result<SourceUse, CatalogError> {

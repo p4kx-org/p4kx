@@ -733,6 +733,13 @@ The callback receives the Build and notes with an empty source inventory. The qu
 Archive directory and localization Entries. A failed requested read returns an error.
 Publish caller-owned state after the outer query returns successfully.
 
+Use `ArchiveValuesOnly::new(archive).with_language_sources(selection, cancel, inspect)`
+for a request without origin or coverage assessment. The callback receives the
+same metadata and decoding notes, including malformed-line counts. Its report
+is `unassessed` even for an empty selection. It has no source inventory.
+Missing selected languages remain absent. Requested encrypted Entries still
+require a valid key.
+
 Verify the original localization Entry metadata on an installed Archive with
 P4KX_DATA_P4K and the configured testkit key. Set P4KX_DATA_P4K_B for a second input.
 The witness checks the original physical Entries and their independently read metadata.
