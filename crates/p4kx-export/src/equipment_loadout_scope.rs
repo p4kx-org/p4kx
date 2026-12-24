@@ -5,11 +5,7 @@ use std::num::NonZeroUsize;
 
 use p4kx_extraction::{CancelToken, DataForge, Record, RecordTree};
 
-#[path = "loadout_item_survey.rs"]
-mod item_survey;
-
-use self::item_survey::ItemSurvey;
-
+use super::item_survey::ItemSurvey;
 use crate::catalog_queries::record_selection::RecordVisit;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;

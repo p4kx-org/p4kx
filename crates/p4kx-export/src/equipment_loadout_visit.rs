@@ -257,12 +257,13 @@ fn visit_owners<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
     window: NonZeroUsize,
+    survey_window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
     roots::with_ordered_roots(
         query,
         selection,
-        window,
+        survey_window,
         |inputs, texts, owners, summary| {
             let delivery = parallel::Delivery {
                 visit: &mut visit,

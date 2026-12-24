@@ -88,6 +88,33 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
     ) -> Result<LoadoutVisitSummary, E> {
+        self.visit_with_survey(selection, window, NonZeroUsize::MIN, cancel, visit)
+    }
+
+    /// Surveys Item declarations in parallel before resolving owners in parallel.
+    /// Both stages respect the requested window. Admission uses at most eight workers.
+    /// This can compete with concurrent readers and increase total CPU time.
+    ///
+    /// # Errors
+    /// Returns the errors of [`visit_loadout_owners_parallel`].
+    pub fn visit_loadout_owners_with_parallel_survey<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
+        self.visit_with_survey(selection, window, window, cancel, visit)
+    }
+
+    fn visit_with_survey<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        survey_window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
             visit_owners(
                 &Query {
@@ -98,6 +125,7 @@ impl ParsedCatalogQueries<'_> {
                 },
                 selection,
                 window,
+                survey_window,
                 visit,
             )
         })

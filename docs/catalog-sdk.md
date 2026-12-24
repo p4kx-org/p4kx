@@ -3440,6 +3440,14 @@ spare capacity. Resolver reads can still evict trees and reread them. Dependency
 diagnostics include file dependencies and alignment coverage. The visit releases
 each resolved row before resolving the next owner.
 
+Item declaration inspection stays serial by default, including during parallel
+owner resolution. On a parsed session, use
+`visit_loadout_owners_with_parallel_survey(selection, window, cancel, visit)`
+to parallelize inspection as well. This opt-in caps the survey at the smaller
+of the requested window, available workers and eight builders. Measure the
+complete refresh when other queries share the same workers. A shorter survey
+can increase CPU time and delay other readers.
+
 For bulk refreshes, `visit_loadout_owners_parallel(selection, window, cancel, visit)`
 resolves a bounded group of owners on the current Rayon pool. Both session views
 and the standalone `equipment` functions (including the `_from` variant) accept

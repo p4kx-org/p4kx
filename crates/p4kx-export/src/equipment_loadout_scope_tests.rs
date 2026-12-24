@@ -9,6 +9,8 @@ use p4kx_testkit::{
     TestValue,
 };
 
+use rayon::ThreadPoolBuilder;
+
 use super::{LoadoutOwnerSelection, read, read_visit};
 use crate::catalog_queries::CatalogRecordSelection;
 use crate::entity_selection::{self, Selected};
@@ -118,7 +120,7 @@ fn all_and_batch_offer_only_admitted_physical_item_trees() -> TestResult {
     ] {
         let baseline = read_visit(&forge, selection, None, drop)?;
         let mut seeds = Vec::new();
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build()?;
+        let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
         let seeded = pool.install(|| {
             super::read_windowed(&forge, selection, None, NonZeroUsize::MAX, |tree| {
                 seeds.push(tree.record_index());
@@ -169,7 +171,7 @@ fn parallel_admission_reports_malformed_components_in_source_order() -> TestResu
     let forge = DataForge::open(&bytes)?;
     let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
     let baseline = read_visit(&forge, selection, None, drop)?;
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build()?;
+    let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
     let actual =
         pool.install(|| super::read_windowed(&forge, selection, None, NonZeroUsize::MAX, drop))?;
     assert_eq!(actual.owners.coverage.incomplete_fields, [0, 1, 2, 3, 4]);
@@ -195,7 +197,7 @@ fn cancellation_during_the_first_seed_stops_the_same_window() -> TestResult {
     let bytes = database.build();
     let forge = DataForge::open(&bytes)?;
     let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build()?;
+    let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
     let mut seeds = Vec::new();
     let cancel = CancelToken::new();
     let result = pool.install(|| {

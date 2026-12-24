@@ -130,6 +130,23 @@ fn compare_windows() -> TestResult {
         )?;
         assert!(rows.next().is_none(), "every admitted owner is delivered");
         compare_summaries(&actual, &expected)?;
+        let mut surveyed = ordered.iter();
+        let summary = parsed.visit_loadout_owners_with_parallel_survey(
+            ALL,
+            NonZeroUsize::new(size).ok_or("window")?,
+            None,
+            |owner| -> TestResult {
+                assert_eq!(thread::current().id(), caller);
+                assert_marker_inventory(&owner.source_inventory);
+                assert_eq!(&snapshot(owner)?, surveyed.next().ok_or("extra owner")?);
+                Ok(())
+            },
+        )?;
+        assert!(
+            surveyed.next().is_none(),
+            "survey delivers every admitted owner"
+        );
+        compare_summaries(&summary, &expected)?;
     }
     Ok(())
 }
