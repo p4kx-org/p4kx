@@ -5,7 +5,7 @@ use std::error::Error;
 
 use p4kx_extraction::{
     Archive, DataForge, DataForgeEntry, DataForgeOrigin, InputScope, Language, ProvenanceMode,
-    SourceInput,
+    SourceInput, SourceUses,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
@@ -21,7 +21,15 @@ pub(crate) fn with_input(
     bytes: &[u8],
     check: impl FnOnce(&DataForge<'_>, &OriginalCatalogInput<'_, '_>) -> TestResult,
 ) -> TestResult {
-    with_sources(bytes, &[], |forge, input, _| check(forge, input))
+    with_sources(bytes, &[], None, |forge, input, _| check(forge, input))
+}
+
+pub(crate) fn with_field_sources(
+    bytes: &[u8],
+    uses: SourceUses,
+    check: impl FnOnce(&OriginalCatalogInput<'_, '_>) -> TestResult,
+) -> TestResult {
+    with_sources(bytes, &[], Some(uses), |_, input, _| check(input))
 }
 
 pub(crate) fn with_projection(
@@ -42,7 +50,7 @@ pub(crate) fn with_localized_projection(
         &CatalogProjection<'context, 'source>,
     ) -> TestResult,
 ) -> TestResult {
-    with_sources(bytes, languages, |forge, input, sources| {
+    with_sources(bytes, languages, None, |forge, input, sources| {
         let texts = crate::texts::Texts::parse(sources)?;
         let text_registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, input, &text_registry);
@@ -53,6 +61,7 @@ pub(crate) fn with_localized_projection(
 fn with_sources(
     bytes: &[u8],
     languages: &[(Language, &[u8])],
+    uses: Option<SourceUses>,
     check: impl for<'context> FnOnce(
         &'context DataForge<'context>,
         &'context OriginalCatalogInput<'context, 'context>,
@@ -70,7 +79,10 @@ fn with_sources(
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let texts = TextSources::read(&archive)?;
-    let origins = CatalogOrigins::new(&archive, &entry, &texts)?;
+    let origins = match uses {
+        Some(uses) => CatalogOrigins::for_archive_records_with_uses(&archive, &entry, uses)?,
+        None => CatalogOrigins::new(&archive, &entry, &texts)?,
+    };
     let input = OriginalCatalogInput::new(&forge, &origins);
     check(&forge, &input, &texts)
 }

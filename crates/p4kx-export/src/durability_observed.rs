@@ -7,7 +7,8 @@ use std::cell::RefCell;
 mod component_slots;
 
 use p4kx_extraction::{
-    DataType, DecimalU64, SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value,
+    DataType, DecimalU64, EvidenceMode, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+    StructValue, Value,
 };
 
 use crate::build::original_input::OriginalCatalogInput;
@@ -241,11 +242,8 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
     }
 
     pub(super) fn source_type_value(&self) -> Result<SourcedValue<&'source str>, CatalogError> {
-        Ok(self.originals.sources().value(
-            SourceValue::Present(self.source_type()?),
-            &[self.kind()?],
-            true,
-        ))
+        let value = SourceValue::Present(self.source_type()?);
+        self.project_value(value, || Ok([self.kind()?]))
     }
 
     fn scalar<T>(
@@ -345,11 +343,21 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
     }
 
     fn absent<T>(&self) -> Result<SourcedValue<T>, CatalogError> {
-        Ok(self.originals.sources().value(
-            SourceValue::Absent,
-            &[self.kind()?, self.originals.survey(self.owner)?],
-            true,
-        ))
+        self.project_value(SourceValue::Absent, || {
+            Ok([self.kind()?, self.originals.survey(self.owner)?])
+        })
+    }
+
+    fn project_value<T, const N: usize>(
+        &self,
+        value: SourceValue<T>,
+        observe: impl FnOnce() -> Result<[SourceUse; N], CatalogError>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        let sources = self.originals.sources();
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(sources.value(value, &[], false));
+        }
+        Ok(sources.value(value, &observe()?, true))
     }
 
     fn bind_field<T>(
@@ -372,8 +380,10 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         role: SourceUseRole,
     ) -> Result<OriginalDatum<T>, CatalogError> {
         let mut cell = fact.bind(part, state, role, true)?;
-        cell.contribute(self.kind()?);
-        cell.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        if fact.collects_evidence() {
+            cell.contribute(self.kind()?);
+            cell.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        }
         Ok(cell)
     }
 

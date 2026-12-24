@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataForge, DataForgeError, Record, RecordTree, SourceEvidenceError, SourceLocation, SourceUse,
-    SourceUseRole, Struct, ValueError,
+    DataForge, DataForgeError, EvidenceMode, Record, RecordTree, SourceEvidenceError,
+    SourceLocation, SourceUse, SourceUseRole, Struct, ValueError,
 };
 
 use crate::CatalogError;
@@ -73,22 +73,39 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
         Ok((name, used))
     }
 
+    /// Retains a selector for checked declarations and a mandatory attempt on error.
+    pub(crate) fn projected_struct_name(
+        &self,
+        index: u16,
+    ) -> Result<(Result<&str, ValueError>, Option<SourceUse>), CatalogError> {
+        if self.origins.uses.evidence_mode() == EvidenceMode::ValuesOnly
+            && let Some(name) = self.struct_name(index)
+        {
+            return Ok((Ok(name), None));
+        }
+        let (name, observed) = self.declared_struct_name(index, SourceUseRole::Selector)?;
+        Ok((name, Some(observed)))
+    }
+
     /// Reads the actual name of a declared original Enum target.
     pub(crate) fn declared_enum_name(
         &self,
         index: u16,
-    ) -> Result<(Result<&str, ValueError>, SourceUse), CatalogError> {
+    ) -> Result<(Result<&str, ValueError>, Option<SourceUse>), CatalogError> {
         let name = match self.forge.enums().nth(usize::from(index)) {
             Some(declaration) => declaration_name(declaration.name())?,
             None => Err(ValueError::UnknownEnum { index }),
         };
+        if name.is_ok() && self.origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok((name, None));
+        }
         let used = self.declaration_name_use(
             index,
             "dataforgeEnum",
             SourceUseRole::Selector,
             name.is_ok(),
         )?;
-        Ok((name, used))
+        Ok((name, Some(used)))
     }
 
     fn declaration_name_use(

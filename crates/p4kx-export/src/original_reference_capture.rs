@@ -58,25 +58,21 @@ impl<'fact, 'scope, 'read, 'source> OriginalReferenceObservation<'fact, 'scope, 
     }
 
     fn guid_with_role(&self, role: SourceUseRole) -> Result<OriginalDatum<Guid>, CatalogError> {
-        let selector = self
-            .caller
-            .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+        let selector = self.caller.reference_selector()?;
         self.caller.original_guid(
             self.admitted.reference.guid(),
             self.admitted.storage,
             self.admitted.origin,
             role,
-            &selector,
+            selector.as_ref(),
         )
     }
 
     /// Reads the admitted target path from its exact Record header.
     pub(crate) fn record_path(&self) -> Result<OriginalDatum<&'source str>, CatalogError> {
-        let selector = self
-            .caller
-            .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+        let selector = self.caller.reference_selector()?;
         self.caller
-            .original_record_path(self.admitted.origin, &selector)
+            .original_record_path(self.admitted.origin, selector.as_ref())
     }
 
     /// Tests the admitted Record against the authored Reference target declaration.
@@ -91,18 +87,23 @@ impl<'fact, 'scope, 'read, 'source> OriginalReferenceObservation<'fact, 'scope, 
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let scope = self.caller.scope().dataforge();
-        selectors.push(
-            self.caller
-                .observe(OriginalValuePart::Target, SourceUseRole::Selector)?,
-        );
+        let checked = self.caller.collects_evidence();
+        if checked {
+            selectors.push(
+                self.caller
+                    .observe(OriginalValuePart::Target, SourceUseRole::Selector)?,
+            );
+        }
         let expected = storage.target();
         if expected == u16::MAX {
             return Ok(true);
         }
-        selectors.push(scope.at(
-            RecordHeaderField::SourceType.location(self.record_index()),
-            SourceUseRole::Selector,
-        )?);
+        if checked {
+            selectors.push(scope.at(
+                RecordHeaderField::SourceType.location(self.record_index()),
+                SourceUseRole::Selector,
+            )?);
+        }
         let current = self
             .record()?
             .struct_type()
@@ -136,29 +137,35 @@ impl<'scope, 'read, 'source> OriginalValueFact<'scope, 'read, 'source> {
 }
 
 impl<'source> OriginalValueFact<'_, '_, 'source> {
+    fn reference_selector(&self) -> Result<Option<SourceUse>, CatalogError> {
+        self.collects_evidence()
+            .then(|| self.observe(OriginalValuePart::Value, SourceUseRole::Selector))
+            .transpose()
+    }
+
     fn reference_facts(
         &self,
         reference: &Reference<'source>,
         admitted: ReferenceOrigin<'_, 'source>,
         storage: DataType,
     ) -> Result<OriginalReferenceCapture<'source>, CatalogError> {
-        let selector = self.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
-        let shape = self.target_shape(reference, admitted, storage, &selector)?;
+        let selector = self.reference_selector()?;
+        let shape = self.target_shape(reference, admitted, storage, selector.as_ref())?;
         let guid = self.original_guid(
             reference.guid(),
             storage,
             admitted,
             SourceUseRole::Payload,
-            &selector,
+            selector.as_ref(),
         )?;
         let record_index = self.target_header(
             admitted,
             RecordHeaderField::RecordIndex,
             admitted.record_index(),
             SourceUseRole::Selector,
-            &selector,
+            selector.as_ref(),
         )?;
-        let record_path = self.original_record_path(admitted, &selector)?;
+        let record_path = self.original_record_path(admitted, selector.as_ref())?;
         Ok(OriginalReferenceCapture {
             guid,
             record_index,
@@ -172,7 +179,7 @@ impl<'source> OriginalValueFact<'_, '_, 'source> {
         reference: &Reference<'source>,
         admitted: ReferenceOrigin<'_, 'source>,
         storage: DataType,
-        selector: &SourceUse,
+        selector: Option<&SourceUse>,
     ) -> Result<OriginalTargetShape<'source>, CatalogError> {
         match (admitted.record_type(), admitted.instance_location()) {
             (Some(source_type), None) => Ok(OriginalTargetShape::Record {
@@ -197,10 +204,12 @@ impl<'source> OriginalValueFact<'_, '_, 'source> {
         storage: DataType,
         admitted: ReferenceOrigin<'_, '_>,
         role: SourceUseRole,
-        selector: &SourceUse,
+        selector: Option<&SourceUse>,
     ) -> Result<OriginalDatum<Guid>, CatalogError> {
         if storage == DataType::Reference {
-            if role == SourceUseRole::Selector {
+            if let Some(selector) = selector
+                && role == SourceUseRole::Selector
+            {
                 return Ok(OriginalDatum::observed(
                     SourceValue::Present(configured),
                     vec![selector.clone()],
@@ -222,14 +231,16 @@ impl<'source> OriginalValueFact<'_, '_, 'source> {
             role,
             selector,
         )?;
-        guid.contribute(self.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+        if selector.is_some() {
+            guid.contribute(self.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+        }
         Ok(guid)
     }
 
     fn original_record_path(
         &self,
         admitted: ReferenceOrigin<'_, 'source>,
-        selector: &SourceUse,
+        selector: Option<&SourceUse>,
     ) -> Result<OriginalDatum<&'source str>, CatalogError> {
         self.target_header(
             admitted,
@@ -246,8 +257,15 @@ impl<'source> OriginalValueFact<'_, '_, 'source> {
         field: RecordHeaderField,
         value: T,
         role: SourceUseRole,
-        selector: &SourceUse,
+        selector: Option<&SourceUse>,
     ) -> Result<OriginalDatum<T>, CatalogError> {
+        let Some(selector) = selector else {
+            return Ok(OriginalDatum::observed(
+                SourceValue::Present(value),
+                Vec::new(),
+                false,
+            ));
+        };
         let header = self
             .scope()
             .dataforge()

@@ -20,6 +20,8 @@ mod enumeration;
 #[path = "authored_owned_family.rs"]
 mod family;
 
+type ProjectedTarget<'input> = (Result<&'input str, ValueError>, Option<[SourceUse; 5]>);
+
 #[derive(Clone, Copy)]
 enum ClassShape {
     Scalar,
@@ -143,7 +145,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             let state = self.failure(name, fact.value(), shape.description(), notes)?;
             return self.bind_storage(fact, state);
         }
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = self.projected_target(fact)?;
         let target = target.or_else(|| declared.0.as_ref().ok().copied());
         self.read_declared_value(fact, target.as_slice(), declared, notes, |notes| {
             let (part, state) = read(fact, target.as_slice(), notes)?;
@@ -309,38 +311,56 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             &mut Vec<FieldError>,
         ) -> Result<(OriginalValuePart, SourceValue<T>), CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = self.projected_target(fact)?;
         self.read_declared_value(fact, expected, declared, notes, |notes| {
             let (part, state) = read(notes)?;
             fact.bind(part, state, SourceUseRole::Selector, true)
         })
     }
 
+    fn projected_target(
+        &self,
+        fact: &Fact<'scope, 'read, 'source>,
+    ) -> Result<ProjectedTarget<'_>, CatalogError> {
+        fact.check_input(self.input)?;
+        let (target, observed) = self
+            .input
+            .projected_struct_name(fact.field().storage().target())?;
+        Ok((
+            target,
+            observed
+                .map(|used| fact.declaration_selectors(used))
+                .transpose()?,
+        ))
+    }
+
     fn read_declared_value<T>(
         &self,
         fact: &Fact<'scope, 'read, 'source>,
         expected: &[&str],
-        (declared, [field, data_type, is_array, target, declaration]): (
-            Result<&str, ValueError>,
-            [SourceUse; 5],
-        ),
+        (declared, selectors): ProjectedTarget<'_>,
         notes: &mut Vec<FieldError>,
         read: impl FnOnce(&mut Vec<FieldError>) -> Result<OriginalDatum<T>, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let selectors = [
-            self.kind()?,
-            field,
-            data_type,
-            is_array,
-            target,
-            declaration,
-        ];
+        let selectors = match selectors {
+            Some([field, data_type, is_array, target, declaration]) => Some([
+                self.kind()?,
+                field,
+                data_type,
+                is_array,
+                target,
+                declaration,
+            ]),
+            None => None,
+        };
         let sources = self.originals.sources();
         match declared {
             Ok(name) if expected.contains(&name) => {
                 let mut value = read(notes)?;
-                for selector in selectors {
-                    value.contribute(selector);
+                if let Some(selectors) = selectors {
+                    for selector in selectors {
+                        value.contribute(selector);
+                    }
                 }
                 Ok(value.into_cell(sources))
             }
@@ -352,7 +372,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                 } else {
                     SourceValue::Unreadable
                 };
-                Ok(sources.value(state, &selectors, error.is_none()))
+                Ok(sources.value(state, selectors.as_slice().as_flattened(), error.is_none()))
             }
         }
     }

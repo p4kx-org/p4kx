@@ -95,10 +95,12 @@ impl<'source> Observed<'_, '_, '_, 'source> {
             SourceUseRole::Payload,
             complete,
         )?;
-        for usage in fact.declaration_selectors(declaration)? {
-            datum.contribute(usage);
+        if let Some(declaration) = declaration {
+            for usage in fact.declaration_selectors(declaration)? {
+                datum.contribute(usage);
+            }
+            datum.contribute(self.kind()?);
         }
-        datum.contribute(self.kind()?);
         datum.contribute(option);
         Ok(datum.into_cell(self.originals.sources()))
     }
