@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::process::Output;
 
 use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::Value;
@@ -162,6 +163,40 @@ fn a_cryxml_entry_is_converted_before_diffing() -> TestResult {
     let dir = pair()?;
 
     insta::assert_snapshot!(diff(dir.path(), "Data\\Libs\\vehicle.xml", false, 1)?);
+    Ok(())
+}
+
+#[test]
+fn values_only_preserves_the_text_diff_and_rejects_json() -> TestResult {
+    let dir = pair()?;
+    let run = |entry: &str, extra: &[&str]| -> Result<Output, Box<dyn Error>> {
+        Ok(p4kx_testkit::p4kx()?
+            .current_dir(dir.path())
+            .args(["compare", OLD, NEW, "--diff", entry])
+            .args(extra)
+            .output()?)
+    };
+    let vehicle = "Data/Libs/vehicle.xml";
+    for (entry, code) in [
+        (vehicle, 1),
+        ("Data/reencoded.xml", 1),
+        ("Data/removed.txt", 1),
+        ("Data/same.cfg", 0),
+        ("Data/icon.dds", 1),
+        ("Data/missing.txt", 2),
+    ] {
+        let checked = run(entry, &[])?;
+        assert_eq!(checked.status.code(), Some(code), "{entry}");
+        let plain = run(entry, &["--provenance", "values-only"])?;
+        assert_eq!(plain, checked, "diff and diagnostics for {entry}");
+    }
+    let refused = run(vehicle, &["--provenance", "values-only", "--json"])?;
+    assert_eq!(refused.status.code(), Some(2), "checked JSON contract");
+    assert!(refused.stdout.is_empty(), "no unassessed report");
+    assert!(
+        String::from_utf8(refused.stderr)?.contains("requires evidence"),
+        "the conflict is explicit"
+    );
     Ok(())
 }
 
