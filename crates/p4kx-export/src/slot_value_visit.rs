@@ -74,6 +74,33 @@ impl ValuesOnly<'_, '_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(&SlotValueOwner<'_>) -> Result<(), E>,
     ) -> Result<SlotValueSummary, E> {
+        self.visit_slots(selection, window, NonZeroUsize::MIN, cancel, visit)
+    }
+
+    /// Surveys Item declarations in parallel before resolving slot values without evidence.
+    /// Both stages respect the window. The survey uses up to eight workers.
+    /// Callbacks stay on the caller in catalog order.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change, cancellation or visitor errors.
+    pub fn visit_slot_owners_with_parallel_survey<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&SlotValueOwner<'_>) -> Result<(), E>,
+    ) -> Result<SlotValueSummary, E> {
+        self.visit_slots(selection, window, window, cancel, visit)
+    }
+
+    fn visit_slots<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        survey: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&SlotValueOwner<'_>) -> Result<(), E>,
+    ) -> Result<SlotValueSummary, E> {
         self.parsed
             .project_fallible(cancel, |archive, entry, forge| {
                 let query = Query {
@@ -82,7 +109,7 @@ impl ValuesOnly<'_, '_> {
                     forge,
                     cancel,
                 };
-                read(&query, selection, window, visit)
+                read(&query, selection, window, survey, visit)
             })
     }
 }
@@ -91,6 +118,7 @@ fn read<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
     window: NonZeroUsize,
+    survey: NonZeroUsize,
     mut visit: impl FnMut(&SlotValueOwner<'_>) -> Result<(), E>,
 ) -> Result<SlotValueSummary, E> {
     let mut records = ResolverInputs::visit_record_cache(query.forge);
@@ -105,7 +133,7 @@ fn read<E: From<CatalogError>>(
         selection,
         &mut records,
         roots::seed_trees(selection),
-        NonZeroUsize::MIN,
+        survey,
     )?
     .selected;
     scope::finish_coverage(&mut coverage);
