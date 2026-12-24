@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, RecordTree, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    CancelToken, DataForge, EvidenceMode, RecordTree, SourceValue, SourcedValue,
+};
 
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::NumberCapture;
 use crate::catalog_projection::CatalogProjection;
+use crate::catalog_query_session;
 use crate::catalog_read::CatalogFields;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::PublicNameRef;
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
-use crate::source_fields::FieldError;
+use crate::resource_value_read;
+use crate::source_fields::{FieldCapture, FieldError};
 use crate::template_field_capture::TemplateFieldCapture;
 
 use super::contract::{GameplayPropertyDefinition, GameplayPropertyFields};
@@ -40,31 +44,25 @@ pub(crate) fn read<'source>(
 ) -> Result<GameplayPropertyRead<'source>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
-    let original = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&original, input, admission)?;
     let numbers = NumberCapture::default();
-    let context = projection
-        .origins()
-        .record(tree.record_index())
-        .with_numbers(&numbers)
-        .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let index = tree.record_index();
+    let context = projection.origins().record(index).with_cancel(cancel);
+    let original;
+    let checked_capture;
+    let (context, capture): (_, Option<&dyn FieldCapture<'source>>) = if input.collects_evidence() {
+        original = OriginalFlowFields::read(&scope, cancel)?;
+        checked_capture = TemplateFieldCapture::new(&original, input, admission)?;
+        (context.with_numbers(&numbers), Some(&checked_capture))
+    } else {
+        admission.subject().check_input(input)?;
+        catalog_query_session::checkpoint(cancel)?;
+        (context.without_read_notes(), None)
+    };
+    let fields = resource_value_read::fields(scope.tree().root(), "", &context, capture)?;
     let mut notes = Vec::new();
     fields.check_observed(&AUTHORED_FIELDS, &mut notes)?;
-    let property_name = name(
-        &fields,
-        "propertyName",
-        tree.record_index(),
-        projection,
-        &mut notes,
-    )?;
-    let unit_format = name(
-        &fields,
-        "unitFormat",
-        tree.record_index(),
-        projection,
-        &mut notes,
-    )?;
+    let property_name = name(&fields, "propertyName", index, projection, &mut notes)?;
+    let unit_format = name(&fields, "unitFormat", index, projection, &mut notes)?;
     let display_transformation = fields
         .structure("displayTransformation", &mut notes)?
         .try_map(|source| {
@@ -72,17 +70,11 @@ pub(crate) fn read<'source>(
                 source,
                 "displayTransformation",
                 &context,
-                &capture,
+                capture,
                 &mut notes,
             )
         })?;
-    let name_overrides = overrides::read(
-        &fields,
-        tree.record_index(),
-        projection,
-        &capture,
-        &mut notes,
-    )?;
+    let name_overrides = overrides::read(&fields, index, projection, capture, &mut notes)?;
     Ok(GameplayPropertyRead {
         value: GameplayPropertyDefinition {
             physical_guid: CatalogGuid(tree.guid()),
@@ -110,7 +102,7 @@ pub(crate) fn name<'source>(
     projection.name(
         fields.locale(field, notes)?,
         record_index,
-        &fields.location(field),
+        &fields.field_path(field),
     )
 }
 
@@ -123,13 +115,21 @@ pub(crate) fn payload<T>(
     let value = if let Some(value) = value {
         SourceValue::Present(value)
     } else {
-        fields.note_unsupported(notes)?;
+        if fields.context().sources().evidence_mode() == EvidenceMode::Checked {
+            fields.note_unsupported(notes)?;
+        }
         SourceValue::Unsupported
     };
-    fields.context().selector(&fields.location("$type"), value)
+    fields
+        .context()
+        .selector_with(|| fields.field_path("$type"), value)
 }
 
 /// Emits the one canonical source table independently of selected row count.
 pub(crate) fn table<Row>(forge: &DataForge<'_>, rows: Vec<Row>) -> CatalogTable<Row> {
     CatalogTable::new(forge, &["CraftingGameplayPropertyDef"], rows)
 }
+
+#[cfg(test)]
+#[path = "gameplay_property_value_tests.rs"]
+mod tests;

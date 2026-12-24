@@ -4,14 +4,50 @@
 use std::error::Error;
 
 use p4kx_extraction::{
-    InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole, SourceUses, SourceValue,
+    EvidenceMode, InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole, SourceUses,
+    SourceValue, SourceValueState, Value as FieldValue,
 };
 use serde_json::{Value, json};
 
 use super::CatalogRecordContext;
+use crate::CatalogError;
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+#[test]
+fn values_readers_keep_failure_notes_unless_the_projection_opts_out() -> TestResult {
+    let uses = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    let scope = uses.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let context = CatalogRecordContext::new(&uses, &scope, 0);
+    let mut notes = Vec::new();
+    let value = FieldValue::Bool(true);
+    let diagnosed = context.structure_element(&value, "Owner", "item", &mut notes)?;
+    assert_eq!(
+        notes.len(),
+        1,
+        "default values reader reports a malformed slot"
+    );
+    assert_eq!(
+        diagnosed.state(),
+        SourceValueState::Invalid,
+        "malformed slot"
+    );
+    let silent = context.without_read_notes().read_with(
+        Some(&value),
+        || "item",
+        &mut notes,
+        |_| None::<()>,
+        |_| Err(CatalogError::Cancelled),
+    )?;
+    assert_eq!(
+        silent.state(),
+        diagnosed.state(),
+        "no diagnostic construction"
+    );
+    assert_eq!(notes.len(), 1, "the reader leaves existing notes alone");
+    Ok(())
+}
 
 #[test]
 fn literal_body_header_labels_and_dollar_names_keep_distinct_original_sites() -> TestResult {

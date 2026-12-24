@@ -115,6 +115,14 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+The values-only SDK view covers gameplay properties, law and security
+definitions and the five NPC spawn families. It retains original Record
+identity, typed field states, physical selection failures and the attempts
+needed for unreadable inputs. Referenced texts keep their original domains.
+Field attribution, field coverage and the inventory receipt are skipped.
+A selected family with no matching rows still reports unassessed evidence.
+The checked methods remain available on the same parsed session.
+
 Values-only location vocabulary, entity declarations and inventories use the
 same physical selection, nominal type checks and target resolution as checked
 reads. They retain unreadable attempts, original slot order and protected

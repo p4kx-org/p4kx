@@ -18,6 +18,8 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_law_fixture.rs"]
 mod fixture;
+#[path = "sdk_law_values.rs"]
+mod values;
 
 use fixture::{FixtureMode, archive};
 

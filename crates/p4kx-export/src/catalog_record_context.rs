@@ -29,6 +29,7 @@ pub(crate) struct CatalogRecordContext<'a> {
     body_coordinate: BodyCoordinate,
     numbers: Option<&'a NumberCapture>,
     cancel: Option<&'a CancelToken>,
+    read_notes: bool,
 }
 
 impl<'a> CatalogRecordContext<'a> {
@@ -44,6 +45,7 @@ impl<'a> CatalogRecordContext<'a> {
             body_coordinate: BodyCoordinate::Record,
             numbers: None,
             cancel: None,
+            read_notes: true,
         }
     }
 
@@ -78,6 +80,12 @@ impl<'a> CatalogRecordContext<'a> {
 
     pub(crate) const fn with_cancel(mut self, cancel: Option<&'a CancelToken>) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    /// Retains field states and attempted reads when a values projection omits diagnostics.
+    pub(crate) const fn without_read_notes(mut self) -> Self {
+        self.read_notes = false;
         self
     }
 
@@ -320,18 +328,24 @@ impl<'a> CatalogRecordContext<'a> {
         project: impl FnOnce(&'s Value<'f>) -> Option<T>,
         failure: impl FnOnce(&'s Value<'f>) -> Result<FieldError, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
+        let note_failure = |value| -> Result<(), CatalogError> {
+            if self.read_notes {
+                notes.push(failure(value)?);
+            }
+            Ok(())
+        };
         let state = match value {
             None => SourceValue::Absent,
             Some(Value::Null) => SourceValue::Null,
             Some(value @ Value::Error(_)) => {
-                notes.push(failure(value)?);
+                note_failure(value)?;
                 SourceValue::Unreadable
             }
             Some(value) => {
                 if let Some(projected) = project(value) {
                     SourceValue::Present(projected)
                 } else {
-                    notes.push(failure(value)?);
+                    note_failure(value)?;
                     SourceValue::Invalid
                 }
             }

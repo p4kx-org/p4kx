@@ -293,7 +293,7 @@ pub use blueprint_category_lists::{
     read_blueprint_category_lists_from,
 };
 pub use gameplay_properties::{
-    CatalogPublicName, GameplayPropertySnapshot, read_gameplay_properties,
+    CatalogPublicName, GameplayPropertySnapshot, GameplayPropertyValues, read_gameplay_properties,
     read_gameplay_properties_from,
 };
 pub use harvest_provider_presets::{
