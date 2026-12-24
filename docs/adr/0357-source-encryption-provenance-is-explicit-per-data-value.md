@@ -115,6 +115,12 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+The opt-in also covers canonical Item visits, fleet-backed default mounts
+and Item storage. The reader retains physical variant candidates, mount
+occurrences, resolver failures and storage links. Derived storage fields
+report `unassessed` when a contributing input skipped assessment. A checked
+call on the same parsed session still collects its usual markers.
+
 Resource group definitions, parent choices, commodities, quality distributions,
 quantizations and inverse memberships support the values-only view. Physical
 selection failures remain visible. Parent selection, resource fallback and

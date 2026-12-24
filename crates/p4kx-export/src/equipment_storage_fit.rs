@@ -131,7 +131,10 @@ impl StorageSpace {
         let mut known = true;
         let mut lengths = StorageComparison::Within;
         let mut volume_marker = self.capacity_micro_scu.marker;
-        let mut length_marker = Marker::EMPTY;
+        let mut length_marker = match self.interior.marker {
+            Marker::Checked(_) => Marker::EMPTY,
+            Marker::Unassessed => Marker::Unassessed,
+        };
         for item in items {
             volume_marker = volume_marker.combine(item.volume_micro_scu.marker);
             if let Some(value) = item.volume_micro_scu.value() {

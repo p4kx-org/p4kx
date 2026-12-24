@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use p4kx_assembly::{Entities, LoadoutResolver};
 
-use p4kx_extraction::{ProvenanceMode, SourceUses};
+use p4kx_extraction::{Archive, EvidenceMode, ProvenanceMode, SourceUses, SourceValueState};
 use p4kx_testkit::{
     DataForgeBuilder, TestEntity, TestEntry, TestLoadout, TestLoadoutEntry, TestPort, entity_schema,
 };
@@ -14,6 +15,9 @@ use serde_json::{Value, json};
 
 use super::{TestResult, archive_with, item, ship};
 use crate::build::original_input::ship_pool_test_input;
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use crate::contract_loadout::EntityKind;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::ledger::{Capture, MountFlagCapture};
@@ -45,17 +49,72 @@ fn overridden_mounts() -> [TestEntity; 4] {
     [source, other, rack, vehicle]
 }
 
-#[test]
-fn original_override_and_absent_flags_match_in_both_provenance_modes() -> TestResult {
-    let folder = tempfile::tempdir()?;
+fn override_archive(folder: &Path) -> TestResult<Archive> {
     let xml = format!(
         r#"<Vehicle><Parts><Part name="xml_slot" class="ItemPort"><ItemPort flags="{XML_FLAGS}"/></Part></Parts></Vehicle>"#
     );
-    let archive = archive_with(
-        folder.path(),
+    archive_with(
+        folder,
         overridden_mounts(),
         [TestEntry::stored(format!("Data/{VEHICLE}"), xml.as_bytes())],
+    )
+}
+
+#[test]
+fn mount_values_keep_nested_overrides_and_original_xml_flags() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = override_archive(folder.path())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let result = parsed.values_only().visit_items_with_default_mounts(
+        CatalogRecordSelection::RecordIndex(0),
+        None,
+        |_, item| -> TestResult {
+            let value = item
+                .default_mount_editability()
+                .value()
+                .ok_or("surveyed mounts")?;
+            let Some([nested, absent, xml]) = value.mounts.as_deref() else {
+                return Err("expected the override and both direct placements".into());
+            };
+            assert_eq!(nested.position.port_ordinals(), &[0, 0], "nested rack port");
+            assert_eq!(
+                nested.raw_flags.value().map(String::as_str),
+                Some(DCB_FLAGS),
+                "DCB text"
+            );
+            assert_eq!(
+                absent.raw_flags.state(),
+                SourceValueState::Absent,
+                "undeclared port"
+            );
+            assert_eq!(
+                xml.raw_flags.value().map(String::as_str),
+                Some(XML_FLAGS),
+                "XML-only port"
+            );
+            assert_eq!(value.counts.editable, 1, "editable rack override");
+            assert_eq!(value.counts.uneditable, 1, "uneditable XML port");
+            assert_eq!(value.counts.swap_only, 2, "independent normalized flags");
+            for placement in [nested, absent, xml] {
+                assert_eq!(
+                    placement.raw_flags.origin().evidence_mode(),
+                    EvidenceMode::ValuesOnly,
+                    "unassessed original flags"
+                );
+            }
+            Ok(())
+        },
     )?;
+    assert_eq!(result.items.row_count, 1, "only the overridden target");
+    Ok(())
+}
+
+#[test]
+fn original_override_and_absent_flags_match_in_both_provenance_modes() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = override_archive(folder.path())?;
     for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
         let options = CatalogOptions {
             publication_mode: CatalogPublicationMode::DiagnosticPartial,

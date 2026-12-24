@@ -24,7 +24,7 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
     sdk_fixture_catalogs::marker_payload(built.json())
 }
 
-fn single_vehicle(flags: &str) -> DataForgeBuilder {
+pub(super) fn single_vehicle(flags: &str) -> DataForgeBuilder {
     let vehicle = TestEntity::new(
         fleet::SHIP,
         "FixtureHost",

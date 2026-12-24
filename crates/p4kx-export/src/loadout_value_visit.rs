@@ -15,6 +15,7 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::DatasetAvailability;
 use crate::loadout::alignment::direct::DirectAlignment;
+use crate::loadout::ledger::MountFlagCapture;
 use crate::loadout::resolution::{self, Wanted};
 use crate::loadout_port::PortReader;
 use crate::texts::{TextSources, Texts};
@@ -25,6 +26,7 @@ pub(super) fn read<E: From<CatalogError>>(
     selection: LoadoutOwnerSelection<'_>,
     window: NonZeroUsize,
     survey: NonZeroUsize,
+    mount_flags: MountFlagCapture,
     mut visit: impl FnMut(LoadoutValueOwner) -> Result<(), E>,
 ) -> Result<LoadoutValueSummary, E> {
     let (selected, records) = roots::value_scope(query, selection, survey)?;
@@ -46,7 +48,9 @@ pub(super) fn read<E: From<CatalogError>>(
     if !wanted.is_empty() {
         let locales = TextSources::read_languages(query.archive, &[])?;
         let texts = Texts::parse(&locales)?;
-        let inputs = ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?;
+        let mut inputs =
+            ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?;
+        inputs.mount_flags = mount_flags;
         let ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
         parallel::ordered_windows(
             query,
@@ -107,7 +111,14 @@ fn resolve(
     let records = inputs
         .record_reader()
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-    let (ports, issues) = PortReader::values(&node, &input, records, &mut alignment, query.cancel)?;
+    let (ports, issues) = PortReader::values(
+        &node,
+        &input,
+        records,
+        &mut alignment,
+        inputs.mount_flags,
+        query.cancel,
+    )?;
     owner.row = Some(resolution::value_row(
         want,
         &node,

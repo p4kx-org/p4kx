@@ -26,6 +26,7 @@ enum Detail {
     Full,
     Markers,
     Counts,
+    Values,
 }
 
 /// Aggregates resolved, physical default placements while each vehicle Loadout is available.
@@ -45,6 +46,13 @@ impl DefaultMountIndex {
         };
         Self {
             detail,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn values() -> Self {
+        Self {
+            detail: Detail::Values,
             ..Self::default()
         }
     }
@@ -82,17 +90,19 @@ impl DefaultMountIndex {
         self.coverage.vehicles_with_issues += usize::from(!row.issues().is_empty());
         self.coverage.vehicles_with_missing_implementation +=
             usize::from(row.missing_vehicle_implementation);
-        let guid = row.source_entity_guid();
-        let kind = row.source_entity_kind();
+        let identity = (!matches!(self.detail, Detail::Values))
+            .then(|| (row.source_entity_guid(), row.source_entity_kind()));
         let mut path = MountPath {
             record,
             guid: CatalogGuid(row.entity_guid()),
             ordinals: Vec::new(),
-            owner_origins: [
-                row.source_record_index().origin(),
-                guid.origin(),
-                kind.origin(),
-            ],
+            owner_origins: identity.as_ref().map(|(guid, kind)| {
+                [
+                    row.source_record_index().origin(),
+                    guid.origin(),
+                    kind.origin(),
+                ]
+            }),
             selectors: Vec::new(),
         };
         self.ports(row.ports(), &mut path, retain)
@@ -123,7 +133,9 @@ impl DefaultMountIndex {
             }
             let checkpoint = path.selectors.len();
             path.ordinals.push(ordinal);
-            path.selectors.push(port.name().origin());
+            if path.owner_origins.is_some() {
+                path.selectors.push(port.name().origin());
+            }
             if let Some(target) = target {
                 self.attachment(target, port, path, retain)?;
             }
@@ -150,10 +162,12 @@ impl DefaultMountIndex {
         if port.item_guid() != Some(guid.get()) {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        path.selectors.extend([
-            target.target_record_index().origin(),
-            target.target_guid().origin(),
-        ]);
+        if path.owner_origins.is_some() {
+            path.selectors.extend([
+                target.target_record_index().origin(),
+                target.target_guid().origin(),
+            ]);
+        }
         if !retain(*record, *guid) {
             return Ok(());
         }
@@ -171,8 +185,11 @@ impl DefaultMountIndex {
             port.source_flags(),
             port.raw_flags.as_deref(),
         )?;
+        let Some(owner_origins) = path.owner_origins else {
+            return Ok(());
+        };
         if first_on_vehicle {
-            for origin in path.owner_origins {
+            for origin in owner_origins {
                 item.add_origin(origin);
             }
         }
@@ -195,6 +212,14 @@ impl DefaultMountIndex {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         Ok(item)
+    }
+
+    pub(crate) fn take_values(
+        &mut self,
+        record: u32,
+        guid: CatalogGuid,
+    ) -> Result<DefaultMountEditability, CatalogError> {
+        self.take(record, guid).map(ItemMounts::finish)
     }
 
     /// Materializes all original contributors for an admitted Item in the canonical catalog.
@@ -227,7 +252,7 @@ struct MountPath<'row> {
     record: u32,
     guid: CatalogGuid,
     ordinals: Vec<usize>,
-    owner_origins: [&'row FieldOrigin; 3],
+    owner_origins: Option<[&'row FieldOrigin; 3]>,
     selectors: Vec<&'row FieldOrigin>,
 }
 

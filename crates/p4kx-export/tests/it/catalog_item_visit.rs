@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::CatalogError;
-use p4kx_export::catalog_queries::equipment::{Item, visit_items, visit_items_from};
+use p4kx_export::catalog_queries::equipment::{
+    Item, ItemVisitSummary, visit_items, visit_items_from,
+};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
@@ -15,6 +17,8 @@ use crate::variants_fixture::item_rank as fixture;
 
 #[path = "catalog_item_mount_visit.rs"]
 mod mounts;
+#[path = "catalog_item_visitor_values.rs"]
+mod values;
 
 #[test]
 fn canonical_item_visit_matches_rows_variants_markers_and_physical_order() -> TestResult {
@@ -97,26 +101,13 @@ fn compare(
         expected_order.len(),
         "coverage counts only delivered rows"
     );
+    values::compare_items(parsed, selection, &actual_rows, &summary)?;
     assert_eq!(
         Value::Array(actual_rows),
         rows,
         "streamed canonical rows with variant targets"
     );
-    assert!(
-        summary.provenance.variant_source_use_sets().is_empty(),
-        "marker cohorts"
-    );
-    assert_eq!(summary.provenance.inventory().use_count(), 0, "marker uses");
-    assert_eq!(
-        summary.provenance.inventory().source_count(),
-        0,
-        "marker sources"
-    );
-    assert_eq!(
-        serde_json::to_value(summary.provenance)?,
-        provenance,
-        "terminal origin and shared sets"
-    );
+    check_provenance(&summary, &provenance)?;
     assert_eq!(
         summary.localization_notes, notes,
         "classification source parsing notes are preserved"
@@ -128,6 +119,25 @@ fn compare(
     assert!(
         matches!(summary.availability, DatasetAvailability::Available),
         "the authored family exists"
+    );
+    Ok(())
+}
+
+fn check_provenance(summary: &ItemVisitSummary, expected: &Value) -> TestResult {
+    assert!(
+        summary.provenance.variant_source_use_sets().is_empty(),
+        "marker cohorts"
+    );
+    assert_eq!(summary.provenance.inventory().use_count(), 0, "marker uses");
+    assert_eq!(
+        summary.provenance.inventory().source_count(),
+        0,
+        "marker sources"
+    );
+    assert_eq!(
+        &serde_json::to_value(&summary.provenance)?,
+        expected,
+        "terminal origin and shared sets"
     );
     Ok(())
 }

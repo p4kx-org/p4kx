@@ -2,14 +2,93 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::CatalogError;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{
-    ItemDefinitionSelection, ItemStorageRow, StorageComponent, visit_item_storage,
-    visit_item_storage_from,
+    ItemDefinitionSelection, ItemStorageRow, StorageComponent, StorageOrientation, StorageSpace,
+    visit_item_storage, visit_item_storage_from,
 };
-use p4kx_extraction::{CancelToken, DataForgeEntry};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceMode};
+use serde_json::Value;
 
 use super::{DataForgeStorage, TestResult, entities, open};
+use crate::sdk_marker_values;
+
+#[test]
+fn storage_values_keep_dangling_links_and_unassessed_measurements() -> TestResult {
+    let (_dir, archive) = open(&entities::database(), DataForgeStorage::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let selection = ItemDefinitionSelection::Records(CatalogRecordSelection::All);
+    let mut checked = Vec::new();
+    let summary = parsed.visit_item_storage(selection, None, |row| -> TestResult {
+        collect_storage(row, &mut checked, EvidenceMode::Checked)
+    })?;
+    let mut actual = Vec::new();
+    let values = parsed
+        .values_only()
+        .visit_item_storage(selection, None, |row| -> TestResult {
+            collect_storage(row, &mut actual, EvidenceMode::ValuesOnly)
+        })?;
+    assert_eq!(
+        values.items.row_count,
+        summary.items.row_count(),
+        "physical Items"
+    );
+    assert_eq!(
+        values.containers.unreadable_bodies, summary.containers.unreadable_bodies,
+        "containers"
+    );
+    assert_eq!(
+        values.tags.unreadable_headers, summary.tags.unreadable_headers,
+        "Tag headers"
+    );
+    assert_eq!(
+        actual.len(),
+        5,
+        "two rows, one footprint, one space and one comparison"
+    );
+    sdk_marker_values::check(&checked, &actual)
+}
+
+fn collect_storage(
+    row: &ItemStorageRow<'_, '_, '_, '_>,
+    rows: &mut Vec<Value>,
+    mode: EvidenceMode,
+) -> TestResult {
+    rows.push(serde_json::to_value(row)?);
+    let components = row.item.components.value().into_iter().flatten();
+    for component in components {
+        if let StorageComponent::Occupancy { attachment, .. } = component {
+            let footprint = attachment.value().ok_or("occupied space")?.footprint();
+            assert_eq!(
+                footprint.volume_micro_scu.evidence_mode(),
+                mode,
+                "occupied volume"
+            );
+            rows.push(serde_json::to_value(footprint)?);
+        }
+    }
+    if let Some(space) = linked_space(row)? {
+        let result = space.check(&[], StorageOrientation::Fixed);
+        assert_eq!(
+            space.capacity_micro_scu.evidence_mode(),
+            mode,
+            "container capacity"
+        );
+        assert_eq!(result.dimensions.evidence_mode(), mode, "empty comparison");
+        assert_eq!(
+            result.arithmetic_field().evidence_mode(),
+            mode,
+            "derived result"
+        );
+        rows.push(serde_json::to_value(space)?);
+        rows.push(serde_json::to_value(result)?);
+    }
+    Ok(())
+}
 
 #[test]
 fn storage_links_keep_missing_components_and_physical_bounds() -> TestResult {
@@ -49,11 +128,20 @@ fn storage_links_keep_missing_components_and_physical_bounds() -> TestResult {
     Ok(())
 }
 
+fn linked_space(row: &ItemStorageRow<'_, '_, '_, '_>) -> TestResult<Option<StorageSpace>> {
+    match row.containers.as_slice() {
+        [] => Ok(None),
+        [Some(linked), None] => Ok(Some(linked.storage_space())),
+        _ => Err("expected one resolved and one dangling storage component".into()),
+    }
+}
+
 fn inspect_storage(
     row: &ItemStorageRow<'_, '_, '_, '_>,
     kinds: &mut Vec<&'static str>,
 ) -> TestResult {
-    for component in row.item.components.value().into_iter().flatten() {
+    let components = row.item.components.value().into_iter().flatten();
+    for component in components {
         if let StorageComponent::Occupancy { attachment, .. } = component {
             assert_eq!(
                 attachment.origin().contains_encrypted_source(),
@@ -87,11 +175,7 @@ fn inspect_storage(
             kinds.push("occupancy");
         }
     }
-    if !row.containers.is_empty() {
-        let [Some(linked), None] = row.containers.as_slice() else {
-            return Err("expected a resolved storage component and a dangling one".into());
-        };
-        let space = linked.storage_space();
+    if let Some(space) = linked_space(row)? {
         assert_eq!(
             space.capacity_micro_scu.value(),
             None,
