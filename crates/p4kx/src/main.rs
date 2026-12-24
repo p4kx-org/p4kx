@@ -286,7 +286,7 @@ fn dispatch(
         Command::Info(args) => info::run(&args, json, mode).map(success),
         Command::Dcb(args) => dcb::run(&args, json, mode),
         Command::Grep(args) => grep::run(&args, json, mode),
-        Command::Catalog(args) => catalog::run(&args, json, mode.checked()?),
+        Command::Catalog(args) => catalog::run(&args, json, mode),
         Command::Media(args) => media::run(&args, json),
         Command::Coverage(args) => coverage::run(&args, json, mode),
         Command::Ships(args) => ships::run(&args, json),
