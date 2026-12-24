@@ -21,6 +21,7 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use serde::{Serialize, Serializer};
 
+use crate::field_origin::OriginPool;
 use crate::projection_schema;
 use crate::source_inventory::{PhysicalSourceRef, SourceEncryptionState};
 
@@ -192,7 +193,7 @@ impl InputScope {
 #[derive(Debug, Clone)]
 pub struct SourceUse {
     pub(crate) description: Arc<SourceUseDescription>,
-    pub(crate) identity: Arc<()>,
+    pub(crate) identity: Arc<OriginPool>,
 }
 
 impl SourceUse {

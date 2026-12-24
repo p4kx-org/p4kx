@@ -7,7 +7,7 @@ use std::sync::Arc;
 use p4kx_archive::{ArchiveInputOrigin, ObservedEntryBinding};
 
 use crate::DecimalU64;
-use crate::field_origin::{FieldOrigin, OriginAccumulator};
+use crate::field_origin::OriginPool;
 use crate::source_archive_binding::ArchiveSourceBinding;
 use crate::source_details::SourceDetails;
 use crate::source_file_input::{FileInput, FileInputRef};
@@ -23,8 +23,10 @@ use crate::source_use::{
     SourceUseRole,
 };
 use crate::source_use_ref_encoding::{CoordinateEncoding, UseReferences};
-use crate::source_value::{SourceValue, SourcedValue};
 use crate::{EvidenceMode, ProvenanceMode};
+
+#[path = "source_registry_origin.rs"]
+mod origin;
 
 #[path = "source_registered_uses.rs"]
 mod registered_uses;
@@ -47,7 +49,7 @@ pub(crate) enum InputIdentity {
 }
 
 pub(crate) struct SourceRegistry {
-    pub(crate) identity: Arc<()>,
+    pub(crate) identity: Arc<OriginPool>,
     pub(crate) inputs: Vec<InputIdentity>,
     pub(crate) sources: BTreeMap<PhysicalSourceRef, Arc<PhysicalSource>>,
     pub(crate) uses: RegisteredUses,
@@ -58,16 +60,16 @@ pub(crate) struct SourceRegistry {
 }
 
 impl SourceRegistry {
-    pub(crate) const fn new(identity: Arc<()>) -> Self {
+    pub(crate) const fn new(identity: Arc<OriginPool>) -> Self {
         Self::with_references(identity, UseReferences::Full)
     }
 
-    const fn with_references(identity: Arc<()>, use_references: UseReferences) -> Self {
+    const fn with_references(identity: Arc<OriginPool>, use_references: UseReferences) -> Self {
         Self::with_mode(identity, use_references, ProvenanceMode::Full)
     }
 
     const fn with_mode(
-        identity: Arc<()>,
+        identity: Arc<OriginPool>,
         use_references: UseReferences,
         mode: ProvenanceMode,
     ) -> Self {
@@ -96,18 +98,21 @@ impl SourceRegistry {
         self.use_references = UseReferences::Full;
     }
 
-    pub(crate) fn with_compact_use_refs(identity: Arc<()>) -> Self {
+    pub(crate) fn with_compact_use_refs(identity: Arc<OriginPool>) -> Self {
         Self::with_references(identity, UseReferences::ordinal())
     }
 
-    pub(crate) const fn with_compact_coordinates(identity: Arc<()>) -> Self {
+    pub(crate) const fn with_compact_coordinates(identity: Arc<OriginPool>) -> Self {
         Self::with_references(
             identity,
             UseReferences::coordinates(CoordinateEncoding::Standard),
         )
     }
 
-    pub(crate) const fn with_provenance_mode(identity: Arc<()>, mode: ProvenanceMode) -> Self {
+    pub(crate) const fn with_provenance_mode(
+        identity: Arc<OriginPool>,
+        mode: ProvenanceMode,
+    ) -> Self {
         Self::with_mode(
             identity,
             UseReferences::coordinates(CoordinateEncoding::Standard),
@@ -116,7 +121,7 @@ impl SourceRegistry {
     }
 
     pub(crate) const fn with_field_statistics_coordinates(
-        identity: Arc<()>,
+        identity: Arc<OriginPool>,
         mode: ProvenanceMode,
     ) -> Self {
         Self::with_mode(
@@ -126,7 +131,7 @@ impl SourceRegistry {
         )
     }
 
-    pub(crate) fn with_batched_use_refs(identity: Arc<()>) -> Self {
+    pub(crate) fn with_batched_use_refs(identity: Arc<OriginPool>) -> Self {
         Self::with_references(identity, UseReferences::batched())
     }
 
@@ -336,70 +341,6 @@ impl SourceRegistry {
             description,
             identity: Arc::clone(&self.identity),
         }
-    }
-
-    pub(crate) fn origin_at(
-        &mut self,
-        source: &PhysicalSourceRef,
-        scope: InputScope,
-        location: SourceLocation,
-        role: SourceUseRole,
-        encryption: SourceEncryptionState,
-        complete: bool,
-    ) -> FieldOrigin {
-        if self.evidence == EvidenceMode::ValuesOnly {
-            if role == SourceUseRole::Attempted {
-                self.register_use(source, scope, location, role, encryption);
-            }
-            return FieldOrigin::unassessed(&self.identity);
-        }
-        if self.mode == ProvenanceMode::MarkersOnly && role != SourceUseRole::Attempted {
-            let mut origin = OriginAccumulator::new(complete, self.mode);
-            if role.contributes() {
-                origin.include_source(
-                    encryption,
-                    matches!(location, SourceLocation::Opaque { .. }),
-                );
-            }
-            return origin.finish(Arc::clone(&self.identity));
-        }
-        let used = self.register_use(source, scope, location, role, encryption);
-        FieldOrigin::new(Arc::clone(&self.identity), [&used], complete, self.mode)
-    }
-
-    pub(crate) fn file_metadata_value<T>(
-        &mut self,
-        source: &PhysicalSourceRef,
-        field: String,
-        value: SourceValue<T>,
-    ) -> SourcedValue<T> {
-        let origin = self.origin_at(
-            source,
-            InputScope::FileMetadata,
-            SourceLocation::Metadata { field },
-            SourceUseRole::Payload,
-            SourceEncryptionState::Unknown,
-            true,
-        );
-        SourcedValue::new(value, origin)
-    }
-
-    pub(crate) fn metadata_value<T>(
-        &mut self,
-        source: &PhysicalSourceRef,
-        field: String,
-        value: SourceValue<T>,
-        encryption: SourceEncryptionState,
-    ) -> SourcedValue<T> {
-        let origin = self.origin_at(
-            source,
-            InputScope::ArchiveDirectoryMetadata,
-            SourceLocation::Metadata { field },
-            SourceUseRole::Payload,
-            encryption,
-            true,
-        );
-        SourcedValue::new(value, origin)
     }
 }
 

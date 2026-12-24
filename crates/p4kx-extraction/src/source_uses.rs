@@ -17,7 +17,7 @@ mod union;
 mod freeze;
 pub use self::freeze::SourceInventoryFreezeError;
 
-use crate::field_origin::{FieldOrigin, SharedFieldOrigin};
+use crate::field_origin::{FieldOrigin, OriginPool, SharedFieldOrigin};
 use crate::source_details::{SourceCoordinateOmission, SourceDetails};
 use crate::source_evidence_error::{self, SourceEvidenceError};
 use crate::source_registry::SourceRegistry;
@@ -30,7 +30,7 @@ use crate::{EvidenceMode, ProvenanceMode};
 #[derive(Clone)]
 pub struct SourceUses {
     registry: Arc<Mutex<SourceRegistry>>,
-    identity: Arc<()>,
+    identity: Arc<OriginPool>,
     mode: ProvenanceMode,
     evidence: EvidenceMode,
 }
@@ -78,7 +78,7 @@ impl SourceUses {
     }
 
     fn projection(mode: ProvenanceMode, evidence: EvidenceMode) -> Self {
-        let identity = Arc::new(());
+        let identity = Arc::new(OriginPool::default());
         let mut registry = SourceRegistry::with_provenance_mode(Arc::clone(&identity), mode);
         registry.evidence = evidence;
         Self {
@@ -102,7 +102,7 @@ impl SourceUses {
     }
 
     pub(crate) fn with_field_statistics_coordinates(mode: ProvenanceMode) -> Self {
-        let identity = Arc::new(());
+        let identity = Arc::new(OriginPool::default());
         let registry = Arc::new(Mutex::new(
             SourceRegistry::with_field_statistics_coordinates(Arc::clone(&identity), mode),
         ));
@@ -114,8 +114,8 @@ impl SourceUses {
         }
     }
 
-    fn with_registry(make: impl FnOnce(Arc<()>) -> SourceRegistry) -> Self {
-        let identity = Arc::new(());
+    fn with_registry(make: impl FnOnce(Arc<OriginPool>) -> SourceRegistry) -> Self {
+        let identity = Arc::new(OriginPool::default());
         let registry = Arc::new(Mutex::new(make(Arc::clone(&identity))));
         Self {
             registry,
@@ -269,7 +269,7 @@ impl SourceUses {
             return FieldOrigin::unassessed(&self.identity);
         }
         let (own, complete) = self.owned_uses(uses, source_set_complete);
-        FieldOrigin::new(Arc::clone(&self.identity), own, complete, self.mode)
+        FieldOrigin::new(&self.identity, own, complete, self.mode)
     }
 
     /// Captures a contributor set shared by values derived from the same source survey.
@@ -361,88 +361,5 @@ mod provenance_mode_tests;
 mod binding_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::SourceUses;
-    use crate::{InputScope, SourceEvidenceError, SourceInput, SourceLocation, SourceUseRole};
-
-    #[test]
-    fn compact_use_refs_reuse_only_the_same_original_use() -> Result<(), SourceEvidenceError> {
-        let sources = SourceUses::with_compact_use_refs();
-        let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
-        let at = |index| {
-            scope.at(
-                SourceLocation::Subresource {
-                    namespace: "synthetic".into(),
-                    indices: vec![index],
-                    field: "same".into(),
-                },
-                SourceUseRole::Payload,
-            )
-        };
-        let first = at(0)?;
-        let repeated = at(0)?;
-        let second = at(1)?;
-        assert_eq!(
-            first.reference().as_str(),
-            "u0",
-            "short document-local reference"
-        );
-        assert_eq!(first.reference(), repeated.reference(), "same original use");
-        assert_eq!(
-            second.reference().as_str(),
-            "u1",
-            "a different original ordinal"
-        );
-        let inventory = sources.freeze()?;
-        assert_eq!(
-            inventory.uses().len(),
-            2,
-            "the two references resolve uniquely"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn interrupted_evidence_rejects_observation_registration_and_freeze() {
-        let sources = SourceUses::new();
-        let scope = sources
-            .observe(SourceInput::Unknown, InputScope::Payload)
-            .expect("initial scope");
-        let unwound = std::thread::scope(|threads| {
-            threads
-                .spawn(|| {
-                    let _guard = sources.registry.lock().expect("initial registry lock");
-                    panic!("synthetic interrupted source-evidence mutation");
-                })
-                .join()
-                .is_err()
-        });
-        assert!(
-            unwound && sources.registry.is_poisoned(),
-            "fixture poisons the real registry"
-        );
-        assert!(
-            matches!(
-                sources.observe(SourceInput::Unknown, InputScope::Payload),
-                Err(SourceEvidenceError::PoisonedEvidence)
-            ),
-            "no input may enter poisoned evidence"
-        );
-        assert!(
-            matches!(
-                scope.at(
-                    SourceLocation::Metadata {
-                        field: "path".into()
-                    },
-                    SourceUseRole::Payload
-                ),
-                Err(SourceEvidenceError::PoisonedEvidence)
-            ),
-            "no source use may enter poisoned evidence"
-        );
-        assert!(
-            matches!(sources.freeze(), Err(SourceEvidenceError::PoisonedEvidence)),
-            "poisoned evidence cannot become a published inventory"
-        );
-    }
-}
+#[path = "source_uses_tests.rs"]
+mod tests;

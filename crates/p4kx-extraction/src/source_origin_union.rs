@@ -218,7 +218,7 @@ impl SourceUses {
         }
         drop(registry);
         drop(seen);
-        Ok(accumulator.finish(Arc::clone(&self.identity)))
+        Ok(accumulator.finish(&self.identity))
     }
 
     fn combine_markers<'a>(
@@ -233,7 +233,7 @@ impl SourceUses {
             }
             accumulator.include_marker(origin);
         }
-        Ok(accumulator.finish(Arc::clone(&self.identity)))
+        Ok(accumulator.finish(&self.identity))
     }
 }
 
