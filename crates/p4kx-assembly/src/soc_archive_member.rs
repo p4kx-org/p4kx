@@ -3,7 +3,7 @@
 
 use std::io::{self, Read};
 
-use p4kx_extraction::{Archive, ArchiveError, Entry, EntryOrigin, PathIndex};
+use p4kx_extraction::{Archive, ArchiveError, Entry, EntryOrigin, ObservedEntry, PathIndex};
 use p4kx_extraction::{PathIndexBuildError, PathIndexError};
 use thiserror::Error;
 
@@ -26,9 +26,28 @@ impl SocArchiveMember {
         entry: &Entry,
         check: impl FnMut() -> Result<(), super::SocCaptureError>,
     ) -> Result<Self, super::SocCaptureError> {
-        let origin = origin(archive, entry)?;
-        let payload = read_payload(archive, entry, check)?;
+        let (origin, payload) =
+            Self::read_with_origin(archive, entry, |member| member.snapshot(), check)?;
         Ok(Self { origin, payload })
+    }
+
+    /// Projects the admitted Entry before verifying its payload.
+    ///
+    /// # Errors
+    /// Returns a capture error for foreign Entries or interrupted reads.
+    /// The inner result preserves the original member's open or decoding error.
+    pub fn read_with_origin<T>(
+        archive: &Archive,
+        entry: &Entry,
+        project: impl FnOnce(ObservedEntry<'_>) -> T,
+        check: impl FnMut() -> Result<(), super::SocCaptureError>,
+    ) -> Result<(T, Result<Vec<u8>, SocMemberError>), super::SocCaptureError> {
+        let member = archive
+            .observed_entry(entry)
+            .ok_or(super::SocCaptureError::Origin)?;
+        let origin = project(member);
+        let payload = read_payload(archive, entry, check)?;
+        Ok((origin, payload))
     }
 
     /// Returns the admitted original Entry and containing context.

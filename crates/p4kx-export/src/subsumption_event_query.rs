@@ -10,12 +10,14 @@ use p4kx_extraction::{
     SourceInventory,
 };
 
+use super::loose_definitions;
+use super::{ArchiveValuesOnly, LooseDefinitionValues};
 use crate::catalog_query_session::checkpoint;
 pub use crate::catalog_read::authored_xml_tree::{
     AuthoredXmlDeclaration, AuthoredXmlElement, AuthoredXmlText,
 };
 use crate::catalog_read::original::{EntryCapture, EntryReceipt, with_entry_capture_mode};
-use crate::catalog_table::DatasetAvailability;
+use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_v3::subsumption_event::{self, Selection};
 pub use crate::catalog_v3::subsumption_event::{
     SubsumptionEvent, SubsumptionEventControl, SubsumptionEventDocument, SubsumptionEventField,
@@ -108,31 +110,9 @@ fn read(
         archive_inventory_problem: inventory_problem,
         ..ExportLedger::default()
     };
-    let (entries, path, id) = candidates(archive, selection);
-    let mut rows = Vec::new();
-    let availability = subsumption_event::visit(
-        archive,
-        capture,
-        &Selection {
-            entries,
-            path: path.as_deref(),
-            id,
-            filter: None,
-            cancel,
-        },
-        &mut ledger,
-        |row| {
-            rows.push(row);
-            Ok(())
-        },
-    )?;
-    let directory = directory_origin(
-        archive,
-        capture,
-        selection,
-        entries,
-        inventory_problem.is_none(),
-    )?;
+    let CatalogTable { availability, rows } =
+        read_rows(archive, capture, selection, cancel, &mut ledger)?;
+    let directory = directory_origin(archive, capture, selection, inventory_problem.is_none())?;
     let observed = export_health_entries::compile(ledger.entries)?;
     let entries = export_health_entries::counts(subsumption_event::KIND, &observed.sources)?;
     let complete = inventory_problem.is_none()
@@ -169,16 +149,59 @@ fn candidates<'archive>(
     }
 }
 
+impl ArchiveValuesOnly<'_> {
+    /// Reads original event documents without certifying a unique match.
+    ///
+    /// # Errors
+    /// Returns Archive-change, invalid input or cancellation errors.
+    pub fn read_subsumption_events(
+        &self,
+        selection: SubsumptionEventSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<SubsumptionEventDocument>, CatalogError> {
+        loose_definitions::read_archive_values(self.archive, cancel, |capture, ledger, _| {
+            read_rows(self.archive, capture, selection, cancel, ledger)
+        })
+    }
+}
+
+fn read_rows(
+    archive: &Archive,
+    capture: &EntryCapture<'_>,
+    selection: SubsumptionEventSelection<'_>,
+    cancel: Option<&CancelToken>,
+    ledger: &mut ExportLedger,
+) -> Result<CatalogTable<SubsumptionEventDocument>, CatalogError> {
+    let (entries, path, id) = candidates(archive, selection);
+    let mut rows = Vec::new();
+    let availability = subsumption_event::visit(
+        archive,
+        capture,
+        &Selection {
+            entries,
+            path: path.as_deref(),
+            id,
+            filter: None,
+            cancel,
+        },
+        ledger,
+        |row| {
+            rows.push(row);
+            Ok(())
+        },
+    )?;
+    Ok(CatalogTable { availability, rows })
+}
+
 fn directory_origin(
     archive: &Archive,
     capture: &EntryCapture<'_>,
     selection: SubsumptionEventSelection<'_>,
-    entries: &[Entry],
     inventory_complete: bool,
 ) -> Result<FieldOrigin, CatalogError> {
     let registry = capture.source_uses();
     let proof = if matches!(selection, SubsumptionEventSelection::EntryIndex(_)) {
-        if let [entry] = entries {
+        if let [entry] = candidates(archive, selection).0 {
             let receipt = EntryReceipt::outer(capture, archive, entry)?;
             let reference = receipt.physical_reference(capture)?;
             let (sources, complete) = reference.contributions();

@@ -4,9 +4,12 @@
 //! Direct material surface declarations at physical XML positions.
 
 use p4kx_extraction::cryxml::SourceElement;
-use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, SourceEncryption};
+use p4kx_extraction::{
+    Archive, ArchiveWatch, CancelToken, EvidenceStatus, ObservedEntry, SourceEncryption,
+};
 
 use crate::CatalogError;
+use crate::catalog_queries::ArchiveValuesOnly;
 use crate::catalog_queries::asset_query::{self, AssetReadError};
 use crate::catalog_query_session;
 
@@ -45,10 +48,58 @@ pub fn read_material_surfaces(
     entry_index: usize,
     cancel: Option<&CancelToken>,
 ) -> Result<MaterialSurfaces, AssetReadError> {
+    let (origin, materials) = read(archive, entry_index, cancel, |entry| entry.snapshot())?;
+    Ok(MaterialSurfaces {
+        entry_index,
+        encryption: origin.encryption(),
+        materials,
+    })
+}
+
+/// Original material declarations without an encryption assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct MaterialSurfaceValues {
+    /// Physical Entry index in the selected Archive.
+    pub entry_index: usize,
+    /// Root and submaterial slots in document order.
+    pub materials: Vec<MaterialSurface>,
+    /// Source evidence was skipped.
+    pub evidence: EvidenceStatus,
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Reads material declarations without classifying the document's encryption.
+    ///
+    /// # Errors
+    /// Returns selection, Archive-change, verification, XML or cancellation errors.
+    pub fn read_material_surfaces(
+        &self,
+        entry_index: usize,
+        cancel: Option<&CancelToken>,
+    ) -> Result<MaterialSurfaceValues, AssetReadError> {
+        let (evidence, materials) = read(self.archive, entry_index, cancel, |_| {
+            EvidenceStatus::Unassessed
+        })?;
+        Ok(MaterialSurfaceValues {
+            entry_index,
+            materials,
+            evidence,
+        })
+    }
+}
+
+fn read<T>(
+    archive: &Archive,
+    entry_index: usize,
+    cancel: Option<&CancelToken>,
+    project: impl FnOnce(ObservedEntry<'_>) -> T,
+) -> Result<(T, Vec<MaterialSurface>), AssetReadError> {
     let watch = ArchiveWatch::new(archive);
     watch.check().map_err(CatalogError::from)?;
     let entry = asset_query::selected(archive, entry_index, "mtl")?;
-    let (encryption, bytes) = asset_query::payload(archive, entry, cancel)?;
+    let (origin, bytes) = asset_query::verified_payload_with(archive, entry, cancel, project)?;
     let document = asset_query::document(entry, &bytes, "Material")?;
     let root = document.root();
     let mut materials = vec![surface(root, None)];
@@ -60,11 +111,7 @@ pub fn read_material_surfaces(
     }
     catalog_query_session::checkpoint(cancel)?;
     watch.check().map_err(CatalogError::from)?;
-    Ok(MaterialSurfaces {
-        entry_index,
-        encryption,
-        materials,
-    })
+    Ok((origin, materials))
 }
 
 fn surface(element: SourceElement<'_>, slot: Option<(usize, usize)>) -> MaterialSurface {
