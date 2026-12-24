@@ -3,7 +3,7 @@
 
 use std::error::Error;
 use std::num::NonZeroUsize;
-use std::thread;
+use std::thread::{self, ThreadId};
 
 use p4kx_export::CatalogError;
 #[cfg(feature = "verification")]
@@ -117,16 +117,7 @@ fn compare_windows() -> TestResult {
             ALL,
             NonZeroUsize::new(size).ok_or("window")?,
             None,
-            |owner| -> TestResult {
-                assert_eq!(thread::current().id(), caller, "callback stays on caller");
-                assert_marker_inventory(&owner.source_inventory);
-                assert_eq!(
-                    &snapshot(owner)?,
-                    rows.next().ok_or("extra owner")?,
-                    "ordered values, markers and dependencies"
-                );
-                Ok(())
-            },
+            |owner| compare_owner(owner, rows.next(), caller),
         )?;
         assert!(rows.next().is_none(), "every admitted owner is delivered");
         compare_summaries(&actual, &expected)?;
@@ -135,12 +126,7 @@ fn compare_windows() -> TestResult {
             ALL,
             NonZeroUsize::new(size).ok_or("window")?,
             None,
-            |owner| -> TestResult {
-                assert_eq!(thread::current().id(), caller);
-                assert_marker_inventory(&owner.source_inventory);
-                assert_eq!(&snapshot(owner)?, surveyed.next().ok_or("extra owner")?);
-                Ok(())
-            },
+            |owner| compare_owner(owner, surveyed.next(), caller),
         )?;
         assert!(
             surveyed.next().is_none(),
@@ -148,6 +134,21 @@ fn compare_windows() -> TestResult {
         );
         compare_summaries(&summary, &expected)?;
     }
+    Ok(())
+}
+
+fn compare_owner(
+    owner: &LoadoutOwnerSnapshot,
+    expected: Option<&Observed>,
+    caller: ThreadId,
+) -> TestResult {
+    assert_eq!(thread::current().id(), caller, "callback stays on caller");
+    assert_marker_inventory(&owner.source_inventory);
+    assert_eq!(
+        &snapshot(owner)?,
+        expected.ok_or("extra owner")?,
+        "ordered values, markers and dependencies"
+    );
     Ok(())
 }
 
