@@ -25,7 +25,6 @@ use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::manufacturer::{self, ManufacturerDefinition};
 use crate::record_observation::RecordObservation;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 const KIND: Kind = Kind::Manufacturers;
@@ -179,11 +178,12 @@ fn with_parsed<V: View, T>(
     } else {
         requested_languages
     };
-    let sources = TextSources::read_languages(archive, selected_languages)?;
+    let localized = entry.localization(archive, selected_languages)?;
+    let sources = localized.sources();
     checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
+    let origins = entry.with_texts(archive, sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
+    let texts = localized.parse()?;
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
     let rows = read_selected::<V>(records, &projection, &mut coverage, cancel)?;

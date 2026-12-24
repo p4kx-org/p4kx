@@ -23,6 +23,16 @@ fn with_parts(
     languages: &[Language],
     inspect: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult,
 ) -> TestResult {
+    with_part_session(database, languages, |session| {
+        inspect(&session.parsed(None)?)
+    })
+}
+
+fn with_part_session(
+    database: &DataForgeBuilder,
+    languages: &[Language],
+    inspect: impl FnOnce(&CatalogQuerySession<'_>) -> TestResult,
+) -> TestResult {
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("Data.p4k");
     let english = GlobalIniBuilder::new()
@@ -51,7 +61,7 @@ fn with_parts(
         CatalogLanguageSelection::Selected(languages),
         None,
     )?;
-    inspect(&session.parsed(None)?)
+    inspect(&session)
 }
 
 fn display_name<'read>(part: &'read PartIndexEntry<'_>, language: Language) -> Option<&'read str> {

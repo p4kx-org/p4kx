@@ -17,6 +17,9 @@ use crate::mining_locations::MiningLocationOptions;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "catalog_query_localization_tests.rs"]
+mod localized;
+
 const ORIGINAL_CHANGE: &str = "12345";
 const REPLACEMENT_CHANGE: &str = "12346";
 
@@ -197,6 +200,10 @@ fn an_archive_change_observed_at_query_end_permanently_invalidates_the_session()
 }
 
 pub(super) fn open_fixture(folder: &Path) -> Result<Archive, Box<dyn Error>> {
+    open_localized_fixture(folder, b"fixture=Example\n")
+}
+
+fn open_localized_fixture(folder: &Path, english: &[u8]) -> Result<Archive, Box<dyn Error>> {
     let category = TestRecord::new(
         0x1100_0000_0000_4000_8000_0000_0000_0001,
         "BlueprintCategoryRecord",
@@ -224,7 +231,7 @@ pub(super) fn open_fixture(folder: &Path) -> Result<Archive, Box<dyn Error>> {
         .entry(TestEntry::stored("Data/Game2.dcb", database))
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
-            b"fixture=Example\n",
+            english,
         ))
         .entry(
             TestEntry::stored(Language::German.global_ini_path(), b"fixture=Beispiel\n")
