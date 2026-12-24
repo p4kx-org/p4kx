@@ -5151,6 +5151,24 @@ coverage. The Full Catalog retains the contributing input references.
 The exact `read_paint_compatibility` query stays available for single-owner
 lookup and detects ambiguous GUIDs.
 
+On `parsed.values_only()`, use `read_paint_compatibility` for one physical
+Paint or a unique GUID. Use `visit_paint_compatibility` for a Record selection
+and `visit_paint_links` for vehicle, logo or palette filters. All three retain
+the original Paint and Ship positions, Tag matching, effective XML modifications
+and ordered geometry slots. Each value carries `unassessed`. The fleet report
+lists observed failures and is absent when selection required no fleet read.
+
+An exact lookup with several matching Paint owners returns their indices
+without choosing a row. Unreadable attachment prefixes, types or Paint tags
+prevent an exact row for that owner. `failed_paint_inputs` lists the physical
+Item indices affected, including rejected owners. A visit can still return a
+provisional Paint with a readable type and its observed fits.
+
+`fleet.failed_vehicles` includes the physical Ship indices of unreadable
+`vehicleDefinition` or `modification` selectors. Record ports remain usable,
+as do base XML ports when the modification is unreadable. Use the checked
+query to establish absence, encryption status or complete compatibility.
+
 The installed release checks use `installed_paint_visitor_matches_complete_catalog`
 with a completed same-Build Normal Full Catalog and its exact
 `P4KX_PAINT_VISITOR_CATALOG_PRODUCER_REVISION`. The verifier checks every Paint

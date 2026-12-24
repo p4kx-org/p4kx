@@ -25,6 +25,9 @@ mod file_dependencies;
 mod file_proofs;
 #[path = "loadout_ledger/files.rs"]
 mod files;
+#[path = "loadout_ledger/vehicle_value_reads.rs"]
+mod vehicle_value_reads;
+pub(crate) use vehicle_value_reads::VehicleValueReads;
 #[cfg(test)]
 #[path = "loadout_ledger/name_tests.rs"]
 mod name_tests;
@@ -382,19 +385,16 @@ mod inspection_tests;
 #[path = "loadout_ledger/tests.rs"]
 mod tests;
 
-#[path = "loadout_ledger/port_vehicle_sources.rs"]
-mod port_vehicle_sources;
-
 #[path = "loadout_ledger/port_vehicle_calls.rs"]
 mod port_vehicle_calls;
-
-#[path = "loadout_ledger/request_examples.rs"]
-mod request_examples;
-
+#[path = "loadout_ledger/port_vehicle_sources.rs"]
+mod port_vehicle_sources;
 #[path = "loadout_ledger/reference_capture.rs"]
 mod reference_capture;
 #[path = "loadout_ledger/reference_proofs.rs"]
 mod reference_proofs;
+#[path = "loadout_ledger/request_examples.rs"]
+mod request_examples;
 
 #[path = "loadout_ledger/class_capture.rs"]
 mod class_capture;

@@ -40,12 +40,7 @@ pub(super) fn observe<'source>(
             Shape::Path,
             &mut evidence,
         )?;
-        has_vehicle = definition.is_some_and(|value| match value.value() {
-            Value::String(text) | Value::Locale(text) | Value::Enum(text) => {
-                !text.trim().is_empty()
-            }
-            _ => false,
-        });
+        has_vehicle = definition.is_some_and(|value| is_vehicle_path(value.value()));
         if has_vehicle {
             fact(fields, owner, "modification", Shape::Path, &mut evidence)?;
         }
@@ -54,6 +49,34 @@ pub(super) fn observe<'source>(
         origin: fields.sources().origin(&evidence.uses, evidence.complete),
         has_vehicle,
     })
+}
+
+#[derive(Default)]
+pub(super) struct VehicleSelectors {
+    pub(super) has_vehicle: bool,
+    pub(super) failed: bool,
+}
+
+pub(super) fn vehicle_selectors(tree: &RecordTree<'_>) -> VehicleSelectors {
+    let Some((_, owner)) = record_fields::component_occurrence(tree, ship::VEHICLE_COMPONENT)
+    else {
+        return VehicleSelectors::default();
+    };
+    let definition = owner.field("vehicleDefinition");
+    let has_vehicle = definition.is_some_and(is_vehicle_path);
+    let failed = definition.is_some_and(|value| !Shape::Path.accepts(value))
+        || has_vehicle
+            && owner
+                .field("modification")
+                .is_some_and(|value| !Shape::Path.accepts(value));
+    VehicleSelectors {
+        has_vehicle,
+        failed,
+    }
+}
+
+fn is_vehicle_path(value: &Value<'_>) -> bool {
+    matches!(value, Value::String(text) | Value::Locale(text) | Value::Enum(text) if !text.trim().is_empty())
 }
 
 fn component<'fields, 'scope, 'read, 'source>(
@@ -122,7 +145,9 @@ fn fact<'fields, 'scope, 'read, 'source>(
     evidence: &mut Evidence,
 ) -> Result<Option<&'fields OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
     let Some((_, value)) = fields.field(Some(owner), name)? else {
-        evidence.uses.push(fields.survey(Some(owner))?);
+        if fields.collects_evidence() {
+            evidence.uses.push(fields.survey(Some(owner))?);
+        }
         return Ok(None);
     };
     if !evidence.observe(value, shape)? {

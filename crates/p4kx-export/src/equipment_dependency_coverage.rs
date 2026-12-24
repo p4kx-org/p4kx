@@ -199,11 +199,22 @@ impl EquipmentCoverageFold {
         self.entry_operations.entry(failure).or_insert(next);
     }
 
+    pub(super) fn take_failed_entries(
+        &mut self,
+    ) -> impl Iterator<Item = EquipmentEntryFailure> + use<> {
+        let mut failures: Vec<_> = std::mem::take(&mut self.entry_operations)
+            .into_iter()
+            .collect();
+        failures.sort_unstable_by_key(|(_, order)| *order);
+        failures.into_iter().map(|(failure, _)| failure)
+    }
+
     pub(super) fn finish(
-        self,
+        mut self,
         archive: &Archive,
         coverage: &mut EquipmentDependencyCoverage,
     ) -> Result<(), CatalogError> {
+        let failures = self.take_failed_entries();
         coverage.directory_complete = crate::export_archive_health::inventory(archive).is_none();
         coverage.failed_records.extend(self.failed_records);
         coverage.failed_records.sort_unstable();
@@ -211,11 +222,7 @@ impl EquipmentCoverageFold {
         coverage.incomplete_records.extend(self.incomplete_records);
         coverage.incomplete_records.sort_unstable();
         coverage.incomplete_records.dedup();
-        let mut failures: Vec<_> = self.entry_operations.into_iter().collect();
-        failures.sort_unstable_by_key(|(_, order)| *order);
-        coverage
-            .failed_entries
-            .extend(failures.into_iter().map(|(failure, _)| failure));
+        coverage.failed_entries.extend(failures);
         coverage.incomplete_fields = coverage
             .incomplete_fields
             .checked_add(self.incomplete_fields)

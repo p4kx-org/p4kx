@@ -24,6 +24,13 @@ pub struct PaintCompatibilityRow<'row> {
 }
 
 impl<'row> PaintCompatibilityRow<'row> {
+    pub(super) const fn new(record_index: u32, projected: &'row ProjectedPaint) -> Self {
+        Self {
+            record_index,
+            projected,
+        }
+    }
+
     /// Returns the original Paint Record index in the queried Build.
     #[must_use]
     pub const fn record_index(&self) -> u32 {
@@ -154,6 +161,7 @@ pub(super) fn visit_scope<'source, E: From<CatalogError>>(
         mut candidates,
         origin: paint_inputs,
         records: paint_records,
+        ..
     } = owners::read(input, selection.owners(), OwnerScope::Observed, cancel)?;
     candidates.retain(|owner| selection.selects_appearance(owner.inputs.appearance.as_deref()));
     let mut row_count = 0;
@@ -163,10 +171,7 @@ pub(super) fn visit_scope<'source, E: From<CatalogError>>(
         let paints = ordered_candidates(&mut candidates)?;
         let fleet = ObservedPaintFleet::read(archive, input, cancel)?;
         fleet.visit(&paints, cancel, |record_index, projected| {
-            let row = PaintCompatibilityRow {
-                record_index,
-                projected,
-            };
+            let row = PaintCompatibilityRow::new(record_index, projected);
             if matches!(selection, PaintLinkSelection::Vehicle(_)) && !selection.matches(&row) {
                 return Ok(());
             }
@@ -206,7 +211,7 @@ pub(super) fn visit_scope<'source, E: From<CatalogError>>(
     })
 }
 
-fn ordered_candidates<'owner, 'source>(
+pub(super) fn ordered_candidates<'owner, 'source>(
     candidates: &'owner mut [owners::Owner<'source>],
 ) -> Result<Vec<PaintCandidate<'owner, 'source>>, CatalogError> {
     candidates.sort_by_cached_key(|owner| {
@@ -215,20 +220,5 @@ fn ordered_candidates<'owner, 'source>(
             owner.index,
         )
     });
-    candidates
-        .iter()
-        .map(|owner| {
-            PaintCandidate::from_authored(
-                owner.index,
-                &owner.inputs.guid,
-                &owner.inputs.tags,
-                &owner.inputs.required_tags,
-            )
-            .map(|candidate| {
-                candidate
-                    .with_compatibility_origin(&owner.inputs.origin)
-                    .with_appearance(owner.inputs.appearance.as_ref())
-            })
-        })
-        .collect()
+    candidates.iter().map(owners::Owner::candidate).collect()
 }
