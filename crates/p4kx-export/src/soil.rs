@@ -16,7 +16,6 @@ use crate::catalog_read::loose_definition::{
     self, DefinitionFamily, DefinitionIssue, LooseDefinition, Selection,
 };
 use crate::catalog_read::original::{EntryCapture, PhysicalEntryIdentity};
-use crate::catalog_read::parsed_entry_json;
 use crate::catalog_table::CatalogTable;
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
@@ -178,8 +177,7 @@ impl Soil {
                 field: "soilTextureSetGUID",
                 code,
             };
-            issue.record(ledger, KIND);
-            parsed_entry_json::push(&mut self.issues, issue)?;
+            issue.retain_link(&mut self.issues, link.state.origin(), ledger, KIND)?;
         }
         self.texture_set = Some(link);
         Ok(())

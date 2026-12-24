@@ -150,7 +150,9 @@ pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
 pub(super) mod values_only;
-pub use values_only::{OwnedRecordValues, RecordValues, ValueSelection, ValuesOnly};
+pub use values_only::{
+    ArchiveValuesOnly, OwnedRecordValues, RecordValues, ValueSelection, ValuesOnly,
+};
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
@@ -174,18 +176,16 @@ pub use loose_definitions::{
     LooseDefinitionFailure, LooseDefinitionSnapshot, LooseDefinitionValues,
 };
 
-#[path = "soil_query.rs"]
-pub mod soils;
-
+#[path = "climate_asset_query.rs"]
+pub mod climate;
 #[path = "planet_creature_query.rs"]
 pub mod creatures;
 #[path = "planet_geology_asset_query.rs"]
 mod geology_asset_query;
+#[path = "soil_query.rs"]
+pub mod soils;
 #[path = "terrain_query.rs"]
 pub mod terrain;
-
-#[path = "climate_asset_query.rs"]
-pub mod climate;
 
 /// Selective access to original game-mode configurations.
 pub mod game_modes {

@@ -274,6 +274,13 @@ Observed owner failures, including failed GUID candidates, remain distinct
 from readable rows with field diagnostics. The same parsed session can still
 return a checked snapshot.
 
+The [Archive values view](../catalog-sdk.md#archive-values-for-terrain-and-particles)
+reads soil, terrain and particle definitions without requiring DataForge. Each
+call verifies the selected payloads and preserves physical GUID candidates,
+texture directory links, ordered XML content and observed failures. It skips
+optional token and XML attribution, directory proofs and inventory finalization.
+An empty result carries the same unassessed status as a populated one.
+
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries
 `state`, `value` and `containsEncryptedSource`. Consumers can use this marker directly on nested

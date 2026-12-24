@@ -332,6 +332,21 @@ Use `catalog_queries::flares::read_flare_libraries` to read the physical rows fr
 or an exact Archive-relative path. The query reports parameter encryption markers, directory-only
 texture links, and any required library reads or projections that failed. [Lens flare contract](catalog-flare-libraries.md)
 
+## Archive values for terrain and particles
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` to read loose definitions
+without opening DataForge. Call `read_soils`, `read_soil_texture_sets`,
+`read_ecosystems`, `read_shading_classes`, `read_geology_sets` or
+`read_geology_texture_sets` with a `LooseDefinitionSelection` and an optional
+cancellation token. For `read_particle_libraries`, pass a
+`ParticleLibrarySelection` and the token.
+
+Each call returns `LooseDefinitionValues<Row>`. Both the result and sourced fields
+report `unassessed`. The reader verifies checksums, preserves physical row order and
+resolves authored links. It reports failed owners and undecidable GUID candidates
+in `failed_entries`. Use the checked free functions for encryption markers and
+selection coverage, including when a query returns no rows.
+
 ## Original ecosystems and terrain shading classes
 
 Use `terrain::read_ecosystems` or `terrain::read_shading_classes` for
@@ -647,6 +662,8 @@ canonical `definitions.particleLibraries` rows by physical Entry index or across
 the family. Exact Entry selection opens only the selected eligible XML or CryXml
 payload. The typed rows retain ordered markup, typed rain occlusion and encryption
 markers. Use the returned Entry counts to check read and selection coverage.
+The [Archive values view](#archive-values-for-terrain-and-particles) keeps the
+same XML order and field states while skipping optional evidence.
 [Particle library sources](catalog-particle-libraries.md)
 
 ## Subsumption Event documents
