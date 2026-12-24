@@ -115,6 +115,12 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+The values-only view supports Entity tags, Tag definitions, root arrays and
+canonical tag paths. Authored references retain their original order and
+physical targets. The path query builds the full graph to resolve winners,
+retains graph issues and original read failures, and skips lineage receipts.
+Only a checked query can report graph completeness.
+
 Values-only mission location templates resolve Tag operands and protected
 name variants from the admitted input. They retain failed reads during owner
 selection and report observed Tag graph issues alongside physical selection

@@ -336,7 +336,7 @@ impl<'s, 'f, 'c> CatalogFields<'s, 'f, 'c> {
         self.field_path(name).into_owned()
     }
 
-    fn field_path<'field>(&self, name: &'field str) -> Cow<'field, str> {
+    pub(crate) fn field_path<'field>(&self, name: &'field str) -> Cow<'field, str> {
         if self.path.is_empty() {
             Cow::Borrowed(name)
         } else {

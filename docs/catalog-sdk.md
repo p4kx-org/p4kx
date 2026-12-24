@@ -1552,6 +1552,11 @@ coverage before treating an empty selection as established absence. The query
 reads the selected bodies and resolves target headers without building the
 convenience path tree or loading localization.
 
+Use `parsed.values_only().with_tag_declarations(family, selection, cancel, inspect)`
+for the same physical declarations and reference states without field origins.
+Each requested family retains its availability. The result records physical
+failures in `selection` and reports `unassessed` even for an empty selection.
+
 ## Canonical tag paths
 
 Use `catalog_queries::tags::with_tag_paths`, its `_from` form or the
@@ -1569,6 +1574,14 @@ path, depth, listed flag and selected parent header. Field markers reflect the s
 contributors. The Full Catalog records the underlying source uses. Graph outcome counts
 explain dangling or cut edges independently of the returned rows. Check
 `graph_inventory_complete()` before treating a missing row as an absence.
+
+Use `parsed.values_only().with_tag_paths(selection, cancel, inspect)` to
+skip path lineage and dependency assessment. The full graph still determines
+the winners. Rows borrow the graph during the callback. Their `fields()`
+method returns the typed row directly and joins the path on demand. The
+result and fields report `unassessed`. Graph issues and failed candidate
+Records remain visible even for a missing selection. Only the checked
+query can establish graph coverage.
 
 ### Installed Tag cold queries
 
@@ -1680,6 +1693,11 @@ occurrence. A readable physical Tag Record supplies its own target-header
 evidence. The query uses DataForge and resolves these original headers directly.
 It releases each Entity Record tree after projecting its declarations.
 See the [Tag contract](catalog-tags.md) for the declaration shape.
+
+Use `parsed.values_only().with_entity_tags(selection, cancel, inspect)` for the
+same authored arrays and target headers without field origins. The result
+keeps physical failures and exclusions in `selection`. It reports `unassessed`
+even for an empty selection.
 
 ### Installed Entity tag SDK measurements
 
