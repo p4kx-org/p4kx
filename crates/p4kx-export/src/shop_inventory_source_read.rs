@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DecimalU64, SourceUseRole, SourceUses, SourceValue};
+use p4kx_extraction::{
+    CancelToken, DecimalU64, EvidenceMode, SourceUseRole, SourceUses, SourceValue,
+};
 
 use crate::catalog_read::parsed_entry_json::{ParsedEntryJson, SourceNodeValue, SourceString};
 pub(super) use crate::catalog_read::parsed_entry_json::{check_cancel, push};
@@ -114,10 +116,10 @@ impl ParsedEntryJson<'_> {
                 TextDomain::Unclassified
             };
             let value = node.value.into_wire(sources, domain)?;
-            let payload = node
-                .payload
-                .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-            values.push(sources.value(value, &[payload], true));
+            if sources.evidence_mode() == EvidenceMode::Checked && node.payload.is_none() {
+                return Err(ExportAccountingError::UnboundHealthSubject.into());
+            }
+            values.push(sources.value(value, node.payload.as_slice(), node.payload.is_some()));
         }
         Ok(ShopInventorySource {
             root: address(self.root)?,
@@ -146,12 +148,14 @@ impl SourceNodeValue<'_> {
             },
             Self::Object(members) => JsonValue::Object {
                 members: convert(members, |member| {
-                    let used = member.name_token.observe(SourceUseRole::Payload)?;
+                    let used = (sources.evidence_mode() == EvidenceMode::Checked)
+                        .then(|| member.name_token.observe(SourceUseRole::Payload))
+                        .transpose()?;
                     Ok(JsonMember {
                         name: sources.value(
                             SourceValue::Present(member.name.into_wire(TextDomain::Technical)),
-                            &[used],
-                            true,
+                            used.as_slice(),
+                            used.is_some(),
                         ),
                         value: address(member.value)?,
                     })

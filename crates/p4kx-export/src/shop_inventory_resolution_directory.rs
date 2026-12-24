@@ -11,10 +11,17 @@ use super::{
     InventoryFileEvidence, InventoryFiles, ReadInventory, directory_origin, inventory_stem, source,
 };
 
+#[derive(Clone, Copy)]
+enum DirectoryProjection<'scope> {
+    Items,
+    Targets(Option<&'scope BTreeSet<&'scope str>>),
+}
+
 impl Inventories {
     pub(crate) fn prepare_resolution(
         archive: &Archive,
         needed_bodies: &BTreeSet<&str>,
+        targets: Option<&BTreeSet<&str>>,
         capture: &EntryCapture<'_>,
         ledger: &mut ExportLedger,
         cancel: Option<&CancelToken>,
@@ -24,6 +31,7 @@ impl Inventories {
             capture,
             ledger,
             cancel,
+            DirectoryProjection::Targets(targets),
             |stem, entries| match entries {
                 [entry] if needed_bodies.contains(stem) => Some(*entry),
                 _ => None,
@@ -54,13 +62,20 @@ impl Inventories {
         ledger: &mut ExportLedger,
         cancel: Option<&CancelToken>,
     ) -> Result<(Self, usize), CatalogError> {
-        Self::prepare_selective(archive, capture, ledger, cancel, |group, entries| {
-            if includes(group) {
-                entries.last().copied()
-            } else {
-                None
-            }
-        })
+        Self::prepare_selective(
+            archive,
+            capture,
+            ledger,
+            cancel,
+            DirectoryProjection::Items,
+            |group, entries| {
+                if includes(group) {
+                    entries.last().copied()
+                } else {
+                    None
+                }
+            },
+        )
     }
 
     fn prepare_selective<'archive>(
@@ -68,10 +83,12 @@ impl Inventories {
         capture: &EntryCapture<'_>,
         ledger: &mut ExportLedger,
         cancel: Option<&CancelToken>,
+        projection: DirectoryProjection<'_>,
         select: impl Fn(&str, &[&'archive Entry]) -> Option<&'archive Entry>,
     ) -> Result<(Self, usize), CatalogError> {
-        let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
-        let occurrences = survey(archive, cancel)?;
+        let targets = capture.source_uses().evidence_mode() == EvidenceMode::Checked
+            || matches!(projection, DirectoryProjection::Targets(_));
+        let occurrences = projection.survey(archive, cancel)?;
         let mut by_stem = HashMap::new();
         by_stem
             .try_reserve(occurrences.len())
@@ -79,19 +96,7 @@ impl Inventories {
         let mut payloads = 0;
         for (stem, entries) in occurrences {
             let selected = select(stem.as_str(), &entries);
-            if !checked {
-                if let Some(entry) = selected {
-                    let selected =
-                        RecordedItems::read_values(archive, entry, capture, ledger, cancel)?;
-                    by_stem.insert(
-                        stem,
-                        InventoryFiles {
-                            selected: Some(selected),
-                            physical: Vec::new(),
-                        },
-                    );
-                    payloads += 1;
-                }
+            if !targets && selected.is_none() {
                 continue;
             }
             let selected = selected.map(Entry::index);
@@ -99,19 +104,23 @@ impl Inventories {
             for entry in entries {
                 source::check_cancel(cancel)?;
                 let evidence = if selected == Some(entry.index()) {
-                    let read = ReadInventory::read(archive, entry, capture, cancel)?;
-                    let (_, items, evidence) = read.retain(ledger);
+                    let (items, evidence) =
+                        projection.read(archive, entry, capture, ledger, cancel)?;
                     files.selected = Some(items);
                     payloads += 1;
                     evidence
+                } else if targets {
+                    Some(InventoryFileEvidence::directory(archive, entry, capture)?)
                 } else {
-                    InventoryFileEvidence::directory(archive, entry, capture)?
+                    None
                 };
-                source::push(&mut files.physical, evidence)?;
+                if let Some(evidence) = evidence {
+                    source::push(&mut files.physical, evidence)?;
+                }
             }
             by_stem.insert(stem, files);
         }
-        let complete_directory = (checked || archive.root_directory_entry_count().is_some())
+        let complete_directory = (targets || archive.root_directory_entry_count().is_some())
             && crate::export_archive_health::inventory(archive).is_none();
         Ok((
             Self {
@@ -125,19 +134,45 @@ impl Inventories {
     }
 }
 
-fn survey<'archive>(
-    archive: &'archive Archive,
-    cancel: Option<&CancelToken>,
-) -> Result<HashMap<String, Vec<&'archive Entry>>, CatalogError> {
-    let mut occurrences: HashMap<String, Vec<&Entry>> = HashMap::new();
-    for entry in archive.entries() {
-        source::check_cancel(cancel)?;
-        if let Some(stem) = inventory_stem(entry) {
-            occurrences
-                .try_reserve(1)
-                .map_err(CatalogError::JsonSourceAllocation)?;
-            source::push(occurrences.entry(stem).or_default(), entry)?;
+impl DirectoryProjection<'_> {
+    fn read(
+        self,
+        archive: &Archive,
+        entry: &Entry,
+        capture: &EntryCapture<'_>,
+        ledger: &mut ExportLedger,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(RecordedItems, Option<InventoryFileEvidence>), CatalogError> {
+        if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+            let read = ReadInventory::read(archive, entry, capture, cancel)?;
+            let (_, items, evidence) = read.retain(ledger);
+            return Ok((items, Some(evidence)));
         }
+        let items = RecordedItems::read_values(archive, entry, capture, ledger, cancel)?;
+        let evidence = matches!(self, Self::Targets(_)).then(|| items.file_evidence(None));
+        Ok((items, evidence))
     }
-    Ok(occurrences)
+
+    fn survey<'archive>(
+        self,
+        archive: &'archive Archive,
+        cancel: Option<&CancelToken>,
+    ) -> Result<HashMap<String, Vec<&'archive Entry>>, CatalogError> {
+        let mut occurrences: HashMap<String, Vec<&Entry>> = HashMap::new();
+        for entry in archive.entries() {
+            source::check_cancel(cancel)?;
+            if let Some(stem) = inventory_stem(entry) {
+                if let Self::Targets(Some(targets)) = self
+                    && !targets.contains(stem.as_str())
+                {
+                    continue;
+                }
+                occurrences
+                    .try_reserve(1)
+                    .map_err(CatalogError::JsonSourceAllocation)?;
+                source::push(occurrences.entry(stem).or_default(), entry)?;
+            }
+        }
+        Ok(occurrences)
+    }
 }

@@ -6,8 +6,9 @@ use rayon::prelude::*;
 
 use super::{Class, Component, Containers, append_inventory};
 use crate::CatalogError;
-use crate::catalog_read::original::{EntryCapture, EntryReceipt};
+use crate::catalog_read::original::EntryReceipt;
 use crate::shop_container_scan::{Scanned, shop_entities};
+use crate::shop_inventory_path::DeclarationRead;
 use crate::starmap_index::key;
 
 const SHOPS: &str = "data\\objectcontainers\\pu\\shops\\";
@@ -25,8 +26,9 @@ impl Containers {
     pub(crate) fn read(
         archive: &Archive,
         cancel: Option<&CancelToken>,
-        capture: &EntryCapture<'_>,
+        declarations: DeclarationRead<'_, '_>,
     ) -> Result<Self, CatalogError> {
+        let capture = declarations.capture();
         let listed = listed(archive);
         let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
         let class_directory = if checked {
@@ -49,7 +51,7 @@ impl Containers {
                     if cancel.is_some_and(CancelToken::is_cancelled) {
                         return Err(CatalogError::Cancelled);
                     }
-                    shop_entities(archive, entry, cancel, capture)
+                    shop_entities(archive, entry, cancel, declarations)
                 })
                 .collect::<Result<Vec<_>, CatalogError>>()?;
             for ((entry, class), entities) in window.iter().zip(scanned) {

@@ -8,7 +8,7 @@ use p4kx_extraction::EvidenceMode;
 use super::{Anchors, Notice, Owner, Scan, Token, scan};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryRead};
 use crate::shop_inventory_observations::RejectedInventoryPath;
-use crate::shop_inventory_path::InventoryStem;
+use crate::shop_inventory_path::{DeclarationRead, InventoryStem};
 use crate::{CatalogError, ExportAccountingError};
 
 #[derive(Default)]
@@ -22,10 +22,10 @@ pub(crate) struct CapturedScan {
 
 pub(crate) fn read_components(
     read: &EntryRead,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
     anchors: &Anchors,
 ) -> Result<CapturedScan, CatalogError> {
-    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    let capture = declarations.capture();
     let mut markers: HashMap<String, Vec<AuthoredEntryPath>> = HashMap::new();
     let mut rejected: HashMap<String, Vec<RejectedInventoryPath>> = HashMap::new();
     let mut unattributed_declarations = false;
@@ -34,10 +34,10 @@ pub(crate) fn read_components(
         anchors,
         |token, window, stem, owner| {
             let path = authored(read, capture, token, window, &owner)?;
-            InventoryStem::captured(capture, &path, stem)
+            InventoryStem::captured(declarations, &path, stem)
         },
         |notice, token, window, owner| {
-            if !checked && owner.is_some() {
+            if !declarations.retains_candidates() && owner.is_some() {
                 return Ok(());
             }
             match (notice, owner) {
@@ -120,6 +120,9 @@ fn authored(
     owner: &Owner<'_>,
 ) -> Result<AuthoredEntryPath, CatalogError> {
     let mut path = read.string_slot(capture, token.offset, token.text)?;
+    if capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(path);
+    }
     for selected in window.iter().skip(owner.start) {
         path = path.selected_by(&read.string_slot(capture, selected.offset, selected.text)?)?;
     }

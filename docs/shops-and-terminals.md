@@ -5,6 +5,26 @@ LIVE Build 4.10.197. The current export is described in the
 [catalog v3 inventory contract](catalog.md#physical-offline-shop-inventories).
 Live prices, stock and demand remain server-side. UEX IDs are outside the catalog.
 
+## Reading offline inventories with the SDK
+
+The [inventory queries](catalog-sdk.md#offline-shop-inventory-definitions)
+read the Archive directly without opening DataForge. The free functions in
+`catalog_queries::shops` include field markers and coverage by default.
+For a single unassessed read, use `catalog_queries::ArchiveValuesOnly::new(&archive)`
+with the same selection and cancellation token.
+
+- `read_shop_inventories` keeps physical duplicates, ordered JSON tokens,
+  exact numeric spellings, protected text classifications and typed fields.
+  Empty, malformed and unreadable documents remain distinct. The result
+  includes observed Entry counts and the failed Entry indices, stages and codes.
+- `read_shop_inventory_resolutions` keeps registry key order, declaration
+  candidates, rejected paths and physical targets. A duplicate target remains
+  ambiguous. `inventory_payloads` is absent when no matching placement required
+  discovery and counts attempted payloads otherwise.
+
+Both results and their sourced fields report `unassessed`, even for empty
+selections. Use the checked queries when you need to establish coverage.
+
 ## Short answer from the spike
 
 - Shop definitions exist, but not as Records. A shop is an `SCShop` Entity inside an object

@@ -50,7 +50,7 @@ pub(super) fn items(
         if value != expected {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let selected = InventoryStem::captured(capture, &path, value)?;
+        let selected = InventoryStem::captured(capture.into(), &path, value)?;
         Inventories::selected(archive, &selected, ledger, capture)
     })
 }

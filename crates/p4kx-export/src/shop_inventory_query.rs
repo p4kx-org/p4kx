@@ -6,17 +6,20 @@
 use std::slice;
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, FieldOrigin, ProvenanceMode, SourceInventory,
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceMode, EvidenceStatus, FieldOrigin,
+    ProvenanceMode, SourceInventory,
 };
 
+use super::ArchiveValuesOnly;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::{
-    EntryCapture, EntryReceipt, FailedEntryObservation, with_entry_capture_mode,
+    EntryCapture, EntryReceipt, FailedEntryObservation, with_entry_capture_mode, with_entry_values,
 };
 pub use crate::catalog_read::original::{PhysicalEntryIdentity, PhysicalEntryRef};
 use crate::catalog_table::DatasetAvailability;
 pub use crate::contract_shops::{Shop, ShopItemGuids, ShopRegistryFields};
 pub use crate::export_entry_counts::ExportEntryCounts;
+use crate::shop_inventories::ShopInventoryTable;
 pub use crate::shop_inventory_fields::{
     InventoryCollection, InventoryId, InventoryLine, InventoryLines, ShopInventoryFields,
 };
@@ -29,8 +32,9 @@ pub use crate::shop_inventory_source::{
     JsonValue as ShopInventoryToken, ShopInventorySource,
 };
 pub use crate::shops::resolution_scope::{
-    ShopInventoryResolutionCoverage, ShopInventoryResolutionSnapshot, ShopResolutionDiscovery,
-    ShopResolutionSelection, read_shop_inventory_resolutions,
+    ShopInventoryResolutionCoverage, ShopInventoryResolutionSnapshot,
+    ShopInventoryResolutionValues, ShopResolutionDiscovery, ShopResolutionSelection,
+    read_shop_inventory_resolutions,
 };
 pub use crate::shops::row_query::{
     ShopNameCoverage, ShopRegistrySelection, ShopRowCoverage, ShopRowResult, ShopRowSnapshot,
@@ -98,6 +102,95 @@ pub struct ShopInventorySnapshot {
     pub coverage: ShopInventoryCoverage,
 }
 
+/// Offline inventory documents and physical read outcomes without source assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct ShopInventoryValues {
+    /// Archive build, when known.
+    pub build: Option<Build>,
+    /// Physical availability of the selected inventory files.
+    pub availability: DatasetAvailability,
+    /// Original documents ordered by normalized path and physical index.
+    pub rows: Vec<ShopInventoryDefinition>,
+    /// Observed Entry operations in the selection.
+    pub entries: ExportEntryCounts,
+    /// Read and projection failures in physical Entry order.
+    pub failures: Vec<ShopInventoryFailure>,
+    /// Field origins and dependency assessment were skipped.
+    pub evidence: EvidenceStatus,
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Reads selected inventory documents and typed fields without opening DataForge.
+    ///
+    /// # Errors
+    /// Returns Archive-change, accounting, allocation or cancellation errors.
+    pub fn read_shop_inventories(
+        &self,
+        selection: ShopInventorySelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ShopInventoryValues, CatalogError> {
+        self.read_inventory_values(cancel, |capture| {
+            let (table, observed) = read_selection(self.archive, selection, capture, cancel)?;
+            Ok(ShopInventoryValues {
+                build: self.archive.build().cloned(),
+                availability: table.availability,
+                rows: table.rows,
+                entries: observed.entries,
+                failures: observed.failures,
+                evidence: EvidenceStatus::Unassessed,
+            })
+        })
+    }
+
+    /// Resolves inventory declarations and physical targets without opening DataForge.
+    ///
+    /// # Errors
+    /// Returns Archive-change, accounting, allocation or cancellation errors.
+    pub fn read_shop_inventory_resolutions(
+        &self,
+        selection: ShopResolutionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ShopInventoryResolutionValues, CatalogError> {
+        self.read_inventory_values(cancel, |capture| {
+            crate::shops::resolution_scope::values(self.archive, selection, capture, cancel)
+        })
+    }
+
+    fn read_inventory_values<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        read: impl FnOnce(&EntryCapture<'_>) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
+        checkpoint(cancel)?;
+        let watch = ArchiveWatch::new(self.archive);
+        watch.check()?;
+        let snapshot = with_entry_values(self.archive, read);
+        watch.check()?;
+        checkpoint(cancel)?;
+        snapshot
+    }
+}
+
+fn selected<'archive>(
+    archive: &'archive Archive,
+    selection: ShopInventorySelection<'_>,
+) -> (&'archive [p4kx_extraction::Entry], Option<String>) {
+    match selection {
+        ShopInventorySelection::All => (archive.entries(), None),
+        ShopInventorySelection::EntryIndex(index) => {
+            let entry = usize::try_from(index)
+                .ok()
+                .and_then(|index| archive.entries().get(index));
+            (entry.map_or(&[][..], slice::from_ref), None)
+        }
+        ShopInventorySelection::ArchivePath(path) => {
+            (archive.entries(), Some(starmap_index::key(path)))
+        }
+    }
+}
+
 /// Reads current offline inventory definitions directly from the original Archive.
 ///
 /// Entry indices are local to the opened Archive. Archive paths ignore ASCII case and accept
@@ -114,50 +207,55 @@ pub fn read_shop_inventories(
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
-    let (candidates, path) = match selection {
-        ShopInventorySelection::All => (archive.entries(), None),
-        ShopInventorySelection::EntryIndex(index) => {
-            let entry = usize::try_from(index)
-                .ok()
-                .and_then(|index| archive.entries().get(index));
-            (entry.map_or(&[][..], slice::from_ref), None)
-        }
-        ShopInventorySelection::ArchivePath(path) => {
-            (archive.entries(), Some(starmap_index::key(path)))
-        }
-    };
     let snapshot = with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
-        let (mut table, ledger, complete) = shop_inventories::read_definitions(
-            archive,
-            candidates,
-            path.as_deref(),
-            capture,
-            cancel,
-        )?;
-        let registry = capture.source_uses();
-        let directory = selection_origin(archive, selection, candidates, capture, complete)?;
-        if table.rows.is_empty() && !directory.source_set_complete() {
-            table.availability = DatasetAvailability::Unavailable;
-        }
-        let evidence = export_health_entries::compile(ledger.entries)?;
-        let entries = export_health_entries::counts(Kind::ShopInventories, &evidence.sources)?;
-        let failures = inventory_failures(&evidence.failed)?;
-        let source_inventory = registry.finish_with(|| checkpoint(cancel))?;
+        let (table, coverage) = read_selection(archive, selection, capture, cancel)?;
+        let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
         Ok(ShopInventorySnapshot {
             build: archive.build().cloned(),
             availability: table.availability,
             rows: table.rows,
             source_inventory,
-            coverage: ShopInventoryCoverage {
-                directory,
-                entries,
-                failures,
-            },
+            coverage,
         })
     });
     watch.check()?;
     checkpoint(cancel)?;
     snapshot
+}
+
+fn read_selection(
+    archive: &Archive,
+    selection: ShopInventorySelection<'_>,
+    capture: &EntryCapture<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<(ShopInventoryTable, ShopInventoryCoverage), CatalogError> {
+    let (candidates, path) = selected(archive, selection);
+    let (mut table, ledger, complete) =
+        shop_inventories::read_definitions(archive, candidates, path.as_deref(), capture, cancel)?;
+    let registry = capture.source_uses();
+    let directory = if registry.evidence_mode() == EvidenceMode::Checked {
+        let directory = selection_origin(archive, selection, candidates, capture, complete)?;
+        if table.rows.is_empty() && !directory.source_set_complete() {
+            table.availability = DatasetAvailability::Unavailable;
+        }
+        directory
+    } else {
+        let indexed =
+            matches!(selection, ShopInventorySelection::EntryIndex(_)) && !candidates.is_empty();
+        if table.rows.is_empty() && !indexed && archive.root_directory_entry_count().is_none() {
+            table.availability = DatasetAvailability::Unavailable;
+        }
+        registry.origin(&[], false)
+    };
+    let evidence = export_health_entries::compile(ledger.entries)?;
+    Ok((
+        table,
+        ShopInventoryCoverage {
+            directory,
+            entries: export_health_entries::counts(Kind::ShopInventories, &evidence.sources)?,
+            failures: inventory_failures(&evidence.failed)?,
+        },
+    ))
 }
 
 fn inventory_failures(

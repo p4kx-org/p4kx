@@ -128,7 +128,7 @@ fn malformed_prefab_values_retain_valid_entity_inventory_pairs() -> TestResult {
         </Object></PrefabLibrary>"#;
     let (_folder, archive) = opened(vec![TestEntry::stored("Data/Prefabs/Shops/mixed.xml", xml)])?;
     let prefabs = crate::catalog_read::original::with_entry_capture(&archive, |capture| {
-        Prefabs::read(&archive, None, capture)
+        Prefabs::read(&archive, None, capture.into())
     })?;
     assert_eq!(
         prefabs.ledger.incomplete_inventories,
@@ -276,7 +276,7 @@ fn unreadable_prefab_xml_marks_its_inventory_dependency_walk_incomplete() -> Tes
         "broken XML",
     )])?;
     let prefabs = crate::catalog_read::original::with_entry_capture(&archive, |capture| {
-        Prefabs::read(&archive, None, capture)
+        Prefabs::read(&archive, None, capture.into())
     })?;
     assert_eq!(
         prefabs.ledger.incomplete_inventories,

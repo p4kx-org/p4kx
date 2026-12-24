@@ -340,7 +340,9 @@ fn source_container() -> Vec<u8> {
 }
 
 fn read(archive: &Archive) -> Result<Containers, CatalogError> {
-    with_entry_capture(archive, |capture| Containers::read(archive, None, capture))
+    with_entry_capture(archive, |capture| {
+        Containers::read(archive, None, capture.into())
+    })
 }
 
 #[test]

@@ -3,20 +3,115 @@
 
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::catalog_queries::ArchiveValuesOnly;
 use p4kx_export::catalog_queries::shops::{
     InventoryCandidate, ResolutionStatus, ShopInventoryResolutionSnapshot, ShopResolutionSelection,
     read_shop_inventory_resolutions,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::Archive;
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
 use super::{CASES, PREFAB, REGISTRY, TestResult, key, prefab, registry};
 use crate::health_origin_assertions as health;
 use crate::marker_projection::project_full_value;
+use crate::sdk_marker_values;
 
 const TABLE: &str = "/declarations/shopInventoryResolution";
+
+fn compare_values(
+    archive: &Archive,
+    selection: ShopResolutionSelection<'_>,
+    checked: &ShopInventoryResolutionSnapshot,
+) -> TestResult {
+    let values =
+        ArchiveValuesOnly::new(archive).read_shop_inventory_resolutions(selection, None)?;
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "query status"
+    );
+    assert_eq!(values.build, checked.build, "original build");
+    assert_eq!(
+        values.entries, checked.coverage.entries,
+        "observed operations"
+    );
+    assert_eq!(
+        values.inventory_payloads,
+        checked
+            .coverage
+            .discovery
+            .as_ref()
+            .map(|search| search.inventory_payloads),
+        "targeted inventory reads"
+    );
+    assert_eq!(
+        serde_json::to_value(values.availability)?,
+        serde_json::to_value(checked.availability)?,
+        "registry availability"
+    );
+    sdk_marker_values::check(&checked.rows, &values.rows)
+}
+
+#[test]
+fn resolution_values_preserve_competing_and_unresolved_candidates() -> TestResult {
+    let (_folder, archive) = super::archive()?;
+    let all = ShopResolutionSelection::All;
+    compare_values(
+        &archive,
+        all,
+        &read_shop_inventory_resolutions(&archive, all, None)?,
+    )?;
+    for index in 0..=CASES.len() {
+        let key = key(index);
+        let selection = ShopResolutionSelection::Key(&key);
+        let checked = read_shop_inventory_resolutions(&archive, selection, None)?;
+        compare_values(&archive, selection, &checked)?;
+    }
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert!(
+        matches!(
+            ArchiveValuesOnly::new(&archive).read_shop_inventory_resolutions(all, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ),
+        "cancelled before discovery"
+    );
+    Ok(())
+}
+
+#[test]
+fn resolution_values_keep_rejected_paths_and_empty_sources_without_dataforge() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("offline.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(REGISTRY, registry()))
+        .entry(TestEntry::stored(PREFAB, prefab(Some("private.csv"))))
+        .entry(TestEntry::stored(super::RESOLVED_PATHS[0], Vec::new()))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let key = key(0);
+    let selection = ShopResolutionSelection::Key(&key);
+    let checked = read_shop_inventory_resolutions(&archive, selection, None)?;
+    let [row] = checked.rows.as_slice() else {
+        return Err("selected placement".into());
+    };
+    assert_eq!(
+        row.status().value(),
+        Some(&ResolutionStatus::EmptySource),
+        "empty file"
+    );
+    assert!(
+        row.candidates()
+            .value()
+            .is_some_and(|candidates| candidates.iter().any(|candidate| matches!(
+                candidate.value(),
+                Some(InventoryCandidate::Rejected { .. })
+            ))),
+        "protected rejected path"
+    );
+    compare_values(&archive, selection, &checked)
+}
 
 #[test]
 fn scoped_rows_match_canonical_shop_outcomes_and_field_markers() -> TestResult {
@@ -158,6 +253,7 @@ fn unreadable_declarations_keep_the_selected_scope_incomplete_without_dataforge(
     let key = key(0);
     let snapshot =
         read_shop_inventory_resolutions(&archive, ShopResolutionSelection::Key(&key), None)?;
+    compare_values(&archive, ShopResolutionSelection::Key(&key), &snapshot)?;
     let [row] = snapshot.rows.as_slice() else {
         return Err("archive-only registry row".into());
     };
@@ -196,6 +292,7 @@ pub(super) fn assert_physical_duplicate_scope(
 ) -> TestResult {
     let snapshot =
         read_shop_inventory_resolutions(archive, ShopResolutionSelection::Key(key), None)?;
+    compare_values(archive, ShopResolutionSelection::Key(key), &snapshot)?;
     let [row] = snapshot.rows.as_slice() else {
         return Err("one requested registry key".into());
     };

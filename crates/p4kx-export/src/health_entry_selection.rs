@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_assembly::LoadoutFileObservation;
-use p4kx_extraction::{SourceLocation, SourceUse};
+use p4kx_extraction::{EvidenceMode, SourceLocation, SourceUse, SourceValue};
 
 use super::OriginalDatum;
 use super::authored_entry_text::AuthoredEntryText;
@@ -70,6 +70,18 @@ impl AuthoredEntryPath {
     pub(crate) fn selector_inputs(&self) -> Result<(Vec<SourceUse>, bool), CatalogError> {
         self.inner.selector_inputs()
     }
+
+    pub(crate) fn derive_for_projection(
+        &self,
+        capture: &EntryCapture<'_>,
+        value: &str,
+    ) -> Result<Self, CatalogError> {
+        if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+            return Self::derived(capture, &[self], value);
+        }
+        self.frame().check_frame(capture.frame_handle())?;
+        Self::captured(capture, value, Vec::new())
+    }
     pub(crate) fn convert(
         self,
         capture: &EntryCapture<'_>,
@@ -104,6 +116,21 @@ impl AuthoredEntryPath {
     ) -> Result<OriginalDatum<HealthText>, CatalogError> {
         self.frame().check_frame(&capture.frame())?;
         self.retain()
+    }
+
+    pub(crate) fn project_in(
+        &self,
+        capture: &EntryCapture<'_>,
+    ) -> Result<OriginalDatum<HealthText>, CatalogError> {
+        if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+            return self.retain_in(capture);
+        }
+        self.frame().check_frame(&capture.frame())?;
+        Ok(OriginalDatum::observed(
+            SourceValue::Present(self.text().clone()),
+            Vec::new(),
+            false,
+        ))
     }
 
     pub(super) fn retain(&self) -> Result<OriginalDatum<HealthText>, CatalogError> {

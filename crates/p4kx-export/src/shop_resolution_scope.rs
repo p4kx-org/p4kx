@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use p4kx_assembly::ArchiveFiles;
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, FieldOrigin, ProvenanceMode, SourceInventory,
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceMode, EvidenceStatus, FieldOrigin,
+    ProvenanceMode, SourceInventory,
 };
 
 use super::{Lists, ShopDeclarations, record_registry, shop_list};
@@ -14,8 +15,9 @@ use crate::catalog_read::original::{EntryCapture, with_entry_capture_mode};
 use crate::catalog_table::DatasetAvailability;
 use crate::export_entry_counts::ExportEntryCounts;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
-use crate::shop_containers::{Containers, Inventory};
+use crate::shop_containers::{Component, Containers, Inventory};
 use crate::shop_inventories::{Inventories, is_placeholder};
+use crate::shop_inventory_path::DeclarationRead;
 use crate::shop_inventory_resolution::{InventoryResolver, ShopInventoryResolution};
 use crate::shop_registry::{self, RegistryNeed, RegistryShop};
 use crate::shop_summary::ShopSummary;
@@ -81,6 +83,43 @@ pub struct ShopInventoryResolutionSnapshot {
     pub coverage: ShopInventoryResolutionCoverage,
 }
 
+/// Observed declarations and physical targets without dependency assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct ShopInventoryResolutionValues {
+    /// Archive build, when known.
+    pub build: Option<Build>,
+    /// Registry availability independent of key selection.
+    pub availability: DatasetAvailability,
+    /// Inventory outcomes in canonical shop-key order.
+    pub rows: Vec<ShopInventoryResolution>,
+    /// Distinct payloads attempted, omitted when no placement required discovery.
+    pub inventory_payloads: Option<usize>,
+    /// Observed registry, declaration and inventory operations.
+    pub entries: ExportEntryCounts,
+    /// Field origins and dependency assessment were skipped.
+    pub evidence: EvidenceStatus,
+}
+
+pub(crate) fn values(
+    archive: &Archive,
+    selection: ShopResolutionSelection<'_>,
+    capture: &EntryCapture<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<ShopInventoryResolutionValues, CatalogError> {
+    let resolved = read_scope(archive, selection, capture, cancel)?;
+    let sources = export_health_entries::compile(resolved.ledger.entries)?;
+    Ok(ShopInventoryResolutionValues {
+        build: archive.build().cloned(),
+        availability: resolved.availability,
+        rows: resolved.rows,
+        inventory_payloads: resolved.inventory_payloads,
+        entries: export_health_entries::counts(Kind::Shops, &sources.sources)?,
+        evidence: EvidenceStatus::Unassessed,
+    })
+}
+
 /// Reads canonical offline shop inventory resolution from the Archive.
 ///
 /// Both selections use canonical registry admission. Resolving any selected placement searches all
@@ -124,6 +163,7 @@ struct ScopeRead {
     availability: DatasetAvailability,
     registry_complete: bool,
     discovery: Option<ShopResolutionDiscovery>,
+    inventory_payloads: Option<usize>,
     rows: Vec<ShopInventoryResolution>,
     ledger: ExportLedger,
 }
@@ -141,6 +181,7 @@ fn read_scope(
         availability: DatasetAvailability::Unavailable,
         registry_complete: false,
         discovery: None,
+        inventory_payloads: None,
         rows: Vec::new(),
         ledger: ExportLedger::default(),
     };
@@ -153,39 +194,58 @@ fn read_scope(
         &mut read.ledger,
         capture,
     )?;
-    let complete_directory = crate::export_archive_health::inventory(archive).is_none();
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
     let Some(shop_registry::RegistryDocument {
         rows: registry,
         source: registry_source,
         complete: registry_complete,
     }) = registry
     else {
-        if summary.registry_missing && complete_directory {
-            read.registry_complete = true;
+        if summary.registry_missing && crate::export_archive_health::inventory(archive).is_none() {
+            read.registry_complete = checked;
             read.availability = DatasetAvailability::Absent;
         }
         return Ok(read);
     };
     read.availability = DatasetAvailability::Available;
-    let mut placements = Vec::new();
-    let disposition = shop_list::visit_registry(&registry, &mut summary, |raw, placement, _| {
-        checkpoint(cancel)?;
-        if selection.includes(&placement.key) {
-            placements
-                .try_reserve(1)
-                .map_err(CatalogError::SourceUseAllocation)?;
-            placements.push((raw, placement));
-        }
-        Ok(())
-    })?;
-    read.registry_complete =
-        complete_directory && registry_complete && disposition == SourceDisposition::Projected;
+    let (placements, disposition) = selection.placements(&registry, &mut summary, cancel)?;
+    read.registry_complete = checked
+        && registry_complete
+        && disposition == SourceDisposition::Projected
+        && crate::export_archive_health::inventory(archive).is_none();
     record_registry(registry_source, disposition, &mut read.ledger);
     if !placements.is_empty() {
-        let declarations = ShopDeclarations::read(archive, cancel, capture, &mut summary)?;
+        let declarations = ShopDeclarations::read_for(
+            archive,
+            cancel,
+            DeclarationRead::Candidates(capture),
+            &mut summary,
+        )?;
         read.resolve(archive, declarations, &placements, capture, cancel)?;
     }
     Ok(read)
+}
+
+impl ShopResolutionSelection<'_> {
+    fn placements<'registry>(
+        self,
+        registry: &'registry [RegistryShop],
+        summary: &mut ShopSummary,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(Vec<SelectedPlacement<'registry>>, SourceDisposition), CatalogError> {
+        let mut placements = Vec::new();
+        let disposition = shop_list::visit_registry(registry, summary, |raw, placement, _| {
+            checkpoint(cancel)?;
+            if self.includes(&placement.key) {
+                placements
+                    .try_reserve(1)
+                    .map_err(CatalogError::SourceUseAllocation)?;
+                placements.push((raw, placement));
+            }
+            Ok(())
+        })?;
+        Ok((placements, disposition))
+    }
 }
 
 impl ScopeRead {
@@ -197,15 +257,25 @@ impl ScopeRead {
         capture: &EntryCapture<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        let declarations_complete = declarations.complete();
+        let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+        let declarations_complete = checked && declarations.complete();
         let ShopDeclarations {
             containers,
             prefabs,
             ..
         } = declarations;
         let needed = needed_bodies(&containers, placements);
-        let (mut inventories, inventory_payloads) =
-            Inventories::prepare_resolution(archive, &needed, capture, &mut self.ledger, cancel)?;
+        let targets = (!checked)
+            .then(|| target_stems(&containers, placements, cancel))
+            .transpose()?;
+        let (mut inventories, inventory_payloads) = Inventories::prepare_resolution(
+            archive,
+            &needed,
+            targets.as_ref(),
+            capture,
+            &mut self.ledger,
+            cancel,
+        )?;
         let lists = selected_lists(
             &containers,
             &mut inventories,
@@ -229,9 +299,9 @@ impl ScopeRead {
                 .push(resolver.row(raw, &placement.key, &placement.entity_guid)?);
         }
         shop_list::sort_resolutions(&mut self.rows);
-        let inventory_directory = inventories.directory_origin().clone();
-        self.discovery = Some(ShopResolutionDiscovery {
-            inventory_directory,
+        self.inventory_payloads = Some(inventory_payloads);
+        self.discovery = checked.then(|| ShopResolutionDiscovery {
+            inventory_directory: inventories.directory_origin().clone(),
             declarations_complete,
             inventory_payloads,
         });
@@ -239,6 +309,34 @@ impl ScopeRead {
         self.ledger.merge(prefabs.ledger);
         Ok(())
     }
+}
+
+fn target_stems<'scope>(
+    containers: &'scope Containers,
+    placements: &[SelectedPlacement<'_>],
+    cancel: Option<&CancelToken>,
+) -> Result<BTreeSet<&'scope str>, CatalogError> {
+    let mut targets = BTreeSet::new();
+    for (_, placement) in placements {
+        checkpoint(cancel)?;
+        let Some((components, observed)) =
+            containers.inventory_observations(&placement.entity_guid)
+        else {
+            continue;
+        };
+        for component in components {
+            if let Component::File(stem) = component {
+                targets.insert(stem.as_str());
+            }
+        }
+        targets.extend(
+            observed
+                .conflict_paths
+                .iter()
+                .map(|path| path.stem.as_str()),
+        );
+    }
+    Ok(targets)
 }
 
 pub(super) fn needed_bodies<'scope>(
