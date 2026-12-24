@@ -25,6 +25,9 @@ use crate::{
 #[path = "variant_cohort_fixture.rs"]
 mod fixture;
 
+#[path = "variant_values_tests.rs"]
+mod values;
+
 #[test]
 fn unequal_variant_components_do_not_read_the_competing_ammunition() -> TestResult {
     with_selected(ComponentCohort::Different, |snapshot| {

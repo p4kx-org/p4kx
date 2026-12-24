@@ -22,6 +22,7 @@ const AMMO: &str = "AmmoParams";
 const MAGAZINE_GUID: u128 = 11;
 const FIRST_MAGAZINE: &str = "FixtureMagazineFirst";
 const SECOND_MAGAZINE: &str = "FixtureMagazineSecond";
+const MISSING_AMMO: u128 = 41;
 
 #[path = "variant_cohort_tests.rs"]
 mod variant_cohort_tests;
@@ -91,7 +92,6 @@ fn a_guid_reference_keeps_the_decoder_selected_first_alias() -> TestResult {
 
 #[test]
 fn missing_selected_ammo_keeps_the_legacy_absence_with_complete_source_proof() -> TestResult {
-    const MISSING_AMMO: u128 = 41;
     let bytes = fixture_types(TestType::Reference)
         .record(weapon(
             1,
@@ -120,8 +120,9 @@ fn missing_selected_ammo_keeps_the_legacy_absence_with_complete_source_proof() -
             weapon.ammo.is_none(),
             "the dangling target supplies no ammunition"
         );
+        let evidence = actual.comparison.checked()?;
         assert!(
-            actual.evidence.origin.source_set_complete(),
+            evidence.origin.source_set_complete(),
             "a proved absent target is distinct from an unreadable selected body"
         );
         let inventory = input.origins().uses.freeze()?;
@@ -130,7 +131,7 @@ fn missing_selected_ammo_keeps_the_legacy_absence_with_complete_source_proof() -
                 matches!(used.location(), p4kx_extraction::SourceLocation::Subresource {
                     namespace, indices, field
                 } if namespace == "dataforgeValue" && indices.first() == Some(&1) && field == "$error.guid")
-                    && actual.evidence.origin.source_uses_refs().contains(used.id())
+                    && evidence.origin.source_uses_refs().contains(used.id())
             }),
             "the linked magazine's exact missing ammo GUID participates in the stats proof"
         );
@@ -222,11 +223,23 @@ fn weapon(guid: u128, name: &str, target: TestValue) -> TestRecord {
 }
 
 fn weapon_at(guid: u128, name: &str, path: String, target: TestValue, grade: i32) -> TestRecord {
+    let weapon = TestInstance::new(WEAPON_COMPONENT).value(PRIMARY_MAGAZINE_FIELD, target);
+    item_at(guid, name, path, "Weapon", grade, weapon)
+}
+
+fn item_at(
+    guid: u128,
+    name: &str,
+    path: String,
+    kind: &str,
+    grade: i32,
+    component: TestInstance,
+) -> TestRecord {
     let attach = TestInstance::new(ATTACHMENT).value(
         "AttachDef",
         TestValue::Struct(
             TestInstance::new(ATTACH_DEF)
-                .value("Type", TestValue::text("Weapon"))
+                .value("Type", TestValue::text(kind))
                 .value("Grade", TestValue::Int32(grade)),
         ),
     );
@@ -234,9 +247,7 @@ fn weapon_at(guid: u128, name: &str, path: String, target: TestValue, grade: i32
         "Components",
         TestValue::Array(vec![
             TestValue::Struct(attach),
-            TestValue::Struct(
-                TestInstance::new(WEAPON_COMPONENT).value(PRIMARY_MAGAZINE_FIELD, target),
-            ),
+            TestValue::Struct(component),
         ]),
     )
 }

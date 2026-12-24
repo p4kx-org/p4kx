@@ -36,25 +36,21 @@ impl OriginalFlowFields<'_, '_, '_> {
             if selected.is_some() {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
-            evidence.uses.push(self.survey(None)?);
+            if self.collects_evidence() {
+                evidence.uses.push(self.survey(None)?);
+            }
             return Ok(evidence);
         };
-        evidence
-            .uses
-            .push(root.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        root.push_selector(OriginalValuePart::FieldName, &mut evidence.uses)?;
         match root.value() {
             Value::Array(values) => {
-                evidence
-                    .uses
-                    .push(root.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+                root.push_selector(OriginalValuePart::Value, &mut evidence.uses)?;
                 self.array_prefix(values, selected, &mut evidence)?;
             }
             _ if selected.is_some() => {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
-            Value::Null => evidence
-                .uses
-                .push(root.observe(OriginalValuePart::Value, SourceUseRole::Selector)?),
+            Value::Null => root.push_selector(OriginalValuePart::Value, &mut evidence.uses)?,
             _ => {
                 evidence.complete = false;
                 evidence
@@ -73,15 +69,18 @@ impl OriginalFlowFields<'_, '_, '_> {
     ) -> Result<(), CatalogError> {
         for value in values {
             let fact = self.fact(value)?;
-            let (part, role) = match value {
+            match value {
                 Value::Error(_) => {
                     evidence.complete = false;
-                    (OriginalValuePart::Value, SourceUseRole::Attempted)
+                    evidence
+                        .uses
+                        .push(fact.observe(OriginalValuePart::Value, SourceUseRole::Attempted)?);
                 }
-                Value::Struct(_) => (OriginalValuePart::ConcreteType, SourceUseRole::Selector),
-                _ => (OriginalValuePart::Value, SourceUseRole::Selector),
-            };
-            evidence.uses.push(fact.observe(part, role)?);
+                Value::Struct(_) => {
+                    fact.push_selector(OriginalValuePart::ConcreteType, &mut evidence.uses)?;
+                }
+                _ => fact.push_selector(OriginalValuePart::Value, &mut evidence.uses)?,
+            }
             if selected.is_some_and(|selected| std::ptr::addr_eq(selected, value)) {
                 return Ok(());
             }

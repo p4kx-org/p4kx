@@ -20,6 +20,8 @@ mod fixture;
 mod sdk;
 #[path = "item_source_sdk_coverage_tests.rs"]
 mod sdk_coverage;
+#[path = "item_source_values_tests.rs"]
+mod values;
 use fixture::Layout;
 
 #[test]

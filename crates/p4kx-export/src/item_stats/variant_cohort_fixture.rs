@@ -3,15 +3,20 @@
 
 use std::error::Error;
 
-use p4kx_extraction::{Archive, DataForge, Value};
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestType, TestValue};
+use p4kx_extraction::{Archive, DataForge, Value, ValueError};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
+    TestValue,
+};
 
 use super::super::{
-    AMMO, AMMO_CONTAINER, ENTITY, FIRST_MAGAZINE, PRIMARY_MAGAZINE_FIELD, SECOND_MAGAZINE,
-    TestResult, WEAPON_COMPONENT, ammo, fixture_types, magazine, weapon_at,
+    AMMO, AMMO_CONTAINER, COMPONENT, ENTITY, FIRST_MAGAZINE, MISSING_AMMO, PRIMARY_MAGAZINE_FIELD,
+    SECOND_MAGAZINE, TestResult, WEAPON_COMPONENT, ammo, fixture_types, item_at, magazine,
+    weapon_at,
 };
+use crate::item_stats::gear::{ARMOR_COMPONENT, ARMOR_LINK, RESISTANCE_MACRO};
 use crate::item_variant::{self, ItemComponentKey};
-use crate::record_fields::component;
+use crate::record_fields::{component, structure};
 
 pub(super) const BASE: u32 = 0;
 pub(super) const SELECTED: u32 = 1;
@@ -24,6 +29,15 @@ const AMMO_FIELD: &str = "ammoParamsRecord";
 pub(super) enum ComponentCohort {
     Different,
     Matching,
+}
+
+impl ComponentCohort {
+    const fn peer_grade(self) -> i32 {
+        match self {
+            Self::Different => 2,
+            Self::Matching => 1,
+        }
+    }
 }
 
 pub(super) fn open_selected_group() -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
@@ -70,14 +84,10 @@ fn open_fixture(bytes: Vec<u8>) -> Result<(tempfile::TempDir, Archive), Box<dyn 
 }
 
 fn cohort_builder(cohort: ComponentCohort) -> DataForgeBuilder {
-    let grade = match cohort {
-        ComponentCohort::Different => 2,
-        ComponentCohort::Matching => 1,
-    };
     fixture_types(TestType::WeakPointer(ENTITY.to_owned()))
         .record(candidate(1, "B_Base", FIRST_MAGAZINE, 1))
         .record(candidate(2, "C_Selected", FIRST_MAGAZINE, 1))
-        .record(candidate(3, "A_Peer", SECOND_MAGAZINE, grade))
+        .record(candidate(3, "A_Peer", SECOND_MAGAZINE, cohort.peer_grade()))
         .record(magazine(FIRST_MAGAZINE, 21))
         .record(magazine(SECOND_MAGAZINE, 22))
         .record(ammo(21, "FixtureAmmoFirst", 100.0))
@@ -88,19 +98,21 @@ fn candidate(guid: u128, name: &str, magazine: &str, grade: i32) -> TestRecord {
     weapon_at(
         guid,
         name,
-        format!("libs/foundry/records/entities/scitem/fixture/{name}.xml"),
+        item_path(name),
         TestValue::pointer(magazine),
         grade,
     )
 }
 
-fn check_original_operands(bytes: &[u8], cohort: ComponentCohort) -> TestResult {
-    let forge = DataForge::open(bytes)?;
-    let peer = forge.record(PEER).ok_or("competing Item Record")?.tree()?;
-    let peer_key = item_variant::component_key(&peer).ok_or("comparable competing Item")?;
-    let selected = item_key(&forge, SELECTED)?;
+fn item_path(name: &str) -> String {
+    format!("libs/foundry/records/entities/scitem/fixture/{name}.xml")
+}
+
+fn check_cohort(forge: &DataForge<'_>, cohort: ComponentCohort) -> TestResult {
+    let peer_key = item_key(forge, PEER)?;
+    let selected = item_key(forge, SELECTED)?;
     assert_eq!(
-        item_key(&forge, BASE)?,
+        item_key(forge, BASE)?,
         selected,
         "the readable base and selected Item have the same component key"
     );
@@ -109,6 +121,13 @@ fn check_original_operands(bytes: &[u8], cohort: ComponentCohort) -> TestResult 
         cohort == ComponentCohort::Matching,
         "the two cases isolate the original component key comparison"
     );
+    Ok(())
+}
+
+fn check_original_operands(bytes: &[u8], cohort: ComponentCohort) -> TestResult {
+    let forge = DataForge::open(bytes)?;
+    check_cohort(&forge, cohort)?;
+    let peer = forge.record(PEER).ok_or("competing Item Record")?.tree()?;
     assert_target(
         component(&peer, WEAPON_COMPONENT).and_then(|weapon| weapon.field(PRIMARY_MAGAZINE_FIELD)),
         UNREADABLE_MAGAZINE,
@@ -134,6 +153,105 @@ fn check_original_operands(bytes: &[u8], cohort: ComponentCohort) -> TestResult 
         "the original Ammo body cannot be read"
     );
     Ok(())
+}
+
+pub(super) fn open_dangling_ammo() -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
+    let bytes = fixture_types(TestType::WeakPointer(ENTITY.to_owned()))
+        .record(candidate(1, "B_Base", FIRST_MAGAZINE, 1))
+        .record(candidate(2, "C_Selected", FIRST_MAGAZINE, 1))
+        .record(magazine(FIRST_MAGAZINE, MISSING_AMMO))
+        .build();
+    {
+        let forge = DataForge::open(&bytes)?;
+        let linked = forge.record(2).ok_or("linked Magazine")?.tree()?;
+        assert!(
+            matches!(
+                component(&linked, AMMO_CONTAINER)
+                    .and_then(|container| container.field(AMMO_FIELD)),
+                Some(Value::Error(ValueError::DanglingReference { .. }))
+            ),
+            "the linked Magazine has a missing ammunition GUID"
+        );
+    }
+    open_fixture(bytes)
+}
+
+const MELEE: &str = "IgnoreMeleeDamage";
+const INVALID_BOOL: u8 = 2;
+
+fn check_armor_aliases(forge: &DataForge<'_>, selected: u32, competing: u32) -> TestResult {
+    let readable = forge.record(selected).ok_or("selected Armor macro")?;
+    let broken = forge.record(competing).ok_or("competing Armor macro")?;
+    assert_eq!(
+        readable.guid(),
+        broken.guid(),
+        "physical aliases share a GUID"
+    );
+    let broken = broken.tree()?;
+    assert!(
+        matches!(
+            structure(Some(broken.root()), ARMOR_LINK).and_then(|root| root.field(MELEE)),
+            Some(Value::Error(ValueError::InvalidBool { byte: INVALID_BOOL }))
+        ),
+        "the competing macro has an unreadable nested field"
+    );
+    Ok(())
+}
+
+pub(super) fn open_armor(
+    cohort: ComponentCohort,
+) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
+    const FIRST: &str = "FixtureResistanceFirst";
+    const SECOND: &str = "FixtureResistanceSecond";
+    const RESISTANCE: &str = "FixtureDamageResistance";
+    const MACRO_GUID: u128 = 33;
+    const READABLE_MACRO: u32 = 3;
+    const BROKEN_MACRO: u32 = 4;
+    let armor = |guid, name: &str, target: &str, grade| {
+        let suit = TestInstance::new(ARMOR_COMPONENT).value(ARMOR_LINK, TestValue::pointer(target));
+        item_at(guid, name, item_path(name), "Armor", grade, suit)
+    };
+    let resistance = |name: &str, melee| {
+        TestRecord::new(
+            MACRO_GUID,
+            RESISTANCE_MACRO,
+            name,
+            format!("fixture/{name}.xml"),
+        )
+        .value(
+            ARMOR_LINK,
+            TestValue::Struct(TestInstance::new(RESISTANCE).value(MELEE, melee)),
+        )
+    };
+    let bytes = fixture_types(TestType::Reference)
+        .structure(TestStruct::new(ARMOR_COMPONENT).parent(COMPONENT).field(
+            ARMOR_LINK,
+            TestType::WeakPointer(RESISTANCE_MACRO.to_owned()),
+        ))
+        .structure(
+            TestStruct::new(RESISTANCE_MACRO)
+                .field(ARMOR_LINK, TestType::Class(RESISTANCE.to_owned())),
+        )
+        .structure(TestStruct::new(RESISTANCE).field(MELEE, TestType::Bool))
+        .record(armor(1, "B_Base", FIRST, 1))
+        .record(armor(2, "C_Selected", FIRST, 1))
+        .record(armor(3, "A_Peer", SECOND, cohort.peer_grade()))
+        .record(resistance(FIRST, TestValue::Bool(true)))
+        .record(resistance(SECOND, TestValue::Raw(vec![INVALID_BOOL])))
+        .build();
+    {
+        let forge = DataForge::open(&bytes)?;
+        check_cohort(&forge, cohort)?;
+        for (index, target) in [(SELECTED, READABLE_MACRO), (PEER, BROKEN_MACRO)] {
+            let tree = forge.record(index).ok_or("Armor Item")?.tree()?;
+            assert_target(
+                component(&tree, ARMOR_COMPONENT).and_then(|suit| suit.field(ARMOR_LINK)),
+                target,
+            )?;
+        }
+        check_armor_aliases(&forge, READABLE_MACRO, BROKEN_MACRO)?;
+    }
+    open_fixture(bytes)
 }
 
 pub(super) fn item_key<'source>(

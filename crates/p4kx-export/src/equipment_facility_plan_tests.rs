@@ -72,7 +72,7 @@ fn values_only_skips_optional_observations_on_a_readable_grid() -> TestResult {
 }
 
 #[test]
-fn facility_plan_limits_decoded_trees_and_preserves_physical_order() -> TestResult {
+fn facility_and_item_source_plans_bound_trees_and_preserve_aliases() -> TestResult {
     let directory = tempfile::tempdir()?;
     let archive = archive(directory.path())?;
     let entry = DataForgeEntry::read(&archive)?;
@@ -85,7 +85,20 @@ fn facility_plan_limits_decoded_trees_and_preserves_physical_order() -> TestResu
         languages: &[],
         cancel: None,
     };
-    let mut plan = query.owner_groups(Family::Facilities, None, None)?;
+    for family in [Family::Facilities, Family::ItemSources] {
+        verify_bounded_plan(&query, family)?;
+    }
+    let alias = forge.record(FIRST_COPY).ok_or("physical alias")?.guid();
+    let aliases = Query {
+        selection: CatalogRecordSelection::Guid(alias),
+        ..query
+    };
+    verify_bounded_plan(&aliases, Family::ItemSources)
+}
+
+fn verify_bounded_plan(query: &Query<'_>, family: Family) -> TestResult {
+    let mut plan = query.owner_groups(family, None, None)?;
+    assert!(plan.is_batched(), "only a bounded set of trees is decoded");
     let mut owners = Vec::new();
     let mut indices = Vec::new();
     loop {
@@ -93,17 +106,27 @@ fn facility_plan_limits_decoded_trees_and_preserves_physical_order() -> TestResu
         if owners.is_empty() {
             break;
         }
-        assert!(owners.len() <= OWNER_GROUP_SIZE);
+        assert!(owners.len() <= OWNER_GROUP_SIZE, "bounded tree group");
         indices.extend(owners.iter().map(|owner| owner.record.index()));
         owners.clear();
     }
     let size = u32::try_from(OWNER_GROUP_SIZE)?;
     let valid = FIRST_COPY + size;
-    let expected: Vec<_> = std::iter::once(1).chain(valid..valid + size).collect();
-    assert_eq!(indices, expected);
+    let mut expected = (valid..valid + size).collect::<Vec<_>>();
+    match (family, query.selection) {
+        (Family::Facilities, _) => expected.insert(0, 1),
+        (Family::ItemSources, CatalogRecordSelection::All) => expected.push(1),
+        (Family::ItemSources, CatalogRecordSelection::Guid(_)) => {}
+        _ => return Err("unsupported fixture family".into()),
+    }
+    assert_eq!(
+        indices, expected,
+        "physical facility order and stable Item GUID order"
+    );
     assert_eq!(
         plan.finish().unreadable_bodies,
-        (FIRST_COPY..valid).collect::<Vec<_>>()
+        (FIRST_COPY..valid).collect::<Vec<_>>(),
+        "unreadable group remains visible"
     );
     Ok(())
 }

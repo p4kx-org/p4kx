@@ -30,6 +30,7 @@ impl ItemSourceSelection {
         tree: &RecordTree<'source>,
         originals: &OriginalFlowFields<'_, '_, 'source>,
     ) -> Result<Self, CatalogError> {
+        originals.check_tree(tree)?;
         let select_component = |source_type| {
             let selected = record_fields::component_occurrence(tree, source_type);
             select(originals, selected.map(|(value, _)| value))
@@ -98,6 +99,9 @@ fn select<'source>(
         return Ok(uses.value(state, &prefix.uses, prefix.complete));
     };
     let value = ComponentOwner::ordinal(originals, originals.fact(value)?)?;
+    if !originals.collects_evidence() {
+        return Ok(value);
+    }
     let placement = uses.origin(&prefix.uses, prefix.complete);
     Ok(uses.add_value_origins(value, &[&placement])?)
 }

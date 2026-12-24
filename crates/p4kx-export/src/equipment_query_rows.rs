@@ -243,7 +243,8 @@ impl Projector for ItemSources {
         )?;
         let (_, source) = read.value;
         Ok(ScopedSourceRead {
-            selection_complete: source.source_set_complete(),
+            selection_complete: projection.original().collects_evidence()
+                && source.source_set_complete(),
             value: vec![source],
             notes: Vec::new(),
         })

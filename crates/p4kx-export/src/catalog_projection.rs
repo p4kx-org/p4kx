@@ -60,6 +60,7 @@ struct RegistryState<'source> {
 #[derive(Default)]
 pub(crate) struct CatalogTextRegistry<'source> {
     state: Mutex<RegistryState<'source>>,
+    identifiers_only: bool,
 }
 
 /// Canonical texts and coverage from the same registrations.
@@ -225,6 +226,9 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         key: &'source str,
         looked_up: bool,
     ) -> Result<(), CatalogError> {
+        if self.registry.identifiers_only {
+            return Ok(());
+        }
         let mut state = crate::export_evidence_lock::lock(&self.registry.state)?;
         state
             .pending

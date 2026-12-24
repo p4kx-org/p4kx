@@ -15,6 +15,8 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
+super::record_query::values!(rows::ItemSources, super::ItemSource<'_>, with_item_sources);
+
 /// Supplies selected Item header, component selections, class and playability.
 /// Variant decisions require a separate candidate survey.
 ///
