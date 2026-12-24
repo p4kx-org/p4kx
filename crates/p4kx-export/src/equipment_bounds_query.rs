@@ -10,6 +10,12 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
+super::record_query::values!(
+    rows::Bounds,
+    super::InventoryOwnerBounds<'_>,
+    with_item_bounds,
+);
+
 /// Supplies selected original occupancy and bounds without localization or world discovery.
 /// Publish consumer-owned changes only after success and coverage checks.
 ///

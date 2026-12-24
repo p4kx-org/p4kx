@@ -12,6 +12,22 @@ use crate::catalog_v3::item_component_owner::ComponentOwner;
 use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError};
 
+const fn option_status(
+    evidence: &OptionEvidence,
+) -> (Option<usize>, SourceValue<AttachmentAxisOptionStatus>) {
+    match evidence {
+        OptionEvidence::Declared(ordinal) => (
+            Some(*ordinal),
+            SourceValue::Present(AttachmentAxisOptionStatus::Declared),
+        ),
+        OptionEvidence::Undeclared => (
+            None,
+            SourceValue::Present(AttachmentAxisOptionStatus::Undeclared),
+        ),
+        OptionEvidence::Unreadable(ordinal) => (Some(*ordinal), SourceValue::Unreadable),
+    }
+}
+
 impl<'source> Observed<'_, '_, '_, 'source> {
     pub(in crate::catalog_v3) fn owned_element_ordinal(
         &self,
@@ -53,25 +69,18 @@ impl<'source> Observed<'_, '_, '_, 'source> {
         let evidence = options
             .lookup(target, label)
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let (ordinal, state) = option_status(&evidence);
+        let complete = !matches!(state, SourceValue::Unreadable);
+        if !fact.collects_evidence() && complete {
+            return Ok(self.originals.sources().value(state, &[], false));
+        }
         let mut indices = vec![u64::from(target)];
-        let (member, state, complete) = match evidence {
-            OptionEvidence::Declared(ordinal) => {
-                indices.push(ordinal as u64);
-                (
-                    "optionName",
-                    SourceValue::Present(AttachmentAxisOptionStatus::Declared),
-                    true,
-                )
-            }
-            OptionEvidence::Undeclared => (
-                "optionNames",
-                SourceValue::Present(AttachmentAxisOptionStatus::Undeclared),
-                true,
-            ),
-            OptionEvidence::Unreadable(ordinal) => {
-                indices.push(ordinal as u64);
-                ("optionName", SourceValue::Unreadable, false)
-            }
+        let member = if let Some(ordinal) = ordinal {
+            indices
+                .push(u64::try_from(ordinal).map_err(|_| ExportAccountingError::CounterOverflow)?);
+            "optionName"
+        } else {
+            "optionNames"
         };
         let option = self.input.origins().dataforge.at(
             SourceLocation::Subresource {

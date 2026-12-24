@@ -85,6 +85,8 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+super::record_query::values!(ItemPorts, ItemPortContainer<'_>, with_item_ports);
+
 struct ItemPorts;
 
 impl Projector for ItemPorts {

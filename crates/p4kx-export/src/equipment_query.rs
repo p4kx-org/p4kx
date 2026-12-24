@@ -252,6 +252,10 @@ mod weapon_rows;
 #[path = "equipment_weapon_visit.rs"]
 mod weapon_visit;
 
+#[cfg(test)]
+#[path = "../tests/support/sdk_marker_values.rs"]
+pub(in crate::build) mod markers;
+
 pub use crate::catalog_v3::authored_fields::authored_manufacturer::AuthoredManufacturer;
 pub use crate::catalog_v3::catalog_capacity::ResourceCapacity;
 pub use crate::catalog_v3::catalog_item_alignment::{ItemAttachment, ItemAttachmentComponent};

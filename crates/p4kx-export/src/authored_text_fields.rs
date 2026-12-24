@@ -42,7 +42,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
             let Value::Locale(token) = fact.value() else {
                 return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
             };
-            selector = Some(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+            if fact.collects_evidence() {
+                selector = Some(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+            }
             Ok((retain(fact)?, *token))
         })?;
         let (value, key) = pair.unzip();
