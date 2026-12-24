@@ -7,10 +7,10 @@ use std::sync::{Arc, OnceLock};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Serialize, Serializer};
 
-use crate::ProvenanceMode;
 use crate::projection_schema;
 use crate::source_provenance::mode::EncryptionMarker;
 use crate::source_use::{SourceUse, SourceUseRef};
+use crate::{Assessment, EvidenceMode, EvidenceStatus, ProvenanceMode};
 
 #[path = "field_origin_accumulator.rs"]
 mod accumulator;
@@ -113,6 +113,11 @@ impl OriginFields {
 #[derive(Debug)]
 pub struct SharedFieldOrigin {
     identity: Arc<()>,
+    assessed: Option<SharedFields>,
+}
+
+#[derive(Debug)]
+struct SharedFields {
     contains_encrypted_source: Option<bool>,
     source_uses_refs: Arc<[SourceUseRef]>,
     source_set_complete: bool,
@@ -135,18 +140,29 @@ impl SharedFieldOrigin {
     fn from_facts(identity: Arc<()>, facts: OriginFacts) -> Self {
         Self {
             identity,
-            contains_encrypted_source: facts.contains_encrypted_source,
-            source_uses_refs: facts.references.into(),
-            source_set_complete: facts.source_set_complete,
-            fields: OnceLock::new(),
-            mode: facts.mode,
+            assessed: Some(SharedFields {
+                contains_encrypted_source: facts.contains_encrypted_source,
+                source_uses_refs: facts.references.into(),
+                source_set_complete: facts.source_set_complete,
+                fields: OnceLock::new(),
+                mode: facts.mode,
+            }),
+        }
+    }
+
+    pub(crate) fn unassessed(identity: &Arc<()>) -> Self {
+        Self {
+            identity: Arc::clone(identity),
+            assessed: None,
         }
     }
 
     pub(crate) fn belongs_to(&self, identity: &Arc<()>) -> bool {
         Arc::ptr_eq(&self.identity, identity)
     }
+}
 
+impl SharedFields {
     fn fields_with(&self, mut local: OriginFacts) -> Arc<OriginFields> {
         local
             .references
@@ -236,6 +252,31 @@ pub(crate) fn correlate_schema(schema: &mut Schema) {
 }
 
 impl FieldOrigin {
+    pub(crate) fn unassessed(identity: &Arc<()>) -> Self {
+        static FIELDS: OnceLock<Arc<OriginFields>> = OnceLock::new();
+        let fields = FIELDS.get_or_init(|| {
+            Arc::new(OriginFields {
+                contains_encrypted_source: None,
+                source_uses_refs: OriginRefs::Unassessed,
+                source_set_complete: false,
+                mode: ProvenanceMode::MarkersOnly,
+            })
+        });
+        Self {
+            fields: Arc::clone(fields),
+            identity: Some(Arc::clone(identity)),
+        }
+    }
+
+    /// Reports whether this field's contributors were assessed.
+    #[must_use]
+    pub fn evidence_mode(&self) -> EvidenceMode {
+        match self.fields.source_uses_refs {
+            OriginRefs::Unassessed => EvidenceMode::ValuesOnly,
+            _ => EvidenceMode::Checked,
+        }
+    }
+
     pub(crate) fn new<'a>(
         identity: Arc<()>,
         uses: impl IntoIterator<Item = &'a SourceUse>,
@@ -310,6 +351,12 @@ impl Eq for FieldOrigin {}
 
 impl Serialize for FieldOrigin {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Assessment::<()>::Skipped {
+                evidence: EvidenceStatus::Unassessed,
+            }
+            .serialize(serializer);
+        }
         match self.provenance_mode() {
             ProvenanceMode::Full => self.fields.as_ref().serialize(serializer),
             ProvenanceMode::MarkersOnly => EncryptionMarker {

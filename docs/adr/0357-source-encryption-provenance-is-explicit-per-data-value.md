@@ -21,6 +21,14 @@ limits, read failures, cancellation and content restrictions in either mode.
 This exception gives no permission to skip mandatory artifact validation,
 issue a receipt from an unassessed read or change a versioned export format.
 
+Field producers can use `SourceUses::for_field_projection` to choose between
+checked markers and explicitly unassessed fields. For a values-only read,
+`value_at_with` skips optional coordinates. It retains mandatory attempts,
+input ownership checks and value states. A serialized unassessed field uses
+`evidence: "unassessed"` and omits the encryption marker. A checked reader
+rejects this status even if a marker is also present. Neither such a field nor
+its capture can supply an origin companion or an inventory receipt.
+
 ## Physical observations and actual contributions
 
 Each physical source retains identity, ordered container ancestry and storedEncryption with closed

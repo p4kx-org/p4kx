@@ -238,6 +238,65 @@ fn direct_cell_rejects_sealed_scope_and_keeps_foreign_contributions_incomplete()
     Ok(())
 }
 
+#[test]
+fn unassessed_archive_reads_keep_only_the_binding_proof() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = marker_archive(directory.path())?;
+    let capture = SourceUses::for_field_projection(crate::EvidenceMode::ValuesOnly);
+    for name in ["plain.bin", "encrypted.bin", "plain.bin"] {
+        let input = scope(&archive, &capture, name)?;
+        let value = capture.value_at_with(
+            &input,
+            || location("value"),
+            SourceUseRole::Payload,
+            SourceValue::Present(1),
+            true,
+        )?;
+        assert_eq!(value.origin().contains_encrypted_source(), None);
+    }
+    assert_eq!(capture.registered_use_count()?, 0);
+    let registry = crate::source_evidence_error::lock(&capture.registry)?;
+    assert_eq!(registry.sources.len(), 2);
+    for source in registry.sources.values() {
+        assert!(source.binding.is_some());
+        assert!(matches!(
+            source.source,
+            crate::source_inventory::PhysicalSourceKind::ArchiveEntryProof(_)
+        ));
+    }
+    drop(registry);
+    Ok(())
+}
+
+#[test]
+fn unassessed_files_retain_input_identity_without_descriptions() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = marker_archive(directory.path())?;
+    let file = crate::read_observed_file(&directory.path().join("Data.p4k"))?;
+    let capture = SourceUses::for_field_projection(crate::EvidenceMode::ValuesOnly);
+    for _ in 0..2 {
+        capture.observe(
+            SourceInput::File(file.origin().ok_or("file input")?),
+            InputScope::Payload,
+        )?;
+        capture.observe(
+            SourceInput::ArchiveFile {
+                input: archive.input_origin(),
+                byte_length: archive.file_len(),
+            },
+            InputScope::Payload,
+        )?;
+    }
+    let registry = crate::source_evidence_error::lock(&capture.registry)?;
+    assert_eq!(registry.sources.len(), 2);
+    assert!(registry.sources.values().all(|source| matches!(
+        source.source,
+        crate::source_inventory::PhysicalSourceKind::Unknown
+    )));
+    drop(registry);
+    Ok(())
+}
+
 fn marker_archive(directory: &std::path::Path) -> TestResult<Archive> {
     let path = directory.join("Data.p4k");
     ArchiveBuilder::new()

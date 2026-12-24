@@ -10,8 +10,8 @@ use serde::Serialize;
 pub(crate) mod spool;
 
 use crate::{
-    DecimalU64, FieldOrigin, FieldPath, OriginArtifactDigest, OriginArtifactName, PhysicalSource,
-    SourceInventory, SourceInventorySelection, SourceUseDescription,
+    DecimalU64, EvidenceMode, FieldOrigin, FieldPath, OriginArtifactDigest, OriginArtifactName,
+    PhysicalSource, SourceInventory, SourceInventorySelection, SourceUseDescription,
 };
 
 /// Format name of the portable standalone field-origin companion.
@@ -258,7 +258,8 @@ pub enum OriginCompanionRow<'receipt> {
         /// Exact artifact address.
         address: &'receipt OriginOutputAddress,
         /// Actual uses and derived immediate marker.
-        #[serde(flatten)]
+        #[serde(flatten, serialize_with = "checked_origin")]
+        #[schemars(with = "FieldOrigin")]
         origin: &'receipt FieldOrigin,
     },
     /// One emitted field of the indicated committed file.
@@ -268,7 +269,8 @@ pub enum OriginCompanionRow<'receipt> {
         /// Exact address within that file.
         address: &'receipt OriginOutputAddress,
         /// Actual uses and derived immediate marker.
-        #[serde(flatten)]
+        #[serde(flatten, serialize_with = "checked_origin")]
+        #[schemars(with = "FieldOrigin")]
         origin: &'receipt FieldOrigin,
     },
     /// Explicit completion and observed row counts.
@@ -280,6 +282,18 @@ pub enum OriginCompanionRow<'receipt> {
         /// Number of addressed output fields.
         fields: DecimalU64,
     },
+}
+
+fn checked_origin<S: serde::Serializer>(
+    origin: &FieldOrigin,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if origin.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Err(serde::ser::Error::custom(
+            "unassessed field in origin companion",
+        ));
+    }
+    origin.serialize(serializer)
 }
 
 impl<'receipt> OriginCompanionRow<'receipt> {

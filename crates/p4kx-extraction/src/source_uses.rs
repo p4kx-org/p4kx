@@ -17,7 +17,6 @@ mod union;
 mod freeze;
 pub use self::freeze::SourceInventoryFreezeError;
 
-use crate::ProvenanceMode;
 use crate::field_origin::{FieldOrigin, SharedFieldOrigin};
 use crate::source_details::{SourceCoordinateOmission, SourceDetails};
 use crate::source_evidence_error::{self, SourceEvidenceError};
@@ -25,6 +24,7 @@ use crate::source_registry::SourceRegistry;
 use crate::source_scope::{SourceInput, SourceScope};
 use crate::source_use::{InputScope, SourceLocation, SourceUse, SourceUseRole};
 use crate::source_value::{SourceValue, SourcedValue};
+use crate::{EvidenceMode, ProvenanceMode};
 
 /// Per-preparation physical source and use inventory shared by parallel field projections.
 #[derive(Clone)]
@@ -32,6 +32,7 @@ pub struct SourceUses {
     registry: Arc<Mutex<SourceRegistry>>,
     identity: Arc<()>,
     mode: ProvenanceMode,
+    evidence: EvidenceMode,
 }
 
 impl SourceUses {
@@ -67,16 +68,31 @@ impl SourceUses {
     /// Creates a compact evidence capture for the requested provenance profile.
     #[must_use]
     pub fn with_provenance_mode(mode: ProvenanceMode) -> Self {
+        Self::projection(mode, EvidenceMode::Checked)
+    }
+
+    /// Starts a marker projection or an explicitly unassessed read without an inventory receipt.
+    #[must_use]
+    pub fn for_field_projection(evidence: EvidenceMode) -> Self {
+        Self::projection(ProvenanceMode::MarkersOnly, evidence)
+    }
+
+    fn projection(mode: ProvenanceMode, evidence: EvidenceMode) -> Self {
         let identity = Arc::new(());
-        let registry = Arc::new(Mutex::new(SourceRegistry::with_provenance_mode(
-            Arc::clone(&identity),
-            mode,
-        )));
+        let mut registry = SourceRegistry::with_provenance_mode(Arc::clone(&identity), mode);
+        registry.evidence = evidence;
         Self {
-            registry,
+            registry: Arc::new(Mutex::new(registry)),
             identity,
             mode,
+            evidence,
         }
+    }
+
+    /// Reports whether this request evaluates field contributions.
+    #[must_use]
+    pub const fn evidence_mode(&self) -> EvidenceMode {
+        self.evidence
     }
 
     /// Reports whether this capture retains a detailed source graph.
@@ -93,6 +109,7 @@ impl SourceUses {
         Self {
             registry,
             identity,
+            evidence: EvidenceMode::Checked,
             mode,
         }
     }
@@ -104,6 +121,7 @@ impl SourceUses {
             registry,
             identity,
             mode: ProvenanceMode::Full,
+            evidence: EvidenceMode::Checked,
         }
     }
 
@@ -188,7 +206,7 @@ impl SourceUses {
     /// A contributing scope from another inventory makes the source set incomplete.
     ///
     /// # Errors
-    /// Returns an error if the observed scope's inventory is sealed or interrupted.
+    /// Returns a registry error or rejects a foreign scope if either read is unassessed.
     pub fn value_at<T>(
         &self,
         scope: &SourceScope,
@@ -197,7 +215,39 @@ impl SourceUses {
         value: SourceValue<T>,
         source_set_complete: bool,
     ) -> Result<SourcedValue<T>, SourceEvidenceError> {
-        if self.mode == ProvenanceMode::Full || !Arc::ptr_eq(&self.registry, &scope.registry) {
+        self.value_at_with(scope, || location, role, value, source_set_complete)
+    }
+
+    /// Evaluates a coordinate only for assessed fields or mandatory attempted reads.
+    /// The producer must contain only optional coordinate construction.
+    ///
+    /// # Errors
+    /// Returns registry errors or a foreign scope involving an unassessed read.
+    pub fn value_at_with<T>(
+        &self,
+        scope: &SourceScope,
+        location: impl FnOnce() -> SourceLocation,
+        role: SourceUseRole,
+        value: SourceValue<T>,
+        source_set_complete: bool,
+    ) -> Result<SourcedValue<T>, SourceEvidenceError> {
+        let local = Arc::ptr_eq(&self.registry, &scope.registry);
+        if !local
+            && (self.evidence == EvidenceMode::ValuesOnly
+                || source_evidence_error::lock(&scope.registry)?.evidence
+                    == EvidenceMode::ValuesOnly)
+        {
+            return Err(SourceEvidenceError::ForeignEvidence);
+        }
+        if self.evidence == EvidenceMode::ValuesOnly && role != SourceUseRole::Attempted {
+            drop(source_evidence_error::lock(&self.registry)?);
+            return Ok(SourcedValue::new(
+                value,
+                FieldOrigin::unassessed(&self.identity),
+            ));
+        }
+        let location = location();
+        if self.mode == ProvenanceMode::Full || !local {
             let used = scope.at(location, role)?;
             return Ok(self.value(value, &[used], source_set_complete));
         }
@@ -215,6 +265,9 @@ impl SourceUses {
     /// Binds navigation to its actual contributing inputs without duplicating a game value.
     #[must_use]
     pub fn origin(&self, uses: &[SourceUse], source_set_complete: bool) -> FieldOrigin {
+        if self.evidence == EvidenceMode::ValuesOnly {
+            return FieldOrigin::unassessed(&self.identity);
+        }
         let (own, complete) = self.owned_uses(uses, source_set_complete);
         FieldOrigin::new(Arc::clone(&self.identity), own, complete, self.mode)
     }
@@ -226,6 +279,9 @@ impl SourceUses {
         uses: &[SourceUse],
         source_set_complete: bool,
     ) -> SharedFieldOrigin {
+        if self.evidence == EvidenceMode::ValuesOnly {
+            return SharedFieldOrigin::unassessed(&self.identity);
+        }
         let (own, complete) = self.owned_uses(uses, source_set_complete);
         SharedFieldOrigin::new(Arc::clone(&self.identity), own, complete, self.mode)
     }
@@ -258,6 +314,9 @@ impl SourceUses {
         if !shared.belongs_to(&self.identity) {
             return Err(SourceEvidenceError::ForeignEvidence);
         }
+        if self.evidence == EvidenceMode::ValuesOnly {
+            return Ok(FieldOrigin::unassessed(&self.identity));
+        }
         let (own, complete) = self.owned_uses(uses, source_set_complete);
         Ok(FieldOrigin::with_shared(shared, own, complete))
     }
@@ -288,6 +347,10 @@ impl fmt::Debug for SourceUses {
         formatter.debug_struct("SourceUses").finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+#[path = "field_projection_tests.rs"]
+mod field_projection_tests;
 
 #[cfg(test)]
 #[path = "provenance_mode_tests.rs"]
