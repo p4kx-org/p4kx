@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::DataForge;
+use std::num::NonZeroUsize;
+
+use p4kx_extraction::{CancelToken, DataForge};
 use p4kx_testkit::{
     DataForgeBuilder, TestEntity, TestInstance, TestPort, TestRecord, TestStruct, TestType,
     TestValue,
 };
 
+use rayon::ThreadPoolBuilder;
+
 use super::{LoadoutOwnerSelection, read, read_visit};
-use crate::Kind;
 use crate::catalog_queries::CatalogRecordSelection;
 use crate::entity_selection::{self, Selected};
 use crate::loadout;
 use crate::loadout::PortAdmission;
+use crate::{CatalogError, Kind};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -116,8 +120,11 @@ fn all_and_batch_offer_only_admitted_physical_item_trees() -> TestResult {
     ] {
         let baseline = read_visit(&forge, selection, None, drop)?;
         let mut seeds = Vec::new();
-        let seeded = read_visit(&forge, selection, None, |tree| {
-            seeds.push(tree.record_index());
+        let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
+        let seeded = pool.install(|| {
+            super::read_windowed(&forge, selection, None, NonZeroUsize::MAX, |tree| {
+                seeds.push(tree.record_index());
+            })
         })?;
         assert_eq!(seeds, [0, 2], "the two physical Item aliases have ports");
         assert_eq!(
@@ -144,6 +151,69 @@ fn all_and_batch_offer_only_admitted_physical_item_trees() -> TestResult {
             "batch missing indices are retained"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn parallel_admission_reports_malformed_components_in_source_order() -> TestResult {
+    let mut database = DataForgeBuilder::new()
+        .structure(TestStruct::new(ENTITY).field("Components", TestType::Bool));
+    for id in 1..=5 {
+        let item = TestRecord::new(
+            id,
+            ENTITY,
+            format!("EntityClassDefinition.Item{id}"),
+            format!("libs/foundry/records/entities/scitem/fixture/item{id}.xml"),
+        );
+        database = database.record(item.value("Components", TestValue::Bool(true)));
+    }
+    let bytes = database.build();
+    let forge = DataForge::open(&bytes)?;
+    let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
+    let baseline = read_visit(&forge, selection, None, drop)?;
+    let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
+    let actual =
+        pool.install(|| super::read_windowed(&forge, selection, None, NonZeroUsize::MAX, drop))?;
+    assert_eq!(actual.owners.coverage.incomplete_fields, [0, 1, 2, 3, 4]);
+    assert_eq!(actual.owners.coverage, baseline.owners.coverage);
+    assert!(
+        actual.owners.wanted.is_empty(),
+        "malformed components admit no Item"
+    );
+    Ok(())
+}
+
+#[test]
+fn cancellation_during_the_first_seed_stops_the_same_window() -> TestResult {
+    let mut database = p4kx_testkit::entity_schema(DataForgeBuilder::new());
+    for id in 1..=2 {
+        let path = format!("libs/foundry/records/entities/scitem/fixture/item{id}.xml");
+        database = database.record(
+            TestEntity::new(id, format!("Item{id}"), path)
+                .port(TestPort::new("port"))
+                .record(),
+        );
+    }
+    let bytes = database.build();
+    let forge = DataForge::open(&bytes)?;
+    let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
+    let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
+    let mut seeds = Vec::new();
+    let cancel = CancelToken::new();
+    let result = pool.install(|| {
+        super::read_windowed(
+            &forge,
+            selection,
+            Some(&cancel),
+            NonZeroUsize::MAX,
+            |tree| {
+                seeds.push(tree.record_index());
+                cancel.cancel();
+            },
+        )
+    });
+    assert!(matches!(result, Err(CatalogError::Cancelled)));
+    assert_eq!(seeds, [0]);
     Ok(())
 }
 

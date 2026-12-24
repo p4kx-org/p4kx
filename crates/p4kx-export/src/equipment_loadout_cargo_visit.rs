@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroUsize;
+
 use p4kx_assembly::ENTITY_TYPE;
 use p4kx_extraction::{CancelToken, DataForge};
 
@@ -49,43 +51,48 @@ fn project<E: From<CatalogError>>(
 ) -> Result<LoadoutVisitSummary, E> {
     let class_headers_complete = class_headers_complete(query.forge, query.cancel)?;
     let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
-    roots::with_ordered_roots(query, selection, |inputs, texts, owners, summary| {
-        for root in owners {
-            checkpoint(query.cancel)?;
-            let ((owner, placements), _) = loadout_visit::with_resolved_owner(
-                query,
-                inputs,
-                texts,
-                root,
-                LoadoutCoverage::Reduced {
-                    coverage: &mut summary.coverage,
-                    class_headers_complete,
-                },
-                |input, _, owner| {
-                    let placements = match (root.kind, owner.row.as_ref()) {
-                        (EntityKind::Ship, Some(row)) => {
-                            facility_loadout_placements::project_loadout(
-                                row,
-                                input.origins(),
-                                query.cancel,
-                                &mut configurations,
-                            )?
-                        }
-                        (EntityKind::Ship, None) | (EntityKind::Item, _) => Vec::new(),
-                    };
-                    Ok((owner, placements))
-                },
-            )?;
-            checkpoint(query.cancel)?;
-            visit(ReducedLoadoutOwner {
-                root,
-                row: owner.row.as_ref(),
-                placements: &placements,
-            })?;
-            summary.record_owner(owner.row.is_some(), &owner.dependencies);
-        }
-        Ok(())
-    })
+    roots::with_ordered_roots(
+        query,
+        selection,
+        NonZeroUsize::MIN,
+        |inputs, texts, owners, summary| {
+            for root in owners {
+                checkpoint(query.cancel)?;
+                let ((owner, placements), _) = loadout_visit::with_resolved_owner(
+                    query,
+                    inputs,
+                    texts,
+                    root,
+                    LoadoutCoverage::Reduced {
+                        coverage: &mut summary.coverage,
+                        class_headers_complete,
+                    },
+                    |input, _, owner| {
+                        let placements = match (root.kind, owner.row.as_ref()) {
+                            (EntityKind::Ship, Some(row)) => {
+                                facility_loadout_placements::project_loadout(
+                                    row,
+                                    input.origins(),
+                                    query.cancel,
+                                    &mut configurations,
+                                )?
+                            }
+                            (EntityKind::Ship, None) | (EntityKind::Item, _) => Vec::new(),
+                        };
+                        Ok((owner, placements))
+                    },
+                )?;
+                checkpoint(query.cancel)?;
+                visit(ReducedLoadoutOwner {
+                    root,
+                    row: owner.row.as_ref(),
+                    placements: &placements,
+                })?;
+                summary.record_owner(owner.row.is_some(), &owner.dependencies);
+            }
+            Ok(())
+        },
+    )
 }
 
 fn class_headers_complete(

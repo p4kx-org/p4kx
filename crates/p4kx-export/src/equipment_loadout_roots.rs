@@ -3,6 +3,8 @@
 
 //! Selects loadout roots and prepares resolver inputs in catalog order.
 
+use std::num::NonZeroUsize;
+
 use p4kx_assembly::LoadoutRecordCache;
 
 use super::read::{Query, ResolverInputs};
@@ -30,13 +32,20 @@ pub(super) fn admit<'source>(
     selection: LoadoutOwnerSelection<'_>,
     records: &mut LoadoutRecordCache<'source>,
     seed_item_trees: bool,
+    survey_window: NonZeroUsize,
 ) -> Result<Admission, CatalogError> {
     let mut has_seeds = false;
-    let selected = scope::read_visit(query.forge, selection, query.cancel, |tree| {
-        if seed_item_trees {
-            has_seeds |= records.try_seed(tree);
-        }
-    })?;
+    let selected = scope::read_windowed(
+        query.forge,
+        selection,
+        query.cancel,
+        survey_window,
+        |tree| {
+            if seed_item_trees {
+                has_seeds |= records.try_seed(tree);
+            }
+        },
+    )?;
     Ok(Admission {
         selected,
         has_seeds,
@@ -46,6 +55,7 @@ pub(super) fn admit<'source>(
 pub(super) fn with_ordered_roots<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
     deliver: impl FnOnce(
         &ResolverInputs<'_>,
         &Texts<'_>,
@@ -56,6 +66,7 @@ pub(super) fn with_ordered_roots<E: From<CatalogError>>(
     with_profiled_roots(
         query,
         selection,
+        window,
         #[cfg(feature = "verification")]
         None,
         deliver,
@@ -65,6 +76,7 @@ pub(super) fn with_ordered_roots<E: From<CatalogError>>(
 pub(super) fn with_profiled_roots<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
     #[cfg(feature = "verification")] mode: Option<super::profile::SeedMode>,
     deliver: impl FnOnce(
         &ResolverInputs<'_>,
@@ -84,7 +96,7 @@ pub(super) fn with_profiled_roots<E: From<CatalogError>>(
     let Admission {
         selected,
         has_seeds,
-    } = admit(query, selection, &mut records, seed_item_trees)?;
+    } = admit(query, selection, &mut records, seed_item_trees, window)?;
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         missing_record_indices,

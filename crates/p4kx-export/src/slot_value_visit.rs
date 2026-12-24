@@ -100,7 +100,14 @@ fn read<E: From<CatalogError>>(
             mut coverage,
         },
         missing_record_indices,
-    } = roots::admit(query, selection, &mut records, roots::seed_trees(selection))?.selected;
+    } = roots::admit(
+        query,
+        selection,
+        &mut records,
+        roots::seed_trees(selection),
+        NonZeroUsize::MIN,
+    )?
+    .selected;
     scope::finish_coverage(&mut coverage);
     let mut summary = SlotValueSummary {
         owner_count: wanted.len(),

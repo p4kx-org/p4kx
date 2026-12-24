@@ -56,6 +56,8 @@ pub use installed_configurations::{
     visit_installed_configurations_from,
 };
 
+#[path = "loadout_item_survey.rs"]
+mod item_survey;
 #[cfg(feature = "verification")]
 #[path = "equipment_loadout_profile.rs"]
 pub(super) mod profile;
