@@ -420,7 +420,8 @@ Mission boards, scope labels, armor, attachment constraints and designer shop
 inventory are lower priority in the workbook. They remain within the selection.
 For route planning, read `cargo.freight.scu` only when `cargo.freight.complete`
 is true. The installed total includes dedicated crafting and mining grids.
-Every mounted occurrence must have a matching configuration and known role.
+Every mount needs a known role. An identified crafting mount can supply its
+own capacity without a separate CargoGrid placement.
 
 Starmap placements describe bound Starmap Object Records in the relevant system's
 container frame. Read the supported 4.11 container sources to discover those
@@ -683,9 +684,13 @@ A 12 SCU hold with a 2 SCU bench has 12 SCU of freight, 2 SCU of crafting
 storage and 14 SCU installed. A terminal may impose further restrictions.
 Each role exposes `observedScu` for display when all reached mounts
 could be classified. It can be a lower bound. Only use `scu` when `complete`
-is true. An unresolved
-classification, missing placement, ambiguous physical configuration, unknown
-mining flag or mismatched capacity gives incomplete totals with null amounts.
+is true. A workbench or fabricator can have an identified mount and inventory
+without a separate CargoGrid placement. In that case the canonical mount's
+crafting purpose and capacity determine its contribution. Freight and mining
+still require a matching placement. An ambiguous placement, an unresolved
+classification, an unknown mining flag or a mismatched capacity leaves all
+three amounts null. A present placement must agree with the mount for every
+role.
 The original `cargo.scu` and its marker describe all canonical mounts. Facility
 placements can also describe typed configurations outside canonical Cargo mount
 admission. Consumers should use the canonical mount's port ordinals to join its
