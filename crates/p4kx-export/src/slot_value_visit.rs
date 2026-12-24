@@ -13,7 +13,7 @@ use super::visit::parallel;
 use super::{LoadoutOwnerKind, LoadoutOwnerSelection, roots, scope};
 use crate::CatalogError;
 use crate::catalog_queries::slot_owner::Slot;
-use crate::catalog_queries::slot_values;
+use crate::catalog_queries::slot_values::{self, SlotReadIssues};
 use crate::catalog_queries::{CatalogRecordCoverage, ValuesOnly};
 use crate::loadout::resolution::{self, Wanted};
 
@@ -31,6 +31,9 @@ pub struct SlotValueOwner<'owner> {
     pub slots: Option<&'owner [Slot<'owner>]>,
     /// Error resolving the root, if any. Child dependencies are unassessed.
     pub resolution_error: Option<&'owner LoadoutError>,
+    /// Problems seen during resolution, or none if the root failed.
+    /// Zero reported issues does not certify complete dependencies.
+    pub observed_issues: Option<SlotReadIssues>,
 }
 
 /// Physical selection and delivery counts without a dependency assessment.
@@ -48,6 +51,8 @@ pub struct SlotValueSummary {
     pub missing_record_indices: Vec<u32>,
     /// Physical indices of failed root resolutions in delivery order.
     pub failed_roots: Vec<u32>,
+    /// Successfully resolved owners with at least one reported issue.
+    pub owners_with_issues: usize,
 }
 
 #[cfg(test)]
@@ -103,6 +108,7 @@ fn read<E: From<CatalogError>>(
         selection: coverage,
         missing_record_indices,
         failed_roots: Vec::new(),
+        owners_with_issues: 0,
     };
     if wanted.is_empty() {
         return Ok(summary);
@@ -137,24 +143,21 @@ impl SlotValueSummary {
             entity_kind: want.kind,
             slots: None,
             resolution_error: result.as_ref().err(),
+            observed_issues: None,
         };
-        match result {
-            Ok(node) if want.kind == LoadoutOwnerKind::Item && node.ports().is_empty() => {
-                visit(&owner)
-            }
-            Ok(node) => {
-                self.row_count += 1;
-                slot_values::with_slots(node, cancel, |slots| {
-                    visit(&SlotValueOwner {
-                        slots: Some(slots),
-                        ..owner
-                    })
-                })
-            }
-            Err(_) => {
-                self.failed_roots.push(want.record_index);
-                visit(&owner)
-            }
-        }
+        let Ok(node) = result else {
+            self.failed_roots.push(want.record_index);
+            return visit(&owner);
+        };
+        let present = want.kind != LoadoutOwnerKind::Item || !node.ports().is_empty();
+        self.row_count += usize::from(present);
+        slot_values::with_slots(node, cancel, |slots, issues| {
+            self.owners_with_issues += usize::from(issues.any());
+            visit(&SlotValueOwner {
+                slots: present.then_some(slots),
+                observed_issues: Some(issues),
+                ..owner
+            })
+        })
     }
 }

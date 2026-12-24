@@ -11,6 +11,34 @@ use crate::CatalogError;
 use crate::catalog_query_session;
 use crate::loadout::ledger;
 
+/// Issues reported while resolving a slot owner, without a completeness assessment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SlotReadIssues {
+    /// Ports whose authored attachment could not be resolved.
+    pub unresolved_attachments: usize,
+    /// Blocking issues on visited entities, including vehicle implementation issues.
+    pub loadout_issues: usize,
+    /// Issues from loaded vehicle implementations, also counted in `loadout_issues`.
+    pub vehicle_issues: usize,
+}
+
+impl SlotReadIssues {
+    /// Returns whether any visited port or entity reported a problem.
+    /// A negative result cannot establish that all dependencies were read.
+    #[must_use]
+    pub const fn any(&self) -> bool {
+        self.unresolved_attachments != 0 || self.loadout_issues != 0 || self.vehicle_issues != 0
+    }
+
+    fn observe(&mut self, node: &EntityNode) {
+        self.loadout_issues += node.issues().len();
+        if let Some(vehicle) = node.vehicle() {
+            self.vehicle_issues += vehicle.issues().len();
+        }
+    }
+}
+
 struct Port<'node> {
     parent: Option<usize>,
     node: &'node PortNode,
@@ -102,6 +130,7 @@ fn append<'node>(
     vehicle: Option<&'node VehicleImplementation>,
     parent: Option<usize>,
     output: &mut Vec<Port<'node>>,
+    issues: &mut SlotReadIssues,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
     for port in ports {
@@ -109,11 +138,22 @@ fn append<'node>(
         let index = output.len();
         output.push(Port::new(port, vehicle, parent));
         match port.attachment() {
-            Attachment::Empty => append(port.nested(), None, Some(index), output, cancel)?,
-            Attachment::Entity(child) if child.is_expanded() => {
-                append(child.ports(), child.vehicle(), Some(index), output, cancel)?;
+            Attachment::Empty => append(port.nested(), None, Some(index), output, issues, cancel)?,
+            Attachment::Entity(child) => {
+                issues.observe(child);
+                if !child.is_expanded() {
+                    continue;
+                }
+                append(
+                    child.ports(),
+                    child.vehicle(),
+                    Some(index),
+                    output,
+                    issues,
+                    cancel,
+                )?;
             }
-            Attachment::Entity(_) | Attachment::Unresolved(_) => {}
+            Attachment::Unresolved(_) => issues.unresolved_attachments += 1,
         }
     }
     Ok(())
@@ -122,11 +162,20 @@ fn append<'node>(
 pub(super) fn with_slots<E: From<CatalogError>>(
     node: &EntityNode,
     cancel: Option<&CancelToken>,
-    visit: impl FnOnce(&[Slot<'_>]) -> Result<(), E>,
+    visit: impl FnOnce(&[Slot<'_>], SlotReadIssues) -> Result<(), E>,
 ) -> Result<(), E> {
     let mut ports = Vec::new();
-    append(node.ports(), node.vehicle(), None, &mut ports, cancel)?;
+    let mut issues = SlotReadIssues::default();
+    issues.observe(node);
+    append(
+        node.ports(),
+        node.vehicle(),
+        None,
+        &mut ports,
+        &mut issues,
+        cancel,
+    )?;
     let slots: Vec<_> = ports.iter().map(Port::slot).collect();
     catalog_query_session::checkpoint(cancel)?;
-    visit(&slots)
+    visit(&slots, issues)
 }

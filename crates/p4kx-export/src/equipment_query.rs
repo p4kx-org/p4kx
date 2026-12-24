@@ -354,6 +354,7 @@ pub use weapon_recoil::{
 };
 
 pub use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
+pub use crate::catalog_queries::slot_values::SlotReadIssues;
 pub use crate::catalog_v3::authored_fields::authored_manufacturer::ManufacturerValue as ShipManufacturerValue;
 pub use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,

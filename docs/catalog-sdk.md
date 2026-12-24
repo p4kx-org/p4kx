@@ -1200,6 +1200,22 @@ An Item with no resolved ports may have no row even when resolving the root
 succeeded. A Ship with no ports has a present empty slice. An unresolved
 attachment can still name an authored class or GUID.
 
+Use `owner.observed_issues` to flag problems the resolver saw during this
+visit. It is absent when the root failed. For a successful root it reports
+unresolved attachments, blocking loadout issues and vehicle implementation
+issues on visited entities. A docked vehicle can report an ambiguous class
+even though traversal stops there. These are counts of occurrences.
+They can describe the same dependency. An Item with no row can still have
+a read issue. Empty ports, non-blocking notes and deliberate stops at docked
+vehicles do not count as failures.
+
+`summary.owners_with_issues` counts each successfully resolved owner with
+any reported issue once. Check `summary.failed_roots` and the physical
+selection diagnostics separately. Zero reported issues does not establish
+dependency completeness. Keep a checked baseline for each Build and input
+configuration. Compare the affected physical owners when refreshing a preview.
+Use the checked visitor for any result that needs a completeness assertion.
+
 `SlotValueSummary` reports owner and row counts, selection diagnostics, missing
 requested indices and failed roots. It provides no assertion about the
 completeness of dependencies or the encryption of the inputs. Keep the default
