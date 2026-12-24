@@ -193,19 +193,19 @@ pub(crate) fn resolve(
         _ => LooseArchivePathState::Ambiguous,
     };
     let sources = capture.source_uses();
-    let directory_origin = if sources.evidence_mode() == EvidenceMode::Checked {
-        let directory = sources.observe_root_directory_paths(index.archive())?;
-        Some(sources.origin(
-            directory.as_slice(),
-            directory.is_some() && !matches!(state, LooseArchivePathState::Unavailable),
-        ))
-    } else {
+    if sources.evidence_mode() == EvidenceMode::ValuesOnly {
         capture.check_archive(index.archive().input_origin())?;
-        None
-    };
+        let state = sources.value_with_origins(SourceValue::Present(state), &[path.origin()])?;
+        return Ok(LooseArchivePath { state, targets });
+    }
+    let directory = sources.observe_root_directory_paths(index.archive())?;
+    let directory_origin = sources.origin(
+        directory.as_slice(),
+        directory.is_some() && !matches!(state, LooseArchivePathState::Unavailable),
+    );
     let mut origins = Vec::with_capacity(targets.len() + 2);
     origins.push(path.origin());
-    origins.extend(&directory_origin);
+    origins.push(&directory_origin);
     origins.extend(targets.iter().map(SourcedValue::origin));
     let state = sources.value_with_origins(SourceValue::Present(state), &origins)?;
     Ok(LooseArchivePath { state, targets })

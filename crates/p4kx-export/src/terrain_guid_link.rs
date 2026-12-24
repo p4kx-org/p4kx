@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use p4kx_extraction::{
-    Archive, CancelToken, Filter, Guid, SourceValue, SourceValueState, SourcedValue,
+    Archive, CancelToken, EvidenceMode, Filter, Guid, SourceEvidenceError, SourceUse, SourceUses,
+    SourceValue, SourceValueState, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -83,11 +84,16 @@ struct Observation {
     selected: bool,
 }
 
+enum TerrainSurvey {
+    Checked(Option<SourceUse>),
+    ValuesOnly(SourceUses),
+}
+
 /// The exact GUID identities read from the structurally eligible loose families.
 pub(crate) struct TerrainGuidIndex {
     families: Vec<TerrainTargetFamily>,
     incomplete: HashSet<Kind>,
-    directory: Option<p4kx_extraction::SourceUse>,
+    survey: TerrainSurvey,
     candidates: HashMap<CatalogGuid, Vec<Observation>>,
 }
 
@@ -110,6 +116,14 @@ impl TerrainGuidIndex {
         wanted: &HashSet<CatalogGuid>,
     ) -> Result<Self, CatalogError> {
         let archive_complete = crate::export_archive_health::inventory(archive).is_none();
+        let sources = capture.source_uses();
+        let survey = match sources.evidence_mode() {
+            EvidenceMode::Checked => TerrainSurvey::Checked(None),
+            EvidenceMode::ValuesOnly => {
+                capture.check_archive(archive.input_origin())?;
+                TerrainSurvey::ValuesOnly(sources.clone())
+            }
+        };
         let mut index = Self {
             incomplete: if archive_complete {
                 HashSet::new()
@@ -117,16 +131,16 @@ impl TerrainGuidIndex {
                 families.iter().map(|family| family.kind).collect()
             },
             families,
-            directory: None,
+            survey,
             candidates: HashMap::new(),
         };
         if wanted.is_empty() {
             return Ok(index);
         }
         index.read_candidates(archive, capture, cancel, filter, wanted)?;
-        index.directory = capture
-            .source_uses()
-            .observe_root_directory_paths(archive)?;
+        if let TerrainSurvey::Checked(directory) = &mut index.survey {
+            *directory = sources.observe_root_directory_paths(archive)?;
+        }
         Ok(index)
     }
 
@@ -199,7 +213,6 @@ impl TerrainGuidIndex {
         selector: &SourcedValue<CatalogGuid>,
         capture: &EntryCapture<'_>,
     ) -> Result<TerrainGuidLink, CatalogError> {
-        let sources = capture.source_uses();
         let observations = selector
             .value()
             .and_then(|guid| self.candidates.get(guid))
@@ -207,13 +220,11 @@ impl TerrainGuidIndex {
         let mut selected = Vec::new();
         let mut matching = 0;
         let mut included = false;
-        let mut origins = vec![selector.origin()];
         for item in observations {
             if family == item.candidate.kind {
                 matching += 1;
                 included |= item.selected;
             }
-            origins.extend([item.candidate.guid.origin(), item.candidate.entry.origin()]);
             parsed_entry_json::push(&mut selected, item.candidate.clone())?;
         }
         let state = match (selector.state(), selector.value()) {
@@ -235,8 +246,36 @@ impl TerrainGuidIndex {
             (_, Some(_)) if !observations.is_empty() => TerrainGuidLinkState::WrongFamily,
             (_, Some(_)) => TerrainGuidLinkState::Missing,
         };
+        Ok(TerrainGuidLink {
+            state: self.state_value(capture, selector, &selected, state)?,
+            candidates: selected,
+        })
+    }
+
+    fn state_value(
+        &self,
+        capture: &EntryCapture<'_>,
+        selector: &SourcedValue<CatalogGuid>,
+        candidates: &[TerrainGuidCandidate],
+        state: TerrainGuidLinkState,
+    ) -> Result<SourcedValue<TerrainGuidLinkState>, CatalogError> {
+        let sources = capture.source_uses();
+        let directory = match &self.survey {
+            TerrainSurvey::ValuesOnly(bound) => {
+                if !sources.is_same_inventory(bound) {
+                    return Err(SourceEvidenceError::ForeignEvidence.into());
+                }
+                return Ok(sources
+                    .value_with_origins(SourceValue::Present(state), &[selector.origin()])?);
+            }
+            TerrainSurvey::Checked(directory) => directory,
+        };
+        let mut origins = vec![selector.origin()];
+        for candidate in candidates {
+            origins.extend([candidate.guid.origin(), candidate.entry.origin()]);
+        }
         // Nonmatching payloads are outside this edge's recorded origin.
-        let survey = sources.origin(self.directory.as_slice(), false);
+        let survey = sources.origin(directory.as_slice(), false);
         if matches!(
             state,
             TerrainGuidLinkState::Unavailable
@@ -247,10 +286,7 @@ impl TerrainGuidIndex {
         ) {
             origins.push(&survey);
         }
-        Ok(TerrainGuidLink {
-            state: sources.value_with_origins(SourceValue::Present(state), &origins)?,
-            candidates: selected,
-        })
+        Ok(sources.value_with_origins(SourceValue::Present(state), &origins)?)
     }
 }
 

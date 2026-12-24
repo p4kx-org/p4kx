@@ -170,7 +170,9 @@ mod lazy_loose_records;
 #[path = "loose_definition_query.rs"]
 mod loose_definitions;
 pub use crate::catalog_read::loose_definition::LooseDefinitionSelection;
-pub use loose_definitions::LooseDefinitionSnapshot;
+pub use loose_definitions::{
+    LooseDefinitionFailure, LooseDefinitionSnapshot, LooseDefinitionValues,
+};
 
 #[path = "soil_query.rs"]
 pub mod soils;

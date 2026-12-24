@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUses, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUses, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -184,7 +184,9 @@ impl ClimateSubAsset {
             parsed_entry_json::push(&mut self.issues, issue)?;
         }
         for issue in &self.issues {
-            issue.record(ledger, Kind::ClimateAssets);
+            if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+                issue.record(ledger, Kind::ClimateAssets);
+            }
         }
         self.harvestable_resource_link = Some(link);
         Ok(())

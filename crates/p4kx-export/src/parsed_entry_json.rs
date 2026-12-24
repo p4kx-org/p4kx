@@ -73,13 +73,6 @@ struct Parser<'read> {
 }
 
 impl<'read> ParsedEntryJson<'read> {
-    pub(crate) fn read(
-        root: EntryJson<'read>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        Self::read_in_mode(root, cancel, EvidenceMode::Checked)
-    }
-
     pub(crate) fn read_in_mode(
         root: EntryJson<'read>,
         cancel: Option<&CancelToken>,
