@@ -195,8 +195,11 @@ fn linked<'source>(
         return Err(SourceEvidenceError::ForeignEvidence.into());
     }
     let context = input.record_context(&target.record)?;
-    evidence.add(caller.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
-    evidence.add(context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?);
+    if input.collects_evidence() {
+        evidence.add(caller.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+        evidence
+            .add(context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?);
+    }
     let magazine_record_index = original
         .capture()?
         .record_index

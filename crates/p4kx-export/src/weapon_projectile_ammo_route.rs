@@ -196,7 +196,9 @@ fn surveyed_components<'read, 'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     evidence: &mut SelectionEvidence,
 ) -> Result<Option<ComponentArray<'read, 'source>>, CatalogError> {
-    evidence.add(fields.survey(None)?);
+    if fields.collects_evidence() {
+        evidence.add(fields.survey(None)?);
+    }
     if !evidence.retain(fields, None)? {
         return Ok(None);
     }
@@ -214,8 +216,10 @@ fn surveyed_components<'read, 'source>(
         evidence.attempt(root.observe(OriginalValuePart::DataType, SourceUseRole::Attempted)?);
         return Ok(None);
     }
-    let (declared, declarations) = root.observe_declared_target(input)?;
-    evidence.extend(declarations);
+    let (declared, declarations) = root.projected_target(input)?;
+    if let Some(declarations) = declarations {
+        evidence.extend(declarations);
+    }
     if declared.is_err() {
         evidence.attempt(root.observe(OriginalValuePart::Target, SourceUseRole::Attempted)?);
         return Ok(None);

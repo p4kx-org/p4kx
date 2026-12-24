@@ -218,8 +218,14 @@ fn select_ammo<'origin, 'source>(
 
 pub(crate) fn table(
     forge: &DataForge<'_>,
-    mut rows: Vec<WeaponProjectileAmmoSelection>,
+    rows: Vec<WeaponProjectileAmmoSelection>,
 ) -> CatalogTable<WeaponProjectileAmmoSelection> {
+    CatalogTable::new(forge, &[WEAPON_COMPONENT], ordered(rows))
+}
+
+pub(crate) fn ordered(
+    mut rows: Vec<WeaponProjectileAmmoSelection>,
+) -> Vec<WeaponProjectileAmmoSelection> {
     rows.sort_by_key(|row| {
         (
             row.owner().key(),
@@ -228,5 +234,5 @@ pub(crate) fn table(
                 .map(|value| value.get()),
         )
     });
-    CatalogTable::new(forge, &[WEAPON_COMPONENT], rows)
+    rows
 }

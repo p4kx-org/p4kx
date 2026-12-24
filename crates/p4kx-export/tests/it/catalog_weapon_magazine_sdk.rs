@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::equipment::{
-    WeaponMagazineDependencySnapshot, WeaponMagazineOutcome, WeaponMagazineSnapshot,
+    WeaponMagazineDependencyOwner, WeaponMagazineDependencySnapshot, WeaponMagazineOutcome,
+    WeaponMagazineSnapshot,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ValueSelection};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{DataForgeEntry, Filter};
 use p4kx_testkit::TestEntry;
@@ -49,6 +50,19 @@ fn magazine_dependency_admission_uses_the_same_catalog_item_filter() -> TestResu
     let filter = Filter::new("fixture_personal");
 
     for (item_filter, expected) in [(None, 0), (Some(&filter), 1)] {
+        parsed.values_only().with_weapon_magazine_dependencies(
+            source::PERSONAL_INDEX,
+            item_filter,
+            None,
+            |view| {
+                assert_eq!(view.rows.len(), 1, "the admitted caller");
+                assert_eq!(
+                    view.rows[0].dependencies.len(),
+                    expected,
+                    "filtered magazine"
+                );
+            },
+        )?;
         parsed.with_weapon_magazine_dependencies(
             source::PERSONAL_INDEX,
             item_filter,
@@ -66,6 +80,12 @@ fn magazine_dependency_admission_uses_the_same_catalog_item_filter() -> TestResu
             },
         )??;
     }
+    parsed.values_only().with_weapon_magazine_dependencies(
+        source::DIRECT_INDEX,
+        Some(&filter),
+        None,
+        |view| assert!(view.rows.is_empty(), "filtered caller"),
+    )?;
     parsed.with_weapon_magazine_dependencies(
         source::DIRECT_INDEX,
         Some(&filter),
@@ -106,6 +126,12 @@ fn magazine_sdk_keeps_an_unreadable_reached_target_scoped_to_its_caller() -> Tes
         ..common::options()
     };
     let catalog = FixtureCatalogs::build(&input.archive, &input.entry, options)?;
+    parsed.values_only().with_weapon_magazine_dependencies(
+        source::PERSONAL_INDEX,
+        Some(&filter),
+        None,
+        |view| verify_unreadable_values(&view.rows),
+    )??;
     parsed.with_weapon_magazine_dependencies(
         source::PERSONAL_INDEX,
         Some(&filter),
@@ -124,6 +150,31 @@ fn magazine_sdk_keeps_an_unreadable_reached_target_scoped_to_its_caller() -> Tes
     parsed.with_weapon_magazine_resolutions(source::DIRECT_INDEX, None, |snapshot| {
         verify_unrelated_own_route(&snapshot)
     })?
+}
+
+fn verify_unreadable_values(
+    rows: &[WeaponMagazineDependencyOwner<'_, ValueSelection>],
+) -> TestResult {
+    let [owner] = rows else {
+        return Err("one attempted magazine dependency without evidence".into());
+    };
+    assert_eq!(
+        owner.dependency_coverage.unreadable_bodies,
+        [source::PRIMARY_INDEX],
+        "the unreadable magazine"
+    );
+    assert!(
+        matches!(
+            owner.resolution.outcome().value(),
+            Some(WeaponMagazineOutcome::LinkedTargetUnreadable { .. })
+        ),
+        "typed magazine failure"
+    );
+    assert!(
+        owner.primary_ammo_definition.is_none(),
+        "no fabricated ammo definition"
+    );
+    Ok(())
 }
 
 fn verify_unreadable_dependency(snapshot: &WeaponMagazineDependencySnapshot<'_>) -> TestResult {

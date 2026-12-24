@@ -19,6 +19,8 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "catalog_weapon_projection_visit_lifecycle.rs"]
 mod lifecycle;
+#[path = "catalog_weapon_projection_visit_values.rs"]
+mod values;
 
 const WEAPON: u32 = 3;
 const ALIAS: u32 = 4;
@@ -26,7 +28,11 @@ const UNREADABLE: u32 = 6;
 const EMPTY: u32 = 7;
 
 fn database() -> DataForgeBuilder {
-    fixture::build(Case::Unique)
+    database_for(Case::Unique)
+}
+
+fn database_for(case: Case) -> DataForgeBuilder {
+    fixture::build(case)
         .record(
             TestRecord::new(
                 fixture::WEAPON,

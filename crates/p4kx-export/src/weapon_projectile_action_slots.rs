@@ -47,7 +47,10 @@ impl ActionSlots {
         if original.len() != slots.len() {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let mut uses = vec![fields.survey(Some(owner))?];
+        let mut uses = Vec::new();
+        if fields.collects_evidence() {
+            uses.push(fields.survey(Some(owner))?);
+        }
         let mut repeated = false;
         let mut complete = route::at_most_one_declaration(source, "fireActions");
         for (raw, slot) in original.iter().zip(slots) {
