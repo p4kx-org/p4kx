@@ -4,8 +4,12 @@
 use std::iter::Enumerate;
 use std::num::NonZeroUsize;
 use std::slice::Iter;
+use std::thread;
 
+use p4kx_extraction::CancelToken;
 use p4kx_testkit::{DataForgeBuilder, TestEntity, TestEntry, TestPort};
+
+use rayon::ThreadPoolBuilder;
 
 use super::super::{LoadoutPort, Slot, SlotOwner};
 use super::{
@@ -13,8 +17,10 @@ use super::{
     ship_pool_test_input,
 };
 use crate::CatalogError;
-use crate::catalog_queries::ParsedCatalogQueries;
-use crate::catalog_queries::equipment::{LoadoutOwnerSnapshot, LoadoutVisitSummary};
+use crate::catalog_queries::equipment::{
+    LoadoutOwnerSnapshot, LoadoutVisitSummary, SlotValueOwner,
+};
+use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::contract_loadout::Loadout;
 
 const WIDTH: usize = 64;
@@ -41,6 +47,14 @@ fn deep_database() -> Vec<u8> {
 
 #[test]
 fn successful_slot_visits_match_every_resolved_port_and_fit() -> TestResult {
+    for workers in [1, 2] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build()?;
+        pool.install(|| compare_fixtures().map_err(|error| error.to_string()))?;
+    }
+    Ok(())
+}
+
+fn compare_fixtures() -> TestResult {
     let broken = TestEntry::stored("Data/synthetic/broken.xml", "<broken>");
     compare(&super::database(), vec![broken], &[3, 0, 1, 0, 2, u32::MAX])?;
     compare(
@@ -49,6 +63,54 @@ fn successful_slot_visits_match_every_resolved_port_and_fit() -> TestResult {
         &[2, 0, 1, 0, u32::MAX],
     )?;
     compare(&deep_database(), Vec::new(), &[DEPTH - 1, 0, 0, u32::MAX])
+}
+
+#[test]
+fn parallel_item_survey_stops_delivery_on_error_or_cancellation() -> TestResult {
+    ship_pool_test_input::with_input(&deep_database(), Vec::new(), |archive, _, _, _| {
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let view = parsed.values_only();
+        let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
+        for size in [1, 2, usize::MAX] {
+            let window = NonZeroUsize::new(size).ok_or("window")?;
+            let mut visits = 0;
+            let stopped = view.visit_slot_owners_with_parallel_survey(
+                selection,
+                window,
+                None,
+                |_| -> TestResult {
+                    visits += 1;
+                    Err("stop slot visit".into())
+                },
+            );
+            assert_eq!(visits, 1, "visitor error stops delivery");
+            assert_eq!(
+                stopped.expect_err("visitor error").to_string(),
+                "stop slot visit",
+                "original visitor error"
+            );
+            let token = CancelToken::new();
+            let mut received = 0;
+            let cancelled = view.visit_slot_owners_with_parallel_survey::<CatalogError>(
+                selection,
+                window,
+                Some(&token),
+                |_| {
+                    received += 1;
+                    token.cancel();
+                    Ok(())
+                },
+            );
+            assert_eq!(received, 1, "cancellation stops delivery");
+            assert!(
+                matches!(cancelled, Err(CatalogError::Cancelled)),
+                "original cancellation"
+            );
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -141,39 +203,80 @@ fn compare_values(
     order: &[u32],
     original: &LoadoutVisitSummary,
 ) -> TestResult {
-    let mut values_order = Vec::new();
-    let values = compact.values_only().visit_slot_owners_parallel(
+    let view = compact.values_only();
+    let mut serial = Vec::new();
+    let mut surveyed = Vec::new();
+    let first =
+        view.visit_slot_owners_parallel(selection, window, None, |owner| -> TestResult {
+            compare_value_owner(canonical, owner)?;
+            serial.push((owner.record_index, owner.observed_issues));
+            Ok(())
+        })?;
+    let caller = thread::current().id();
+    let second = view.visit_slot_owners_with_parallel_survey(
         selection,
         window,
         None,
-        |actual| -> TestResult {
-            values_order.push(actual.record_index);
-            let one = [actual.record_index];
-            let snapshot = canonical.visit_loadout_owners_parallel(
-                LoadoutOwnerSelection::RecordIndices(&one),
-                NonZeroUsize::MIN,
-                None,
-                |owner| {
-                    assert_eq!(actual.entity_guid, owner.entity_guid, "values-only GUID");
-                    assert_eq!(actual.entity_kind, owner.entity_kind, "values-only kind");
-                    compare_slots(actual.slots, owner)
-                },
-            )?;
-            assert_eq!(snapshot.owner_count, 1, "one physical source");
+        |owner| -> TestResult {
+            assert_eq!(
+                thread::current().id(),
+                caller,
+                "visitor stays on the caller"
+            );
+            compare_value_owner(canonical, owner)?;
+            surveyed.push((owner.record_index, owner.observed_issues));
             Ok(())
         },
     )?;
-    assert_eq!(values_order, order, "values-only order");
-    assert_eq!(
-        values.owner_count, original.owner_count,
-        "values-only owners"
+    assert!(
+        serial
+            .iter()
+            .map(|(index, _)| *index)
+            .eq(order.iter().copied()),
+        "values-only order"
     );
-    assert_eq!(values.row_count, original.row_count, "values-only rows");
+    assert_eq!(surveyed, serial, "same order and resolution issues");
+    assert_eq!(second.selection, first.selection, "physical diagnostics");
     assert_eq!(
-        values.missing_record_indices,
-        [u32::MAX],
-        "values-only misses"
+        second.failed_roots, first.failed_roots,
+        "failed resolutions"
     );
+    assert_eq!(
+        second.owners_with_issues, first.owners_with_issues,
+        "issue count"
+    );
+    for values in [first, second] {
+        assert_eq!(
+            values.owner_count, original.owner_count,
+            "values-only owners"
+        );
+        assert_eq!(values.row_count, original.row_count, "values-only rows");
+        assert_eq!(
+            values.missing_record_indices,
+            [u32::MAX],
+            "values-only misses"
+        );
+    }
+    Ok(())
+}
+
+fn compare_value_owner(
+    canonical: &ParsedCatalogQueries<'_>,
+    actual: &SlotValueOwner<'_>,
+) -> TestResult {
+    assert!(actual.resolution_error.is_none(), "readable fixture owner");
+    let one = [actual.record_index];
+    let snapshot = canonical.visit_loadout_owners_parallel(
+        LoadoutOwnerSelection::RecordIndices(&one),
+        NonZeroUsize::MIN,
+        None,
+        |owner| {
+            assert_eq!(actual.entity_guid, owner.entity_guid, "values-only GUID");
+            assert_eq!(actual.entity_kind, owner.entity_kind, "values-only kind");
+            compare_slots(actual.slots, owner)
+        },
+    )?;
+    assert_eq!(snapshot.owner_count, 1, "one physical source");
     Ok(())
 }
 

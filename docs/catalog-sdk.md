@@ -1233,6 +1233,13 @@ The view skips field origins and dependency assessment before projection. It use
 the same physical selection, owner ordering, slot layout and bounded read-ahead.
 It leaves the session and concurrent calls unchanged.
 
+For a broad Item selection, `parsed.values_only().visit_slot_owners_with_parallel_survey`
+can also survey Item declarations in parallel. Pass the same arguments as for
+`visit_slot_owners_parallel`. The survey respects the window and uses at most
+eight workers. A window of one keeps the survey serial. Concurrent readers can
+compete for these workers. Measure the combined workload before switching.
+Both methods deliver owners on the calling thread in catalog order.
+
 The callback receives a `SlotValueOwner`. A failed root has a `resolution_error`.
 An Item with no resolved ports may have no row even when resolving the root
 succeeded. A Ship with no ports has a present empty slice. An unresolved
