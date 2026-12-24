@@ -1,13 +1,59 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, SourceLocation, SourceUseRole};
+use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
-use super::CatalogRecordSelection;
 use super::plan::{Lookup, Plan};
 use super::read::{self, Retention};
+use super::{CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection};
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::mission_intros::test_fixture as fixture;
+use crate::options::CatalogStage;
+use crate::variants::observation::Observer;
+
+#[test]
+fn contract_values_skip_field_inspections_and_retain_reverse_failures() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(
+            r"Data\Game2.dcb",
+            fixture::unreadable_outside_body_database(),
+        ))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let observer = Observer::default();
+    let stage = CatalogStage::ExportHealth;
+    let _ = observer.phase(stage);
+    let selection = CatalogRecordSelection::RecordIndex(1);
+    let checked = parsed
+        .with_contract_summaries_and_ship_spawns(selection, None, |view| view.rows().len())?;
+    assert!(checked > 0);
+    let initial = observer.phase(stage).ok_or("checked survey")?;
+    assert!(initial.reads.inspections > 0);
+    let (rows, failures) = parsed
+        .values_only()
+        .with_contract_summaries_and_ship_spawns(selection, None, |view| {
+            (
+                view.rows().len(),
+                view.summaries()
+                    .selection
+                    .survey_failures
+                    .iter()
+                    .map(|failure| failure.record().index())
+                    .collect::<Vec<_>>(),
+            )
+        })?;
+    assert_eq!(rows, checked);
+    assert_eq!(failures, [2]);
+    let values = observer.phase(stage).ok_or("unassessed survey")?;
+    assert_eq!(values.reads.inspections, 0);
+    Ok(())
+}
 
 #[test]
 fn failed_reverse_owner_retains_its_original_header_selectors() -> TestResult {

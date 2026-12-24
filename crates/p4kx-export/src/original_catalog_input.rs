@@ -16,6 +16,7 @@ use super::OriginalRecordScope;
 pub(crate) struct OriginalCatalogInput<'read, 'source> {
     forge: &'read DataForge<'source>,
     origins: &'read CatalogOrigins,
+    requested_diagnostics: bool,
 }
 
 impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
@@ -23,7 +24,11 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
         forge: &'read DataForge<'source>,
         origins: &'read CatalogOrigins,
     ) -> Self {
-        Self { forge, origins }
+        Self {
+            forge,
+            origins,
+            requested_diagnostics: false,
+        }
     }
 
     pub(crate) const fn forge(&self) -> &'read DataForge<'source> {
@@ -32,6 +37,21 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
 
     pub(crate) const fn origins(&self) -> &'read CatalogOrigins {
         self.origins
+    }
+
+    pub(crate) const fn collects_evidence(&self) -> bool {
+        matches!(self.origins.uses.evidence_mode(), EvidenceMode::Checked)
+    }
+
+    /// Keeps diagnostic examples exposed by a query independently of field origins.
+    #[must_use]
+    pub(in crate::build) const fn with_field_diagnostics(mut self) -> Self {
+        self.requested_diagnostics = true;
+        self
+    }
+
+    pub(crate) const fn collects_field_diagnostics(&self) -> bool {
+        self.requested_diagnostics || self.collects_evidence()
     }
 
     /// Rejects a Forge other than the original admitted input.
@@ -78,7 +98,7 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
         &self,
         index: u16,
     ) -> Result<(Result<&str, ValueError>, Option<SourceUse>), CatalogError> {
-        let checked = self.origins.uses.evidence_mode() == EvidenceMode::Checked;
+        let checked = self.collects_evidence();
         if !checked && let Some(name) = self.struct_name(index) {
             return Ok((Ok(name), None));
         }
@@ -95,7 +115,7 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
             Some(declaration) => declaration_name(declaration.name())?,
             None => Err(ValueError::UnknownEnum { index }),
         };
-        let checked = self.origins.uses.evidence_mode() == EvidenceMode::Checked;
+        let checked = self.collects_evidence();
         if name.is_ok() && !checked {
             return Ok((name, None));
         }

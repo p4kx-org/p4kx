@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceUses, SourceValue, Value};
+use p4kx_extraction::{SourceUse, SourceUseRole, SourceUses, SourceValue};
 
 use crate::catalog_read::original::{OriginalValueFact, OriginalValuePart};
 use crate::contract_facts::{FactLayer, Stated};
@@ -35,12 +35,7 @@ impl Evidence {
         &mut self,
         fact: &OriginalValueFact<'_, '_, '_>,
     ) -> Result<(), CatalogError> {
-        let role = if matches!(fact.value(), Value::Error(_)) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        };
-        self.retain(fact.observe(OriginalValuePart::Value, role)?)
+        fact.observe_selection(|used| self.retain(used))
     }
 
     pub(super) fn retain(&mut self, used: SourceUse) -> Result<(), CatalogError> {
@@ -69,6 +64,20 @@ impl Evidence {
     }
 }
 
+pub(crate) fn consult(
+    uses: &mut Vec<SourceUse>,
+    fact: &OriginalValueFact<'_, '_, '_>,
+) -> Result<(), CatalogError> {
+    fact.observe_selection(|used| retain(uses, used))
+}
+
+pub(crate) fn retain(uses: &mut Vec<SourceUse>, source: SourceUse) -> Result<(), CatalogError> {
+    uses.try_reserve(1)
+        .map_err(CatalogError::SourceUseAllocation)?;
+    uses.push(source);
+    Ok(())
+}
+
 pub(crate) fn extend(into: &mut Vec<SourceUse>, inputs: &[SourceUse]) -> Result<(), CatalogError> {
     into.try_reserve(inputs.len())
         .map_err(CatalogError::SourceUseAllocation)?;
@@ -80,7 +89,7 @@ pub(crate) fn extend(into: &mut Vec<SourceUse>, inputs: &[SourceUse]) -> Result<
 pub(super) struct Selected<T> {
     value: T,
     layer: FactLayer,
-    datum: SourceUse,
+    datum: Option<SourceUse>,
 }
 
 impl<T> Selected<T> {
@@ -90,7 +99,10 @@ impl<T> Selected<T> {
         fact: &OriginalValueFact<'_, '_, '_>,
         role: SourceUseRole,
     ) -> Result<Self, CatalogError> {
-        let datum = fact.observe(OriginalValuePart::Value, role)?;
+        let datum = fact
+            .collects_evidence()
+            .then(|| fact.observe(OriginalValuePart::Value, role))
+            .transpose()?;
         Ok(Self {
             value,
             layer,
@@ -100,8 +112,11 @@ impl<T> Selected<T> {
 }
 
 impl Selected<bool> {
-    pub(super) fn template(value: bool, datum: SourceUse) -> Result<Self, CatalogError> {
-        if datum.role() != SourceUseRole::Payload {
+    pub(super) fn template(value: bool, datum: Option<SourceUse>) -> Result<Self, CatalogError> {
+        if datum
+            .as_ref()
+            .is_some_and(|used| used.role() != SourceUseRole::Payload)
+        {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         Ok(Self {
@@ -154,10 +169,12 @@ impl<T: Copy> Choice<T> {
         let value = if let Some(selected) = &self.selected {
             let mut inputs = Vec::new();
             extend(&mut inputs, selectors)?;
-            inputs
-                .try_reserve(1)
-                .map_err(CatalogError::SourceUseAllocation)?;
-            inputs.push(selected.datum.clone());
+            if let Some(datum) = &selected.datum {
+                inputs
+                    .try_reserve(1)
+                    .map_err(CatalogError::SourceUseAllocation)?;
+                inputs.push(datum.clone());
+            }
             sources.value(SourceValue::Present(selected.value), &inputs, complete)
         } else {
             sources.value(no_value(complete), selectors, complete)

@@ -99,7 +99,7 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
                     return Ok(false);
                 };
                 let fact = self.fact(first)?;
-                retain(selection_use(fact)?)?;
+                fact.observe_selection(&mut retain)?;
                 fact
             }
             Value::Struct(_) => outcomes,
@@ -122,10 +122,14 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         retain: &mut impl FnMut(SourceUse) -> Result<(), CatalogError>,
     ) -> Result<Option<&OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
         let Some((_, fact)) = self.field(Some(owner), name)? else {
-            retain(self.survey(Some(owner))?)?;
+            if self.collects_evidence() {
+                retain(self.survey(Some(owner))?)?;
+            }
             return Ok(None);
         };
-        retain(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?)?;
+        if self.collects_evidence() {
+            retain(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?)?;
+        }
         Ok(Some(fact))
     }
 
@@ -138,7 +142,7 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
     ) -> Result<Option<&OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
         let fact = self.observe_field_declaration(owner, name, retain)?;
         if let Some(fact) = fact {
-            retain(selection_use(fact)?)?;
+            fact.observe_selection(retain)?;
         }
         Ok(fact)
     }
@@ -153,7 +157,9 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         let Some(fact) = self.observe_field_selection(owner, name, &mut retain)? else {
             return Ok(None);
         };
-        self.first_struct_observed(fact, |value| retain(selection_use(self.fact(value)?)?))
+        self.first_struct_observed(fact, |value| {
+            self.fact(value)?.observe_selection(&mut retain)
+        })
     }
 
     fn element(
@@ -169,13 +175,4 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             },
         )
     }
-}
-
-fn selection_use(fact: &OriginalValueFact<'_, '_, '_>) -> Result<SourceUse, CatalogError> {
-    let role = if matches!(fact.value(), Value::Error(_)) {
-        SourceUseRole::Attempted
-    } else {
-        SourceUseRole::Selector
-    };
-    fact.observe(OriginalValuePart::Value, role)
 }

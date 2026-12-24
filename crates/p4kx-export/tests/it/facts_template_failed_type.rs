@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, with_contract_summaries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, with_contract_summaries,
 };
 use p4kx_extraction::DataForge;
 use p4kx_testkit::{TestRecord, TestStruct};
@@ -99,6 +99,30 @@ fn header(used: &Json, index: u32, field: &str, role: &str) -> bool {
 #[test]
 fn summary_marks_a_template_with_unreadable_type() -> TestResult {
     let (_folder, archive) = commodity_v3_fixture::open_bytes(fixture()?, DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session
+        .parsed(None)?
+        .values_only()
+        .with_contract_summaries(
+            CatalogRecordSelection::RecordIndex(CONTROL_GENERATOR),
+            None,
+            |snapshot| -> TestResult {
+                let row = snapshot
+                    .rows
+                    .iter()
+                    .find(|row| row.debug_name == Some("OtherFailedRecord"))
+                    .ok_or("selected contract")?;
+                let share = serde_json::to_value(&row.can_be_shared)?;
+                for member in ["value", "layer"] {
+                    assert_eq!(
+                        share.get(member),
+                        Some(&json!({"state":"unreadable","value":null,"evidence":"unassessed"}))
+                    );
+                }
+                Ok(())
+            },
+        )??;
     with_contract_summaries(
         &archive,
         CatalogRecordSelection::RecordIndex(CONTROL_GENERATOR),

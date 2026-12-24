@@ -92,10 +92,12 @@ fn build<'source>(
     plan: &mut Plan<'source>,
     trees: &mut TreeBuilder<'source>,
 ) -> Result<Option<p4kx_extraction::RecordTree<'source>>, CatalogError> {
-    plan.coverage
-        .dependencies
-        .surveyed_generators
-        .push(record.index());
+    if input.collects_evidence() {
+        plan.coverage
+            .dependencies
+            .surveyed_generators
+            .push(record.index());
+    }
     match trees.build(record) {
         Ok(tree) => Ok(Some(tree)),
         Err(error) => {
@@ -126,10 +128,12 @@ fn select_dependencies<'source>(
             .ok_or(crate::ExportAccountingError::ConflictingSourceDatum)?;
         match trees.build(&record) {
             Ok(tree) => {
-                plan.coverage
-                    .dependencies
-                    .related_generators
-                    .push(candidate.index);
+                if input.collects_evidence() {
+                    plan.coverage
+                        .dependencies
+                        .related_generators
+                        .push(candidate.index);
+                }
                 plan.generators.insert(candidate.index, tree);
             }
             Err(error) => plan.failed_survey(&record, input, Box::new(error))?,

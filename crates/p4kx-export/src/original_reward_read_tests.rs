@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, SourceInventory, SourceLocation, SourceUseRole, Value};
+use p4kx_extraction::{
+    EvidenceMode, RecordTree, SourceInventory, SourceLocation, SourceUseRole, SourceUses,
+    SourceValue, Value,
+};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::Value as Json;
 
@@ -13,6 +16,30 @@ use crate::record_observation::RecordObservation;
 use crate::{CatalogError, ExportAccountingError};
 
 const GUID: u128 = 0xd910_0000_0000_4000_8000_0000_0000_0001;
+
+#[test]
+fn contract_values_keep_nominal_reward_identity_without_successful_uses() -> TestResult {
+    let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&fixture(), sources, |input| {
+        let record = input.forge().record(1).ok_or("second reward")?;
+        let admission = RecordObservation::capture(input, &record)?;
+        let reward = RewardRead::from_tree(input, &admission, &record.tree()?, None)?;
+        assert!(reward.origin.is_none());
+        let mut uses = Vec::new();
+        assert!(matches!(
+            reward.retain_nominal(input, (record.guid(), 0), &mut uses),
+            Err(CatalogError::Accounting(
+                ExportAccountingError::ConflictingSourceDatum
+            ))
+        ));
+        assert_eq!(
+            reward.retain_nominal(input, (record.guid(), record.index()), &mut uses)?,
+            SourceValue::Present(9)
+        );
+        assert!(uses.is_empty());
+        Ok(())
+    })
+}
 
 #[test]
 fn physical_reward_selection_rejects_equal_guid_alternative_and_defers_payload() -> TestResult {

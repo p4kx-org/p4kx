@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
 
-use super::{CatalogLanguageSelection, ContractSnapshot, plan, with_parsed};
+use super::{CatalogLanguageSelection, ContractSnapshot, plan};
 use crate::CatalogError;
 use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries};
 
@@ -98,16 +98,6 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ContractSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                plan::Lookup::Logical(key),
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        self.details(plan::Lookup::Logical(key), cancel, inspect)
     }
 }

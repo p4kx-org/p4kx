@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use p4kx_extraction::{
-    EvidenceMode, SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue,
-    is_placeholder_key,
+    SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue, is_placeholder_key,
 };
 
 #[path = "catalog_protected_key.rs"]
@@ -41,7 +40,13 @@ struct Pending<'source> {
     key: &'source str,
     payloads: Vec<SourceUse>,
     selectors: Vec<SourceUse>,
-    lookup: Option<Lookup>,
+    lookup: PendingLookup,
+}
+
+#[derive(Clone, Copy)]
+enum PendingLookup {
+    Checked(Lookup),
+    Unassessed { looked_up: bool },
 }
 
 #[derive(Default)]
@@ -147,18 +152,8 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         let &Value::Locale(key) = fact.value() else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
-        if self.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
-            let mut state = crate::export_evidence_lock::lock(&self.registry.state)?;
-            state
-                .pending
-                .entry((domain, key))
-                .or_insert_with(|| Pending {
-                    key,
-                    payloads: Vec::new(),
-                    selectors: Vec::new(),
-                    lookup: None,
-                });
-            drop(state);
+        if !self.original.collects_evidence() {
+            self.register_value(domain, key, !is_placeholder_key(key))?;
             return Ok(identifier(domain, key));
         }
         let payload = fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?;
@@ -188,6 +183,9 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     ) -> Result<SourcedValue<GameTextRef>, CatalogError> {
         match fields.field(owner, name)? {
             Some((_, fact)) => self.description_fact(fact),
+            None if !fields.collects_evidence() => {
+                Ok(fields.sources().value(SourceValue::Absent, &[], false))
+            }
             None => Ok(fields
                 .sources()
                 .value(SourceValue::Absent, &[fields.survey(owner)?], true)),
@@ -208,10 +206,34 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         &self,
         key: ProtectedKey<'source>,
     ) -> Result<SourcedValue<GameTextRef>, CatalogError> {
-        key.map(&self.origins().uses, |key, payload, selector| {
-            self.register_uses(Domain::GameText, key, payload, selector)?;
+        key.map(&self.origins().uses, |key, registration| {
+            if let Some((payload, selector)) = registration {
+                self.register_uses(Domain::GameText, key, payload, selector)?;
+            } else {
+                self.register_value(Domain::GameText, key, !is_placeholder_key(key))?;
+            }
             Ok(GameTextRef(game_text_identifier(key)))
         })
+    }
+
+    fn register_value(
+        &self,
+        domain: Domain,
+        key: &'source str,
+        looked_up: bool,
+    ) -> Result<(), CatalogError> {
+        let mut state = crate::export_evidence_lock::lock(&self.registry.state)?;
+        state
+            .pending
+            .entry((domain, key))
+            .or_insert_with(|| Pending {
+                key,
+                payloads: Vec::new(),
+                selectors: Vec::new(),
+                lookup: PendingLookup::Unassessed { looked_up },
+            });
+        drop(state);
+        Ok(())
     }
 
     fn register(
@@ -221,6 +243,9 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         record_index: u32,
         field: &str,
     ) -> Result<(), CatalogError> {
+        if !self.original.collects_evidence() {
+            return self.register_value(domain, key, !is_placeholder_key(key));
+        }
         let payload = self.origins().dataforge.at(
             SourceLocation::DataForge {
                 record_index,
@@ -242,7 +267,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     pub(crate) fn mission_key<T>(
         &self,
         key: &MissionKey<'source>,
-        render: impl FnOnce(&Translations<'source>, &SelectedKey) -> Result<T, CatalogError>,
+        render: impl FnOnce(&Translations<'source>, Option<&SelectedKey>) -> Result<T, CatalogError>,
     ) -> Result<(GameTextRef, T), CatalogError> {
         self.mission_key_fallible(key, render)
     }
@@ -250,18 +275,22 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     pub(crate) fn mission_key_fallible<T, E: From<CatalogError>>(
         &self,
         key: &MissionKey<'source>,
-        render: impl FnOnce(&Translations<'source>, &SelectedKey) -> Result<T, E>,
+        render: impl FnOnce(&Translations<'source>, Option<&SelectedKey>) -> Result<T, E>,
     ) -> Result<(GameTextRef, T), E> {
         let observed = key.retain(self.origins())?;
         let translations = self.translations(key.text);
-        let value = render(&translations, &observed)?;
-        self.insert_pending(
-            Domain::GameText,
-            key.text,
-            observed.payload,
-            observed.selector,
-            Lookup::from_projection(&translations),
-        )?;
+        let value = render(&translations, observed.as_ref())?;
+        if let Some(observed) = observed {
+            self.insert_pending(
+                Domain::GameText,
+                key.text,
+                observed.payload,
+                observed.selector,
+                Lookup::from_projection(&translations),
+            )?;
+        } else {
+            self.register_value(Domain::GameText, key.text, true)?;
+        }
         Ok((GameTextRef(game_text_identifier(key.text)), value))
     }
 
@@ -282,8 +311,10 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
             let lookup = if placeholder {
                 Lookup::Placeholder
             } else {
-                row.lookup
-                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?
+                let PendingLookup::Checked(lookup) = row.lookup else {
+                    return Err(ExportAccountingError::ConflictingSourceDatum.into());
+                };
+                lookup
             };
             lookup.recount(self.texts);
             coverage.record(owner, lookup);
@@ -330,7 +361,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
                 key,
                 payloads: Vec::new(),
                 selectors: Vec::new(),
-                lookup: Some(lookup),
+                lookup: PendingLookup::Checked(lookup),
             });
         row.payloads.push(payload);
         row.selectors.push(selector);

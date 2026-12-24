@@ -67,6 +67,29 @@ pub(crate) struct GeneratorProjection<'read> {
     pub(crate) tags: &'read TagTree,
 }
 
+impl GeneratorProjection<'_> {
+    fn inspect<'source>(
+        self,
+        input: &OriginalCatalogInput<'_, 'source>,
+        admission: &RecordObservation<'_, 'source>,
+        tree: &RecordTree<'source>,
+    ) -> Result<ExportLedger, CatalogError> {
+        if !input.collects_evidence() {
+            admission.check_tree(tree)?;
+            crate::catalog_query_session::checkpoint(self.cancel)?;
+            return Ok(ExportLedger::default());
+        }
+        crate::export_field_walk::inspect_observed(
+            Some(input),
+            tree,
+            admission,
+            Some(Kind::Contracts),
+            self.role,
+            self.cancel,
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum GeneratorFacets {
     All,
@@ -116,14 +139,7 @@ pub(crate) fn project_observed<'source>(
         facets,
         ..
     } = options;
-    let mut ledger = crate::export_field_walk::inspect_observed(
-        Some(input),
-        tree,
-        admission,
-        Some(Kind::Contracts),
-        role,
-        cancel,
-    )?;
+    let mut ledger = options.inspect(input, admission, tree)?;
     let scope = input.record_scope(admission.record(), tree)?;
     let GeneratorSource { fields, arena } = facets.source(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&fields, input, admission)?;

@@ -54,8 +54,14 @@ fn split_points<'scope, 'read, 'source>(
     capture: &dyn FieldCapture<'source>,
     notes: &mut Vec<FieldError>,
 ) -> Result<SourcedValue<bool>, CatalogError> {
-    let kind = owner.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?;
+    let kind = owner
+        .collects_evidence()
+        .then(|| owner.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector))
+        .transpose()?;
     let Some((_, fact)) = fields.field(Some(owner), FIELD)? else {
+        let Some(kind) = kind else {
+            return Ok(fields.sources().value(SourceValue::Absent, &[], false));
+        };
         let survey = fields.survey(Some(owner))?;
         return Ok(fields
             .sources()
@@ -92,13 +98,15 @@ fn split_points<'scope, 'read, 'source>(
         SourceUseRole::Selector
     };
     let mut datum = fact.bind(OriginalValuePart::Value, state, role, true)?;
-    datum.contribute(kind);
-    for part in [
-        OriginalValuePart::FieldName,
-        OriginalValuePart::DataType,
-        OriginalValuePart::IsArray,
-    ] {
-        datum.contribute(fact.observe(part, SourceUseRole::Selector)?);
+    if let Some(kind) = kind {
+        datum.contribute(kind);
+        for part in [
+            OriginalValuePart::FieldName,
+            OriginalValuePart::DataType,
+            OriginalValuePart::IsArray,
+        ] {
+            datum.contribute(fact.observe(part, SourceUseRole::Selector)?);
+        }
     }
     Ok(datum.into_cell(fields.sources()))
 }

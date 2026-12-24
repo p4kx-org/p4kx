@@ -5,6 +5,7 @@ use p4kx_extraction::{Field, SourceLocation, SourceUse, SourceUseRole, Value, Va
 
 use super::super::tokens::{OriginalValueEdge, OriginalValuePart};
 use super::OriginalValueSite;
+use crate::build::original_input::ProjectedTarget;
 use crate::catalog_read::original::OriginalRecordScope;
 
 /// One retained occurrence minted only by its own admitted live value site.
@@ -75,6 +76,21 @@ impl<'scope, 'read, 'source> OriginalValueFact<'scope, 'read, 'source> {
             return Err(p4kx_extraction::SourceEvidenceError::ForeignEvidence.into());
         }
         Ok(())
+    }
+
+    /// Validates the original nominal target and keeps its selectors for checked projections.
+    pub(crate) fn projected_target<'input>(
+        &self,
+        input: &'input crate::build::original_input::OriginalCatalogInput<'_, '_>,
+    ) -> Result<ProjectedTarget<'input>, crate::CatalogError> {
+        self.check_input(input)?;
+        let (target, observed) = input.projected_struct_name(self.field().storage().target())?;
+        Ok((
+            target,
+            observed
+                .map(|used| self.declaration_selectors(used))
+                .transpose()?,
+        ))
     }
 
     /// Observes the exact nominal Struct target and its original declaration selectors.

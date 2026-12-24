@@ -210,7 +210,9 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         let mission_type = selected_mission_type(levels, template_data, broker);
         let mut field_origins = found.origins;
         let (calculated, origin) = rewards.calculated_on_success;
-        origins::add(&mut field_origins, "/hasCalculatedRewardOnSuccess", origin)?;
+        if fields.collects_evidence() {
+            origins::add(&mut field_origins, "/hasCalculatedRewardOnSuccess", origin)?;
+        }
         let standing_requirements =
             shared
                 .standing

@@ -73,6 +73,16 @@ pub(crate) fn generator() -> TestRecord {
     .value("generators", array(vec![TestValue::Struct(handler)]))
 }
 
+fn open_archive(forge: Vec<u8>) -> TestResult<(tempfile::TempDir, Archive)> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("Data.p4k");
+    ArchiveBuilder::v2()
+        .entry(TestEntry::zstd("Data/Game2.dcb", forge).encrypted())
+        .write_to(&path)?;
+    let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
+    Ok((folder, archive))
+}
+
 pub(crate) fn with_catalog_parity<T>(
     inspect: impl FnOnce(&Value, ContractSnapshot<'_>) -> TestResult<T>,
 ) -> TestResult<T> {
@@ -86,12 +96,7 @@ pub(crate) fn with_catalog_parity<T>(
             DataForgeBuilder::record,
         )
         .build();
-    let folder = tempfile::tempdir()?;
-    let path = folder.path().join("Data.p4k");
-    ArchiveBuilder::v2()
-        .entry(TestEntry::zstd("Data/Game2.dcb", forge).encrypted())
-        .write_to(&path)?;
-    let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
+    let (_folder, archive) = open_archive(forge)?;
     let input = DataForgeEntry::read(&archive)?;
     let catalogs = FixtureCatalogs::build(&archive, &input, CatalogOptions::new(UNIX_EPOCH))?;
     CatalogQuerySession::from_entry(
@@ -254,4 +259,119 @@ fn wire_value(value: &impl Serialize) -> serde_json::Result<Value> {
 #[test]
 fn physical_generator_reaches_the_normal_spawn_projections() -> TestResult {
     with_catalog_parity(|_, _| Ok(()))
+}
+
+fn ship_template() -> DataForgeBuilder {
+    let contract = TestInstance::new("CareerContract")
+        .value("id", TestValue::Guid(CONTRACT))
+        .value("template", super::reference(super::TEMPLATE));
+    let handler = TestInstance::new("ContractGeneratorHandler_Career")
+        .value("contracts", array(vec![TestValue::Struct(contract)]));
+    let owner = TestRecord::new(
+        GENERATOR,
+        "ContractGenerator",
+        "ContractGenerator.Ships",
+        "libs/foundry/records/contracts/contractgenerator/ships.xml",
+    )
+    .value("generators", array(vec![TestValue::Struct(handler)]));
+    let template = TestRecord::new(
+        super::TEMPLATE,
+        "ContractTemplate",
+        "ContractTemplate.Ships",
+        "libs/foundry/records/contracts/contracttemplates/ships.xml",
+    )
+    .value(
+        "contractProperties",
+        array(vec![ships("Wave", "", Some(3))]),
+    );
+    structures::structures(DataForgeBuilder::new().version(8))
+        .record(owner)
+        .record(template)
+}
+
+#[test]
+fn unreadable_parent_name_keeps_the_child_tag_projection_failure() -> TestResult {
+    let root = TestRecord::new(super::TAG_ROOT, "Tag", "Tag.Root", super::TAG_PATH)
+        .value(
+            "tagName",
+            TestValue::Raw((u32::MAX - 1).to_le_bytes().to_vec()),
+        )
+        .value("legacyGUID", TestValue::UInt32(u32::MAX))
+        .value("children", array(vec![super::reference(super::TAG_SHIP)]));
+    let database = TestRecord::new(
+        super::DATABASE,
+        "TagDatabase",
+        "TagDatabase.Root",
+        super::TAG_PATH,
+    )
+    .value("tags", array(vec![super::reference(super::TAG_ROOT)]));
+    let forge = ship_template()
+        .record(database)
+        .record(root)
+        .record(super::tag(super::TAG_SHIP, "Ship", Vec::new()));
+    let (_folder, archive) = open_archive(forge.build())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    parsed.with_contract_summaries_and_ship_spawns(all, None, |checked| {
+        let failures = &checked.summaries().coverage.projection_failures;
+        assert!(
+            !failures.is_empty(),
+            "the parent makes the selected path unreadable"
+        );
+        parsed
+            .values_only()
+            .with_contract_summaries_and_ship_spawns(all, None, |values| {
+                assert_eq!(
+                    &values.summaries().selection.projection_failures,
+                    failures,
+                    "same failed projection"
+                );
+                assert_eq!(
+                    values.rows().len(),
+                    checked.rows().len(),
+                    "same selected contracts"
+                );
+                assert_eq!(
+                    values.ship_spawns().len(),
+                    checked.ship_spawns().len(),
+                    "same retained spawn pools"
+                );
+            })
+    })??;
+    Ok(())
+}
+
+#[test]
+fn contract_values_keep_template_spawns_with_a_dangling_ship_tag() -> TestResult {
+    let (_folder, archive) = open_archive(ship_template().build())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let expected = parsed.with_contract_summaries_and_ship_spawns(all, None, |view| {
+        assert!(
+            view.summaries().coverage.projection_failures.is_empty(),
+            "GUID fallback is usable"
+        );
+        assert_eq!(view.ship_spawns().len(), 1, "one ship pool");
+        assert_eq!(view.rows().len(), 1, "one physical contract");
+        serde_json::to_value(view.ship_spawns())
+    })??;
+    parsed
+        .values_only()
+        .with_contract_summaries_and_ship_spawns(all, None, |view| -> TestResult {
+            assert!(
+                view.summaries().selection.projection_failures.is_empty(),
+                "same GUID fallback"
+            );
+            assert_eq!(view.rows().len(), 1, "one physical contract");
+            assert_eq!(
+                serde_json::to_value(view.ship_spawns())?,
+                expected,
+                "same pool"
+            );
+            Ok(())
+        })?
 }

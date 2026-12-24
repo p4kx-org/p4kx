@@ -261,7 +261,9 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let mut evidence = Evidence::default();
         let Some((_, fact)) = self.fields.field(Some(owner), "template")? else {
-            evidence.retain(self.fields.survey(Some(owner))?)?;
+            if self.fields.collects_evidence() {
+                evidence.retain(self.fields.survey(Some(owner))?)?;
+            }
             return Ok(TemplateCaller {
                 guid: None,
                 evidence,
@@ -317,7 +319,9 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
             evidence.consult(fact)?;
             return Ok(Some(fact));
         }
-        evidence.retain(self.fields.survey(Some(parent))?)?;
+        if self.fields.collects_evidence() {
+            evidence.retain(self.fields.survey(Some(parent))?)?;
+        }
         Ok(None)
     }
 

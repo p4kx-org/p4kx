@@ -175,11 +175,7 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         read: impl FnOnce(Fact<'fields, 'scope, 'read, 'source>) -> Result<SourceValue<T>, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         let Some((_, fact)) = self.fields.field(Some(self.owner), name)? else {
-            let survey = self.fields.survey(Some(self.owner))?;
-            return Ok(self
-                .fields
-                .sources()
-                .value(SourceValue::Absent, &[survey], true));
+            return self.absent(self.owner);
         };
         cell(self.fields, fact, member_use, read)
     }
@@ -208,15 +204,26 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         self.fields.check_cancel()?;
         if matches!(item.value(), Value::Struct(_)) {
             let Some((_, fact)) = self.fields.field(Some(item), "value")? else {
-                let survey = self.fields.survey(Some(item))?;
-                return Ok(self
-                    .fields
-                    .sources()
-                    .value(SourceValue::Absent, &[survey], true));
+                return self.absent(item);
             };
             return cell(self.fields, fact, MemberUse::Payload, |fact| Ok(flag(fact)));
         }
         cell(self.fields, item, MemberUse::Payload, |fact| Ok(flag(fact)))
+    }
+
+    fn absent<T>(
+        &self,
+        owner: Fact<'fields, 'scope, 'read, 'source>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        let survey = self
+            .fields
+            .collects_evidence()
+            .then(|| self.fields.survey(Some(owner)))
+            .transpose()?;
+        Ok(self
+            .fields
+            .sources()
+            .value(SourceValue::Absent, survey.as_slice(), survey.is_some()))
     }
 }
 
@@ -235,11 +242,16 @@ fn cell<'fields, 'scope, 'read, 'source, T>(
         (MemberUse::Payload, SourceValue::Present(_)) => SourceUseRole::Payload,
         _ => SourceUseRole::Selector,
     };
-    let declared = fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?;
+    let declared = fact
+        .collects_evidence()
+        .then(|| fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector))
+        .transpose()?;
     let mut bound = fact.bind(OriginalValuePart::Value, state, role, true)?;
-    bound.contribute(declared);
-    if matches!(member_use, MemberUse::WeakPointerSelector) {
-        bound.contribute(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+    if let Some(declared) = declared {
+        bound.contribute(declared);
+        if matches!(member_use, MemberUse::WeakPointerSelector) {
+            bound.contribute(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+        }
     }
     Ok(bound.into_cell(fields.sources()))
 }

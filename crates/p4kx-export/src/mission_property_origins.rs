@@ -45,6 +45,10 @@ pub(crate) fn declaration<'source>(
     fields: &OriginalFlowFields<'_, '_, 'source>,
     property: &StructValue<'source>,
 ) -> Result<Origins, CatalogError> {
+    if !fields.collects_evidence() {
+        fields.owner_of(property)?;
+        return Ok(Origins::new());
+    }
     let mut origins = Origins::from([
         (
             "/variable".to_owned(),
@@ -85,6 +89,10 @@ pub(crate) fn string_option<'source>(
     fields: &OriginalFlowFields<'_, '_, 'source>,
     option: &StructValue<'source>,
 ) -> Result<Origins, CatalogError> {
+    if !fields.collects_evidence() {
+        fields.owner_of(option)?;
+        return Ok(Origins::new());
+    }
     let mut origins = Origins::new();
     for (path, name) in [
         ("/value", "value"),

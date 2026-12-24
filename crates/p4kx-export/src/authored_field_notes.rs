@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{EvidenceMode, SourceValue, StructValue, Value, ValueError};
+use p4kx_extraction::{SourceValue, StructValue, Value, ValueError};
 
 use super::{Fact, Observed};
 use crate::source_fields::{FieldError, FieldViolation};
@@ -18,7 +18,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         source: &StructValue<'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<SourceValue<T>, CatalogError> {
-        if fact.collects_evidence() {
+        if self.input.collects_field_diagnostics() {
             notes.push(self.variant_note(fact, source, |source_type, field| {
                 FieldError::Unsupported { source_type, field }
             })?);
@@ -37,7 +37,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
             .owner
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let structure = self.structure()?;
-        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+        if !self.input.collects_field_diagnostics() {
             return Ok(());
         }
         notes.push(self.variant_note(owner, structure, |source_type, field| {
@@ -99,7 +99,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
     }
 
     fn diagnostic_path(&self, value: &Value<'source>) -> Result<Option<String>, CatalogError> {
-        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+        if !self.input.collects_field_diagnostics() {
             self.check_projected_field(value)?;
             return Ok(None);
         }

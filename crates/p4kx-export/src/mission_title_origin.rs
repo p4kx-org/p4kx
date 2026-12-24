@@ -98,7 +98,7 @@ pub(crate) fn project<'read, 'source>(
                     locale,
                     language,
                     key: key.text,
-                    selector: &evidence.selector,
+                    selector: evidence.map(|used| &used.selector),
                 };
                 let rendered = input.render(text.as_ref(), &selected.decisions, resolve, cancel)?;
                 translations.insert(language.code(), rendered.value);
@@ -178,7 +178,7 @@ struct LanguageInputs<'read, 'catalog, 'source> {
     locale: &'read CatalogLocaleInput,
     language: Language,
     key: &'source str,
-    selector: &'read SourceUse,
+    selector: Option<&'read SourceUse>,
 }
 
 impl<'source> LanguageInputs<'_, '_, 'source> {
@@ -191,7 +191,9 @@ impl<'source> LanguageInputs<'_, '_, 'source> {
     ) -> Result<RenderedLanguage<'source>, ReadError> {
         let mut used = Consulted::new(decisions)?;
         let state = LookupState::read(text);
-        state.retain(self.locale, self.language, self.selector, used.uses_mut())?;
+        if let Some(selector) = self.selector {
+            state.retain(self.locale, self.language, selector, used.uses_mut())?;
+        }
         let mut item_tokens = Vec::new();
         let value = if let Some(text) = text.filter(|text| !text.display.is_empty()) {
             SourceValue::Present(self.expand(
@@ -228,11 +230,13 @@ impl<'source> LanguageInputs<'_, '_, 'source> {
         let mut key_selectors = HashMap::new();
         let mut localise = |key: &'source str| {
             let text = self.projection.legacy_texts().project(self.language, key);
-            let state = LookupState::read(text.as_ref());
-            lookups
-                .try_reserve(1)
-                .map_err(CatalogError::MissionTextAllocation)?;
-            lookups.insert(AsciiKey::locale(key), state);
+            if self.selector.is_some() {
+                let state = LookupState::read(text.as_ref());
+                lookups
+                    .try_reserve(1)
+                    .map_err(CatalogError::MissionTextAllocation)?;
+                lookups.insert(AsciiKey::locale(key), state);
+            }
             Ok(text
                 .map(|text| text.display)
                 .filter(|text| !text.is_empty()))
@@ -254,16 +258,17 @@ impl<'source> LanguageInputs<'_, '_, 'source> {
                 Some(
                     ResolvedToken::Key(key) | ResolvedToken::ItemKey(SelectedItemKey { key, .. }),
                 ) => {
-                    let selector = key.selector(self.projection.origins())?;
-                    keys.try_reserve(1)
-                        .map_err(CatalogError::SourceUseAllocation)?;
-                    key_selectors
-                        .try_reserve(1)
-                        .map_err(CatalogError::SourceUseAllocation)?;
-                    key_selectors
-                        .entry(AsciiKey::locale(key.text))
-                        .or_insert_with(|| selector.clone());
-                    keys.push((key.text, selector));
+                    if let Some(selector) = key.selector(self.projection.origins())? {
+                        keys.try_reserve(1)
+                            .map_err(CatalogError::SourceUseAllocation)?;
+                        key_selectors
+                            .try_reserve(1)
+                            .map_err(CatalogError::SourceUseAllocation)?;
+                        key_selectors
+                            .entry(AsciiKey::locale(key.text))
+                            .or_insert_with(|| selector.clone());
+                        keys.push((key.text, selector));
+                    }
                     Some(Token::Key(key.text))
                 }
                 Some(ResolvedToken::Runtime(label)) => Some(Token::Placeholder(label)),
@@ -310,14 +315,21 @@ impl<'source> LanguageInputs<'_, '_, 'source> {
         resolve: &mut Resolve<'_, 'read, 'source>,
         item_tokens: &mut Vec<ItemToken>,
     ) -> Result<(), ReadError> {
-        let token_selector = if AsciiKey::locale(source_key) == AsciiKey::locale(self.key) {
-            self.selector
-        } else {
-            nested_selector.ok_or(CatalogError::MissionTextPlan)?
-        };
         let origins = self.projection.origins();
         let mut original = Vec::new();
-        LookupState::Display.retain(self.locale, self.language, token_selector, &mut original)?;
+        if let Some(selector) = self.selector {
+            let token_selector = if AsciiKey::locale(source_key) == AsciiKey::locale(self.key) {
+                selector
+            } else {
+                nested_selector.ok_or(CatalogError::MissionTextPlan)?
+            };
+            LookupState::Display.retain(
+                self.locale,
+                self.language,
+                token_selector,
+                &mut original,
+            )?;
+        }
         let mut selected = Consulted::new(&original)?;
         let outcome = match resolve(name, variant, &mut selected)? {
             Some(ResolvedToken::ItemKey(SelectedItemKey {
@@ -331,7 +343,9 @@ impl<'source> LanguageInputs<'_, '_, 'source> {
                     .legacy_texts()
                     .project(self.language, key.text);
                 let state = LookupState::read(projected.as_ref());
-                state.retain(self.locale, self.language, &selector, selected.uses_mut())?;
+                if let Some(selector) = selector {
+                    state.retain(self.locale, self.language, &selector, selected.uses_mut())?;
+                }
                 match state {
                     LookupState::Display => ItemTokenOutcome::preview(guid, record_index),
                     _ => ItemTokenOutcome::Unresolved {

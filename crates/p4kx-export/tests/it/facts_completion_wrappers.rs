@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ContractKey};
+use p4kx_extraction::SourceValueState;
 use p4kx_testkit::{TestInstance, TestStruct, TestType, TestValue};
 use serde_json::json;
 
@@ -81,5 +83,34 @@ fn malformed_availability_and_unreadable_tag_wrapper_retain_distinct_states() ->
     let list = origin::cell(contract, REQUIRED, "unreadable")?;
     assert_eq!(list.get("sourceSetComplete"), Some(&json!(false)));
     assert_eq!(list.get("containsEncryptedSource"), Some(&json!(true)));
+    let session = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let key = ContractKey::new(health_origin_fixture::guid(GATED).parse()?, None);
+    session.parsed(None)?.values_only().with_contract_summary(
+        key,
+        None,
+        |snapshot| -> TestResult {
+            let [row] = snapshot.rows.as_slice() else {
+                return Err("one gated contract".into());
+            };
+            assert_eq!(row.completion_selection_complete.value(), Some(&false));
+            let [group] = row
+                .completion_requirements
+                .value()
+                .ok_or("readable groups")?
+                .as_slice()
+            else {
+                return Err("one surviving completion group".into());
+            };
+            assert_eq!(
+                group.required_completed_contract_tags.state(),
+                SourceValueState::Unreadable
+            );
+            Ok(())
+        },
+    )??;
     origin::closure(&catalog)
 }

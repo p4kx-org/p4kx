@@ -183,12 +183,14 @@ impl<'fields, 'scope, 'read, 'source> ContractOwner<'fields, 'scope, 'read, 'sou
         let sub_contract_guid = if let Some(sub) = sub {
             identity(self.fields, sub)?
         } else {
-            let selector = self
-                .contract
-                .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
-            self.fields
-                .sources()
-                .value(SourceValue::Absent, &[selector], true)
+            self.contract
+                .bind(
+                    OriginalValuePart::Value,
+                    SourceValue::Absent,
+                    SourceUseRole::Selector,
+                    true,
+                )?
+                .into_cell(self.fields.sources())
         };
         Ok(ContractSelection {
             source: ContractOccurrence {

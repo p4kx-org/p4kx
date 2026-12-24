@@ -5,7 +5,8 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 
 use p4kx_extraction::{
-    PhysicalSourceRef, SourceEvidenceError, SourceScope, SourceUses, StructValue, Value,
+    EvidenceMode, PhysicalSourceRef, SourceEvidenceError, SourceScope, SourceUses, StructValue,
+    Value,
 };
 
 use super::OriginalFlowFields;
@@ -25,6 +26,10 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
 
     pub(crate) const fn sources(&self) -> &SourceUses {
         self.scope.sources()
+    }
+
+    pub(crate) const fn collects_evidence(&self) -> bool {
+        matches!(self.sources().evidence_mode(), EvidenceMode::Checked)
     }
 
     pub(crate) fn check_context(

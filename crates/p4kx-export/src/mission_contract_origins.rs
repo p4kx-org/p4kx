@@ -79,12 +79,7 @@ impl Selection {
         &mut self,
         fact: &OriginalValueFact<'_, '_, '_>,
     ) -> Result<(), CatalogError> {
-        let role = if matches!(fact.value(), Value::Error(_)) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        };
-        self.retain(fact.observe(OriginalValuePart::Value, role)?)
+        fact.observe_selection(|used| self.retain(used))
     }
 
     pub(crate) fn scalar<'source>(
@@ -120,6 +115,9 @@ pub(crate) fn handler_index<'source>(
     let slot = fields
         .owner_of(handler)?
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    if !fields.collects_evidence() {
+        return Ok(fields.sources().origin(&[], false));
+    }
     Ok(fields.sources().origin(
         &[
             array.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?,
@@ -155,6 +153,9 @@ impl<'source> MissionEntrySource<'_, 'source> {
         fields: &OriginalFlowFields<'_, '_, 'source>,
         preview: &FieldOrigin,
     ) -> Result<FieldOrigins, CatalogError> {
+        if !fields.collects_evidence() {
+            return Ok(FieldOrigins::new());
+        }
         let index = handler_index(fields, self.handler)?;
         let mut origins = FieldOrigins::new();
         add(&mut origins, "/handlerIndex", index)?;

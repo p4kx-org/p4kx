@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, SourcePayload, with_contracts,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, SourcePayload,
+    with_contracts,
 };
 use p4kx_extraction::DataForge;
 
@@ -87,6 +88,20 @@ fn contract_sdk_real_typed_uses_report_only_the_actual_failed_dependency() -> Te
             .tree()
             .expect_err("the required dependency body is actually unreadable");
         let (_folder, archive) = commodity_v3_fixture::open_bytes(bytes, DcbOrigin::Plain)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        session.parsed(None)?.values_only().with_contracts(
+            CatalogRecordSelection::RecordIndex(0),
+            None,
+            |snapshot| -> TestResult {
+                let [failure] = snapshot.selection.forward_failures.as_slice() else {
+                    return Err("one failed dependency in the unassessed query".into());
+                };
+                assert_eq!(failure.record().index(), expected);
+                assert_eq!(failure.canonical_error(), Some(&original));
+                Ok(())
+            },
+        )??;
         with_contracts(
             &archive,
             CatalogRecordSelection::RecordIndex(0),

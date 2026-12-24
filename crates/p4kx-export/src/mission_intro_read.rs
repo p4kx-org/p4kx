@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Guid, SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
-    StructValue, Value, ValueError,
+    Guid, PhysicalSourceRef, SharedFieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue, StructValue, Value, ValueError,
 };
 
 use crate::catalog_read::original::{
@@ -39,12 +39,7 @@ impl Evidence {
         &mut self,
         fact: &OriginalValueFact<'_, '_, '_>,
     ) -> Result<(), CatalogError> {
-        let role = if matches!(fact.value(), Value::Error(_)) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        };
-        self.retain(fact.observe(OriginalValuePart::Value, role)?)
+        fact.observe_selection(|used| self.retain(used))
     }
 
     pub(super) fn extend(&mut self, other: &Self) -> Result<(), CatalogError> {
@@ -155,10 +150,15 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         evidence: &mut Evidence,
     ) -> Result<Option<Fact<'fields, 'scope, 'read, 'source>>, CatalogError> {
         let Some((_, fact)) = self.fields.field(parent, name)? else {
-            evidence.retain(self.fields.survey(parent)?)?;
+            if self.fields.collects_evidence() {
+                evidence.retain(self.fields.survey(parent)?)?;
+            }
             return Ok(None);
         };
-        evidence.retain(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?)?;
+        if fact.collects_evidence() {
+            evidence
+                .retain(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?)?;
+        }
         Ok(Some(fact))
     }
 
@@ -187,25 +187,41 @@ pub(super) struct Tag<'fact, 'scope, 'read, 'source> {
     selected: OriginalDatum<Guid>,
 }
 
-impl Tag<'_, '_, '_, '_> {
-    pub(super) fn lookup(self, sources: &SourceUses) -> Result<Lookup, CatalogError> {
-        let caller = self
-            .observed
-            .caller()
-            .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+impl<'scope, 'read, 'source> Tag<'_, 'scope, 'read, 'source> {
+    pub(super) fn lookup(
+        self,
+        reader: &Reader<'_, 'scope, 'read, 'source>,
+    ) -> Result<Lookup, CatalogError> {
+        let caller = self.observed.caller();
+        reader.fields.span(caller)?;
+        let key = if caller.collects_evidence() {
+            let selector = caller.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+            LookupKey::Caller(selector.reference().clone())
+        } else {
+            LookupKey::Tag(self.guid)
+        };
         Ok(Lookup {
-            caller,
-            sources: sources.clone(),
+            key,
+            source: reader.fields.input_ref().clone(),
+            sources: reader.sources().clone(),
             selected: self.selected,
             guid: self.guid,
         })
     }
 }
 
-/// The exact authored Reference that selects an intro grant lookup.
+/// Within one grant table, only checked results depend on the exact caller.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum LookupKey {
+    Caller(SourceUseRef),
+    Tag(Guid),
+}
+
+/// An admitted intro reference and its source binding.
 #[derive(Debug, Clone)]
 pub(super) struct Lookup {
-    pub(super) caller: SourceUse,
+    pub(super) key: LookupKey,
+    pub(super) source: PhysicalSourceRef,
     pub(super) sources: SourceUses,
     pub(super) guid: Guid,
     selected: OriginalDatum<Guid>,
@@ -225,10 +241,12 @@ pub(super) fn tag<'fact, 'scope, 'read, 'source>(
         fact.value(),
         Value::Error(ValueError::DanglingReference { .. })
     ) {
-        evidence.retain(fact.observe(
-            OriginalValuePart::Error(OriginalErrorParameter::Guid),
-            SourceUseRole::Selector,
-        )?)?;
+        if fact.collects_evidence() {
+            evidence.retain(fact.observe(
+                OriginalValuePart::Error(OriginalErrorParameter::Guid),
+                SourceUseRole::Selector,
+            )?)?;
+        }
         return Ok(None);
     }
     let Some(guid) = record_fields::record_reference(fact.value()) else {

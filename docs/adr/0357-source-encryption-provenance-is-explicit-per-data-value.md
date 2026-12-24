@@ -94,8 +94,8 @@ physical proof inventories belong to the Full Catalog export.
 A caller may explicitly choose the values-only view for resolved slots,
 standalone Store slugs, the Ship index and Ship sources with or without Store
 slugs, the part index, physical equipment components and their related
-definition queries, equipment records, facilities and cargo grids on a parsed
-SDK session.
+definition queries, equipment records, facilities, cargo grids and Contract
+details and summaries on a parsed SDK session.
 It preserves physical selection, language and ordering. Both Ship views report
 observed cargo, unresolved branches and root failures without certifying
 storage totals. Ship source values include insurance, descriptive texts,
@@ -114,6 +114,15 @@ For weapon action recoil, procedural animations and clips, and actor recoil
 configurations and modifiers, the values-only view selects each definition
 by its own physical Record type. A resolved clip or modifier link identifies
 a target. It does not certify that the target body is readable.
+
+Contract queries retain the owner survey needed to resolve duplicate rows,
+intro grants and property aliases. They follow actual dependencies and retain
+read failures, shadowed candidates and diagnostics. The combined summary and
+Ship view derives links and pools from the same winning rows. Values-only
+Contract queries keep the field diagnostics exposed by the SDK, including
+the original examples for rejected declarations. They skip optional field
+inspections, relative origin maps and dependency coverage lists. A contract's
+completion requirement state remains independent of source-set completeness.
 
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
