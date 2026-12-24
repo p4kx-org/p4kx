@@ -181,22 +181,25 @@ impl Volumes {
             {
                 return Err(ReducedError::IncompleteScope(PATH));
             }
-            let Some(link) = installed
-                .get(position.port_ordinals())
-                .and_then(Option::as_ref)
-            else {
-                totals.invalidate();
-                complete = false;
-                continue;
+            let amount = match installed.get(position.port_ordinals()) {
+                Some(Some(link)) => {
+                    encrypted = cell::merge_encryption(encrypted, link.placement_encrypted);
+                    encrypted = cell::merge_encryption(
+                        encrypted,
+                        link.grid.mining_only.contains_encrypted_source,
+                    );
+                    if let Some(capacity) = &link.grid.capacity {
+                        encrypted = cell::merge_encryption(
+                            encrypted,
+                            capacity.scu.contains_encrypted_source,
+                        );
+                    }
+                    mount.amount(link.grid)
+                }
+                Some(None) => None,
+                None => mount.unplaced_crafting(),
             };
-            encrypted = cell::merge_encryption(encrypted, link.placement_encrypted);
-            encrypted =
-                cell::merge_encryption(encrypted, link.grid.mining_only.contains_encrypted_source);
-            if let Some(capacity) = &link.grid.capacity {
-                encrypted =
-                    cell::merge_encryption(encrypted, capacity.scu.contains_encrypted_source);
-            }
-            let Some((amount, purpose)) = mount.amount(link.grid) else {
+            let Some((amount, purpose)) = amount else {
                 totals.invalidate();
                 complete = false;
                 continue;
@@ -218,6 +221,16 @@ impl Volumes {
 }
 
 impl Mount {
+    fn unplaced_crafting(&self) -> Option<(f64, CargoPurpose)> {
+        let CargoPurpose::Crafting = self.purpose.value? else {
+            return None;
+        };
+        self.attachment_index?;
+        self.attachment_guid?;
+        self.inventory_index?;
+        Some((self.capacity_scu.value?, CargoPurpose::Crafting))
+    }
+
     fn amount(&self, grid: &GridFacts) -> Option<(f64, CargoPurpose)> {
         let capacity = grid.capacity.as_ref()?;
         let amount = self.capacity_scu.value?;
@@ -234,6 +247,10 @@ impl Mount {
         .then_some((amount, purpose))
     }
 }
+
+#[cfg(test)]
+#[path = "ship_cargo_live_tests.rs"]
+mod live_tests;
 
 #[cfg(test)]
 #[path = "freight_tests.rs"]
