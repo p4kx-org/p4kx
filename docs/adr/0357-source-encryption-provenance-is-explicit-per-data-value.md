@@ -115,6 +115,12 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Crafting station, ship mount, global configuration, dismantle and harvestable
+provider queries allow the same explicit opt-in. The view retains physical
+aliases, nested mount ordinals, duration conversions and the actual entity
+selectors used to reach mining parameters. Resolver and dependency coverage
+remain unassessed, including on an empty resolved Loadout.
+
 The opt-in also covers canonical Item visits, fleet-backed default mounts
 and Item storage. The reader retains physical variant candidates, mount
 occurrences, resolver failures and storage links. Derived storage fields

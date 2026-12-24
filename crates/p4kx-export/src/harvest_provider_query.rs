@@ -6,7 +6,7 @@ use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, So
 use super::unlocalized_record_query;
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, OwnedRecordValues, ParsedCatalogQueries, ValuesOnly,
 };
 use crate::catalog_query_session::CatalogQuerySource;
 use crate::catalog_v3::catalog_harvest_modules::harvest_provider::{
@@ -98,6 +98,41 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<HarvestableProviderPresetSnapshot, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
             read(archive, entry, forge, selection, cancel)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads provider definitions and selected mining parameters without assessing dependencies.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn read_harvestable_provider_presets(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+    ) -> Result<OwnedRecordValues<HarvestableProviderPreset>, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let dependencies = ProviderDependencies::for_rows();
+            unlocalized_record_query::read_values(
+                archive,
+                entry,
+                forge,
+                Kind::HarvestableProviderPresets,
+                selection,
+                cancel,
+                |tree, input, admission| {
+                    let (row, _) = harvest_provider::read(
+                        tree,
+                        input.forge(),
+                        input,
+                        admission,
+                        cancel,
+                        &dependencies,
+                    )?;
+                    Ok(row)
+                },
+            )
         })
     }
 }

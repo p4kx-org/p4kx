@@ -3,77 +3,64 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, CancelToken, CanonicalReadObserver, DataForge};
+use p4kx_extraction::{CancelToken, CanonicalReadObserver, DataForge};
 
-use super::CraftingGlobalSnapshot;
+use super::CraftingGlobalConfiguration;
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_queries::CatalogRecordSelection;
-use crate::catalog_queries::unlocalized_record_query::plan::Plan;
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_queries::unlocalized_record_query::plan::{self, Plan};
+use crate::catalog_queries::values_only::Batch;
+use crate::catalog_query_session;
 use crate::catalog_v3::crafting_global;
 use crate::crafting_records::GLOBALS;
 use crate::record_observation::RecordObservation;
 
-pub(super) fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+pub(super) fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(CraftingGlobalSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    Query {
-        archive,
-        entry,
+) -> Result<Batch<'source, CraftingGlobalConfiguration<'source>>, CatalogError> {
+    project_observed(forge, origins, selection, cancel, None)
+}
+
+pub(super) fn project_observed<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    observer: Option<Arc<dyn CanonicalReadObserver>>,
+) -> Result<Batch<'source, CraftingGlobalConfiguration<'source>>, CatalogError> {
+    let input = OriginalCatalogInput::new(forge, origins);
+    let mut rows = Vec::new();
+    let coverage = Plan::visit_with::<CatalogError>(
         forge,
         selection,
         cancel,
-    }
-    .run(None, inspect)
-}
-
-pub(super) struct Query<'query> {
-    pub(super) archive: &'query Archive,
-    pub(super) entry: CatalogQuerySource<'query>,
-    pub(super) forge: &'query DataForge<'query>,
-    pub(super) selection: CatalogRecordSelection,
-    pub(super) cancel: Option<&'query CancelToken>,
-}
-
-impl Query<'_> {
-    pub(super) fn run<T>(
-        self,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-        inspect: impl FnOnce(CraftingGlobalSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        let mut plan = Plan::read_rule(self.forge, GLOBALS, self.selection, self.cancel, observer)?;
-        let origins = self.entry.records(self.archive)?;
-        let input = OriginalCatalogInput::new(self.forge, &origins);
-        let mut rows = Vec::new();
-        for owner in plan.owners {
-            checkpoint(self.cancel)?;
-            let admission = RecordObservation::capture(&input, &owner.record)?;
-            let read = crafting_global::read(&owner.tree, &input, &admission, self.cancel)?;
-            if !read.complete
-                || read
-                    .notes
-                    .iter()
-                    .any(|note| note.description().issue.blocks_projection())
+        observer,
+        |record, _, coverage| Ok(plan::rule_allows(record, GLOBALS, coverage)),
+        |owner, coverage| {
+            catalog_query_session::checkpoint(cancel)?;
+            let admission = RecordObservation::project(&input, &owner.record)?;
+            let read = crafting_global::read(&owner.tree, &input, &admission, cancel)?;
+            if input.collects_evidence()
+                && (!read.complete
+                    || read
+                        .notes
+                        .iter()
+                        .any(|note| note.description().issue.blocks_projection()))
             {
-                plan.coverage.incomplete_fields.push(owner.record.index());
+                coverage.incomplete_fields.push(owner.record.index());
             }
             rows.push(read.prepared);
-        }
-        let table = crafting_global::table(self.forge, rows);
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(CraftingGlobalSnapshot {
-            build: self.archive.build().cloned(),
-            availability: table.availability,
-            rows: table.rows,
-            source_inventory,
-            coverage: plan.coverage,
-        }))
-    }
+            Ok(())
+        },
+    )?;
+    Ok(Batch::unlocalized(
+        crafting_global::table(forge, rows),
+        coverage,
+        (),
+    ))
 }

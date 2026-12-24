@@ -5,7 +5,8 @@ use p4kx_extraction::{CancelToken, DataForge, RecordTree, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{authored_fields::Observed, prepared_definition::PreparedDefinition};
+use super::authored_fields::Observed;
+use super::prepared_definition::PreparedDefinition;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::CapturedNumber;
@@ -91,13 +92,18 @@ pub(crate) const fn candidate(kind: Kind) -> bool {
     )
 }
 
+#[must_use]
+pub(crate) fn declared(tree: &RecordTree<'_>) -> bool {
+    component_occurrence(tree, CRAFTER_STRUCT).is_some()
+}
+
 pub(crate) fn prepare<'source>(
     tree: &RecordTree<'source>,
     input: &OriginalCatalogInput<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<Option<(PreparedCrafter<'source>, Vec<FieldError>)>, CatalogError> {
-    if component_occurrence(tree, CRAFTER_STRUCT).is_none() {
+    if !declared(tree) {
         return Ok(None);
     }
     PreparedDefinition::read_original(tree, input, admission, cancel, |source, fields, notes| {

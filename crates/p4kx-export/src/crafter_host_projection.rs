@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::iter::Enumerate;
 use std::slice::Iter;
 
+use p4kx_assembly::{Attachment, EntityNode};
 use p4kx_extraction::{
     CancelToken, DataForge, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
 };
@@ -12,7 +13,6 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::crafter_definition::PreparedCrafter;
-use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_table::CatalogTable;
@@ -25,6 +25,7 @@ use crate::loadout::staging::StagedLoadouts;
 use crate::record_header_field::RecordHeaderField;
 use crate::scan::CRAFTER_STRUCT;
 use crate::schema_fields::every_field_required;
+use crate::{CatalogError, ExportAccountingError};
 
 /// A physical host ship and crafter linked by the ship's resolved default Loadout.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -106,6 +107,58 @@ pub(crate) fn project_loadout(
     is_crafter: impl FnMut(u32) -> Result<bool, CatalogError>,
 ) -> Result<Vec<CrafterHost>, CatalogError> {
     project_join(&LoadoutJoin::from(loadout), origins, cancel, is_crafter)
+}
+
+/// Collects only the physical identities and positions reached by the resolved ship.
+pub(crate) fn project_values(
+    root: &EntityNode,
+    sources: &SourceUses,
+    cancel: Option<&CancelToken>,
+    mut is_crafter: impl FnMut(u32) -> Result<bool, CatalogError>,
+) -> Result<Vec<CrafterHost>, CatalogError> {
+    let ship = root
+        .record_index()
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let mut groups = BTreeMap::new();
+    root.try_visit_indexed_ports::<CatalogError>(|_, route, ordinals| {
+        checkpoint(cancel)?;
+        let port = route
+            .last()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let Attachment::Entity(child) = port.attachment() else {
+            return Ok(());
+        };
+        let Some(index) = child.record_index() else {
+            return Ok(());
+        };
+        if !is_crafter(index)? {
+            return Ok(());
+        }
+        let position = LoadoutPosition::from_port_ordinals(ship, ordinals)?;
+        groups
+            .entry(index)
+            .or_insert_with(|| CrafterHost {
+                ship_guid: sources.value(
+                    SourceValue::Present(CatalogGuid(root.guid())),
+                    &[],
+                    false,
+                ),
+                ship_record_index: sources.value(SourceValue::Present(ship), &[], false),
+                crafter: AttachmentIdentity {
+                    target_guid: sources.value(
+                        SourceValue::Present(CatalogGuid(child.guid())),
+                        &[],
+                        false,
+                    ),
+                    target_record_index: sources.value(SourceValue::Present(index), &[], false),
+                },
+                mount_positions: Vec::new(),
+            })
+            .mount_positions
+            .push(sources.value(SourceValue::Present(position), &[], false));
+        Ok(())
+    })?;
+    Ok(groups.into_values().collect())
 }
 
 fn project_join(

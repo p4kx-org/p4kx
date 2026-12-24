@@ -3,22 +3,24 @@
 
 use std::collections::HashMap;
 
+use p4kx_assembly::EntityNode;
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory, SourceValueState,
-    TreeBuilder,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, SourceInventory,
+    SourceValueState, TreeBuilder,
 };
 
-use super::read::Query;
-use super::{LoadoutDependencyCoverage, scope};
+use super::LoadoutDependencyCoverage;
+use super::read::{Query, ResolverInputs};
+use super::scope::{self, Scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::crafting::read_station;
 use crate::catalog_queries::unlocalized_record_query::plan::{crafter_admission, read_owner};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, DatasetAvailability,
-    ParsedCatalogQueries,
+    ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
 use crate::catalog_query_session::checkpoint;
-use crate::catalog_v3::industry_modules::crafter_host_projection;
+use crate::catalog_v3::industry_modules::{crafter_definition, crafter_host_projection};
 use crate::contract_loadout::Loadout;
 use crate::scan::CRAFTER_STRUCT;
 use crate::{CatalogError, ExportAccountingError};
@@ -119,11 +121,85 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+/// Physical station mounts without field origins or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct CrafterHostValues {
+    /// Build of the input Archive.
+    pub build: Option<Build>,
+    /// Presence of the crafter component family.
+    pub availability: DatasetAvailability,
+    /// Loadout state of the selected ship, independent of the number of mounts.
+    pub host_state: SourceValueState,
+    /// Stations in physical order with mount positions in traversal order.
+    pub rows: Vec<CrafterHost>,
+    /// Physical selection of the requested ship.
+    pub loadout_selection: ValueSelection,
+    /// Physical selection of the reached crafter candidates.
+    pub crafter_selection: ValueSelection,
+    /// Field origins and dependency coverage are unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Resolves stations in one physical ship without assessing field origins or dependencies.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn read_crafter_hosts(
+        &self,
+        ship_record_index: u32,
+        cancel: Option<&CancelToken>,
+    ) -> Result<CrafterHostValues, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let Scope { wanted, coverage } = scope::read_ship(forge, ship_record_index, cancel)?;
+            let mut candidates = CatalogRecordCoverage::default();
+            let (host_state, rows) = match wanted.as_slice() {
+                [ship] => {
+                    let resolver = ResolverInputs::new(archive, forge);
+                    match resolver.resolve_values(*ship, cancel)? {
+                        Ok(root) => {
+                            let rows = mounts(
+                                Host::Values(&root),
+                                forge,
+                                &input,
+                                cancel,
+                                &mut candidates,
+                            )?;
+                            (SourceValueState::Present, rows)
+                        }
+                        Err(_) => (SourceValueState::Unreadable, Vec::new()),
+                    }
+                }
+                [] if coverage.unreadable_headers.is_empty() => {
+                    (SourceValueState::Absent, Vec::new())
+                }
+                [] => (SourceValueState::Unreadable, Vec::new()),
+                _ => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
+            };
+            let availability =
+                DatasetAvailability::from_source_declarations(forge, |name| name == CRAFTER_STRUCT);
+            Ok(CrafterHostValues {
+                build: archive.build().cloned(),
+                availability,
+                host_state,
+                rows,
+                loadout_selection: ValueSelection::physical(coverage),
+                crafter_selection: ValueSelection::physical(candidates),
+                evidence: EvidenceStatus::Unassessed,
+            })
+        })
+    }
+}
+
 fn selected(
     query: &Query<'_>,
     ship_record_index: u32,
 ) -> Result<CrafterHostSnapshot, CatalogError> {
-    let scope::Scope {
+    let Scope {
         wanted,
         coverage: mut loadout_coverage,
     } = scope::read_ship(query.forge, ship_record_index, query.cancel)?;
@@ -135,7 +211,7 @@ fn selected(
         [loadout] => {
             let input = OriginalCatalogInput::new(query.forge, &origins);
             let rows = mounts(
-                loadout,
+                Host::Checked(loadout),
                 query.forge,
                 &input,
                 query.cancel,
@@ -167,8 +243,14 @@ fn selected(
     })
 }
 
+#[derive(Clone, Copy)]
+enum Host<'host> {
+    Checked(&'host Loadout),
+    Values(&'host EntityNode),
+}
+
 fn mounts<'source>(
-    loadout: &Loadout,
+    host: Host<'_>,
     forge: &'source DataForge<'source>,
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
@@ -177,7 +259,7 @@ fn mounts<'source>(
     let mut admits = crafter_admission(forge, cancel)?;
     let mut cache = HashMap::new();
     let mut trees = TreeBuilder::new();
-    crafter_host_projection::project_loadout(loadout, input.origins(), cancel, |index| {
+    let is_crafter = |index| {
         if let Some(&present) = cache.get(&index) {
             return Ok(present);
         }
@@ -187,11 +269,25 @@ fn mounts<'source>(
         let present = if admits(&record, &mut trees, coverage)?
             && let Some(owner) = read_owner(&mut trees, &record, coverage)?
         {
-            read_station(&owner, input, cancel, coverage)?.is_some()
+            checkpoint(cancel)?;
+            if input.collects_evidence() {
+                read_station(&owner, input, cancel, coverage)?.is_some()
+            } else {
+                input.record_scope(&record, &owner.tree)?;
+                crafter_definition::declared(&owner.tree)
+            }
         } else {
             false
         };
         cache.insert(index, present);
         Ok(present)
-    })
+    };
+    match host {
+        Host::Checked(loadout) => {
+            crafter_host_projection::project_loadout(loadout, input.origins(), cancel, is_crafter)
+        }
+        Host::Values(root) => {
+            crafter_host_projection::project_values(root, &input.origins().uses, cancel, is_crafter)
+        }
+    }
 }

@@ -916,6 +916,11 @@ provider's actual preset, entity and mining component selectors. It reads no loc
 Starmap or placement payloads. The mining locations query also returns these canonical provider
 rows and adds logical and physical placements.
 
+Use `parsed.values_only().read_harvestable_provider_presets(selection, cancel)`
+for `OwnedRecordValues` with the same override and preset fallback choices.
+Physical selection failures remain visible. Missing mining parameters retain their
+field states. This mode skips the dependency assessment and warning inventory.
+
 ## Mining resource names
 
 The mining-location query includes the `resource_types` reached from its mineable elements.
@@ -3579,6 +3584,10 @@ This query uses the selected process Records, with original referenced target
 headers where applicable. The snapshot's Record coverage distinguishes unreadable
 bodies or incomplete fields in that selection.
 
+The callback of `parsed.values_only().with_dismantle_processes(selection, cancel, inspect)`
+receives `RecordValues` with original time units, converted seconds and physical selection
+failures. Field origins and dependency coverage are unassessed.
+
 ## Original crafting-global configuration
 
 `catalog_queries::crafting::with_global_params` and `with_global_params_from` return borrowed
@@ -3586,6 +3595,10 @@ bodies or incomplete fields in that selection.
 methods are named `with_crafting_global_params`. Each uses the same original reader as
 `configurations.craftingGlobal`; no complete Catalog, Blueprint, resource body or localization
 payload is prepared. A session's unrelated language policy is ignored.
+
+Use `parsed.values_only().with_crafting_global_params(selection, cancel, inspect)` to
+receive `RecordValues` with the same default and exclusion slots and physical selection
+diagnostics. This mode skips the rule evidence and field completeness checks.
 
 `All`, `Guid` and `RecordIndex` select original physical owners. GUID selection retains every
 physical alias. Rows keep canonical textual-GUID/physical-index ordering and expose their complete
@@ -5601,6 +5614,13 @@ Use `crafting::read_crafter_hosts` or the decoded-Entry, session or parsed-view 
 and mount projector serve both the full Catalog and this query. The query reads the selected
 ship's Loadout plus relevant resolver dependencies and attached station candidates. Each physical
 target is checked once. Repeated mounts retain distinct sourced positions in their original order.
+
+On `parsed.values_only()`, use `with_crafters(selection, cancel, inspect)` for
+`RecordValues` or `read_crafter_hosts(ship_record_index, cancel)` for
+`CrafterHostValues`. Both retain physical selection failures and report unassessed evidence.
+The host query resolves one ship, preserves the host state and groups all mount positions
+by physical station. It skips resolver coverage and field attribution. Empty results cannot
+certify that a ship has no station.
 
 A present host state with an empty row list means the selected Loadout resolved. Check
 `loadout_coverage`, `crafter_coverage` and the resolver dependencies before treating the list as

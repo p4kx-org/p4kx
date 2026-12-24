@@ -72,15 +72,6 @@ impl<'source> Plan<'source> {
         )
     }
 
-    pub(in crate::build::catalog_queries) fn read_crafters(
-        forge: &'source DataForge<'source>,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let admits = crafter_admission(forge, cancel)?;
-        Self::read_with(forge, selection, cancel, None, admits)
-    }
-
     pub(in crate::build::catalog_queries) fn visit_items<'selection, E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         component_types: Option<&[&str]>,

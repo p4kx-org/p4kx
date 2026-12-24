@@ -9,7 +9,8 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType};
 
-use super::read::Query;
+use super::read;
+use crate::CatalogError;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::CatalogQuerySource;
 
@@ -162,20 +163,13 @@ fn observe(broken: bool, selection: CatalogRecordSelection) -> TestResult<Observ
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let capture = Arc::new(Capture::default());
-    let query = Query {
-        archive: &archive,
-        entry: CatalogQuerySource::full_for_test(&entry),
-        forge: &forge,
-        selection,
-        cancel: None,
-    };
-    let (rows, coverage) = query.run(Some(capture.clone()), |snapshot| {
-        (snapshot.rows.len(), snapshot.coverage)
-    })?;
+    let origins = CatalogQuerySource::full_for_test(&entry).records(&archive)?;
+    let batch = read::project_observed(&forge, &origins, selection, None, Some(capture.clone()))?;
+    let _inventory = origins.uses.finish_with(|| Ok::<_, CatalogError>(()))?;
     let reads = std::mem::take(&mut *capture.0.lock().map_err(|_| "read observer poisoned")?);
     Ok(Observation {
-        rows,
-        coverage,
+        rows: batch.table.rows.len(),
+        coverage: batch.coverage,
         reads,
     })
 }

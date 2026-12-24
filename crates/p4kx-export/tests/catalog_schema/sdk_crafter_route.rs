@@ -41,6 +41,18 @@ pub(super) fn read() -> TestResult<Route> {
         let [first, second] = snapshot.rows.as_slice() else {
             return Err("exactly two admitted physical crafting owners".into());
         };
+        session.parsed(None)?.values_only().with_crafters(
+            CatalogRecordSelection::All,
+            None,
+            |values| {
+                super::record_values::records(
+                    &snapshot.rows,
+                    snapshot.availability,
+                    &snapshot.coverage,
+                    &values,
+                )
+            },
+        )??;
         verify_primary(first)?;
         assert_eq!(
             first.source().guid().value(),

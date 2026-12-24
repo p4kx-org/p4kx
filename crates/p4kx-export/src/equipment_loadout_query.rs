@@ -17,7 +17,8 @@ pub(super) mod fleet;
 #[path = "equipment_loadout_read.rs"]
 pub(super) mod read;
 pub use crafter_host::{
-    CrafterHost, CrafterHostSnapshot, read_crafter_hosts, read_crafter_hosts_from,
+    CrafterHost, CrafterHostSnapshot, CrafterHostValues, read_crafter_hosts,
+    read_crafter_hosts_from,
 };
 
 #[path = "equipment_loadout_cargo_visit.rs"]

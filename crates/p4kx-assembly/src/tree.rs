@@ -209,8 +209,7 @@ impl EntityNode {
         &self.notes
     }
 
-    /// Returns every port in the tree below this Entity, depth first in port order, with its
-    /// path of port names joined by `/`.
+    /// Returns ports depth first in sibling order, with their names joined by `/`.
     #[must_use]
     pub fn walk(&self) -> Vec<(String, &PortNode)> {
         let mut ports = Vec::new();
@@ -225,6 +224,17 @@ impl EntityNode {
     /// Visits ports in depth-first order with their exact path and containing ports.
     pub fn visit_ports<'node>(&'node self, visit: impl FnMut(&str, &[&'node PortNode])) {
         crate::tree_walk::visit(&self.ports, visit);
+    }
+
+    /// Visits each port in depth-first order with its name path, route and sibling ordinals.
+    ///
+    /// # Errors
+    /// Stops at the first visitor error and returns it.
+    pub fn try_visit_indexed_ports<'node, E>(
+        &'node self,
+        visit: impl FnMut(&str, &[&'node PortNode], &[usize]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        crate::tree_walk::try_visit_indexed(self.ports(), visit)
     }
 
     /// Returns the default Loadout as one entry per port holding something, an Entity or an
