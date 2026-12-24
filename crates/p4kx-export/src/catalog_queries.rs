@@ -150,7 +150,7 @@ pub mod ship_index;
 pub mod slot_owner;
 mod slot_values;
 mod values_only;
-pub use values_only::ValuesOnly;
+pub use values_only::{ValueSelection, ValuesOnly};
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;

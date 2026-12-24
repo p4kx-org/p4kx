@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use p4kx_extraction::{Build, CancelToken, Language, LocalizationNote, SourceInventory};
 
 use super::read::{self, Query};
-use super::rows::{Projector, ReadOptions};
+use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
@@ -168,39 +168,16 @@ impl Query<'_> {
         ) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
         let family = P::FAMILY;
-        let declared_availability = family.availability(self.forge, 0);
-        let options = self.read_options(family, None)?;
-        let languages = self.requested(family);
-        let source_cache = OnceCell::new();
-        let text_cache = OnceCell::new();
         let mut owner_count = 0_usize;
         let mut row_count = 0_usize;
         let mut missing_record_indices = Vec::new();
-        let coverage =
-            scope.visit::<E>(&self, &mut missing_record_indices, |owner, aggregate| {
-                checkpoint(self.cancel)?;
-                let sources = if let Some(sources) = source_cache.get() {
-                    sources
-                } else {
-                    let sources = TextSources::read_languages(self.archive, languages)?;
-                    source_cache.get_or_init(|| sources)
-                };
-                checkpoint(self.cancel)?;
-                let texts = if let Some(texts) = text_cache.get() {
-                    texts
-                } else {
-                    let texts = Texts::parse(sources)?;
-                    text_cache.get_or_init(|| texts)
-                };
+        let (declared_availability, coverage) = self.visit_localized::<E>(
+            family,
+            scope,
+            &mut missing_record_indices,
+            |owner, inputs, aggregate| {
                 let index = owner.record.index();
-                let inputs = OwnerInputs {
-                    sources,
-                    texts,
-                    options: &options,
-                    languages,
-                    declared_availability,
-                };
-                self.visit_equipment_owner::<P, E>(owner, &inputs, |result| {
+                self.visit_equipment_owner::<P, E>(owner, inputs, |result| {
                     owner_count = owner_count.checked_add(1).ok_or_else(counter_overflow)?;
                     row_count = row_count
                         .checked_add(result.rows.len())
@@ -209,10 +186,9 @@ impl Query<'_> {
                         .incomplete_fields
                         .extend_from_slice(&result.coverage.incomplete_fields);
                     inspect(index, result)
-                })?;
-                checkpoint(self.cancel)?;
-                Ok(())
-            })?;
+                })
+            },
+        )?;
         Ok(EquipmentVisitSummary {
             availability: observed_availability(declared_availability, row_count),
             owner_count,
@@ -222,7 +198,52 @@ impl Query<'_> {
         })
     }
 
-    fn visit_equipment_owner<P: Projector, E: From<CatalogError>>(
+    pub(super) fn visit_localized<E: From<CatalogError>>(
+        &self,
+        family: Family,
+        scope: EntityScope<'_>,
+        missing: &mut Vec<u32>,
+        mut visit: impl FnMut(
+            Owner<'_>,
+            &OwnerInputs<'_, '_>,
+            &mut CatalogRecordCoverage,
+        ) -> Result<(), E>,
+    ) -> Result<(DatasetAvailability, CatalogRecordCoverage), E> {
+        let declared_availability = family.availability(self.forge, 0);
+        let options = self.read_options(family, None)?;
+        let languages = self.requested(family);
+        let source_cache = OnceCell::new();
+        let text_cache = OnceCell::new();
+        let coverage = scope.visit::<E>(self, missing, |owner, aggregate| {
+            checkpoint(self.cancel)?;
+            let sources = if let Some(sources) = source_cache.get() {
+                sources
+            } else {
+                let sources = TextSources::read_languages(self.archive, languages)?;
+                source_cache.get_or_init(|| sources)
+            };
+            checkpoint(self.cancel)?;
+            let texts = if let Some(texts) = text_cache.get() {
+                texts
+            } else {
+                let texts = Texts::parse(sources)?;
+                text_cache.get_or_init(|| texts)
+            };
+            let inputs = OwnerInputs {
+                sources,
+                texts,
+                options: &options,
+                languages,
+                declared_availability,
+            };
+            visit(owner, &inputs, aggregate)?;
+            checkpoint(self.cancel)?;
+            Ok(())
+        })?;
+        Ok((declared_availability, coverage))
+    }
+
+    pub(super) fn visit_equipment_owner<P: Projector, E: From<CatalogError>>(
         &self,
         owner: Owner<'_>,
         inputs: &OwnerInputs<'_, '_>,
@@ -305,15 +326,18 @@ impl<'source, Row> OwnerRows<'_, 'source, Row> {
     }
 }
 
-struct OwnerInputs<'scope, 'source> {
-    sources: &'scope TextSources,
-    texts: &'scope Texts<'source>,
+pub(super) struct OwnerInputs<'scope, 'source> {
+    pub(super) sources: &'scope TextSources,
+    pub(super) texts: &'scope Texts<'source>,
     options: &'scope ReadOptions<'source>,
     languages: &'scope [Language],
     declared_availability: DatasetAvailability,
 }
 
-const fn observed_availability(declared: DatasetAvailability, rows: usize) -> DatasetAvailability {
+pub(super) const fn observed_availability(
+    declared: DatasetAvailability,
+    rows: usize,
+) -> DatasetAvailability {
     if rows == 0 {
         declared
     } else {
@@ -321,6 +345,6 @@ const fn observed_availability(declared: DatasetAvailability, rows: usize) -> Da
     }
 }
 
-fn counter_overflow() -> CatalogError {
+pub(super) fn counter_overflow() -> CatalogError {
     ExportAccountingError::CounterOverflow.into()
 }

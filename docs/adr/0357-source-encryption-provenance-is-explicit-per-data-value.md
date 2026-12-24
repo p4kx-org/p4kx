@@ -83,11 +83,14 @@ references, and the marker. Protected text and typed media roles remain explicit
 in the result schema. Field source-use references, source-set completeness and
 physical proof inventories belong to the Full Catalog export.
 
-A caller may explicitly choose the values-only slot view on a parsed SDK session.
-It resolves the same physical owners and attachments without constructing field
-origins or assessing dependency completeness. Its distinct result types carry
-selection diagnostics and root failures. Neither the presence of values nor an
-empty list of failures establishes a complete or unencrypted source set.
+A caller may explicitly choose the values-only view for resolved slots,
+standalone Store slugs and the part index on a parsed SDK session. It preserves physical selection,
+language and ordering. The part index can use the full decoder to resolve
+ambiguous declarations. The view omits optional field attribution and
+dependency assessment from its contract. Its distinct result types carry
+selection diagnostics and, for slots, root failures. Neither the presence of
+values nor an empty list of failures establishes a complete or unencrypted
+source set.
 The choice is local to the view. Archive binding, change detection, access rules,
 cancellation and protected-content policy still apply. The view cannot supply an
 origin receipt, a publication check or a replacement for a checked Catalog.

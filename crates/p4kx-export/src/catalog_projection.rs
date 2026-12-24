@@ -114,7 +114,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
     ) -> Result<SourcedValue<PublicNameRef>, CatalogError> {
         key.try_map(|key| {
             self.register(Domain::PublicName, key, record_index, field)?;
-            Ok(PublicNameRef(identifier(Domain::PublicName, key)))
+            Ok(public_name_identifier(key))
         })
     }
 
@@ -321,6 +321,10 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
         drop(state);
         Ok(())
     }
+}
+
+pub(crate) fn public_name_identifier(key: &str) -> PublicNameRef {
+    PublicNameRef(identifier(Domain::PublicName, key))
 }
 
 pub(crate) fn game_text_identifier(key: &str) -> String {
