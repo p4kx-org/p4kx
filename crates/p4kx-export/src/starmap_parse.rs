@@ -5,6 +5,7 @@ use std::mem;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use p4kx_assembly::ChildContainerPath;
 use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Guid, PathKeys, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
@@ -68,6 +69,7 @@ pub(crate) struct Child {
     pub(crate) record: Option<Guid>,
     /// The path of the external container the Child names.
     pub(crate) external: Option<AuthoredEntryPath>,
+    lossless_shop_selector: bool,
     pub(crate) unresolved_external: Option<Arc<UnresolvedChild>>,
     pub(crate) deferred_external: Option<Box<crate::starmap_containers::unresolved::DeferredChild>>,
     pub(crate) origins: Option<Arc<ChildOrigins>>,
@@ -82,6 +84,16 @@ impl Child {
         path: &AuthoredEntryPath,
         candidates: &[usize],
     ) -> bool {
+        if self.lossless_shop_selector {
+            return candidates.is_empty()
+                && archive.root_directory_entry_count().is_some()
+                && crate::export_archive_health::inventory(archive).is_none()
+                && self
+                    .external
+                    .as_ref()
+                    .is_some_and(|selector| selector.as_str() == path.as_str())
+                && ChildContainerPath::new(path.as_str()).is_some();
+        }
         self.unresolved_external
             .as_ref()
             .is_some_and(|declaration| declaration.proves_missing_target(archive, path, candidates))

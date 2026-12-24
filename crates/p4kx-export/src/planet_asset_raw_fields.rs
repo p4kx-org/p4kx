@@ -28,7 +28,7 @@ pub(crate) fn collect(
 ) -> Result<Vec<RawPlanetAssetMember>, CatalogError> {
     o.additional_fields(|name, token, sources| {
         let name_source = name.observe(SourceUseRole::Payload)?;
-        let token = token_value(token, sources);
+        let token = token_value(token, sources)?;
         Ok(RawPlanetAssetMember {
             name: sources.value(
                 SourceValue::Present(name.raw().to_owned()),
@@ -44,6 +44,13 @@ pub(crate) fn token(node: &SourceNode<'_>) -> SourceValue<String> {
     SourceValue::Present(node.token.raw().to_owned())
 }
 
-fn token_value(node: &SourceNode<'_>, sources: &SourceUses) -> SourcedValue<String> {
-    sources.value(token(node), std::slice::from_ref(&node.payload), true)
+fn token_value(
+    node: &SourceNode<'_>,
+    sources: &SourceUses,
+) -> Result<SourcedValue<String>, CatalogError> {
+    Ok(sources.value(
+        token(node),
+        std::slice::from_ref(node.checked_payload()?),
+        true,
+    ))
 }

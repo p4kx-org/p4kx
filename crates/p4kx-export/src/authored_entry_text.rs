@@ -115,6 +115,20 @@ impl AuthoredEntryText {
         Ok((inputs, self.complete()))
     }
 
+    pub(super) fn single_entry_payload(&self) -> Option<&SourceLocation> {
+        if !self.complete() {
+            return None;
+        }
+        let mut payloads = self
+            .inputs
+            .iter()
+            .filter(|input| input.role == SourceUseRole::Payload);
+        let SelectionInput::Entry(entry) = &payloads.next()?.source else {
+            return None;
+        };
+        payloads.next().is_none().then_some(&entry.location)
+    }
+
     fn complete(&self) -> bool {
         !self.inputs.iter().any(|input| {
             matches!(

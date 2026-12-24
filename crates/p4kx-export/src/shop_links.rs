@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{FieldOrigin, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, FieldOrigin, SourceUses, SourceValue, SourcedValue};
 
 use crate::CatalogError;
 use crate::catalog_v3::starmap_placement::PlacementBinding;
@@ -99,14 +99,17 @@ impl<'starmap> Links<'starmap> {
             let incomplete = sources.value(state, &[], false);
             return Ok(sources.add_value_origins(incomplete, &[location.origin()])?);
         };
+        let outcome = matches
+            .winner
+            .map_or(SourceValue::Invalid, SourceValue::Present);
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(sources.value(outcome, &[], false));
+        }
         let mut origins = vec![location.origin().clone()];
         let mut complete = self.names_complete;
         for candidate in &matches.candidates {
             complete &= candidate.origins(sources, &mut origins)?;
         }
-        let outcome = matches
-            .winner
-            .map_or(SourceValue::Invalid, SourceValue::Present);
         let outcome = sources.value(outcome, &[], complete);
         let originals: Vec<_> = origins.iter().collect();
         Ok(sources.add_value_origins(outcome, &originals)?)

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Archive, CancelToken, Entry};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode};
 
 use crate::CatalogError;
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryXml};
@@ -175,14 +175,19 @@ fn finish(
     let mut components = scan_components(
         archive, container, socpak, &anchors, ledger, cancel, capture,
     )?;
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
     let mut shops = Vec::with_capacity(entity_ids.len());
     for guid in entity_ids {
-        let state = components.resolve(&guid, &anchors)?;
+        let state = components.resolve(&guid, checked.then_some(&anchors))?;
         shops.push((guid, state));
     }
     Ok(PreparedShops {
         shops,
-        guid_receipts: anchors.into_guid_receipts(),
+        guid_receipts: if checked {
+            anchors.into_guid_receipts()
+        } else {
+            GuidReceipts::default()
+        },
         #[cfg(test)]
         soc_findings: components.soc_findings,
         rejected: components.rejected,
@@ -249,12 +254,19 @@ impl Components {
         Ok(())
     }
 
-    fn resolve(&mut self, guid: &str, anchors: &Anchors) -> Result<Component, CatalogError> {
+    fn resolve(
+        &mut self,
+        guid: &str,
+        anchors: Option<&Anchors>,
+    ) -> Result<Component, CatalogError> {
         let states = self.found.get(guid).map_or(&[][..], Vec::as_slice);
         let result = if states.is_empty() {
             Component::NotFound
         } else {
             combined(states)?
+        };
+        let Some(anchors) = anchors else {
+            return Ok(result);
         };
         match &result {
             Component::Conflict => {

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use p4kx_extraction::{Archive, CancelToken, Entry};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode};
 use rayon::prelude::*;
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryXml};
@@ -173,12 +173,12 @@ fn pairs(xml: &EntryXml<'_, '_, '_>, capture: &EntryCapture<'_>) -> Result<Pairs
     while let Some(node) = pending.pop() {
         if node.name().eq_ignore_ascii_case("Object") && attribute(node, "Type") == Some("Entity") {
             let stems = shop_stems(node, xml)?;
-            if !stems.rejected.is_empty() {
+            if stems.invalid {
                 found
                     .failure
                     .get_or_insert("EntityComponentShop.offlineInventory");
             }
-            if !stems.files.is_empty() || !stems.rejected.is_empty() {
+            if !stems.files.is_empty() || stems.invalid {
                 append(&mut found, stems, node, xml, capture)?;
             }
         }
@@ -199,6 +199,9 @@ fn append<'node>(
         found.unattributed_declarations = true;
         return Ok(());
     };
+    if stems.files.is_empty() && stems.rejected.is_empty() {
+        return Ok(());
+    }
     let id = xml
         .attribute(node, "Id")?
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
@@ -231,12 +234,14 @@ fn append<'node>(
 struct Stems {
     files: Vec<(AuthoredEntryPath, String)>,
     rejected: Vec<AuthoredEntryPath>,
+    invalid: bool,
 }
 
 fn shop_stems<'node>(
     object: impl Node<'node>,
     xml: &EntryXml<'_, '_, '_>,
 ) -> Result<Stems, CatalogError> {
+    let checked = xml.capture().source_uses().evidence_mode() == EvidenceMode::Checked;
     let mut found = Stems::default();
     for properties in object
         .children()
@@ -255,12 +260,19 @@ fn shop_stems<'node>(
                 if value.trim().is_empty() {
                     continue;
                 }
+                let stem = shop_inventory_name::stem(value);
+                if stem.is_none() {
+                    found.invalid = true;
+                    if !checked {
+                        continue;
+                    }
+                }
                 let path = xml
                     .attribute_at(component, ordinal)?
                     .ok_or(ExportAccountingError::ConflictingSourceDatum)?
                     .selected_by(&xml.name(properties)?)?
                     .selected_by(&xml.name(component)?)?;
-                if let Some(stem) = shop_inventory_name::stem(value) {
+                if let Some(stem) = stem {
                     found.files.push((path, stem));
                 } else {
                     found.rejected.push(path);

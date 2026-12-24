@@ -2,18 +2,18 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, DecimalU64, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    CancelToken, DecimalU64, EvidenceMode, SourceUse, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::CatalogError;
 use crate::catalog_read::parsed_entry_json::{
     self, ParsedEntryJson, SourceMember, SourceNode, SourceNodeValue,
 };
 use crate::schema_fields::every_field_required;
 use crate::shop_inventory_source_read as source;
-use crate::shop_registry;
-use crate::{CatalogError, ExportAccountingError};
 
 /// Typed navigation to known authored shop inventory fields in the same source arena.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -107,42 +107,6 @@ impl ShopInventoryFields {
                 view.collection(node)
             })?,
         })
-    }
-
-    pub(super) fn public_strings(
-        &self,
-        parsed: &ParsedEntryJson<'_>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Vec<usize>, CatalogError> {
-        let mut result = Vec::new();
-        admit_public(parsed, self.shop_id.value(), is_shop_id, &mut result)?;
-        let collection = self
-            .collection
-            .value()
-            .and_then(|collection| collection.inventory.value());
-        for lines in [self.inventory.value(), collection].into_iter().flatten() {
-            for line in lines {
-                source::check_cancel(cancel)?;
-                let Some(id) = line.value().and_then(|line| line.id.value()) else {
-                    continue;
-                };
-                let Some(alternatives) = id.alternatives.value() else {
-                    continue;
-                };
-                for alternative in alternatives {
-                    source::check_cancel(cancel)?;
-                    admit_public(
-                        parsed,
-                        alternative.value(),
-                        shop_registry::is_guid,
-                        &mut result,
-                    )?;
-                }
-            }
-        }
-        result.sort_unstable();
-        result.dedup();
-        Ok(result)
     }
 }
 
@@ -272,6 +236,14 @@ impl<'read> View<'_, 'read> {
             return self.absent(parent);
         };
         let node = self.parsed.node(member.value)?;
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            let value = if matching.next().is_some() {
+                SourceValue::Invalid
+            } else {
+                field_value(member.value, node, project)?
+            };
+            return Ok(self.sources.value(value, &[], false));
+        }
         let own = parsed_entry_json::member_uses(member, node)?;
         if let Some(duplicate) = matching.next() {
             return self.repeated(own, std::iter::once(duplicate).chain(matching));
@@ -294,14 +266,22 @@ impl<'read> View<'_, 'read> {
             return Ok(self.payload(SourceValue::Invalid, parent));
         };
         let node = self.parsed.node(index)?;
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(self
+                .sources
+                .value(field_value(index, node, project)?, &[], false));
+        }
         let selector = parent.token.observe(SourceUseRole::Selector)?;
         let value = field_value(index, node, project)?;
         Ok(self
             .sources
-            .value(value, &[selector, node.payload.clone()], true))
+            .value(value, &[selector, node.checked_payload()?.clone()], true))
     }
 
     fn absent<T>(&self, parent: &SourceNode<'read>) -> Result<SourcedValue<T>, CatalogError> {
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(self.sources.value(SourceValue::Absent, &[], false));
+        }
         let use_ = parent.token.observe(SourceUseRole::Selector)?;
         Ok(self.sources.value(SourceValue::Absent, &[use_], true))
     }
@@ -328,7 +308,7 @@ impl<'read> View<'_, 'read> {
 
     fn payload<T>(&self, value: SourceValue<T>, node: &SourceNode<'read>) -> SourcedValue<T> {
         self.sources
-            .value(value, std::slice::from_ref(&node.payload), true)
+            .value(value, node.payload.as_slice(), node.payload.is_some())
     }
 }
 
@@ -350,31 +330,6 @@ fn field_value<'read, T>(
     } else {
         project(index, node)
     }
-}
-
-fn admit_public(
-    parsed: &ParsedEntryJson<'_>,
-    reference: Option<&DecimalU64>,
-    valid: impl FnOnce(&str) -> bool,
-    result: &mut Vec<usize>,
-) -> Result<(), CatalogError> {
-    let Some(reference) = reference else {
-        return Ok(());
-    };
-    let index = source::index(*reference)?;
-    let SourceNodeValue::String(value) = &parsed.node(index)?.value else {
-        return Err(ExportAccountingError::ConflictingSourceDatum.into());
-    };
-    if value.text().is_some_and(valid) {
-        source::push(result, index)?;
-    }
-    Ok(())
-}
-
-fn is_shop_id(value: &str) -> bool {
-    value
-        .split(',')
-        .all(|part| shop_registry::is_guid(part.trim()))
 }
 
 fn text_ref(index: usize, node: &SourceNode<'_>) -> Result<SourceValue<DecimalU64>, CatalogError> {

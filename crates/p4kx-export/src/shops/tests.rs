@@ -38,7 +38,7 @@ fn object(id: u8, class_name: &'static str, entity_name: Option<&str>) -> Starma
 fn entry(location: &str, entity_id: &str) -> RegistryShop {
     RegistryShop {
         platform: Arc::new(RegistryAttribute::fixture("StantonSystem".to_owned())),
-        id: RegistryId::Fixture(format!(
+        id: RegistryId::Text(format!(
             "{ROOT},{BODY},{entity_id},{}",
             entity_id.to_ascii_uppercase()
         )),

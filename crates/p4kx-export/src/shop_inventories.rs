@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Archive, CancelToken, Entry, FieldOrigin};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, FieldOrigin};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -203,6 +203,9 @@ fn directory_origin(
     complete: bool,
 ) -> Result<FieldOrigin, CatalogError> {
     let uses = capture.source_uses();
+    if uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(uses.origin(&[], false));
+    }
     let directory = uses.observe_root_directory_paths(archive)?;
     Ok(uses.origin(directory.as_slice(), complete && directory.is_some()))
 }

@@ -366,8 +366,11 @@ impl System<'_> {
                 proof: PlacementProof {
                     root: Arc::clone(&self.root),
                     last: Arc::clone(last),
-                    radius: if matches!(self.rows, PlacementRows::Harvest(_))
-                        && self.capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly
+                    radius: if matches!(
+                        self.rows,
+                        PlacementRows::Harvest(_) | PlacementRows::ShopNames(_)
+                    ) && self.capture.source_uses().evidence_mode()
+                        == EvidenceMode::ValuesOnly
                     {
                         None
                     } else {

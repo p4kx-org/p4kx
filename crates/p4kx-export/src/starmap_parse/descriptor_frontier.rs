@@ -122,8 +122,10 @@ pub(crate) fn read_all_scoped(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    let ordered =
-        matches!(scope, DescriptorScope::Harvest { .. }) && children.is_some_and(|limit| limit > 0);
+    let ordered = matches!(
+        scope,
+        DescriptorScope::Harvest { .. } | DescriptorScope::ShopNames(_)
+    ) && children.is_some_and(|limit| limit > 0);
     while !frontier.is_empty() && !cancel.is_some_and(CancelToken::is_cancelled) {
         let read = parse_frontier(archive, index, &bounds, capture, &mut frontier, ordered)?;
         let external = external_sources::next_sources(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourceUse;
+use p4kx_extraction::{EvidenceMode, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::entry_source::EntrySource;
@@ -51,15 +51,19 @@ impl InventoryStem {
     ) -> Result<Self, CatalogError> {
         let path =
             AuthoredEntryPath::derived(capture, &[original], &format!("{FOLDER}{value}.json"))?;
-        let stem = AuthoredEntryPath::derived(capture, &[original], &value)?;
+        let declarations = if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+            vec![InventoryDeclaration {
+                original: original.clone(),
+                stem: AuthoredEntryPath::derived(capture, &[original], &value)?,
+                directory_selector,
+            }]
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             value,
             source: Some(Box::new(EntrySource::authored_missing(path))),
-            declarations: vec![InventoryDeclaration {
-                original: original.clone(),
-                stem,
-                directory_selector,
-            }],
+            declarations,
         })
     }
 

@@ -13,7 +13,7 @@ use crate::guid_text::CatalogGuid;
 /// One shop placement from the `ShopBackup` registry.
 ///
 /// Item GUIDs come from the offline inventory file named by the shop containers (ADR-0071).
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 #[non_exhaustive]
@@ -56,7 +56,7 @@ impl Serialize for ShopItemGuids {
 }
 
 /// Converted fields from one selected registry row and its owning layer.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 #[non_exhaustive]

@@ -60,7 +60,7 @@ impl PlacementStorage<'_> {
             Self::OpenedContainers | Self::Object(ObjectSelection::Records(_)) => {
                 DescriptorScope::OpenedContainers
             }
-            Self::ShopNames(_) => DescriptorScope::ShopNames,
+            Self::ShopNames(_) => DescriptorScope::ShopNames(evidence),
             Self::Spool(_) => DescriptorScope::Catalog { jump_endpoints },
             Self::JumpEndpoints(_) => DescriptorScope::Catalog {
                 jump_endpoints: true,
@@ -279,7 +279,9 @@ impl Placements {
         let systems = index.systems();
         let descriptor_scope =
             storage.descriptor_scope(endpoints.is_some(), capture.source_uses().evidence_mode());
-        let directory_complete = descriptor_scope.placement_evidence() == EvidenceMode::Checked
+        // Shop links distinguish unreadable lookups from names with no matching owner.
+        let directory_complete = (descriptor_scope.placement_evidence() == EvidenceMode::Checked
+            || matches!(storage, PlacementStorage::ShopNames(_)))
             && crate::export_archive_health::inventory(archive).is_none();
         if systems.is_empty() && matches!(scope, PlacementScope::ArchiveInventory) {
             return Self::empty_inventory(archive, capture, endpoints, directory_complete, storage);

@@ -30,12 +30,15 @@ impl ClassEvidence {
     pub(super) fn observe(
         &mut self,
         class: &Class,
-        path: &SourceUse,
+        path: Option<&SourceUse>,
         guids: &[AuthoredEntryPath],
     ) -> Result<(), CatalogError> {
         if !self.classes.contains(class) {
             self.classes.push(class.clone());
         }
+        let Some(path) = path else {
+            return Ok(());
+        };
         append(&mut self.inputs, std::slice::from_ref(path))?;
         for guid in guids {
             let (inputs, complete) = guid.selector_inputs()?;

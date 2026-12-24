@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, Entry, SourceUse};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, SourceUse};
 use rayon::prelude::*;
 
 use super::{Class, Component, Containers, append_inventory};
@@ -28,11 +28,16 @@ impl Containers {
         capture: &EntryCapture<'_>,
     ) -> Result<Self, CatalogError> {
         let listed = listed(archive);
-        let class_directory = capture
-            .source_uses()
-            .observe_root_directory_paths(archive)?;
+        let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+        let class_directory = if checked {
+            capture
+                .source_uses()
+                .observe_root_directory_paths(archive)?
+        } else {
+            None
+        };
         let mut containers = Self {
-            class_complete: class_directory.is_some()
+            class_complete: archive.root_directory_entry_count().is_some()
                 && crate::export_archive_health::inventory(archive).is_none(),
             class_directory,
             ..Self::default()
@@ -51,8 +56,15 @@ impl Containers {
                 let classification = class
                     .as_ref()
                     .map(|class| {
-                        let path = EntryReceipt::outer(capture, archive, entry)?;
-                        Ok::<_, CatalogError>((class, path.directory_path_selector()?))
+                        let path = if checked {
+                            Some(
+                                EntryReceipt::outer(capture, archive, entry)?
+                                    .directory_path_selector()?,
+                            )
+                        } else {
+                            None
+                        };
+                        Ok::<_, CatalogError>((class, path))
                     })
                     .transpose()?;
                 containers.retain(classification.as_ref(), entities)?;
@@ -66,7 +78,7 @@ impl Containers {
 
     fn retain(
         &mut self,
-        classification: Option<&(&Class, SourceUse)>,
+        classification: Option<&(&Class, Option<SourceUse>)>,
         mut scanned: Scanned,
     ) -> Result<(), CatalogError> {
         if classification.is_some() {
@@ -105,8 +117,14 @@ impl Containers {
                 named.observations.merge(original)?;
             }
             named.placed = true;
-            if let (Some((class, path)), Some(guids)) = (classification, guid_receipts) {
-                named.classes.observe(class, path, &guids)?;
+            if let Some((class, path)) = classification
+                && (path.is_none() || guid_receipts.is_some())
+            {
+                named.classes.observe(
+                    class,
+                    path.as_ref(),
+                    guid_receipts.as_deref().unwrap_or_default(),
+                )?;
             }
             append_inventory(&mut named.inventories, inventory)?;
         }

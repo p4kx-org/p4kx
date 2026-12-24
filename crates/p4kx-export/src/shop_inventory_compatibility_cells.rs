@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, FieldOrigin, SourceUses, SourceValue, SourcedValue};
 
 use crate::contract_shops::ShopItemGuids;
 use crate::shop_containers::Inventory;
 use crate::shop_inventories::{ItemList, is_placeholder};
+use crate::shop_registry::RegistryShop;
 use crate::{CatalogError, ExportAccountingError};
 
 use super::{InventoryResolver, ResolutionStatus, ShopInventoryResolution};
@@ -54,20 +55,49 @@ impl ShopInventoryCells {
 }
 
 impl InventoryResolver<'_, '_> {
+    pub(crate) fn shop_cells(
+        &self,
+        raw: &RegistryShop,
+        key: &str,
+        entity_guid: &str,
+    ) -> Result<ShopInventoryCells, CatalogError> {
+        let sources = self.capture.source_uses();
+        if sources.evidence_mode() == EvidenceMode::Checked {
+            let resolution = self.row(raw, key, entity_guid)?;
+            return self.compatibility(&resolution, entity_guid);
+        }
+        let components = self
+            .containers
+            .inventory_observations(entity_guid)
+            .map(|(parts, _)| parts);
+        let status = self.decide(entity_guid, components).status;
+        self.cells(entity_guid, Some(status), &sources.origin(&[], false))
+    }
+
     pub(crate) fn compatibility(
         &self,
         resolution: &ShopInventoryResolution,
         entity_guid: &str,
     ) -> Result<ShopInventoryCells, CatalogError> {
+        self.cells(
+            entity_guid,
+            resolution.status.value().copied(),
+            resolution.candidates.origin(),
+        )
+    }
+
+    fn cells(
+        &self,
+        entity_guid: &str,
+        status: Option<ResolutionStatus>,
+        basis: &FieldOrigin,
+    ) -> Result<ShopInventoryCells, CatalogError> {
         let sources = self.capture.source_uses();
-        let basis = resolution.candidates.origin();
         match self.containers.inventory(entity_guid) {
             Inventory::One(stem) if !is_placeholder(stem) => self.compatible_file(stem, basis),
             Inventory::One(_) => Unavailable::Absent.cells(basis, sources),
             Inventory::Ambiguous => Unavailable::Ambiguous.cells(basis, sources),
-            Inventory::None
-                if resolution.status.value() == Some(&ResolutionStatus::NoDeclaredFile) =>
-            {
+            Inventory::None if status == Some(ResolutionStatus::NoDeclaredFile) => {
                 Unavailable::Absent.cells(basis, sources)
             }
             Inventory::None | Inventory::Unknown => {
@@ -110,9 +140,13 @@ impl InventoryResolver<'_, '_> {
         }
         let payload = target.and_then(|file| file.content.as_ref());
         let observed = payload.map(|content| sources.origin(std::slice::from_ref(content), true));
+        let directory_known = match sources.evidence_mode() {
+            EvidenceMode::Checked => directory.source_set_complete(),
+            EvidenceMode::ValuesOnly => self.inventories.complete_directory(),
+        };
         let unavailable = match found {
             ItemList::EmptySource(_) => Unavailable::Absent,
-            ItemList::Missing if directory.source_set_complete() => Unavailable::Absent,
+            ItemList::Missing if directory_known => Unavailable::Absent,
             _ => Unavailable::Unreadable,
         };
         let origin = sources.origin_with_origins(

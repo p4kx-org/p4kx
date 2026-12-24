@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, Entry, SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, SourceLocation};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::entry_source::EntrySource;
@@ -47,6 +47,9 @@ impl<'read, 'input> Reader<'read, 'input> {
         let Some(entry) = self.unique_target(&paths)? else {
             return Ok(None);
         };
+        if self.capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+            return InventoryStem::captured(self.capture, original, paths.stem).map(Some);
+        }
         let selected = EntrySource::outer(self.capture, self.archive, entry)?;
         let target = selected.receipt().directory_path_selector()?;
         InventoryStem::corrected(self.capture, original, paths.stem, target).map(Some)
@@ -127,17 +130,11 @@ fn is_structured_json_path(
     capture: &EntryCapture<'_>,
     original: &AuthoredEntryPath,
 ) -> Result<bool, CatalogError> {
-    let original = original.retain_in(capture)?;
-    let (uses, complete) = original.contributions();
-    let mut payloads = uses
-        .iter()
-        .filter(|used| used.role() == SourceUseRole::Payload);
-    Ok(complete
-        && payloads.next().is_some_and(|payload| {
-            matches!(payload.description().location(), SourceLocation::Subresource {
-                namespace, field, indices
-            } if (namespace == "socCryXml" || namespace == "socTextXml") && indices.len() == 3
-                && field.eq_ignore_ascii_case("offlineInventoryJSON"))
-        })
-        && payloads.next().is_none())
+    Ok(matches!(
+        original.single_entry_payload(capture)?,
+        Some(SourceLocation::Subresource { namespace, field, indices })
+            if (namespace == "socCryXml" || namespace == "socTextXml")
+                && indices.len() == 3
+                && field.eq_ignore_ascii_case("offlineInventoryJSON")
+    ))
 }

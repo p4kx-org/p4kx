@@ -3,6 +3,8 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use p4kx_extraction::EvidenceMode;
+
 use super::{Anchors, Notice, Owner, Scan, Token, scan};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryRead};
 use crate::shop_inventory_observations::RejectedInventoryPath;
@@ -23,6 +25,7 @@ pub(crate) fn read_components(
     capture: &EntryCapture<'_>,
     anchors: &Anchors,
 ) -> Result<CapturedScan, CatalogError> {
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
     let mut markers: HashMap<String, Vec<AuthoredEntryPath>> = HashMap::new();
     let mut rejected: HashMap<String, Vec<RejectedInventoryPath>> = HashMap::new();
     let mut unattributed_declarations = false;
@@ -34,6 +37,9 @@ pub(crate) fn read_components(
             InventoryStem::captured(capture, &path, stem)
         },
         |notice, token, window, owner| {
+            if !checked && owner.is_some() {
+                return Ok(());
+            }
             match (notice, owner) {
                 (Notice::Marker, Some(owner)) => {
                     let path = authored(read, capture, token, window, owner)?;
@@ -52,11 +58,13 @@ pub(crate) fn read_components(
         },
     )?;
     let mut no_file = HashMap::new();
-    for component in &scan.components {
-        if component.inventory.is_none()
-            && let Some(original) = markers.remove(&component.entity)
-        {
-            no_file.insert(component.entity.clone(), original);
+    if !markers.is_empty() {
+        for component in &scan.components {
+            if component.inventory.is_none()
+                && let Some(original) = markers.remove(&component.entity)
+            {
+                no_file.insert(component.entity.clone(), original);
+            }
         }
     }
     Ok(CapturedScan {

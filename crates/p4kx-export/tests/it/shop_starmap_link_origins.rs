@@ -15,6 +15,8 @@ use crate::starmap_fixture;
 mod batch;
 #[path = "shop_starmap_companions.rs"]
 mod companions;
+#[path = "shop_values.rs"]
+mod values;
 
 const DISTINCT: u128 = 0x8100_0000_0000_4000_8000_0000_0000_0001;
 const ROOT: &str = "Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socpak";
@@ -26,6 +28,7 @@ enum Route {
     Plain,
     UnavailableGrid,
     UnreadableChild,
+    MissingChild,
 }
 
 fn archive(
@@ -60,7 +63,7 @@ fn archive(
             .attribute("xmlns", "urn:fixture")
             .attribute("gridRadius", "4");
     }
-    if matches!(route, Route::UnreadableChild) {
+    if matches!(route, Route::UnreadableChild | Route::MissingChild) {
         children.push(
             starmap_fixture::child("0,0,0", None, "unknown_route")
                 .attribute("external", "1")
