@@ -7,7 +7,7 @@ use p4kx_assembly::{
     ArchiveFiles, Attachment, Entities, EntityNode, LoadoutChanges, LoadoutPicks, LoadoutResolver,
     PortNode,
 };
-use p4kx_extraction::{DataForge, DataForgeOrigin};
+use p4kx_extraction::{Assessment, DataForge, DataForgeOrigin, EvidenceMode, EvidenceStatus};
 
 use crate::archives::Opened;
 use crate::budget::{fill_within, fit_prefix, json_len};
@@ -22,7 +22,29 @@ mod name_origins;
 #[path = "loadout_origins.rs"]
 mod origins;
 
-pub(crate) use name_origins::ResolvedLoadout;
+use name_origins::ResolvedLoadout;
+
+#[derive(Debug)]
+pub(crate) enum CachedLoadout {
+    Checked(ResolvedLoadout),
+    ValuesOnly { tree: EntityNode, port_count: usize },
+}
+
+impl CachedLoadout {
+    pub(crate) const fn port_count(&self) -> usize {
+        match self {
+            Self::Checked(resolved) => resolved.port_count(),
+            Self::ValuesOnly { port_count, .. } => *port_count,
+        }
+    }
+
+    const fn tree(&self) -> &EntityNode {
+        match self {
+            Self::Checked(resolved) => &resolved.tree,
+            Self::ValuesOnly { tree, .. } => tree,
+        }
+    }
+}
 
 /// The deepest port nesting a call returns when it gives no depth.
 pub(crate) const DEFAULT_DEPTH: u32 = 16;
@@ -53,12 +75,12 @@ pub(crate) fn resolve(
         counts,
         total,
         window,
-    } = Listing::collect(&resolved.tree, max_depth, page);
+    } = Listing::collect(resolved.tree(), max_depth, page);
     page.check(total)?;
     let deeper = counts.ports - total;
     let header = loadout_shape::header(
         opened.archive().path(),
-        &resolved.tree,
+        resolved.tree(),
         counts,
         total,
         deeper,
@@ -76,21 +98,25 @@ fn resolve_tree(
     opened: &Opened,
     forge: &DataForge<'_>,
     params: &LoadoutParams,
-) -> Result<Arc<ResolvedLoadout>, ToolError> {
+) -> Result<Arc<CachedLoadout>, ToolError> {
     let stop_at_docked = params.stop_at_docked_vehicles == Some(true);
     let picks = picks_of(params.loadout_pick.as_deref().unwrap_or_default())?;
     let key = picks.normalised();
     opened.loadouts().get_or_resolve(
         opened.archive(),
         &params.entity,
-        (stop_at_docked, &key),
+        (stop_at_docked, &key, params.evidence),
         || {
             let files = ArchiveFiles::new(opened.archive());
-            let capture = Arc::new(name_origins::Capture::new(forge));
-            let mut resolver = LoadoutResolver::with_observed_entities(
-                Arc::new(Entities::new(forge)),
-                capture.clone(),
-            )
+            let capture = (params.evidence == EvidenceMode::Checked)
+                .then(|| Arc::new(name_origins::Capture::new(forge)));
+            let entities = Arc::new(Entities::new(forge));
+            let mut resolver = match &capture {
+                Some(observer) => {
+                    LoadoutResolver::with_observed_entities(entities, observer.clone())
+                }
+                None => LoadoutResolver::with_entities(entities),
+            }
             .with_files(&files);
             if stop_at_docked {
                 resolver = resolver.stopping_at_docked_vehicles();
@@ -98,7 +124,13 @@ fn resolve_tree(
             let record = resolver.entities().find(&params.entity)?;
             let changes = LoadoutChanges::new().with_picks(picks.clone());
             let tree = resolver.resolve_with(&record, &changes)?;
-            capture.finish(tree).map_err(ToolError::from)
+            if let Some(observer) = capture {
+                Ok(CachedLoadout::Checked(observer.finish(tree)?))
+            } else {
+                let mut port_count = 0;
+                tree.visit_ports(|_, _| port_count += 1);
+                Ok(CachedLoadout::ValuesOnly { tree, port_count })
+            }
         },
     )
 }
@@ -106,7 +138,7 @@ fn resolve_tree(
 struct Projection<'input, 'forge> {
     forge: &'input DataForge<'forge>,
     origin: &'input DataForgeOrigin,
-    resolved: &'input ResolvedLoadout,
+    resolved: &'input CachedLoadout,
     page: Page,
 }
 
@@ -127,12 +159,17 @@ impl Projection<'_, '_> {
         let (keep, fitted) = fit_prefix(
             ports.len(),
             |len| {
-                let origins = origins::capture(
-                    self.forge,
-                    self.origin,
-                    self.resolved,
-                    window.split_at(len).0,
-                )?;
+                let origins = match self.resolved {
+                    CachedLoadout::Checked(resolved) => Assessment::Checked(origins::capture(
+                        self.forge,
+                        self.origin,
+                        resolved,
+                        window.split_at(len).0,
+                    )?),
+                    CachedLoadout::ValuesOnly { .. } => Assessment::Skipped {
+                        evidence: EvidenceStatus::Unassessed,
+                    },
+                };
                 Ok(LoadoutResult {
                     header: &header,
                     ports: ports.split_at(len).0,

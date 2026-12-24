@@ -15,7 +15,6 @@ use crate::catalog_query_session::{
 };
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
-use crate::texts::{TextSources, Texts};
 
 #[path = "contract_board_query.rs"]
 mod board_query;
@@ -26,6 +25,8 @@ pub use board_query::{
 
 #[path = "contract_board_index.rs"]
 mod board_index;
+#[path = "contract_summaries_with_ship_spawns.rs"]
+mod contract_summaries_with_ship_spawns;
 #[path = "contract_query_coverage.rs"]
 mod coverage;
 #[path = "contract_query_dependencies.rs"]
@@ -58,6 +59,7 @@ mod survey;
 
 pub use crate::mission_intros::CompletionRequirement;
 pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
+pub use contract_summaries_with_ship_spawns::ContractSummariesWithShipSpawns;
 pub use key::{ContractKey, with_contract, with_contract_from};
 pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};
 pub use summary::{
@@ -252,6 +254,27 @@ struct QueryRequest {
     retention: read::Retention,
 }
 
+impl QueryRequest {
+    fn project<T>(
+        self,
+        parsed: &ParsedCatalogQueries<'_>,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(QueryOutput<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        parsed.project(cancel, |archive, entry, forge| {
+            read_parsed(
+                archive,
+                entry,
+                forge,
+                self,
+                parsed.languages(),
+                cancel,
+                inspect,
+            )
+        })
+    }
+}
+
 fn read_parsed<T>(
     archive: &Archive,
     entry: CatalogQuerySource<'_>,
@@ -273,11 +296,12 @@ fn read_parsed<T>(
         cancel,
     )?;
     let requested = if plan.has_rows { languages } else { &[] };
-    let sources = TextSources::read_languages(archive, requested)?;
+    let localized = entry.localization(archive, requested)?;
+    let sources = localized.sources();
     checkpoint(cancel)?;
-    origins.attach_texts(archive, &sources)?;
+    origins.attach_texts(archive, sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
+    let texts = localized.parse()?;
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry);
     let projected = read::read(forge, &projection, plan, retention, cancel)?;

@@ -12,10 +12,11 @@ use p4kx_assembly::audio::{
     ArchiveAudio, AudioIndex, EntityAudio, EntityTrigger, EventMatch, ExportReport,
     IndexedSoundbank, LanguageChoice, ResolveOptions, TriggerSounds, Unmatched, trigger_references,
 };
-use p4kx_extraction::{CancelToken, ConversionError, DataForgeEntry, ProvenanceMode, Record};
+use p4kx_extraction::{CancelToken, ConversionError, DataForgeEntry, Record};
 use serde::Serialize;
 
 use crate::cli::EntityAudioArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::extract::cancel_on_interrupt;
 use crate::query_table::one_line;
 use crate::wwise::{break_line, language_choice, variant_line};
@@ -103,7 +104,8 @@ impl Counts {
 }
 
 /// Prints the audio triggers of an Entity with their Wwise events and soundbanks.
-pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    let observe = as_json && mode != ProvenanceArg::ValuesOnly;
     let resolve_variants = args.sounds || args.extract.is_some();
     let cancel = resolve_variants
         .then(cancel_on_interrupt)
@@ -113,13 +115,13 @@ pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceMode) -
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let entity = Entities::new(&forge).find(&args.entity)?;
-    let (references, inspection) = if as_json {
+    let (references, inspection) = if observe {
         let (references, original) = origins::inspect(&entity)?;
         (references, Some(original))
     } else {
         (trigger_references(&entity.tree()?), None)
     };
-    let audio = ArchiveAudio::new(&archive);
+    let audio = ArchiveAudio::with_evidence(&archive, mode.evidence());
     let index = audio
         .index_until(&cancel)
         .ok_or(ConversionError::Cancelled)?;
@@ -127,7 +129,7 @@ pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceMode) -
     let resolved = index.resolve(references);
     let options = resolve_variants.then(|| {
         let options = args.resolve.options(&cancel);
-        if as_json {
+        if observe {
             options.with_path_sources()
         } else {
             options
@@ -138,13 +140,13 @@ pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceMode) -
     let exported = export_sounds(&audio, &sounds, args, &cancel, as_json)?;
     let report = exported.as_ref().map(|export| &export.report);
     let code = report.map_or(ExitCode::SUCCESS, wwise_extract::exit_code);
-    if let Some(inspection) = &inspection {
+    if as_json {
         let input = origins::Input {
             archive: &archive,
             index,
             original: entry.origin(),
             record: &entity,
-            inspection,
+            inspection: inspection.as_ref(),
             resolved: &resolved,
             sounds: &sounds,
             language: resolve_variants.then_some(&choice),

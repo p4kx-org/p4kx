@@ -21,7 +21,6 @@ use crate::mission_property_set_registry::MissionPropertySetRegistry;
 use crate::mission_text_inputs::{LayerKind, LayerTexts};
 use crate::record_observation::RecordObservation;
 use crate::selection::Kind;
-use crate::source_fields::FieldCapture;
 use crate::spawn_layers::RecordSpawns;
 use crate::spawn_pools::SpawnPools;
 use crate::{CatalogError, CatalogReadFailure};
@@ -42,16 +41,21 @@ pub(crate) struct ProjectedContracts<'f> {
     pub(crate) pools: SpawnPools<'f>,
 }
 
+#[path = "candidate_cursor.rs"]
+mod candidate_cursor;
+pub(crate) use candidate_cursor::CandidateCursor;
+
 struct ContractSource<'t, 'f> {
+    cursor: &'t mut CandidateCursor,
     local: &'t [LocalContractGeneratorConfiguration<'f>],
     tree: &'t RecordTree<'f>,
-    spawns: &'t RecordSpawns<'t, 'f>,
+    spawns: RecordSpawns<'t, 'f>,
     pub(crate) property_sets: &'t MissionPropertySetRegistry<'t, 'f>,
 }
 
 impl<'t, 'f> ContractSource<'t, 'f> {
     fn handler(
-        &self,
+        &mut self,
         handler_index: usize,
         handler: &'t StructValue<'f>,
         context: &MissionEntryContext<'_, 'f>,
@@ -82,22 +86,28 @@ impl<'t, 'f> ContractSource<'t, 'f> {
             fields,
             grants,
             |candidate| {
-                let parent = MissionEntrySource {
-                    tree: self.tree,
-                    handler,
-                    handler_index,
-                    local,
-                    handler_layer: &handler_layer,
-                    handler_texts: &handler_texts,
-                    handler_where: &handler_where,
-                    spawns: &handler_spawns,
-                    contract: candidate.contract,
-                    name: candidate.name,
-                    property_sets: self.property_sets,
-                };
-                let owner =
-                    ContractOwner::read(fields, handler, candidate.container, candidate.contract)?;
-                parent.entries(context, &owner, contracts)
+                self.cursor.visit(|| {
+                    let parent = MissionEntrySource {
+                        tree: self.tree,
+                        handler,
+                        handler_index,
+                        local,
+                        handler_layer: &handler_layer,
+                        handler_texts: &handler_texts,
+                        handler_where: &handler_where,
+                        spawns: &handler_spawns,
+                        contract: candidate.contract,
+                        name: candidate.name,
+                        property_sets: self.property_sets,
+                    };
+                    let owner = ContractOwner::read(
+                        fields,
+                        handler,
+                        candidate.container,
+                        candidate.contract,
+                    )?;
+                    parent.entries(context, &owner, contracts)
+                })
             },
         )
     }
@@ -204,28 +214,18 @@ fn failed<'f>(
 
 fn project<'f>(
     admission: &RecordObservation<'_, 'f>,
-    tree: &RecordTree<'f>,
     context: &MissionEntryContext<'_, 'f>,
     fields: &OriginalFlowFields<'_, '_, 'f>,
-    capture: &dyn FieldCapture<'f>,
-    property_sets: &MissionPropertySetRegistry<'_, 'f>,
-    local: &[LocalContractGeneratorConfiguration<'f>],
+    mut source: ContractSource<'_, 'f>,
 ) -> Result<ProjectedContracts<'f>, PieceError> {
     let mut contracts = Vec::new();
     let mut grants = Grants::new(context.projection.origins());
-    let spawns = RecordSpawns::new(context.index.tags(), tree, capture)?;
-    let source = ContractSource {
-        local,
-        tree,
-        spawns: &spawns,
-        property_sets,
-    };
     let record = context
         .projection
         .original()
         .record_context(admission.record())?;
     let skipped = crate::mission_generator::entries::handlers(
-        tree,
+        source.tree,
         fields,
         &record,
         &mut grants,
@@ -237,6 +237,6 @@ fn project<'f>(
         contracts,
         skipped,
         grants,
-        pools: spawns.into_pools(),
+        pools: source.spawns.into_pools(),
     })
 }

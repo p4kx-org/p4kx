@@ -12,6 +12,7 @@ use p4kx_extraction::query::Query;
 use p4kx_extraction::{CsvCellMode, DataForge, FieldStat, FieldStatistics, Filter, ProvenanceMode};
 
 use crate::cli::{DcbFieldsArgs, QueryFormat};
+use crate::cli_provenance::ProvenanceArg;
 use crate::dcb_export::FlatConflict;
 use crate::dcb_query::{InvalidQuery, compile_error};
 use crate::dcb_refs::JsonWithTable;
@@ -28,6 +29,7 @@ struct Selection {
 }
 
 enum PlainFormat {
+    Json,
     Table,
     Csv(CsvCellMode),
 }
@@ -40,7 +42,7 @@ pub(crate) struct Listing<'a> {
 
 /// Counts the field paths of the Archive's DataForge as the arguments ask and writes the result
 /// to stdout.
-pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let format = match (as_json, args.format) {
         (true, Some(QueryFormat::Table | QueryFormat::Csv | QueryFormat::CsvStrict)) => {
             return Err(JsonWithTable.into());
@@ -61,8 +63,15 @@ pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool, mode: ProvenanceMode) -> 
     let input = ForgeInput::open(&args.archive)?;
     let forge = input.entry().open()?;
     let plain = match format {
+        QueryFormat::Json if mode == ProvenanceArg::ValuesOnly => PlainFormat::Json,
         QueryFormat::Json => {
-            return run_json(&input, &forge, query.as_ref(), args.path.as_deref(), mode);
+            return run_json(
+                &input,
+                &forge,
+                query.as_ref(),
+                args.path.as_deref(),
+                mode.checked()?,
+            );
         }
         QueryFormat::Table => PlainFormat::Table,
         QueryFormat::Csv if args.csv_raw => PlainFormat::Csv(CsvCellMode::Raw),
@@ -86,6 +95,7 @@ pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool, mode: ProvenanceMode) -> 
     };
     let mut out = BufWriter::new(io::stdout().lock());
     let written = match plain {
+        PlainFormat::Json => dcb_fields_json::write(&mut out, input.path(), &listing, None),
         PlainFormat::Table => dcb_fields_out::table(&mut out, &listing),
         PlainFormat::Csv(mode) => dcb_fields_out::csv(&mut out, &listing, mode),
     }
@@ -123,8 +133,13 @@ fn run_json(
         .collect::<Result<Vec<_>, _>>()?;
     let listing = Listing { statistics, fields };
     let mut out = BufWriter::new(io::stdout().lock());
-    let written = dcb_fields_json::write(&mut out, input.path(), &listing, &report, &displayed)
-        .and_then(|()| out.flush());
+    let written = dcb_fields_json::write(
+        &mut out,
+        input.path(),
+        &listing,
+        Some((&report, &displayed)),
+    )
+    .and_then(|()| out.flush());
     finish(written, statistics)
 }
 

@@ -331,8 +331,8 @@ fn tool_output_schema_declares_the_exact_field_pointers_and_binary_origin() -> T
         .find(|tool| tool["name"] == "image_preview")
         .ok_or("image preview tool")?["outputSchema"];
     let fields = &schema["$defs"]["ImageFieldOrigins"];
-    assert!(schema["properties"]["fieldOrigins"].is_object());
-    assert!(schema["properties"]["provenance"].is_object());
+    assert!(crate::tool_list::checked_schema(schema)?["properties"]["fieldOrigins"].is_object());
+    assert!(crate::tool_list::checked_schema(schema)?["properties"]["provenance"].is_object());
     assert_eq!(fields["additionalProperties"], false);
     let mandatory = fields["required"]
         .as_array()

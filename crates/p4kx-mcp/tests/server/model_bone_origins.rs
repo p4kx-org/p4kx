@@ -202,23 +202,11 @@ fn assert_model_items_schema(tools: &[Value]) -> TestResult {
         .iter()
         .find(|tool| tool["name"] == "list_model_items")
         .ok_or("model item tool")?["outputSchema"];
+    let checked = crate::tool_list::checked_schema(schema)?;
     assert_eq!(
-        schema.pointer("/allOf/0/if/properties/section/enum"),
-        Some(&json!([
-            "animations",
-            "bones",
-            "chunks",
-            "materials",
-            "meshes",
-            "nodes",
-            "unread_animations"
-        ])),
-        "sections with required origin evidence"
-    );
-    assert_eq!(
-        schema.pointer("/allOf/0/then/required"),
-        Some(&json!(["fieldOrigins", "provenance"])),
-        "schema requires both the field markers and provenance inventory"
+        checked["required"],
+        json!(["fieldOrigins", "provenance"]),
+        "evidence on every checked section"
     );
     Ok(())
 }

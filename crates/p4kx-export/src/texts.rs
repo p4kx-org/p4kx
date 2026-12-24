@@ -57,10 +57,59 @@ impl TextSources {
     }
 }
 
+enum TextIndex<'source> {
+    Local(TextSet<'source>),
+    Shared(&'source TextSet<'source>),
+}
+
+impl<'source> TextIndex<'source> {
+    const fn get(&self) -> &TextSet<'source> {
+        match self {
+            Self::Local(index) => index,
+            Self::Shared(index) => index,
+        }
+    }
+}
+
+pub(crate) enum QueryLocalization<'query> {
+    Prepared(&'query Texts<'query>),
+    Local(TextSources),
+}
+
+impl<'query> QueryLocalization<'query> {
+    pub(crate) fn read(
+        prepared: Option<&'query Texts<'query>>,
+        archive: &Archive,
+        languages: &[Language],
+    ) -> Result<Self, CatalogError> {
+        if let Some(texts) = prepared.filter(|texts| texts.sources.consulted == languages) {
+            return Ok(Self::Prepared(texts));
+        }
+        TextSources::read_languages(archive, languages).map(Self::Local)
+    }
+
+    pub(crate) const fn sources(&self) -> &TextSources {
+        match self {
+            Self::Prepared(texts) => texts.sources,
+            Self::Local(sources) => sources,
+        }
+    }
+
+    pub(crate) fn parse(&self) -> Result<Texts<'_>, CatalogError> {
+        match self {
+            Self::Prepared(texts) => Ok(Texts::from_index(
+                texts.sources,
+                TextIndex::Shared(texts.set.get()),
+            )),
+            Self::Local(sources) => Texts::parse(sources),
+        }
+    }
+}
+
 /// Resolves localisation keys in every catalog language and counts what resolves.
 pub(crate) struct Texts<'e> {
     sources: &'e TextSources,
-    set: TextSet<'e>,
+    set: TextIndex<'e>,
     notes: Vec<LocalizationNote>,
     languages: [LanguageCount; CATALOG_LANGUAGES.len()],
     placeholders: AtomicUsize,
@@ -104,14 +153,18 @@ impl<'e> Texts<'e> {
             LocalizationLoadError::Index { path, source } => CatalogError::Texts { path, source },
             other => CatalogError::LoadTexts(other),
         })?;
-        let notes = sources.set.notes(&set);
-        Ok(Self {
+        Ok(Self::from_index(sources, TextIndex::Local(set)))
+    }
+
+    fn from_index(sources: &'e TextSources, set: TextIndex<'e>) -> Self {
+        let notes = sources.set.notes(set.get());
+        Self {
             sources,
             set,
             notes,
             languages: CATALOG_LANGUAGES.map(LanguageCount::new),
             placeholders: AtomicUsize::new(0),
-        })
+        }
     }
 
     pub(crate) fn consulted(&self, language: Language) -> bool {
@@ -124,6 +177,7 @@ impl<'e> Texts<'e> {
 
     pub(crate) fn skipped_lines(&self, language: Language) -> Option<usize> {
         self.set
+            .get()
             .ini(language)
             .map(p4kx_extraction::GlobalIni::skipped)
     }
@@ -150,11 +204,11 @@ impl<'e> Texts<'e> {
             .iter()
             .filter(|count| {
                 matches!(count.language, Language::English | Language::German)
-                    || self.set.ini(count.language).is_some()
+                    || self.set.get().ini(count.language).is_some()
             })
             .map(|count| TextSummary {
                 language: count.language,
-                available: self.set.ini(count.language).is_some(),
+                available: self.set.get().ini(count.language).is_some(),
                 resolved: count.resolved.load(Ordering::Relaxed),
                 unresolved: count.unresolved.load(Ordering::Relaxed),
                 placeholder,
@@ -185,7 +239,7 @@ impl<'e> Texts<'e> {
         if is_placeholder_key(key) {
             return None;
         }
-        let source = self.set.text(key, language)?;
+        let source = self.set.get().text(key, language)?;
         Some(TextProjection {
             source,
             display: display_text(source),

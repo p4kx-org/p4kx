@@ -12,7 +12,7 @@ pub(crate) struct Walk {
     pub(crate) ancestors: Vec<Guid>,
     pub(crate) nesting: usize,
     pub(crate) plan: Option<Plan>,
-    pub(crate) cancellable: bool,
+    pub(crate) interrupted: bool,
 }
 
 impl Walk {
@@ -21,8 +21,13 @@ impl Walk {
             ancestors: vec![root],
             nesting: 0,
             plan,
-            cancellable: false,
+            interrupted: false,
         }
+    }
+
+    pub(crate) const fn interrupt_if(&mut self, stopped: bool) -> bool {
+        self.interrupted |= stopped;
+        self.interrupted
     }
 
     /// Steps into the port `name` for the changes.

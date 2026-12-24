@@ -79,7 +79,7 @@ pub use txtp::{
     TxtpSkipSource, write_txtp, write_txtp_with_loop_origins, write_txtp_with_origins,
     write_txtp_with_report_origins,
 };
-pub use users::TriggerUsers;
+pub use users::{TriggerUserValues, TriggerUsers};
 pub use wem_location_origin::WemLocationOrigins;
 pub use wem_selection::WemSelection;
 

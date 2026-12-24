@@ -149,8 +149,9 @@ impl<'f> LoadoutResolver<'f> {
         self
     }
 
-    /// Cancels [`Self::resolve_with`] with [`ChangeError::Cancelled`] when `stop` returns `true`.
-    /// That entry point polls between ports and read-ahead levels.
+    /// Requests cancellation between ports and read-ahead levels.
+    /// [`Self::resolve`] reports [`LoadoutError::ObservationStopped`] and
+    /// [`Self::resolve_with`] reports [`ChangeError::Cancelled`].
     #[must_use]
     pub fn with_stop(mut self, stop: &'f (dyn Fn() -> bool + Sync)) -> Self {
         self.stop = Some(stop);
@@ -182,21 +183,21 @@ impl<'f> LoadoutResolver<'f> {
     ///
     /// Returns [`LoadoutError::NotAnEntity`] when the Record is no Entity and
     /// [`LoadoutError::UnreadableRecord`] when its tree cannot be built; every error below the
-    /// root is kept in the tree instead.
+    /// root is kept in the tree instead. Cancellation returns [`LoadoutError::ObservationStopped`].
     pub fn resolve(&mut self, entity: &Record<'f>) -> Result<EntityNode, LoadoutError> {
-        if self.observation_stopped() {
+        if self.stopped() {
             return Err(LoadoutError::ObservationStopped);
         }
         self.picks = LoadoutPicks::new();
-        self.prefetch(*entity);
-        if self.observation_stopped() {
+        self.prefetch(*entity)?;
+        if self.stopped() {
             return Err(LoadoutError::ObservationStopped);
         }
         let spec = self.spec_record(entity);
         let spec = spec.as_ref().as_ref().map_err(Clone::clone)?;
         let mut walk = Walk::new(entity.guid(), None);
         let mut node = self.node(spec, None, &mut walk);
-        if self.observation_stopped() {
+        if walk.interrupted || self.stopped() {
             return Err(LoadoutError::ObservationStopped);
         }
         self.dress_body(&mut node);
@@ -204,7 +205,7 @@ impl<'f> LoadoutResolver<'f> {
         if entity.is_from(self.entities.forge()) {
             node.forge_origin = self.forge_origin.clone();
         }
-        if self.observation_stopped() {
+        if self.stopped() {
             return Err(LoadoutError::ObservationStopped);
         }
         Ok(node)
@@ -300,12 +301,14 @@ impl<'f> LoadoutResolver<'f> {
                 self.replacement(path, text)
             })?)
         };
-        self.prefetch(*entity);
+        self.prefetch(*entity).map_err(|_| ChangeError::Cancelled)?;
         let spec = self.spec_record(entity);
         let spec = spec.as_ref().as_ref().map_err(Clone::clone)?;
         let mut walk = Walk::new(entity.guid(), plan);
-        walk.cancellable = true;
         let mut node = self.node(spec, None, &mut walk);
+        if walk.interrupted && !self.observation_stopped() {
+            return Err(ChangeError::Cancelled);
+        }
         if self.observation_stopped() {
             return Err(LoadoutError::ObservationStopped.into());
         }
@@ -362,7 +365,7 @@ impl<'f> LoadoutResolver<'f> {
                 path: path.to_owned(),
                 source,
             })?;
-        self.prefetch(record);
+        self.prefetch(record).map_err(|_| ChangeError::Cancelled)?;
         let facts = self
             .item_facts(&record)
             .map_err(|source| ChangeError::Unreadable {

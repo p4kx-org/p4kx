@@ -3,7 +3,10 @@
 
 use p4kx_extraction::{CancelToken, RecordTree, TagTree};
 
-use super::{ContractPiece, ObservedPiece, Piece, PieceError, ProjectedContracts, project};
+use super::{
+    CandidateCursor, ContractPiece, ContractSource, ObservedPiece, Piece, PieceError,
+    ProjectedContracts,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalRecordScope};
 use crate::catalog_v3::mission_sources::contract_generator_facets::{
@@ -23,6 +26,7 @@ use crate::mission_property_set_registry::MissionPropertySetRegistry;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::{FieldCapture, FieldError};
 use crate::source_value_catalog::{self, SourceArenaOutput};
+use crate::spawn_layers::RecordSpawns;
 use crate::template_field_capture::TemplateFieldCapture;
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
@@ -44,12 +48,15 @@ pub(crate) fn project_tree<'source>(
             facets: GeneratorFacets::All,
             tags: context.index.tags(),
         },
-        |attempt| attempt(context),
+        |attempt| attempt(context, &mut CandidateCursor::default()),
     )
 }
 
 /// Projects one observed generator against the dependencies available for this attempt.
-pub(crate) type ProjectContracts<'read, 'source> = dyn Fn(&MissionEntryContext<'_, 'source>) -> Result<ProjectedContracts<'source>, PieceError>
+pub(crate) type ProjectContracts<'read, 'source> = dyn Fn(
+        &MissionEntryContext<'_, 'source>,
+        &mut CandidateCursor,
+    ) -> Result<ProjectedContracts<'source>, PieceError>
     + 'read;
 
 #[derive(Clone, Copy)]
@@ -181,8 +188,16 @@ fn resolve_generator<'source>(
     }
     let registry =
         MissionPropertySetRegistry::new_observed(admission, tree, options.tags, capture)?;
-    let mut projected =
-        resolve(&|context| project(admission, tree, context, fields, capture, &registry, local))?;
+    let mut projected = resolve(&|context, cursor| {
+        let source = ContractSource {
+            cursor,
+            local,
+            tree,
+            spawns: RecordSpawns::new(context.index.tags(), tree, capture)?,
+            property_sets: &registry,
+        };
+        super::project(admission, context, fields, source)
+    })?;
     let item_rewards = if matches!(options.facets, GeneratorFacets::Summaries)
         && options.role == ExportSourceRole::Selected
     {

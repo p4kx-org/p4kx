@@ -3,7 +3,8 @@
 
 use p4kx_channels::Channel;
 use p4kx_extraction::{
-    ArchiveLayoutOrigins, ArchiveSummary, Build, Entry, EntryMetadataInfo, OriginApplicability,
+    ArchiveLayoutOrigins, ArchiveSummary, Assessment, Build, Entry, EntryMetadataInfo,
+    OriginApplicability,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -90,7 +91,7 @@ pub(crate) struct ArchiveInfo {
     #[serde(flatten)]
     pub(crate) summary: ArchiveSummary,
     #[serde(flatten)]
-    pub(crate) origins: ArchiveLayoutOrigins,
+    pub(crate) origins: Assessment<ArchiveLayoutOrigins>,
     /// The first directory defects, at most 50.
     pub(crate) issues: Vec<IssueShape>,
 }
@@ -145,7 +146,7 @@ impl EntryShape {
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct FolderResult {
     #[serde(flatten)]
-    pub(crate) origins: DirectoryOrigins,
+    pub(crate) origins: Assessment<DirectoryOrigins>,
     /// The path of the Archive.
     pub(crate) archive: String,
     /// The folder listed; empty for the top level. Inside a container it begins with the
@@ -182,7 +183,7 @@ pub(crate) enum FolderItem {
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct SearchResult {
     #[serde(flatten)]
-    pub(crate) origins: DirectoryOrigins,
+    pub(crate) origins: Assessment<DirectoryOrigins>,
     /// The path of the Archive.
     pub(crate) archive: String,
     /// The Filter.
@@ -216,11 +217,8 @@ pub(crate) struct TextResult {
     pub(crate) length: usize,
     /// The text read.
     pub(crate) text: String,
-    /// Original inputs of each structured result field.
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: crate::content_text_origin::TextFieldOrigins,
-    /// Physical sources and decoded Entry ranges used by the response.
-    pub(crate) provenance: p4kx_extraction::SourceInventory,
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<FieldEvidence<crate::content_text_origin::TextFieldOrigins>>,
     /// Whether more text follows.
     pub(crate) more: bool,
     /// The offset to continue at; absent at the end.
@@ -258,9 +256,23 @@ pub(crate) struct BytesResult {
     pub(crate) clamped: bool,
     /// The `max_bytes` used.
     pub(crate) max_bytes: usize,
-    /// Exact field origins for the structured response.
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<FieldEvidence<crate::content_origin::BytesFieldOrigins>>,
+}
+
+/// Per-field origins and the physical inputs they reference.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct FieldEvidence<T> {
     #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: crate::content_origin::BytesFieldOrigins,
-    /// Physical sources and byte ranges used by the response.
+    pub(crate) field_origins: T,
     pub(crate) provenance: p4kx_extraction::SourceInventory,
+}
+
+impl<T> From<(T, p4kx_extraction::SourceInventory)> for FieldEvidence<T> {
+    fn from((field_origins, provenance): (T, p4kx_extraction::SourceInventory)) -> Self {
+        Self {
+            field_origins,
+            provenance,
+        }
+    }
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{EntryOrigin, SourceInput};
+use p4kx_assembly::audio::AudioIndex;
+use p4kx_extraction::{EntryOrigin, EvidenceMode, SourceInput};
 
 use crate::archives::Opened;
 use crate::audio_params::WemParams;
@@ -19,13 +20,14 @@ mod origins;
 /// Describes the first complete WEM and returns one page of its known locations.
 pub(crate) fn info(
     opened: &Opened,
+    index: &AudioIndex,
     params: &WemParams,
     page: Page,
 ) -> Result<WemInfoResult, ToolError> {
-    let (id, places) = candidates(opened, params.wem_id, params.path.as_deref())?;
+    let (id, places) = candidates(opened, index, params.wem_id, params.path.as_deref())?;
     let total = places.len();
     page.check(total)?;
-    let selection = select(opened, id, &places)?;
+    let selection = select(opened, id, &places, page.evidence)?;
     let available = page.slice(&places);
     let from_path = params.wem_id.is_none();
     let archive = opened.archive();
@@ -33,8 +35,12 @@ pub(crate) fn info(
     let response = |count| {
         let rows = available.get(..count).ok_or(EvidenceError::InvalidPrefix)?;
         let next_cursor = page.next_cursor_after(count, total)?;
-        let (field_origins, provenance) =
-            origins::capture(archive, &selection, rows, from_path, next_cursor.is_some())?;
+        let origins = page
+            .evidence
+            .assess(|| {
+                origins::capture(archive, &selection, rows, from_path, next_cursor.is_some())
+            })?
+            .map(Into::into);
         Ok(WemInfoResult {
             archive: archive_path.clone(),
             wem_id: id,
@@ -43,8 +49,7 @@ pub(crate) fn info(
             next_cursor,
             described: selection.candidate.location.clone(),
             wem: selection.description.shape.clone(),
-            field_origins,
-            provenance,
+            origins,
         })
     };
     let (_, result) = fit_prefix(available.len(), response, || {
@@ -64,21 +69,26 @@ struct Selection<'a> {
 
 struct Description {
     shape: WemShape,
+    proof: Option<Proof>,
+    parsed: bool,
+}
+
+struct Proof {
     payload: PayloadPlan,
     owner: Option<EntryOrigin>,
-    parsed: bool,
 }
 
 fn select<'a>(
     opened: &Opened,
     id: Option<u32>,
     places: &'a [Candidate],
+    mode: EvidenceMode,
 ) -> Result<Selection<'a>, ToolError> {
     let mut fallback = None;
     let mut failure = None;
     for (ordinal, place) in places.iter().enumerate() {
         let outcome = read(opened, place, |held| {
-            Ok(describe(held, id, place.location.len))
+            Ok(describe(held, id, place.location.len, mode))
         });
         match outcome {
             Ok(description) => {
@@ -101,24 +111,35 @@ fn select<'a>(
     fallback.ok_or_else(|| failure.unwrap_or(ToolError::WemSelector))
 }
 
-fn describe(held: Held<'_>, id: Option<u32>, size: u64) -> Description {
+fn describe(held: Held<'_>, id: Option<u32>, size: u64, mode: EvidenceMode) -> Description {
+    let checked = mode == EvidenceMode::Checked;
     match held {
         Held::Parsed(parsed) => Description {
             shape: parsed.wem.shape(id, size),
-            payload: PayloadPlan::parsed(&parsed.wem.origin_plan(), size, parsed.embedded.as_ref()),
-            owner: owned_archive(parsed.source),
+            proof: checked.then(|| Proof {
+                payload: PayloadPlan::parsed(
+                    &parsed.wem.origin_plan(),
+                    size,
+                    parsed.embedded.as_ref(),
+                ),
+                owner: owned_archive(parsed.source),
+            }),
             parsed: true,
         },
         Held::Prefetch(embedded) => Description {
             shape: super::unreadable(id, size, None),
-            payload: PayloadPlan::embedded_failure(&embedded.wem, None),
-            owner: owned_archive(embedded.source),
+            proof: checked.then(|| Proof {
+                payload: PayloadPlan::embedded_failure(&embedded.wem, None),
+                owner: owned_archive(embedded.source),
+            }),
             parsed: false,
         },
         Held::Unreadable(embedded, error) => Description {
             shape: super::unreadable(id, size, Some(&error)),
-            payload: PayloadPlan::embedded_failure(&embedded.wem, Some(&error)),
-            owner: owned_archive(embedded.source),
+            proof: checked.then(|| Proof {
+                payload: PayloadPlan::embedded_failure(&embedded.wem, Some(&error)),
+                owner: owned_archive(embedded.source),
+            }),
             parsed: false,
         },
     }

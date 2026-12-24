@@ -134,6 +134,60 @@ fn attached(definition: TestInstance) -> TestValue {
 }
 
 fn component_schema() -> DataForgeBuilder {
+    attachment_schema(class(ATTACH_DEF))
+}
+
+pub(crate) fn declaration_parts() -> DataForgeBuilder {
+    const DERIVED: &str = "DerivedAttachment";
+    const UNRELATED: &str = "UnrelatedAttachment";
+    let direct =
+        || attached(TestInstance::new(ATTACH_DEF).value("Type", TestValue::text("FixtureType")));
+    let empty =
+        TestValue::Struct(TestInstance::new(ATTACHMENT).value("AttachDef", TestValue::Null));
+    attachment_schema(TestType::StrongPointer(ATTACH_DEF.to_owned()))
+        .enumeration("AttachmentType", ["FixtureType"])
+        .structure(
+            TestStruct::new(ATTACH_DEF).field("Type", TestType::Enum("AttachmentType".to_owned())),
+        )
+        .structure(TestStruct::new(LOCALE).field("Name", TestType::Locale))
+        .structure(
+            TestStruct::new(DERIVED)
+                .parent(ATTACH_DEF)
+                .field("Localization", class(LOCALE)),
+        )
+        .structure(TestStruct::new(UNRELATED).field("Type", TestType::String))
+        .structure(
+            TestStruct::new(PURCHASE)
+                .parent(COMPONENT)
+                .field("displayName", TestType::Locale)
+                .field("displayType", TestType::Locale),
+        )
+        .record(item(HIGH, "Direct", vec![direct()]))
+        .record(item(
+            LOW,
+            "Derived",
+            vec![attached(
+                TestInstance::new(DERIVED)
+                    .value("Type", TestValue::text("FixtureType"))
+                    .value(
+                        "Localization",
+                        TestValue::Struct(
+                            TestInstance::new(LOCALE).value("Name", locale(SHARED_TEXT)),
+                        ),
+                    ),
+            )],
+        ))
+        .record(item(HIGH, "FirstEmpty", vec![empty, direct(), purchase()]))
+        .record(item(
+            LOW,
+            "Foreign",
+            vec![attached(
+                TestInstance::new(UNRELATED).value("Type", TestValue::text("ForeignType")),
+            )],
+        ))
+}
+
+fn attachment_schema(definition: TestType) -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
         .structure(
@@ -144,7 +198,7 @@ fn component_schema() -> DataForgeBuilder {
         .structure(
             TestStruct::new(ATTACHMENT)
                 .parent(COMPONENT)
-                .field("AttachDef", class(ATTACH_DEF)),
+                .field("AttachDef", definition),
         )
 }
 

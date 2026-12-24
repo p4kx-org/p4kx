@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceMode;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -11,6 +12,9 @@ pub(crate) const MAX_TYPE_LEN: usize = 64;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChunksParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -31,6 +35,9 @@ pub(crate) struct ChunksParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -78,6 +85,9 @@ impl Section {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModelItemsParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,

@@ -3,6 +3,8 @@
 
 use p4kx_archive::{Archive, ArchiveInputOrigin, Entry, ObservedEntry, ObservedEntryBinding};
 
+use p4kx_extraction::EvidenceMode;
+
 use super::{AudioFileError, AudioIndex};
 
 #[path = "audio_survey_origins.rs"]
@@ -211,7 +213,9 @@ impl AudioIndex {
         archive: &'archive Archive,
         kind: AudioSurveyKind,
     ) -> Option<AudioSurvey<'index, 'archive>> {
-        if !self.surveys.owner.as_ref()?.owns_root(archive) {
+        if self.evidence_mode() != EvidenceMode::Checked
+            || !self.surveys.owner.as_ref()?.owns_root(archive)
+        {
             return None;
         }
         let candidates = match kind {

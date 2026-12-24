@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigins, SourceInventory};
+use crate::shapes::FieldEvidence;
+use p4kx_extraction::EvidenceMode;
+use p4kx_extraction::{Assessment, FieldOrigins};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +11,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MaterialParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -50,11 +55,8 @@ pub(crate) struct MaterialsResult<Materials = Vec<MaterialShape>, Header = Mater
     /// The cursor of the next page; absent on the last page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
-    /// The actual physical contributions of the structured output fields.
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: FieldOrigins,
-    /// The inputs and observations referenced by the fields.
-    pub(crate) provenance: SourceInventory,
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<FieldEvidence<FieldOrigins>>,
 }
 
 /// One sub-material.

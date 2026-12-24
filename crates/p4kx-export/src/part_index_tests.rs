@@ -15,10 +15,23 @@ use crate::reduced_basetool::item_definitions_fixture as fixture;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[path = "part_value_tests.rs"]
+mod values;
+
 fn with_parts(
     database: &DataForgeBuilder,
     languages: &[Language],
     inspect: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult,
+) -> TestResult {
+    with_part_session(database, languages, |session| {
+        inspect(&session.parsed(None)?)
+    })
+}
+
+fn with_part_session(
+    database: &DataForgeBuilder,
+    languages: &[Language],
+    inspect: impl FnOnce(&CatalogQuerySession<'_>) -> TestResult,
 ) -> TestResult {
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("Data.p4k");
@@ -48,7 +61,7 @@ fn with_parts(
         CatalogLanguageSelection::Selected(languages),
         None,
     )?;
-    inspect(&session.parsed(None)?)
+    inspect(&session)
 }
 
 fn display_name<'read>(part: &'read PartIndexEntry<'_>, language: Language) -> Option<&'read str> {

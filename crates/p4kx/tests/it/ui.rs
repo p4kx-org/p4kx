@@ -321,3 +321,10 @@ fn a_truncated_bitmap_tag_fails_the_extraction_with_its_code_and_offset() -> Tes
     );
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_ui_assets() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["ui", "assets"], &[MOVIE])
+}

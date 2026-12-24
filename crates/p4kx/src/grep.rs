@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use p4kx_extraction::{Exclusion, Filter, ProvenanceMode};
+use p4kx_extraction::{Assessment, EvidenceStatus, Exclusion, Filter};
 use p4kx_search::{
     EmptyNeedle, Needle, SearchError, SearchOptions, SearchReport, SearchStats, Source, Sources,
     search, search_observed,
@@ -14,6 +14,7 @@ use p4kx_search::{
 use thiserror::Error;
 
 use crate::cli::{GrepArgs, GrepFormat};
+use crate::cli_provenance::ProvenanceArg;
 use crate::dcb_refs::JsonWithTable;
 use crate::{exit, grep_json, grep_table};
 
@@ -23,7 +24,7 @@ use crate::{exit, grep_json, grep_table};
 pub(crate) struct EmptySearchText(#[from] EmptyNeedle);
 
 /// Searches the Archive for the text and writes the hits to stdout and the notes to stderr.
-pub(crate) fn run(args: &GrepArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &GrepArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(GrepFormat::Table)) => return Err(JsonWithTable.into()),
         (as_json, format) => as_json || format == Some(GrepFormat::Json),
@@ -32,19 +33,37 @@ pub(crate) fn run(args: &GrepArgs, as_json: bool, mode: ProvenanceMode) -> Resul
     let options = options(args)?;
     let archive = crate::key::open(&args.archive)?;
     let started = Instant::now();
-    let (report, elapsed) = if json {
+    let (report, elapsed) = if json && mode != ProvenanceArg::ValuesOnly {
         let observed = search_observed(&archive, &needle, &options, &|| false)
             .map_err(failure)?
             .unwrap_or_default();
         let elapsed = started.elapsed();
-        grep_json::print(&args.archive, &args.text, &observed, elapsed, mode)?;
+        grep_json::print(
+            &args.archive,
+            &args.text,
+            &observed,
+            elapsed,
+            mode.checked()?,
+        )?;
         (observed.into_report(), elapsed)
     } else {
         let report = search(&archive, &needle, &options, &|| false)
             .map_err(failure)?
             .unwrap_or_default();
         let elapsed = started.elapsed();
-        grep_table::print(&report)?;
+        if json {
+            grep_json::write(
+                &args.archive,
+                &args.text,
+                &report,
+                elapsed,
+                Assessment::Skipped {
+                    evidence: EvidenceStatus::Unassessed,
+                },
+            )?;
+        } else {
+            grep_table::print(&report)?;
+        }
         (report, elapsed)
     };
     notes(&report, elapsed, &options)?;

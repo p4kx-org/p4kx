@@ -7,9 +7,9 @@
 use std::io::ErrorKind;
 use std::sync::Arc;
 
-use p4kx_extraction::hirc_select::{LayoutCounts, select_with_sources};
+use p4kx_extraction::hirc_select::{LayoutCounts, ObjectPage, select, select_with_sources};
 use p4kx_extraction::hirc_view::ObjectView;
-use p4kx_extraction::{FieldOrigins, HircKind, SourceInventory};
+use p4kx_extraction::{Assessment, Bank, EvidenceMode, FieldOrigins, HircKind};
 use schemars::JsonSchema;
 use serde::{Serialize, Serializer};
 use serde_json::value::RawValue;
@@ -20,12 +20,18 @@ use crate::audio_wem::{EvidenceError, open_bank};
 use crate::budget::{Capped, MAX_RESPONSE_LEN, fill_within, fit_prefix};
 use crate::error::ToolError;
 use crate::page::Page;
+use crate::shapes::FieldEvidence;
 
 #[path = "audio_objects_origins.rs"]
 mod origins;
 
 /// The `HIRC` objects of a soundbank, one page.
 #[derive(Debug, Serialize, JsonSchema)]
+#[schemars(extend("if" = {"required":["evidence"]}, "then" = {
+    "properties":{"objects":{"items":{"not":{"anyOf":[
+        {"required":["node_fields"]},{"required":["source_fields"]}
+    ]}}}}
+}))]
 pub(crate) struct SoundbankObjectsResult {
     /// The path of the Archive.
     pub(crate) archive: String,
@@ -48,9 +54,8 @@ pub(crate) struct SoundbankObjectsResult {
     /// The cursor of the next page; absent on the last page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: FieldOrigins,
-    pub(crate) provenance: SourceInventory,
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<FieldEvidence<FieldOrigins>>,
 }
 
 /// An object rendered once as JSON, with its ID for messages.
@@ -106,9 +111,9 @@ pub(crate) fn soundbank_objects(
     page: Page,
 ) -> Result<SoundbankObjectsResult, ToolError> {
     let kind = params.kind.as_deref().map(parse_kind).transpose()?;
-    let bank = open_bank(opened, &params.soundbank)?;
+    let bank = open_bank(opened, &params.soundbank, page.evidence)?;
     let soundbank = bank.soundbank();
-    let selected = select_with_sources(&bank, kind, params.id, page.offset(), page.limit());
+    let selected = selection(&bank, kind, params.id, page);
     page.check(selected.matched)?;
     let items = selected.shown.iter().map(Listed::new);
     let (candidates, _) = fill_within(page, selected.matched, 0, items, Listed::describe)
@@ -120,25 +125,25 @@ pub(crate) fn soundbank_objects(
         malformed,
     } = LayoutCounts::of(soundbank.objects());
     let response = |count| {
-        let rows = selected
-            .shown
-            .get(..count)
-            .ok_or(ToolError::HircEvidence(EvidenceError::InvalidPrefix))?;
-        let objects = candidates
-            .get(..count)
-            .ok_or(ToolError::HircEvidence(EvidenceError::InvalidPrefix))?;
+        let rows = prefix(&selected.shown, count)?;
+        let objects = prefix(&candidates, count)?;
         let next_cursor = page.next_cursor_after(count, selected.matched)?;
-        let (field_origins, provenance) = origins::capture(
-            &bank,
-            rows,
-            origins::Listing {
-                filter_kind: kind,
-                filter_id: params.id.is_some(),
-                cursor: next_cursor.is_some(),
-                limited_by_bytes: count < selected.shown.len(),
-            },
-        )
-        .map_err(ToolError::HircEvidence)?;
+        let origins = page
+            .evidence
+            .assess(|| {
+                origins::capture(
+                    &bank,
+                    rows,
+                    origins::Listing {
+                        filter_kind: kind,
+                        filter_id: params.id.is_some(),
+                        cursor: next_cursor.is_some(),
+                        limited_by_bytes: count < selected.shown.len(),
+                    },
+                )
+                .map_err(ToolError::HircEvidence)
+            })?
+            .map(Into::into);
         Ok(SoundbankObjectsResult {
             archive: opened.archive().path().display().to_string(),
             soundbank: bank.name().to_owned(),
@@ -154,8 +159,7 @@ pub(crate) fn soundbank_objects(
             matched: selected.matched,
             objects: objects.to_vec(),
             next_cursor,
-            field_origins,
-            provenance,
+            origins,
         })
     };
     let (_, result) = fit_prefix(candidates.len(), response, || {
@@ -184,5 +188,22 @@ fn narrowest_filter(error: ToolError) -> ToolError {
                    soundbank with `p4kx bnk objects` instead",
         },
         other => other,
+    }
+}
+fn prefix<T>(items: &[T], count: usize) -> Result<&[T], ToolError> {
+    items
+        .get(..count)
+        .ok_or(ToolError::HircEvidence(EvidenceError::InvalidPrefix))
+}
+fn selection(bank: &Bank, kind: Option<HircKind>, id: Option<u32>, page: Page) -> ObjectPage<'_> {
+    match page.evidence {
+        EvidenceMode::Checked => select_with_sources(bank, kind, id, page.offset(), page.limit()),
+        EvidenceMode::ValuesOnly => select(
+            bank.soundbank().objects(),
+            kind,
+            id,
+            page.offset(),
+            page.limit(),
+        ),
     }
 }

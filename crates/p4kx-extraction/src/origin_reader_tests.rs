@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::{
     FieldOrigin, FieldOriginSeed, FieldOrigins, FieldOriginsSeed, FieldPath, FieldPathSeed,
     InputScope, OriginReaderLimits, SourceInput, SourceLocation, SourceUseRole, SourceUses,
-    SourceValue,
+    SourceValue, SourcedValueSeed,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -27,6 +27,36 @@ fn read_origin(
     limits: OriginReaderLimits,
 ) -> Result<FieldOrigin, serde_json::Error> {
     FieldOriginSeed::new(limits).deserialize(value)
+}
+
+#[test]
+fn unassessed_fields_preserve_values_outside_the_checked_wire_contract() -> TestResult {
+    let uses = SourceUses::for_field_projection(crate::EvidenceMode::ValuesOnly);
+    let value = uses.value(SourceValue::Present(0), &[], true);
+    let wire = serde_json::to_value(value)?;
+    assert_eq!(
+        wire,
+        json!({"state":"present", "value":0, "evidence":"unassessed"})
+    );
+    assert!(
+        SourcedValueSeed::<i32>::new(reader_limits())
+            .deserialize(wire)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn checked_origins_reject_mixed_status_but_accept_additive_fields() -> TestResult {
+    let mut origin = json!({
+        "containsEncryptedSource": false, "sourceUsesRefs": [],
+        "sourceSetComplete": true, "extension": 7
+    });
+    let checked = read_origin(origin.clone(), reader_limits())?;
+    assert_eq!(checked.contains_encrypted_source(), Some(false));
+    origin["evidence"] = json!("unassessed");
+    assert!(read_origin(origin, reader_limits()).is_err());
+    Ok(())
 }
 
 #[test]

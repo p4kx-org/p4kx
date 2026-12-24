@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use p4kx_archive::Archive;
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 use p4kx_testkit::{ArchiveBuilder, TestAtl, TestBank, TestEntry};
 
 use super::{AudioCandidateState, AudioIndex, AudioSurvey, AudioSurveyKind};
@@ -29,6 +29,7 @@ fn audio_surveys_keep_real_reads_capacity_and_physical_aliases() -> TestResult {
         .write_to(&path)?;
     let archive = Archive::open(&path)?;
     let index = AudioIndex::build(&archive);
+    assert_unassessed(&archive, &index);
     assert_survey(
         &index,
         &archive,
@@ -145,7 +146,7 @@ fn an_atl_capacity_failure_retains_evidence_only_when_a_prefix_was_used() -> Tes
     let reads = index_read::read_definitions(&archive, &entries, &CancelToken::new())
         .ok_or("completed ATL reads")?;
     let mut definitions = AtlDefinitions::default();
-    definitions.add_definitions(&archive, &entries, reads, 1);
+    definitions.add_definitions(&archive, &entries, reads, 1, EvidenceMode::Checked);
     let survey = AudioSurvey {
         archive: &archive,
         candidates: definitions.candidates(),
@@ -202,4 +203,35 @@ fn empty_surveys_distinguish_a_completed_search_from_a_default_index() -> TestRe
         );
     }
     Ok(())
+}
+
+fn assert_unassessed(archive: &Archive, index: &AudioIndex) {
+    let values = AudioIndex::build_with_evidence(archive, EvidenceMode::ValuesOnly);
+    assert_eq!(
+        values.issues().len(),
+        index.issues().len(),
+        "same read failures"
+    );
+    assert_eq!(
+        values.triggers().len(),
+        index.triggers().len(),
+        "same triggers"
+    );
+    assert_eq!(
+        values.soundbanks().len(),
+        index.soundbanks().len(),
+        "same banks"
+    );
+    assert!(values.event_sources.is_empty(), "no physical event index");
+    assert!(
+        values.definitions.candidates().is_empty(),
+        "no definition census"
+    );
+    assert!(values.surveys.soundbanks.is_empty(), "no bank census");
+    for kind in [AudioSurveyKind::AtlDefinitions, AudioSurveyKind::Soundbanks] {
+        assert!(
+            values.survey(archive, kind).is_none(),
+            "skipped surveys carry no proof"
+        );
+    }
 }

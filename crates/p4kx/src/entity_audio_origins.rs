@@ -57,10 +57,16 @@ pub(super) struct Input<'a, 'index> {
     pub(super) index: &'a AudioIndex,
     pub(super) original: &'a DataForgeOrigin,
     pub(super) record: &'a Record<'a>,
-    pub(super) inspection: &'a Inspection,
+    pub(super) inspection: Option<&'a Inspection>,
     pub(super) resolved: &'a EntityAudio<'index>,
     pub(super) sounds: &'a [Option<TriggerSounds<'index>>],
     pub(super) language: Option<&'a LanguageChoice>,
+}
+
+impl Input<'_, '_> {
+    fn inspection(&self) -> Result<&Inspection> {
+        self.inspection.context("missing trigger observations")
+    }
 }
 
 pub(super) fn capture(
@@ -77,7 +83,7 @@ pub(super) fn capture(
     let record = header_origins::write(&mut output, input)?;
     let surveys = Surveys::capture(input, &output)?;
     let triggers = input.resolved.triggers();
-    if let Some(originals) = &input.inspection.occurrences {
+    if let Some(originals) = &input.inspection()?.occurrences {
         ensure!(
             triggers.len() == originals.len(),
             "audio trigger positions differ from the Entity list"
@@ -86,7 +92,7 @@ pub(super) fn capture(
     let mut rows = Vec::with_capacity(triggers.len());
     for (ordinal, trigger) in triggers.iter().enumerate() {
         let occurrences = input
-            .inspection
+            .inspection()?
             .occurrences
             .as_deref()
             .and_then(|list| list.get(ordinal));

@@ -6,11 +6,12 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_assembly::{ArchiveFiles, LoadoutResolver};
-use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Assessment, DataForgeEntry, EvidenceStatus};
 use p4kx_screens::{EntityScreens, Screen, ScreenComposer};
 use serde::Serialize;
 
 use crate::cli::UiScreensArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::{exit, json};
 
 #[path = "ui_screens_origins.rs"]
@@ -23,11 +24,11 @@ struct ScreensJson<'a> {
     #[serde(flatten)]
     listing: &'a EntityScreens,
     #[serde(flatten)]
-    evidence: json::QueryOrigins,
+    evidence: Assessment<json::QueryOrigins>,
 }
 
 /// Runs `p4kx ui screens`.
-pub(crate) fn run(args: &UiScreensArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &UiScreensArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
@@ -37,12 +38,26 @@ pub(crate) fn run(args: &UiScreensArgs, as_json: bool, mode: ProvenanceMode) -> 
     let tree = resolver.resolve(&record)?;
     let mut composer = ScreenComposer::new(&forge);
     if as_json {
-        let observed = composer.screens_of_observed(&tree);
+        let observed;
+        let plain;
+        let (listing, evidence) = if mode == ProvenanceArg::ValuesOnly {
+            plain = composer.screens_of(&tree);
+            (
+                &plain,
+                Assessment::Skipped {
+                    evidence: EvidenceStatus::Unassessed,
+                },
+            )
+        } else {
+            observed = composer.screens_of_observed(&tree);
+            let proof = origins::capture(&entry, &observed, mode.checked()?)?;
+            (observed.listing(), Assessment::Checked(proof))
+        };
         json::print(&ScreensJson {
             archive: json::path(archive.path()),
             entry: entry.path(),
-            listing: observed.listing(),
-            evidence: origins::capture(&entry, &observed, mode)?,
+            listing,
+            evidence,
         })?;
     } else {
         match print(&composer.screens_of(&tree)) {

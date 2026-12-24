@@ -23,7 +23,9 @@ use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::StagedCatalogRows;
 #[cfg(test)]
 use crate::catalog_rows::staged::StagedCatalogTable;
-use crate::catalog_v3::catalog_weapon_actions::{ConditionalAction, WeaponActionKind};
+use crate::catalog_v3::catalog_weapon_actions::{
+    ConditionalAction, SequenceActionEntry, WeaponActionKind,
+};
 #[cfg(test)]
 use crate::item_stats::WEAPON_COMPONENT;
 use crate::resource_float::ResourceFloat32;
@@ -180,7 +182,7 @@ enum Kind<'read> {
     Aim,
     Sequence {
         mode: Cell<&'read str>,
-        sequence_entries: Cell<Vec<Cell<Child>>>,
+        sequence_entries: Cell<Vec<Cell<SequenceEntry<'read>>>>,
     },
     Parallel {
         weapon_actions: Cell<Vec<Cell<u32>>>,
@@ -234,7 +236,7 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Sequence(sequence) => Self::Sequence {
                 mode: text(sequence.mode())?,
                 sequence_entries: completeness::list(PATH, sequence.sequence_entries(), |entry| {
-                    Child::read(weapon, entry.weapon_action())
+                    SequenceEntry::read(weapon, entry)
                 })?,
             },
             WeaponActionKind::Parallel(parallel) => Self::Parallel {
@@ -271,6 +273,30 @@ impl<'read> FiringInputs<'read> {
             fire_rate: completeness::cell(PATH, action.fire_rate().ok_or_else(incomplete)?)?,
             fire_rate_unit: FireRateUnit::DischargesPerMinute,
             heat_per_shot: quantity(&action.shot().ok_or_else(incomplete)?.heat_per_shot)?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SequenceEntry<'read> {
+    #[serde(flatten)]
+    child: Child,
+    delay: Quantity,
+    unit: Cell<&'read str>,
+    repetitions: Cell<&'read i32>,
+}
+
+impl<'read> SequenceEntry<'read> {
+    fn read(
+        weapon: &WeaponActions<'_>,
+        entry: &'read SequenceActionEntry<'_>,
+    ) -> Result<Self, ReducedError> {
+        Ok(Self {
+            child: Child::read(weapon, entry.weapon_action())?,
+            delay: quantity(entry.delay())?,
+            unit: text(entry.unit())?,
+            repetitions: completeness::cell(PATH, entry.repetitions())?,
         })
     }
 }

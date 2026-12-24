@@ -7,7 +7,6 @@ use std::sync::Arc;
 use p4kx_archive::{ArchiveInputOrigin, ObservedEntryBinding};
 
 use crate::DecimalU64;
-use crate::ProvenanceMode;
 use crate::field_origin::{FieldOrigin, OriginAccumulator};
 use crate::source_archive_binding::ArchiveSourceBinding;
 use crate::source_details::SourceDetails;
@@ -25,6 +24,7 @@ use crate::source_use::{
 };
 use crate::source_use_ref_encoding::{CoordinateEncoding, UseReferences};
 use crate::source_value::{SourceValue, SourcedValue};
+use crate::{EvidenceMode, ProvenanceMode};
 
 #[path = "source_registered_uses.rs"]
 mod registered_uses;
@@ -53,6 +53,7 @@ pub(crate) struct SourceRegistry {
     pub(crate) uses: RegisteredUses,
     use_references: UseReferences,
     mode: ProvenanceMode,
+    pub(crate) evidence: EvidenceMode,
     sealed: bool,
 }
 
@@ -76,10 +77,11 @@ impl SourceRegistry {
             sources: BTreeMap::new(),
             uses: RegisteredUses::new(matches!(
                 use_references,
-                UseReferences::CompactCoordinates(_)
+                UseReferences::CompactCoordinates { .. }
             )),
             use_references,
             mode,
+            evidence: EvidenceMode::Checked,
             sealed: false,
         }
     }
@@ -101,14 +103,14 @@ impl SourceRegistry {
     pub(crate) const fn with_compact_coordinates(identity: Arc<()>) -> Self {
         Self::with_references(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::Standard),
+            UseReferences::coordinates(CoordinateEncoding::Standard),
         )
     }
 
     pub(crate) const fn with_provenance_mode(identity: Arc<()>, mode: ProvenanceMode) -> Self {
         Self::with_mode(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::Standard),
+            UseReferences::coordinates(CoordinateEncoding::Standard),
             mode,
         )
     }
@@ -119,7 +121,7 @@ impl SourceRegistry {
     ) -> Self {
         Self::with_mode(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::FieldStatistics),
+            UseReferences::coordinates(CoordinateEncoding::FieldStatistics),
             mode,
         )
     }
@@ -144,18 +146,9 @@ impl SourceRegistry {
             SourceInput::ArchiveFile { input, byte_length } => {
                 let index = self.archive_input(input);
                 let id = PhysicalSourceRef::new(format!("a{index}:file"));
-                let id = if let Some(source) = self.sources.get(&id) {
-                    source.id.clone()
-                } else {
-                    let source = source_registration::archive_file(self, id.clone(), byte_length);
-                    self.sources.insert(id.clone(), Arc::new(source));
-                    id
-                };
-                RegisteredSource {
-                    id,
-                    payload: SourceEncryptionState::Unknown,
-                    metadata: SourceEncryptionState::Unknown,
-                }
+                self.file_source(id, |registry, id| {
+                    source_registration::archive_file(registry, id, byte_length)
+                })
             }
 
             SourceInput::File(origin) => self.file(FileInputRef::Observed(origin)),
@@ -213,10 +206,23 @@ impl SourceRegistry {
     fn file(&mut self, origin: FileInputRef<'_>) -> RegisteredSource {
         let index = self.file_input(origin);
         let id = PhysicalSourceRef::new(format!("f{index}"));
+        self.file_source(id, |registry, id| {
+            source_registration::file(registry, id, origin)
+        })
+    }
+
+    fn file_source(
+        &mut self,
+        id: PhysicalSourceRef,
+        describe: impl FnOnce(&mut Self, PhysicalSourceRef) -> PhysicalSource,
+    ) -> RegisteredSource {
         let id = if let Some(source) = self.sources.get(&id) {
             source.id.clone()
+        } else if self.evidence == EvidenceMode::ValuesOnly {
+            self.unknown(id.clone(), Vec::new());
+            id
         } else {
-            let source = source_registration::file(self, id.clone(), origin);
+            let source = describe(self, id.clone());
             self.sources.insert(id.clone(), Arc::new(source));
             id
         };
@@ -270,7 +276,10 @@ impl SourceRegistry {
         let (id, full_start) =
             self.use_references
                 .reference(source, scope, role, LocationView::Original(&location));
-        let compact = matches!(self.use_references, UseReferences::CompactCoordinates(_));
+        let compact = matches!(
+            self.use_references,
+            UseReferences::CompactCoordinates { .. }
+        );
         self.retain_use(id, source, scope, role, encryption, |id| {
             RetainedLocation::new(
                 location,
@@ -338,6 +347,12 @@ impl SourceRegistry {
         encryption: SourceEncryptionState,
         complete: bool,
     ) -> FieldOrigin {
+        if self.evidence == EvidenceMode::ValuesOnly {
+            if role == SourceUseRole::Attempted {
+                self.register_use(source, scope, location, role, encryption);
+            }
+            return FieldOrigin::unassessed(&self.identity);
+        }
         if self.mode == ProvenanceMode::MarkersOnly && role != SourceUseRole::Attempted {
             let mut origin = OriginAccumulator::new(complete, self.mode);
             if role.contributes() {

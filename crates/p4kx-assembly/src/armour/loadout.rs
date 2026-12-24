@@ -156,7 +156,7 @@ impl<'f> LoadoutResolver<'f> {
     ///
     /// # Errors
     ///
-    /// Returns the reason when no files were given to read it from or it cannot be read.
+    /// Returns the reason if the file is unavailable, unreadable or resolution stops.
     pub fn resolve_file(&mut self, path: &str) -> Result<EntityNode, LoadoutError> {
         let loadout = LoadoutSpec::Xml(crate::LoadoutPath::unbound(path));
         self.entries(Some(&loadout))?;
@@ -189,7 +189,7 @@ impl<'f> LoadoutResolver<'f> {
         };
         let mut walk = Walk::new(spec.guid, None);
         let node = self.node(&spec, None, &mut walk);
-        if self.observation_stopped() {
+        if walk.interrupted || self.stopped() {
             return Err(LoadoutError::ObservationStopped);
         }
         Ok(node)

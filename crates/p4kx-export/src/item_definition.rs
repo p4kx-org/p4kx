@@ -27,6 +27,8 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[path = "item_localization_read.rs"]
 mod localization_read;
+#[path = "part_fields.rs"]
+pub(crate) mod part_fields;
 #[path = "part_index_read.rs"]
 pub(crate) mod part_index_read;
 #[path = "item_definition_staging.rs"]

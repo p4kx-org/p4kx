@@ -146,7 +146,7 @@ impl<'source> Plan<'source> {
         Ok(Self { owners, coverage })
     }
 
-    fn visit_with<'selection, E: From<CatalogError>>(
+    pub(in crate::build::catalog_queries) fn visit_with<'selection, E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         selection: impl Into<RecordVisit<'selection>>,
         cancel: Option<&CancelToken>,

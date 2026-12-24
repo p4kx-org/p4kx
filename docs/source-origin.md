@@ -16,6 +16,10 @@ encryption state of a source-backed datum.
 MCP key notices merge into existing `_meta`. For tools with structured results,
 `structuredContent` carries the data and its applicable origin.
 
+For a single MCP request, `"evidence":"valuesOnly"` skips optional attribution.
+The returned `"evidence":"unassessed"` cannot be used to infer source status.
+See [MCP request options](commands.md#mcp-server) for paging and exclusions.
+
 ## Entry Text and Hex previews
 
 The GUI captures the exact decoded prefix retained by the Text and Hex tabs,

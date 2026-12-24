@@ -78,9 +78,9 @@ pub use contracts::{
     BoardCandidateSnapshot, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
     CandidateFailure, CandidateLocalizationNote, CareerCandidates, CompletionRequirement,
     ContractBoardIndex, ContractLocationSet, ContractLocationSlot, ContractSummaries,
-    ContractSummary, LocationOverride, with_board_candidates, with_board_candidates_from,
-    with_contract_summaries, with_contract_summaries_from, with_contract_summary,
-    with_contract_summary_from,
+    ContractSummariesWithShipSpawns, ContractSummary, LocationOverride, with_board_candidates,
+    with_board_candidates_from, with_contract_summaries, with_contract_summaries_from,
+    with_contract_summary, with_contract_summary_from,
 };
 
 #[path = "catalog_query_build.rs"]
@@ -148,6 +148,9 @@ pub mod equipment;
 pub mod part_index;
 pub mod ship_index;
 pub mod slot_owner;
+mod slot_values;
+mod values_only;
+pub use values_only::{ValueSelection, ValuesOnly};
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;

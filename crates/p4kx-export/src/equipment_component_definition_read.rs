@@ -12,7 +12,6 @@ use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::component_definition_sources::Definition;
 use crate::record_observation::RecordObservation;
-use crate::texts::{TextSources, Texts};
 
 pub(super) struct Query<'query> {
     pub(super) archive: &'query Archive,
@@ -35,10 +34,11 @@ impl Query<'_> {
         };
         let has_owner = !requested_languages.is_empty() && self.has_owner(F::SOURCE_TYPES)?;
         let selected_languages = if has_owner { requested_languages } else { &[] };
-        let sources = TextSources::read_languages(self.archive, selected_languages)?;
-        let origins = self.entry.with_texts(self.archive, &sources)?;
+        let localized = self.entry.localization(self.archive, selected_languages)?;
+        let sources = localized.sources();
+        let origins = self.entry.with_texts(self.archive, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
-        let texts = Texts::parse(&sources)?;
+        let texts = localized.parse()?;
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry);
         let projection = match F::TEXT_OWNER {

@@ -76,7 +76,7 @@ impl LoadoutResolver<'_> {
             vehicle.as_deref(),
             record_observation.as_deref(),
         ) {
-            if self.observation_stopped() || (walk.cancellable && self.stopped()) {
+            if walk.interrupt_if(self.stopped()) {
                 break;
             }
             walk.enter(pending.name);

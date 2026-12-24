@@ -343,11 +343,11 @@ pub(super) const fn text<'source>(value: &Value<'source>) -> Option<&'source str
     }
 }
 
-pub(super) fn tag_words(value: &str) -> Vec<String> {
+pub(crate) fn tag_words(value: &str) -> Vec<String> {
     value.split_whitespace().map(str::to_owned).collect()
 }
 
-fn flag_words(value: &str) -> Vec<String> {
+pub(crate) fn flag_words(value: &str) -> Vec<String> {
     value
         .split_whitespace()
         .map(|word| word.trim_start_matches('$'))

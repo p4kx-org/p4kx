@@ -19,6 +19,7 @@ use super::catalog_size::warn_about_size;
 use crate::catalog_input::{self, MissingCatalogArgs};
 use crate::cli::{CatalogArgs, CatalogCommand};
 use crate::cli_catalog::CatalogSchemaProfile;
+use crate::cli_provenance::ProvenanceArg;
 use crate::exit;
 use crate::extract::cancel_on_interrupt;
 use crate::json;
@@ -38,11 +39,13 @@ pub(crate) mod ship_facilities;
 
 /// Writes a publishable catalog or an explicitly requested diagnostic catalog and prints its summary.
 /// Returns exit code 1 for incomplete diagnostic output; normal incomplete output is refused.
-pub(crate) fn run(
-    args: &CatalogArgs,
-    as_json: bool,
-    provenance_mode: ProvenanceMode,
-) -> Result<ExitCode> {
+pub(crate) fn run(args: &CatalogArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    if let (ProvenanceArg::ValuesOnly, Some(CatalogCommand::PartIndex(query))) =
+        (mode, &args.command)
+    {
+        return query_output::stage_localized(query, as_json, part_index::stage_values);
+    }
+    let provenance_mode = mode.checked()?;
     match &args.command {
         Some(CatalogCommand::BoardCandidates(args)) => query_output::run_localized(
             args,

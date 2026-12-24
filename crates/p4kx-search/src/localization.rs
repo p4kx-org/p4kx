@@ -27,8 +27,7 @@ pub fn search_localization(
     options: &SearchOptions,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Found<LocalizationHit>> {
-    observed(archive, needle, options, stop)
-        .map(|result| result.found.map_hits(|located| located.hit))
+    search_with(archive, needle, options, stop, None, |hit, _| hit)
 }
 
 pub(crate) struct ObservedLocalization {
@@ -43,6 +42,25 @@ pub(crate) fn observed(
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<ObservedLocalization> {
     let mut origins = Vec::new();
+    let found = search_with(
+        archive,
+        needle,
+        options,
+        stop,
+        Some(&mut origins),
+        |hit, line_index| LocatedLocalizationHit { hit, line_index },
+    )?;
+    Some(ObservedLocalization { found, origins })
+}
+
+fn search_with<T: Send>(
+    archive: &Archive,
+    needle: &Needle,
+    options: &SearchOptions,
+    stop: &(dyn Fn() -> bool + Sync),
+    mut origins: Option<&mut Vec<(Language, EntryOrigin)>>,
+    project: impl Fn(LocalizationHit, u64) -> T + Sync,
+) -> Option<Found<T>> {
     let held = LocalizationEntry::languages(archive);
     let mut found = Found {
         hits: Vec::new(),
@@ -64,7 +82,7 @@ pub(crate) fn observed(
         found.stats.languages_scanned += 1;
         let text = entry.text().text();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let ranges = split(text);
+        let ranges = split(text, origins.is_some());
         let part = collect(
             ranges.len(),
             limit.saturating_sub(found.hits.len()),
@@ -80,11 +98,13 @@ pub(crate) fn observed(
                     needle,
                     options,
                     stop,
+                    &project,
                 )
             },
         )?;
         found.stats.merge(&part.stats);
         if !part.hits.is_empty()
+            && let Some(origins) = origins.as_deref_mut()
             && let Some(origin) = entry.origin()
         {
             origins.push((language, origin.clone()));
@@ -95,17 +115,18 @@ pub(crate) fn observed(
             break;
         }
     }
-    Some(ObservedLocalization { found, origins })
+    Some(found)
 }
 
-fn scan(
+fn scan<T>(
     lines: &str,
     first_line: u64,
     language: Language,
     needle: &Needle,
     options: &SearchOptions,
     stop: &(dyn Fn() -> bool + Sync),
-) -> Chunk<LocatedLocalizationHit> {
+    project: &impl Fn(LocalizationHit, u64) -> T,
+) -> Chunk<T> {
     let mut chunk = Chunk::default();
     let limit = options.hit_limit();
     if stop() {
@@ -123,14 +144,14 @@ fn scan(
         }
         chunk.stats.texts_scanned += 1;
         if let Some(matched) = needle.find(value) {
-            chunk.hits.push(LocatedLocalizationHit {
-                hit: LocalizationHit {
+            chunk.hits.push(project(
+                LocalizationHit {
                     language,
                     key: key.to_owned(),
                     excerpt: Excerpt::around(value, matched),
                 },
                 line_index,
-            });
+            ));
             if chunk.hits.len() > limit {
                 break;
             }
@@ -144,7 +165,7 @@ struct LineChunk {
     first_line: u64,
 }
 
-fn split(text: &str) -> Vec<LineChunk> {
+fn split(text: &str, count_lines: bool) -> Vec<LineChunk> {
     let bytes = text.as_bytes();
     let mut ranges = Vec::with_capacity(text.len() / CHUNK_LEN + 1);
     let mut start = 0;
@@ -160,7 +181,9 @@ fn split(text: &str) -> Vec<LineChunk> {
             range: range.clone(),
             first_line,
         });
-        first_line += text.get(range).unwrap_or_default().matches('\n').count() as u64;
+        if count_lines {
+            first_line += text.get(range).unwrap_or_default().matches('\n').count() as u64;
+        }
         start = end;
     }
     ranges

@@ -10,6 +10,7 @@ use crate::source_evidence_error::{self, SourceEvidenceError};
 use crate::source_inventory::{PackedUseRows, SourceInventory};
 
 use super::SourceUses;
+use crate::EvidenceMode;
 
 #[cfg(test)]
 #[path = "source_inventory_batch_compaction_tests.rs"]
@@ -110,7 +111,7 @@ impl SourceUses {
     /// Freezes sorted source/use rows after projection for repeatable serialization passes.
     ///
     /// # Errors
-    /// Returns an error when the shared evidence registry is sealed or interrupted.
+    /// Returns an error for an unassessed projection or a sealed or interrupted registry.
     pub fn freeze(&self) -> Result<SourceInventory, SourceEvidenceError> {
         match self.freeze_with(|| Ok::<(), Infallible>(())) {
             Ok(inventory) => Ok(inventory),
@@ -123,7 +124,7 @@ impl SourceUses {
     /// The checkpoint runs under the inventory lock and must not re-enter this inventory.
     ///
     /// # Errors
-    /// Returns sealed or interrupted evidence or the caller's checkpoint error.
+    /// Returns an unassessed, sealed or interrupted registry error or a checkpoint error.
     pub fn freeze_with<E>(
         &self,
         mut check: impl FnMut() -> Result<(), E>,
@@ -131,6 +132,9 @@ impl SourceUses {
         let mut check = || check().map_err(SourceInventoryFreezeError::Interrupted);
         check()?;
         let registry = source_evidence_error::lock(&self.registry)?;
+        if self.evidence == EvidenceMode::ValuesOnly {
+            return Err(SourceEvidenceError::UnassessedInventory.into());
+        }
         if self.provenance_mode() == crate::ProvenanceMode::MarkersOnly {
             return Ok(SourceInventory::markers_only());
         }
@@ -153,7 +157,8 @@ impl SourceUses {
     /// Previously captured uses can still bind field origins through this authority.
     ///
     /// # Errors
-    /// Returns errors from the checkpoint or registry. A failed initial checkpoint leaves the
+    /// Rejects unassessed inventories and propagates registry or checkpoint errors.
+    /// A failed initial checkpoint leaves the
     /// registry open. Once sealed, later checkpoint errors leave it sealed across all handles.
     pub fn finish_with<E: From<SourceEvidenceError>>(
         &self,
@@ -161,6 +166,9 @@ impl SourceUses {
     ) -> Result<SourceInventory, E> {
         check()?;
         let mut registry = source_evidence_error::lock(&self.registry)?;
+        if self.evidence == EvidenceMode::ValuesOnly {
+            return Err(SourceEvidenceError::UnassessedInventory.into());
+        }
         registry.seal();
         let sources = std::mem::take(&mut registry.sources);
         let mut uses = std::mem::take(&mut registry.uses);

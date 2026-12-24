@@ -368,3 +368,13 @@ fn a_limit_of_zero_is_refused() -> TestResult {
     assert!(run.stdout.is_empty(), "{}", run.stdout);
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_wwise_events() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    for data in [None, Some(database()), Some(broken_database())] {
+        let archive = write_archive(dir.path(), data)?;
+        crate::values_only::compare(&archive, &["wwise", "events"], &[])?;
+    }
+    Ok(())
+}

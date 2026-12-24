@@ -68,10 +68,16 @@ impl<T> Default for Replaceable<T> {
 impl<T> Replaceable<T> {
     /// Returns the kept result, building it with `build` when there is none or it is no longer
     /// current for `archive`.
-    pub(crate) fn get_or_build(&self, archive: &Archive, build: impl FnOnce() -> T) -> Arc<T> {
+    pub(crate) fn get_or_build(
+        &self,
+        archive: &Archive,
+        accepts: impl FnOnce(&T) -> bool,
+        build: impl FnOnce() -> T,
+    ) -> Arc<T> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((stamp, value)) = kept.as_ref()
             && stamp.is_current(archive)
+            && accepts(value)
         {
             stamp.reused();
             return Arc::clone(value);
@@ -108,10 +114,10 @@ mod tests {
         let kept = Replaceable::default();
         let builds = Cell::new(0);
 
-        let first = kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
-        let same = kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
+        let first = kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
+        let same = kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
         archive.set_key(test_key());
-        let later = kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
+        let later = kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
 
         assert!(Arc::ptr_eq(&first, &same), "no new key, no new build");
         assert!(!Arc::ptr_eq(&first, &later), "a key now: built again");
@@ -128,13 +134,13 @@ mod tests {
         let kept = Replaceable::default();
         let builds = Cell::new(0);
 
-        kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
+        kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
         archive.set_key(other_test_key());
-        kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
+        kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
         assert_eq!(builds.get(), 1, "the same wrong key again");
 
         archive.set_key(test_key());
-        kept.get_or_build(&archive, || build(&archive, SECRET, &builds));
+        kept.get_or_build(&archive, |_| true, || build(&archive, SECRET, &builds));
         assert_eq!(builds.get(), 2, "another key");
         Ok(())
     }
@@ -146,10 +152,10 @@ mod tests {
         let kept = Replaceable::default();
         let builds = Cell::new(0);
 
-        let first = kept.get_or_build(&archive, || build(&archive, PLAIN, &builds));
+        let first = kept.get_or_build(&archive, |_| true, || build(&archive, PLAIN, &builds));
         archive.set_key(test_key());
         archive.set_key(other_test_key());
-        let later = kept.get_or_build(&archive, || build(&archive, PLAIN, &builds));
+        let later = kept.get_or_build(&archive, |_| true, || build(&archive, PLAIN, &builds));
 
         assert!(Arc::ptr_eq(&first, &later));
         assert_eq!(builds.get(), 1);

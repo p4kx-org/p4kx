@@ -132,13 +132,13 @@ pub use loadout_query::{
     LoadoutDependencyCoverage, LoadoutFacilityPlacementSnapshot,
     LoadoutFacilityPlacementVisitSummary, LoadoutOwnerKind, LoadoutOwnerSelection,
     LoadoutOwnerSnapshot, LoadoutPort, LoadoutSnapshot, LoadoutVisitSummary, PortType,
-    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
-    read_crafter_hosts, read_crafter_hosts_from, read_facility_interior_coverage,
-    read_facility_interior_coverage_from, read_facility_interior_placements,
-    read_facility_interior_placements_from, read_installed_configurations,
-    read_installed_configurations_from, read_loadout_facility_placements,
-    read_loadout_facility_placements_from, read_loadouts, read_loadouts_from,
-    read_ship_facility_placements, read_ship_facility_placements_from,
+    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SlotValueOwner,
+    SlotValueSummary, SocAttribute, read_crafter_hosts, read_crafter_hosts_from,
+    read_facility_interior_coverage, read_facility_interior_coverage_from,
+    read_facility_interior_placements, read_facility_interior_placements_from,
+    read_installed_configurations, read_installed_configurations_from,
+    read_loadout_facility_placements, read_loadout_facility_placements_from, read_loadouts,
+    read_loadouts_from, read_ship_facility_placements, read_ship_facility_placements_from,
     visit_facility_interior_placements, visit_facility_interior_placements_from,
     visit_installed_configurations, visit_installed_configurations_from,
     visit_loadout_facility_placements, visit_loadout_facility_placements_from,
@@ -199,6 +199,8 @@ mod owner_visit;
 pub mod paints;
 #[path = "part_index_visit.rs"]
 mod part_index_visit;
+#[path = "part_value_visit.rs"]
+mod part_value_visit;
 #[path = "equipment_planet_audio_query.rs"]
 pub mod planet_audio;
 #[path = "equipment_procedural_definitions_query.rs"]
@@ -352,6 +354,7 @@ pub use weapon_recoil::{
 };
 
 pub use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
+pub use crate::catalog_queries::slot_values::SlotReadIssues;
 pub use crate::catalog_v3::authored_fields::authored_manufacturer::ManufacturerValue as ShipManufacturerValue;
 pub use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,
@@ -366,7 +369,8 @@ pub use crate::ship_store_pledge::{
     ShipStorePledges, ship_store_pledges,
 };
 pub use ship_sources::store_slugs::{
-    ShipStoreSlug, ShipStoreSlugSnapshot, with_ship_store_slugs, with_ship_store_slugs_from,
+    ShipStoreSlug, ShipStoreSlugSnapshot, ShipStoreSlugValues, with_ship_store_slugs,
+    with_ship_store_slugs_from,
 };
 pub use ship_sources::{
     ShipSnapshot, ShipSourceDependencyCoverage, ShipSourceEntryFailure, ShipSourceFailureStage,

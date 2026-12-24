@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
-use p4kx_extraction::{Archive, Entry, Language};
+use p4kx_extraction::{Archive, Entry, Language, TextEncoding};
 use rayon::prelude::*;
 
 use crate::entry_scan::{Context, Outcome, scan};
@@ -55,7 +55,9 @@ pub fn search_entries(
     options: &SearchOptions,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Found<EntryHit>> {
-    observed(archive, needle, options, stop).map(|found| found.map_hits(|located| located.hit))
+    search_with(archive, needle, options, stop, |rows, hits, _, _| {
+        rows.extend(hits);
+    })
 }
 
 pub(crate) fn observed<'archive>(
@@ -64,6 +66,28 @@ pub(crate) fn observed<'archive>(
     options: &SearchOptions,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<Found<LocatedEntryHit<'archive>>> {
+    search_with(
+        archive,
+        needle,
+        options,
+        stop,
+        |rows, hits, entry, encoding| {
+            let source = EntryMatchSource {
+                origin: archive.observed_entry(entry),
+                encoding,
+            };
+            rows.extend(hits.into_iter().map(|hit| LocatedEntryHit { hit, source }));
+        },
+    )
+}
+
+fn search_with<'a, T: Send>(
+    archive: &'a Archive,
+    needle: &Needle,
+    options: &SearchOptions,
+    stop: &(dyn Fn() -> bool + Sync),
+    append: impl Fn(&mut Vec<T>, Vec<EntryHit>, &'a Entry, TextEncoding) + Sync,
+) -> Option<Found<T>> {
     let cancelled = AtomicBool::new(false);
     let stopped = || {
         if cancelled.load(AtomicOrdering::Relaxed) {
@@ -102,13 +126,7 @@ pub(crate) fn observed<'archive>(
                 Outcome::Scanned { hits, encoding } => {
                     chunk.stats.entries_scanned += 1;
                     if !hits.is_empty() {
-                        let source = EntryMatchSource {
-                            origin: archive.observed_entry(entry),
-                            encoding,
-                        };
-                        chunk
-                            .hits
-                            .extend(hits.into_iter().map(|hit| LocatedEntryHit { hit, source }));
+                        append(&mut chunk.hits, hits, entry, encoding);
                     }
                 }
                 Outcome::Binary => chunk.stats.entries_binary += 1,

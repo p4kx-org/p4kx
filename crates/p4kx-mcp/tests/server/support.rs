@@ -235,6 +235,37 @@ impl Server {
         Ok(())
     }
 
+    /// Sends two requests before reading either reply and restores caller order.
+    pub(crate) fn pair(&mut self, name: &str, args: [&Value; 2]) -> TestResult<[Value; 2]> {
+        let first = self.next_id + 1;
+        for arguments in args {
+            self.next_id += 1;
+            self.send(
+                &json!({"jsonrpc":"2.0", "id":self.next_id, "method":"tools/call",
+                "params":{"name": name, "arguments":arguments}}),
+            )?;
+        }
+        let mut replies = [None, None];
+        while replies.iter().any(Option::is_none) {
+            let message: Value = serde_json::from_str(&self.lines.recv_timeout(self.timeout)?)?;
+            let slot = message
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|id| id.checked_sub(first))
+                .and_then(|n| usize::try_from(n).ok());
+            if let Some(target) = slot.and_then(|i| replies.get_mut(i)) {
+                *target = Some(
+                    message
+                        .pointer("/result/structuredContent")
+                        .ok_or("missing paired tool result")?
+                        .clone(),
+                );
+            }
+        }
+        let [a, b] = replies;
+        Ok([a.ok_or("first response")?, b.ok_or("second response")?])
+    }
+
     /// Sends a request and returns the whole response message.
     pub(crate) fn request(&mut self, method: &str, params: &Value) -> TestResult<Value> {
         self.next_id += 1;

@@ -5,6 +5,7 @@ use p4kx_assembly::audio::{
     BreakReason, BrokenLink, IndexedSoundbank, LanguageChoice, PathStep, SoundVariant,
     TriggerSounds, WemLocation, WwiseEvent,
 };
+use p4kx_extraction::Assessment;
 use serde::Serialize;
 
 use crate::entity_audio::IssueJson;
@@ -28,7 +29,7 @@ pub(crate) struct ResolveJson<'a> {
     pub(crate) counts: Counts,
     pub(crate) issues: Vec<IssueJson<'a>>,
     #[serde(flatten)]
-    pub(crate) origins: QueryOrigins,
+    pub(crate) origins: Assessment<QueryOrigins>,
 }
 
 /// The JSON shape of a resolved trigger.

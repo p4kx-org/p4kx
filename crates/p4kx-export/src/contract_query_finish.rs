@@ -10,6 +10,7 @@ use super::{
     ContractKey, ContractQueryCoverage, ContractQueryDiagnostic, ContractSummary, ShadowedContract,
 };
 use crate::catalog_projection::CatalogProjection;
+use crate::catalog_query_session;
 use crate::contract_missions::ContractWithTitles;
 use crate::mission_generator::item_reward_results::ContractSummaryItemReward;
 use crate::mission_intros::PendingContract;
@@ -70,7 +71,7 @@ pub(super) fn finish<'source>(
     coverage: &mut ContractQueryCoverage<'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
-    let finished = finalize(roots, target, &mut transaction, coverage)?;
+    let mut finished = finalize(roots, target, &mut transaction, coverage)?;
     retain_linked_generators(&finished, output);
     match transaction.retention {
         Retention::Details => {
@@ -80,7 +81,10 @@ pub(super) fn finish<'source>(
             }
             publish_details(projection, roots, target, &mut transaction, output, cancel)?;
         }
-        Retention::Summaries => {
+        Retention::Summaries | Retention::SummariesWithShipSpawns => {
+            if matches!(transaction.retention, Retention::SummariesWithShipSpawns) {
+                retain_ship_encounters(&mut finished.rows, &mut transaction, output, cancel)?;
+            }
             output.summaries = finished
                 .rows
                 .into_iter()
@@ -118,6 +122,29 @@ pub(super) fn finish<'source>(
             .into_iter()
             .map(ContractQueryDiagnostic::new),
     );
+    Ok(())
+}
+
+fn retain_ship_encounters(
+    rows: &mut [ContractWithTitles<'_>],
+    transaction: &mut Transaction<'_>,
+    output: &mut Projected<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<(), CatalogError> {
+    let mut linked = BTreeSet::new();
+    output.ship_links.reserve(rows.len());
+    for entry in rows {
+        catalog_query_session::checkpoint(cancel)?;
+        let links = std::mem::take(&mut entry.row.base.ship_spawns);
+        linked.extend(links.iter().map(|link| link.pool_guid.text()));
+        output.ship_links.push(links);
+    }
+    for (guid, pool) in std::mem::take(&mut transaction.pools.ships) {
+        catalog_query_session::checkpoint(cancel)?;
+        if linked.contains(&guid) {
+            output.ships.push(pool);
+        }
+    }
     Ok(())
 }
 

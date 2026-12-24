@@ -46,6 +46,30 @@ fn collect_pages(
 }
 
 #[test]
+fn values_only_preserves_archive_and_directory_payloads() -> TestResult {
+    let install = Install::standard()?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    for (tool, request) in [
+        ("archive_info", json!({})),
+        ("list_entries", json!({"folder":"Data"})),
+        ("search_entries", json!({"filter":"*.xml"})),
+        ("search_entries", json!({"filter":"no-match"})),
+    ] {
+        let mut args = request.clone();
+        args["evidence"] = json!("valuesOnly");
+        let mut plain = server.ok(tool, &args)?;
+        let mut checked = server.ok(tool, &request)?;
+        assert_eq!(plain["evidence"], "unassessed", "{tool}");
+        plain.as_object_mut().ok_or("payload")?.remove("evidence");
+        let row = checked.as_object_mut().ok_or("checked payload")?;
+        assert!(row.remove("fieldOrigins").is_some(), "{tool}");
+        assert!(row.remove("provenance").is_some(), "{tool}");
+        assert_eq!(plain, checked, "{tool}");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_top_level_lists_folders_then_entries() -> TestResult {
     let install = Install::standard()?;
     let mut server = install.serve(&["--archive", "LIVE"])?;
@@ -270,6 +294,41 @@ fn bad_cursors_and_oversized_filters_are_tool_errors() -> TestResult {
     assert!(
         message.contains("longer than"),
         "a capped folder: {message}"
+    );
+    Ok(())
+}
+#[test]
+fn archive_schema_refuses_partial_or_conflicting_proof() -> TestResult {
+    let install = Install::standard()?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    let tool = "archive_info";
+    let tools = server.tools()?;
+    let schema = tools
+        .iter()
+        .find(|t| t.get("name") == Some(&json!(tool)))
+        .and_then(|t| t.get("outputSchema"))
+        .ok_or("schema")?;
+    let validator = jsonschema::validator_for(schema)?;
+    let checked = server.ok(tool, &json!({}))?;
+    let values = server.ok(tool, &json!({"evidence":"valuesOnly"}))?;
+    assert!(validator.is_valid(&checked), "checked output");
+    assert!(validator.is_valid(&values), "values output");
+    for key in ["fieldOrigins", "provenance"] {
+        let mut mixed = values.clone();
+        mixed
+            .as_object_mut()
+            .ok_or("values object")?
+            .insert(key.to_owned(), checked.get(key).ok_or("proof")?.clone());
+        assert!(!validator.is_valid(&mixed), "unexpected {key}");
+    }
+    let rejected = server.request(
+        "tools/call",
+        &json!({"name":tool, "arguments":{"evidence":{"valuesOnly":null}}}),
+    )?;
+    assert!(
+        rejected.get("error").is_some()
+            || rejected.pointer("/result/isError") == Some(&json!(true)),
+        "malformed opt-out"
     );
     Ok(())
 }

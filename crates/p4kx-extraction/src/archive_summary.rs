@@ -5,7 +5,10 @@ use p4kx_archive::Archive;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::{ArchiveLayoutInfo, ArchiveLayoutOriginError, ArchiveLayoutOrigins, ProvenanceMode};
+use crate::{
+    ArchiveLayoutInfo, ArchiveLayoutOriginError, ArchiveLayoutOrigins, Assessment, EvidenceMode,
+    ProvenanceMode,
+};
 
 #[path = "archive_summary_origins.rs"]
 mod origins;
@@ -84,6 +87,24 @@ impl ArchiveSummary {
         issue_limit: usize,
     ) -> Result<(Self, ArchiveLayoutOrigins), ArchiveLayoutOriginError> {
         Self::project(archive, address, issue_limit, ProvenanceMode::Full)
+    }
+
+    /// Projects directory facts and optionally attributes summary fields and listed issues.
+    /// The issue limit applies only to evidence for individual directory defects.
+    ///
+    /// # Errors
+    /// Returns an error if requested origins cannot be represented.
+    pub fn project_with_evidence(
+        archive: &Archive,
+        address: &str,
+        issue_limit: usize,
+        evidence: EvidenceMode,
+        mode: ProvenanceMode,
+    ) -> Result<(Self, Assessment<ArchiveLayoutOrigins>), ArchiveLayoutOriginError> {
+        let summary = Self::of(archive);
+        let origins =
+            evidence.assess(|| origins::capture(archive, &summary, address, issue_limit, mode))?;
+        Ok((summary, origins))
     }
 
     fn project(

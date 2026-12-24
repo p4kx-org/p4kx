@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceMode;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -13,6 +14,9 @@ pub(crate) const MAX_NAME_LEN: usize = 256;
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecordParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file or of a DataForge
     /// file such as `Game2.dcb`; omit it for the Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -29,6 +33,9 @@ pub(crate) struct RecordParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecordSearchParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file or of a DataForge
     /// file such as `Game2.dcb`; omit it for the Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -49,6 +56,9 @@ pub(crate) struct RecordSearchParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DefinitionParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file or of a DataForge
     /// file such as `Game2.dcb`; omit it for the Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -64,6 +74,9 @@ pub(crate) struct DefinitionParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QueryParams {
+    /// Use valuesOnly to skip optional origins. Defaults to checked.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file or of a DataForge
     /// file such as `Game2.dcb`; omit it for the Archive the server was started with.
     pub(crate) archive: Option<String>,

@@ -75,20 +75,26 @@ fn every_tool_is_annotated_read_only_and_declares_its_result_shape() -> TestResu
     Ok(())
 }
 
-fn assert_origin_schema(tool: &Value) -> TestResult {
+pub(crate) fn assert_origin_schema(tool: &Value) -> TestResult {
     let name = tool
         .get("name")
         .and_then(Value::as_str)
         .ok_or("tool name")?;
     let schema = tool.get("outputSchema").ok_or("tool output schema")?;
+    assert!(
+        tool.pointer("/inputSchema/properties/evidence").is_some(),
+        "{name}"
+    );
+    let schema = if name == "list_channels" {
+        schema
+    } else {
+        checked_schema(schema)?
+    };
     let properties = schema
         .get("properties")
         .and_then(Value::as_object)
         .ok_or_else(|| format!("{name} has no output properties"))?;
-    let required_path = match name {
-        "list_model_items" => "/allOf/0/then/required",
-        _ => "/required",
-    };
+    let required_path = "/required";
     let required = schema
         .pointer(required_path)
         .and_then(Value::as_array)
@@ -106,6 +112,42 @@ fn assert_origin_schema(tool: &Value) -> TestResult {
         );
     }
     Ok(())
+}
+
+pub(crate) fn checked_schema(schema: &Value) -> TestResult<&Value> {
+    assert_eq!(
+        schema.get("not"),
+        Some(
+            &json!({"required":["evidence"],"anyOf":[{"required":["fieldOrigins"]},{"required":["provenance"]}]})
+        ),
+        "no contradictory evidence"
+    );
+    let choices = schema["anyOf"].as_array().ok_or("evidence choices")?;
+    let [checked, skipped] = choices.as_slice() else {
+        return Err("expected two evidence variants".into());
+    };
+    assert_eq!(
+        skipped.get("required"),
+        Some(&json!(["evidence"])),
+        "mandatory marker"
+    );
+    assert_eq!(
+        skipped.pointer("/properties/evidence/$ref"),
+        Some(&json!("#/$defs/EvidenceStatus")),
+        "typed status"
+    );
+    assert_eq!(
+        schema.pointer("/$defs/EvidenceStatus/oneOf/0/const"),
+        Some(&json!("unassessed")),
+        "only the unassessed status is allowed"
+    );
+    let path = checked["$ref"]
+        .as_str()
+        .and_then(|path| path.strip_prefix('#'))
+        .ok_or("checked schema")?;
+    schema
+        .pointer(path)
+        .ok_or_else(|| "missing checked schema".into())
 }
 
 #[test]

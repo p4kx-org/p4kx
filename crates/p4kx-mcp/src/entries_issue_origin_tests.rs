@@ -32,7 +32,11 @@ fn issue_fields_bind_original_cached_root_metadata() -> TestResult {
         .write_to(&archive_path)?;
 
     let archive = Archive::open(&archive_path)?;
-    let info = serde_json::to_value(super::info(&archive, &PublicPatches::default())?)?;
+    let info = serde_json::to_value(super::info(
+        &archive,
+        &PublicPatches::default(),
+        super::EvidenceMode::Checked,
+    )?)?;
     assert_eq!(
         info.get("issue_count"),
         Some(&json!(5)),
@@ -97,7 +101,11 @@ fn issue_field_uses_the_original_fixed_v2_encryption_word() -> TestResult {
         .write_to(&archive_path)?;
 
     let archive = Archive::open(archive_path)?;
-    let info = serde_json::to_value(super::info(&archive, &PublicPatches::default())?)?;
+    let info = serde_json::to_value(super::info(
+        &archive,
+        &PublicPatches::default(),
+        super::EvidenceMode::Checked,
+    )?)?;
     assert!(
         info.pointer("/issues/0/issue")
             .and_then(Value::as_str)

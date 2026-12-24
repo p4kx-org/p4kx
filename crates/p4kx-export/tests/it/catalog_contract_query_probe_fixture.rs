@@ -11,13 +11,17 @@ const BROKER: u128 = 0xa500_0000_0000_4000_8000_0000_0000_0001;
 const TAG: u128 = 0xa600_0000_0000_4000_8000_0000_0000_0001;
 
 pub(super) fn builder() -> DataForgeBuilder {
+    with_siblings(0)
+}
+
+pub(super) fn with_siblings(siblings: u32) -> DataForgeBuilder {
     schema()
         .into_iter()
         .fold(
             DataForgeBuilder::new().version(8),
             DataForgeBuilder::structure,
         )
-        .record(generator())
+        .record(generator(siblings))
         .record(TestRecord::new(
             TEMPLATE,
             "ContractTemplate",
@@ -59,6 +63,7 @@ fn schema() -> Vec<TestStruct> {
             .array("contracts", pointer("Contract"))
             .array("introContracts", pointer("Contract")),
         TestStruct::new("Contract")
+            .array("subContracts", pointer("Contract"))
             .field("id", TestType::Guid)
             .field("debugName", TestType::String)
             .field("template", TestType::Reference)
@@ -178,14 +183,26 @@ fn consumer(guid: u128, title: &str) -> TestInstance {
     contract(guid, title).value("additionalPrerequisites", array(vec![prerequisite()]))
 }
 
-fn generator() -> TestRecord {
-    let consumer = consumer(CONSUMER, "@shared");
+fn generator(siblings: u32) -> TestRecord {
+    let mut entries = vec![structure(consumer(CONSUMER, "@shared"))];
+    for index in 0..siblings {
+        let guid = CONSUMER + 1 + u128::from(index / 2);
+        let title = if index.is_multiple_of(2) {
+            "@first"
+        } else {
+            "@second"
+        };
+        let sub = contract(guid + u128::from(siblings), title);
+        entries.push(structure(
+            contract(guid, title).value("subContracts", array(vec![structure(sub)])),
+        ));
+    }
     let intro = contract(INTRO, "@shared").value("contractResults", grant());
     let late = contract(INTRO + 1, "@later_name")
         .value("template", TestValue::Reference(TEMPLATE))
         .value("missionBrokerEntry", TestValue::Reference(BROKER));
     let handler = TestInstance::new("Handler")
-        .value("contracts", array(vec![structure(consumer)]))
+        .value("contracts", array(entries))
         .value(
             "introContracts",
             array(vec![structure(intro), structure(late)]),

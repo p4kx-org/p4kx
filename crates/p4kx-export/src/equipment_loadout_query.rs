@@ -61,10 +61,15 @@ mod item_survey;
 #[cfg(feature = "verification")]
 #[path = "equipment_loadout_profile.rs"]
 pub(super) mod profile;
+#[path = "resolver_inputs.rs"]
+mod resolver_inputs;
 #[path = "equipment_loadout_roots.rs"]
 mod roots;
 #[path = "equipment_loadout_scope.rs"]
 mod scope;
+#[path = "slot_value_visit.rs"]
+mod slot_value_visit;
+pub use slot_value_visit::{SlotValueOwner, SlotValueSummary};
 #[path = "equipment_loadout_visit.rs"]
 mod visit;
 
