@@ -23,6 +23,9 @@ fn replace_markers(value: &mut Value) -> usize {
     match value {
         Value::Array(rows) => rows.iter_mut().map(replace_markers).sum(),
         Value::Object(fields) => {
+            if fields.contains_key("defaultAttachments") {
+                fields.remove("defaultAttachmentsComplete");
+            }
             let found = fields.remove("containsEncryptedSource").is_some();
             if found {
                 fields.insert("evidence".into(), Value::from("unassessed"));

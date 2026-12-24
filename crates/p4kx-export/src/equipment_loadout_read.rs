@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::LoadoutRecordCache;
+#[cfg(test)]
+use std::cell::Cell;
+use std::cell::OnceCell;
+
+use p4kx_assembly::{EntityNode, LoadoutError, LoadoutRecordCache};
 use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
 
 use super::super::dependency_coverage::{EquipmentCoverageFold, EquipmentDependencyCoverage};
@@ -30,6 +34,48 @@ pub(in crate::build::catalog_queries::equipment) struct Query<'query> {
     pub(in crate::build::catalog_queries::equipment) entry: CatalogQuerySource<'query>,
     pub(in crate::build::catalog_queries::equipment) forge: &'query DataForge<'query>,
     pub(in crate::build::catalog_queries::equipment) cancel: Option<&'query CancelToken>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(in super::super) static WEAPON_INDEX_BUILDS: Cell<usize> = const { Cell::new(0) };
+}
+
+pub(in super::super) struct WeaponLoadouts<'query> {
+    query: Query<'query>,
+    inputs: OnceCell<Box<ResolverInputs<'query>>>,
+}
+
+impl<'query> WeaponLoadouts<'query> {
+    fn inputs(&self) -> &ResolverInputs<'query> {
+        self.inputs.get_or_init(|| {
+            #[cfg(test)]
+            WEAPON_INDEX_BUILDS.set(WEAPON_INDEX_BUILDS.get() + 1);
+            Box::new(ResolverInputs::new(self.query.archive, self.query.forge))
+        })
+    }
+
+    pub(in super::super) const fn cancel(&self) -> Option<&'query CancelToken> {
+        self.query.cancel
+    }
+
+    pub(in super::super) fn resolve_checked(
+        &self,
+        input: &OriginalCatalogInput<'_, '_>,
+        want: Wanted,
+        coverage: &mut CatalogRecordCoverage,
+        alignment: &mut DirectAlignment<'_>,
+    ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
+        self.query
+            .collect_rows(input, self.inputs(), vec![want], coverage, alignment)
+    }
+
+    pub(in super::super) fn resolve_values(
+        &self,
+        want: Wanted,
+    ) -> Result<Result<EntityNode, LoadoutError>, CatalogError> {
+        self.inputs().resolve_weapon_owner(want, self.cancel())
+    }
 }
 
 pub(super) enum LoadoutCoverage<'coverage> {
@@ -61,6 +107,13 @@ impl LoadoutCoverage<'_> {
 }
 
 impl<'query> Query<'query> {
+    pub(in super::super) const fn for_weapons(self) -> WeaponLoadouts<'query> {
+        WeaponLoadouts {
+            query: self,
+            inputs: OnceCell::new(),
+        }
+    }
+
     pub(super) fn run(
         self,
         selection: CatalogRecordSelection,

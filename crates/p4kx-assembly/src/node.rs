@@ -160,16 +160,10 @@ impl LoadoutResolver<'_> {
         if self.observation_stopped() {
             return failure(Target::Unreadable, LoadoutError::ObservationStopped);
         }
-        let named = match target {
-            TargetSpec::None => return Attachment::Empty,
-            TargetSpec::Invalid(reason) => {
-                return failure(
-                    Target::Unreadable,
-                    LoadoutError::InvalidReference { reason: *reason },
-                );
-            }
-            TargetSpec::Reference(reference) => Target::Reference(reference.guid()),
-            TargetSpec::ClassName(name) => Target::ClassName(name.value().to_owned()),
+        let named = match target.named() {
+            Ok(Some(named)) => named,
+            Ok(None) => return Attachment::Empty,
+            Err(error) => return failure(Target::Unreadable, error),
         };
         let Some(record) = self.record_of(target) else {
             return failure(named, missing_target_error(target));
@@ -178,29 +172,31 @@ impl LoadoutResolver<'_> {
             Ok(selected) => selected,
             Err(error) => return failure(named, error),
         };
-        let guid = selected.guid();
         let refinement = refinement.filter(|choice| choice.record_index == record.index());
         if let Some(error) = self.attachment_limit(walk, &selected, xml_use, refinement.is_some()) {
             return failure(named, error);
         }
-        let spec = self.spec_record(&record);
-        let spec = match spec.as_ref() {
+        let source = self.spec_record(&record);
+        let spec = match source.as_ref() {
             Ok(spec) => spec,
             Err(error) => {
-                return failure(
-                    named,
-                    self.failed_attachment(&record, &selected, error, xml_use),
-                );
+                let error = self.failed_attachment(&record, &selected, error, xml_use);
+                return failure(named, error);
             }
         };
         let variant = refinement
             .map(|choice| choice.variant)
             .or_else(|| node_geometry::select_variant(&spec.variants, words));
         let overrides = loadout.map(|loadout| Overrides { loadout, variant });
-        walk.ancestors.push(guid);
+        walk.ancestors.push(selected.guid());
         let mut child = self.node(spec, overrides.as_ref(), walk);
-        child.attachment_target = Some(selected.with_xml_use(xml_use));
         walk.ancestors.pop();
+        let selected = selected.with_xml_use(xml_use);
+        child.attachment_target = Some(if self.retain_root_targets && walk.depth() == 1 {
+            selected.with_value(named, child.class_name())
+        } else {
+            selected
+        });
         if !self.observation_stopped() {
             if let Some(variant) = variant {
                 node_geometry::apply_variant(&mut child, variant);

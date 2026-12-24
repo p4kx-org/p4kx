@@ -3,6 +3,9 @@
 
 //! Original loadout selectors and ambiguous target evidence.
 
+use p4kx_assembly::{Attachment, LoadoutError, Target};
+use p4kx_extraction::DataForge;
+
 use super::LoadoutPort;
 
 /// The authored selector, retaining class spelling only when the Record differs.
@@ -15,6 +18,45 @@ pub(crate) enum AuthoredTarget {
     Reference {
         ambiguous: bool,
     },
+}
+
+impl AuthoredTarget {
+    pub(crate) fn read(
+        attachment: &Attachment,
+        forge: Option<&DataForge<'_>>,
+        spelling: Option<Box<str>>,
+    ) -> Option<Self> {
+        let reference = |guid| Self::Reference {
+            ambiguous: forge.is_some_and(|forge| forge.records_by_guid(guid).nth(1).is_some()),
+        };
+        match attachment {
+            Attachment::Empty => None,
+            Attachment::Unresolved(unresolved) => match unresolved.target() {
+                Target::Reference(guid) => Some(reference(*guid)),
+                Target::ClassName(_) => Some(Self::Class {
+                    spelling: None,
+                    ambiguous: matches!(unresolved.error(), LoadoutError::AmbiguousClass { .. }),
+                }),
+                Target::Unreadable => None,
+            },
+            Attachment::Entity(child) => {
+                let target = child.attachment_target()?;
+                if target.class_selection().is_some() || child.retained_attachment_class().is_some()
+                {
+                    Some(Self::Class {
+                        spelling,
+                        ambiguous: child
+                            .issues()
+                            .iter()
+                            .any(|issue| matches!(issue, LoadoutError::AmbiguousClass { .. })),
+                    })
+                } else {
+                    (target.selection().is_some() || target.retained_reference())
+                        .then(|| reference(target.guid()))
+                }
+            }
+        }
+    }
 }
 
 impl LoadoutPort {

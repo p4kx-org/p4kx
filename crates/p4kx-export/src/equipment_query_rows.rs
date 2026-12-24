@@ -166,7 +166,7 @@ impl Family {
 }
 
 pub(super) struct ReadOptions<'query> {
-    pub(super) loadouts: super::loadout_query::read::Query<'query>,
+    pub(super) loadouts: super::loadout_query::read::WeaponLoadouts<'query>,
     pub(super) alignment: AlignmentOptions<'query>,
     pub(super) item_filter: Option<&'query Filter>,
 }

@@ -4153,6 +4153,23 @@ staged until the visitor returns success if a callback error, cancellation or Ar
 must preserve the previous output. `All` selects admitted Catalog Items. `Guid` keeps every
 admitted physical occurrence of the requested GUID. `RecordIndex` addresses one owner.
 
+Use `parsed.values_only().with_weapon_sources(record_index, cancel, inspect)` or
+`parsed.values_only().visit_weapon_sources(selection, cancel, visit)` when the caller
+needs the same action slots, ammunition bindings and immediate mounted containers
+without field origins or a completeness assessment. The visitor borrows one owner's
+`EquipmentValues` at a time and returns an `EquipmentValueSummary`. It keeps physical
+order, repeated GUIDs and unreadable Record indices. A readable Item selected by exact
+index still reaches the callback when its rows are empty.
+
+Both results report `evidence` as `unassessed` and omit `defaultAttachmentsComplete`.
+Observed placement failures remain in `unplacedAttachments`. For example, an unreadable
+component pointer on the mounted magazine prevents the query from treating a readable
+container as unique. If `recover(true)` leaves the Archive directory incomplete, a
+checked query can add an anonymous `unreadable` entry for missing coverage alone. The
+values-only query omits that coverage entry and retains the observed mounts. Use a
+checked query to establish attachment coverage or inspect encryption markers. Publish
+results only after the outer query succeeds.
+
 The full visitor ran in fresh Windows AMD64 processes without opening a Normal Catalog.
 The measured verifier executable had SHA-256
 `b582efebce5f6bf1f6040e53946ea38e64dd184f1a57a1597c8f6184bbca2676`.
