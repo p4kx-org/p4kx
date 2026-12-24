@@ -42,12 +42,12 @@ impl<'source> UnitSource<'source> {
     }
 
     #[cfg(test)]
-    pub(super) const fn fixture(source_type: SourcedValue<&'source str>) -> Self {
+    pub(super) fn fixture(source_type: SourcedValue<&'source str>) -> Self {
         Self {
             source_type,
             additional_fields: SourceArenaOutput {
-                fields: Vec::new(),
-                values: Vec::new(),
+                fields: Vec::new().into(),
+                values: Vec::new().into(),
             },
         }
     }

@@ -17,6 +17,7 @@ use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
 use crate::catalog_text_contract::{CatalogTexts, GameTextRef, PublicNameRef};
 use crate::mission_text_inputs::{MissionKey, SelectedKey};
+use crate::source_value_catalog::ArenaPool;
 use crate::texts::{CATALOG_LANGUAGES, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
@@ -72,6 +73,7 @@ pub(crate) struct CatalogProjection<'context, 'source> {
     texts: &'context Texts<'source>,
     original: &'context OriginalCatalogInput<'context, 'source>,
     registry: &'context CatalogTextRegistry<'source>,
+    pub(crate) arenas: Option<&'context ArenaPool<'source>>,
     owner: Option<TextOwner>,
 }
 
@@ -85,6 +87,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
             texts,
             original,
             registry,
+            arenas: None,
             owner: None,
         }
     }

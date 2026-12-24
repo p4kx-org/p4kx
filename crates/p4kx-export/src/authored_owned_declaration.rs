@@ -187,9 +187,16 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                 consumed.push(member.ordinal());
             }
         }
-        source_value_catalog::read_members(self.originals, self.owner, &consumed, |original| {
-            self.retain_raw_number(original)
-        })
+        let mut arena = source_value_catalog::read_members(
+            self.originals,
+            self.owner,
+            &consumed,
+            |original| self.retain_raw_number(original),
+        )?;
+        if let Some(pool) = self.arenas {
+            pool.share(self.originals.sources(), &mut arena)?;
+        }
+        Ok(arena)
     }
 
     /// Retains one exact authored member without narrowing its storage or payload type.

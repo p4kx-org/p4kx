@@ -127,7 +127,7 @@ fn fixture_row(
             input_ref: input_ref.clone(),
             header: header(sources, &used, guid, record),
             source: SourceArenaOutput {
-                fields: Vec::new(),
+                fields: Vec::new().into(),
                 values: vec![SourceNode {
                     value: present(
                         sources,
@@ -135,7 +135,8 @@ fn fixture_row(
                         SourcePayload::Boolean { value: record == 1 },
                     ),
                     original_error: None,
-                }],
+                }]
+                .into(),
             },
         },
         resources: BlueprintResources::new(record),

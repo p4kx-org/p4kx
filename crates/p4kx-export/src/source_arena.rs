@@ -14,7 +14,7 @@ use crate::catalog_read::original::{
 use crate::schema_fields::every_field_required;
 use crate::{CatalogError, ExportAccountingError};
 
-use super::{SourceField, SourceNode, SourceValueRef};
+use super::{ArenaSlice, SourceField, SourceNode, SourceValueRef};
 use super::{field_read, scalar_read};
 
 use super::container::SourceContainer;
@@ -39,8 +39,10 @@ struct SourceArena<'source> {
 #[schemars(transform = every_field_required)]
 pub struct SourceArenaOutput<'source> {
     #[serde(rename = "roots")]
-    pub(crate) fields: Vec<SourceField<'source>>,
-    pub(crate) values: Vec<SourceNode<'source>>,
+    #[schemars(with = "Vec<SourceField<'source>>")]
+    pub(crate) fields: ArenaSlice<SourceField<'source>>,
+    #[schemars(with = "Vec<SourceNode<'source>>")]
+    pub(crate) values: ArenaSlice<SourceNode<'source>>,
 }
 
 impl<'source> SourceArenaOutput<'source> {
@@ -365,10 +367,10 @@ impl<'source> SourceArena<'source> {
                     })
                 })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(SourceArenaOutput {
-            fields: self.fields,
-            values,
+            fields: self.fields.into(),
+            values: values.into(),
         })
     }
 }
