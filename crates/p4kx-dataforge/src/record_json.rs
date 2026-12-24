@@ -110,6 +110,22 @@ impl RecordJson {
         )
     }
 
+    /// Writes a single canonical value without annotations or origin tracking.
+    ///
+    /// # Errors
+    /// Returns the first output I/O error.
+    pub fn write_value<W: Write>(&mut self, value: &Value<'_>, out: &mut W) -> io::Result<()> {
+        self.write_tasks(
+            Out {
+                sink: out,
+                pretty: self.layout == JsonLayout::Pretty,
+                annotations: Annotations::none(),
+                observation: None,
+            },
+            Task::Value(value, 0, None),
+        )
+    }
+
     /// Writes one owned value by original field and array ordinals with original input evidence.
     ///
     /// Observer pointers are relative to the selected value, with the original route in each use set.

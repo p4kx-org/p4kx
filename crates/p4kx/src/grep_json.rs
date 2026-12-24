@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
-use p4kx_extraction::ProvenanceMode;
-use p4kx_search::{Excerpt, ObservedSearch, SearchStats, Source};
+use p4kx_extraction::{Assessment, ProvenanceMode};
+use p4kx_search::{Excerpt, ObservedSearch, SearchReport, SearchStats, Source};
 use serde::Serialize;
 
 use crate::json::{self, QueryOrigins};
@@ -26,7 +26,7 @@ struct GrepJson<'a> {
     unavailable: Vec<UnavailableJson<'a>>,
     stats: StatsJson,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 #[derive(Serialize)]
@@ -112,7 +112,22 @@ pub(crate) fn print(
     mode: ProvenanceMode,
 ) -> Result<()> {
     let (field_origins, provenance) = origins::capture(observed, mode)?;
-    let report = observed.report();
+    write(
+        archive,
+        text,
+        observed.report(),
+        elapsed,
+        Assessment::Checked(QueryOrigins::from_inventory(field_origins, provenance)),
+    )
+}
+
+pub(crate) fn write(
+    archive: &Path,
+    text: &str,
+    report: &SearchReport,
+    elapsed: Duration,
+    origins: Assessment<QueryOrigins>,
+) -> Result<()> {
     json::print(&GrepJson {
         archive: json::path(archive),
         text,
@@ -161,7 +176,7 @@ pub(crate) fn print(
             })
             .collect(),
         stats: report.stats.into(),
-        origins: QueryOrigins::from_inventory(field_origins, provenance),
+        origins,
     })?;
     Ok(())
 }

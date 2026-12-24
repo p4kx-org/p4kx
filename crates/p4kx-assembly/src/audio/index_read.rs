@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_archive::{Archive, Entry};
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 use rayon::prelude::*;
 
 use super::banks::BankContents;
@@ -63,6 +63,7 @@ pub(super) fn read_soundbanks(
     archive: &Archive,
     entries: &[(usize, &Entry)],
     cancel: &CancelToken,
+    mode: EvidenceMode,
 ) -> Option<Vec<BankRead>> {
     entries
         .par_iter()
@@ -71,7 +72,7 @@ pub(super) fn read_soundbanks(
                 return None;
             }
             Some(read(archive, entry, MAX_SOUNDBANK_LEN, |bytes| {
-                banks::read(entry.path(), position, bytes)
+                banks::read(entry.path(), position, bytes, mode)
             }))
         })
         .collect()

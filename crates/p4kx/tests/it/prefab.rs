@@ -303,3 +303,11 @@ fn an_unknown_library_or_prefab_is_invalid_input() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_prefab_list() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["prefab", "dump"], &["test/rooms", "hall"])?;
+    crate::values_only::compare(&archive, &["prefab", "list"], &[])
+}

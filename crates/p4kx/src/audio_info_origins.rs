@@ -4,12 +4,13 @@
 use anyhow::{Result, bail};
 use p4kx_extraction::sound::{WemOriginField, WemOriginPlan};
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, InputScope, ProvenanceMode, Sound, SourceInput, SourceInventory,
+    Assessment, FieldOrigins, FieldPath, InputScope, Sound, SourceInput, SourceInventory,
     SourceInventorySelection, SourceLocation, SourceUseRole, SourceUses,
 };
 use serde::Serialize;
 
 use super::InfoJson;
+use crate::cli_provenance::ProvenanceArg;
 use crate::json::QueryOrigins;
 
 const SUMMARY_FIELDS: [(&str, WemOriginField); 8] = [
@@ -48,20 +49,20 @@ pub(super) struct QueryReport<'sound> {
     #[serde(flatten)]
     summary: InfoJson<'sound>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 pub(super) fn report<'sound>(
     sound: &Sound,
     summary: InfoJson<'sound>,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
 ) -> Result<QueryReport<'sound>> {
-    let uses = QueryOrigins::source_uses(mode);
-    let fields = capture(sound, &uses, datum_fields(sound))?;
-    Ok(QueryReport {
-        summary,
-        origins: QueryOrigins::from_inventory(fields, uses.freeze()?),
-    })
+    let origins = mode.assess(|mode| {
+        let uses = QueryOrigins::source_uses(mode);
+        let fields = capture(sound, &uses, datum_fields(sound))?;
+        Ok(QueryOrigins::from_inventory(fields, uses.freeze()?))
+    })?;
+    Ok(QueryReport { summary, origins })
 }
 
 pub(super) fn conversion_report<T>(sound: &Sound, summary: T) -> Result<Report<T>> {

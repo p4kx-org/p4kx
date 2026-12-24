@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use anyhow::Result;
-use p4kx_extraction::{Archive, Entry, ProvenanceMode, TextureGroup, TextureGroups};
+use p4kx_extraction::{Archive, Entry, EvidenceMode, EvidenceStatus, TextureGroup, TextureGroups};
 use serde::Serialize;
 use std::io::{self, BufWriter, Write};
 
 use crate::cli::{ListArgs, SearchArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::entry_listing_json::EntryRows;
 use crate::filter_pair;
 use crate::json;
@@ -18,12 +19,14 @@ struct EntriesJson<'a> {
     filter: Option<&'a str>,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     exclude: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceStatus>,
     entries: EntryRows<'a>,
 }
 
 /// Prints every Entry of the Archive; the parts of a split texture are folded into the row of
 /// its `.dds` header unless `--parts` is given.
-pub(crate) fn run(args: &ListArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &ListArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     crate::issues::warn(&archive)?;
     if args.parts {
@@ -34,6 +37,8 @@ pub(crate) fn run(args: &ListArgs, as_json: bool, mode: ProvenanceMode) -> Resul
     if as_json {
         json::print(&GroupedJson {
             archive: json::path(archive.path()),
+            evidence: (mode.evidence() == EvidenceMode::ValuesOnly)
+                .then_some(EvidenceStatus::Unassessed),
             entries: EntryRows::grouped(&archive, &groups, mode),
         })?;
         return Ok(());
@@ -69,6 +74,8 @@ fn group_paths<'a>(archive: &'a Archive, group: &TextureGroup) -> Vec<&'a str> {
 #[derive(Serialize)]
 struct GroupedJson<'a> {
     archive: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceStatus>,
     entries: EntryRows<'a>,
 }
 
@@ -107,7 +114,7 @@ fn print_rows(rows: &[Row<'_>]) -> io::Result<()> {
 }
 
 /// Prints the Entries of the Archive that match the Filter and no exclusion Filter.
-pub(crate) fn search(args: &SearchArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn search(args: &SearchArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     let selected = filter_pair::search(&archive, &args.filter, &args.exclude)?;
     print(
@@ -124,13 +131,15 @@ fn print(
     filters: Option<(&str, &[String])>,
     entries: &[&Entry],
     as_json: bool,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
 ) -> Result<()> {
     if as_json {
         json::print(&EntriesJson {
             archive: json::path(archive.path()),
             filter: filters.map(|(include, _)| include),
             exclude: filters.map_or(&[][..], |(_, exclude)| exclude),
+            evidence: (mode.evidence() == EvidenceMode::ValuesOnly)
+                .then_some(EvidenceStatus::Unassessed),
             entries: EntryRows::physical(archive, entries, mode),
         })?;
     } else {

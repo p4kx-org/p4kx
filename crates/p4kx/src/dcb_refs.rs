@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashSet;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{
-    DataForge, DataForgeError, IndexedReference, ProvenanceMode, ReferenceIndex, SourceUseRole,
-};
+use p4kx_extraction::{DataForge, DataForgeError, IndexedReference, ReferenceIndex, SourceUseRole};
 use thiserror::Error;
 
 use crate::cli::{DcbRefsArgs, RefsFormat};
+use crate::cli_provenance::ProvenanceArg;
 use crate::forge_input::ForgeInput;
 use crate::{dcb_refs_json, dcb_refs_table, exit};
 
@@ -109,7 +109,7 @@ impl DcbRefsArgs {
 pub(crate) fn run(
     args: &DcbRefsArgs,
     as_json: bool,
-    provenance: ProvenanceMode,
+    provenance: ProvenanceArg,
 ) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(RefsFormat::Table)) => return Err(JsonWithTable.into()),
@@ -118,14 +118,25 @@ pub(crate) fn run(
     let input = ForgeInput::open(&args.archive)?;
     let mut out = BufWriter::new(io::stdout().lock());
     let target = args.target.as_deref();
-    let written = if json {
-        dcb_refs_json::write(&mut out, &input, target, args.mode(), provenance)
+    let written = if json && provenance != ProvenanceArg::ValuesOnly {
+        dcb_refs_json::write(&mut out, &input, target, args.mode(), provenance.checked()?)
     } else {
         let forge = input.entry().open()?;
         let targets = select(&forge, target)?;
         let index = ReferenceIndex::build(&forge);
         warn(&index);
-        write_table(&mut out, &forge, &index, &targets, args.mode()).map_err(Into::into)
+        if json {
+            dcb_refs_json::values(
+                &mut out,
+                input.path(),
+                &forge,
+                &index,
+                &targets,
+                args.mode(),
+            )
+        } else {
+            write_table(&mut out, &forge, &index, &targets, args.mode()).map_err(Into::into)
+        }
     };
     match written.and_then(|()| out.flush().map_err(Into::into)) {
         Err(error)
@@ -280,9 +291,13 @@ pub(crate) fn unresolved<'index, 'source>(
 }
 
 /// Returns the edges of the file graph; with `targets`, only those from or to their files.
-fn edges<'f>(forge: &'f DataForge<'f>, index: &ReferenceIndex, targets: &[u32]) -> Edges<'f> {
+pub(crate) fn edges<'f>(
+    forge: &'f DataForge<'f>,
+    index: &ReferenceIndex,
+    targets: &[u32],
+) -> Edges<'f> {
     let graph = index.file_graph(forge);
-    let wanted: Vec<u32> = targets
+    let wanted: HashSet<u32> = targets
         .iter()
         .filter_map(|&target| {
             let path = forge.record(target)?.record_path().ok()?;

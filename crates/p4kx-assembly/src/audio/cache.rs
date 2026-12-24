@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use p4kx_archive::Archive;
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
 use super::AudioIndex;
 
@@ -13,6 +13,7 @@ use super::AudioIndex;
 #[derive(Debug)]
 pub struct ArchiveAudio<'a> {
     archive: &'a Archive,
+    mode: EvidenceMode,
     index: OnceLock<AudioIndex>,
     shared: Option<&'a AudioIndex>,
 }
@@ -21,7 +22,14 @@ impl<'a> ArchiveAudio<'a> {
     /// Reads audio from `archive`; nothing is read before the first [`index`](Self::index).
     #[must_use]
     pub const fn new(archive: &'a Archive) -> Self {
+        Self::with_evidence(archive, EvidenceMode::Checked)
+    }
+
+    /// Keeps one lazy index under the chosen source evidence policy.
+    #[must_use]
+    pub const fn with_evidence(archive: &'a Archive, mode: EvidenceMode) -> Self {
         Self {
+            mode,
             archive,
             index: OnceLock::new(),
             shared: None,
@@ -33,6 +41,7 @@ impl<'a> ArchiveAudio<'a> {
     #[must_use]
     pub const fn with_index(archive: &'a Archive, index: &'a AudioIndex) -> Self {
         Self {
+            mode: index.evidence_mode(),
             archive,
             index: OnceLock::new(),
             shared: Some(index),
@@ -52,7 +61,7 @@ impl<'a> ArchiveAudio<'a> {
         if let Some(index) = self.cached_index() {
             return index;
         }
-        let built = AudioIndex::build(self.archive);
+        let built = AudioIndex::build_with_evidence(self.archive, self.mode);
         self.index.get_or_init(|| built)
     }
 
@@ -67,7 +76,7 @@ impl<'a> ArchiveAudio<'a> {
         let index = if let Some(index) = self.cached_index() {
             index
         } else {
-            let built = AudioIndex::build_until(self.archive, cancel)?;
+            let built = AudioIndex::read(self.archive, cancel, self.mode)?;
             if cancel.is_cancelled() {
                 return None;
             }

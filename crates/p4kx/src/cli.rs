@@ -56,7 +56,8 @@ pub(crate) struct Cli {
     /// Prints the result as one line of JSON instead of text.
     #[arg(long, global = true)]
     pub(crate) json: bool,
-    /// Selects game-data markers for queries or complete source evidence when requested.
+    /// Selects markers, full evidence or unassessed values. Values-only skips optional
+    /// evidence on supported queries. It cannot certify completeness or encryption.
     #[arg(long, global = true, value_enum, value_name = "MODE", default_value_t = ProvenanceArg::MarkersOnly)]
     pub(crate) provenance: ProvenanceArg,
     /// The Archive key as 32 hexadecimal digits, needed to read encrypted Entries. Without it the

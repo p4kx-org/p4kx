@@ -66,7 +66,7 @@ pub(super) fn write(output: &mut Output, input: &Input<'_, '_>) -> Result<FieldO
     )?;
     Ok(output.uses.origin(
         &[inspection],
-        output.dataforge_complete && input.inspection.complete,
+        output.dataforge_complete && input.inspection()?.complete,
     ))
 }
 

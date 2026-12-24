@@ -11,6 +11,7 @@ use p4kx_extraction::{
 use serde::Serialize;
 
 use crate::cli::{DcbArgs, DcbCommand, DcbInfoArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::forge_input::ForgeInput;
 use crate::{dcb_export, dcb_fields, dcb_query, dcb_refs, dcb_tags, exit, json};
 
@@ -34,11 +35,19 @@ struct JsonSummary<'a> {
 }
 
 /// Runs a `p4kx dcb` subcommand.
-pub(crate) fn run(args: &DcbArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &DcbArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     match &args.command {
         DcbCommand::Info(args) => info(args, as_json, mode).map(|()| ExitCode::from(exit::SUCCESS)),
-        DcbCommand::Export(args) => dcb_export::run(args, as_json),
-        DcbCommand::Query(args) => dcb_query::run(args, as_json),
+        DcbCommand::Export(args) => {
+            mode.checked()?;
+            dcb_export::run(args, as_json)
+        }
+        DcbCommand::Query(args) => {
+            if args.origin_receipt || args.origin_stderr || args.origin_out.is_some() {
+                mode.checked()?;
+            }
+            dcb_query::run(args, as_json)
+        }
         DcbCommand::Refs(args) => dcb_refs::run(args, as_json, mode),
         DcbCommand::Tags(args) => dcb_tags::run(args, as_json, mode),
         DcbCommand::Fields(args) => dcb_fields::run(args, as_json, mode),
@@ -46,7 +55,7 @@ pub(crate) fn run(args: &DcbArgs, as_json: bool, mode: ProvenanceMode) -> Result
 }
 
 /// Prints the DataForge version and its number of Records, structs and enums.
-fn info(args: &DcbInfoArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn info(args: &DcbInfoArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let input = ForgeInput::open(&args.archive)?;
     let forge = input.entry().open()?;
     let summary = Summary {
@@ -57,8 +66,10 @@ fn info(args: &DcbInfoArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
         struct_count: forge.struct_count(),
         enum_count: forge.enum_count(),
     };
-    if as_json {
-        json::print(&json_summary(&input, summary, mode)?)?;
+    if as_json && mode == ProvenanceArg::ValuesOnly {
+        json::print(&json::Unassessed::new(summary))?;
+    } else if as_json {
+        json::print(&json_summary(&input, summary, mode.checked()?)?)?;
     } else {
         print_lines(&summary, input.archive().is_some())?;
     }

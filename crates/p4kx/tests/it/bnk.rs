@@ -257,3 +257,10 @@ fn a_malformed_hirc_object_does_not_stop_listing_or_extracting() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_bnk_list() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["bnk", "list"], &[BANK_ENTRY])
+}

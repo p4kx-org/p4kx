@@ -19,6 +19,7 @@ use crate::chf_origin_fields::{ChfField, ChfInputFormat, ChfOrigins, ProjectedCh
 use crate::chf_origin_io::{ChfPublication, ChfPublicationSummary};
 use crate::cli::{ChfAction, ChfArgs};
 use crate::cli_chf::ChfToJsonArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::cryxml::JsonNeedsOut;
 use crate::exit;
 use crate::json;
@@ -92,12 +93,11 @@ struct JsonSummary {
 }
 
 /// Runs `p4kx chf to-json` or `p4kx chf from-json`.
-pub(crate) fn run(
-    args: &ChfArgs,
-    as_json: bool,
-    mode: p4kx_extraction::ProvenanceMode,
-) -> Result<ExitCode> {
+pub(crate) fn run(args: &ChfArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let success = |()| ExitCode::from(exit::SUCCESS);
+    if !matches!(args.action, ChfAction::Diff(_)) {
+        mode.checked()?;
+    }
     match &args.action {
         ChfAction::ToJson(args) => to_json(args, as_json).map(success),
         ChfAction::FromJson { file, out } => from_json(file, out, as_json).map(success),

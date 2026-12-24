@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use p4kx_dataforge::{
-    DataForge, DataForgeError, Guid, JsonLayout, RecordJson, RecordJsonStep, TreeBuilder,
+    DataForge, DataForgeError, Guid, JsonLayout, Record, RecordJson, RecordJsonStep, TreeBuilder,
 };
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -15,9 +15,14 @@ use thiserror::Error;
 
 use super::record_subtree_origins::{Capture, bound_source, header_location};
 use crate::{
-    DataForgeEntry, FieldOrigins, FieldPath, InputScope, ProvenanceMode, SourceInventory,
-    SourceScope, SourceUseRole, SourceUses,
+    DataForgeEntry, DataForgeOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    SourceInventory, SourceScope, SourceUseRole, SourceUses,
 };
+
+#[path = "binding_values.rs"]
+mod values;
+
+pub use values::BindingValues;
 
 const CANVAS: &str = "BuildingBlocks_Canvas";
 const DECLARATIONS: &[&str] = &[
@@ -156,15 +161,7 @@ impl CanvasBindings {
         record_index: u32,
         mode: ProvenanceMode,
     ) -> Result<Self, CanvasBindingsError> {
-        Self::capture(
-            entry,
-            forge,
-            record_index,
-            mode,
-            CANVAS,
-            || CanvasBindingsError::Identity,
-            |name| DECLARATIONS.contains(&name),
-        )
+        Self::capture(entry, forge, record_index, mode, Selection::Canvas)
     }
 }
 
@@ -191,15 +188,7 @@ impl StyleBindings {
         record_index: u32,
         mode: ProvenanceMode,
     ) -> Result<Self, CanvasBindingsError> {
-        Self::capture(
-            entry,
-            forge,
-            record_index,
-            mode,
-            STYLE,
-            || CanvasBindingsError::StyleIdentity,
-            |_| true,
-        )
+        Self::capture(entry, forge, record_index, mode, Selection::Style)
     }
 }
 
@@ -239,21 +228,52 @@ pub fn style_record_index(
     Ok(record.index())
 }
 
+#[derive(Clone, Copy)]
+enum Selection {
+    Canvas,
+    Style,
+}
+
+impl Selection {
+    fn includes(self, name: &str) -> bool {
+        match self {
+            Self::Canvas => DECLARATIONS.contains(&name),
+            Self::Style => true,
+        }
+    }
+
+    fn record<'a, 'f>(
+        self,
+        entry: &'a DataForgeEntry,
+        forge: &'f DataForge<'_>,
+        index: u32,
+    ) -> Result<(&'a DataForgeOrigin, Record<'f>), CanvasBindingsError> {
+        let invalid = || match self {
+            Self::Canvas => CanvasBindingsError::Identity,
+            Self::Style => CanvasBindingsError::StyleIdentity,
+        };
+        let expected = match self {
+            Self::Canvas => CANVAS,
+            Self::Style => STYLE,
+        };
+        let origin = entry.origin_of(forge).ok_or_else(invalid)?;
+        let record = forge.record(index).ok_or_else(invalid)?;
+        if record.type_name()? != expected {
+            return Err(invalid());
+        }
+        Ok((origin, record))
+    }
+}
+
 impl<Kind> BindingDeclarations<Kind> {
     fn capture(
         entry: &DataForgeEntry,
         forge: &DataForge<'_>,
         record_index: u32,
         mode: ProvenanceMode,
-        expected: &str,
-        invalid: impl Fn() -> CanvasBindingsError,
-        include: impl Fn(&str) -> bool,
+        selection: Selection,
     ) -> Result<Self, CanvasBindingsError> {
-        let origin = entry.origin_of(forge).ok_or_else(&invalid)?;
-        let record = forge.record(record_index).ok_or_else(&invalid)?;
-        if record.type_name()? != expected {
-            return Err(invalid());
-        }
+        let (origin, record) = selection.record(entry, forge, record_index)?;
         let positioned = TreeBuilder::new().build_positioned(&record)?;
         let root = positioned.tree().root();
         let uses = SourceUses::with_compact_use_refs_for(mode);
@@ -265,7 +285,7 @@ impl<Kind> BindingDeclarations<Kind> {
         let mut declarations = BTreeMap::new();
         for (index, field) in root.fields().iter().enumerate() {
             let name = field.name();
-            if !include(name) {
+            if !selection.includes(name) {
                 continue;
             }
             let mut path = FieldPath::root();

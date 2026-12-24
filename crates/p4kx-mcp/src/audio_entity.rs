@@ -32,7 +32,7 @@ pub(crate) fn entity_sounds(
     params: &EntitySoundsParams,
     page: Page,
 ) -> Result<EntitySoundsResult, ToolError> {
-    opened.audio_index();
+    let index = opened.audio_index(page.evidence);
     let held = Arc::clone(opened);
     let identifier = params.entity.clone();
     opened.with_dataforge_origin(move |forge, _, input| {
@@ -60,7 +60,6 @@ pub(crate) fn entity_sounds(
                 )
             }
         };
-        let index = held.audio_index();
         Listing {
             archive: held.archive(),
             record: &record,

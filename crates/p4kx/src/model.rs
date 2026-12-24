@@ -7,18 +7,26 @@ use anyhow::Result;
 use p4kx_extraction::model::{LodSelection, MaterialReading, ModelError, PositionBox};
 use p4kx_extraction::{
     AnimationChoice, AnimationListing, AnimationSet, ConversionError, GltfError, ModelSource,
-    PathIndex, ProvenanceMode, TextureVerdicts,
+    PathIndex, TextureVerdicts,
 };
 
 use crate::cli_model::{ModelAction, ModelArgs, ModelFileSource};
+use crate::cli_provenance::ProvenanceArg;
 use crate::model_glb;
 use crate::model_info::info;
 
 /// Runs `p4kx model info` or `p4kx model glb`.
-pub(crate) fn run(args: &ModelArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &ModelArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     match &args.action {
-        ModelAction::Info(source) => info(&open_listing(source, as_json, mode)?, as_json, mode),
-        action @ ModelAction::Glb { .. } => model_glb::run(action, as_json),
+        ModelAction::Info(source) => info(
+            &open_listing(source, as_json && mode != ProvenanceArg::ValuesOnly, mode)?,
+            as_json,
+            mode,
+        ),
+        action @ ModelAction::Glb { .. } => {
+            mode.checked()?;
+            model_glb::run(action, as_json)
+        }
     }
 }
 
@@ -53,14 +61,19 @@ pub(crate) fn disk_animations(
 fn open_listing(
     source: &ModelFileSource,
     with_origins: bool,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
 ) -> Result<(ModelSource, AnimationListing)> {
     if let Some(entry) = &source.entry {
         let archive = crate::key::open(&source.path)?;
         let index = PathIndex::new(&archive);
         let verdicts = TextureVerdicts::new();
         let model = if with_origins {
-            ModelSource::from_index_with_listing_provenance(&index, entry, &verdicts, mode)?
+            ModelSource::from_index_with_listing_provenance(
+                &index,
+                entry,
+                &verdicts,
+                mode.checked()?,
+            )?
         } else {
             ModelSource::from_index_reading(
                 &index,
@@ -79,7 +92,7 @@ fn open_listing(
         return Ok((model, listing));
     }
     let model = if with_origins {
-        ModelSource::from_file_with_material_provenance(&source.path, mode)?
+        ModelSource::from_file_with_material_provenance(&source.path, mode.checked()?)?
     } else {
         ModelSource::from_file_reading(&source.path, LodSelection::All, MaterialReading::Plain)?
     };

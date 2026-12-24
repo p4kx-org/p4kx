@@ -6,10 +6,11 @@ use std::io::{self, BufWriter, Write};
 use anyhow::Result;
 use p4kx_assembly::{PrefabError, PrefabIssue, PrefabSet, ResolvedObject, ResolvedPrefab};
 use p4kx_extraction::model::PrefabEntityLinkGroup;
-use p4kx_extraction::{ArchiveError, ProvenanceMode};
+use p4kx_extraction::{ArchiveError, Assessment};
 use serde::Serialize;
 
 use crate::cli_prefab::{PrefabAction, PrefabArgs, PrefabDumpArgs, PrefabListArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::json::{self, QueryOrigins};
 use crate::query_table::one_line;
 
@@ -25,7 +26,7 @@ struct LibrariesJson<'a> {
     archive: String,
     libraries: Vec<&'a str>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 #[derive(Serialize)]
@@ -44,7 +45,7 @@ struct PrefabsJson<'a> {
     file: &'a str,
     prefabs: Vec<PrefabRowJson<'a>>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 #[derive(Serialize)]
@@ -150,7 +151,7 @@ struct DumpJson<'a> {
     guid_remappings: Vec<remapping_json::InstanceJson<'a>>,
     issues: Vec<IssueJson<'a>>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 /// Returns the error as `anyhow` does, with the Archive error of a missing key at the top so that
@@ -182,7 +183,7 @@ pub(crate) fn is_archive_error(error: &anyhow::Error) -> bool {
 }
 
 /// Runs `p4kx prefab list` or `p4kx prefab dump`.
-pub(crate) fn run(args: &PrefabArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &PrefabArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     match &args.action {
         PrefabAction::List(list) => list_command(list, as_json, mode),
         PrefabAction::Dump(dump) => dump_command(dump, as_json, mode),
@@ -196,12 +197,15 @@ fn finish(result: io::Result<()>) -> Result<()> {
     }
 }
 
-fn list_command(args: &PrefabListArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn list_command(args: &PrefabListArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     let mut set = PrefabSet::new(&archive);
     let Some(name) = &args.library else {
         if as_json {
-            let (libraries, origins) = origins::index(&archive, &set, mode)?;
+            let (libraries, origins) = mode.project(
+                || set.libraries().collect(),
+                |mode| origins::index(&archive, &set, mode),
+            )?;
             json::print(&LibrariesJson {
                 archive: json::path(&args.archive),
                 libraries,
@@ -239,7 +243,7 @@ fn list_command(args: &PrefabListArgs, as_json: bool, mode: ProvenanceMode) -> R
             library: &library.name,
             file: file.file_name(),
             prefabs: rows,
-            origins: origins::detail(&archive, &set, &file, mode)?,
+            origins: mode.assess(|mode| origins::detail(&archive, &set, &file, mode))?,
         })?;
         return Ok(());
     }
@@ -267,9 +271,9 @@ fn print_prefabs(out: &mut impl Write, rows: &[PrefabRowJson<'_>]) -> io::Result
     Ok(())
 }
 
-fn dump_command(args: &PrefabDumpArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn dump_command(args: &PrefabDumpArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
-    let mut set = if as_json {
+    let mut set = if as_json && mode != ProvenanceArg::ValuesOnly {
         PrefabSet::with_object_sources(&archive)
     } else {
         PrefabSet::new(&archive)
@@ -285,7 +289,7 @@ fn dump_command(args: &PrefabDumpArgs, as_json: bool, mode: ProvenanceMode) -> R
             objects: resolved.objects.iter().map(ObjectJson::from).collect(),
             guid_remappings: remapping_json::rows(&resolved),
             issues: resolved.issues.iter().map(IssueJson::from).collect(),
-            origins: dump_origins::collect(&archive, &set, &resolved, mode)?,
+            origins: mode.assess(|mode| dump_origins::collect(&archive, &set, &resolved, mode))?,
         })?;
         return Ok(());
     }

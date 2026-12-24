@@ -40,7 +40,7 @@ pub(crate) fn search(
     params: &SearchTriggersParams,
     page: Page,
 ) -> Result<TriggerSearchResult, ToolError> {
-    let index = opened.audio_index();
+    let index = opened.audio_index(page.evidence);
     let request = Request::new(&index, params.search.clone(), page)?;
     let wanted = params
         .entities

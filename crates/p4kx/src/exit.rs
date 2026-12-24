@@ -370,7 +370,8 @@ fn is_unreadable_change(error: &anyhow::Error) -> bool {
 }
 
 fn is_output_or_query_error(error: &anyhow::Error) -> bool {
-    crate::prefab::is_invalid_input(error)
+    error.is::<crate::cli_provenance::EvidenceRequired>()
+        || crate::prefab::is_invalid_input(error)
         || is_refused_folder(error)
         || error.downcast_ref::<ChangeError>().is_some()
         || error.downcast_ref::<JsonNeedsOut>().is_some()
