@@ -227,6 +227,8 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
         assert_eq!(cargo["scu"]["value"], 2.0);
         assert_eq!(cargo["scuComplete"], complete, "{kind}");
         assert_eq!(cargo["freight"]["complete"], complete, "{kind}");
+        assert_eq!(cargo["freight"]["observedScu"], 2.0);
+        assert_eq!(cargo["freight"]["scu"].as_f64(), complete.then_some(2.0));
         for field in ["scu", "gridsWithIssue", "freight"] {
             assert_eq!(
                 cargo[field].get("containsEncryptedSource"),
@@ -239,6 +241,30 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
             false
         );
     }
+    Ok(())
+}
+
+#[test]
+fn unresolved_cargo_without_a_grid_has_no_observed_lower_bound() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let ship = TestEntity::new(
+        MIXED,
+        "FixtureHost",
+        "libs/foundry/records/entities/spaceships/fixture_host.xml",
+    )
+    .vehicle("", "")
+    .port(TestPort::new("missing").item_type::<&str>("CargoGrid", []))
+    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+        "missing",
+        "MissingEntity",
+    )]));
+    let database = cargo_grid_facility_database().record(ship.record());
+    let staged = stage(scratch.path(), database.build())?;
+    let facts = serde_json::to_value(&staged.ship_base_facts)?;
+    let freight = &mixed_ship(&facts)?["cargo"]["freight"];
+    assert_eq!(freight["complete"], false);
+    assert_eq!(freight.get("observedScu"), Some(&Value::Null));
+    assert_eq!(freight.get("scu"), Some(&Value::Null));
     Ok(())
 }
 
@@ -356,11 +382,82 @@ fn verify_loadout(loadouts: &Value) -> TestResult {
     Ok(())
 }
 
+#[test]
+fn separate_crafting_from_freight_and_mining() -> TestResult {
+    let ports = [
+        ("main_1", STANDARD),
+        ("main_2", STANDARD),
+        ("main_3", STANDARD),
+        ("main_4", STANDARD),
+        ("main_5", STANDARD),
+        ("main_6", STANDARD),
+        ("tool", SPARE),
+    ];
+    for (class, mounts, expected) in [
+        (
+            "Fixture_FPSCraftingBench_CargoGridEntity",
+            ports.as_slice(),
+            [12.0, 2.0, 0.0],
+        ),
+        (
+            "Fixture_ItemFabricator_CargoGrid",
+            &ports[6..],
+            [0.0, 2.0, 0.0],
+        ),
+        (
+            "Fixture_Workbench_Grid",
+            &[("tool", SPARE), ("ore", MINING)],
+            [0.0, 2.0, 2.0],
+        ),
+        (
+            "Fixture_NonFabricator_CargoGrid",
+            &ports[6..],
+            [2.0, 0.0, 0.0],
+        ),
+    ] {
+        let scratch = tempfile::tempdir()?;
+        let staged = stage(scratch.path(), ship_database(mounts, class, false))?;
+        let facts = serde_json::to_value(&staged.ship_base_facts)?;
+        let cargo = &mixed_ship(&facts)?["cargo"];
+        assert_eq!(cargo["scu"]["value"], expected.iter().sum::<f64>());
+        for (role, amount) in ["freight", "crafting", "mining"].into_iter().zip(expected) {
+            assert_eq!(cargo[role]["scu"], amount, "{class} {role}");
+            assert_eq!(cargo[role]["observedScu"], amount);
+            assert_eq!(cargo[role]["complete"], true);
+            assert_eq!(cargo[role]["autoLoadEligible"], role == "freight");
+            assert_eq!(cargo[role]["containsEncryptedSource"], true);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn conflicting_mining_and_fabricator_evidence_keeps_only_the_installed_total() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let input = ship_database(&[("tool", SPARE)], "Fixture_Fabricator_Grid", true);
+    let staged = stage(scratch.path(), input)?;
+    let facts = serde_json::to_value(&staged.ship_base_facts)?;
+    let cargo = &mixed_ship(&facts)?["cargo"];
+    assert_eq!(cargo["scu"]["value"], 2.0);
+    for role in ["freight", "crafting", "mining"] {
+        assert_eq!(cargo[role]["complete"], false);
+        assert_eq!(cargo[role]["scu"], Value::Null);
+        assert_eq!(cargo[role]["observedScu"], Value::Null);
+    }
+    Ok(())
+}
+
 fn database() -> Vec<u8> {
-    let mounts = PORTS
+    ship_database(&PORTS, "FixtureUninstalledGrid", false)
+}
+
+fn ship_database(ports: &[(&str, u128)], spare: &str, spare_mining: bool) -> Vec<u8> {
+    let mounts = ports
+        .iter()
+        .copied()
         .map(|(port, guid)| TestLoadoutEntry::reference(port, guid))
-        .to_vec();
-    let mixed_ship = PORTS.into_iter().fold(
+        .collect();
+    let mixed_ship = ports.iter().copied().fold(
         TestEntity::new(
             MIXED,
             "FixtureMixedCargoHost",
@@ -372,7 +469,7 @@ fn database() -> Vec<u8> {
     );
     cargo_grid_facility_database()
         .record(grid(MINING, "FixtureMiningGrid", true).record())
-        .record(grid(SPARE, "FixtureUninstalledGrid", false).record())
+        .record(grid(SPARE, spare, spare_mining).record())
         .record(mixed_ship.record())
         .build()
 }

@@ -23,6 +23,7 @@ const CONTROL_TYPES: &[&str] = &[
     "BlueprintRangeKind",
     "BranchVisit",
     "CapacityStatus",
+    "CargoPurpose",
     "CatalogPublicationMode",
     "CommoditySelection",
     "ContainerTargetReadStatus",

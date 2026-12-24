@@ -10,6 +10,11 @@
 
 mod cargo;
 mod cargo_admission;
+mod cargo_by_use;
+mod cargo_policy;
+pub(crate) use cargo_by_use::CargoTotals;
+pub use cargo_by_use::{CargoByUse, CargoPurpose};
+pub(crate) use cargo_policy::mining_flag;
 mod cargo_evidence;
 mod evidence;
 mod loadout_evidence;

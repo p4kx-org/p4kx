@@ -1180,6 +1180,16 @@ uses the embedded mapping and the index's coverage. Filter for playability
 after mapping so aliases and retired identities can be checked against the
 whole Build. Use `with_ship_store_slugs` for a separate Store query.
 
+Use `row.cargo_by_use().freight_scu().value()` for ordinary freight or
+`ship.cargo().by_use().freight_scu().value()` on a Ship source. The same split
+offers `crafting_scu()` and `mining_scu()`. Neither dedicated volume is available
+for automatic loading. Check `is_complete()` on the split before planning.
+An incomplete split can show amounts for observed mounts. A missing
+value leaves the amount undecided.
+`row.cargo_scu()` retains the total of all installed grids. The source's
+`mount.purpose()` identifies each occurrence and `CargoPurpose::auto_load_eligible`
+reports eligibility by role.
+
 Choose `with_ship_sources_and_store_slugs` for Ship insurance, mass or hull
 fields alongside Store mappings. It reads all Ship sources in the session's
 languages and resolves the mapping from their physical identities. Check

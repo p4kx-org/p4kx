@@ -8,7 +8,6 @@ use serde::Serialize;
 use super::super::authored_fields::Observed;
 use super::super::interaction_source::RecordLink;
 use super::super::inventory_container_definition::InventoryContainerDefinition;
-use super::super::inventory_container_type::InventoryContainerType;
 use super::super::inventory_dimensions::InventoryVector3;
 use super::CargoGridCapacity;
 use crate::CatalogError;
@@ -88,36 +87,17 @@ impl<'source> CargoGrid<'source> {
         {
             return Ok(());
         }
-        let policy = definition.inventory_type();
-        let Some(InventoryContainerType::Open { source }) = policy.value() else {
-            return Ok(());
-        };
-        let overrides = source.override_storable_item_types();
-        let exclusions = definition.excluded_item_sub_types();
-        let (Some([]), Some(filters)) = (overrides.value().map(Vec::as_slice), exclusions.value())
-        else {
-            return Ok(());
-        };
-        let mut origins = vec![
-            capacity.scu().origin(),
-            policy.origin(),
-            overrides.origin(),
-            exclusions.origin(),
-        ];
-        for filter in filters {
-            let Some(restriction) = filter.value() else {
-                return Ok(());
-            };
-            let item_type = restriction.item_type();
-            if matches!(
-                item_type.value().copied(),
-                None | Some("" | "UNDEFINED" | "Cargo" | "Container")
-            ) {
-                return Ok(());
-            }
-            origins.extend([filter.origin(), item_type.origin()]);
+        let policy = super::super::inventory_container_definition::open_freight(
+            definition.inventory_type(),
+            definition.excluded_item_sub_types(),
+            sources,
+        )?;
+        if policy.value() == Some(&true) {
+            self.mining_only = sources.value_with_origins(
+                SourceValue::Present(false),
+                &[capacity.scu().origin(), policy.origin()],
+            )?;
         }
-        self.mining_only = sources.value_with_origins(SourceValue::Present(false), &origins)?;
         Ok(())
     }
 

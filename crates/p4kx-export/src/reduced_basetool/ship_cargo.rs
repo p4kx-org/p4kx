@@ -10,9 +10,10 @@ use super::cargo_grids::GridFacts;
 use super::cargo_placements::InstalledGrid;
 use super::cell::{self, Cell};
 use crate::catalog_queries::equipment::{CapacityStatus, ShipBaseFacts, ShipCargoMountSource};
-use crate::catalog_v3::cargo_source::{self, round_capacity};
+use crate::catalog_v3::cargo_source;
 use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use crate::guid_text::CatalogGuid;
+use crate::ship_base::{CargoPurpose, CargoTotals};
 
 pub(super) const PATH: &str = "projections.shipBaseFacts";
 
@@ -54,6 +55,7 @@ struct CanonicalCargo {
 struct Mount {
     position: Cell<LoadoutPosition>,
     capacity_scu: Cell<f64>,
+    purpose: Cell<CargoPurpose>,
     #[serde(skip)]
     attachment_index: Option<u32>,
     #[serde(skip)]
@@ -68,6 +70,7 @@ impl From<&ShipCargoMountSource> for Mount {
         Self {
             position: Cell::from(mount.position()).map(Clone::clone),
             capacity_scu: Cell::from(mount.capacity_scu()).map(|value| *value),
+            purpose: Cell::from(mount.purpose()).map(|value| *value),
             attachment_index: attachment.target_record_index().value().copied(),
             attachment_guid: attachment.target_guid().value().copied(),
             inventory_index: mount.inventory_record_index().value().copied(),
@@ -89,7 +92,7 @@ impl ShipCargo {
             ship_record_index: &self.ship_record_index,
             cargo: Cargo {
                 canonical: &self.canonical,
-                freight: Freight::calculate(record, &self.canonical, installed)?,
+                by_use: Volumes::calculate(record, &self.canonical, installed)?,
             },
         })
     }
@@ -107,18 +110,50 @@ struct Row<'source> {
 struct Cargo<'source> {
     #[serde(flatten)]
     canonical: &'source CanonicalCargo,
-    freight: Freight,
+    #[serde(flatten)]
+    by_use: Volumes,
+}
+
+#[derive(Serialize)]
+struct Volumes {
+    freight: Volume,
+    crafting: Volume,
+    mining: Volume,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Freight {
+struct Volume {
+    auto_load_eligible: bool,
+    observed_scu: Option<f64>,
     scu: Option<f64>,
     complete: bool,
     contains_encrypted_source: Option<bool>,
 }
 
-impl Freight {
+impl Volume {
+    fn new(
+        purpose: CargoPurpose,
+        observed_scu: Option<f64>,
+        complete: bool,
+        encrypted: Option<bool>,
+    ) -> Self {
+        let scu = observed_scu.filter(|_| complete);
+        Self {
+            auto_load_eligible: purpose.auto_load_eligible(),
+            observed_scu,
+            scu,
+            complete: scu.is_some(),
+            contains_encrypted_source: if scu.is_some() || encrypted == Some(true) {
+                encrypted
+            } else {
+                None
+            },
+        }
+    }
+}
+
+impl Volumes {
     fn calculate(
         record: u32,
         original: &CanonicalCargo,
@@ -129,13 +164,15 @@ impl Freight {
             original.scu.contains_encrypted_source,
             original.grids_with_issue.contains_encrypted_source,
         );
-        let mut total = 0.0;
+        let mut totals = CargoTotals::default();
         let mut positions = BTreeSet::new();
         for mount in &original.mounts {
+            encrypted = cell::merge_encryption(encrypted, mount.purpose.contains_encrypted_source);
             encrypted = cell::merge_encryption(encrypted, mount.position.contains_encrypted_source);
             encrypted =
                 cell::merge_encryption(encrypted, mount.capacity_scu.contains_encrypted_source);
             let Some(position) = mount.position.value.as_ref() else {
+                totals.invalidate();
                 complete = false;
                 continue;
             };
@@ -148,6 +185,7 @@ impl Freight {
                 .get(position.port_ordinals())
                 .and_then(Option::as_ref)
             else {
+                totals.invalidate();
                 complete = false;
                 continue;
             };
@@ -158,32 +196,32 @@ impl Freight {
                 encrypted =
                     cell::merge_encryption(encrypted, capacity.scu.contains_encrypted_source);
             }
-            let Some((amount, mining)) = mount.amount(link.grid) else {
+            let Some((amount, purpose)) = mount.amount(link.grid) else {
+                totals.invalidate();
                 complete = false;
                 continue;
             };
-            if !mining {
-                total += amount;
-            }
+            totals.add(purpose, amount);
         }
-        let total = round_capacity(total);
-        complete &= cargo_source::is_valid_closed_capacity(total);
+        let volume = |purpose| {
+            let observed = totals
+                .amount(purpose)
+                .filter(|_| complete || !original.mounts.is_empty());
+            Volume::new(purpose, observed, complete, encrypted)
+        };
         Ok(Self {
-            scu: complete.then_some(total),
-            complete,
-            contains_encrypted_source: if complete || encrypted == Some(true) {
-                encrypted
-            } else {
-                None
-            },
+            freight: volume(CargoPurpose::Freight),
+            crafting: volume(CargoPurpose::Crafting),
+            mining: volume(CargoPurpose::Mining),
         })
     }
 }
 
 impl Mount {
-    fn amount(&self, grid: &GridFacts) -> Option<(f64, bool)> {
+    fn amount(&self, grid: &GridFacts) -> Option<(f64, CargoPurpose)> {
         let capacity = grid.capacity.as_ref()?;
         let amount = self.capacity_scu.value?;
+        let purpose = self.purpose.value?;
         let mining = grid.mining_only.value?;
         (self.attachment_index == Some(grid.key.record)
             && self.attachment_guid == Some(grid.key.guid)
@@ -191,8 +229,9 @@ impl Mount {
             && self.inventory_index == capacity.inventory_record_index
             && matches!(capacity.status, CapacityStatus::Available)
             && capacity.scu.value.map(f64::to_bits) == Some(amount.to_bits())
+            && mining == (purpose == CargoPurpose::Mining)
             && cargo_source::is_valid_closed_capacity(amount))
-        .then_some((amount, mining))
+        .then_some((amount, purpose))
     }
 }
 

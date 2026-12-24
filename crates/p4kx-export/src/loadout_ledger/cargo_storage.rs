@@ -20,6 +20,7 @@ use crate::{CatalogError, ExportAccountingError};
 /// The original storage reference in the roles used by the cargo readers.
 pub(crate) struct CargoStorageProof {
     pub(crate) lookup: SourcedValue<CatalogGuid>,
+    pub(crate) mining_only: SourcedValue<bool>,
     pub(crate) standalone: Option<Box<CargoStorageStandalone>>,
     pub(crate) attempts: Vec<SourceUseRef>,
 }
@@ -104,6 +105,7 @@ impl Capture<'_> {
             Vec::new()
         };
         let proof = CargoStorageProof {
+            mining_only: crate::ship_base::mining_flag(fields)?,
             lookup,
             standalone,
             attempts,
@@ -143,6 +145,7 @@ impl Capture<'_> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let lookup = proof.lookup.clone();
+        let mining_only = proof.mining_only.clone();
         let standalone = if self.standalone_loadout {
             Some(Box::new(CargoStorageStandalone {
                 container: self.mounted_container(proof, root)?,
@@ -158,6 +161,7 @@ impl Capture<'_> {
         drop(state);
         Ok(CargoStorageProof {
             lookup,
+            mining_only,
             standalone,
             attempts,
         })
