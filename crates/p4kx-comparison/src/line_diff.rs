@@ -4,78 +4,34 @@
 use std::fmt;
 
 use p4kx_cryxml::Document;
+use p4kx_extraction::EvidenceMode;
 use rayon::prelude::*;
 
 use crate::cryxml_lines::{self, CryXmlLines};
-use crate::decode::{DecodeOutcome, Decoded, Encoding, LoadedEntry, load};
+use crate::decode::{Decoded, Encoding, LoadedEntry, load};
+use crate::line_diff_values::LineInput;
 use crate::path_key::eq_normalised;
-use crate::{Archive, CancelToken, ChangeKind, Entry, LineDiffError, TextDiff};
-
-/// Why an Entry pair has no line diff.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NotText {
-    /// A side holds a NUL byte, or UTF-16 that does not decode, so it is binary.
-    Binary,
-    /// A side, or the XML converted from it, is larger than
-    /// [`MAX_DIFF_LEN`](crate::MAX_DIFF_LEN) or has more than
-    /// [`MAX_DIFF_LINES`](crate::MAX_DIFF_LINES) lines.
-    TooLarge,
-}
-
-/// What the line diff of an Entry pair holds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DiffBody {
-    /// Both sides are text; a missing side is empty.
-    Text(TextDiff),
-    /// A side is not diffable line by line.
-    NotText(NotText),
-}
+use crate::{
+    Archive, CancelToken, ChangeKind, DiffBody, Entry, LineDiffError, LineDiffValues, NotText,
+    TextDiff,
+};
 
 /// The line diff of one Entry between an old and a new Archive.
 #[derive(Clone)]
 pub struct LineDiff<'a> {
-    old: LineInput<'a>,
-    new: LineInput<'a>,
-    body: DiffBody,
+    values: LineDiffValues<'a>,
     cryxml_lines: [CryXmlLines; 2],
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct LineInput<'a> {
-    pub(crate) archive: &'a Archive,
-    pub(crate) entry: Option<&'a Entry>,
-    pub(crate) outcome: Option<DecodeOutcome>,
-}
-
-impl LineInput<'_> {
-    const fn encoding(self) -> Option<Encoding> {
-        match self.outcome {
-            Some(DecodeOutcome::Text(encoding)) => Some(encoding),
-            _ => None,
-        }
-    }
 }
 
 impl fmt::Debug for LineDiff<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LineDiff")
-            .field("old", &self.old.entry)
-            .field("new", &self.new.entry)
-            .field("old_encoding", &self.old_encoding())
-            .field("new_encoding", &self.new_encoding())
-            .field("body", &self.body)
-            .finish()
+        self.values.fmt(formatter)
     }
 }
 
 impl PartialEq for LineDiff<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.old.entry == other.old.entry
-            && self.new.entry == other.new.entry
-            && self.old_encoding() == other.old_encoding()
-            && self.new_encoding() == other.new_encoding()
-            && self.body == other.body
+        self.values == other.values
     }
 }
 
@@ -83,76 +39,71 @@ impl Eq for LineDiff<'_> {}
 
 impl<'a> LineDiff<'a> {
     pub(crate) const fn original_inputs(&self) -> [LineInput<'a>; 2] {
-        [self.old, self.new]
+        [self.values.old, self.values.new]
     }
 
     pub(crate) const fn cryxml_lines(&self) -> &[CryXmlLines; 2] {
         &self.cryxml_lines
     }
 
-    /// Returns the Entry path as the new side stores it, or as the old side does for a removed
-    /// Entry.
+    /// Borrows the compared values independently of their source evidence.
+    #[must_use]
+    pub const fn values(&self) -> &LineDiffValues<'a> {
+        &self.values
+    }
+
+    /// Returns the stored Entry path, preferring the new side.
     #[must_use]
     pub fn path(&self) -> &'a str {
-        self.new.entry.or(self.old.entry).map_or("", Entry::path)
+        self.values.path()
     }
 
-    /// Returns how the Entry differs by its central-directory size and CRC-32C, `None` when it
-    /// is unchanged.
+    /// Returns the change indicated by the central directory.
     #[must_use]
     pub fn kind(&self) -> Option<ChangeKind> {
-        match (self.old.entry, self.new.entry) {
-            (Some(old), Some(new)) => (old.uncompressed_size() != new.uncompressed_size()
-                || old.checksum() != new.checksum())
-            .then_some(ChangeKind::Changed),
-            (Some(_), None) => Some(ChangeKind::Removed),
-            (None, _) => Some(ChangeKind::Added),
-        }
+        self.values.kind()
     }
 
-    /// Returns the Entry of the old side, `None` when it was added.
+    /// Returns the old Entry when present.
     #[must_use]
     pub const fn old_entry(&self) -> Option<&'a Entry> {
-        self.old.entry
+        self.values.old_entry()
     }
 
-    /// Returns the Entry of the new side, `None` when it was removed.
+    /// Returns the new Entry when present.
     #[must_use]
     pub const fn new_entry(&self) -> Option<&'a Entry> {
-        self.new.entry
+        self.values.new_entry()
     }
 
-    /// Returns how the old side was read, `None` when it is missing or not text.
+    /// Returns the text encoding of the old side when available.
     #[must_use]
     pub const fn old_encoding(&self) -> Option<Encoding> {
-        self.old.encoding()
+        self.values.old_encoding()
     }
 
-    /// Returns how the new side was read, `None` when it is missing or not text.
+    /// Returns the text encoding of the new side when available.
     #[must_use]
     pub const fn new_encoding(&self) -> Option<Encoding> {
-        self.new.encoding()
+        self.values.new_encoding()
     }
 
-    /// Returns the hunks, or why there are none.
+    /// Borrows the hunks or the reason they are unavailable.
     #[must_use]
     pub const fn body(&self) -> &DiffBody {
-        &self.body
+        self.values.body()
     }
 
-    /// Returns the hunks, or why there are none, owned.
+    /// Takes the hunks or the reason they are unavailable.
     #[must_use]
     pub fn into_body(self) -> DiffBody {
-        self.body
+        self.values.into_body()
     }
 
-    /// Returns whether the Entry differs: added, removed, changed in size or CRC-32C, or with
-    /// differing lines; an Entry whose lines are equal after conversion still differs when its
-    /// bytes changed.
+    /// Returns whether the stored Entry or the decoded lines differ.
     #[must_use]
     pub fn has_differences(&self) -> bool {
-        self.kind().is_some()
-            || matches!(&self.body, DiffBody::Text(text) if text.has_differences())
+        self.values.has_differences()
     }
 }
 
@@ -178,7 +129,7 @@ pub fn line_diff<'a>(
     path: &str,
     context: usize,
 ) -> Result<LineDiff<'a>, LineDiffError> {
-    diff(old, new, path, context, None)
+    checked(old, new, path, context, None)
 }
 
 /// Returns the line diff of the Entry at `path` like [`line_diff`], stopping once `cancel` is
@@ -195,7 +146,36 @@ pub fn line_diff_cancellable<'a>(
     context: usize,
     cancel: &CancelToken,
 ) -> Result<LineDiff<'a>, LineDiffError> {
-    diff(old, new, path, context, Some(cancel))
+    checked(old, new, path, context, Some(cancel))
+}
+
+fn checked<'a>(
+    old: &'a Archive,
+    new: &'a Archive,
+    path: &str,
+    context: usize,
+    cancel: Option<&CancelToken>,
+) -> Result<LineDiff<'a>, LineDiffError> {
+    let (values, cryxml_lines) = diff(old, new, path, context, EvidenceMode::Checked, cancel)?;
+    Ok(LineDiff {
+        values,
+        cryxml_lines,
+    })
+}
+
+/// Compares Entry lines without retaining or replaying `CryXml` documents for attribution.
+///
+/// # Errors
+/// Returns the errors of [`line_diff`] or [`LineDiffError::Cancelled`] on cancellation.
+pub fn line_diff_values<'a>(
+    old: &'a Archive,
+    new: &'a Archive,
+    path: &str,
+    context: usize,
+    cancel: Option<&CancelToken>,
+) -> Result<LineDiffValues<'a>, LineDiffError> {
+    let (values, _) = diff(old, new, path, context, EvidenceMode::ValuesOnly, cancel)?;
+    Ok(values)
 }
 
 fn diff<'a>(
@@ -203,8 +183,9 @@ fn diff<'a>(
     new: &'a Archive,
     path: &str,
     context: usize,
+    evidence: EvidenceMode,
     cancel: Option<&CancelToken>,
-) -> Result<LineDiff<'a>, LineDiffError> {
+) -> Result<(LineDiffValues<'a>, [CryXmlLines; 2]), LineDiffError> {
     let check = || match cancel {
         Some(token) if token.is_cancelled() => Err(LineDiffError::Cancelled),
         _ => Ok(()),
@@ -229,8 +210,8 @@ fn diff<'a>(
     let mut loaded = load_sides([old_input, new_input], cancel)?;
     let [old_loaded, new_loaded] = &mut loaded;
     let (old_side, new_side) = rayon::join(
-        || decode_side(old_loaded, cancel),
-        || decode_side(new_loaded, cancel),
+        || decode_side(old_loaded, evidence, cancel),
+        || decode_side(new_loaded, evidence, cancel),
     );
     let (old_side, new_side) = (old_side?, new_side?);
     check()?;
@@ -243,12 +224,8 @@ fn diff<'a>(
         ..new_input
     };
     let (body, cryxml_lines) = diff_text(old_side, new_side, context, cancel)?;
-    Ok(LineDiff {
-        old,
-        new,
-        body,
-        cryxml_lines,
-    })
+    check()?;
+    Ok((LineDiffValues { old, new, body }, cryxml_lines))
 }
 
 fn load_sides<'archive>(
@@ -266,7 +243,7 @@ fn load_sides<'archive>(
     let new = match new {
         Ok(new) => new,
         Err(error) => {
-            drop(decode_side(&mut old, cancel)?);
+            drop(decode_side(&mut old, EvidenceMode::ValuesOnly, cancel)?);
             return Err(error);
         }
     };
@@ -275,9 +252,13 @@ fn load_sides<'archive>(
 
 fn decode_side<'raw>(
     loaded: &'raw mut Option<LoadedEntry<'_>>,
+    evidence: EvidenceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<Option<Decoded<'raw>>, LineDiffError> {
-    loaded.as_mut().map(|side| side.decode(cancel)).transpose()
+    loaded
+        .as_mut()
+        .map(|side| side.decode(evidence, cancel))
+        .transpose()
 }
 
 fn diff_text(
@@ -299,8 +280,11 @@ fn diff_text(
     let (old_bytes, old_xml) = text_of(old);
     let (new_bytes, new_xml) = text_of(new);
     let text = TextDiff::new(old_bytes, new_bytes, context);
-    let cryxml_lines =
-        cryxml_lines::capture(&text, [old_xml.as_deref(), new_xml.as_deref()], cancel)?;
+    let cryxml_lines = if old_xml.is_some() || new_xml.is_some() {
+        cryxml_lines::capture(&text, [old_xml.as_deref(), new_xml.as_deref()], cancel)?
+    } else {
+        Default::default()
+    };
     Ok((DiffBody::Text(text), cryxml_lines))
 }
 

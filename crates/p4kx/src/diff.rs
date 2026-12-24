@@ -4,28 +4,16 @@
 use std::io::{self, BufWriter, Write};
 
 use p4kx_comparison::{
-    Archive, ChangeKind, DiffBody, Encoding, LineDiff, LineKind, MAX_DIFF_LEN, MAX_DIFF_LINES,
-    NotText, TextDiff,
+    Archive, ChangeKind, DiffBody, Encoding, LineDiffValues, LineKind, MAX_DIFF_LEN,
+    MAX_DIFF_LINES, NotText, TextDiff,
 };
-
-use p4kx_extraction::ProvenanceMode;
 
 use crate::json;
 
 const MIB: u64 = 1024 * 1024;
 
-/// Prints `diff` as a unified diff, as a note for an Entry that is not text or whose text did not
-/// change, or as one line of JSON.
-pub(crate) fn print(
-    diff: &LineDiff<'_>,
-    old: &Archive,
-    new: &Archive,
-    as_json: bool,
-    mode: ProvenanceMode,
-) -> io::Result<()> {
-    if as_json {
-        return json::print(&diff.report_with_provenance_mode(mode));
-    }
+/// Prints a unified diff or a note when an Entry cannot show changed lines.
+pub(crate) fn print(diff: &LineDiffValues<'_>, old: &Archive, new: &Archive) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     match diff.body() {
         DiffBody::Text(text) => {
@@ -63,7 +51,7 @@ pub(crate) fn print(
 
 fn write_unified(
     out: &mut impl Write,
-    diff: &LineDiff<'_>,
+    diff: &LineDiffValues<'_>,
     text: &TextDiff,
     old: &Archive,
     new: &Archive,

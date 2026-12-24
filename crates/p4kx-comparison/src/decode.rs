@@ -4,6 +4,7 @@
 use std::io::{self, Read, Write};
 
 use p4kx_cryxml::{Document, Format, Signature, detect, parse};
+use p4kx_extraction::EvidenceMode;
 
 use crate::{Archive, CancelToken, Entry, LineDiffError};
 
@@ -95,13 +96,16 @@ pub(crate) struct LoadedEntry<'archive> {
 impl LoadedEntry<'_> {
     pub(crate) fn decode(
         &mut self,
+        evidence: EvidenceMode,
         cancel: Option<&CancelToken>,
     ) -> Result<Decoded<'_>, LineDiffError> {
         let Some(bytes) = self.bytes.as_mut() else {
             return Ok(Decoded::TooLarge(LimitSource::DeclaredSize));
         };
         let decoded = match detect(bytes) {
-            Some(Format::CryXml(signature)) => convert(bytes, signature, self.entry, cancel)?,
+            Some(Format::CryXml(signature)) => {
+                convert(bytes, signature, self.entry, evidence, cancel)?
+            }
             _ => text(std::mem::take(bytes)),
         };
         Ok(match decoded {
@@ -158,6 +162,7 @@ fn convert<'raw>(
     bytes: &'raw [u8],
     signature: Signature,
     entry: &Entry,
+    evidence: EvidenceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<Decoded<'raw>, LineDiffError> {
     let document = parse(bytes).map_err(|source| LineDiffError::CryXml {
@@ -172,7 +177,7 @@ fn convert<'raw>(
         Ok(()) => Ok(Decoded::Text(DecodedText {
             bytes: out.bytes,
             encoding: Encoding::CryXml(signature),
-            cryxml: Some(Box::new(document)),
+            cryxml: (evidence == EvidenceMode::Checked).then(|| Box::new(document)),
         })),
         Err(_) if cancel.is_some_and(CancelToken::is_cancelled) => Err(LineDiffError::Cancelled),
         Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
@@ -242,6 +247,37 @@ fn exceeds_lines(text: &[u8], limit: usize) -> bool {
         }
     }
     false
+}
+
+#[test]
+fn only_checked_cryxml_retains_the_document_for_replay() -> Result<(), Box<dyn std::error::Error>> {
+    use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    let bytes =
+        TestElement::new("Vehicle").to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("vehicle.xml", bytes))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let entry = archive.entries().first().ok_or("vehicle entry")?;
+    let decode = |evidence| -> Result<_, Box<dyn std::error::Error>> {
+        let mut input = load(&archive, entry, None)?;
+        let Decoded::Text(text) = input.decode(evidence, None)? else {
+            return Err("expected converted XML".into());
+        };
+        assert_eq!(
+            text.cryxml.is_some(),
+            evidence == EvidenceMode::Checked,
+            "only a checked read supplies the positioned XML writer"
+        );
+        Ok(text.bytes)
+    };
+    let values = decode(EvidenceMode::ValuesOnly)?;
+    assert!(!values.is_empty(), "the XML was rendered");
+    assert_eq!(values, decode(EvidenceMode::Checked)?, "same XML bytes");
+    Ok(())
 }
 
 #[test]
