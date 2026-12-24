@@ -47,6 +47,12 @@ pub use facility_interiors::{
     visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
 
+#[path = "installed_configuration_values.rs"]
+mod installed_configuration_values;
+pub use installed_configuration_values::{
+    FlightReadFailure, InstalledConfigurationValueSummary, InstalledConfigurationValues,
+};
+
 #[path = "equipment_installed_configuration_query.rs"]
 mod installed_configurations;
 pub use installed_configurations::{

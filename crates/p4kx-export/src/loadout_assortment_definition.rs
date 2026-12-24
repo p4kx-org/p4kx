@@ -136,7 +136,7 @@ pub(crate) fn read<'source>(
         admission,
         cancel,
         |source, fields, notes| {
-            complete = fields.retained_values_complete();
+            complete = input.collects_evidence() && fields.retained_values_complete();
             LoadoutAssortmentDefinition::read(source, fields, notes)
         },
     )?;

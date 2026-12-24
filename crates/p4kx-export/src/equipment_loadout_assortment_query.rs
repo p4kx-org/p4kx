@@ -3,10 +3,12 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
+use super::super::unlocalized_record_query;
 use super::super::unlocalized_record_query::plan::Plan;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection,
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, OwnedRecordValues,
+    ValuesOnly,
 };
 use crate::catalog_query_session::{
     CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
@@ -101,6 +103,35 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
             project(archive, entry, forge, selection, cancel, inspect)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies authored alternatives without assessing field origins or completeness.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn with_loadout_assortments<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(OwnedRecordValues<LoadoutAssortmentDefinition<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let values = unlocalized_record_query::read_values(
+                archive,
+                entry,
+                forge,
+                Kind::LoadoutAssortments,
+                selection,
+                cancel,
+                |tree, input, admission| {
+                    let read = loadout_assortment_definition::read(tree, input, admission, cancel)?;
+                    Ok(read.value.into_definition())
+                },
+            )?;
+            Ok(inspect(values))
         })
     }
 }

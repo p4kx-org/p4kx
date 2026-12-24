@@ -1616,6 +1616,11 @@ retains the original groups, every alternative, requirements and their complete 
 Repeated labels and pointer slots keep their physical positions. Source-family availability
 and read coverage remain explicit. [Original assortment contract](catalog-loadout-assortments.md)
 
+Use `parsed.values_only().with_loadout_assortments` to skip field origins and
+completeness checks. The callback receives the ordered alternatives, including
+invalid slots, and physical selection diagnostics. Aliases retain their original
+Record indices. The result reports `EvidenceStatus::Unassessed` even when empty.
+
 ## Original tag definitions and root declarations
 
 Use `catalog_queries::tags::with_tag_declarations` or a parsed session's
@@ -5473,6 +5478,16 @@ coverage. A failed Loadout retains its physical owner and unreadable state.
 Use the decoded-Entry form or the equivalent session and parsed-view methods
 to reuse inputs. Check the final count and Ship admission coverage before
 committing staged results. Cancellation or a callback error stops the visit.
+
+Use `parsed.values_only().read_installed_configurations` for one physical Ship or
+`parsed.values_only().visit_installed_configurations` for the fleet when you need
+the links alone. Both preserve Loadout order, repeated positions and original
+component ordinals. Check `loadout_state`, `resolution_error` and `loadout_issues`.
+The lists `unreadable_configuration_headers` and `unreadable_configuration_bodies`
+identify physical Records and component families, including failed reads with
+recoverable siblings. The fleet summary carries Ship selection failures and
+failed roots. Field origins and dependency completeness remain unassessed.
+Use the checked methods when those guarantees matter.
 
 A cold query on installed PTU `13260598` matched the twelve independently
 nominated Flight rows. It completed in 14.623 s with 1,114,664,960 peak private
