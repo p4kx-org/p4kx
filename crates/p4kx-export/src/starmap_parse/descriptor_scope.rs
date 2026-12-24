@@ -3,20 +3,34 @@
 
 //! Read policies for each Starmap descriptor consumer.
 
+use p4kx_extraction::EvidenceMode;
+
 /// The placement details needed by the consumer of the descriptor walk.
 #[derive(Clone, Copy)]
 pub(crate) enum DescriptorScope {
-    Catalog { jump_endpoints: bool },
+    Catalog {
+        jump_endpoints: bool,
+    },
     ContainerPlacements,
     ContainerRows,
     LocationPlacements,
     ShopNames,
-    Harvest { read_presets: bool },
+    Harvest {
+        read_presets: bool,
+        evidence: EvidenceMode,
+    },
     OpenedContainers,
     LootPlacements,
 }
 
 impl DescriptorScope {
+    pub(crate) const fn placement_evidence(self) -> EvidenceMode {
+        match self {
+            Self::Harvest { evidence, .. } => evidence,
+            _ => EvidenceMode::Checked,
+        }
+    }
+
     pub(super) const fn captures_loot_survey(self) -> bool {
         matches!(self, Self::LootPlacements)
     }

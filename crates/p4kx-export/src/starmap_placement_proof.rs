@@ -4,187 +4,15 @@
 use std::iter;
 use std::sync::Arc;
 
-use p4kx_assembly::is_external_child_value;
-use p4kx_extraction::{
-    Guid, SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
-};
+use p4kx_extraction::{SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses};
 
 use super::terrain::Radius;
 use crate::CatalogError;
-use crate::catalog_read::original::{
-    AuthoredEntryPath, EntryXml, XmlAttributeSource, XmlNodeSource,
-};
-use crate::guid_text::CatalogGuid;
-use crate::starmap_containers::jump_endpoint::JumpChild;
-use crate::starmap_xml::{Root, attribute};
+use crate::catalog_read::original::AuthoredEntryPath;
 
-#[derive(Debug)]
-pub(crate) struct ChildOrigins {
-    complete: bool,
-    node: XmlNodeSource,
-    list: XmlNodeSource,
-    position: XmlAttributeSource,
-    rotation: XmlAttributeSource,
-    record: XmlAttributeSource,
-    entity: ChildText,
-    label: ChildText,
-    jump_fields: Option<Box<JumpFields>>,
-}
-
-impl ChildOrigins {
-    pub(crate) fn capture(
-        xml: &EntryXml<'_, '_, '_>,
-        list: &XmlNodeSource,
-        child: Root<'_>,
-    ) -> Result<Self, CatalogError> {
-        Ok(Self {
-            complete: !xml.is_lossy(),
-            node: xml.node_source(child)?,
-            list: list.clone(),
-            position: xml.attribute_source(child, "pos")?,
-            rotation: xml.attribute_source(child, "rot")?,
-            record: xml.attribute_source(child, "starMapRecord")?,
-            entity: ChildText::read(xml, child, "entityName")?,
-            label: ChildText::read(xml, child, "label")?,
-            jump_fields: if attribute(child, "starMapRecord").is_some() {
-                Some(Box::new(JumpFields {
-                    guid: ChildText::read(xml, child, "guid")?,
-                    class_guid: ChildText::read(xml, child, "classGuid")?,
-                    external: xml.attribute_source(child, "external")?,
-                    unusable_external_name: (attribute(child, "external")
-                        .is_some_and(is_external_child_value)
-                        && attribute(child, "name").is_none_or(str::is_empty))
-                    .then(|| xml.attribute_source(child, "name"))
-                    .transpose()?,
-                }))
-            } else {
-                None
-            },
-        })
-    }
-
-    pub(crate) fn external_selector(&self) -> Result<SourceUse, CatalogError> {
-        let Some(fields) = &self.jump_fields else {
-            return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
-        };
-        fields.external.observe(SourceUseRole::Selector)
-    }
-
-    pub(crate) fn unusable_external_name(&self) -> Result<Option<SourceUse>, CatalogError> {
-        self.jump_fields
-            .as_ref()
-            .and_then(|fields| fields.unusable_external_name.as_ref())
-            .map(|name| name.observe(SourceUseRole::Selector))
-            .transpose()
-    }
-
-    pub(crate) fn record_selector(&self) -> Result<SourceUse, CatalogError> {
-        self.record.observe(SourceUseRole::Selector)
-    }
-
-    pub(crate) fn jump_declaration(&self, sources: &SourceUses) -> Result<JumpChild, CatalogError> {
-        let Some(fields) = &self.jump_fields else {
-            return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
-        };
-        Ok(JumpChild {
-            guid: fields.guid.guid(sources, self.complete)?,
-            class_guid: fields.class_guid.guid(sources, self.complete)?,
-            entity_name: self.entity.project(sources, self.complete)?,
-        })
-    }
-
-    pub(crate) fn entity_name(&self) -> Option<&str> {
-        self.entity.value.as_deref()
-    }
-}
-
-#[derive(Debug)]
-struct JumpFields {
-    guid: ChildText,
-    class_guid: ChildText,
-    external: XmlAttributeSource,
-    unusable_external_name: Option<XmlAttributeSource>,
-}
-
-#[derive(Debug)]
-struct ChildText {
-    value: Option<String>,
-    source: XmlAttributeSource,
-}
-
-impl ChildText {
-    fn read(
-        xml: &EntryXml<'_, '_, '_>,
-        child: Root<'_>,
-        field: &'static str,
-    ) -> Result<Self, CatalogError> {
-        Ok(Self {
-            value: attribute(child, field).map(str::to_owned),
-            source: xml.attribute_source(child, field)?,
-        })
-    }
-
-    fn guid(
-        &self,
-        sources: &SourceUses,
-        complete: bool,
-    ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
-        let value = self.value.as_deref().map_or(SourceValue::Absent, |raw| {
-            raw.trim()
-                .parse::<Guid>()
-                .ok()
-                .filter(|guid| *guid != Guid::default())
-                .map_or(SourceValue::Invalid, |guid| {
-                    SourceValue::Present(CatalogGuid(guid))
-                })
-        });
-        Ok(sources.value(
-            value,
-            &[self.source.observe(SourceUseRole::Conversion)?],
-            complete,
-        ))
-    }
-
-    fn project(
-        &self,
-        sources: &SourceUses,
-        complete: bool,
-    ) -> Result<SourcedValue<String>, CatalogError> {
-        let value = self
-            .value
-            .clone()
-            .map_or(SourceValue::Absent, SourceValue::Present);
-        let source = self.source.observe(SourceUseRole::Payload)?;
-        Ok(sources.value(value, &[source], complete))
-    }
-}
-
-/// The authored names of the Child that declares an external occurrence.
-pub(crate) struct ChildNames {
-    pub(crate) label: SourcedValue<String>,
-    pub(crate) entity_name: SourcedValue<String>,
-}
-
-impl ChildNames {
-    pub(crate) fn from_route(
-        route: Option<&PlacementStep>,
-        root: &SourceUse,
-        sources: &SourceUses,
-    ) -> Result<Self, CatalogError> {
-        let Some(step) = route else {
-            let absent = sources.value(SourceValue::Absent, std::slice::from_ref(root), true);
-            return Ok(Self {
-                label: absent.clone(),
-                entity_name: absent,
-            });
-        };
-        let complete = step.original_complete();
-        Ok(Self {
-            label: step.child.label.project(sources, complete)?,
-            entity_name: step.child.entity.project(sources, complete)?,
-        })
-    }
-}
+#[path = "starmap_child_origins.rs"]
+mod child_origins;
+pub(crate) use child_origins::{ChildNames, ChildOrigins};
 
 #[derive(Debug)]
 pub(crate) struct PlacementStep {
@@ -213,7 +41,7 @@ impl PlacementStep {
     }
 
     pub(crate) fn selection(&self, uses: &mut Vec<SourceUse>) -> Result<bool, CatalogError> {
-        uses.push(self.child.list.selected()?);
+        uses.push(self.child.proof()?.list.selected()?);
         uses.push(self.child.node.selected()?);
         if let Some(via) = &self.via {
             let (selectors, known) = via.selector_inputs()?;
@@ -224,7 +52,7 @@ impl PlacementStep {
     }
 
     pub(crate) fn original_complete(&self) -> bool {
-        self.child.complete
+        self.child.complete()
     }
 
     pub(crate) fn record_ancestor_uses(
@@ -235,11 +63,11 @@ impl PlacementStep {
     }
 
     pub(crate) fn position(&self, role: SourceUseRole) -> Result<SourceUse, CatalogError> {
-        self.child.position.observe(role)
+        self.child.proof()?.position.observe(role)
     }
 
     pub(crate) fn rotation(&self, role: SourceUseRole) -> Result<SourceUse, CatalogError> {
-        self.child.rotation.observe(role)
+        self.child.proof()?.rotation.observe(role)
     }
 
     pub(crate) fn position_uses(&self) -> Result<Vec<SourceUse>, CatalogError> {
@@ -351,7 +179,7 @@ impl PlacementProof {
         for step in self.last.steps() {
             complete &= step.selection(uses)?;
         }
-        uses.push(self.last.child.record.observe(SourceUseRole::Selector)?);
+        uses.push(self.last.child.record_selector()?);
         Ok(complete)
     }
 
@@ -361,8 +189,8 @@ impl PlacementProof {
             PlacementField::Entity => Ok(vec![
                 self.last
                     .child
+                    .proof()?
                     .entity
-                    .source
                     .observe(SourceUseRole::Payload)?,
             ]),
             PlacementField::Parent => self.parent_uses(),
@@ -391,7 +219,7 @@ fn append_record_ancestors<'route>(
         } else {
             SourceUseRole::Selector
         };
-        uses.push(step.child.record.observe(role)?);
+        uses.push(step.child.proof()?.record.observe(role)?);
         if step.has_record {
             break;
         }

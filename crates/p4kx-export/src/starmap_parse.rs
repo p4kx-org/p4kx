@@ -286,9 +286,9 @@ fn parse_descriptor(
         );
     record_projection(ledger, main.source, &loss, grid_failed);
     let soc_lookup = match bounds.scope {
-        DescriptorScope::Harvest { read_presets: true } => {
-            SocLookup::for_descriptor(socpak, &main.container)
-        }
+        DescriptorScope::Harvest {
+            read_presets: true, ..
+        } => SocLookup::for_descriptor(socpak, &main.container),
         _ => SocLookup::Open,
     };
     Ok(Body::Parsed {

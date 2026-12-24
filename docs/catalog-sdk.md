@@ -1064,6 +1064,10 @@ repeated instances of the same source. For example, two references to a one-Chil
 three physical declarations and four instantiated visits. `Some(0)` is an explicit zero allowance;
 `None` imposes no count quota. The builder methods set each allowance independently.
 
+For mining location reads with a positive `source_children` limit, descriptors
+at the same traversal depth consume the shared allowance in physical Entry
+order. This applies to checked and values-only reads.
+
 An exhausted allowance never certifies a complete snapshot. Catalog normal publication refuses
 before the output callback and preserves the last complete generation; explicit diagnostic mode
 retains readable rows with incomplete health. The local mining snapshot reports the affected
@@ -2455,6 +2459,28 @@ checks original component slots and References directly. Run
 and `P4KX_NEW_SDK_BUILD`. Pass its `mineableBreakablesExpected=` JSON value as
 `P4KX_MINEABLE_BREAKABLES_EXPECTED` to
 `installed_mineable_breakables_marker_cold_query` in a fresh process.
+
+## Mining location values
+
+Use `parsed.values_only().read_mining_locations(options)` for a local preview.
+The result is a `mining_locations::MiningLocationValues`. It keeps the Build,
+requested language, definitions, resource links, public names, protected text,
+Starmap placements, logical locations and physical harvest occurrences. Reached
+occurrences keep the root Entry, Child ordinals, external steps, immediate
+parent and containing Record. Preserve each occurrence even when several
+routes refer to one container. Each logical row exposes its original fields
+through `row.location` and the skipped checks through `row.evidence`. Serialized
+rows keep those fields together with `evidence: "unassessed"`.
+
+The query honors the session language selection and both traversal limits in
+`MiningLocationOptions`. Check `language_available` and `issues` for problems
+observed during the read. These include unresolved resource links and logical
+locations with a broken parent chain. A system root without a parent is valid.
+Missing external targets count as unavailable because
+the preview skips the directory proof. The result reports `unassessed` and
+cannot certify completeness or distinguish encrypted inputs. Use the ordinary
+`parsed.read_mining_locations(options)` and inspect its coverage before pruning
+a cache. Discard staged rows on cancellation or an Archive change.
 
 ## Mineable and full resource definitions
 

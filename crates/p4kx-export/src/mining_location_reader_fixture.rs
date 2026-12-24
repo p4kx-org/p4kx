@@ -26,10 +26,18 @@ pub(super) fn archive_with_external_targets(
     path: &Path,
     targets: &[&str],
 ) -> Result<Archive, Box<dyn std::error::Error>> {
+    archive_with_planet(path, targets, PLANET)
+}
+
+pub(super) fn archive_with_planet(
+    path: &Path,
+    targets: &[&str],
+    planet: &str,
+) -> Result<Archive, Box<dyn std::error::Error>> {
     let tile = format!("{REGION}tile.socpak");
     let root_xml = format!(
         r#"<ObjectContainer><ChildObjectContainers>
-        <Child starMapRecord="{PLANET}" pos="10,0,0"><ChildObjectContainers>
+        <Child starMapRecord="{planet}" pos="10,0,0"><ChildObjectContainers>
         <Child name="{tile}" external="1" pos="1,0,0"/>
         <Child name="{tile}" external="1" pos="2,0,0"/>
         </ChildObjectContainers></Child>
@@ -86,7 +94,7 @@ fn tile_descriptor(targets: &[&str]) -> String {
     TestElement::new("ObjectContainer").child(children).to_xml()
 }
 
-fn dataforge() -> Vec<u8> {
+pub(super) fn dataforge() -> Vec<u8> {
     let element = TestStruct::new("MineableElement").field("elementInstability", TestType::Single);
     let part = TestStruct::new("CompositionPart")
         .field("mineableElement", TestType::Reference)
@@ -116,12 +124,7 @@ fn dataforge() -> Vec<u8> {
             .value("elementInstability", TestValue::Single(0.75)),
         )
         .record(composition_record())
-        .record(TestRecord::new(
-            PRESET_RECORD,
-            "HarvestableProviderPreset",
-            "HarvestableProviderPreset.Synthetic",
-            "libs/foundry/records/harvestable/providerpresets/synthetic.xml",
-        ))
+        .record(provider_record())
         .record(
             TestRecord::new(
                 PLANET_RECORD,
@@ -149,5 +152,14 @@ fn composition_record() -> TestRecord {
                 .value("mineableElement", TestValue::Reference(ELEMENT_RECORD))
                 .value("minPercentage", TestValue::Single(20.0)),
         )]),
+    )
+}
+
+pub(super) fn provider_record() -> TestRecord {
+    TestRecord::new(
+        PRESET_RECORD,
+        "HarvestableProviderPreset",
+        "HarvestableProviderPreset.Synthetic",
+        "libs/foundry/records/harvestable/providerpresets/synthetic.xml",
     )
 }

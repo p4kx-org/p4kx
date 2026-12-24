@@ -3,7 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use p4kx_extraction::{Archive, CancelToken, Guid, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    Archive, CancelToken, EvidenceMode, Guid, SharedFieldOrigin, SourceUses, SourceValue,
+    SourcedValue,
+};
 
 use super::checkpoint;
 use crate::catalog_read::original::{EntryCapture, EntryReceipt, OriginalDatum, PhysicalEntryRef};
@@ -122,33 +125,18 @@ fn reached_route(
     if occurrence.declared.is_some() && route.is_none() {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
-    let (mut uses, complete) =
-        container_route_uses(&occurrence.root_inputs, route, occurrence.declared.as_ref())?;
-    uses.extend_from_slice(container.contributions().0);
-    let shared = sources.shared_origin(&uses, complete);
+    let shared = if sources.evidence_mode() == EvidenceMode::Checked {
+        let (mut uses, complete) =
+            container_route_uses(&occurrence.root_inputs, route, occurrence.declared.as_ref())?;
+        uses.extend_from_slice(container.contributions().0);
+        sources.shared_origin(&uses, complete)
+    } else {
+        sources.shared_origin(&[], false)
+    };
     let parent = occurrence.declared.as_ref().map(|_| {
         ContainerInstanceKey::from_route(occurrence.root_entry, occurrence.parent_route.as_deref())
     });
-    let record = match occurrence.opened.under {
-        Some(guid) => {
-            let step = route
-                .into_iter()
-                .flat_map(PlacementStep::steps)
-                .find(|step| step.has_record)
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            Some((guid, step.child.record_selector()?))
-        }
-        None => None,
-    };
-    let containing_record_guid = match record {
-        Some((guid, selector)) => sources.value_with_shared_origin(
-            SourceValue::Present(guid),
-            &shared,
-            &[selector],
-            true,
-        )?,
-        None => sources.value_with_shared_origin(SourceValue::Absent, &shared, &[], true)?,
-    };
+    let containing_record_guid = containing_record(occurrence, sources, &shared)?;
     Ok(ReachedHarvestableOccurrence {
         root: sources.value(
             SourceValue::Present(occurrence.root_reference.clone()),
@@ -172,4 +160,30 @@ fn reached_route(
         )?,
         containing_record_guid,
     })
+}
+
+fn containing_record(
+    occurrence: &HarvestOccurrence,
+    sources: &SourceUses,
+    shared: &SharedFieldOrigin,
+) -> Result<SourcedValue<Guid>, CatalogError> {
+    let Some(guid) = occurrence.opened.under else {
+        return Ok(sources.value_with_shared_origin(SourceValue::Absent, shared, &[], true)?);
+    };
+    let step = occurrence
+        .route
+        .as_deref()
+        .into_iter()
+        .flat_map(PlacementStep::steps)
+        .find(|step| step.has_record)
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let selector = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| step.child.record_selector())
+        .transpose()?;
+    Ok(sources.value_with_shared_origin(
+        SourceValue::Present(guid),
+        shared,
+        selector.as_slice(),
+        true,
+    )?)
 }

@@ -13,6 +13,11 @@ mod assertions;
 #[path = "mining_location_reader_fixture.rs"]
 mod fixture;
 
+pub(super) use crate::catalog_queries::equipment::markers;
+
+#[path = "mining_location_value_tests.rs"]
+mod values;
+
 use fixture::{PLANET, archive};
 
 use super::read_archive;
@@ -21,7 +26,8 @@ use crate::catalog_query_session::CatalogQuerySource;
 use crate::marker_projection;
 use crate::mining_locations::{
     HarvestableOccurrence, HarvestableOccurrenceRoute, MiningGameText, MiningLocationOptions,
-    MiningLocationSnapshot, MiningStarmapObject, read_mining_locations, read_mining_locations_from,
+    MiningLocationSnapshot, MiningLocationValues, MiningStarmapObject, read_mining_locations,
+    read_mining_locations_from,
 };
 use crate::{CatalogError, StarmapTraversalBudget};
 
@@ -105,22 +111,45 @@ fn mining_wire(snapshot: &MiningLocationSnapshot) -> Result<Value, serde_json::E
         &snapshot.harvestable_locations,
         &snapshot.resource_types,
         &snapshot.public_names,
-        snapshot
-            .harvestable_occurrences
+        world_rows(
+            &snapshot.harvestable_occurrences,
+            &snapshot.starmap_objects,
+            &snapshot.game_texts,
+        ),
+    ))
+}
+
+pub(super) fn check_world(
+    checked: &MiningLocationSnapshot,
+    values: &MiningLocationValues,
+) -> TestResult {
+    markers::check(
+        &[world_rows(
+            &checked.harvestable_occurrences,
+            &checked.starmap_objects,
+            &checked.game_texts,
+        )],
+        &[world_rows(
+            &values.harvestable_occurrences,
+            &values.starmap_objects,
+            &values.game_texts,
+        )],
+    )
+}
+
+fn world_rows<'a>(
+    occurrences: &'a [HarvestableOccurrence],
+    objects: &'a [MiningStarmapObject],
+    texts: &'a [MiningGameText],
+) -> impl Serialize + 'a {
+    (
+        occurrences
             .iter()
             .map(occurrence_values)
             .collect::<Vec<_>>(),
-        snapshot
-            .starmap_objects
-            .iter()
-            .map(starmap_values)
-            .collect::<Vec<_>>(),
-        snapshot
-            .game_texts
-            .iter()
-            .map(text_values)
-            .collect::<Vec<_>>(),
-    ))
+        objects.iter().map(starmap_values).collect::<Vec<_>>(),
+        texts.iter().map(text_values).collect::<Vec<_>>(),
+    )
 }
 
 fn occurrence_values(row: &HarvestableOccurrence) -> impl Serialize + '_ {

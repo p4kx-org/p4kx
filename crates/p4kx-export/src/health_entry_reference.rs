@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{PhysicalSourceRef, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, PhysicalSourceRef, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 
 use super::{
     AuthoredEntryPath, EntryCapture, EntryMetadata, EntryReceipt, OriginalDatum, PathRecipe,
@@ -109,6 +111,13 @@ impl EntryReceipt {
 
     pub(crate) fn physical_path(&self) -> Result<OriginalDatum<HealthText>, CatalogError> {
         self.outer_directory()?;
+        if self.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(OriginalDatum::observed(
+                SourceValue::Present(self.path.clone()),
+                Vec::new(),
+                false,
+            ));
+        }
         self.directory_path()
     }
 

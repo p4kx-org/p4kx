@@ -149,7 +149,7 @@ pub mod ship_index;
 pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
-mod values_only;
+pub(super) mod values_only;
 pub use values_only::{RecordValues, ValueSelection, ValuesOnly};
 
 #[path = "starmap_placement_query.rs"]

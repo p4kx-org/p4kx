@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use p4kx_extraction::{Archive, CancelToken, Guid};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, Guid};
 
 use super::jump_class::JumpEndpointRecords;
 use super::name_coverage::PlacementNameCoverage;
@@ -50,10 +50,11 @@ impl PlacementStorage<'_> {
         }
     }
 
-    fn descriptor_scope(self, jump_endpoints: bool) -> DescriptorScope {
+    fn descriptor_scope(self, jump_endpoints: bool, evidence: EvidenceMode) -> DescriptorScope {
         match self {
             Self::Harvest(survey) => DescriptorScope::Harvest {
                 read_presets: survey.reads_presets(),
+                evidence,
             },
             Self::Object(ObjectSelection::Loot(_)) => DescriptorScope::LootPlacements,
             Self::OpenedContainers | Self::Object(ObjectSelection::Records(_)) => {
@@ -276,14 +277,14 @@ impl Placements {
             .filter(|index| std::ptr::eq(index.entries, archive.entries()))
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let systems = index.systems();
-        let directory_complete = crate::export_archive_health::inventory(archive).is_none();
+        let descriptor_scope =
+            storage.descriptor_scope(endpoints.is_some(), capture.source_uses().evidence_mode());
+        let directory_complete = descriptor_scope.placement_evidence() == EvidenceMode::Checked
+            && crate::export_archive_health::inventory(archive).is_none();
         if systems.is_empty() && matches!(scope, PlacementScope::ArchiveInventory) {
             return Self::empty_inventory(archive, capture, endpoints, directory_complete, storage);
         }
-        let bounds = (
-            limits.source_children,
-            storage.descriptor_scope(endpoints.is_some()),
-        );
+        let bounds = (limits.source_children, descriptor_scope);
         let descriptors =
             systems::read_descriptors(archive, index, systems, cancel, bounds, capture)?;
         let Read {

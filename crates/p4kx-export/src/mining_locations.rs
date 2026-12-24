@@ -34,7 +34,9 @@ pub use crate::resource_float::{ResourceFloat32, ResourceFloat64};
 pub use crate::resource_integer::ResourceInt64;
 pub use crate::resource_number::ResourceNumber;
 pub use crate::starmap_containers::instance::ContainerInstanceKey;
-use p4kx_extraction::{Build, CancelToken, Guid, Language, SourceInventory, SourcedValue};
+use p4kx_extraction::{
+    Build, CancelToken, EvidenceStatus, Guid, Language, SourceInventory, SourcedValue,
+};
 
 use crate::StarmapTraversalBudget;
 use crate::guid_text::CatalogGuid;
@@ -97,6 +99,76 @@ pub struct MiningLocationSnapshot {
     pub source_inventory: SourceInventory,
     /// Observed read gaps and diagnostics.
     pub coverage: MiningLocationCoverage,
+}
+
+/// Mining tables and observed read failures without source or dependency assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct MiningLocationValues {
+    /// The build identified by the installed Archive, when a manifest is available.
+    pub build: Option<Build>,
+    /// The requested language.
+    pub language: Language,
+    /// The mineable element definitions.
+    pub mineable_elements: Vec<MineableElement>,
+    /// The mineable compositions, including their authored shares.
+    pub mineable_compositions: Vec<MineableComposition>,
+    /// The harvestable provider presets and their resolved mining links.
+    pub harvestable_provider_presets: Vec<HarvestableProviderPreset>,
+    /// Logical locations with the status of the skipped checks on every row.
+    pub harvestable_locations: Vec<HarvestableLocationValue>,
+    /// The selected physical harvest occurrences, with their original routes where reached.
+    pub harvestable_occurrences: Vec<HarvestableOccurrence>,
+    /// The Starmap object definitions and their selected placements.
+    pub starmap_objects: Vec<MiningStarmapObject>,
+    /// Resource types physically referenced by the elements and their first refined products.
+    pub resource_types: Vec<MiningResourceType>,
+    /// Canonical public names referenced by the selected resource types.
+    pub public_names: Vec<CatalogPublicName>,
+    /// Canonical protected text associated with the selected records.
+    pub game_texts: Vec<MiningGameText>,
+    /// Whether the selected localization file was loaded.
+    pub language_available: bool,
+    /// Problems observed while reading physical records and placements.
+    pub issues: MiningLocationIssues,
+    /// Explicit status of the skipped checks.
+    pub evidence: EvidenceStatus,
+}
+
+/// A logical harvest location with an explicit unassessed status.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub struct HarvestableLocationValue {
+    /// The logical provider, container and Starmap association.
+    #[serde(flatten)]
+    pub location: HarvestableLocation,
+    /// The status of the skipped source and dependency checks.
+    pub evidence: EvidenceStatus,
+}
+
+/// Physical failures observed during a mining read.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct MiningLocationIssues {
+    /// Record paths or headers that could not be classified.
+    pub unreadable_record_headers: usize,
+    /// Selected Record bodies that could not be read.
+    pub unreadable_record_bodies: usize,
+    /// Resource links without a compatible physical target.
+    pub unresolved_resource_links: usize,
+    /// Logical locations with a broken parent chain.
+    pub locations_with_unresolved_parent: usize,
+    /// Referenced resource bodies that could not be read.
+    pub unreadable_resource_types: usize,
+    /// Distinct provider links that could not be resolved.
+    pub unreadable_provider_links: usize,
+    /// Missing, unreadable or malformed placement occurrences, including unverified absences.
+    pub unavailable_placement_occurrences: usize,
+    /// Distinct container scans that failed.
+    pub unreadable_harvest_containers: usize,
+    /// Whether the placement walk encountered a blocked route or traversal limit.
+    pub placements_interrupted: bool,
 }
 
 /// Observed availability of the original inputs for this projection.
