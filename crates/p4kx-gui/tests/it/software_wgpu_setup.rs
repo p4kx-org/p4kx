@@ -10,6 +10,29 @@ use eframe::egui_wgpu::WgpuSetup;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(windows)]
+#[test]
+fn warp_stays_exclusive_after_the_renderer_consumes_its_setup() {
+    use std::sync::TryLockError;
+    use std::thread;
+
+    use eframe::egui_wgpu::RendererOptions;
+    use egui_kittest::wgpu;
+
+    let state = wgpu::create_render_state(software_wgpu_setup(), RendererOptions::PREDICTABLE);
+    let busy = thread::spawn(|| {
+        matches!(
+            crate::software_wgpu::WARP.try_lock(),
+            Err(TryLockError::WouldBlock)
+        )
+    });
+    assert!(
+        busy.join().expect("the competing thread finished"),
+        "another test must not open WARP while this renderer owns its device"
+    );
+    drop(state);
+}
+
 #[test]
 fn the_setup_creates_a_new_instance_with_some_backend() -> TestResult {
     let WgpuSetup::CreateNew(setup) = software_wgpu_setup() else {
@@ -27,12 +50,12 @@ fn the_setup_lists_a_cpu_adapter_and_none_of_another_backend() -> TestResult {
     use eframe::egui_wgpu::wgpu::{Backend, Backends, DeviceType, Instance};
     use p4kx_testkit::watchdog::arm;
 
-    let guard = arm("the_setup_lists_a_cpu_adapter_and_none_of_another_backend");
-    guard.phase("enumerate adapters");
     let WgpuSetup::CreateNew(setup) = software_wgpu_setup() else {
         return Err("the setup creates its own instance".into());
     };
 
+    let guard = arm("the_setup_lists_a_cpu_adapter_and_none_of_another_backend");
+    guard.phase("enumerate adapters");
     let adapters = pollster::block_on(
         Instance::new(setup.instance_descriptor).enumerate_adapters(Backends::all()),
     );
