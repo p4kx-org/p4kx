@@ -359,8 +359,9 @@ pub use vehicle::{
     VehicleAggregateEvidence, VehicleAggregateIssue, VehicleAttributeEvidence,
     VehicleImplementation, VehicleItemPort, VehicleItemType, VehicleLightAttachment,
     VehicleLightPort, VehicleNumberDiagnostic, VehicleNumberUse, VehiclePart, VehiclePortSelection,
-    VehicleStructureEvidence, VehicleThresholdKind, VehicleThresholdUse, VehicleTotalFieldPresence,
-    VehicleTotalFieldUse, VehicleTotalMetric, VehicleTotals, VehicleXmlSite, WheelSettings,
+    VehicleStructureEvidence, VehicleSums, VehicleThresholdKind, VehicleThresholdUse,
+    VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric, VehicleTotals,
+    VehicleXmlSite, WheelSettings,
 };
 pub use world_box::{HULL_SLACK, WorldBox};
 pub use xml_port_replacement::{XmlPortReplacement, XmlPortSelection};

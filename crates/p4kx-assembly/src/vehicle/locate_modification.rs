@@ -25,6 +25,7 @@ const LISTED: usize = 8;
 /// The patch and element overrides retained by one selected Modification.
 #[derive(Default)]
 pub(super) struct AppliedModification {
+    pub(super) failed: bool,
     pub(super) aggregate: Option<VehicleEvidenceCapture>,
     pub(super) patch_path: Option<String>,
     pub(super) patch_origin: Option<p4kx_extraction::EntryOrigin>,
@@ -32,6 +33,15 @@ pub(super) struct AppliedModification {
     pub(super) patch_file: Option<crate::LoadoutFileObservation>,
     pub(super) report: Option<ModificationReport>,
     pub(super) elems: Vec<ElemOverride>,
+}
+
+impl AppliedModification {
+    fn fail(&mut self, issue: VehicleAggregateIssue) {
+        self.failed = true;
+        if let Some(aggregate) = &mut self.aggregate {
+            aggregate.issue(issue);
+        }
+    }
 }
 
 /// Applies the selected patch and element overrides within the shared budget.
@@ -127,15 +137,9 @@ fn apply_read_patch(
             let physical = bytes.entry_origin();
             let file = bytes.observation().cloned();
             budget.grow(bytes.len());
-            if let Some(done) = apply_patch(
-                root,
-                bytes,
-                &path,
-                budget,
-                issues,
-                observation,
-                modified.aggregate.as_mut(),
-            )? {
+            if let Some(done) =
+                apply_patch(root, bytes, &path, budget, issues, observation, modified)?
+            {
                 modified.patch_path = Some(path);
                 modified.patch_origin = physical;
                 modified.patch_file = file;
@@ -145,9 +149,7 @@ fn apply_read_patch(
         Ok(None) => {}
         Err(LoadoutError::ObservationStopped) => return Err(LoadoutError::ObservationStopped),
         Err(error) => {
-            if let Some(aggregate) = &mut modified.aggregate {
-                aggregate.issue(VehicleAggregateIssue::PatchReadFailed);
-            }
+            modified.fail(VehicleAggregateIssue::PatchReadFailed);
             issues.push(error);
         }
     }
@@ -281,13 +283,13 @@ fn apply_patch(
     budget: &mut Budget,
     issues: &mut Vec<LoadoutError>,
     observation: Option<&Observation<'_>>,
-    mut aggregate: Option<&mut VehicleEvidenceCapture>,
+    modified: &mut AppliedModification,
 ) -> Result<Option<ModificationReport>, LoadoutError> {
     match guarded(
         root,
         budget,
         observation,
-        aggregate.as_deref_mut(),
+        modified.aggregate.as_mut(),
         |root, budget, aggregate| file_read::patch(root, bytes, budget, observation, aggregate),
     ) {
         Ok(done) => {
@@ -298,9 +300,7 @@ fn apply_patch(
             Err(LoadoutError::ObservationStopped)
         }
         Err(reason) => {
-            if let Some(aggregate) = aggregate {
-                aggregate.issue(VehicleAggregateIssue::PatchApplicationFailed);
-            }
+            modified.fail(VehicleAggregateIssue::PatchApplicationFailed);
             issues.push(super::issue(path, reason));
             Ok(None)
         }
@@ -339,9 +339,7 @@ fn apply_elements(
                 return Err(LoadoutError::ObservationStopped);
             }
             Err(error) => {
-                if let Some(aggregate) = &mut modified.aggregate {
-                    aggregate.issue(VehicleAggregateIssue::ElementOverridesFailed);
-                }
+                modified.fail(VehicleAggregateIssue::ElementOverridesFailed);
                 issues.push(super::issue(selection.path, error));
             }
         },

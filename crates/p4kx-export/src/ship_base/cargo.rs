@@ -25,7 +25,7 @@ mod cargo_observed;
 #[path = "cargo_values.rs"]
 mod cargo_values;
 pub(crate) use cargo_values::GridValues;
-pub use cargo_values::ShipCargoValues;
+pub use cargo_values::{ShipCargoMountValue, ShipCargoValues};
 
 use cargo_capacity_origin::CapacitySource;
 pub(crate) use cargo_observed::Observation;

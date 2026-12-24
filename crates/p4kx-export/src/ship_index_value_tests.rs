@@ -3,9 +3,11 @@
 
 use super::{
     CatalogError, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, Language,
-    TAGS, TestCargoGridLayout, TestResult, cargo_grid_facility_database_for, database, open,
+    ParsedCatalogQueries, TAGS, TestCargoGridLayout, TestResult, cargo_grid_facility_database_for,
+    database, open,
 };
 use crate::catalog_queries::ship_index::ShipIndexValues;
+use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use p4kx_extraction::{EvidenceMode, EvidenceStatus, Guid};
 
 #[test]
@@ -60,6 +62,62 @@ fn cargo_values_match_checked_amounts_on_damaged_and_dedicated_grids() -> TestRe
     Ok(())
 }
 
+fn check_source_grids(parsed: &ParsedCatalogQueries<'_>) -> TestResult {
+    let all = CatalogRecordSelection::All;
+    let (cargo, mounts) =
+        parsed
+            .values_only()
+            .with_ship_sources(all, None, |snapshot| -> TestResult<_> {
+                let mut rows = snapshot.rows.into_iter();
+                let row = rows.next().ok_or("one Ship source value")?;
+                assert!(rows.next().is_none(), "single source");
+                Ok((row.cargo, row.mounts))
+            })??;
+    parsed.with_ship_sources(all, None, |snapshot| {
+        let checked = snapshot.rows()[0].cargo();
+        assert_eq!(
+            cargo.has_unresolved_loadout,
+            checked.has_unresolved_loadout(),
+            "resolver signal"
+        );
+        assert_eq!(
+            cargo.installed_scu.as_ref(),
+            checked.scu().value(),
+            "installed"
+        );
+        assert_eq!(mounts.len(), checked.mounts().len(), "mount count");
+        let pairs = mounts.iter().zip(checked.mounts());
+        for (grid, source) in pairs {
+            assert_eq!(grid.port_path, source.port_path(), "display path");
+            assert_eq!(
+                Some(grid.position.port_ordinals()),
+                source
+                    .position()
+                    .value()
+                    .map(LoadoutPosition::port_ordinals),
+                "port position"
+            );
+            assert_eq!(
+                grid.target_record_index.as_ref(),
+                source.attachment().target_record_index().value(),
+                "grid identity"
+            );
+            assert_eq!(
+                grid.inventory_record_index.as_ref(),
+                source.inventory_record_index().value(),
+                "storage identity"
+            );
+            assert_eq!(
+                grid.capacity_scu.as_ref(),
+                source.capacity_scu().value(),
+                "capacity"
+            );
+            assert_eq!(grid.purpose.as_ref(), source.purpose().value(), "role");
+        }
+    })?;
+    Ok(())
+}
+
 fn check_grid(layout: TestCargoGridLayout) -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = open(folder.path(), &cargo_grid_facility_database_for(layout))?;
@@ -67,6 +125,7 @@ fn check_grid(layout: TestCargoGridLayout) -> TestResult {
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     let all = CatalogRecordSelection::All;
+    check_source_grids(&parsed)?;
     let (cargo, playability) =
         parsed
             .values_only()

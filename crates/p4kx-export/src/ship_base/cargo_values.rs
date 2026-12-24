@@ -11,6 +11,7 @@ use super::{CargoAdmission, ContainerInput, installed_scu};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use crate::ship_base::{CargoPurpose, CargoTotals, mining_flag};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -28,6 +29,30 @@ pub struct ShipCargoValues {
     pub mining_scu: Option<f64>,
     /// Reached grids whose capacity could not be calculated.
     pub grids_with_issue: usize,
+    /// A resolver reported an unread or undecided Loadout branch.
+    pub has_unresolved_loadout: bool,
+}
+
+/// One reached cargo grid and its physical position in the default Loadout.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ShipCargoMountValue {
+    /// Display path, which need not be unique.
+    pub port_path: String,
+    /// Physical port ordinals relative to the selected Ship.
+    pub position: LoadoutPosition,
+    /// Attached grid GUID.
+    pub target_guid: Guid,
+    /// Physical grid Record when available.
+    pub target_record_index: Option<u32>,
+    /// Referenced storage container.
+    pub storage: Option<Guid>,
+    /// Resolved inventory container Record.
+    pub inventory_record_index: Option<u32>,
+    /// Calculated capacity in SCU.
+    pub capacity_scu: Option<f64>,
+    /// Known storage role.
+    pub purpose: Option<CargoPurpose>,
 }
 
 #[derive(Default)]
@@ -39,6 +64,7 @@ pub(crate) struct GridValues<'source> {
 
 #[derive(Default)]
 struct Storage {
+    record_index: Option<u32>,
     amount: Option<f64>,
     ordinary: Option<SourcedValue<bool>>,
 }
@@ -49,20 +75,28 @@ impl<'source> GridValues<'source> {
         root: &EntityNode,
         input: &OriginalCatalogInput<'source, 'source>,
         cancel: Option<&CancelToken>,
+        mut mounts: Option<&mut Vec<ShipCargoMountValue>>,
     ) -> Result<ShipCargoValues, CatalogError> {
-        let entries = root.loadout();
+        let entries = if mounts.is_some() {
+            root.loadout_with_port_positions()
+        } else {
+            root.loadout()
+        };
         let mut totals = CargoTotals::default();
         let mut grids = 0;
         let mut issues = 0;
         let mut sum = 0.0;
-        let nodes = entries.iter().filter_map(LoadoutEntry::entity);
-        for node in nodes {
+        for entry in &entries {
             checkpoint(cancel)?;
+            let Some(node) = entry.entity() else { continue };
             if !matches!(CargoAdmission::of(node), CargoAdmission::Grid) {
                 continue;
             }
             grids += 1;
             let (amount, purpose) = self.grid(node, input, cancel)?;
+            if let Some(rows) = &mut mounts {
+                rows.push(self.mount(root, entry, node, amount, &purpose)?);
+            }
             if let Some(amount) = amount {
                 sum += amount;
                 if let SourceValue::Present(purpose) = purpose {
@@ -74,7 +108,9 @@ impl<'source> GridValues<'source> {
             }
             totals.invalidate();
         }
-        if grids == 0 && super::cargo_observed::unresolved_ports(root, &entries).1 {
+        let (has_unresolved_loadout, unresolved_cargo) =
+            super::cargo_observed::unresolved_ports(root, &entries);
+        if grids == 0 && unresolved_cargo {
             totals.invalidate();
         }
         Ok(ShipCargoValues {
@@ -83,6 +119,37 @@ impl<'source> GridValues<'source> {
             crafting_scu: totals.amount(CargoPurpose::Crafting),
             mining_scu: totals.amount(CargoPurpose::Mining),
             grids_with_issue: issues,
+            has_unresolved_loadout,
+        })
+    }
+
+    fn mount(
+        &self,
+        root: &EntityNode,
+        entry: &LoadoutEntry<'_>,
+        node: &EntityNode,
+        capacity_scu: Option<f64>,
+        purpose: &SourceValue<CargoPurpose>,
+    ) -> Result<ShipCargoMountValue, CatalogError> {
+        let index = root
+            .record_index()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let ordinals = entry
+            .port_ordinals()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let storage = node.inventory_container();
+        Ok(ShipCargoMountValue {
+            port_path: entry.path().to_owned(),
+            position: LoadoutPosition::from_port_ordinals(index, ordinals)?,
+            target_guid: node.guid(),
+            target_record_index: node.record_index(),
+            storage,
+            inventory_record_index: storage.and_then(|id| self.containers.get(&id)?.record_index),
+            capacity_scu,
+            purpose: match purpose {
+                SourceValue::Present(value) => Some(*value),
+                _ => None,
+            },
         })
     }
 
@@ -134,7 +201,10 @@ fn storage<'source>(
         return Ok(Storage::default());
     };
     let Ok(tree) = trees.build(&record) else {
-        return Ok(Storage::default());
+        return Ok(Storage {
+            record_index: Some(record.index()),
+            ..Storage::default()
+        });
     };
     let amount = ContainerInput::select(tree.root(), &mut |_, _, _, _| {})
         .measure()
@@ -143,5 +213,9 @@ fn storage<'source>(
     let fields = OriginalFlowFields::read(&scope, cancel)?;
     let ordinary =
         super::cargo_capacity_origin::ordinary_policy(input, &record, &tree, &fields, |_| Ok(()))?;
-    Ok(Storage { amount, ordinary })
+    Ok(Storage {
+        record_index: Some(record.index()),
+        amount,
+        ordinary,
+    })
 }

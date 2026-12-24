@@ -21,6 +21,16 @@ pub(crate) struct VariantOperands<'read, 'source> {
     pub(crate) playability: OwnerProof,
 }
 
+pub(super) fn definition<'source>(
+    originals: Observed<'_, '_, '_, 'source>,
+    vehicle: &SelectedSource<'_, 'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<&'source str>, CatalogError> {
+    fields::selected(originals, vehicle, |owner| {
+        fields::text(owner, "vehicleDefinition", notes)
+    })
+}
+
 pub(super) fn read_selected<'read, 'source>(
     originals: Observed<'_, '_, 'read, 'source>,
     input: &OriginalCatalogInput<'_, '_>,
@@ -29,9 +39,7 @@ pub(super) fn read_selected<'read, 'source>(
     crew: &SelectedSource<'read, 'source>,
     notes: &mut Vec<FieldError>,
 ) -> Result<VariantOperands<'read, 'source>, CatalogError> {
-    let definition = fields::selected(originals, vehicle, |owner| {
-        fields::text(owner, "vehicleDefinition", notes)
-    })?;
+    let definition = definition(originals, vehicle, notes)?;
     let modification = aggregate::modification(originals, vehicle, notes)?;
     let playability = OwnerProof::capture(
         input,

@@ -92,10 +92,13 @@ in the result schema. Field source-use references, source-set completeness and
 physical proof inventories belong to the Full Catalog export.
 
 A caller may explicitly choose the values-only view for resolved slots,
-standalone Store slugs, the Ship index with or without Store slugs, the part
-index and physical equipment components on a parsed SDK session. It preserves
-physical selection, language and ordering. The Ship index reports observed
-cargo values and root failures without certifying the storage totals.
+standalone Store slugs, the Ship index and Ship sources with or without Store
+slugs, the part index and physical equipment components on a parsed SDK session.
+It preserves physical selection, language and ordering. Both Ship views report
+observed cargo, unresolved branches and root failures without certifying
+storage totals. Ship source values include insurance, descriptive texts,
+vehicle measurements and physical grid positions. These fields cannot
+supply evidence for publication.
 Component reads retain the typed fields and declaration availability. They
 skip the configuration audit and inventory receipt. Both the component result
 and its field origins explicitly report `unassessed`.

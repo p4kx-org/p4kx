@@ -3,19 +3,24 @@
 
 use std::sync::Arc;
 
-use p4kx_assembly::{ArchiveFiles, Entities, LoadoutResolver};
-use p4kx_extraction::{CancelToken, EvidenceStatus};
+use p4kx_assembly::{ArchiveFiles, Entities, EntityNode, LoadoutResolver, VehicleImplementation};
+use p4kx_extraction::{CancelToken, EvidenceStatus, RecordTree};
 
 use super::{Owner, OwnerGroups, Query, checkpoint};
+use crate::Playability;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::ship_index::{ShipIndexValue, ShipIndexValues};
+use crate::catalog_queries::ship_index::{ShipIndexValue, ShipIndexValues, ShipValues};
+use crate::catalog_queries::ship_source_values::{
+    ShipMassValue, ShipSourceValue, ShipSourceValues,
+};
 use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability, ValueSelection};
-use crate::catalog_v3::authored_fields::ship_source_read::index;
-use crate::playability_rules::ShipDependencies;
+use crate::catalog_v3::authored_fields::ship_source_read::{self, Direct, SourceFields, index};
+use crate::loadout::ledger::tag_words;
+use crate::playability_rules::{Evidence, ShipDependencies};
 use crate::record_observation::RecordObservation;
-use crate::ship_base::GridValues;
+use crate::ship_base::{GridValues, PhysicalMeasurements};
 use crate::{CatalogError, Kind, record_fields};
 
 impl Query<'_> {
@@ -23,12 +28,27 @@ impl Query<'_> {
         self,
         inspect: impl FnOnce(ShipIndexValues<'_>) -> T,
     ) -> Result<T, CatalogError> {
+        self.run_values::<Index, T>(inspect)
+    }
+
+    pub(in super::super) fn run_source_values<T>(
+        self,
+        inspect: impl FnOnce(ShipSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.run_values::<Sources, T>(inspect)
+    }
+
+    fn run_values<P: Profile, T>(
+        self,
+        inspect: impl FnOnce(Snapshot<'_, P>) -> T,
+    ) -> Result<T, CatalogError> {
         checkpoint(self.cancel)?;
         let localized;
         let mut groups = self.owners()?;
         let mut owners = Vec::new();
         groups.fill(&mut owners, self.cancel)?;
-        let mut result = ShipIndexValues {
+        let mut result = ShipValues {
+            game_texts: Vec::new(),
             build: self.archive.build().cloned(),
             availability: DatasetAvailability::Available,
             requested_languages: self.languages.to_vec(),
@@ -51,8 +71,10 @@ impl Query<'_> {
             let registry = CatalogTextRegistry::default();
             let projection =
                 CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Ships);
-            self.project_values(&mut groups, owners, &projection, &mut result)?;
-            result.public_names = projection.finish_public_names()?;
+            self.project_values::<P>(&mut groups, owners, &projection, &mut result)?;
+            let rows = projection.finish_rows()?;
+            result.public_names = rows.public_names;
+            result.game_texts = rows.game_texts;
             result.available_languages = self
                 .languages
                 .iter()
@@ -69,12 +91,12 @@ impl Query<'_> {
         Ok(inspect(result))
     }
 
-    fn project_values<'source>(
+    fn project_values<'source, P: Profile>(
         &self,
         groups: &mut OwnerGroups<'source>,
         mut owners: Vec<Owner<'source>>,
         projection: &CatalogProjection<'_, 'source>,
-        result: &mut ShipIndexValues<'source>,
+        result: &mut Snapshot<'source, P>,
     ) -> Result<(), CatalogError> {
         let input = projection.original();
         let files = ArchiveFiles::new(self.archive);
@@ -97,7 +119,7 @@ impl Query<'_> {
                 checkpoint(self.cancel)?;
                 let record_index = owner.record.index();
                 let admission = RecordObservation::capture(input, &owner.record)?;
-                let fields = index::values(
+                let fields = P::read(
                     &owner.tree,
                     projection,
                     &admission,
@@ -110,22 +132,144 @@ impl Query<'_> {
                     result.failed_roots.push(record_index);
                     continue;
                 };
-                let cargo = grids.read(&root, input, self.cancel)?;
-                result.rows.push(ShipIndexValue {
-                    record_index,
-                    guid: owner.tree.guid(),
-                    class_name: record_fields::class_name(&owner.tree),
-                    name: fields.name,
-                    manufacturer_guid: fields.manufacturer_guid,
-                    attachment_tags: fields.attachment_tags,
-                    playability: fields.details,
-                    cargo,
-                    evidence: EvidenceStatus::Unassessed,
-                });
+                result.rows.push(P::row(
+                    fields,
+                    &owner.tree,
+                    &root,
+                    &mut grids,
+                    input,
+                    self.cancel,
+                )?);
             }
             owners.clear();
             groups.fill(&mut owners, self.cancel)?;
         }
         Ok(())
+    }
+}
+
+type Snapshot<'source, P> = ShipValues<'source, <P as Profile>::Row<'source>>;
+
+trait Profile {
+    type Fields<'source>;
+    type Row<'source>;
+
+    fn read<'source>(
+        tree: &RecordTree<'source>,
+        projection: &CatalogProjection<'_, 'source>,
+        admission: &RecordObservation<'_, 'source>,
+        evidence: &Evidence,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Fields<'source>, CatalogError>;
+    fn row<'source, 'grid>(
+        fields: Self::Fields<'source>,
+        tree: &RecordTree<'source>,
+        root: &EntityNode,
+        grids: &mut GridValues<'grid>,
+        input: &OriginalCatalogInput<'grid, 'grid>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Row<'source>, CatalogError>;
+}
+
+struct Index;
+
+impl Profile for Index {
+    type Fields<'source> = index::IndexFields<'source, Option<Playability>>;
+    type Row<'source> = ShipIndexValue<'source>;
+
+    fn read<'source>(
+        tree: &RecordTree<'source>,
+        projection: &CatalogProjection<'_, 'source>,
+        admission: &RecordObservation<'_, 'source>,
+        evidence: &Evidence,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Fields<'source>, CatalogError> {
+        index::values(tree, projection, admission, evidence, cancel)
+    }
+
+    fn row<'source, 'grid>(
+        fields: Self::Fields<'source>,
+        tree: &RecordTree<'source>,
+        root: &EntityNode,
+        grids: &mut GridValues<'grid>,
+        input: &OriginalCatalogInput<'grid, 'grid>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Row<'source>, CatalogError> {
+        Ok(ShipIndexValue {
+            record_index: tree.record_index(),
+            guid: tree.guid(),
+            class_name: record_fields::class_name(tree),
+            name: fields.name,
+            manufacturer_guid: fields.manufacturer_guid,
+            attachment_tags: fields.attachment_tags,
+            playability: fields.details,
+            cargo: grids.read(root, input, cancel, None)?,
+            evidence: EvidenceStatus::Unassessed,
+        })
+    }
+}
+
+struct Sources;
+
+impl Profile for Sources {
+    type Fields<'source> = SourceFields<'source, Direct<'source>>;
+    type Row<'source> = ShipSourceValue<'source>;
+
+    fn read<'source>(
+        tree: &RecordTree<'source>,
+        projection: &CatalogProjection<'_, 'source>,
+        admission: &RecordObservation<'_, 'source>,
+        evidence: &Evidence,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Fields<'source>, CatalogError> {
+        ship_source_read::values(tree, projection, admission, evidence, cancel)
+    }
+
+    fn row<'source, 'grid>(
+        fields: Self::Fields<'source>,
+        tree: &RecordTree<'source>,
+        root: &EntityNode,
+        grids: &mut GridValues<'grid>,
+        input: &OriginalCatalogInput<'grid, 'grid>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self::Row<'source>, CatalogError> {
+        let vehicle = root.vehicle();
+        let measured = PhysicalMeasurements::read(tree, vehicle, fields.details.physics_mass);
+        let tag_source = vehicle.filter(|selected| !selected.modification_failed());
+        let mut mounts = Vec::new();
+        let cargo = grids.read(root, input, cancel, Some(&mut mounts))?;
+        let presentation = fields.presentation;
+        Ok(ShipSourceValue {
+            source: fields.header,
+            name: presentation.name,
+            description: presentation.description,
+            role: presentation.role,
+            career: presentation.career,
+            radar_properties: fields.radar_properties,
+            crew_size: fields.crew_size,
+            vehicle_manufacturer: presentation.vehicle_manufacturer,
+            attachment_manufacturer: presentation.attachment_manufacturer,
+            vehicle_definition: fields.details.definition,
+            vehicle_kind: measured.kind,
+            size: presentation.size,
+            item_port_tags: tag_source
+                .and_then(|v| v.item_port_tags_source().0)
+                .map(tag_words),
+            required_item_tags: tag_source
+                .and_then(|v| v.required_item_tags_source().0)
+                .map(tag_words),
+            mass: measured.mass.map(|(kg, basis)| ShipMassValue { kg, basis }),
+            hull_health: measured.hull_health,
+            running_gear: vehicle
+                .and_then(VehicleImplementation::running_gear)
+                .cloned()
+                .map(Box::new),
+            cargo,
+            mounts,
+            insurance: fields.insurance,
+            playability: fields.details.playability,
+            playability_inputs: fields.playability_inputs,
+            evidence: EvidenceStatus::Unassessed,
+        })
     }
 }
