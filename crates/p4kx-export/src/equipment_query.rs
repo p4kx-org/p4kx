@@ -5,6 +5,7 @@
 
 #[path = "equipment_component_query.rs"]
 mod component_query;
+pub use component_query::ComponentValues;
 #[path = "equipment_dependency_coverage.rs"]
 mod dependency_coverage;
 

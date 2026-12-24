@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use p4kx_extraction::Value;
+use p4kx_extraction::{EvidenceMode, Value};
 
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValueSite};
 use crate::resource_raw_policy::ResourceNumberContract;
@@ -99,7 +99,7 @@ impl CapturedNumber {
                 NumberOccurrence::AuthoredDefinitionValue { ordinal }
             }
         };
-        Self::authored(originals, fact, occurrence, token, contract).map(Some)
+        Self::authored(originals, fact, occurrence, token, contract)
     }
 
     /// Retains an exact nonfinite scalar emitted inside an authored value subtree.
@@ -130,7 +130,6 @@ impl CapturedNumber {
             token,
             ResourceNumberContract::Number,
         )
-        .map(Some)
     }
 
     fn authored<'scope, 'read, 'source>(
@@ -139,15 +138,18 @@ impl CapturedNumber {
         occurrence: NumberOccurrence,
         token: FloatToken,
         contract: ResourceNumberContract,
-    ) -> Result<Self, CatalogError> {
-        Ok(Self {
+    ) -> Result<Option<Self>, CatalogError> {
+        if originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(None);
+        }
+        Ok(Some(Self {
             record_index: originals.record_index(),
             occurrence,
             field: originals.logical_path(fact)?,
             token,
             source_type: fact.owner_type().to_owned(),
             contract,
-        })
+        }))
     }
 }
 

@@ -151,7 +151,10 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
                 let Some(record) = value.into_record() else {
                     return Ok(None);
                 };
-                selectors.push(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+                if fact.collects_evidence() {
+                    selectors
+                        .push(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+                }
                 Ok(Some((part, Box::new(record))))
             },
         )
@@ -166,23 +169,27 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         selectors: &mut Vec<SourceUse>,
     ) -> Result<Option<SourcedValue<T>>, CatalogError> {
         let storage = fact.field().storage();
-        for part in [OriginalValuePart::DataType, OriginalValuePart::IsArray] {
-            selectors.push(fact.observe(part, SourceUseRole::Selector)?);
+        let checked = fact.collects_evidence();
+        if checked {
+            for part in [OriginalValuePart::DataType, OriginalValuePart::IsArray] {
+                selectors.push(fact.observe(part, SourceUseRole::Selector)?);
+            }
         }
         let mut declaration_error = None;
         if storage.data_type() == expected.0
             && storage.is_array() == (cardinality == ReferenceCardinality::Array)
         {
-            selectors.push(fact.observe(OriginalValuePart::Target, SourceUseRole::Selector)?);
+            if checked {
+                selectors.push(fact.observe(OriginalValuePart::Target, SourceUseRole::Selector)?);
+            }
             let Some(expected_target) = expected.1 else {
                 return Ok(None);
             };
             if storage.target() != u16::MAX {
                 fact.check_input(self.input)?;
-                let (declared_type, declaration) = self
-                    .input
-                    .declared_struct_name(storage.target(), SourceUseRole::Selector)?;
-                selectors.push(declaration);
+                let (declared_type, declaration) =
+                    self.input.projected_struct_name(storage.target())?;
+                selectors.extend(declaration);
                 if declared_type == Ok(expected_target) {
                     return Ok(None);
                 }
@@ -203,8 +210,10 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         let body = self.capture.field_failure(&violation)?;
         notes.push(violation.into_error().with_body(body));
 
-        selectors.push(self.kind()?);
-        selectors.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        if checked {
+            selectors.push(self.kind()?);
+            selectors.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        }
         let complete = declaration_error.is_none();
         let state = if complete {
             SourceValue::Unsupported

@@ -127,7 +127,12 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         self.read_declared_value(
             fact,
             expected.as_slice(),
-            (declared, fact.declaration_selectors(declaration)?),
+            (
+                declared,
+                declaration
+                    .map(|used| fact.declaration_selectors(used))
+                    .transpose()?,
+            ),
             notes,
             |notes| {
                 let state = read(notes)?;

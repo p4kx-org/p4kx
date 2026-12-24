@@ -14,7 +14,7 @@ pub(super) fn read<'source>(
     reference: &Reference<'source>,
     admitted: ReferenceOrigin<'_, 'source>,
     location: &Location<'source>,
-    selector: &SourceUse,
+    selector: Option<&SourceUse>,
 ) -> Result<OriginalTargetShape<'source>, CatalogError> {
     if admitted.record_index() != site.scope().record().index() {
         return Err(SourceEvidenceError::ForeignEvidence.into());
@@ -25,17 +25,21 @@ pub(super) fn read<'source>(
     if positions.len() != location.steps().len() || positions.is_empty() {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
-    let scope = site.scope().dataforge();
-    let at = tuple(
-        admitted.record_index(),
-        positions,
-        format!("{}.$type", location.as_str()),
-    );
-    let input = scope.at(at, SourceUseRole::Selector)?;
+    let inputs = if let Some(selector) = selector {
+        let at = tuple(
+            admitted.record_index(),
+            positions,
+            format!("{}.$type", location.as_str()),
+        );
+        let input = site.scope().dataforge().at(at, SourceUseRole::Selector)?;
+        vec![input, selector.clone()]
+    } else {
+        Vec::new()
+    };
     let source_type = OriginalDatum::observed(
         SourceValue::Present(reference.type_name()),
-        vec![input, selector.clone()],
-        true,
+        inputs,
+        selector.is_some(),
     );
     let retained = admitted
         .shared_instance_location()
@@ -56,20 +60,26 @@ fn location_fact(
     record_index: u32,
     positions: &[u64],
     location: &Location<'_>,
-    selector: &SourceUse,
+    selector: Option<&SourceUse>,
 ) -> Result<OriginalDatum<String>, CatalogError> {
     let mut field = String::new();
-    let mut inputs = vec![selector.clone()];
+    let mut inputs: Vec<_> = selector.into_iter().cloned().collect();
     for (index, step) in location.steps().iter().enumerate() {
-        let part = next_part(&mut field, *step, positions.get(index).copied())?;
-        let prefix = positions
-            .get(..=index)
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        inputs.push(
-            site.scope()
-                .dataforge()
-                .at(tuple(record_index, prefix, part), SourceUseRole::Conversion)?,
-        );
+        append_step(&mut field, *step, positions.get(index).copied())?;
+        if selector.is_some() {
+            let prefix = positions
+                .get(..=index)
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            let part = match step {
+                Step::Field(_) => format!("{field}.$fieldName"),
+                Step::Element(_) => field.clone(),
+            };
+            inputs.push(
+                site.scope()
+                    .dataforge()
+                    .at(tuple(record_index, prefix, part), SourceUseRole::Conversion)?,
+            );
+        }
     }
     if field != location.as_str() {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
@@ -77,33 +87,32 @@ fn location_fact(
     Ok(OriginalDatum::observed(
         SourceValue::Present(field),
         inputs,
-        true,
+        selector.is_some(),
     ))
 }
 
-fn next_part(
+fn append_step(
     field: &mut String,
     step: Step<'_>,
     position: Option<u64>,
-) -> Result<String, ExportAccountingError> {
+) -> Result<(), ExportAccountingError> {
     use std::fmt::Write as _;
 
-    Ok(match step {
+    match step {
         Step::Field(name) => {
             if !field.is_empty() {
                 field.push('.');
             }
             field.push_str(name);
-            format!("{field}.$fieldName")
         }
         Step::Element(ordinal) => {
             if position != Some(u64::from(ordinal)) {
                 return Err(ExportAccountingError::ConflictingSourceDatum);
             }
             write!(field, "[{ordinal}]").map_err(ExportAccountingError::FieldPath)?;
-            field.clone()
         }
-    })
+    }
+    Ok(())
 }
 
 fn tuple(record_index: u32, positions: &[u64], field: String) -> SourceLocation {

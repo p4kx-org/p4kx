@@ -1260,6 +1260,32 @@ completeness of dependencies or the encryption of the inputs. Keep the default
 visitor when validating a cache for publication. Handle cancellation and Archive
 changes in either mode and discard staged output on failure.
 
+### Physical component values
+
+Use `parsed.values_only().with_thrusters(selection, cancel, inspect)` for a
+preview. The callback receives `equipment::ComponentValues` with the Build,
+declaration availability, ordered rows and physical selection diagnostics.
+Each field keeps its typed state. The result and field origins report
+`unassessed`. An empty list of unreadable bodies says nothing about missing
+fields, dependencies or encryption. Use the checked methods when a cache
+requires a completeness assessment.
+
+The following methods support the same opt-in on a parsed session.
+
+| Component family | Methods |
+| --- | --- |
+| Flight and water | `with_flight_controllers`, `with_ifcs`, `with_thrusters`, `with_water_wakes`, `with_thruster_water_effects` |
+| Equipment | `with_consumables`, `with_suit_armor`, `with_clothing`, `with_item_radars`, `with_turret_health` |
+| Mining | `with_mining_lasers`, `with_attachable_modifiers` |
+| Interfaces | `with_seat_dashboards`, `with_ui_owners`, `with_mission_boards`, `with_hackable_devices` |
+| Other configurations | `with_entity_animation_controllers`, `with_jump_point_configurations`, `with_loot_generation_components` |
+
+Both paths use the same physical Record selectors and component decoders.
+The values-only path skips the configuration field audit, the dependency
+ledger and the final source inventory. It retains the original input and
+type checks needed to read declared components safely. Calling a checked
+method within the callback or after it still performs its usual checks.
+
 ### Standalone Store values
 
 Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`

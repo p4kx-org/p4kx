@@ -1,14 +1,31 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use p4kx_extraction::{
-    ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
+    EvidenceMode, ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
 };
 
 use super::{OriginalDatum, OriginalValueFact, OriginalValuePart};
 use crate::{CatalogError, ExportAccountingError};
 
+#[cfg(test)]
+thread_local! {
+    static OBSERVATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
 impl OriginalValueFact<'_, '_, '_> {
+    #[cfg(test)]
+    pub(crate) fn observation_count() -> usize {
+        OBSERVATIONS.get()
+    }
+
+    pub(crate) fn collects_evidence(&self) -> bool {
+        self.scope().sources().evidence_mode() == EvidenceMode::Checked
+    }
+
     /// Binds a retained fact to the original input used at this exact visit.
     pub(crate) fn bind<T>(
         &self,
@@ -23,6 +40,9 @@ impl OriginalValueFact<'_, '_, '_> {
         } else {
             SourceUseRole::Attempted
         };
+        if role != SourceUseRole::Attempted && !self.collects_evidence() {
+            return Ok(OriginalDatum::observed(value, Vec::new(), false));
+        }
         let input = self.observe(part, role)?;
         Ok(OriginalDatum::observed(
             value,
@@ -36,6 +56,8 @@ impl OriginalValueFact<'_, '_, '_> {
         part: OriginalValuePart,
         role: SourceUseRole,
     ) -> Result<SourceUse, CatalogError> {
+        #[cfg(test)]
+        OBSERVATIONS.update(|count| count + 1);
         Ok(self.scope().dataforge().at(self.location(part), role)?)
     }
 }

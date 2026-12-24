@@ -3,13 +3,14 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::Value as RecordValue;
+use p4kx_extraction::{EvidenceMode, SourceUseRole, SourceUses, SourceValue, Value as RecordValue};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::{Value, json};
 
 use super::{COMPONENT, FlightController};
+use crate::build::original_input::OriginalCatalogInput;
 use crate::build::original_input::test_support::{self, TestResult};
-use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
 use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::item_component_owner::ComponentOwner;
 use crate::record_observation::RecordObservation;
@@ -190,29 +191,89 @@ fn controller() -> TestValue {
 }
 
 fn project(bytes: &[u8], verify: impl FnOnce(&Value) -> TestResult) -> TestResult {
-    test_support::with_input(bytes, |forge, input| {
-        let record = forge.record(0).ok_or("fixture Entity Record")?;
-        let tree = record.tree()?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let scope = input.record_scope(admission.record(), &tree)?;
-        let originals = OriginalFlowFields::read(&scope, None)?;
-        let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
-        let context = input.origins().record(tree.record_index());
-        let numbers = RefCell::new(Vec::new());
-        let Some(RecordValue::Array(components)) = tree.field("Components") else {
-            return Err("fixture components".into());
-        };
-        let [component] = components.as_ref() else {
-            return Err("fixture component cardinality".into());
-        };
-        let component = originals.fact(component)?;
-        let owner = ComponentOwner::read(&tree, &context, &originals, component)?;
-        let fields = Observed::configuration(&originals, input, &capture, &numbers);
-        let mut notes = Vec::new();
-        let row = FlightController::read(owner, fields.at_owner(component), &mut notes)?;
-        assert!(notes.is_empty(), "fixture source types are accepted");
-        verify(&serde_json::to_value(row)?)
+    test_support::with_input(bytes, |_, input| {
+        with_controller(input, |owner, fields, _| {
+            let mut notes = Vec::new();
+            let row = FlightController::read(owner, fields, &mut notes)?;
+            assert!(notes.is_empty(), "fixture source types are accepted");
+            verify(&serde_json::to_value(row)?)
+        })
     })
+}
+
+#[test]
+fn values_only_skips_registration_for_scalar_absent_and_nested_fields() -> TestResult {
+    let bytes = fixture().build();
+    for mode in [EvidenceMode::Checked, EvidenceMode::ValuesOnly] {
+        let uses = SourceUses::for_field_projection(mode);
+        test_support::with_field_sources(&bytes, uses, |input| {
+            with_controller(input, |_, fields, component| {
+                let before = OriginalValueFact::observation_count();
+                let mut notes = Vec::new();
+                let present = fields.single("fuelWarningDisplayTime", &mut notes)?;
+                let absent = fields.single("missing", &mut notes)?;
+                let nested =
+                    fields.declared_class("collisionDetection", &mut notes, |child, notes| {
+                        child.single("collisionWarnSpeed", notes)
+                    })?;
+                let after = OriginalValueFact::observation_count();
+                assert!(present.value().is_some(), "authored scalar");
+                assert!(absent.value().is_none(), "absent scalar");
+                assert!(nested.value().is_some(), "declared class");
+                assert!(notes.is_empty(), "valid declarations");
+                assert_eq!(present.origin().evidence_mode(), mode, "requested mode");
+                match mode {
+                    EvidenceMode::Checked => {
+                        assert!(after > before, "checked fields register sources");
+                    }
+                    EvidenceMode::ValuesOnly => assert_eq!(after, before, "no optional sources"),
+                }
+                let sources = &input.origins().uses;
+                let attempts = sources.registered_use_count()?;
+                let _unreadable = component.bind(
+                    OriginalValuePart::Value,
+                    SourceValue::<()>::Unreadable,
+                    SourceUseRole::Payload,
+                    false,
+                )?;
+                assert_eq!(
+                    sources.registered_use_count()?,
+                    attempts + 1,
+                    "attempt retained"
+                );
+                Ok(())
+            })
+        })?;
+    }
+    Ok(())
+}
+
+fn with_controller(
+    input: &OriginalCatalogInput<'_, '_>,
+    inspect: impl FnOnce(
+        ComponentOwner,
+        Observed<'_, '_, '_, '_>,
+        &OriginalValueFact<'_, '_, '_>,
+    ) -> TestResult,
+) -> TestResult {
+    let record = input.forge().record(0).ok_or("fixture Entity Record")?;
+    let tree = record.tree()?;
+    let admission = RecordObservation::capture(input, &record)?;
+    let scope = input.record_scope(admission.record(), &tree)?;
+    let originals = OriginalFlowFields::read(&scope, None)?;
+    let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
+    let context = input.origins().record(tree.record_index());
+    let numbers = RefCell::new(Vec::new());
+    let Some(RecordValue::Array(components)) = tree.field("Components") else {
+        return Err("fixture components".into());
+    };
+    let [component] = components.as_ref() else {
+        return Err("fixture component cardinality".into());
+    };
+    let component = originals.fact(component)?;
+    let owner = ComponentOwner::read(&tree, &context, &originals, component)?;
+    let fields = Observed::configuration(&originals, input, &capture, &numbers);
+    inspect(owner, fields.at_owner(component), component)
 }
 
 fn at<'row>(row: &'row Value, pointer: &str) -> TestResult<&'row Value> {
