@@ -26,6 +26,8 @@ use super::{Route, TestResult};
 mod auto_spawn_fixture;
 #[path = "../it/catalog_npc_spawn_fixture.rs"]
 mod npc_fixture;
+#[path = "sdk_npc_spawn_values.rs"]
+mod values;
 
 const DATASETS: [(Family, &str); 5] = [
     (Family::Archetypes, "/definitions/npcArchetypes"),
@@ -143,8 +145,7 @@ fn compare<'source, Row: JsonSchema + Serialize>(
     Route::queried_rows(dataset, rows, None)
 }
 
-#[test]
-fn npc_spawn_queries_preserve_duplicate_indices_and_exclude_other_families() -> TestResult {
+fn duplicate_pool_database() -> DataForgeBuilder {
     let guid = npc_fixture::POOL;
     let pool = |name: &str| {
         TestRecord::new(
@@ -155,7 +156,7 @@ fn npc_spawn_queries_preserve_duplicate_indices_and_exclude_other_families() -> 
         )
         .value("npcClasses", TestValue::Array(Vec::new()))
     };
-    let database = npc_fixture::database().record(pool("duplicate")).record(
+    npc_fixture::database().record(pool("duplicate")).record(
         TestRecord::new(
             guid,
             "NPCArchetype",
@@ -163,28 +164,39 @@ fn npc_spawn_queries_preserve_duplicate_indices_and_exclude_other_families() -> 
             "libs/foundry/records/npc_fixture/archetypes/foreign.xml",
         )
         .value("identity", TestValue::Array(Vec::new())),
-    );
-    let (_folder, archive) = open(&database)?;
+    )
+}
+
+#[test]
+fn npc_spawn_queries_preserve_duplicate_indices_and_exclude_other_families() -> TestResult {
+    let (_folder, archive) = open(&duplicate_pool_database())?;
     let entry = DataForgeEntry::read(&archive)?;
-    let guid = format!("00000000-0000-0000-0000-{guid:012x}").parse()?;
+    let guid = format!("00000000-0000-0000-0000-{:012x}", npc_fixture::POOL).parse()?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
     let select = |family, selection| {
-        CatalogQuerySession::from_entry(
-            &archive,
-            &entry,
-            CatalogLanguageSelection::Selected(&[]),
+        parsed.with_npc_spawn_definitions(
+            family,
+            selection,
             None,
+            |snapshot| -> TestResult<Vec<u32>> {
+                values::compare(&parsed, family, selection, &snapshot)?;
+                match snapshot.rows {
+                    NpcSpawnDefinitionRows::ClassPools(rows) => {
+                        rows.iter().map(|row| &row.source).map(index).collect()
+                    }
+                    NpcSpawnDefinitionRows::Archetypes(rows) => {
+                        rows.iter().map(|row| &row.source).map(index).collect()
+                    }
+                    _ => Err("unexpected selected NPC family".into()),
+                }
+            },
         )?
-        .with_npc_spawn_definitions(family, selection, None, |snapshot| match snapshot
-            .rows
-        {
-            NpcSpawnDefinitionRows::ClassPools(rows) => {
-                rows.iter().map(|row| &row.source).map(index).collect()
-            }
-            NpcSpawnDefinitionRows::Archetypes(rows) => {
-                rows.iter().map(|row| &row.source).map(index).collect()
-            }
-            _ => Err("unexpected selected NPC family".into()),
-        })?
     };
     let canonical = ordinary_pool_indices(&archive, &entry, guid)?;
     verify_selection(select, guid, &canonical)?;

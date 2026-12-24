@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use p4kx_extraction::{DataType, Field, SourcedValue, StructValue, Value};
+use p4kx_extraction::{DataType, EvidenceMode, Field, SourcedValue, StructValue, Value};
 
 use crate::catalog_read::{CatalogFields, CatalogRecordContext};
 use crate::resource_value_read;
@@ -35,7 +35,7 @@ struct Sequence<'tree, 'source> {
 struct Arena<'context, 'source> {
     context: &'context CatalogRecordContext<'context>,
     notes: &'context mut Vec<FieldError>,
-    capture: &'context dyn FieldCapture<'source>,
+    capture: Option<&'context dyn FieldCapture<'source>>,
     nodes: Vec<Option<DisplayTransformationNodeSource<'source>>>,
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn read<'source>(
     source: &StructValue<'source>,
     path: &str,
     context: &CatalogRecordContext<'_>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
     notes: &mut Vec<FieldError>,
 ) -> Result<DisplayTransformationSource<'source>, CatalogError> {
     Arena {
@@ -118,7 +118,7 @@ impl<'source> Arena<'_, 'source> {
         node: Node<'tree, 'source>,
         path: &str,
     ) -> Result<Option<Sequence<'tree, 'source>>, CatalogError> {
-        let fields = CatalogFields::observed(node.source, path, self.context, self.capture)?;
+        let fields = resource_value_read::fields(node.source, path, self.context, self.capture)?;
         let source_type = fields.source_type()?.map(Cow::Borrowed);
         if node.source.type_name() == SEQUENCE {
             let array = sequence_array(node.source, &fields, self.notes)?;
@@ -159,7 +159,7 @@ impl<'source> Arena<'_, 'source> {
         value: &'tree Value<'source>,
     ) -> Result<Option<Node<'tree, 'source>>, CatalogError> {
         let fields =
-            CatalogFields::observed(sequence.node.source, path, self.context, self.capture)?;
+            resource_value_read::fields(sequence.node.source, path, self.context, self.capture)?;
         let mut next = None;
         let slot = fields
             .structure_element(name, value, self.notes)?
@@ -179,7 +179,7 @@ impl<'source> Arena<'_, 'source> {
         path: &str,
     ) -> Result<(), CatalogError> {
         let fields =
-            CatalogFields::observed(sequence.node.source, path, self.context, self.capture)?;
+            resource_value_read::fields(sequence.node.source, path, self.context, self.capture)?;
         fields.check_observed(&[TRANSFORMATIONS], self.notes)?;
         let payload = source_read::payload(
             &fields,
@@ -225,7 +225,8 @@ fn sequence_array<'tree, 'source>(
         .fields()
         .iter()
         .find(|field| field.name() == TRANSFORMATIONS);
-    if let Some(field) = field
+    if fields.context().sources().evidence_mode() == EvidenceMode::Checked
+        && let Some(field) = field
         && (!field.storage().is_array() || field.storage().data_type() != DataType::StrongPointer)
     {
         notes.push(fields.invalid(

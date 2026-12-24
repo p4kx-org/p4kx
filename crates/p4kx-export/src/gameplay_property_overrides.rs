@@ -8,6 +8,7 @@ use p4kx_extraction::{SourcedValue, StructValue, Value};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::{CatalogFields, CatalogRecordContext};
+use crate::resource_value_read;
 use crate::source_fields::{FieldCapture, FieldError};
 
 use super::contract::{
@@ -21,7 +22,7 @@ pub(crate) fn read<'source>(
     fields: &CatalogFields<'_, 'source, '_>,
     record_index: u32,
     projection: &CatalogProjection<'_, 'source>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
     notes: &mut Vec<FieldError>,
 ) -> Result<SourcedValue<Vec<SourcedValue<PropertyNameOverrideSource<'source>>>>, CatalogError> {
     fields.array("nameOverrides", notes)?.try_map(|values| {
@@ -29,13 +30,13 @@ pub(crate) fn read<'source>(
             .iter()
             .enumerate()
             .map(|(index, value)| {
-                let path = fields.location(&format!("nameOverrides[{index}]"));
+                let name = format!("nameOverrides[{index}]");
                 fields
-                    .structure_element(&format!("nameOverrides[{index}]"), value, notes)?
+                    .structure_element(&name, value, notes)?
                     .try_map(|source| {
                         entry(
                             source,
-                            &path,
+                            &fields.field_path(&name),
                             fields.context(),
                             record_index,
                             projection,
@@ -54,10 +55,10 @@ fn entry<'source>(
     context: &CatalogRecordContext<'_>,
     record_index: u32,
     projection: &CatalogProjection<'_, 'source>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
     notes: &mut Vec<FieldError>,
 ) -> Result<PropertyNameOverrideSource<'source>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let source_type = fields.source_type()?.map(Cow::Borrowed);
     let payload = if source.type_name() == "CraftingPropertyNameOverride" {
         fields.check_observed(&["propertyName", "condition"], notes)?;
@@ -94,10 +95,10 @@ fn condition<'source>(
     source: &StructValue<'source>,
     path: &str,
     context: &CatalogRecordContext<'_>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
     notes: &mut Vec<FieldError>,
 ) -> Result<PropertyNameOverrideConditionSource<'source>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let source_type = fields.source_type()?.map(Cow::Borrowed);
     let (payload, known): (_, &[&str]) = match source.type_name() {
         "CraftingPropertyNameOverrideCondition_Base"

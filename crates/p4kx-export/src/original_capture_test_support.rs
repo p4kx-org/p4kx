@@ -58,7 +58,7 @@ pub(crate) fn with_localized_projection(
     })
 }
 
-fn with_sources(
+pub(crate) fn with_sources(
     bytes: &[u8],
     languages: &[(Language, &[u8])],
     uses: Option<SourceUses>,

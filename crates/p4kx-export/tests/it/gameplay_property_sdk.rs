@@ -16,6 +16,9 @@ use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::{gameplay_v3_support as support, gameplay_v3_values as values};
 
+#[path = "gameplay_property_values.rs"]
+mod property_values;
+
 #[test]
 fn selected_gameplay_fields_match_catalog_values_and_original_source_uses() -> TestResult {
     let (_folder, archive) = common::open(&values::simple(), DcbOrigin::Encrypted)?;

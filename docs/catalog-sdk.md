@@ -121,6 +121,13 @@ Use `read_gameplay_properties` or `read_gameplay_properties_from` to query
 `definitions.gameplayProperties` with the same Record selection. The query reads the authored
 name, unit format, transformation and ordered name overrides with their field states and markers.
 
+Use `parsed.values_only().read_gameplay_properties(selection, cancel)` for
+a `GameplayPropertyValues` result. It keeps the owned rows, the original
+transformation order, override slots, referenced public names and localization
+notes. Its `selection` reports physical read failures and excluded leftovers.
+The field states distinguish absent, unsupported and unreadable values.
+The result reports `EvidenceStatus::Unassessed` even when no records match.
+
 Choose `CatalogLanguageSelection::Selected` for specific localization payloads, or
 `AllAvailable` for every supported language present in the Archive. An empty selection
 returns public-name keys without translations. The snapshot returns referenced public-name
@@ -2076,6 +2083,13 @@ index. Authored arrays preserve duplicate occurrences, order and null slots.
 Read encryption markers on individual values. To trace the original body or linked Record
 header, use the corresponding cell and inventory in a Full Catalog.
 
+Use `parsed.values_only().with_npc_spawn_definitions` with the same family,
+selection, cancellation token and callback shape. The callback receives
+`npc_spawns::NpcSpawnDefinitionValues`. Its `rows` preserves the selected
+variant of `NpcSpawnDefinitionRows`, including empty lists and unresolved
+references. Its `selection` reports physical failures and excluded leftovers.
+The result reports `EvidenceStatus::Unassessed` for every family.
+
 The query reads selected bodies and the headers needed to describe their
 references. Query a referenced family separately to read its authored body.
 It opens no locale or world placement inputs and leaves runtime NPC selection,
@@ -2173,6 +2187,13 @@ Infraction sets retain repeated uses, overrides and unresolved links. Jurisdicti
 retain their original parent and possession rules. Security manifests keep protocol,
 hostility and variable-effect declarations. A reference records the original target
 resolution and does not cause the target body to be read.
+
+Use `parsed.values_only().with_law(family, selection, cancel, inspect)` to
+receive `law::LawValues`. Its `selection` reports physical read failures and
+excluded leftovers across the requested families. The result and every
+selected `LawValueRows` table report `EvidenceStatus::Unassessed`, including
+a requested table with no matching records. Unrequested tables remain
+`None`. Public names and protected game texts stay in separate tables.
 
 Requested locale inputs supply public names and protected descriptions, warnings and
 impounding names referenced by admitted rows. A security-manifest-only query or one

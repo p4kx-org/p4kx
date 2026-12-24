@@ -5,24 +5,26 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote, Record,
-    SourceInventory, SourcedValue, TreeBuilder,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceMode, EvidenceStatus, Language,
+    LocalizationNote, Record, SourceInventory, SourceUses, SourcedValue, TreeBuilder,
 };
 use serde::Serialize;
 
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, GameplayProperty, ParsedCatalogQueries,
+    DatasetAvailability, GameplayProperty, ParsedCatalogQueries, ValueSelection, ValuesOnly,
+    values_only,
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_query_session::{self, CatalogQuerySource};
+use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, PublicNameRef, TextForms};
 use crate::catalog_v3::gameplay_property_catalog;
 use crate::crafting::ledger;
 use crate::entity_selection::Selected;
-use crate::guid_text::sort_by_guid;
+use crate::guid_text;
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -64,6 +66,31 @@ pub struct GameplayPropertySnapshot {
     pub source_inventory: SourceInventory,
     /// Coverage of the headers and bodies considered by the selection.
     pub coverage: CatalogRecordCoverage,
+}
+
+/// Authored gameplay properties and referenced public names without field assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct GameplayPropertyValues {
+    /// The installed Archive build, when available.
+    pub build: Option<Build>,
+    /// Presence of the gameplay-property family in the schema.
+    pub availability: DatasetAvailability,
+    /// Selected rows in GUID and physical Record order.
+    pub rows: Vec<GameplayProperty>,
+    /// Public names referenced by those rows.
+    pub public_names: Vec<CatalogPublicName>,
+    /// Session languages including unavailable locales.
+    pub requested_languages: Vec<Language>,
+    /// Requested languages read for the selected records.
+    pub available_languages: Vec<Language>,
+    /// Decoding and parsing notes from the consulted localization payloads.
+    pub localization_notes: Vec<LocalizationNote>,
+    /// Unreadable records and excluded leftovers.
+    pub selection: ValueSelection,
+    /// Field origins and dependency coverage are unassessed.
+    pub evidence: EvidenceStatus,
 }
 
 /// Reads the original gameplay-property declarations for selected physical Records.
@@ -127,12 +154,80 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<GameplayPropertySnapshot, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            read_archive(archive, entry, forge, selection, self.languages(), cancel)
+            let batch = read_archive(
+                archive,
+                entry,
+                forge,
+                selection,
+                self.languages(),
+                cancel,
+                EvidenceMode::Checked,
+            )?;
+            let source_inventory = batch
+                .uses
+                .finish_with(|| catalog_query_session::checkpoint(cancel))?;
+            Ok(GameplayPropertySnapshot {
+                build: archive.build().cloned(),
+                availability: batch.table.availability,
+                rows: batch.table.rows,
+                public_names: batch.public_names,
+                requested_languages: self.languages().to_vec(),
+                available_languages: batch.available_languages,
+                localization_notes: batch.localization_notes,
+                source_inventory,
+                coverage: batch.coverage,
+            })
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads gameplay properties and their localized public names without field assessment.
+    ///
+    /// # Errors
+    /// Returns input, localization, Archive-change or cancellation errors.
+    pub fn read_gameplay_properties(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+    ) -> Result<GameplayPropertyValues, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let languages = self.parsed.languages();
+            let batch = read_archive(
+                archive,
+                entry,
+                forge,
+                selection,
+                languages,
+                cancel,
+                EvidenceMode::ValuesOnly,
+            )?;
+            catalog_query_session::checkpoint(cancel)?;
+            Ok(GameplayPropertyValues {
+                build: archive.build().cloned(),
+                availability: batch.table.availability,
+                rows: batch.table.rows,
+                public_names: batch.public_names,
+                requested_languages: languages.to_vec(),
+                available_languages: batch.available_languages,
+                localization_notes: batch.localization_notes,
+                selection: ValueSelection::physical(batch.coverage),
+                evidence: EvidenceStatus::Unassessed,
+            })
         })
     }
 }
 
 const KIND: Kind = Kind::GameplayProperties;
+
+struct PropertyBatch {
+    table: CatalogTable<GameplayProperty>,
+    public_names: Vec<CatalogPublicName>,
+    available_languages: Vec<Language>,
+    localization_notes: Vec<LocalizationNote>,
+    coverage: CatalogRecordCoverage,
+    uses: SourceUses,
+}
 
 fn read_archive(
     archive: &Archive,
@@ -141,19 +236,23 @@ fn read_archive(
     selection: CatalogRecordSelection,
     requested_languages: &[Language],
     cancel: Option<&CancelToken>,
-) -> Result<GameplayPropertySnapshot, CatalogError> {
+    mode: EvidenceMode,
+) -> Result<PropertyBatch, CatalogError> {
     let mut coverage = CatalogRecordCoverage::default();
     let records = select_records(forge, selection, &mut coverage, cancel)?;
-    checkpoint(cancel)?;
+    catalog_query_session::checkpoint(cancel)?;
     let text_sources = if records.is_empty() {
         None
     } else {
         Some(TextSources::read_languages(archive, requested_languages)?)
     };
-    checkpoint(cancel)?;
+    catalog_query_session::checkpoint(cancel)?;
     let origins = match &text_sources {
-        Some(sources) => entry.with_texts(archive, sources)?,
-        None => entry.records(archive)?,
+        Some(sources) => values_only::origins(mode, archive, entry, sources)?,
+        None => match mode {
+            EvidenceMode::Checked => entry.records(archive)?,
+            EvidenceMode::ValuesOnly => entry.record_values(archive)?,
+        },
     };
     let projected = match &text_sources {
         Some(sources) => read_selected(
@@ -167,18 +266,13 @@ fn read_archive(
         )?,
         None => ProjectedProperties::default(),
     };
-    let table = gameplay_property_catalog::table(forge, projected.rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    Ok(GameplayPropertySnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
+    Ok(PropertyBatch {
+        table: gameplay_property_catalog::table(forge, projected.rows),
         public_names: projected.public_names,
-        requested_languages: requested_languages.to_vec(),
         available_languages: projected.available_languages,
         localization_notes: projected.localization_notes,
-        source_inventory,
         coverage,
+        uses: origins.uses,
     })
 }
 
@@ -225,23 +319,24 @@ fn read_selected<'source>(
     let mut trees = TreeBuilder::new();
     let mut rows = Vec::new();
     for record in records {
-        checkpoint(cancel)?;
+        catalog_query_session::checkpoint(cancel)?;
         let Ok(tree) = trees.build(&record) else {
             coverage.unreadable_bodies.push(record.index());
             continue;
         };
-        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let admission = RecordObservation::project(&input, &record)?;
         let decoded = gameplay_property_catalog::read(&tree, &projection, &admission, cancel)?;
-        if decoded
-            .notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+        if input.collects_evidence()
+            && decoded
+                .notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
         {
             coverage.incomplete_fields.push(record.index());
         }
         rows.push(decoded.value);
     }
-    sort_by_guid(&mut rows, |row| row.physical_guid);
+    guid_text::sort_by_guid(&mut rows, |row| row.physical_guid);
     let public_names = projection
         .finish_public_names()?
         .into_iter()
@@ -256,7 +351,7 @@ fn read_selected<'source>(
         rows: rows.into_iter().map(GameplayProperty::from).collect(),
         public_names,
         available_languages,
-        localization_notes: texts.notes().to_vec(),
+        localization_notes: texts.into_notes(),
     })
 }
 
