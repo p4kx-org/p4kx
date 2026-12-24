@@ -3,9 +3,11 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{CancelToken, EvidenceMode, Guid, Record, RecordTree};
+use p4kx_extraction::{
+    CancelToken, DataForgeError, EvidenceMode, Guid, Record, RecordTree, TreeBuilder,
+};
 
-use super::{Evidence, manifest_guid, tag_guids};
+use super::{Evidence, dependency_source, manifest_guid, tag_guids};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
@@ -48,11 +50,44 @@ impl<'read, 'source> ShipDependencies<'read, 'source> {
         self.evidence.unmanned.extend(evidence.unmanned);
         self.evidence.unreadable.extend(evidence.unreadable);
         self.evidence.proofs.extend(evidence.proofs);
+        self.evidence.invalid_alias |= evidence.invalid_alias;
         Ok(ledger)
     }
 }
 
 impl Evidence {
+    pub(crate) fn rank_readable(&self) -> bool {
+        !self.invalid_alias && self.unreadable.is_empty()
+    }
+
+    pub(super) fn read_values(
+        records: &[Record<'_>],
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self, CatalogError> {
+        let mut trees = TreeBuilder::new();
+        let mut evidence = Self::default();
+        for record in records {
+            checkpoint(cancel)?;
+            let Ok(name) = record.type_name() else {
+                evidence.invalid_alias = true;
+                continue;
+            };
+            if super::evidence_type(name) {
+                match trees.build(record) {
+                    Ok(tree) => {
+                        evidence.invalid_alias |= !dependency_source::readable(&tree);
+                        evidence.include(super::project_evidence(&tree));
+                    }
+                    Err(DataForgeError::ObservationStopped) => return Err(CatalogError::Cancelled),
+                    Err(_) => {
+                        evidence.unreadable.insert(record.guid());
+                    }
+                }
+            }
+        }
+        Ok(evidence)
+    }
+
     /// Reads the physical manifest and tag aliases reached by the selected Ships.
     pub(crate) fn read_for_ships<'tree, 'source: 'tree>(
         ships: impl IntoIterator<Item = &'tree RecordTree<'source>>,

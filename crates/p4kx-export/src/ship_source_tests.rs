@@ -18,6 +18,8 @@ mod states;
 mod values;
 #[path = "ship_variant_cohort_input_tests.rs"]
 mod variant_input_tests;
+#[path = "ship_variant_values_tests.rs"]
+mod variant_values_tests;
 
 use fixture::{Fault, Origin, TestResult};
 
@@ -71,12 +73,9 @@ fn ship_original_reader_keeps_physical_aliases_raw_selectors_and_exact_numbers()
                 check_insurance(&read)?;
                 check_crew_manifest(&read)?;
             }
+            let crew = forge.record(2).ok_or("original crew target")?;
             assert!(
-                forge
-                    .record(2)
-                    .ok_or("original crew target")?
-                    .tree()
-                    .is_err(),
+                crew.tree().is_err(),
                 "target body is genuinely unreadable without preventing an authored link"
             );
             Ok(())

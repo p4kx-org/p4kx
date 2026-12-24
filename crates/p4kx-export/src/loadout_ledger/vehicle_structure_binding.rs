@@ -4,13 +4,16 @@
 use std::sync::Arc;
 
 use p4kx_assembly::{
-    ArchiveFiles, LoadoutError, VehicleImplementation, VehicleStructureEvidence,
-    read_observed_vehicle_tree,
+    ArchiveFiles, LoadoutError, LoadoutFileError, LoadoutFiles, VehicleImplementation,
+    VehicleStructureEvidence, read_observed_vehicle_tree,
 };
-use p4kx_extraction::{Archive, Record, RecordTree, SourceUseRole};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForge, Record, RecordTree, SourceUseRole, SourceValueState,
+};
 
 use super::super::vehicle_capture;
 use super::{Capture, Contributions, VehicleFiles};
+use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::EntryCapture;
 use crate::digest::Digest;
 use crate::variant_evidence::VariantEvidence;
@@ -58,19 +61,24 @@ pub(crate) fn read<'source>(
     capture.begin_loadout_vehicles()?;
     let outcome = read_observed_vehicle_tree(input.forge(), record, tree, files, capture.clone());
     capture.finish()?;
-    bind(capture, files.archive(), record.index(), operands, outcome)
+    bind(
+        capture,
+        input,
+        files.archive(),
+        record.index(),
+        operands,
+        outcome,
+    )
 }
 
 fn bind(
     capture: &Capture<'_>,
+    input: &OriginalCatalogInput<'_, '_>,
     archive: &Archive,
     record_index: u32,
     operands: Operands<'_>,
     outcome: Result<Option<Arc<VehicleImplementation>>, LoadoutError>,
 ) -> Result<VehicleStructure, CatalogError> {
-    let input = capture
-        .input
-        .ok_or(ExportAccountingError::UnboundHealthSubject)?;
     let state = capture.lock()?;
     let sourced_definition = vehicle_capture::known(operands.vehicle);
     let configured = operands.vehicle.value() == Some(&true);
@@ -89,15 +97,11 @@ fn bind(
             };
             let directory_complete = files.observe_file_choices(Some(archive), &mut proof)?;
             let operands_complete = sourced_definition && configured && sourced_modification;
-            let decision = if operands_complete
-                && files
+            let decision = structure(&vehicle, operands_complete, || {
+                files
                     .missing_explicit_patch_path(&vehicle, directory_complete)
                     .is_some()
-            {
-                Decision::MissingExplicitPatch
-            } else {
-                proved_digest(&vehicle, operands_complete)
-            };
+            });
             files.bind_structure(&vehicle, &decision, &mut proof)?;
             decision
         }
@@ -127,8 +131,77 @@ fn bind(
     finish(&capture.name_sources, operands, decision, proof)
 }
 
-fn proved_digest(vehicle: &VehicleImplementation, complete: bool) -> Decision {
-    if complete && let Ok(digest) = vehicle.complete_structure_digest() {
+struct ComparisonFiles<'read> {
+    files: &'read ArchiveFiles<'read>,
+    cancel: Option<&'read CancelToken>,
+}
+
+impl LoadoutFiles for ComparisonFiles<'_> {
+    fn read(&self, path: &str) -> Result<Vec<u8>, LoadoutFileError> {
+        if self.cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(LoadoutFileError::ObservationStopped);
+        }
+        match self.files.read(path) {
+            // A later hit cannot establish which file would win in the original directory.
+            Err(LoadoutFileError::NotFound)
+                if crate::export_archive_health::inventory(self.files.archive()).is_some() =>
+            {
+                Err(LoadoutFileError::UnprovedSelection)
+            }
+            outcome => outcome,
+        }
+    }
+}
+
+/// Compares the verified implementation without retaining declaration or file origins.
+pub(crate) fn read_value<'source>(
+    forge: &DataForge<'source>,
+    files: &ArchiveFiles<'_>,
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    operands: Operands<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<Decision, CatalogError> {
+    if operands.record_index != record.index() || !files.verifies_entries() {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    }
+    let configured = operands.vehicle.value() == Some(&true);
+    let known = matches!(
+        operands.modification.state(),
+        SourceValueState::Present | SourceValueState::Null | SourceValueState::Absent
+    );
+    let files = ComparisonFiles { files, cancel };
+    let read = VehicleImplementation::read_comparison_tree(forge, record, tree, &files, cancel);
+    crate::catalog_query_session::checkpoint(cancel)?;
+    Ok(match read {
+        Ok(None) if !configured => Decision::NoConfiguredVehicle,
+        Ok(Some(vehicle)) => structure(&vehicle, configured && known, || {
+            // The only missing file reported on an otherwise loaded vehicle is its explicit patch.
+            matches!(
+                vehicle.issues(),
+                [LoadoutError::MissingVehicleImplementation { .. }]
+            )
+        }),
+        Err(LoadoutError::ObservationStopped) => return Err(CatalogError::Cancelled),
+        Err(LoadoutError::MissingVehicleImplementation { .. }) if configured => {
+            Decision::MissingImplementation
+        }
+        Ok(None) | Err(_) => Decision::Unavailable,
+    })
+}
+
+fn structure(
+    vehicle: &VehicleImplementation,
+    complete: bool,
+    missing_explicit_patch: impl FnOnce() -> bool,
+) -> Decision {
+    if !complete {
+        return Decision::Unavailable;
+    }
+    if missing_explicit_patch() {
+        return Decision::MissingExplicitPatch;
+    }
+    if let Ok(digest) = vehicle.complete_structure_digest() {
         return Decision::Digest(Digest::from_bytes(digest));
     }
     Decision::Unavailable

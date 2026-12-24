@@ -14,49 +14,8 @@ use crate::variant_decision::VariantDecision;
 use crate::variant_target::{self, VariantTarget};
 use crate::variant_use_sets::VariantSourceUseSet;
 use crate::variants::VariantMember;
+pub(super) use crate::variants::comparison::ComparisonInputs;
 use crate::{CatalogError, ExportAccountingError};
-
-/// Values-only groups need one readability bit, even for many uncertain peers.
-#[derive(Default)]
-pub(super) enum ComparisonInputs {
-    #[default]
-    Empty,
-    Checked(Vec<Comparison>),
-    ValuesOnly {
-        readable: bool,
-    },
-}
-
-impl ComparisonInputs {
-    pub(super) fn push(&mut self, input: Comparison) -> Result<(), CatalogError> {
-        match (self, input) {
-            (slot @ Self::Empty, proof @ Comparison::Checked(_)) => {
-                *slot = Self::Checked(vec![proof]);
-            }
-            (Self::Checked(proofs), proof @ Comparison::Checked(_)) => proofs.push(proof),
-            (slot @ Self::Empty, value) => {
-                *slot = Self::ValuesOnly {
-                    readable: value.readable(),
-                };
-            }
-            (Self::ValuesOnly { readable }, Comparison::Unreadable) => *readable = false,
-            (Self::ValuesOnly { .. }, Comparison::Readable) => {}
-            _ => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
-        }
-        Ok(())
-    }
-
-    const fn operands(&self) -> &[Comparison] {
-        static READABLE: [Comparison; 1] = [Comparison::Readable];
-        static UNREADABLE: [Comparison; 1] = [Comparison::Unreadable];
-        match self {
-            Self::Empty => &[],
-            Self::Checked(proofs) => proofs.as_slice(),
-            Self::ValuesOnly { readable: true } => &READABLE,
-            Self::ValuesOnly { readable: false } => &UNREADABLE,
-        }
-    }
-}
 
 pub(super) struct GroupComparison {
     first: u32,
@@ -229,27 +188,4 @@ pub(super) fn local_variant(
         decision: VariantDecision::local(expanded),
         failed_source_uses: evidence.failed_source_uses.clone(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CatalogError, Comparison, ComparisonInputs};
-
-    #[test]
-    fn values_only_peers_share_one_operand_after_a_failure() -> Result<(), CatalogError> {
-        let mut inputs = ComparisonInputs::default();
-        for operand in [
-            Comparison::Readable,
-            Comparison::Unreadable,
-            Comparison::Unreadable,
-            Comparison::Readable,
-        ] {
-            inputs.push(operand)?;
-        }
-        assert!(
-            matches!(inputs.operands(), [Comparison::Unreadable]),
-            "the last readable peer cannot erase an earlier failure or add another operand"
-        );
-        Ok(())
-    }
 }

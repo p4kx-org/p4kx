@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use p4kx_dataforge::{DataForge, Record, RecordTree};
+use p4kx_extraction::CancelToken;
 
 use crate::entities::is_entity;
 use crate::loadout_file_cache::CachedDocument;
@@ -14,6 +15,7 @@ use crate::resolver::VehicleResult;
 use crate::resolver_observation::{self, LoadoutReadEvent, Observation};
 use crate::resolver_path_read;
 use crate::spec::{EntitySpec, VehicleSource, read_vehicle_source, vehicle_component};
+use crate::vehicle::ReadScope;
 use crate::vehicle_cache_lifetime::{VehicleRetention, vehicle_cache_class};
 use crate::{
     LandingGear, LoadoutError, LoadoutFiles, LoadoutReadObserver, LoadoutRequest, LoadoutResolver,
@@ -43,28 +45,77 @@ pub fn read_observed_vehicle_tree<'source>(
     observer: Arc<dyn LoadoutReadObserver + '_>,
 ) -> Result<Option<Arc<VehicleImplementation>>, LoadoutError> {
     let observation = Observation::new(observer);
-    let Some(source) = tree_vehicle_source(forge, record, tree, Some(&observation))? else {
+    let result = read_implementation(
+        forge,
+        record,
+        tree,
+        files,
+        ReadScope::Implementation(Some(&observation)),
+        |read, caller| {
+            bind_vehicle_result(
+                read.map(Arc::new),
+                Some(&observation),
+                caller,
+                Some(record.index()),
+            )
+        },
+    );
+    if observation.stopped() {
+        return Err(LoadoutError::ObservationStopped);
+    }
+    result
+}
+
+impl VehicleImplementation {
+    /// Reads one physical Entity's effective vehicle for comparison without caching XML sites.
+    ///
+    /// # Errors
+    /// Returns an ownership, type, lossy definition, implementation read or cancellation error.
+    pub fn read_comparison_tree<'source>(
+        forge: &DataForge<'source>,
+        record: &Record<'source>,
+        tree: &RecordTree<'source>,
+        files: &impl LoadoutFiles,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Option<Self>, LoadoutError> {
+        read_implementation(
+            forge,
+            record,
+            tree,
+            files,
+            ReadScope::Comparison(cancel),
+            |read, _| read,
+        )
+    }
+}
+
+fn read_implementation<'source, T>(
+    forge: &DataForge<'source>,
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    files: &dyn LoadoutFiles,
+    scope: ReadScope<'_>,
+    finish: impl FnOnce(
+        Result<VehicleImplementation, LoadoutError>,
+        &LoadoutRequest,
+    ) -> Result<T, LoadoutError>,
+) -> Result<Option<T>, LoadoutError> {
+    scope.checkpoint()?;
+    let Some(source) = tree_vehicle_source(forge, record, tree, scope.observation())? else {
         return Ok(None);
     };
     if source.definition.is_empty() || !files.reads_vehicle_implementations() {
         return Ok(None);
     }
-    let name = tree.name();
-    let class_name = vehicle_cache_class(name);
     let caller = vehicle_request(&source);
     let read = vehicle::load_observed(
         files,
-        class_name,
+        vehicle_cache_class(tree.name()),
         &caller,
-        Some(&observation),
+        scope,
         &mut FileTrace::default(),
-    )
-    .map(Arc::new);
-    let result = bind_vehicle_result(read, Some(&observation), &caller, Some(record.index()));
-    if observation.stopped() {
-        return Err(LoadoutError::ObservationStopped);
-    }
-    result.map(Some)
+    );
+    finish(read, &caller).map(Some)
 }
 
 fn tree_vehicle_source<'source>(
@@ -195,8 +246,14 @@ impl<'f> LoadoutResolver<'f> {
                 let document = CachedDocument::read(|trace| {
                     let capture = capture_paint.then(Observation::capture_vehicle_port_attributes);
                     let observation = observation.or(capture.as_ref());
-                    vehicle::load_observed(files, class_name, &caller, observation, trace)
-                        .map(Arc::new)
+                    vehicle::load_observed(
+                        files,
+                        class_name,
+                        &caller,
+                        ReadScope::Implementation(observation),
+                        trace,
+                    )
+                    .map(Arc::new)
                 });
                 let value = document.value().clone();
                 if !release || value.is_err() {

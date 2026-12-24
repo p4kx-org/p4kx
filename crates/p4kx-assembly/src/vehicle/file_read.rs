@@ -3,7 +3,7 @@
 
 use super::aggregate_evidence::VehicleEvidenceCapture;
 use super::elem::{self, Modification};
-use super::locate;
+use super::locate::{self, ReadScope};
 use super::patch::{self, ModificationReport};
 use crate::loadout_file_events::Document;
 use crate::loadout_file_trace::FileTrace;
@@ -17,7 +17,7 @@ pub(super) fn base(
     document: Document,
     budget: &mut Budget,
     requested: &str,
-    observation: Option<&Observation<'_>>,
+    read: ReadScope<'_>,
 ) -> Result<
     (
         Element,
@@ -26,12 +26,16 @@ pub(super) fn base(
     ),
     LoadoutError,
 > {
+    let observation = read.observation();
     let mut aggregate = observation
         .is_some_and(|reader| {
             reader.observes_vehicle_totals() || reader.observes_vehicle_port_selection()
         })
         .then(VehicleEvidenceCapture::new);
     let result = markup::parse_observed(&document, budget, observation, |root, original, scope| {
+        if matches!(read, ReadScope::Comparison(_)) && scope.is_lossy() {
+            return Err("the vehicle definition contains repaired XML text".to_owned());
+        }
         if !root.name.eq_ignore_ascii_case("Vehicle") {
             return Err(format!("its root element is {}, not Vehicle", root.name));
         }

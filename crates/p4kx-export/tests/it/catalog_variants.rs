@@ -49,6 +49,8 @@ fn base_class(catalog: &Value, class: &str) -> Result<Option<String>, String> {
 
 #[path = "catalog_ship_variants_filter.rs"]
 mod filtered_ships;
+#[path = "catalog_ship_variant_values.rs"]
+mod ship_values;
 
 #[test]
 fn items_that_differ_only_in_tags_and_name_are_variants() -> TestResult {

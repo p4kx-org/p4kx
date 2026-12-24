@@ -29,7 +29,7 @@ pub(crate) fn project_for_catalog<'source>(
         archive,
         input,
         rows.iter()
-            .map(|row| (row.source_record_index, &row.vehicle_definition)),
+            .map(|row| Ok((row.source_record_index, &row.vehicle_definition))),
         cancel,
     )?;
     let mut groups = HashSet::new();

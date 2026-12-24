@@ -30,20 +30,11 @@ pub(super) fn observe<'source>(
     };
     let scope = input.record_scope(admission.record(), tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let name = if tree.type_name() == MANIFEST_TYPE {
-        "crew"
-    } else {
-        "tagName"
-    };
+    let name = field_name(tree);
     let Some((_, fact)) = fields.field(None, name)? else {
         return fields.absent(None);
     };
-    let recognized = match fact.value() {
-        Value::Null => true,
-        Value::Array(_) => name == "crew",
-        Value::String(_) | Value::Enum(_) => name == "tagName",
-        _ => false,
-    };
+    let recognized = recognized(name, fact.value());
     let role = if recognized {
         SourceUseRole::Selector
     } else {
@@ -51,6 +42,28 @@ pub(super) fn observe<'source>(
     };
     let source = fact.observe(OriginalValuePart::Value, role)?;
     Ok(sources.origin(&[source], recognized))
+}
+
+pub(super) fn readable(tree: &RecordTree<'_>) -> bool {
+    let name = field_name(tree);
+    tree.field(name).is_none_or(|value| recognized(name, value))
+}
+
+fn field_name(tree: &RecordTree<'_>) -> &'static str {
+    if tree.type_name() == MANIFEST_TYPE {
+        "crew"
+    } else {
+        "tagName"
+    }
+}
+
+fn recognized(name: &str, value: &Value<'_>) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(_) => name == "crew",
+        Value::String(_) | Value::Enum(_) => name == "tagName",
+        _ => false,
+    }
 }
 
 impl Evidence {

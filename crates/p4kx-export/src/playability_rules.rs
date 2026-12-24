@@ -51,12 +51,15 @@ pub(crate) struct Evidence {
     unmanned: HashSet<Guid>,
     unreadable: HashSet<Guid>,
     proofs: HashMap<u32, FieldOrigin>,
+    invalid_alias: bool,
 }
 
 fn evidence_record(record: &Record<'_>) -> bool {
-    record
-        .type_name()
-        .is_ok_and(|name| name == MANIFEST_TYPE || name == TAG_TYPE)
+    record.type_name().is_ok_and(evidence_type)
+}
+
+fn evidence_type(name: &str) -> bool {
+    name == MANIFEST_TYPE || name == TAG_TYPE
 }
 
 fn project_evidence(tree: &RecordTree<'_>) -> Option<Found> {
@@ -84,26 +87,6 @@ impl Evidence {
             .flatten()
             .collect();
         Self::gather(found, |failure: &CatalogFailure| failure.guid)
-    }
-
-    fn read_values(
-        records: &[Record<'_>],
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let mut trees = TreeBuilder::new();
-        let mut evidence = Self::default();
-        for record in records {
-            crate::catalog_query_session::checkpoint(cancel)?;
-            if evidence_record(record) {
-                match trees.build(record) {
-                    Ok(tree) => evidence.include(project_evidence(&tree)),
-                    Err(_) => {
-                        evidence.unreadable.insert(record.guid());
-                    }
-                }
-            }
-        }
-        Ok(evidence)
     }
 
     fn include(&mut self, found: Option<Found>) {

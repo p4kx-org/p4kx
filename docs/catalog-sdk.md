@@ -1458,6 +1458,23 @@ Check `failed_roots` and `selection` separately. Use the checked query for
 evidence, dependency coverage or absence claims. The opt-in applies only
 to the selected call, including when a parsed session is reused.
 
+### Canonical Ship values
+
+Use `parsed.values_only().with_ships(selection, cancel, inspect)` for the
+same `ship_source_values::ShipSourceValues` with canonical variant decisions.
+Each row's `variant_of()` returns `Some` for this query. The Ship source
+queries skip the comparison and return `None` from that accessor.
+
+The comparison includes peers outside the selection. For a present target,
+use `target_record_index()` alongside `guid()` to distinguish physical
+aliases. An absent value means the Ship has no variant link. An unreadable
+value means the comparison could not decide. For example, a missing
+explicit patch excludes its owner, while a malformed patch can prevent a
+decision for other Ships with the same vehicle definition.
+
+Decisions and targets remain unassessed. Use `parsed.with_ships` for
+source evidence and dependency coverage.
+
 ### Standalone Store values
 
 Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`
