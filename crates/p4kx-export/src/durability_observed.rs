@@ -16,7 +16,7 @@ use crate::catalog_number_capture::{AuthoredNumberOwner, CapturedNumber};
 use crate::catalog_read::original::{
     OriginalDatum, OriginalFlowFields, OriginalValueFact, OriginalValuePart,
 };
-use crate::source_fields::{FieldCapture, FieldError, FieldViolation};
+use crate::source_fields::{FieldCapture, FieldError};
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "authored_alignment.rs"]
@@ -30,6 +30,8 @@ mod float_fields;
 mod harvest_provider_fields;
 #[path = "authored_field_links.rs"]
 mod links;
+#[path = "authored_field_notes.rs"]
+mod notes;
 #[path = "authored_number_fields.rs"]
 mod number_fields;
 #[path = "authored_owned_fields.rs"]
@@ -271,46 +273,6 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         self.bind_field(fact, OriginalValuePart::Value, state, role)
     }
 
-    fn unsupported<T>(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        source: &StructValue<'source>,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<SourceValue<T>, CatalogError> {
-        notes.push(self.variant_note(fact, source, |source_type, field| {
-            FieldError::Unsupported { source_type, field }
-        })?);
-        Ok(SourceValue::Unsupported)
-    }
-
-    pub(super) fn note_retained_variant(
-        &self,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<(), CatalogError> {
-        let owner = self
-            .owner
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let structure = self.structure()?;
-        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
-            return Ok(());
-        }
-        notes.push(self.variant_note(owner, structure, |source_type, field| {
-            FieldError::RetainedVariant { source_type, field }
-        })?);
-        Ok(())
-    }
-
-    fn variant_note(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        source: &StructValue<'source>,
-        note: impl FnOnce(String, String) -> FieldError,
-    ) -> Result<FieldError, CatalogError> {
-        let path = self.originals.logical_path(fact)?;
-        let body = self.capture.unsupported_type(source, &path)?;
-        Ok(note(source.type_name().to_owned(), path).with_body(body))
-    }
-
     pub(in crate::catalog_v3) fn structure(
         &self,
     ) -> Result<&'read StructValue<'source>, CatalogError> {
@@ -321,27 +283,6 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
         Ok(source)
-    }
-
-    fn failure<T>(
-        &self,
-        name: &str,
-        value: &Value<'source>,
-        expected: &'static str,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<SourceValue<T>, CatalogError> {
-        let path = self.owner.map_or_else(
-            || Ok(String::new()),
-            |owner| self.originals.logical_path(owner),
-        )?;
-        let violation = FieldViolation::invalid(self.structure()?, &path, name, value, expected);
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
-        Ok(if matches!(value, Value::Error(_)) {
-            SourceValue::Unreadable
-        } else {
-            SourceValue::Invalid
-        })
     }
 
     fn absent<T>(&self) -> Result<SourcedValue<T>, CatalogError> {

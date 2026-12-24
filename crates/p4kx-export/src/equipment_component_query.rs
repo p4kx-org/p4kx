@@ -14,16 +14,16 @@ use crate::catalog_queries::{CatalogRecordSelection, DatasetAvailability, ValueS
 use crate::catalog_query_session::{self, CatalogQuerySource};
 use crate::catalog_v3::component_sources::PhysicalComponent;
 
-/// Physical component values without a source inventory or field assessment.
+/// Physical component or definition values without a source inventory or field assessment.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
 pub struct ComponentValues<'archive, Row> {
     /// Build of the selected Archive.
     pub build: Option<&'archive Build>,
-    /// Presence of the component declaration in the original schema.
+    /// Presence of the requested declaration in the original schema.
     pub availability: DatasetAvailability,
-    /// Matching components in physical owner and array order.
+    /// Matching rows in physical Record and array order.
     pub rows: Vec<Row>,
     /// Physical selection failures, independent of field completeness.
     pub selection: ValueSelection,
@@ -33,10 +33,10 @@ pub struct ComponentValues<'archive, Row> {
 
 macro_rules! equipment_component_query {
     ($family:ty, $row:ident, $snapshot:ident, $with:ident, $from:ident) => {
-        /// Authored component rows and the scope of their original evidence.
+        /// Authored rows and the scope of their original evidence.
         pub type $snapshot<'source> = EquipmentSnapshot<'source, $row<'source>>;
 
-        /// Reads the selected physical components from the Archive.
+        /// Reads the selected physical rows from the Archive.
         ///
         /// # Errors
         /// Returns source evidence, Archive-change or cancellation errors.
@@ -50,7 +50,7 @@ macro_rules! equipment_component_query {
                 .$with(selection, cancel, inspect)
         }
 
-        /// Reads the selected components using an already decoded Entry from this Archive.
+        /// Reads the selected rows using an already decoded Entry from this Archive.
         ///
         /// # Errors
         /// Returns query errors or a source-origin mismatch for a foreign Entry.
@@ -71,7 +71,7 @@ macro_rules! equipment_component_query {
         }
 
         impl CatalogQuerySession<'_> {
-            /// Reads the selected physical components through this Archive session.
+            /// Reads the selected physical rows through this Archive session.
             ///
             /// # Errors
             /// Returns query errors, Archive change or cancellation.
@@ -86,7 +86,7 @@ macro_rules! equipment_component_query {
         }
 
         impl super::component_query::ValuesOnly<'_, '_> {
-            /// Reads component values without field origins or a completeness assessment.
+            /// Reads the selected values without field origins or a completeness assessment.
             ///
             /// # Errors
             /// Returns input, Archive-change or cancellation errors.
@@ -105,7 +105,7 @@ macro_rules! equipment_component_query {
         }
 
         impl ParsedCatalogQueries<'_> {
-            /// Reads the selected physical components from this parsed DataForge.
+            /// Reads the selected physical rows from this parsed DataForge.
             ///
             /// # Errors
             /// Returns query errors, Archive change or cancellation.

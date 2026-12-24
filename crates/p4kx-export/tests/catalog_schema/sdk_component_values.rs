@@ -5,10 +5,12 @@ use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceMode, EvidenceStatus};
-use serde_json::Value;
+use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceMode};
 
 use super::{ALL, TestResult, fixture};
+
+#[path = "../support/sdk_component_parity.rs"]
+mod parity;
 
 #[test]
 fn values_preserve_physical_selection_and_all_serialized_fields() -> TestResult<()> {
@@ -31,54 +33,13 @@ fn values_preserve_physical_selection_and_all_serialized_fields() -> TestResult<
         CatalogRecordSelection::RecordIndex(fixture::UNREADABLE_BODY),
         CatalogRecordSelection::RecordIndex(u32::MAX),
     ] {
-        let expected = parsed.with_ifcs(selection, None, |checked| -> TestResult<_> {
-            let mut rows = serde_json::to_value(checked.rows())?;
-            let fields = replace_markers(&mut rows);
-            assert_eq!(fields > 0, !checked.rows().is_empty(), "checked fields");
-            Ok((
-                rows,
-                serde_json::to_value(checked.availability())?,
-                checked.coverage().unreadable_headers.clone(),
-                checked.coverage().unreadable_bodies.clone(),
-            ))
+        parsed.with_ifcs(selection, None, |checked| {
+            parsed
+                .values_only()
+                .with_ifcs(selection, None, |values| parity::check(&checked, &values))?
         })??;
-        parsed
-            .values_only()
-            .with_ifcs(selection, None, |values| -> TestResult<()> {
-                assert!(
-                    matches!(values.evidence, EvidenceStatus::Unassessed),
-                    "explicit opt-in"
-                );
-                assert_eq!(
-                    serde_json::to_value(values.rows)?,
-                    expected.0,
-                    "all fields for {selection:?}"
-                );
-                assert_eq!(
-                    serde_json::to_value(values.availability)?,
-                    expected.1,
-                    "declaration"
-                );
-                assert_eq!(values.selection.unreadable_headers, expected.2, "headers");
-                assert_eq!(values.selection.unreadable_bodies, expected.3, "bodies");
-                Ok(())
-            })??;
     }
     Ok(())
-}
-
-fn replace_markers(value: &mut Value) -> usize {
-    match value {
-        Value::Array(rows) => rows.iter_mut().map(replace_markers).sum(),
-        Value::Object(fields) => {
-            let found = fields.remove("containsEncryptedSource").is_some();
-            if found {
-                fields.insert("evidence".into(), Value::from("unassessed"));
-            }
-            usize::from(found) + fields.values_mut().map(replace_markers).sum::<usize>()
-        }
-        _ => 0,
-    }
 }
 
 #[test]

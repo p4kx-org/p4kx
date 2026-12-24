@@ -11,7 +11,7 @@ use crate::catalog_number_capture::CapturedNumber;
 use crate::catalog_read::original::{OriginalDatum, OriginalValuePart};
 use crate::catalog_v3::authored_fields::AuthoredRestriction;
 use crate::resource_number::ResourceNumber;
-use crate::source_fields::{FieldError, FieldViolation};
+use crate::source_fields::FieldError;
 use crate::source_value_catalog::{self, SourceArenaOutput};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -375,22 +375,5 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                 Ok(sources.value(state, selectors.as_slice().as_flattened(), error.is_none()))
             }
         }
-    }
-
-    fn rejected_declaration(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        error: Option<ValueError>,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<(), CatalogError> {
-        let path = self.owner.map_or_else(
-            || Ok(String::new()),
-            |owner| self.originals.logical_path(owner),
-        )?;
-        let violation =
-            FieldViolation::rejected_declaration(self.structure()?, &path, fact.field(), error);
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
-        Ok(())
     }
 }

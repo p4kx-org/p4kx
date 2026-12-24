@@ -10,7 +10,7 @@ use crate::catalog_read::original::OriginalValuePart;
 use crate::catalog_v3::authored_link::{self as link, HealthLink};
 use crate::definition_reference::DefinitionStatus;
 use crate::guid_text::CatalogGuid;
-use crate::source_fields::{FieldError, FieldViolation};
+use crate::source_fields::FieldError;
 use crate::source_value_catalog::{
     SourcePayload, SourceRecordReference, SourceWeakReference, read_reference_payload,
 };
@@ -200,18 +200,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
             }
         }
 
-        let path = self.owner.map_or_else(
-            || Ok(String::new()),
-            |owner| self.originals.logical_path(owner),
-        )?;
-        let violation = FieldViolation::rejected_declaration(
-            self.structure()?,
-            &path,
-            fact.field(),
-            declaration_error,
-        );
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
+        self.rejected_declaration(fact, declaration_error, notes)?;
 
         if checked {
             selectors.push(self.kind()?);

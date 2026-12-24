@@ -96,18 +96,23 @@ pub(super) fn database_with_actor_recoil() -> DataForgeBuilder {
         )
         .structure(TestStruct::new(ACTOR_MODIFIER).field("kickScale", TestType::Single));
     let recoil = TestStruct::new(RECOIL).array("actorProceduralRecoilSetup", class(ACTOR_SETUP));
-    let setup = TestInstance::new(ACTOR_SETUP)
-        .value("filterName", TestValue::text("FixtureRecoil"))
-        .value("filterByStanceState", TestValue::text("FixtureStand"))
-        .value(
-            "actorProceduralRecoilModifiers",
-            TestValue::Reference(ACTOR_MODIFIER_GUID),
-        )
-        .value("fixtureExtra", TestValue::Bool(true));
+    let setup = |name: &str| {
+        TestInstance::new(ACTOR_SETUP)
+            .value("filterName", TestValue::text(name))
+            .value("filterByStanceState", TestValue::text("FixtureStand"))
+            .value(
+                "actorProceduralRecoilModifiers",
+                TestValue::Reference(ACTOR_MODIFIER_GUID),
+            )
+            .value("fixtureExtra", TestValue::Bool(true))
+    };
     database_with_recoil(original, recoil)
         .record(actor_recoil_record("Fixture").value(
             "actorProceduralRecoilSetup",
-            TestValue::Array(vec![node(setup.clone()), node(setup)]),
+            TestValue::Array(vec![
+                node(setup("FixtureRecoil")),
+                node(setup("FixtureBrace")),
+            ]),
         ))
         .record(
             TestRecord::new(

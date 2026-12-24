@@ -192,5 +192,9 @@ impl<'source> FieldCapture<'source> for TemplateFieldCapture<'_, '_, '_, 'source
 }
 
 #[cfg(test)]
+#[path = "template_field_capture_fixture.rs"]
+pub(crate) mod fixture;
+
+#[cfg(test)]
 #[path = "template_field_capture_tests.rs"]
 mod tests;

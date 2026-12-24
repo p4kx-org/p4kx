@@ -4183,6 +4183,25 @@ It took 98.31 s and peaked at 1,849,450,496 private bytes. The SDK inventory
 was empty. The private cold receipt SHA-256 was
 `ff97c5a5da7b00ef2304f13ea2475ee0b9b8bcebc326f75c05b992155b8ac5028`.
 
+## Values-only recoil and animation definitions
+
+Call the following methods on `parsed.values_only()` with the same
+`(selection, cancel, inspect)` arguments as the checked queries.
+
+- `with_weapon_recoil_definitions` reads action recoil settings.
+- `with_weapon_procedural_animations` and `with_weapon_procedural_clips` read
+  animation setups and clip fields.
+- `with_actor_procedural_recoil_configs` and `with_actor_procedural_recoil_modifiers`
+  read actor setups and modifier fields.
+
+The callback receives `equipment::ComponentValues`. Its `rows` preserve
+physical GUID aliases, setup order, field states and resolved target indices.
+A setup read leaves the linked clip or modifier body unopened. Select the
+target with `CatalogRecordSelection::RecordIndex` to read it separately.
+Check `availability` and `selection` for declaration presence and unreadable
+Records. The result and its fields report `unassessed`. Use the checked
+queries below for encryption markers and field coverage.
+
 ## Weapon recoil definitions
 
 Read the sourced recoil links and interval from `WeaponAction::recoil()` on a

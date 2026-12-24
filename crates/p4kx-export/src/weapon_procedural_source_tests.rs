@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 
+use p4kx_extraction::{EvidenceMode, SourceUses};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::Value;
 
@@ -122,36 +123,59 @@ fn weapon_procedural_recoil_keeps_the_modifier_and_unprojected_fields() -> TestR
 
 #[test]
 fn weapon_procedural_array_rejection_keeps_its_original_field() -> TestResult {
-    test_support::with_input(&fixture(true), |forge, input| {
-        let record = forge.record(0).ok_or("actual animation record")?;
-        let tree = record.tree()?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let scope = input.record_scope(&record, &tree)?;
-        let originals = OriginalFlowFields::read(&scope, None)?;
-        let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
-        let numbers = RefCell::new(Vec::new());
-        let mut notes = Vec::new();
-        let header = CanonicalRecordHeader::read(&tree, input.origins())?;
-        let fields = Observed::configuration(&originals, input, &capture, &numbers);
-        let animation = WeaponProceduralAnimation::read(header, fields, &mut notes)?;
-        assert!(
-            animation.linked_definitions().next().is_none(),
-            "no guessed clip link"
-        );
-        let row = serde_json::to_value(animation)?;
-        assert_eq!(
-            at(&row, "/weaponProceduralClipsSetUp/state")?,
-            "unsupported",
-            "the wrong nominal owned class does not become a typed setup"
-        );
-        assert_eq!(
-            at(&row, "/additionalFields/roots/0/name/value")?,
-            "weaponProceduralClipsSetUp",
-            "the complete rejected original setup array remains"
-        );
-        assert_eq!(notes.len(), 1, "one rejected array declaration");
-        Ok(())
-    })
+    let bytes = fixture(true);
+    for mode in [EvidenceMode::Checked, EvidenceMode::ValuesOnly] {
+        let uses = SourceUses::for_field_projection(mode);
+        test_support::with_field_sources(&bytes, uses, |input| {
+            let record = input.forge().record(0).ok_or("actual animation record")?;
+            let tree = record.tree()?;
+            let admission = RecordObservation::project(input, &record)?;
+            let scope = input.record_scope(&record, &tree)?;
+            let originals = OriginalFlowFields::read(&scope, None)?;
+            let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
+            let numbers = RefCell::new(Vec::new());
+            let mut notes = Vec::new();
+            let header = CanonicalRecordHeader::read(&tree, input.origins())?;
+            let fields = Observed::configuration(&originals, input, &capture, &numbers);
+            let animation = WeaponProceduralAnimation::read(header, fields, &mut notes)?;
+            assert!(
+                animation.linked_definitions().next().is_none(),
+                "no guessed clip link"
+            );
+            assert_eq!(
+                animation.setups().origin().evidence_mode(),
+                mode,
+                "requested mode"
+            );
+            let row = serde_json::to_value(animation)?;
+            assert_eq!(
+                at(&row, "/weaponProceduralClipsSetUp/state")?,
+                "unsupported",
+                "the wrong nominal owned class does not become a typed setup"
+            );
+            assert_eq!(
+                at(&row, "/additionalFields/roots/0/name/value")?,
+                "weaponProceduralClipsSetUp",
+                "the complete rejected original setup array remains"
+            );
+            let checked = mode == EvidenceMode::Checked;
+            assert_eq!(
+                notes.len(),
+                usize::from(checked),
+                "only checked reads retain the rejection"
+            );
+            assert_eq!(
+                input
+                    .origins()
+                    .health_texts()
+                    .contains_text_for_test("weaponProceduralClipsSetUp")?,
+                checked,
+                "only checked reads capture the rejected field path"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn fixture(wrong_setup: bool) -> Vec<u8> {
