@@ -213,6 +213,52 @@ fn assert_output(path: &std::path::Path, expected: &Value) -> Result {
 }
 
 #[test]
+fn storage_values_keep_mass_and_tag_ancestry_for_a_selected_item() -> Result {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database()))
+        .write_to(&path)?;
+    let run = |index: &str| -> Result<Value> {
+        let output = p4kx_testkit::p4kx()?
+            .args(["catalog", "item-storage"])
+            .arg(&path)
+            .args([
+                "--record-index",
+                index,
+                "--provenance",
+                "values-only",
+                "--json",
+            ])
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(std::str::from_utf8(&output.stdout)?.lines().count(), 1);
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let values = run("4")?;
+    let row = &values["rows"][0];
+    assert_eq!(row["evidence"], "unassessed");
+    assert_eq!(row["hierarchy"].as_array().ok_or("Tag hierarchy")?.len(), 3);
+    let mass = row
+        .pointer("/item/components/value/0/physics/value/mass")
+        .ok_or("mass")?;
+    assert_eq!(mass["value"]["finite"], 3.5);
+    assert_eq!(mass["evidence"], "unassessed");
+    assert!(mass.get("containsEncryptedSource").is_none());
+    let summary = &values["summary"];
+    assert_eq!(summary["version"], 2);
+    assert_eq!(summary["evidence"], "unassessed");
+    assert_eq!(summary["items"]["rowCount"], 1);
+    assert_eq!(summary["items"]["selection"]["unreadableBodies"], json!([]));
+    assert!(summary["items"].get("coverage").is_none());
+    assert!(summary["tags"].get("incompleteFields").is_none());
+    let other = run("0")?;
+    assert_eq!(other["rows"], json!([]), "a Tag is outside item selection");
+    assert_eq!(other["summary"]["evidence"], "unassessed");
+    Ok(())
+}
+
+#[test]
 fn item_storage_rejects_full_provenance_before_opening() -> Result {
     let output = p4kx_testkit::p4kx()?
         .args([

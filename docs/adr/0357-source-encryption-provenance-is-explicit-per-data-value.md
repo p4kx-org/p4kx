@@ -21,6 +21,13 @@ limits, read failures, cancellation and content restrictions in either mode.
 This exception gives no permission to skip mandatory artifact validation,
 issue a receipt from an unassessed read or change a versioned export format.
 
+The five read-only Catalog CLI queries use version 1 for checked marker
+responses and a distinct version 2 report for explicitly unassessed reads.
+Each query stages its result until the final Archive and cancellation checks.
+The version 2 report retains physical selection failures and omits optional
+field and dependency assessments. Catalog publication and schema commands
+require checked evidence.
+
 Field producers can use `SourceUses::for_field_projection` to choose between
 checked markers and explicitly unassessed fields. For a values-only read,
 `value_at_with` skips optional coordinates. It retains mandatory attempts,
@@ -137,7 +144,7 @@ findings. They skip field attribution, dependency assessments and source
 inventory finalization. A room occurrence identifies an observed position.
 Its presence or an empty list of findings cannot establish complete coverage.
 The SDK labels each owner and fleet summary as unassessed and reserves the
-versioned Ship placement response for checked queries.
+version 1 Ship placement response for checked queries.
 
 The same opt-in applies to board candidates, contract scenarios, Template
 contexts and Broker contexts. Candidate links use all canonical summaries

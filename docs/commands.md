@@ -580,10 +580,12 @@ See the [command matrix](cli-json.md#values-only-queries) and
   `p4kx catalog schema --provenance full` for the standalone schema.
 - `p4kx catalog ship-facilities <archive> --record-index N [--json]`
   lists mounted and interior placements for one physical Ship Record, including
-  unresolved dependencies and room findings. See the [response fields](cli-json.md#ship-facilities).
+  unresolved dependencies and room findings. Use `--provenance values-only` for
+  unassessed occurrences and read failures. See the [response fields](cli-json.md#ship-facilities).
 - `p4kx catalog item-storage <archive> [--record-index N | --guid GUID] [--json]`
   streams item storage, mass, linked container definitions and Tag ancestry into a
-  staged JSON response. See the [response fields](cli-json.md#item-storage).
+  staged JSON response. Use `--provenance values-only` to skip field and
+  dependency assessments. See the [response fields](cli-json.md#item-storage).
 - `p4kx catalog part-index <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   streams physical Item identities, fit fields and public names into a staged JSON response.
   Repeat `--language` for several languages. Use `--provenance values-only` for an unassessed index.
@@ -591,12 +593,14 @@ See the [command matrix](cli-json.md#values-only-queries) and
 - `p4kx catalog board-candidates <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   lists original mission boards, shared contract summaries and static candidate
   links. The selector restricts board providers. Repeat `--language` to choose
-  locales. The default reads all available languages. Output uses markers only.
+  locales. The default requests all supported languages. Use `--provenance values-only`
+  for unassessed board and summary rows.
   See the [response fields](cli-json.md#board-candidates).
 - `p4kx catalog spawn-loadout-presets <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   lists Arena Commander spawn rules and authored loadout layers, including ordered
-  item slots. Repeat `--language` to choose locales. The default reads all available
-  languages. Output uses markers only. See the [response fields](cli-json.md#spawn-loadout-presets).
+  item slots. Repeat `--language` to choose locales. The default requests all supported
+  languages. Use `--provenance values-only` for unassessed mode and layer rows.
+  See the [response fields](cli-json.md#spawn-loadout-presets).
 - `p4kx catalog basetool <archive> --out <file.json.zst> [--exported-at <seconds>]`
   writes the fixed Basetool selection as `p4kx-basetool-catalog` format v1. It retains
   English and German text references and per-value encryption markers. The export requires

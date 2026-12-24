@@ -523,7 +523,9 @@ The inline preset has its own localized label reference, icon and ordered defaul
 items. Fields absent in the source retain their `absent` state. Use the mode's
 forced-loadout reference to find the layer and its ordered shared and team presets.
 Saved player selection and the game's resolved player loadout are runtime state.
-[CLI response](cli-json.md#spawn-loadout-presets)
+The [CLI response](cli-json.md#spawn-loadout-presets) defaults to markers.
+Version 2 uses `parsed.values_only().with_spawn_loadout_presets` and retains
+physical selection errors alongside the localized rows.
 
 ## Weather configurations
 
@@ -3247,7 +3249,7 @@ summary. The lookup uses its physical Record and handler slot. Use
 location value and `snapshot.location_set(guid)` to inspect an entire set.
 Call `snapshot.item_reward(row, link)` for the item rewards referenced by that
 summary. The shared table resolves the reward's entity reference, amount, outcome
-flags and delivery settings. The [CLI response](cli-json.md#board-candidates)
+flags and delivery settings. The default [CLI response](cli-json.md#board-candidates)
 serializes the same snapshot.
 
 For an unassessed SDK read, call
@@ -3255,7 +3257,8 @@ For an unassessed SDK read, call
 Resolve the indices in `notice`, `career` and `unassigned_career` against
 `values.summaries.rows`. Use the lookups on `values.summaries` for linked
 records. The physical selection applies only to boards. Read `board_selection`
-and `summaries.selection` separately for observed omissions.
+and `summaries.selection` separately for observed omissions. The version 2
+CLI report exposes these under `selection.boards` and `selection.contracts`.
 
 ### Installed mission board and contract scope queries
 
@@ -5386,7 +5389,8 @@ absent root when rooms are requested. Loadout-only reads keep it absent.
 roots and owners with resolver issues. Each result carries `unassessed`
 evidence even when no rows were returned. The SDK serializes root resolution
 errors by kind. Only the checked view can establish dependency completeness
-or supply the versioned ship facilities response.
+or supply the version 1 ship facilities response. The separate version 2
+CLI report serializes `FacilityPlacementValues` with unassessed evidence.
 
 ### Checking Loadout placements
 
@@ -5452,7 +5456,7 @@ per ship. Both also have decoded-entry, session and parsed-session forms.
 Each query resolves the selected Loadout once and follows the declared rooms.
 The snapshot carries Loadout rows first, then direct and attached SOC placements.
 The ordinary Loadout query never needs this room traversal.
-Serializing the snapshot produces the [ship facilities CLI response](cli-json.md#ship-facilities).
+Serializing the snapshot produces the default [ship facilities CLI response](cli-json.md#ship-facilities).
 
 * Iterate `row.facilities()` to obtain each `(FacilityKind, ComponentOwner)`
   link. Select `Crafter`, `ControlPanel` or `TransportGatewayControlPanel` as

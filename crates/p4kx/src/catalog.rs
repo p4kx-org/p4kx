@@ -26,8 +26,12 @@ use crate::json;
 use crate::loc::print_notes;
 use crate::progress::ProgressLine;
 
+#[path = "catalog_board_candidates.rs"]
+mod board_candidates;
 #[path = "catalog_item_storage.rs"]
 mod item_storage;
+#[path = "catalog_localized_values.rs"]
+mod localized_values;
 #[path = "catalog_part_index.rs"]
 mod part_index;
 #[path = "catalog_query_output.rs"]
@@ -36,56 +40,29 @@ pub(crate) mod query_output;
 mod refusal_progress;
 #[path = "catalog_ship_facilities.rs"]
 pub(crate) mod ship_facilities;
+#[path = "catalog_spawn_loadout_presets.rs"]
+mod spawn_loadout_presets;
 
 /// Writes a publishable catalog or an explicitly requested diagnostic catalog and prints its summary.
 /// Returns exit code 1 for incomplete diagnostic output; normal incomplete output is refused.
 pub(crate) fn run(args: &CatalogArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
-    if let (ProvenanceArg::ValuesOnly, Some(CatalogCommand::PartIndex(query))) =
-        (mode, &args.command)
-    {
-        return query_output::stage_localized(query, as_json, part_index::stage_values);
-    }
-    let provenance_mode = mode.checked()?;
     match &args.command {
-        Some(CatalogCommand::BoardCandidates(args)) => query_output::run_localized(
-            args,
-            as_json,
-            provenance_mode,
-            |session, selection, cancel, output| {
-                session
-                    .with_board_candidates(selection, Some(cancel), |snapshot| {
-                        output.write(&snapshot)
-                    })
-                    .map_err(catalog_input::into_anyhow)??;
-                Ok(exit::SUCCESS)
-            },
-        ),
-        Some(CatalogCommand::ItemStorage(args)) => {
-            item_storage::run(args, as_json, provenance_mode)
+        Some(CatalogCommand::BoardCandidates(args)) => {
+            query_output::run_localized(args, as_json, mode, board_candidates::stage)
         }
+        Some(CatalogCommand::ItemStorage(args)) => item_storage::run(args, as_json, mode),
         Some(CatalogCommand::PartIndex(args)) => {
-            query_output::run_localized(args, as_json, provenance_mode, part_index::stage)
+            query_output::run_localized(args, as_json, mode, part_index::stage)
         }
-        Some(CatalogCommand::ShipFacilities(args)) => {
-            ship_facilities::run(args, as_json, provenance_mode)
+        Some(CatalogCommand::ShipFacilities(args)) => ship_facilities::run(args, as_json, mode),
+        Some(CatalogCommand::SpawnLoadoutPresets(args)) => {
+            query_output::run_localized(args, as_json, mode, spawn_loadout_presets::stage)
         }
-        Some(CatalogCommand::SpawnLoadoutPresets(args)) => query_output::run_localized(
-            args,
-            as_json,
-            provenance_mode,
-            |session, selection, cancel, output| {
-                session
-                    .with_spawn_loadout_presets(selection, Some(cancel), |snapshot| {
-                        output.write(&snapshot)
-                    })
-                    .map_err(catalog_input::into_anyhow)??;
-                Ok(exit::SUCCESS)
-            },
-        ),
         Some(CatalogCommand::Basetool(args)) => {
-            crate::catalog_basetool::run(args, as_json, provenance_mode)
+            crate::catalog_basetool::run(args, as_json, mode.checked()?)
         }
         Some(CatalogCommand::Schema(args)) => {
+            let provenance_mode = mode.checked()?;
             let schema = match args.profile {
                 CatalogSchemaProfile::Standard => catalog_schema_for(provenance_mode),
                 CatalogSchemaProfile::Basetool => {
@@ -96,7 +73,7 @@ pub(crate) fn run(args: &CatalogArgs, as_json: bool, mode: ProvenanceArg) -> Res
             print_schema(&schema, as_json)?;
             Ok(ExitCode::from(exit::SUCCESS))
         }
-        None => write_standard(args, as_json, provenance_mode),
+        None => write_standard(args, as_json, mode.checked()?),
     }
 }
 
