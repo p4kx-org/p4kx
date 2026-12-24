@@ -8,6 +8,7 @@ use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalValuePart;
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::catalog_v3::authored_fields::locale_input::AuthoredLocaleInput;
 use crate::source_fields::FieldError;
 
@@ -126,7 +127,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         let expected = "a nullable Locale array";
         let state = if storage.data_type() == DataType::Locale && storage.is_array() {
             self.array_elements(fact, name, expected, notes, |index, element, notes| {
-                self.locale_cell(&format!("{name}[{index}]"), element, notes, |fact| {
+                self.locale_cell((name, index), element, notes, |fact| {
                     projection.protected_locale_fact(fact)
                 })
             })?
@@ -189,9 +190,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         self.locale_cell(name, fact, notes, retain)
     }
 
-    fn locale_cell<T>(
+    fn locale_cell<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &Fact<'scope, 'read, 'source>,
         notes: &mut Vec<FieldError>,
         retain: impl FnOnce(&Fact<'scope, 'read, 'source>) -> Result<T, CatalogError>,

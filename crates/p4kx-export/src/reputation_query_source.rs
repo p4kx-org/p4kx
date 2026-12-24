@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Record, RecordTree, TreeBuilder};
+use p4kx_extraction::{
+    CancelToken, DataForge, DataForgeError, EvidenceMode, Record, RecordTree, TreeBuilder,
+};
 
 use super::super::{CatalogRecordCoverage, CatalogRecordSelection, unlocalized_record_query};
 use super::{ReputationRows, ReputationSelection};
@@ -79,11 +81,12 @@ impl<'source> SelectedRecords<'source> {
                     continue;
                 }
             };
-            let admission = RecordObservation::capture(projection.original(), &record)?;
+            let admission = RecordObservation::project(projection.original(), &record)?;
             let (row, notes) = read(&tree, &projection, &admission)?;
-            if notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
+            if projection.origins().uses.evidence_mode() == EvidenceMode::Checked
+                && notes
+                    .iter()
+                    .any(|note| note.description().issue.blocks_projection())
             {
                 self.coverage.incomplete_fields.push(record.index());
             }

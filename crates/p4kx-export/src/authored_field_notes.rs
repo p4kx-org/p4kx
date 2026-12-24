@@ -1,11 +1,39 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::borrow::Cow;
+
 use p4kx_extraction::{SourceValue, StructValue, Value, ValueError};
 
 use super::{Fact, Observed};
 use crate::source_fields::{FieldError, FieldViolation};
 use crate::{CatalogError, ExportAccountingError};
+
+pub(in crate::catalog_v3) enum DiagnosticField<'name> {
+    Property(&'name str),
+    Element(&'name str, usize),
+}
+
+impl<'name> From<&'name str> for DiagnosticField<'name> {
+    fn from(name: &'name str) -> Self {
+        Self::Property(name)
+    }
+}
+
+impl<'name> From<(&'name str, usize)> for DiagnosticField<'name> {
+    fn from((name, index): (&'name str, usize)) -> Self {
+        Self::Element(name, index)
+    }
+}
+
+impl<'name> DiagnosticField<'name> {
+    fn label(self) -> Cow<'name, str> {
+        match self {
+            Self::Property(name) => Cow::Borrowed(name),
+            Self::Element(name, index) => Cow::Owned(format!("{name}[{index}]")),
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "authored_field_notes_tests.rs"]
@@ -71,16 +99,17 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         Ok(())
     }
 
-    pub(super) fn failure<T>(
+    pub(super) fn failure<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         value: &Value<'source>,
         expected: &'static str,
         notes: &mut Vec<FieldError>,
     ) -> Result<SourceValue<T>, CatalogError> {
         if let Some(path) = self.diagnostic_path(value)? {
+            let label = name.into().label();
             let violation =
-                FieldViolation::invalid(self.structure()?, &path, name, value, expected);
+                FieldViolation::invalid(self.structure()?, &path, &label, value, expected);
             notes.push(self.field_note(violation)?);
         }
         Ok(if matches!(value, Value::Error(_)) {

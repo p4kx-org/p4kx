@@ -44,13 +44,24 @@ pub(super) fn read() -> TestResult<Route> {
         ..normal
     };
     let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
-    CatalogQuerySession::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_reputation_reward_amounts(CatalogRecordSelection::All, None, |snapshot| {
+    )?;
+    session.with_reputation_reward_amounts(CatalogRecordSelection::All, None, |snapshot| {
+        session
+            .parsed(None)?
+            .values_only()
+            .with_reputation_reward_amounts(CatalogRecordSelection::All, None, |values| {
+                super::record_values::records(
+                    &snapshot.rows,
+                    snapshot.availability,
+                    &snapshot.coverage,
+                    &values,
+                )
+            })??;
         check_catalog_parity(&snapshot, &catalog)?;
         Route::queried_rows(REPUTATION_REWARD_AMOUNTS, &snapshot.rows, None)
     })?

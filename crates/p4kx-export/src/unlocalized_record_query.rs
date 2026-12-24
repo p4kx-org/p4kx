@@ -2,14 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForge, Record, RecordTree, SourceInventory, TreeBuilder,
+    Archive, CancelToken, DataForge, EvidenceMode, Record, RecordTree, SourceInventory, TreeBuilder,
 };
 
 #[path = "catalog_record_plan.rs"]
 pub(super) mod plan;
 
+use super::values_only::Batch;
 use super::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::entity_selection::{self, Selected};
@@ -114,3 +116,104 @@ pub(super) fn selected(
     }
     false
 }
+
+impl<'source> plan::Plan<'source> {
+    pub(super) fn project<Prepared, Row>(
+        self,
+        forge: &'source DataForge<'source>,
+        origins: &CatalogOrigins,
+        cancel: Option<&CancelToken>,
+        mut read: impl FnMut(
+            &RecordTree<'source>,
+            &OriginalCatalogInput<'_, 'source>,
+            &RecordObservation<'_, 'source>,
+            Option<&CancelToken>,
+        ) -> Result<(Prepared, Vec<FieldError>), CatalogError>,
+        table: impl FnOnce(&DataForge<'_>, Vec<Prepared>) -> CatalogTable<Row>,
+    ) -> Result<Batch<'source, Row>, CatalogError> {
+        let input = OriginalCatalogInput::new(forge, origins);
+        let mut coverage = self.coverage;
+        let mut rows = Vec::with_capacity(self.owners.len());
+        for owner in self.owners {
+            checkpoint(cancel)?;
+            let admission = RecordObservation::project(&input, &owner.record)?;
+            let (row, notes) = read(&owner.tree, &input, &admission, cancel)?;
+            if origins.uses.evidence_mode() == EvidenceMode::Checked
+                && notes
+                    .iter()
+                    .any(|note| note.description().issue.blocks_projection())
+            {
+                coverage.incomplete_fields.push(owner.record.index());
+            }
+            rows.push(row);
+        }
+        Ok(Batch {
+            table: table(forge, rows),
+            public_names: Vec::new(),
+            game_texts: Vec::new(),
+            requested_languages: Vec::new(),
+            available_languages: Vec::new(),
+            localization_notes: Vec::new(),
+            coverage,
+            dependencies: (),
+        })
+    }
+}
+
+macro_rules! record_family {
+    ($method:ident, $snapshot:ident, $row:ident, $project:path) => {
+        impl $crate::catalog_query_session::ParsedCatalogQueries<'_> {
+            /// Supplies the selected physical definitions in canonical order.
+            ///
+            /// # Errors
+            /// Returns input, source-evidence, Archive-change or cancellation errors.
+            pub fn $method<T>(
+                &self,
+                selection: $crate::catalog_queries::CatalogRecordSelection,
+                cancel: Option<&::p4kx_extraction::CancelToken>,
+                inspect: impl FnOnce($snapshot<'_>) -> T,
+            ) -> Result<T, $crate::CatalogError> {
+                self.project(cancel, |archive, entry, forge| {
+                    let origins = entry.records(archive)?;
+                    let batch = $project(forge, &origins, selection, cancel)?;
+                    let source_inventory = origins
+                        .uses
+                        .finish_with(|| $crate::catalog_query_session::checkpoint(cancel))?;
+                    $crate::catalog_query_session::checkpoint(cancel)?;
+                    Ok(inspect($snapshot {
+                        build: archive.build().cloned(),
+                        availability: batch.table.availability,
+                        rows: batch.table.rows,
+                        source_inventory,
+                        coverage: batch.coverage,
+                    }))
+                })
+            }
+        }
+
+        impl $crate::catalog_queries::ValuesOnly<'_, '_> {
+            /// Supplies the selected definitions without field origins or dependency assessment.
+            ///
+            /// # Errors
+            /// Returns input, Archive-change or cancellation errors.
+            pub fn $method<T>(
+                &self,
+                selection: $crate::catalog_queries::CatalogRecordSelection,
+                cancel: Option<&::p4kx_extraction::CancelToken>,
+                inspect: impl FnOnce($crate::catalog_queries::RecordValues<'_, $row<'_>>) -> T,
+            ) -> Result<T, $crate::CatalogError> {
+                self.parsed.project(cancel, |archive, entry, forge| {
+                    let origins = entry.record_values(archive)?;
+                    let batch = $project(forge, &origins, selection, cancel)?;
+                    Ok(inspect(batch.values(
+                        archive,
+                        cancel,
+                        ::std::convert::identity,
+                    )?))
+                })
+            }
+        }
+    };
+}
+
+pub(super) use record_family;

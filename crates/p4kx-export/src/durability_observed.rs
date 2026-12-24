@@ -32,6 +32,7 @@ mod harvest_provider_fields;
 mod links;
 #[path = "authored_field_notes.rs"]
 mod notes;
+pub(in crate::catalog_v3) use notes::DiagnosticField;
 #[path = "authored_number_fields.rs"]
 mod number_fields;
 #[path = "authored_owned_fields.rs"]

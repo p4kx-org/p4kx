@@ -97,6 +97,9 @@ slugs, the part index, physical equipment components and their related
 definition queries, equipment records, facilities, cargo grids and Contract
 details and summaries on a parsed SDK session. The view also supports
 manufacturer names and definitions.
+The view also supports reputation families, faction triggers, reward amounts,
+mission localities, medical item tiers and cargo manifests. Physical selection
+diagnostics and rank lookups remain available without certifying completeness.
 It preserves physical selection, language and ordering. Both Ship views report
 observed cargo, unresolved branches and root failures without certifying
 storage totals. Ship source values include insurance, descriptive texts,

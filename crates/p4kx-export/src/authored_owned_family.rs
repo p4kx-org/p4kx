@@ -6,6 +6,7 @@ use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value}
 use super::{Fact, Observed};
 use crate::CatalogError;
 use crate::catalog_read::original::{OriginalDatum, OriginalValuePart};
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::source_fields::FieldError;
 
 #[derive(Clone, Copy)]
@@ -108,8 +109,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             PointerShape::Array.expectation(),
             notes,
             |index, element, notes| {
-                let path = format!("{name}[{index}]");
-                let mut cell = self.family_value(&path, element, notes, &mut decode)?;
+                let mut cell = self.family_value((name, index), element, notes, &mut decode)?;
                 if element.collects_evidence() {
                     cell.contribute(self.kind()?);
                 }
@@ -152,9 +152,9 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         })
     }
 
-    fn family_value<T>(
+    fn family_value<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &'reader Fact<'scope, 'read, 'source>,
         notes: &mut Vec<FieldError>,
         decode: impl FnOnce(Self, &mut Vec<FieldError>) -> Result<T, CatalogError>,

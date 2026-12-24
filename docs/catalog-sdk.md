@@ -1961,6 +1961,22 @@ describe authored data and do not evaluate in-game enforcement or jurisdiction i
 
 ## Reputation
 
+Use `parsed.values_only().with_reputation(selection, cancel, inspect)` to
+skip optional field origins and dependency checks for the selected families.
+`ReputationValues` keeps the selected texts, physical standing lookup and
+`rank_index()`. Each requested family has `selection` for unreadable headers,
+unreadable bodies and skipped leftovers. An unrequested family remains
+`None`. Neither selection diagnostics nor a successful rank lookup establish
+complete dependencies. The result and each selected family report
+`EvidenceStatus::Unassessed`.
+
+The same view offers `with_reputation_triggers`, `with_reputation_reward_amounts`,
+`with_mission_localities`, `with_medical_item_tier_configs` and
+`with_cargo_manifests`. Each takes the same selection and cancellation arguments
+as its checked counterpart and passes `RecordValues` to the callback. These
+five calls read no translations. Use the checked methods for source markers
+and field coverage.
+
 Use `with_reputation`, `with_reputation_from` or the parsed session's `with_reputation` to
 read `definitions.factionReputations`, `definitions.reputationScopes`,
 `definitions.reputationStandings`, `definitions.reputationContexts`, `definitions.reputationPerks`

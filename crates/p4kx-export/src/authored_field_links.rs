@@ -7,6 +7,7 @@ use p4kx_extraction::{
 
 use super::{Fact, Observed};
 use crate::catalog_read::original::OriginalValuePart;
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::catalog_v3::authored_link::{self as link, HealthLink};
 use crate::definition_reference::DefinitionStatus;
 use crate::guid_text::CatalogGuid;
@@ -281,9 +282,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         self.bind_link(fact, part, state, selectors)
     }
 
-    fn link_state<T>(
+    fn link_state<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &Fact<'scope, 'read, 'source>,
         decoded: Option<(OriginalValuePart, T)>,
         expected: &'static str,
