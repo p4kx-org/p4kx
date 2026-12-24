@@ -1,15 +1,36 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, Entry, EntryOrigin, InputScope, ObservedEntry, ObservedEntryBinding,
+    Archive, Entry, EntryOrigin, EvidenceMode, InputScope, ObservedEntry, ObservedEntryBinding,
     SourceEvidenceError, SourceInput, SourceLocation, SourceScope, SourceUse, SourceUseRole,
 };
 
 use super::{EntryCapture, EntryFrame};
 use crate::{CatalogError, ExportAccountingError, HealthText};
+
+#[cfg(test)]
+thread_local! {
+    static OPTIONAL_OBSERVATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+impl EntryCapture<'_> {
+    pub(crate) fn optional_observation_count() -> usize {
+        OPTIONAL_OBSERVATIONS.get()
+    }
+}
+
+#[cfg(test)]
+fn count_optional_observation(role: SourceUseRole) {
+    if role != SourceUseRole::Attempted {
+        OPTIONAL_OBSERVATIONS.update(|count| count + 1);
+    }
+}
 
 /// Original Entry ownership with shared registered declarations and exact pooled path text.
 #[derive(Debug, Clone)]
@@ -69,11 +90,17 @@ impl EntryMetadata {
         self.frame.check_frame(frame)
     }
 
+    pub(super) fn collects_evidence(&self) -> bool {
+        self.frame.sources().evidence_mode() == EvidenceMode::Checked
+    }
+
     pub(super) fn payload_at(
         &self,
         location: SourceLocation,
         role: SourceUseRole,
     ) -> Result<SourceUse, CatalogError> {
+        #[cfg(test)]
+        count_optional_observation(role);
         Ok(self
             .scope
             .for_scope(InputScope::Payload)
@@ -99,6 +126,8 @@ impl EntryMetadata {
         field: &str,
         role: SourceUseRole,
     ) -> Result<SourceUse, CatalogError> {
+        #[cfg(test)]
+        count_optional_observation(role);
         Ok(self.scope.at(
             SourceLocation::Metadata {
                 field: field.to_owned(),

@@ -206,7 +206,7 @@ impl<'source> ItemDefinition<'source> {
     }
 }
 
-fn read_components<'scope, 'read, 'source, T>(
+pub(super) fn read_components<'scope, 'read, 'source, T>(
     originals: &OriginalFlowFields<'scope, 'read, 'source>,
     mut read: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<Option<T>, CatalogError>,
 ) -> Result<SourcedValue<Vec<T>>, CatalogError> {
@@ -363,16 +363,19 @@ impl ItemPhysics {
 }
 
 impl<'source> WeaponAttachmentMotion<'source> {
+    pub(super) fn accepts(item_type: &SourcedValue<&str>) -> bool {
+        item_type
+            .value()
+            .is_some_and(|name| name.eq_ignore_ascii_case("WeaponPersonal"))
+    }
+
     fn read(
         item_type: &SourcedValue<&'source str>,
         tags: &SourcedValue<&'source str>,
     ) -> Option<Self> {
-        item_type
-            .value()
-            .is_some_and(|name| name.eq_ignore_ascii_case("WeaponPersonal"))
-            .then(|| Self {
-                item_type: item_type.clone(),
-                tags: tags.clone(),
-            })
+        Self::accepts(item_type).then(|| Self {
+            item_type: item_type.clone(),
+            tags: tags.clone(),
+        })
     }
 }

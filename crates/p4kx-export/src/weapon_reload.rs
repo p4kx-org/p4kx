@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use p4kx_assembly::Entities;
 use p4kx_extraction::{Archive, CancelToken, Record, SourceUses, SourcedValue};
 
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_read::original::{EntryCapture, PhysicalEntryRef};
+use crate::catalog_read::original::EntryCapture;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::catalog_item_components::item_definition::WeaponAttachment;
@@ -18,6 +18,8 @@ use crate::export_ledger::ExportLedger;
 mod actor;
 #[path = "weapon_reload_assets.rs"]
 mod assets;
+#[path = "weapon_reload_candidate_selection.rs"]
+mod candidate_selection;
 #[path = "weapon_reload_document.rs"]
 mod document;
 #[path = "weapon_reload_graph.rs"]
@@ -30,9 +32,10 @@ mod scope;
 mod sources;
 
 use assets::{Assets, FileSelector};
-use document::check_cancel;
+use candidate_selection::CandidateSelection;
+use document::OptionDetail;
 use graph::BranchLink;
-use relation::{CandidateInput, FragmentMatch};
+use relation::FragmentMatch;
 use scope::DatabaseScopes;
 use sources::ActorBinding;
 pub(crate) use sources::StagedWeaponAnimationSources;
@@ -89,6 +92,7 @@ pub(crate) fn read<'source>(
             weapons,
             cancel,
             GraphRows {
+                option_detail: OptionDetail::Complete,
                 candidate: |row| candidates.append(&row).map_err(CatalogError::from),
                 fragment: |row| fragments.append(&row).map_err(CatalogError::from),
             },
@@ -124,7 +128,7 @@ pub(crate) fn project<'source, E: From<CatalogError>>(
     archive: &Archive,
     players: &[Record<'source>],
     input: &OriginalCatalogInput<'_, 'source>,
-    weapons: &[WeaponAttachment<'source>],
+    weapons: &[WeaponAttachment<'_>],
     cancel: Option<&CancelToken>,
     candidate: impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
 ) -> Result<WeaponAnimationProjection<'source>, E> {
@@ -138,6 +142,11 @@ pub(crate) fn project<'source, E: From<CatalogError>>(
         weapons,
         cancel,
         GraphRows {
+            option_detail: if input.collects_evidence() {
+                OptionDetail::Complete
+            } else {
+                OptionDetail::Selectors
+            },
             candidate,
             fragment: |_| Ok(()),
         },
@@ -150,26 +159,16 @@ pub(crate) fn project_sources<'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<WeaponAnimationProjection<'source>, CatalogError> {
-    collect_graph(archive, players, input, &[], cancel, |_| Ok(()))
-}
-
-fn collect_graph<'source>(
-    archive: &Archive,
-    players: &[Record<'source>],
-    input: &OriginalCatalogInput<'_, 'source>,
-    weapons: &[WeaponAttachment<'source>],
-    cancel: Option<&CancelToken>,
-    candidate: impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), CatalogError>,
-) -> Result<WeaponAnimationProjection<'source>, CatalogError> {
     let mut fragment_selectors = Vec::new();
     let mut projected = project_graph(
         archive,
         players,
         input,
-        weapons,
+        &[],
         cancel,
         GraphRows {
-            candidate,
+            option_detail: OptionDetail::Complete,
+            candidate: |_| Ok::<_, CatalogError>(()),
             fragment: |row| {
                 fragment_selectors.push(row);
                 Ok(())
@@ -181,6 +180,7 @@ fn collect_graph<'source>(
 }
 
 struct GraphRows<Candidate, Fragment> {
+    option_detail: OptionDetail,
     candidate: Candidate,
     fragment: Fragment,
 }
@@ -189,7 +189,7 @@ fn project_graph<'source, E: From<CatalogError>>(
     archive: &Archive,
     players: &[Record<'source>],
     input: &OriginalCatalogInput<'_, 'source>,
-    weapons: &[WeaponAttachment<'source>],
+    weapons: &[WeaponAttachment<'_>],
     cancel: Option<&CancelToken>,
     mut rows: GraphRows<
         impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
@@ -197,7 +197,7 @@ fn project_graph<'source, E: From<CatalogError>>(
     >,
 ) -> Result<WeaponAnimationProjection<'source>, E> {
     let entry = EntryCapture::for_input(input);
-    let mut assets = Assets::new(archive, &entry, cancel);
+    let mut assets = Assets::new(archive, &entry, rows.option_detail, cancel);
     let sources = entry.source_uses();
     let player = actor::read(players, input, cancel)?;
     let actor_bindings = bindings(&player, &mut assets)?;
@@ -277,10 +277,10 @@ fn build_rows<E: From<CatalogError>>(
         .iter()
         .map(|scope| (&scope.database, scope))
         .collect::<BTreeMap<_, _>>();
-    let branches_by_entry = (!weapons.is_empty()).then(|| graph::by_database(branches));
-    let indices = weapons_by_tag(weapons);
+    let candidates = (!weapons.is_empty())
+        .then(|| CandidateSelection::new(actors, branches, weapons, sources, cancel));
     for edge in branches {
-        check_cancel(cancel)?;
+        document::check_cancel(cancel)?;
         let target = edge.target.source.as_ref();
         let database = target.and_then(|target| assets.databases.get(target));
         let scope = target
@@ -294,98 +294,19 @@ fn build_rows<E: From<CatalogError>>(
             sources,
         )?;
         if edge.is_resolved()
-            && let (Some(database), Some(scope), Some(target), Some(by_entry)) =
-                (database, scope, target, branches_by_entry.as_ref())
+            && let (Some(database), Some(scope), Some(target), Some(candidates)) =
+                (database, scope, target, candidates.as_ref())
         {
-            for actor in actors
-                .iter()
-                .filter(|actor| reachable(actor, &edge.source, by_entry))
-            {
-                for option in &database.options {
-                    check_cancel(cancel)?;
-                    let tags =
-                        graph::attribute(&option.attributes, "Tags", &option.position, sources)?;
-                    let positions = selected_weapons(&tags, &indices);
-                    for index in positions {
-                        let Some(weapon) = weapons.get(index) else {
-                            continue;
-                        };
-                        let input = CandidateInput {
-                            weapon,
-                            actor: &actor.record,
-                            component: &actor.component,
-                            edge,
-                            target_id: target,
-                            target_scope: scope,
-                            option,
-                            fragment_results: &fragments,
-                        };
-                        if let Some(candidate) = input.project(sources)? {
-                            (rows.candidate)(candidate)?;
-                        }
-                    }
-                }
-            }
+            candidates.visit(
+                edge,
+                target,
+                database,
+                scope,
+                &fragments,
+                &mut rows.candidate,
+            )?;
         }
         fragments.into_iter().try_for_each(&mut rows.fragment)?;
     }
     Ok(())
-}
-
-fn reachable(
-    actor: &ActorBinding,
-    selected: &PhysicalEntryRef,
-    edges: &BTreeMap<&PhysicalEntryRef, Vec<&BranchLink>>,
-) -> bool {
-    let mut pending = actor.database.source.iter().collect::<Vec<_>>();
-    let mut visited = BTreeSet::new();
-    while let Some(next) = pending.pop() {
-        if next == selected {
-            return true;
-        }
-        if !visited.insert(next) {
-            continue;
-        }
-        pending.extend(
-            edges
-                .get(next)
-                .into_iter()
-                .flatten()
-                .filter_map(|edge| edge.target.source.as_ref()),
-        );
-    }
-    false
-}
-
-fn weapons_by_tag(weapons: &[WeaponAttachment<'_>]) -> BTreeMap<String, Vec<usize>> {
-    let mut names = BTreeMap::<_, Vec<_>>::new();
-    for (index, weapon) in weapons.iter().enumerate() {
-        if let Some(tags) = weapon.tags.value() {
-            for tag in tags.split_whitespace().filter(|tag| tag.is_ascii()) {
-                let positions = names.entry(tag.to_ascii_lowercase()).or_default();
-                if positions.last() != Some(&index) {
-                    positions.push(index);
-                }
-            }
-        }
-    }
-    names
-}
-
-fn selected_weapons(
-    option: &SourcedValue<String>,
-    indices: &BTreeMap<String, Vec<usize>>,
-) -> BTreeSet<usize> {
-    option
-        .value()
-        .into_iter()
-        .flat_map(|value| value.split('+'))
-        .flat_map(|tag| {
-            indices
-                .get(&tag.trim().to_ascii_lowercase())
-                .into_iter()
-                .flatten()
-                .copied()
-        })
-        .collect()
 }

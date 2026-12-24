@@ -4291,6 +4291,20 @@ The graph query can read Player sources when the selected Catalog would omit the
 graph because no personal-weapon attachment was admitted. Candidate playback and
 weapon matching belong to the separate Item-scoped query.
 
+For values alone, call `with_weapon_animation_candidates`,
+`visit_weapon_animation_candidates` or `with_player_weapon_animation_sources`
+on `parsed.values_only()`. These calls retain physical Entry identities, verified
+XML reads, option coordinates and declaration matching. The graph still reports
+each link's target and read state. A tag or fragment scope's `coverage` value
+describes the declarations used for matching. All three results list failed
+physical Entry operations in `failed_entries`. Candidate results also report Item selection
+failures and the Player read state when the graph was needed.
+
+The results and their fields carry `evidence: unassessed`. Use the checked
+queries to assess encryption and coverage before drawing conclusions about
+missing data or publishing a result. A successful values-only visit cannot
+establish that every dependency was readable.
+
 ### Installed graph parity
 
 The Windows AMD64 release-build verifier at `a1c96cda4693` matched the eight

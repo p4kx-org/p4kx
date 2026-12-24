@@ -11,6 +11,14 @@ use crate::CatalogError;
 use crate::catalog_read::original::{EntrySourceXml, PhysicalEntryIdentity, SourceXmlAttribute};
 use crate::schema_fields::every_field_required;
 
+pub(super) const OPTION_TAGS: &str = "Tags";
+
+#[derive(Clone, Copy)]
+pub(super) enum OptionDetail {
+    Complete,
+    Selectors,
+}
+
 /// An original Player-reachable `AnimDB` and its physical child occurrences.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +92,7 @@ pub struct Node {
 impl Database {
     pub(super) fn read(
         source: &EntrySourceXml<'_>,
+        detail: OptionDetail,
         cancel: Option<&CancelToken>,
     ) -> Result<Option<Self>, CatalogError> {
         let Some(database) = AnimationDatabase::from_root(source.root()) else {
@@ -100,7 +109,7 @@ impl Database {
             .options()
             .map(|option| {
                 check_cancel(cancel)?;
-                OptionRow::read(source, option, cancel)
+                OptionRow::read(source, option, detail, cancel)
             })
             .collect::<Result<_, _>>()?;
         Ok(Some(Self {
@@ -137,15 +146,28 @@ impl OptionRow {
     fn read(
         source: &EntrySourceXml<'_>,
         option: FragmentOption<'_>,
+        detail: OptionDetail,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
-        let position = source.position(option.element())?;
+        let element = option.element();
+        let position = source.position(element)?;
+        let fragment = source.name(option.group())?;
+        let (attributes, elements) = match detail {
+            OptionDetail::Complete => (
+                source.attributes(element)?,
+                elements(source, element, cancel)?,
+            ),
+            OptionDetail::Selectors => (
+                source.attributes_matching(element, |name| name == OPTION_TAGS)?,
+                Vec::new(),
+            ),
+        };
         Ok(Self {
             ordinals: position.map_ref(|_| option.ordinals().into()),
             position,
-            fragment: source.name(option.group())?,
-            attributes: source.attributes(option.element())?,
-            elements: elements(source, option.element(), cancel)?,
+            fragment,
+            attributes,
+            elements,
         })
     }
 }
