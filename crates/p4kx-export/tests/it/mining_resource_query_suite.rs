@@ -9,5 +9,7 @@ mod mining_resource_query_archive;
 mod mining_resource_query_fixture;
 #[path = "mining_resource_query_identity.rs"]
 mod mining_resource_query_identity;
+#[path = "mining_resource_query_values.rs"]
+mod mining_resource_query_values;
 #[path = "resource_consumer_walk.rs"]
 pub(crate) mod resource_consumer_walk;

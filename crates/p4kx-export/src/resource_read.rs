@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, RecordTree, SourceValue, SourcedValue, StructValue};
+use p4kx_extraction::{
+    CancelToken, EvidenceMode, RecordTree, SourceValue, SourcedValue, StructValue,
+};
 
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
@@ -15,7 +17,7 @@ use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::resource_density_read;
 use crate::resource_group::ResourceMemberships;
-use crate::resource_memberships;
+use crate::resource_memberships::{self, GroupGuids};
 use crate::resource_property_contract::{ResourceCargoSlot, ResourceProperty};
 use crate::resource_property_read;
 use crate::resource_type_contract::{ResourceDefinition, ResourceType};
@@ -49,7 +51,9 @@ pub(crate) fn read<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ResourceRead<'source>, CatalogError> {
-    read_with_memberships(tree, projection, admission, cancel, || Ok(memberships))
+    read_with_memberships(tree, projection, admission, cancel, || {
+        resource_memberships::values(memberships, projection.origins(), tree.record_index())
+    })
 }
 
 /// Projects the complete definition and requests reverse memberships only at their canonical field.
@@ -58,7 +62,7 @@ pub(crate) fn read_with_memberships<'source>(
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
-    memberships: impl FnOnce() -> Result<ResourceMemberships, CatalogError>,
+    memberships: impl FnOnce() -> Result<GroupGuids, CatalogError>,
 ) -> Result<ResourceRead<'source>, CatalogError> {
     let mut notes = Vec::new();
     let numbers = NumberCapture::default();
@@ -107,17 +111,22 @@ fn with_fields<'source, T>(
     numbers: Option<&NumberCapture>,
     read: impl FnOnce(
         &CatalogFields<'_, 'source, '_>,
-        &dyn FieldCapture<'source>,
+        Option<&dyn FieldCapture<'source>>,
     ) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
+    let context = projection.origins().record(tree.record_index());
+    if scope.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+        admission.subject().check_input(input)?;
+        let context = context.with_cancel(cancel);
+        return read(&CatalogFields::new(scope.tree().root(), "", &context), None);
+    }
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let context = projection.origins().record(tree.record_index());
     let context = numbers.map_or(context, |capture| context.with_numbers(capture));
     let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
-    read(&fields, &capture)
+    read(&fields, Some(&capture))
 }
 
 fn name_and_refinement<'source>(
@@ -139,10 +148,10 @@ fn name_and_refinement<'source>(
 fn definition<'source>(
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
-    memberships: impl FnOnce() -> Result<ResourceMemberships, CatalogError>,
+    memberships: impl FnOnce() -> Result<GroupGuids, CatalogError>,
     notes: &mut Vec<FieldError>,
     fields: &CatalogFields<'_, 'source, '_>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
 ) -> Result<ResourceDefinition<'source>, CatalogError> {
     let origins = projection.origins();
     let context = fields.context();
@@ -166,7 +175,7 @@ fn definition<'source>(
             tree.record_index(),
             "description",
         )?,
-        group_guids: resource_memberships::values(memberships()?, origins, tree.record_index())?,
+        group_guids: memberships()?,
         refined_version,
         density,
         default_thumbnail_path: fields.text("defaultThumbnailPath", notes)?,
@@ -186,7 +195,7 @@ fn properties<'source>(
     fields: &CatalogFields<'_, 'source, '_>,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
 ) -> Result<SourcedValue<Vec<SourcedValue<ResourceProperty<'source>>>>, CatalogError> {
     fields.array("properties", notes)?.try_map(|values| {
         values
@@ -208,7 +217,7 @@ fn cargo_slots<'source>(
     source: &StructValue<'source>,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
 ) -> Result<Vec<SourcedValue<ResourceCargoSlot<'source>>>, CatalogError> {
     source
         .fields()
@@ -218,8 +227,8 @@ fn cargo_slots<'source>(
             let context = context.cargo_slot(ordinal);
             let path = format!("defaultCargoContainers.{}", field.name());
             let value = ResourceCargoSlot {
-                slot: context.selector(
-                    &format!("{path}.$fieldName"),
+                slot: context.selector_with(
+                    || format!("{path}.$fieldName"),
                     SourceValue::Present(field.name()),
                 )?,
                 entity_class: crate::catalog_read::reference_with_failure(
@@ -235,8 +244,12 @@ fn cargo_slots<'source>(
                             value,
                             "a nullable Record Reference",
                         );
-                        let body = capture.field_failure(&violation)?;
-                        Ok(violation.into_error().with_body(body))
+                        if let Some(capture) = capture {
+                            let body = capture.field_failure(&violation)?;
+                            Ok(violation.into_error().with_body(body))
+                        } else {
+                            Ok(violation.into_error())
+                        }
                     },
                 )?,
             };

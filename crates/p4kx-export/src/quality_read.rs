@@ -48,7 +48,7 @@ pub(crate) fn distribution<'f>(
                 "qualityDistribution",
                 &context,
                 &mut notes,
-                capture,
+                Some(capture),
             )
         })?;
     let location_override =
@@ -60,7 +60,7 @@ pub(crate) fn distribution<'f>(
                     "locationOverride",
                     &context,
                     &mut notes,
-                    capture,
+                    Some(capture),
                 )
             })?;
     Ok(Read {
@@ -97,7 +97,7 @@ pub(crate) fn quantization<'f>(
                 "qualityQuantization",
                 &context,
                 &mut notes,
-                capture,
+                Some(capture),
             )
         })?;
     Ok(Read {

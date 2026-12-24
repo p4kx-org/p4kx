@@ -15,6 +15,8 @@ use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_mineable_sdk_fixture.rs"]
 mod fixture;
+#[path = "mining_definition_values.rs"]
+pub(crate) mod values;
 
 const TABLE: &str = "/definitions/mineableEntities/rows";
 

@@ -2431,6 +2431,30 @@ resolution and encryption markers. ResourceType group membership demands a separ
 Check owner and dependency coverage before publishing a consumer cache. See
 [selective mining and resource queries](catalog-mining-resource-queries.md).
 
+### Mining and resource values
+
+For a preview, call `parsed.values_only().with_resource_types(selection, cancel, inspect)`.
+The callback receives `catalog_queries::RecordValues` with typed rows, declaration
+availability, physical selection failures and local texts. Use `public_name()`
+and `game_text()` on the same result to resolve its text references.
+
+| Method on `parsed.values_only()` | Data retained |
+| --- | --- |
+| `with_mineable_elements` | Resource links and exact tuning values |
+| `with_mineable_compositions` | Ordered parts, shares and protected deposit labels |
+| `with_mineable_entities` | Physical component positions, signature slots and the selected scan value |
+| `with_mineable_breakables` | Signed piece overrides and replacement pointer states |
+| `with_resource_types` | Nested properties, cargo slots, observed group GUIDs, public names and protected descriptions |
+| `with_mining_global_params` | Mining parameters and the original field arena |
+| `with_refining_processes` | Process labels, protected texts and the original field arena |
+
+All seven methods use the same physical selectors and row order as the checked
+queries. An entity with a signature component still needs the radar layout.
+An ambiguous layout yields no scan value. A resource query reads eligible
+groups once when it first needs memberships. An empty list cannot establish
+that a resource belongs to no group. The result and field origins report
+`unassessed`. Use the checked methods for coverage and encryption markers.
+
 ## Physical Blueprint definitions, tiers and presentation
 
 `with_blueprints` and its `_from`/session forms return complete selected physical Blueprint

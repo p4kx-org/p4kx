@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceValue, StructValue};
+use p4kx_extraction::StructValue;
 
 use crate::CatalogError;
-use crate::catalog_read::{CatalogFields, CatalogRecordContext};
+use crate::catalog_read::CatalogRecordContext;
 use crate::resource_density_source::{
     ResourceDensity, ResourceDensityPayload, ResourceDensitySource, ResourceDensityUnit,
     ResourceDensityUnitPayload, ResourceDensityValue, ResourceMolarMass,
@@ -18,9 +18,9 @@ pub(crate) fn read<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<ResourceDensitySource<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "ResourceTypeDensityType" => {
             fields.check_observed(&[], notes)?;
@@ -51,10 +51,7 @@ pub(crate) fn read<'f>(
     };
     Ok(ResourceDensitySource {
         source_type: fields.source_type()?,
-        payload: payload.map_or_else(
-            || fields.unsupported(notes),
-            |payload| context.selector(&format!("{path}.$type"), SourceValue::Present(payload)),
-        )?,
+        payload: resource_value_read::payload(&fields, payload, notes)?,
     })
 }
 
@@ -63,9 +60,9 @@ fn read_unit<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<ResourceDensityUnit<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "BaseDensityUnit" => {
             fields.check_observed(&[], notes)?;
@@ -91,9 +88,6 @@ fn read_unit<'f>(
     };
     Ok(ResourceDensityUnit {
         source_type: fields.source_type()?,
-        payload: payload.map_or_else(
-            || fields.unsupported(notes),
-            |payload| context.selector(&format!("{path}.$type"), SourceValue::Present(payload)),
-        )?,
+        payload: resource_value_read::payload(&fields, payload, notes)?,
     })
 }

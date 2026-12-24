@@ -1,15 +1,49 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourcedValue, Value};
+use p4kx_extraction::{
+    EvidenceMode, SourceEvidenceError, SourceValue, SourcedValue, StructValue, Value,
+};
 
 use crate::CatalogError;
-use crate::catalog_read::CatalogFields;
+use crate::catalog_read::{CatalogFields, CatalogRecordContext};
 use crate::catalog_record_reference::CatalogRecordReference;
 use crate::resource_float::ResourceFloat32;
 use crate::resource_number::ResourceNumber;
 use crate::resource_raw_policy::{self, ResourceNumberContract};
-use crate::source_fields::FieldError;
+use crate::source_fields::{FieldCapture, FieldError};
+
+/// Keeps nested resource and quality fields in the enclosing Record's read mode.
+pub(crate) fn fields<'read, 'source, 'context>(
+    source: &'read StructValue<'source>,
+    path: &'read str,
+    context: &'read CatalogRecordContext<'context>,
+    capture: Option<&'read dyn FieldCapture<'source>>,
+) -> Result<CatalogFields<'read, 'source, 'context>, CatalogError> {
+    match capture {
+        Some(capture) => CatalogFields::observed(source, path, context, capture),
+        None if context.sources().evidence_mode() == EvidenceMode::ValuesOnly => {
+            Ok(CatalogFields::new(source, path, context))
+        }
+        None => Err(SourceEvidenceError::ForeignEvidence.into()),
+    }
+}
+
+/// Binds a typed resource payload to its concrete source type.
+pub(crate) fn payload<T>(
+    fields: &CatalogFields<'_, '_, '_>,
+    payload: Option<T>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<T>, CatalogError> {
+    payload.map_or_else(
+        || fields.unsupported(notes),
+        |payload| {
+            fields
+                .context()
+                .selector_with(|| fields.location("$type"), SourceValue::Present(payload))
+        },
+    )
+}
 
 /// Required presence of a numeric source field independently of its retained storage width.
 #[derive(Clone, Copy)]
@@ -67,7 +101,8 @@ pub(crate) fn single_number(
         }
         Some(number)
     })?;
-    if let Some(original) = fields.source().field(name)
+    if fields.context().sources().evidence_mode() == EvidenceMode::Checked
+        && let Some(original) = fields.source().field(name)
         && value.value().is_some()
         && !matches!(original, Value::Single(_))
     {
@@ -112,6 +147,9 @@ pub(crate) fn int32_number(
     notes: &mut Vec<FieldError>,
 ) -> Result<SourcedValue<ResourceNumber>, CatalogError> {
     let value = number(fields, name, notes)?;
+    if fields.context().sources().evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(value);
+    }
     let original = fields.source().field(name);
     let valid = matches!(original, Some(Value::Int32(_)))
         || (matches!(presence, NumericPresence::Optional)

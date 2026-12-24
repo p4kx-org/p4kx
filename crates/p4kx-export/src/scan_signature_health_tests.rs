@@ -1,16 +1,37 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::DataForge;
+use p4kx_extraction::{DataForge, EvidenceMode, SourceEvidenceError, SourceUses, SourceValue};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::Kind;
 use crate::export_diagnostic::{ExportDiagnosticCode, ExportSourceRole};
 use crate::export_ledger::SourceDisposition;
+use crate::resource_float::ResourceFloat32;
+use crate::{CatalogError, Kind};
 
 use super::{SignatureSlot, SlotProblem};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn signature_projection_rejects_foreign_inputs_without_evidence() {
+    let own = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    let foreign = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    let slot = SignatureSlot::at(0, 1);
+    for (list, member) in [(&foreign, &own), (&own, &foreign)] {
+        let value = member.value(SourceValue::Present(ResourceFloat32::new(1.0)), &[], false);
+        let signatures = list.value(SourceValue::Present(vec![value]), &[], false);
+        assert!(
+            matches!(
+                slot.project(&signatures, &own),
+                Err(CatalogError::SourceEvidence(
+                    SourceEvidenceError::ForeignEvidence
+                ))
+            ),
+            "the array and selected signature must belong to this projection"
+        );
+    }
+}
 
 #[test]
 fn an_unknown_slot_from_a_readable_source_is_a_projection_warning() -> TestResult {

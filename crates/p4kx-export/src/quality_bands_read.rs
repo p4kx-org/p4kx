@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceValue, StructValue, Value};
+use p4kx_extraction::{EvidenceMode, SourceValue, StructValue, Value};
 
 use crate::CatalogError;
 use crate::catalog_read::{CatalogFields, CatalogRecordContext};
@@ -15,26 +15,27 @@ pub(crate) fn read<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualityQuantizationSource<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     fields.check_observed(&["bands"], notes)?;
+    let checked = context.sources().evidence_mode() == EvidenceMode::Checked;
     let bands = fields.array("bands", notes)?.try_map(|values| {
         values
             .iter()
             .enumerate()
             .map(|(index, value)| {
-                let location = format!("{path}.bands[{index}]");
-                if matches!(value, Value::Null) {
+                let name = format!("bands[{index}]");
+                if checked && matches!(value, Value::Null) {
                     notes.push(fields.invalid(
-                        &format!("bands[{index}]"),
+                        &name,
                         value,
                         "a non-null CraftingQualityQuantizationBand Class value",
                     )?);
                 }
                 fields
-                    .structure_element(&format!("bands[{index}]"), value, notes)?
-                    .try_map(|entry| band(entry, &location, context, notes, capture))
+                    .structure_element(&name, value, notes)?
+                    .try_map(|entry| band(entry, &fields.location(&name), context, notes, capture))
             })
             .collect::<Result<_, CatalogError>>()
     })?;
@@ -46,21 +47,24 @@ fn band<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualityBandSource<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     if source.type_name() != "CraftingQualityQuantizationBand" {
         fields.note_unsupported(notes)?;
+        let unsupported =
+            |name| context.selector_with(|| fields.location(name), SourceValue::Unsupported);
         return Ok(QualityBandSource {
             source_type: fields.source_type()?,
-            start: context.selector(&format!("{path}.start"), SourceValue::Unsupported)?,
-            end: context.selector(&format!("{path}.end"), SourceValue::Unsupported)?,
-            mapped_value: context
-                .selector(&format!("{path}.mappedValue"), SourceValue::Unsupported)?,
+            start: unsupported("start")?,
+            end: unsupported("end")?,
+            mapped_value: unsupported("mappedValue")?,
         });
     }
     fields.check_observed(&["start", "end", "mappedValue"], notes)?;
-    validate_interval(&fields, notes)?;
+    if context.sources().evidence_mode() == EvidenceMode::Checked {
+        validate_interval(&fields, notes)?;
+    }
     Ok(QualityBandSource {
         source_type: fields.source_type()?,
         start: resource_value_read::int32_number(

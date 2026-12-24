@@ -62,6 +62,23 @@ fn with_slots(slots: Vec<TestValue>) -> DataForgeBuilder {
 }
 
 #[test]
+fn values_keep_all_signed_overrides_and_replacement_states() -> TestResult {
+    let (_folder, archive) = common::open(&database(), DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let aliases = CatalogRecordSelection::Guid(common::guid(DUPLICATE).parse()?);
+    parsed.with_mineable_breakables(aliases, None, |checked| -> TestResult {
+        parsed
+            .values_only()
+            .with_mineable_breakables(aliases, None, |values| {
+                crate::catalog_mineable_sdk::values::check(&checked, &values)
+            })?
+    })??;
+    Ok(())
+}
+
+#[test]
 fn a_physical_selector_keeps_the_mineable_owner_policy() -> TestResult {
     let database = database().record(entity(
         TARGET + 2,

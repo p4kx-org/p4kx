@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::iter;
+
 use p4kx_extraction::{
-    CancelToken, Record, RecordTree, SourceUse, SourceUseRole, SourceUses, SourceValue,
-    SourcedValue, TreeBuilder, Value,
+    CancelToken, EvidenceMode, Record, RecordTree, SourceUse, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue, TreeBuilder, Value,
 };
 use rayon::prelude::*;
 
@@ -45,16 +47,18 @@ impl SlotProblem {
     }
 }
 
-/// The slot of an entity's `signatures` that holds the scan signature.
-///
-/// The `signatureTypeParams` array of the `RadarSystemGlobalParams` Record has one entry per slot
-/// of `signatures`; the slot whose `displayName` is `@hud_scanning_info_rs_signature` is the scan
-/// signature. The index only applies to an entity whose `signatures` has as many slots as the
-/// array has entries.
+/// The radar slot named by the scan signature key.
+/// The index applies only when the entity and radar declaration have the same slot count.
 #[derive(Debug, Clone)]
 pub(crate) struct SignatureSlot {
     layout: Option<(usize, usize)>,
     selector: Option<SourceUse>,
+}
+
+struct ScanSample<'read> {
+    value: f32,
+    selected: &'read SourcedValue<ResourceFloat32>,
+    nonzero: &'read SourcedValue<ResourceFloat32>,
 }
 
 type CatalogSlotRead<'f> = (
@@ -97,6 +101,24 @@ impl SignatureSlot {
         cancel: Option<&CancelToken>,
     ) -> Result<CatalogSlotRead<'f>, CatalogError> {
         Self::read_observed(records, Some(input), cancel)
+    }
+
+    /// Only a single readable radar declaration can select a signature slot.
+    pub(crate) fn read_values(
+        records: &[Record<'_>],
+        input: &OriginalCatalogInput<'_, '_>,
+    ) -> Result<Self, CatalogError> {
+        let [record] = records else {
+            return Ok(Self::unknown());
+        };
+        let Ok(tree) = TreeBuilder::new().build(record) else {
+            return Ok(Self::unknown());
+        };
+        input.record_scope(record, &tree)?;
+        Ok(Self {
+            layout: Self::of_tree(&tree).ok(),
+            selector: None,
+        })
     }
 
     fn read_observed<'f>(
@@ -246,6 +268,24 @@ impl SignatureSlot {
         signatures: &SourcedValue<Vec<SourcedValue<ResourceFloat32>>>,
         sources: &SourceUses,
     ) -> Result<SourcedValue<f32>, CatalogError> {
+        let slots = signatures.value().and_then(|values| {
+            self.layout
+                .filter(|(_, count)| *count == values.len())
+                .map(|(index, _)| (values, index))
+        });
+        let sample = match slots {
+            Some((values, index)) => ScanSample::read(values, index)?,
+            None => None,
+        };
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            let members = slots.into_iter().flat_map(|(values, _)| values);
+            let origins = iter::once(signatures.origin()).chain(members.map(SourcedValue::origin));
+            sources.origin_with_origins(origins, false)?;
+            let value = sample.map_or(SourceValue::Absent, |sample| {
+                SourceValue::Present(sample.value)
+            });
+            return Ok(sources.value(value, &[], false));
+        }
         let Some(selector) = &self.selector else {
             return Ok(sources.add_value_origins(
                 sources.value(SourceValue::Absent, &[], false),
@@ -254,29 +294,18 @@ impl SignatureSlot {
         };
         let selector_origin = sources.origin(std::slice::from_ref(selector), true);
         let shape = [signatures.origin(), &selector_origin];
-        let values = signatures.value().and_then(|values| {
-            self.layout
-                .filter(|(_, count)| *count == values.len())
-                .map(|(index, _)| (values, index))
-        });
-        let Some((values, index)) = values else {
+        let Some((values, _)) = slots else {
             return Ok(sources.value_with_origins(SourceValue::Absent, &shape)?);
         };
-        let selected = values
-            .get(index)
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let nonzero = values.iter().find(|value| {
-            value
-                .value()
-                .and_then(ResourceFloat32::finite)
-                .is_some_and(|value| value != 0.0)
-        });
-        if let (Some(value), Some(nonzero)) =
-            (selected.value().and_then(ResourceFloat32::finite), nonzero)
-        {
+        if let Some(sample) = sample {
             return Ok(sources.value_with_origins(
-                SourceValue::Present(value),
-                &[shape[0], shape[1], selected.origin(), nonzero.origin()],
+                SourceValue::Present(sample.value),
+                &[
+                    shape[0],
+                    shape[1],
+                    sample.selected.origin(),
+                    sample.nonzero.origin(),
+                ],
             )?);
         }
         let mut evidence = Vec::from(shape);
@@ -293,6 +322,30 @@ impl SignatureSlot {
             return None;
         }
         signatures.get(index).copied()
+    }
+}
+
+impl<'read> ScanSample<'read> {
+    fn read(
+        values: &'read [SourcedValue<ResourceFloat32>],
+        index: usize,
+    ) -> Result<Option<Self>, CatalogError> {
+        let selected = values
+            .get(index)
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let Some(value) = selected.value().and_then(ResourceFloat32::finite) else {
+            return Ok(None);
+        };
+        let nonzero = values.iter().find(|slot| {
+            slot.value()
+                .and_then(ResourceFloat32::finite)
+                .is_some_and(|value| value != 0.0)
+        });
+        Ok(nonzero.map(|nonzero| Self {
+            value,
+            selected,
+            nonzero,
+        }))
     }
 }
 
