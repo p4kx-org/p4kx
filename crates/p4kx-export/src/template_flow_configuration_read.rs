@@ -21,7 +21,12 @@ pub(crate) fn read<'scope, 'read, 'source>(
     plan: &TemplatePlan<'_, 'scope, 'read, 'source>,
     owner_kind: FlowOwnerKind,
 ) -> Result<(Vec<MissionFlowConfiguration>, Vec<MissionFlowRef>), CatalogError> {
-    project(members, plan, owner_kind, DeclarationOutput::Both)
+    let output = if members.fields().collects_evidence() {
+        DeclarationOutput::Both
+    } else {
+        DeclarationOutput::Links
+    };
+    project(members, plan, owner_kind, output)
 }
 
 pub(crate) fn project<'scope, 'read, 'source>(

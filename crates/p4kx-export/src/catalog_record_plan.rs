@@ -26,7 +26,7 @@ mod record_owner;
 
 pub(in crate::build::catalog_queries) use batches::BatchedOwners;
 pub(in crate::build::catalog_queries) use record_owner::{
-    OrderedOwnerPlan, read_owner, rule_allows,
+    LocalizedOwners, OrderedOwnerPlan, read_owner, rule_allows,
 };
 
 use entity_candidates::entity_candidates;

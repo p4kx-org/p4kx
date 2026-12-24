@@ -33,7 +33,7 @@ pub use crate::template_definition::TemplateDefinition;
 mod owner_definitions;
 #[path = "mission_definition_read.rs"]
 mod read;
-pub(super) use owner_definitions::{admits, plan as owner_plan, read_owners};
+pub(super) use owner_definitions::{admits, plan as owner_plan};
 #[path = "mission_owner_definition_visit.rs"]
 pub mod owner_visit;
 

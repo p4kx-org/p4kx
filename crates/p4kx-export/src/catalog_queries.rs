@@ -13,13 +13,12 @@ pub(crate) mod sdk_scope;
 mod asset_query;
 pub use asset_query::AssetReadError;
 
-#[path = "blueprint_query.rs"]
-mod blueprints;
-
 #[path = "blueprint_category_query.rs"]
 mod blueprint_categories;
 #[path = "blueprint_category_list_query.rs"]
 mod blueprint_category_lists;
+#[path = "blueprint_query.rs"]
+mod blueprints;
 #[path = "catalog_record_selection.rs"]
 mod record_selection;
 #[path = "unlocalized_record_query.rs"]
@@ -29,7 +28,6 @@ pub use record_selection::{CatalogRecordCoverage, CatalogRecordSelection};
 
 #[path = "cargo_manifest_query.rs"]
 pub mod cargo_manifests;
-
 #[path = "commodity_query.rs"]
 pub mod commodities;
 #[path = "loot_query.rs"]
@@ -43,12 +41,12 @@ pub use self::equipment::factions;
 pub mod item_recovery;
 #[path = "law_query.rs"]
 pub mod law;
-
 #[path = "medical_tier_query.rs"]
 pub mod medical;
 
 #[path = "contract_query.rs"]
 mod contracts;
+pub use contracts::BoardCandidateValues;
 pub use contracts::{
     AutoSpawnSettings, AutoSpawns, BlueprintReward, BlueprintSource, BoardCandidateSnapshot,
     BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage, CandidateFailure,
@@ -88,7 +86,6 @@ pub use query_build::QueryBuild;
 
 #[path = "contract_generator_query.rs"]
 mod contract_generators;
-
 #[path = "gameplay_property_query.rs"]
 mod gameplay_properties;
 #[path = "harvest_provider_query.rs"]
@@ -120,6 +117,9 @@ mod location_entity_declarations;
 pub mod location_vocabulary;
 #[path = "mission_broker_context_query.rs"]
 pub mod mission_broker_context;
+#[path = "mission_context_query.rs"]
+mod mission_context;
+pub use mission_context::{MissionContextRow, MissionContextValues};
 #[path = "mission_definition_query.rs"]
 pub mod mission_definitions;
 #[path = "mission_locality_query.rs"]

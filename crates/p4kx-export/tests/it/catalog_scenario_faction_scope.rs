@@ -237,3 +237,26 @@ fn a_faction_selected_alongside_its_scenario_retains_the_complete_original_field
     );
     Ok(())
 }
+
+#[test]
+fn scenario_values_preserve_resolved_and_dangling_faction_links() -> TestResult {
+    use p4kx_export::catalog_queries::{
+        CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    };
+    for target in [REPUTATION, ABSENT_REPUTATION] {
+        let (_folder, archive) = fixture::open(&database(target), DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let all = CatalogRecordSelection::All;
+        parsed
+            .values_only()
+            .with_contract_scenarios(all, None, |values| -> TestResult {
+                assert_eq!(values.rows.len(), 1, "selected scenario");
+                parsed.with_contract_scenarios(all, None, |checked| {
+                    crate::sdk_marker_values::check(&checked.rows, &values.rows)
+                })?
+            })??;
+    }
+    Ok(())
+}

@@ -10,6 +10,7 @@ use super::read::selection::{Action, SelectionError};
 use super::{FailedDependencies, Piece, RewardDependency};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalReferenceObservation, RewardRead};
+use crate::record_observation::RecordObservation;
 use crate::resource_integer::ResourceInt64;
 use crate::{CatalogError, CatalogReadFailure, ExportAccountingError};
 
@@ -81,6 +82,19 @@ fn read_reward<'source>(
     failures: &mut Vec<CatalogReadFailure<'source>>,
     incomplete_fields: &mut Vec<u32>,
 ) -> Result<RewardRead, CatalogError> {
+    if !input.collects_evidence() {
+        crate::catalog_query_session::checkpoint(cancel)?;
+        let admission = RecordObservation::project(input, record)?;
+        return match trees.build(record) {
+            Ok(tree) => RewardRead::from_tree(input, &admission, &tree, cancel),
+            Err(error) => {
+                let failure = CatalogReadFailure::of(record, &error);
+                let reward = RewardRead::failed(input, &admission, &failure)?;
+                failures.push(failure);
+                Ok(reward)
+            }
+        };
+    }
     let observed = read::read(
         trees,
         record,

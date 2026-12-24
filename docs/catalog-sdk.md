@@ -1449,6 +1449,10 @@ assessing their source origins or dependency coverage.
 | `with_contract_summaries` | Physical Generator owners | `ContractSummaryValues` |
 | `with_contract_summary` | One logical `ContractKey` | `ContractSummaryValues` |
 | `with_contract_summaries_and_ship_spawns` | Physical Generator owners | `ContractSummaryValuesWithShipSpawns` |
+| `with_board_candidates` | Physical board owners and all summaries | `BoardCandidateValues` |
+| `with_contract_scenarios` | Physical scenario owners | `OwnedRecordValues<ContractScenario>` |
+| `with_contract_template_context` | Physical Template owners | `ContractTemplateContextValues` |
+| `with_mission_broker_context` | Physical Broker owners | `MissionBrokerContextValues` |
 
 Pass the selection, cancellation token and callback as for the checked query.
 Physical queries still resolve global winners. A losing owner supplies no rows
@@ -1983,6 +1987,16 @@ canonical Tag-domain ancestry survey. Local, null and dangling references preser
 their original states. Check selection omissions and partial reads in `coverage` and
 the separate contextual and Tag failure lists. A readable owner can retain a partial
 context row in the query and in a diagnostic Catalog.
+
+For a preview, use `parsed.values_only().with_contract_template_context` or
+`parsed.values_only().with_mission_broker_context` with the same arguments.
+Both return the original arenas, `owner()` lookup, pools and localized texts.
+Each `MissionContextRow` exposes the context as `row.value`. Its serialized
+fields include `"evidence": "unassessed"` even for a Broker with no contextual fields.
+Check `selection`, `contextual_failures` and `tag_failures` for observed problems.
+Brokers also report `reward_failures`. An empty list cannot establish completeness.
+Both modes decode one owner at a time and open locales only for readable owners.
+The returned rows and arenas remain in memory for the callback.
 
 Scenario rows expose the original field arena. Module rows expose exact module type, property,
 location acquisition, spawn and variable declarations. The typed views preserve original slot
@@ -3167,6 +3181,13 @@ Call `snapshot.item_reward(row, link)` for the item rewards referenced by that
 summary. The shared table resolves the reward's entity reference, amount, outcome
 flags and delivery settings. The [CLI response](cli-json.md#board-candidates)
 serializes the same snapshot.
+
+For an unassessed SDK read, call
+`parsed.values_only().with_board_candidates(selection, cancel, inspect)`.
+Resolve the indices in `notice`, `career` and `unassigned_career` against
+`values.summaries.rows`. Use the lookups on `values.summaries` for linked
+records. The physical selection applies only to boards. Read `board_selection`
+and `summaries.selection` separately for observed omissions.
 
 ### Installed mission board and contract scope queries
 
@@ -5221,6 +5242,11 @@ A scoped query opens only the selected scenario bodies and their reached compati
 Faction bodies. Completion pointers, BlueprintPool targets and periodic scenario References
 retain their authored structure or target headers without opening target Records for those links.
 Check selection and field coverage before interpreting an empty response.
+
+Use `parsed.values_only().with_contract_scenarios(selection, cancel, inspect)`
+for the same physical rows, tier order and reached Faction links without
+field assessment. The result retains physical failures in `selection` and
+reports `EvidenceStatus::Unassessed`.
 
 ## Facility placements from a Loadout
 

@@ -25,38 +25,44 @@ impl<'source> OriginalReferenceObservation<'_, '_, '_, 'source> {
         let context = input.record_context(&record)?;
         let name = record.stored_name();
         let source_type = record.type_name();
-        let mut inputs = vec![
-            self.caller()
-                .observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
-        ];
-        inputs.push(context.observe_header(
-            RecordHeaderField::RecordName,
-            match &name {
-                Ok(RecordText::Present(_)) => SourceUseRole::Payload,
-                Ok(_) => SourceUseRole::Selector,
-                Err(_) => SourceUseRole::Attempted,
-            },
-        )?);
-        inputs.push(context.observe_header(
-            RecordHeaderField::SourceType,
-            if source_type.is_ok() {
-                SourceUseRole::Selector
-            } else {
-                SourceUseRole::Attempted
-            },
-        )?);
+        let checked = input.collects_evidence();
+        let mut inputs = Vec::new();
+        self.caller()
+            .push_selector(OriginalValuePart::Value, &mut inputs)?;
+        if checked || name.is_err() {
+            inputs.push(context.observe_header(
+                RecordHeaderField::RecordName,
+                match &name {
+                    Ok(RecordText::Present(_)) => SourceUseRole::Payload,
+                    Ok(_) => SourceUseRole::Selector,
+                    Err(_) => SourceUseRole::Attempted,
+                },
+            )?);
+        }
+        if checked || source_type.is_err() {
+            inputs.push(context.observe_header(
+                RecordHeaderField::SourceType,
+                if source_type.is_ok() {
+                    SourceUseRole::Selector
+                } else {
+                    SourceUseRole::Attempted
+                },
+            )?);
+        }
         let (value, error) = match (name, source_type) {
             (Ok(name), Ok(source_type)) => {
-                inputs.push(
-                    context
-                        .observe_header(RecordHeaderField::RecordName, SourceUseRole::Conversion)?,
-                );
+                if checked {
+                    inputs.push(context.observe_header(
+                        RecordHeaderField::RecordName,
+                        SourceUseRole::Conversion,
+                    )?);
+                }
                 let name = name.fold(|| "", || "", |name| name);
                 (SourceValue::Present(class_name(name, source_type)), None)
             }
             (Err(error), _) | (_, Err(error)) => (SourceValue::Unreadable, Some(error)),
         };
-        let complete = error.is_none();
+        let complete = checked && error.is_none();
         Ok(OriginalRecordName {
             record,
             name: OriginalDatum::observed(value, inputs, complete),

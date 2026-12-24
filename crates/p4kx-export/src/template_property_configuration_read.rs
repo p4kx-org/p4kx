@@ -19,7 +19,12 @@ pub(crate) fn read<'scope, 'read, 'source>(
     objectives: &[TemplateObjectiveSelection<'_, 'scope, 'read, 'source>],
     kind: FlowOwnerKind,
 ) -> Result<(Vec<MissionPropertyConfiguration>, Vec<MissionPropertyRef>), CatalogError> {
-    project(members, objectives, kind, DeclarationOutput::Both)
+    let output = if members.fields().collects_evidence() {
+        DeclarationOutput::Both
+    } else {
+        DeclarationOutput::Links
+    };
+    project(members, objectives, kind, output)
 }
 
 pub(crate) fn project<'scope, 'read, 'source>(

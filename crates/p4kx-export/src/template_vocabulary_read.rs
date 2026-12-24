@@ -184,7 +184,9 @@ impl<'fields, 'scope, 'read, 'source> VocabularyReader<'_, 'fields, 'scope, 'rea
             },
             readable,
         )?;
-        value.contribute(fact.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+        if fact.collects_evidence() {
+            value.contribute(fact.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+        }
         self.rows.push(TemplateVocabularyProjection {
             source: self.members.value_ref(fact)?,
             meaning: value.into_cell(self.members.fields().sources()),

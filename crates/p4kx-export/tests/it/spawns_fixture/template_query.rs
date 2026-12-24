@@ -8,6 +8,7 @@ use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::contract_template_context::ContractTemplateContextSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord};
@@ -51,6 +52,7 @@ fn template_context_retains_only_selected_canonical_spawn_pools() -> TestResult 
     );
 
     parsed.with_contract_template_context(CatalogRecordSelection::All, None, |snapshot| {
+        check_values(&parsed, &snapshot)?;
         assert_eq!(snapshot.coverage.skipped_leftovers, 1);
         check_pools(&snapshot, &all.markers, None)
     })??;
@@ -218,4 +220,93 @@ pub(super) fn template(guid: u128, name: &str, weight: i32) -> TestRecord {
             location("Location", "", Some((1, weight))),
         ]),
     )
+}
+
+fn check_values(
+    parsed: &ParsedCatalogQueries<'_>,
+    checked: &ContractTemplateContextSnapshot<'_>,
+) -> TestResult {
+    parsed.values_only().with_contract_template_context(
+        CatalogRecordSelection::All,
+        None,
+        |values| -> TestResult {
+            assert!(
+                values.reward_failures.is_empty(),
+                "templates do not consume Broker rewards"
+            );
+            assert_eq!(
+                values.available_languages, checked.available_languages,
+                "locale reads"
+            );
+            assert_eq!(
+                values.localization_notes, checked.localization_notes,
+                "locale diagnostics"
+            );
+            for row in &values.rows {
+                let owner = values
+                    .owner(row.value.template())
+                    .ok_or("physical context owner")?;
+                assert_eq!(
+                    owner.header().guid().origin().evidence_mode(),
+                    p4kx_extraction::EvidenceMode::ValuesOnly,
+                    "unassessed owner"
+                );
+            }
+            super::context_values::check(
+                &values,
+                (
+                    &checked.owners,
+                    &checked.rows,
+                    &checked.ship_spawns,
+                    &checked.npc_spawns,
+                    &checked.entity_spawns,
+                    &checked.location_queries,
+                    &checked.game_texts,
+                ),
+                &checked.coverage,
+                &checked.contextual_failures,
+                checked.tag_ancestry_surveyed,
+                &checked.tag_failures,
+            )
+        },
+    )?
+}
+
+#[test]
+fn empty_context_skips_locales_and_does_not_change_subsequent_checks() -> TestResult {
+    let fixture = fixture()?;
+    let session = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let missing = CatalogRecordSelection::RecordIndex(u32::MAX);
+    let cancel = p4kx_extraction::CancelToken::new();
+    let result =
+        parsed
+            .values_only()
+            .with_contract_template_context(missing, Some(&cancel), |values| {
+                assert!(values.owners.is_empty(), "no selected owners");
+                assert!(values.available_languages.is_empty(), "no locale inputs");
+                assert!(!values.tag_ancestry_surveyed, "no Tag survey");
+                cancel.cancel();
+            });
+    assert!(
+        matches!(result, Err(p4kx_export::CatalogError::Cancelled)),
+        "outer cancellation"
+    );
+    parsed.with_contract_template_context(
+        CatalogRecordSelection::All,
+        None,
+        |checked| -> TestResult {
+            let owner = checked.owners.first().ok_or("checked Template")?;
+            assert_eq!(
+                owner.header().guid().origin().evidence_mode(),
+                p4kx_extraction::EvidenceMode::Checked,
+                "per-query mode"
+            );
+            Ok(())
+        },
+    )?
 }
