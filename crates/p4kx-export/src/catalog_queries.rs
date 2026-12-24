@@ -46,38 +46,37 @@ pub mod medical;
 
 #[path = "contract_query.rs"]
 mod contracts;
-pub use contracts::BoardCandidateValues;
 pub use contracts::{
     AutoSpawnSettings, AutoSpawns, BlueprintReward, BlueprintSource, BoardCandidateSnapshot,
-    BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage, CandidateFailure,
-    CandidateLocalizationNote, CareerCandidates, CatalogRecordFailure, ClassFilter, ClassTarget,
-    ClassTargets, ClueDetails, ClueItemDetails, CompletionRequirement, ContractBase,
-    ContractBoardIndex, ContractCooldown, ContractDependencyCoverage, ContractDiagnosticExample,
-    ContractEntry, ContractFaction, ContractFacts, ContractKey, ContractLocationSet,
-    ContractLocationSlot, ContractOccurrence, ContractQueryCoverage, ContractQueryDiagnostic,
-    ContractSnapshot, ContractSummaries, ContractSummariesWithShipSpawns, ContractSummary,
-    ContractSummaryValues, ContractSummaryValuesWithShipSpawns, ContractValueSelection,
-    ContractValues, ContractWithTitles, CooldownLayers, DefinitionReference, DependentProperty,
-    EntitySpawnGroup, EntitySpawnOption, EntitySpawnPool, EntitySpawnSlot, FactLayer,
-    FactionFilter, FixedReward, FloatOption, FunctionFilter, FunctionTarget, FunctionTargets,
-    GiverFaction, GiverSource, HaulingItem, HaulingItemKind, HaulingOrder, HaulingRequirement,
-    HaulingSource, Hostility, IntegerOption, Investigation, InvestigationClue,
-    InvestigationClueItem, InvestigationLocation, InvestigationName, InvestigationNameSource,
-    InvestigationSuspect, ItemToken, ItemTokenOutcome, LayeredFacts, LocationCondition,
-    LocationCount, LocationOverride, LocationPrerequisite, LocationQuery, LocationQueryLink,
-    MissionItemGap, MissionPropertyDeclaration, MissionPropertySet, MissionPropertyText,
-    MissionReward, MissionTitles, NpcSpawnGroup, NpcSpawnName, NpcSpawnOption, NpcSpawnPool,
-    OfferedAt, OptionMetadata, OtherLocationFilter, OwnedReference, OwnedReferenceStatus,
-    PickupPlace, ProjectedMissionText, PropertyReference, PropertyReferenceStatus, PropertyTarget,
-    PropertyTargets, PropertyValue, PublishedNpcPool, RelativeLocationFilter, RelativeTarget,
-    ReputationGain, RequiredIntro, ScopedLocation, ShadowedContract, ShipSpawnGroup,
-    ShipSpawnOption, ShipSpawnPool, ShipSpawnSlot, SizeFilter, SizeTarget, SizeTargets,
-    SourcePointer, SourceTagList, SpawnClosetSearchOptions, SpawnInventoryItem, SpawnLevel,
-    SpawnPoolLink, SpawnTagText, StandingLevel, StandingRequirement, Stated, StringOption,
-    TagOption, TagPaths, TagTerm, TimeTrialSplit, with_board_candidates,
-    with_board_candidates_from, with_contract, with_contract_from, with_contract_summaries,
-    with_contract_summaries_from, with_contract_summary, with_contract_summary_from,
-    with_contracts, with_contracts_from,
+    BoardCandidateValues, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
+    CandidateFailure, CandidateLocalizationNote, CareerCandidates, CatalogRecordFailure,
+    ClassFilter, ClassTarget, ClassTargets, ClueDetails, ClueItemDetails, CompletionRequirement,
+    ContractBase, ContractBoardIndex, ContractCooldown, ContractDependencyCoverage,
+    ContractDiagnosticExample, ContractEntry, ContractFaction, ContractFacts, ContractKey,
+    ContractLocationSet, ContractLocationSlot, ContractOccurrence, ContractQueryCoverage,
+    ContractQueryDiagnostic, ContractSnapshot, ContractSummaries, ContractSummariesWithShipSpawns,
+    ContractSummary, ContractSummaryValues, ContractSummaryValuesWithShipSpawns,
+    ContractValueSelection, ContractValues, ContractWithTitles, CooldownLayers,
+    DefinitionReference, DependentProperty, EntitySpawnGroup, EntitySpawnOption, EntitySpawnPool,
+    EntitySpawnSlot, FactLayer, FactionFilter, FixedReward, FloatOption, FunctionFilter,
+    FunctionTarget, FunctionTargets, GiverFaction, GiverSource, HaulingItem, HaulingItemKind,
+    HaulingOrder, HaulingRequirement, HaulingSource, Hostility, IntegerOption, Investigation,
+    InvestigationClue, InvestigationClueItem, InvestigationLocation, InvestigationName,
+    InvestigationNameSource, InvestigationSuspect, ItemToken, ItemTokenOutcome, LayeredFacts,
+    LocationCondition, LocationCount, LocationOverride, LocationPrerequisite, LocationQuery,
+    LocationQueryLink, MissionItemGap, MissionPropertyDeclaration, MissionPropertySet,
+    MissionPropertyText, MissionReward, MissionTitles, NpcSpawnGroup, NpcSpawnName, NpcSpawnOption,
+    NpcSpawnPool, OfferedAt, OptionMetadata, OtherLocationFilter, OwnedReference,
+    OwnedReferenceStatus, PickupPlace, ProjectedMissionText, PropertyReference,
+    PropertyReferenceStatus, PropertyTarget, PropertyTargets, PropertyValue, PublishedNpcPool,
+    RelativeLocationFilter, RelativeTarget, ReputationGain, RequiredIntro, ScopedLocation,
+    ShadowedContract, ShipSpawnGroup, ShipSpawnOption, ShipSpawnPool, ShipSpawnSlot, SizeFilter,
+    SizeTarget, SizeTargets, SourcePointer, SourceTagList, SpawnClosetSearchOptions,
+    SpawnInventoryItem, SpawnLevel, SpawnPoolLink, SpawnTagText, StandingLevel,
+    StandingRequirement, Stated, StringOption, TagOption, TagPaths, TagTerm, TimeTrialSplit,
+    with_board_candidates, with_board_candidates_from, with_contract, with_contract_from,
+    with_contract_summaries, with_contract_summaries_from, with_contract_summary,
+    with_contract_summary_from, with_contracts, with_contracts_from,
 };
 
 #[path = "catalog_query_build.rs"]
@@ -151,7 +150,8 @@ pub mod slot_owner;
 mod slot_values;
 pub(super) mod values_only;
 pub use values_only::{
-    ArchiveValuesOnly, OwnedRecordValues, RecordValues, ValueSelection, ValuesOnly,
+    ArchiveValuesOnly, ClientProfileValues, OwnedRecordValues, RecordValues, ValueSelection,
+    ValuesOnly,
 };
 
 #[path = "starmap_placement_query.rs"]

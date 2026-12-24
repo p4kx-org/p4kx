@@ -15,6 +15,10 @@ use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::texts::TextSources;
 
+#[path = "client_profile_values.rs"]
+mod client_profile_values;
+pub use client_profile_values::ClientProfileValues;
+
 /// A borrowed Archive view that skips optional evidence on each read.
 #[must_use]
 pub struct ArchiveValuesOnly<'archive> {

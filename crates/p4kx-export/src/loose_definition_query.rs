@@ -4,8 +4,7 @@
 use std::time::UNIX_EPOCH;
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, EvidenceStatus, FieldOrigin, ProvenanceMode,
-    SourceInventory,
+    Archive, Build, CancelToken, EvidenceStatus, FieldOrigin, ProvenanceMode, SourceInventory,
 };
 
 use super::ParsedCatalogQueries;
@@ -187,7 +186,7 @@ pub(super) fn read_archive_values<Row>(
         &CatalogOptions<'_>,
     ) -> Result<CatalogTable<Row>, CatalogError>,
 ) -> Result<LooseDefinitionValues<Row>, CatalogError> {
-    watched(archive, cancel, || {
+    catalog_query_session::watched(archive, cancel, || {
         with_entry_values(archive, |capture| {
             let (table, ledger) = project(archive, cancel, |ledger, options| {
                 read_rows(capture, ledger, options)
@@ -259,7 +258,7 @@ pub(super) fn read_with_provenance_mode<Row>(
         &CatalogOptions<'_>,
     ) -> Result<CatalogTable<Row>, CatalogError>,
 ) -> Result<LooseDefinitionSnapshot<Row>, CatalogError> {
-    watched(archive, cancel, || {
+    catalog_query_session::watched(archive, cancel, || {
         with_entry_capture_mode(archive, provenance_mode, |capture| {
             let (table, ledger) = project(archive, cancel, |ledger, options| {
                 read_rows(capture, ledger, options)
@@ -267,20 +266,6 @@ pub(super) fn read_with_provenance_mode<Row>(
             finish(archive, capture, selection, cancel, kind, table, ledger)
         })
     })
-}
-
-fn watched<T>(
-    archive: &Archive,
-    cancel: Option<&CancelToken>,
-    read: impl FnOnce() -> Result<T, CatalogError>,
-) -> Result<T, CatalogError> {
-    catalog_query_session::checkpoint(cancel)?;
-    let watch = ArchiveWatch::new(archive);
-    watch.check()?;
-    let snapshot = read();
-    watch.check()?;
-    catalog_query_session::checkpoint(cancel)?;
-    snapshot
 }
 
 pub(super) fn finish<Row>(

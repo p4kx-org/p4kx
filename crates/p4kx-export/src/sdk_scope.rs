@@ -38,7 +38,7 @@ impl Activity {
     }
 }
 
-pub(super) fn observe<T>(
+pub(crate) fn observe<T>(
     query: impl FnOnce() -> Result<T, CatalogError>,
 ) -> Result<(T, Vec<Activity>), Box<dyn Error>> {
     let previous = TRACE.replace(Some(Vec::new()));
