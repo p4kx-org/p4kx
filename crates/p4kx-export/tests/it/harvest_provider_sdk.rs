@@ -6,8 +6,8 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode};
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, InputScope, PhysicalSourceKind,
-    SourceLocation,
+    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, EvidenceStatus, InputScope,
+    PhysicalSourceKind, SourceLocation,
 };
 
 use serde_json::{Value, json};
@@ -38,6 +38,27 @@ fn provider_queries_match_the_canonical_source_link_and_skip_placements() -> Tes
     )?;
     let all = session.read_harvestable_provider_presets(CatalogRecordSelection::All, None)?;
     assert_marker_inventory(&all.source_inventory);
+    let parsed = session.parsed(None)?;
+    let values = parsed
+        .values_only()
+        .read_harvestable_provider_presets(CatalogRecordSelection::All, None)?;
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "provider reads are unassessed"
+    );
+    crate::sdk_marker_values::check(&all.rows, &values.rows)?;
+    assert_eq!(
+        values.selection.unreadable_headers, all.coverage.unreadable_headers,
+        "header failures"
+    );
+    assert_eq!(
+        values.selection.unreadable_bodies, all.coverage.unreadable_bodies,
+        "body failures"
+    );
+    assert_eq!(
+        values.selection.skipped_leftovers, all.coverage.skipped_leftovers,
+        "excluded leftovers"
+    );
     let expected = catalog.markers[PROVIDERS]
         .as_array()
         .ok_or("provider rows in Catalog")?;
@@ -126,6 +147,11 @@ fn verify_selected_providers(session: &CatalogQuerySession<'_>, expected: &Value
     ] {
         let selected = session.read_harvestable_provider_presets(selection, None)?;
         assert_marker_inventory(&selected.source_inventory);
+        let values = session
+            .parsed(None)?
+            .values_only()
+            .read_harvestable_provider_presets(selection, None)?;
+        crate::sdk_marker_values::check(&selected.rows, &values.rows)?;
         let [row] = selected.rows.as_slice() else {
             return Err("one selected provider".into());
         };
@@ -140,8 +166,18 @@ fn verify_selected_providers(session: &CatalogQuerySession<'_>, expected: &Value
         );
     }
 
+    let parsed = session.parsed(None)?;
     let cancel = CancelToken::default();
     cancel.cancel();
+    assert!(
+        matches!(
+            parsed
+                .values_only()
+                .read_harvestable_provider_presets(CatalogRecordSelection::All, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ),
+        "cancelled provider values are discarded"
+    );
     assert!(
         matches!(
             session.read_harvestable_provider_presets(

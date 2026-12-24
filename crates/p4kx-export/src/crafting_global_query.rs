@@ -19,7 +19,8 @@ pub use snapshot::CraftingGlobalSnapshot;
 #[path = "crafter_station_query.rs"]
 mod stations;
 pub use crate::catalog_queries::equipment::{
-    CrafterHost, CrafterHostSnapshot, read_crafter_hosts, read_crafter_hosts_from,
+    CrafterHost, CrafterHostSnapshot, CrafterHostValues, read_crafter_hosts,
+    read_crafter_hosts_from,
 };
 pub(in crate::build::catalog_queries) use stations::read_station;
 pub use stations::{

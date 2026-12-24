@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::crafting;
+use p4kx_export::catalog_queries::crafting::{self, CraftingGlobalSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceValueState, SourcedValue};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, EvidenceStatus, SourceValueState, SourcedValue,
+};
 use serde_json::Value;
 
 use super::{fixture, walk};
@@ -58,10 +60,35 @@ fn crafting_globals_getters_match_actual_canonical_rows_in_all_origin_states() -
                     "each original array has its own marker"
                 );
             }
+            verify_global_values(&session, &snapshot)?;
             walk::snapshot(&snapshot, &catalog)
         })??;
     }
     Ok(())
+}
+
+fn verify_global_values(
+    session: &CatalogQuerySession<'_>,
+    checked: &CraftingGlobalSnapshot<'_>,
+) -> TestResult {
+    let parsed = session.parsed(None)?;
+    parsed.values_only().with_crafting_global_params(
+        CatalogRecordSelection::All,
+        None,
+        |values| {
+            assert!(
+                matches!(values.evidence, EvidenceStatus::Unassessed),
+                "no origin or dependency proof"
+            );
+            assert_eq!(values.build.as_ref(), checked.build(), "owner build");
+            assert_eq!(
+                values.selection.unreadable_bodies,
+                checked.coverage().unreadable_bodies,
+                "physical body failures"
+            );
+            crate::sdk_marker_values::check(checked.rows(), &values.rows)
+        },
+    )?
 }
 
 #[test]
@@ -146,6 +173,17 @@ fn crafting_global_cancellation_never_publishes_outer_success() -> TestResult {
     assert!(
         matches!(result, Err(CatalogError::Cancelled)),
         "post-callback outer cancellation"
+    );
+    let parsed = session.parsed(None)?;
+    let cancel = CancelToken::new();
+    let result = parsed.values_only().with_crafting_global_params(
+        CatalogRecordSelection::All,
+        Some(&cancel),
+        |_| cancel.cancel(),
+    );
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)),
+        "values-only callback cancellation propagates"
     );
     Ok(())
 }

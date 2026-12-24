@@ -5,13 +5,14 @@ use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, So
 
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_queries::unlocalized_record_query::plan::{self, Owner, Plan};
+use crate::catalog_queries::unlocalized_record_query::record_family;
+use crate::catalog_queries::values_only::Batch;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection,
 };
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{self, CatalogQuerySession};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::industry_modules::crafter_definition;
 use crate::record_observation::RecordObservation;
@@ -90,55 +91,36 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies selected original crafting stations from the parsed DataForge.
-    ///
-    /// # Errors
-    /// Returns the errors of `with_crafters`.
-    pub fn with_crafters<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(CrafterSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(with_crafters, CrafterSnapshot, CrafterDefinition, project);
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(CrafterSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read_crafters(forge, selection, cancel)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
+) -> Result<Batch<'source, CrafterDefinition<'source>>, CatalogError> {
+    let input = OriginalCatalogInput::new(forge, origins);
     let mut rows = Vec::new();
-    for owner in owners {
-        checkpoint(cancel)?;
-        if let Some(row) = read_station(&owner, &input, cancel, &mut coverage)? {
-            rows.push(row);
-        }
-    }
+    let coverage = Plan::visit_with::<CatalogError>(
+        forge,
+        selection,
+        cancel,
+        None,
+        plan::crafter_admission(forge, cancel)?,
+        |owner, coverage| {
+            catalog_query_session::checkpoint(cancel)?;
+            if let Some(row) = read_station(&owner, &input, cancel, coverage)? {
+                rows.push(row);
+            }
+            Ok(())
+        },
+    )?;
     crafter_definition::order(&mut rows);
-    let table = crafter_definition::table(forge, rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(CrafterSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        source_inventory,
+    Ok(Batch::unlocalized(
+        crafter_definition::table(forge, rows),
         coverage,
-    }))
+        (),
+    ))
 }
 
 pub(in crate::build::catalog_queries) fn read_station<'source>(
@@ -147,9 +129,12 @@ pub(in crate::build::catalog_queries) fn read_station<'source>(
     cancel: Option<&CancelToken>,
     coverage: &mut CatalogRecordCoverage,
 ) -> Result<Option<crafter_definition::PreparedCrafter<'source>>, CatalogError> {
-    let admission = RecordObservation::capture(input, &owner.record)?;
+    let admission = RecordObservation::project(input, &owner.record)?;
     let Some((row, notes)) = crafter_definition::prepare(&owner.tree, input, &admission, cancel)?
     else {
+        if !input.collects_evidence() {
+            return Ok(None);
+        }
         let uncertain = match owner.tree.field(crate::scan::CRAFTER_FIELD) {
             Some(p4kx_extraction::Value::Array(slots)) => slots
                 .iter()
@@ -162,10 +147,11 @@ pub(in crate::build::catalog_queries) fn read_station<'source>(
         }
         return Ok(None);
     };
-    if crafter_definition::selection_incomplete(&row)
-        || notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+    if input.collects_evidence()
+        && (crafter_definition::selection_incomplete(&row)
+            || notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection()))
     {
         coverage.incomplete_fields.push(owner.record.index());
     }

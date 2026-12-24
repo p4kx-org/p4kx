@@ -111,34 +111,37 @@ fn direct_dismantle_query_isolates_the_requested_physical_source() -> TestResult
     let (_folder, archive) =
         archive(&database().record(broken_dismantle).record(broken_blueprint))?;
     let entry = DataForgeEntry::read(&archive)?;
-    with_dismantle_processes_from(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
-        CatalogRecordSelection::RecordIndex(0),
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| {
+    )?;
+    let parsed = session.parsed(None)?;
+    for (selection, expected_failures) in [
+        (CatalogRecordSelection::RecordIndex(0), &[] as &[u32]),
+        (CatalogRecordSelection::All, &[1_u32]),
+    ] {
+        with_dismantle_processes_from(&archive, &entry, selection, None, |snapshot| {
             assert_eq!(
                 snapshot.coverage.unreadable_bodies.as_slice(),
-                &[] as &[u32],
-                "a physical query does not read other candidates"
+                expected_failures,
+                "only a selected owner under the expected path contributes failures"
             );
+            parsed
+                .values_only()
+                .with_dismantle_processes(selection, None, |values| {
+                    super::record_values::records(
+                        &snapshot.rows,
+                        snapshot.availability,
+                        &snapshot.coverage,
+                        &values,
+                    )
+                })??;
             verify_selected(&snapshot)
-        },
-    )??;
-    with_dismantle_processes_from(
-        &archive,
-        &entry,
-        CatalogRecordSelection::All,
-        None,
-        |snapshot| {
-            assert_eq!(
-                snapshot.coverage.unreadable_bodies.as_slice(),
-                &[1_u32],
-                "only a broken owner under the expected path contributes coverage"
-            );
-            verify_selected(&snapshot)
-        },
-    )?
+        })??;
+    }
+    Ok(())
 }
 
 fn database() -> DataForgeBuilder {
