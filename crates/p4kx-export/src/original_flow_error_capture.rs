@@ -17,6 +17,15 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         ExampleBodyCapture::new(input, admission, self.scope)
     }
 
+    pub(crate) fn check_guard_parent(
+        &self,
+        parent: &p4kx_extraction::StructValue<'source>,
+        fact: &OriginalValueFact<'scope, 'read, 'source>,
+    ) -> Result<(), CatalogError> {
+        super::super::health_value_chain::parent(parent, fact, &self.ancestors(fact)?)?;
+        Ok(())
+    }
+
     pub(crate) fn guard_parent(
         &self,
         fact: &OriginalValueFact<'scope, 'read, 'source>,

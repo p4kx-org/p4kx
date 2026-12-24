@@ -8,7 +8,7 @@ use p4kx_extraction::{
     Value,
 };
 
-use super::TemplateFieldCapture;
+use super::{TemplateFieldCapture, fixture};
 use crate::CatalogError;
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
@@ -20,9 +20,6 @@ use crate::template_issues::{TemplateDescription, TemplateError};
 fn test_error(error: ReadError) -> Box<dyn Error> {
     error
 }
-
-#[path = "template_field_capture_fixture.rs"]
-mod fixture;
 
 #[path = "template_field_capture_guard_checks.rs"]
 mod guard_checks;

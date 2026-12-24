@@ -104,9 +104,17 @@ supply evidence for publication.
 Component and definition reads retain typed fields and declaration availability.
 Definitions keep local texts and the discovery needed for row selection. Both
 paths skip the configuration audit and inventory receipt. The result and its
-field origins explicitly report `unassessed`.
+field origins explicitly report `unassessed`. For rejected fields, the reader
+validates the original input and parent, preserves the field state and records
+unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
+
+For weapon action recoil, procedural animations and clips, and actor recoil
+configurations and modifiers, the values-only view selects each definition
+by its own physical Record type. A resolved clip or modifier link identifies
+a target. It does not certify that the target body is readable.
+
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry

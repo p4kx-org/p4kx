@@ -12,10 +12,8 @@ use p4kx_export::catalog_queries::{
 use p4kx_extraction::DataForgeEntry;
 use serde_json::json;
 
+use super::procedural_fixture as fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-
-#[path = "catalog_weapon_procedural_sdk_fixture.rs"]
-mod fixture;
 
 const ANIMATIONS: &str = "/definitions/weaponProceduralAnimations";
 const CLIPS: &str = "/definitions/weaponProceduralClips";

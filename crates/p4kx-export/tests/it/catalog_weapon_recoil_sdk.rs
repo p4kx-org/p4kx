@@ -19,6 +19,10 @@ use super::catalog_weapon_operating_fixture as fixture;
 
 #[path = "catalog_actor_procedural_recoil_sdk.rs"]
 mod actor;
+#[path = "catalog_weapon_procedural_sdk_fixture.rs"]
+mod procedural_fixture;
+#[path = "catalog_procedural_values.rs"]
+mod procedural_values;
 #[path = "catalog_weapon_procedural_sdk.rs"]
 mod weapon_procedural;
 

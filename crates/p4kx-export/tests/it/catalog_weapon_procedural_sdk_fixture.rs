@@ -15,14 +15,30 @@ pub(super) const CLIP_INDEX: u32 = 1;
 pub(super) const ANIMATION_ALIAS_INDEX: u32 = 2;
 
 pub(super) fn database() -> DataForgeBuilder {
-    let setup = TestInstance::new(SETUP)
-        .value("filterName", TestValue::text("FixtureAim"))
-        .value("filterByStanceState", TestValue::text("FixtureStand"))
-        .value(
-            "weaponProceduralClips",
-            TestValue::Array(vec![TestValue::Reference(CLIP_GUID)]),
-        )
-        .value("fixtureExtra", TestValue::Bool(true));
+    database_with_clip(clip())
+}
+
+pub(super) fn clip() -> TestRecord {
+    TestRecord::new(
+        CLIP_GUID,
+        CLIP,
+        "WeaponProceduralClip.Fixture",
+        "libs/foundry/records/fixture/procedural_clip.xml",
+    )
+    .value("fixtureScale", TestValue::Single(0.5))
+}
+
+pub(super) fn database_with_clip(clip: TestRecord) -> DataForgeBuilder {
+    let setup = |name: &str| {
+        TestInstance::new(SETUP)
+            .value("filterName", TestValue::text(name))
+            .value("filterByStanceState", TestValue::text("FixtureStand"))
+            .value(
+                "weaponProceduralClips",
+                TestValue::Array(vec![TestValue::Reference(CLIP_GUID)]),
+            )
+            .value("fixtureExtra", TestValue::Bool(true))
+    };
     DataForgeBuilder::new()
         .version(8)
         .enumeration(STANCE, ["FixtureStand"])
@@ -44,19 +60,11 @@ pub(super) fn database() -> DataForgeBuilder {
         .record(animation("Primary").value(
             "weaponProceduralClipsSetUp",
             TestValue::Array(vec![
-                TestValue::Struct(setup.clone()),
-                TestValue::Struct(setup),
+                TestValue::Struct(setup("FixtureAim")),
+                TestValue::Struct(setup("FixtureAction")),
             ]),
         ))
-        .record(
-            TestRecord::new(
-                CLIP_GUID,
-                CLIP,
-                "WeaponProceduralClip.Fixture",
-                "libs/foundry/records/fixture/procedural_clip.xml",
-            )
-            .value("fixtureScale", TestValue::Single(0.5)),
-        )
+        .record(clip)
         .record(animation("Alias"))
 }
 
