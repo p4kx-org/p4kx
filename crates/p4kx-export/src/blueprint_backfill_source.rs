@@ -84,6 +84,7 @@ pub(super) fn read(
     fields: Option<&OriginalFlowFields<'_, '_, '_>>,
     cancel: Option<&CancelToken>,
 ) -> Result<BlueprintResources, CatalogError> {
+    let fields = fields.filter(|fields| fields.collects_evidence());
     let mut resources = BlueprintResources::new(record_index);
     for tier in tiers {
         for (cost, original) in tier.tier.costs().iter().zip(&tier.costs) {

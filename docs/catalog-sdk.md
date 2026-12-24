@@ -93,6 +93,30 @@ Blueprint Category definitions in `definitions.blueprintCategories`. The result 
 eight directly sourced header fields and category selection policy as the full Catalog.
 Both Blueprint readers share the DataForge-only read path.
 
+For an import that does not require field origins or dependency assessment,
+call these methods on `parsed.values_only()`.
+
+| Method | Retained data |
+| --- | --- |
+| `read_blueprint_categories` | Owned physical category headers |
+| `read_blueprint_category_lists` | Owned headers and every original category slot |
+| `with_blueprints` | Definitions, tiers, presentation choices, unsupported ranges and translations |
+| `with_blueprint_pools` | Pool definitions, authored name keys and total weights |
+| `with_localized_blueprint_pools` | The same pool data with the selected translations |
+| `with_blueprint_reward_sources` | Physical occurrences, source and pool read counts, and selection failures |
+
+The two owned readers return `OwnedRecordValues`. The callbacks receive
+`BlueprintValues`, `crafting::BlueprintPoolValues` or `crafting::BlueprintRewardValues`.
+Results carry `EvidenceStatus::Unassessed`. Keep treating protected text as
+protected. Use the checked methods for a completeness or encryption decision.
+
+`BlueprintRewardSelection::SourceOwners` limits the source survey to the selected
+owners. An inverse `TargetPools` lookup still reads every possible source when a
+target is selected. It retains the physical target index of each match, even for
+equal GUIDs. Values-only reads skip the per-record field inspection and the
+separate pool completeness check. Failed bodies remain visible in
+`source_selection` and `pool_selection`.
+
 Use `read_gameplay_properties` or `read_gameplay_properties_from` to query
 `definitions.gameplayProperties` with the same Record selection. The query reads the authored
 name, unit format, transformation and ordered name overrides with their field states and markers.

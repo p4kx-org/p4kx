@@ -53,7 +53,9 @@ pub(super) fn read<'source>(
             })
         }
         Some(_) => {
-            unsupported(fields, capture, tier, &original, notes)?;
+            if input.collects_field_diagnostics() {
+                unsupported(fields, capture, tier, &original, notes)?;
+            }
             SourceValue::Unsupported
         }
     };
@@ -80,7 +82,9 @@ fn pointer<'source>(
             ResearchValue::Null => SourceValue::Null,
             ResearchValue::Present => SourceValue::Present(value_ref(fact)),
             _ => {
-                unsupported(fields, capture, source, &original, notes)?;
+                if input.collects_field_diagnostics() {
+                    unsupported(fields, capture, source, &original, notes)?;
+                }
                 SourceValue::Unsupported
             }
         };
@@ -102,19 +106,23 @@ fn declared_base(
 ) -> Result<SourcedValue<String>, CatalogError> {
     fact.check_input(input)?;
     let storage = fact.field().storage();
-    let storage_inputs = [
-        fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?,
-        fact.observe(OriginalValuePart::IsArray, SourceUseRole::Selector)?,
-    ];
+    let mut inputs = Vec::new();
+    fact.push_selector(OriginalValuePart::DataType, &mut inputs)?;
+    fact.push_selector(OriginalValuePart::IsArray, &mut inputs)?;
     if storage.data_type() != DataType::StrongPointer || storage.is_array() {
         return Ok(fields
             .sources()
-            .value(SourceValue::Unsupported, &storage_inputs, true));
+            .value(SourceValue::Unsupported, &inputs, true));
     }
-    let (name, use_) = input.declared_struct_name(storage.target(), SourceUseRole::Payload)?;
-    let mut inputs = storage_inputs.to_vec();
-    inputs.push(fact.observe(OriginalValuePart::Target, SourceUseRole::Selector)?);
-    inputs.push(use_);
+    let name = if input.collects_evidence() {
+        let (name, observed) =
+            input.declared_struct_name(storage.target(), SourceUseRole::Payload)?;
+        fact.push_selector(OriginalValuePart::Target, &mut inputs)?;
+        inputs.push(observed);
+        name
+    } else {
+        input.projected_struct_name(storage.target())?.0
+    };
     let name = name.map_or(SourceValue::Unreadable, |name| {
         SourceValue::Present(name.to_owned())
     });

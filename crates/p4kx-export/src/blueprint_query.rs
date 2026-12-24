@@ -15,8 +15,12 @@ mod project;
 mod read;
 #[path = "blueprint_query_snapshot.rs"]
 mod snapshot;
+#[path = "blueprint_values.rs"]
+mod values;
+pub use values::{BlueprintDependencySelection, BlueprintValues};
 
 pub use api::{with_blueprints, with_blueprints_from};
+pub(super) use plan::Plan;
 pub use snapshot::{BlueprintDependencyCoverage, BlueprintSnapshot, BlueprintUnsupportedRanges};
 
 pub use crate::blueprint_context_contract::{

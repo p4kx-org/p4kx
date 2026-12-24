@@ -32,7 +32,7 @@ pub(crate) fn read<'source>(
             let source = CanonicalRecordHeader::read(tree, input.origins())?;
             let interpreted = crate::crafting_records::pool(tree);
             let weights = super::weights::read(&source, originals, interpreted.total_weight())?;
-            let complete = fields.retained_values_complete();
+            let complete = input.collects_evidence() && fields.retained_values_complete();
             let definition =
                 BlueprintPoolDefinition::project(source, fields, projection, &mut notes)?;
             Ok((definition, weights, interpreted, complete))

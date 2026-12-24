@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DecimalU64, SourceUseRole, SourceValue, SourcedValue, StructValue, Value};
+use p4kx_extraction::{
+    DecimalU64, SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value,
+};
 
 use crate::CatalogError;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
@@ -123,8 +125,8 @@ impl<'fields, 'scope, 'read, 'source> BlueprintField<'fields, 'scope, 'read, 'so
         let Value::Struct(_) = fact.value() else {
             return self.derived(|value| normalize(value, None));
         };
-        let mut uses =
-            vec![fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?];
+        let mut uses = Vec::new();
+        fact.push_selector(OriginalValuePart::ConcreteType, &mut uses)?;
         let mut unreadable = false;
         let mut incomplete = false;
         for part in ["days", "hours", "minutes", "seconds"] {
@@ -136,10 +138,14 @@ impl<'fields, 'scope, 'read, 'source> BlueprintField<'fields, 'scope, 'read, 'so
                 } else {
                     SourceUseRole::Conversion
                 };
-                uses.push(value.observe(OriginalValuePart::Value, role)?);
+                if role == SourceUseRole::Attempted || value.collects_evidence() {
+                    uses.push(value.observe(OriginalValuePart::Value, role)?);
+                }
             } else {
                 incomplete = true;
-                uses.push(self.fields.survey(Some(fact))?);
+                if self.fields.collects_evidence() {
+                    uses.push(self.fields.survey(Some(fact))?);
+                }
             }
         }
         let state = match value {
@@ -151,8 +157,11 @@ impl<'fields, 'scope, 'read, 'source> BlueprintField<'fields, 'scope, 'read, 'so
         Ok(self.fields.sources().value(state, &uses, !unreadable))
     }
 
-    pub(super) fn absence_input(&self) -> Result<p4kx_extraction::SourceUse, CatalogError> {
-        self.fields.survey(self.owner)
+    pub(super) fn absence_input(&self) -> Result<Option<SourceUse>, CatalogError> {
+        self.fields
+            .collects_evidence()
+            .then(|| self.fields.survey(self.owner))
+            .transpose()
     }
 
     pub(super) fn absent<T>(&self) -> Result<SourcedValue<T>, CatalogError> {
@@ -160,7 +169,7 @@ impl<'fields, 'scope, 'read, 'source> BlueprintField<'fields, 'scope, 'read, 'so
         Ok(self
             .fields
             .sources()
-            .value(SourceValue::Absent, &[source], true))
+            .value(SourceValue::Absent, source.as_slice(), true))
     }
 
     fn bind<T>(

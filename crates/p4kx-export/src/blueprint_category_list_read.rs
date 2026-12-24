@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, RecordTree};
+use std::borrow::Cow;
+
+use p4kx_extraction::{CancelToken, DataForge, RecordTree, Value};
 
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
@@ -38,7 +40,7 @@ pub(crate) fn read<'source>(
         .origins()
         .record(tree.record_index())
         .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let fields = CatalogFields::for_projection(tree.root(), "", &context, &capture)?;
     fields.check_observed(&["categories"], &mut notes)?;
     let categories = fields.array("categories", &mut notes)?.try_map(|values| {
         values
@@ -48,7 +50,12 @@ pub(crate) fn read<'source>(
                 if cancel.is_some_and(CancelToken::is_cancelled) {
                     return Err(CatalogError::Cancelled);
                 }
-                fields.reference_value(&format!("categories[{ordinal}]"), Some(value), &mut notes)
+                let field = if input.collects_evidence() || matches!(value, Value::Error(_)) {
+                    Cow::Owned(format!("categories[{ordinal}]"))
+                } else {
+                    Cow::Borrowed("categories")
+                };
+                fields.reference_value(&field, Some(value), &mut notes)
             })
             .collect::<Result<Vec<_>, CatalogError>>()
     })?;

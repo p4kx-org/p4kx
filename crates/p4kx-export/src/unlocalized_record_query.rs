@@ -2,13 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForge, EvidenceMode, Record, RecordTree, SourceInventory, TreeBuilder,
+    Archive, CancelToken, DataForge, EvidenceMode, EvidenceStatus, Record, RecordTree,
+    SourceInventory, TreeBuilder,
 };
 
 #[path = "catalog_record_plan.rs"]
 pub(super) mod plan;
 
-use super::values_only::Batch;
+use super::values_only::{Batch, OwnedRecordValues, ValueSelection};
 use super::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
@@ -80,6 +81,40 @@ pub(super) fn read<Row>(
         availability: table.availability,
         source_inventory: origins.uses.finish_with(|| checkpoint(cancel))?,
         coverage,
+    })
+}
+
+/// Projects owned rows one Record tree at a time without retaining a source inventory.
+pub(super) fn read_values<'source, Row>(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &'source DataForge<'source>,
+    kind: Kind,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    mut read: impl FnMut(
+        &RecordTree<'source>,
+        &OriginalCatalogInput<'_, 'source>,
+        &RecordObservation<'_, 'source>,
+    ) -> Result<Row, CatalogError>,
+) -> Result<OwnedRecordValues<Row>, CatalogError> {
+    let origins = entry.record_values(archive)?;
+    let input = OriginalCatalogInput::new(forge, &origins);
+    let plan = plan::OrderedOwnerPlan::select(forge, selection, cancel, |record, coverage| {
+        selected(record, kind, coverage)
+    })?;
+    let (rows, coverage) = plan.project(cancel, |owner, _| {
+        let admission = RecordObservation::project(&input, &owner.record)?;
+        read(&owner.tree, &input, &admission)
+    })?;
+    let table = CatalogTable::new(forge, &[kind.records().type_name], rows);
+    checkpoint(cancel)?;
+    Ok(OwnedRecordValues {
+        build: archive.build().cloned(),
+        availability: table.availability,
+        rows: table.rows,
+        selection: ValueSelection::physical(coverage),
+        evidence: EvidenceStatus::Unassessed,
     })
 }
 
