@@ -53,6 +53,23 @@ impl ValueSelection {
     }
 }
 
+/// Owned records and physical selection diagnostics without field assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct OwnedRecordValues<Row> {
+    /// Build of the Archive.
+    pub build: Option<Build>,
+    /// Presence of the Record family in the schema.
+    pub availability: DatasetAvailability,
+    /// Matching rows in the same order as the checked query.
+    pub rows: Vec<Row>,
+    /// Unreadable records and excluded leftovers.
+    pub selection: ValueSelection,
+    /// Source and dependency checks skipped for this query.
+    pub evidence: EvidenceStatus,
+}
+
 /// Selected physical records and their local texts without source assessment.
 #[derive(Debug)]
 #[must_use]

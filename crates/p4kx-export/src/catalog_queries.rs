@@ -150,7 +150,7 @@ pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
 pub(super) mod values_only;
-pub use values_only::{RecordValues, ValueSelection, ValuesOnly};
+pub use values_only::{OwnedRecordValues, RecordValues, ValueSelection, ValuesOnly};
 
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
@@ -369,6 +369,7 @@ pub use mining_definitions::{
     with_mineable_entities_from, with_resource_types, with_resource_types_from,
 };
 
+pub use crate::mining_locations::{CompositionPart, MineableComposition, MineableElement};
 pub use crate::quality_source::{
     InlineQuality, QualityBandSource, QualityCurveSource, QualityOverrideFields,
     QualityOverridePayload, QualityOverrideSource, QualityOverridesSource, QualityPayload,
@@ -383,16 +384,13 @@ pub use crate::resource_property_contract::{
     ResourceVolatility,
 };
 pub use crate::resource_type_contract::ResourceDefinition;
-
-pub use crate::mining_locations::{CompositionPart, MineableComposition, MineableElement};
-
 pub use blueprints::{
     BlueprintCost, BlueprintCostContext, BlueprintCostMeaning, BlueprintCostPosition,
-    BlueprintDefinition, BlueprintDependencyCoverage, BlueprintDismantle, BlueprintIngredient,
-    BlueprintModifier, BlueprintModifierRange, BlueprintPresentation, BlueprintRangeKind,
-    BlueprintResearch, BlueprintResearchEnvelope, BlueprintResearchPointer, BlueprintSnapshot,
-    BlueprintTier, BlueprintUnsupportedRanges, PhysicalBlueprintRef, with_blueprints,
-    with_blueprints_from,
+    BlueprintDefinition, BlueprintDependencyCoverage, BlueprintDependencySelection,
+    BlueprintDismantle, BlueprintIngredient, BlueprintModifier, BlueprintModifierRange,
+    BlueprintPresentation, BlueprintRangeKind, BlueprintResearch, BlueprintResearchEnvelope,
+    BlueprintResearchPointer, BlueprintSnapshot, BlueprintTier, BlueprintUnsupportedRanges,
+    BlueprintValues, PhysicalBlueprintRef, with_blueprints, with_blueprints_from,
 };
 
 pub use resource_groups::{

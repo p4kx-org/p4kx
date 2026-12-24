@@ -177,6 +177,13 @@ The choice is local to the view. Archive binding, change detection, access rules
 cancellation and protected-content policy still apply. The view cannot supply an
 origin receipt, a publication check or a replacement for a checked Catalog.
 
+The [Blueprint queries](../catalog-sdk.md#blueprint-categories-and-gameplay-properties)
+keep physical category aliases, pool membership, authored choices, weights
+and protected text domains. Membership in crafting defaults and exclusions
+and the selected dismantle process determine values even when evidence is
+skipped. A values-only inverse reward lookup still scans the required owner
+bodies and reports failed records separately from failed pool dependencies.
+
 The seven [mining and resource queries](../catalog-sdk.md#mining-and-resource-values)
 retain inputs that determine values. An entity's scan signature depends on the
 unique radar layout. A resource's memberships depend on the readable direct

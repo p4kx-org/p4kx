@@ -15,7 +15,7 @@ pub(super) fn read(
     total: f32,
 ) -> Result<BlueprintPoolWeights, CatalogError> {
     let mut inputs = Vec::new();
-    let complete = inputs_for_sum(fields, &mut inputs)?;
+    let complete = fields.collects_evidence() && inputs_for_sum(fields, &mut inputs)?;
     Ok(BlueprintPoolWeights {
         pool: BlueprintPoolRef {
             input_ref: fields.input_ref().clone(),

@@ -8,11 +8,13 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::unlocalized_record_query;
+use super::values_only::{OwnedRecordValues, ValuesOnly};
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordReference,
     CatalogRecordSelection, CatalogRecordSource, DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::CatalogQuerySource;
+use crate::catalog_v3::blueprint_category_list::BlueprintCategoryList as CategoryDeclaration;
 use crate::catalog_v3::blueprint_category_list_read;
 use crate::schema_fields::every_field_required;
 use crate::{CatalogError, Kind};
@@ -116,6 +118,42 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Reads the ordered category slots without assessing their field origins.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn read_blueprint_category_lists(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+    ) -> Result<OwnedRecordValues<BlueprintCategoryList>, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            unlocalized_record_query::read_values(
+                archive,
+                entry,
+                forge,
+                Kind::BlueprintCategoryLists,
+                selection,
+                cancel,
+                |tree, input, admission| {
+                    let read = blueprint_category_list_read::read(tree, input, admission, cancel)?;
+                    Ok(read.value.declaration.into())
+                },
+            )
+        })
+    }
+}
+
+impl From<CategoryDeclaration<'_>> for BlueprintCategoryList {
+    fn from(row: CategoryDeclaration<'_>) -> Self {
+        Self {
+            source: row.source.into(),
+            categories: row.categories,
+        }
+    }
+}
+
 fn read_archive(
     archive: &Archive,
     entry: CatalogQuerySource<'_>,
@@ -132,11 +170,7 @@ fn read_archive(
         cancel,
         |tree, input, admission| {
             let read = blueprint_category_list_read::read(tree, input, admission, cancel)?;
-            let row = BlueprintCategoryList {
-                source: read.value.declaration.source.into(),
-                categories: read.value.declaration.categories,
-            };
-            Ok((row, read.notes))
+            Ok((read.value.declaration.into(), read.notes))
         },
     )?;
     Ok(BlueprintCategoryListSnapshot {

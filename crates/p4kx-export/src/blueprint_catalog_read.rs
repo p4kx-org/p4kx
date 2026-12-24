@@ -52,7 +52,9 @@ pub(crate) fn read<'source>(
     let scope = input.record_scope(admission.record(), tree)?;
     let numbers = NumberCapture::default();
     let indexed = crate::source_value_catalog::read_indexed_arena(&scope, cancel, |site| {
-        numbers.retain_blueprint(site);
+        if input.collects_evidence() {
+            numbers.retain_blueprint(site);
+        }
     })?;
     let fields = &indexed.facts;
     let capture = TemplateFieldCapture::new(fields, input, admission)?;

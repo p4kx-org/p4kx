@@ -79,10 +79,15 @@ fn inspected<'fields, 'scope, 'read, 'source>(
     complete: &mut bool,
 ) -> Result<Option<&'fields OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
     let Some((_, fact)) = fields.field(owner, name)? else {
-        inputs.push(fields.survey(owner)?);
+        if fields.collects_evidence() {
+            inputs.push(fields.survey(owner)?);
+        }
         return Ok(None);
     };
-    inputs.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+    if !fields.collects_evidence() && !matches!(fact.value(), Value::Error(_)) {
+        return Ok(Some(fact));
+    }
+    fact.push_selector(OriginalValuePart::FieldName, inputs)?;
     let readable = !matches!(fact.value(), Value::Error(_));
     *complete &= readable;
     let part = if matches!(fact.value(), Value::Struct(_)) {

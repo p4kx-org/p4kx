@@ -12,8 +12,12 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestStruct, TestType, 
 use super::reward_read::Query;
 use super::{BlueprintRewardSelection, BlueprintRewardSnapshot};
 use crate::CatalogError;
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+};
 use crate::catalog_query_session::CatalogQuerySource;
+use crate::options::CatalogStage;
+use crate::variants::observation::Observer;
 
 #[path = "blueprint_reward_query_alias_tests.rs"]
 mod aliases;
@@ -283,3 +287,55 @@ fn cancellation_during_actual_source_read_prevents_consumer_invocation() -> Test
 
 #[path = "blueprint_reward_query_scope_tests.rs"]
 mod scope;
+
+#[test]
+fn unassessed_reward_survey_reads_pools_without_assessing_their_fields() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("reward.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(
+            "Data/Game2.dcb",
+            fixture::database(true).build(),
+        ))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let selection =
+        BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(fixture::ALIAS));
+    let observer = Observer::default();
+    let stage = CatalogStage::ExportHealth;
+    let _ = observer.phase(stage);
+    let checked = parsed.with_blueprint_reward_sources(selection, None, outcome)??;
+    let assessed = observer.phase(stage).ok_or("checked reward survey")?;
+    parsed
+        .values_only()
+        .with_blueprint_reward_sources(selection, None, |values| {
+            assert_eq!(values.rows.len(), 1, "weak link selects the physical alias");
+            assert_eq!(
+                values.source_records_read, 8,
+                "all source records were attempted"
+            );
+            assert_eq!(
+                values.pool_records_read, 2,
+                "both equal-GUID targets were attempted"
+            );
+            assert_eq!(
+                values.source_selection.unreadable_bodies,
+                [6, 7],
+                "failed source indices"
+            );
+        })?;
+    let unassessed = observer.phase(stage).ok_or("unassessed reward survey")?;
+    assert_eq!(
+        assessed.reads.walks,
+        unassessed.reads.walks + checked.pool_reads,
+        "only checked surveys index every selected pool for field completeness"
+    );
+    assert_eq!(
+        unassessed.reads.walks, 1,
+        "only the one matching reward owner needs a field index"
+    );
+    Ok(())
+}

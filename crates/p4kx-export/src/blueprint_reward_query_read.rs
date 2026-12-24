@@ -5,14 +5,20 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, CancelToken, CanonicalReadObserver, DataForge, Record, RecordTree, TreeBuilder,
+    Archive, CancelToken, CanonicalReadObserver, DataForge, EvidenceStatus, Record, RecordTree,
+    TreeBuilder,
 };
 
-use super::{BlueprintRewardSelection, BlueprintRewardSnapshot, BlueprintRewardSource};
+use super::{
+    BlueprintRewardSelection, BlueprintRewardSnapshot, BlueprintRewardSource, BlueprintRewardValues,
+};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_queries::unlocalized_record_query::plan;
+use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection, ValueSelection};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::industry_modules::{blueprint_pool_tables, blueprint_reward_source};
 use crate::export_diagnostic::ExportDiagnosticSeverity;
 use crate::export_ledger::ExportLedger;
@@ -48,14 +54,63 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
-impl Query<'_> {
+struct RewardRows<'source> {
+    table: CatalogTable<BlueprintRewardSource<'source>>,
+    source_coverage: CatalogRecordCoverage,
+    pool_coverage: CatalogRecordCoverage,
+    source_records_read: usize,
+    pool_records_read: usize,
+}
+
+impl<'query> Query<'query> {
     pub(super) fn run<T>(
-        self,
+        &self,
         observer: Option<Arc<dyn CanonicalReadObserver>>,
         inspect: impl FnOnce(BlueprintRewardSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         let origins = self.entry.records(self.archive)?;
-        let input = OriginalCatalogInput::new(self.forge, &origins);
+        let data = self.survey(&origins, observer)?;
+        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
+        checkpoint(self.cancel)?;
+        Ok(inspect(BlueprintRewardSnapshot {
+            build: self.archive.build().cloned(),
+            availability: data.table.availability,
+            selection: self.selection,
+            rows: data.table.rows,
+            source_inventory,
+            source_coverage: data.source_coverage,
+            pool_coverage: data.pool_coverage,
+            source_records_read: data.source_records_read,
+            pool_records_read: data.pool_records_read,
+        }))
+    }
+
+    pub(super) fn values<T>(
+        &self,
+        inspect: impl FnOnce(BlueprintRewardValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        let origins = self.entry.record_values(self.archive)?;
+        let data = self.survey(&origins, None)?;
+        checkpoint(self.cancel)?;
+        Ok(inspect(BlueprintRewardValues {
+            build: self.archive.build().cloned(),
+            availability: data.table.availability,
+            selection: self.selection,
+            rows: data.table.rows,
+            source_selection: ValueSelection::physical(data.source_coverage),
+            pool_selection: ValueSelection::physical(data.pool_coverage),
+            source_records_read: data.source_records_read,
+            pool_records_read: data.pool_records_read,
+            evidence: EvidenceStatus::Unassessed,
+        }))
+    }
+
+    fn survey(
+        &self,
+        origins: &CatalogOrigins,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+    ) -> Result<RewardRows<'query>, CatalogError> {
+        let input = OriginalCatalogInput::new(self.forge, origins);
         let mut trees = TreeBuilder::new();
         trees.set_read_observer(observer.clone());
         let mut survey = Survey {
@@ -82,19 +137,13 @@ impl Query<'_> {
             }
         }
         let table = blueprint_pool_tables::tables(self.forge, Vec::new(), survey.rows).rewards;
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(BlueprintRewardSnapshot {
-            build: self.archive.build().cloned(),
-            availability: table.availability,
-            selection: self.selection,
-            rows: table.rows,
-            source_inventory,
+        Ok(RewardRows {
+            table,
             source_coverage: survey.coverage,
             pool_coverage: survey.pools.coverage,
             source_records_read: survey.records_read,
             pool_records_read: survey.pools.body_reads,
-        }))
+        })
     }
 }
 
@@ -118,6 +167,13 @@ impl<'source> Survey<'_, 'source> {
         if record.type_name().is_err() || record.record_path().is_err() || record.name().is_err() {
             self.coverage.unreadable_headers.push(record.index());
         }
+        if !self.input.collects_evidence() {
+            if let Some(owner) = plan::read_owner(trees, record, &mut self.coverage)? {
+                checkpoint(self.cancel)?;
+                self.project(record, &owner.tree, targets)?;
+            }
+            return checkpoint(self.cancel);
+        }
         crate::crafting_scan::with_reward_record(trees, record, None, self.cancel, |_, read| {
             let Ok(tree) = read.tree else {
                 self.coverage.unreadable_bodies.push(record.index());
@@ -140,7 +196,7 @@ impl<'source> Survey<'_, 'source> {
         if !self.matches(tree, targets)? {
             return Ok(false);
         }
-        let admission = RecordObservation::capture(self.input, record)?;
+        let admission = RecordObservation::project(self.input, record)?;
         let found = blueprint_reward_source::read_selected(
             tree,
             self.input,
@@ -149,11 +205,12 @@ impl<'source> Survey<'_, 'source> {
             targets,
             self.cancel,
         )?;
-        let incomplete = found
-            .notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-            || found.rows.iter().any(super::reward_coverage::incomplete);
+        let incomplete = self.input.collects_evidence()
+            && (found
+                .notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
+                || found.rows.iter().any(super::reward_coverage::incomplete));
         self.rows.extend(found.rows);
         Ok(incomplete)
     }
