@@ -147,15 +147,37 @@ impl PartialValue {
     }
 }
 
+/// Part sums in traversal order, before rounding or physics fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub struct VehicleSums {
+    /// Total part mass in kilograms.
+    pub mass: f64,
+    /// Number of parts contributing mass.
+    pub mass_parts: usize,
+    /// Hit points of structural parts.
+    pub health: f64,
+    /// Number of parts contributing hit points.
+    pub health_parts: usize,
+}
+
+impl VehicleSums {
+    fn add_mass(&mut self, mass: f64) {
+        self.mass += mass;
+        self.mass_parts = self.mass_parts.saturating_add(1);
+    }
+    fn add_health(&mut self, health: f64) {
+        self.health += health;
+        self.health_parts = self.health_parts.saturating_add(1);
+    }
+}
+
 /// The sums over the parts of a vehicle implementation: mass, hull hit points and the thresholds
 /// at which parts destroy the vehicle or detach (ADR-0061).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct VehicleTotals {
-    mass: f64,
-    mass_parts: usize,
+    sums: VehicleSums,
     mass_origins: OriginTally,
-    health: f64,
-    health_parts: usize,
     health_origins: OriginTally,
     destruction: Vec<PartThreshold>,
     detach: Vec<PartThreshold>,
@@ -166,16 +188,22 @@ pub struct VehicleTotals {
 }
 
 impl VehicleTotals {
+    /// Returns just the accumulated part sums.
+    #[must_use]
+    pub const fn sums(&self) -> &VehicleSums {
+        &self.sums
+    }
+
     /// Returns the sum of the `mass` of every part, in kilograms.
     #[must_use]
     pub const fn mass(&self) -> f64 {
-        self.mass
+        self.sums.mass
     }
 
     /// Returns how many parts state a mass.
     #[must_use]
     pub const fn mass_parts(&self) -> usize {
-        self.mass_parts
+        self.sums.mass_parts
     }
 
     /// Returns where the masses summed came from.
@@ -188,13 +216,13 @@ impl VehicleTotals {
     /// `damageMax` except those holding an item port flagged `uneditable` or `invisible`.
     #[must_use]
     pub const fn health(&self) -> f64 {
-        self.health
+        self.sums.health
     }
 
     /// Returns how many parts the health sums.
     #[must_use]
     pub const fn health_parts(&self) -> usize {
-        self.health_parts
+        self.sums.health_parts
     }
 
     /// Returns where the `damageMax` values summed came from.
@@ -253,6 +281,16 @@ impl VehicleTotals {
 }
 
 impl VehicleImplementation {
+    /// Sums part mass and hull health without retaining thresholds or diagnostics.
+    #[must_use]
+    pub fn part_sums(&self) -> VehicleSums {
+        let mut sums = VehicleSums::default();
+        for part in self.iter() {
+            accumulate::part_sums(&mut sums, part);
+        }
+        sums
+    }
+
     /// Returns the sums over the parts: mass, hull hit points and the destruction and detach
     /// thresholds.
     #[must_use]

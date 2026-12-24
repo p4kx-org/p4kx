@@ -7,7 +7,6 @@ use p4kx_extraction::{CancelToken, RecordTree, SourceValueState, SourcedValue, S
 
 use super::Observed;
 use super::ship_presentation::{self, ShipPresentation};
-use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_number_capture::{CapturedNumber, NumberCapture};
 use crate::catalog_projection::CatalogProjection;
@@ -16,11 +15,13 @@ use crate::catalog_v3::radar_cross_section::RadarProperties;
 use crate::contract_insurance::ShipInsurance;
 use crate::paint_port::record as record_paint;
 use crate::playability_projection::OwnerProof;
+use crate::playability_rules::Evidence;
 use crate::record_observation::RecordObservation;
 use crate::resource_number::ResourceNumber;
 use crate::selection::Exosuit;
 use crate::source_fields::FieldError;
 use crate::template_field_capture::TemplateFieldCapture;
+use crate::{CatalogError, Playability};
 
 #[path = "ship_aggregate_source.rs"]
 mod aggregate;
@@ -92,6 +93,14 @@ pub(crate) fn read_with_record_paint<'read, 'source>(
     Ok(source)
 }
 
+struct CheckedDetails<'read, 'source> {
+    vehicle: Option<&'read StructValue<'source>>,
+    vehicle_definition: SourcedValue<&'source str>,
+    playability_proof: OwnerProof,
+    aggregate: ShipAggregateOperands,
+    physics_notes: Vec<FieldError>,
+}
+
 fn read_originals<'read, 'source>(
     tree: &'read RecordTree<'source>,
     projection: &'read CatalogProjection<'_, 'source>,
@@ -102,6 +111,106 @@ fn read_originals<'read, 'source>(
     let capture = TemplateFieldCapture::new(originals, input, admission)?;
     let numbers = RefCell::new(Vec::new());
     let fields = Observed::definition(originals, input, &capture, &numbers);
+    let SourceFields {
+        header,
+        presentation,
+        radar_properties,
+        crew_size,
+        insurance,
+        playability_inputs,
+        notes,
+        details:
+            CheckedDetails {
+                vehicle,
+                vehicle_definition,
+                playability_proof,
+                aggregate,
+                physics_notes,
+            },
+    } = read_fields(tree, projection, fields, |vehicle, crew, notes| {
+        let variant =
+            variant_operands::read_selected(fields, input, admission, vehicle, crew, notes)?;
+        let (aggregate, physics_notes) =
+            aggregate::read(fields, vehicle, variant.modification, notes)?;
+
+        Ok(CheckedDetails {
+            vehicle: variant.vehicle,
+            vehicle_definition: variant.definition,
+            playability_proof: variant.playability,
+            aggregate,
+            physics_notes,
+        })
+    })?;
+    Ok(ShipSourceRead {
+        header,
+        vehicle,
+        presentation,
+        radar_properties,
+        crew_size,
+        vehicle_definition,
+        insurance,
+        playability_inputs,
+        playability_proof,
+        notes,
+        aggregate,
+        physics_notes,
+        numbers: NumberCapture::deduplicate(numbers.into_inner())?,
+        unchecked_variant: crate::variant_decision::VariantDecision::unresolved(
+            &input.origins().uses,
+        ),
+    })
+}
+
+pub(crate) struct SourceFields<'source, D> {
+    pub(crate) header: CanonicalRecordHeader<'source>,
+    pub(crate) presentation: ShipPresentation<'source>,
+    pub(crate) radar_properties: SourcedValue<RadarProperties>,
+    pub(crate) crew_size: SourcedValue<ResourceNumber>,
+    pub(crate) insurance: SourcedValue<Box<ShipInsurance<'source>>>,
+    pub(crate) playability_inputs: ShipPlayabilityInputs<'source>,
+    pub(crate) details: D,
+    notes: Vec<FieldError>,
+}
+
+pub(crate) struct Direct<'source> {
+    pub(crate) definition: SourcedValue<&'source str>,
+    pub(crate) playability: Option<Playability>,
+    pub(crate) physics_mass: Option<f32>,
+}
+
+pub(crate) fn values<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    evidence: &Evidence,
+    cancel: Option<&CancelToken>,
+) -> Result<SourceFields<'source, Direct<'source>>, CatalogError> {
+    let input = projection.original();
+    let scope = input.record_scope(admission.record(), tree)?;
+    let originals = OriginalFlowFields::read(&scope, cancel)?;
+    let capture = TemplateFieldCapture::new(&originals, input, admission)?;
+    let numbers = RefCell::new(Vec::new());
+    let fields = Observed::definition(&originals, input, &capture, &numbers);
+    read_fields(tree, projection, fields, |vehicle, _, notes| {
+        Ok(Direct {
+            definition: variant_operands::definition(fields, vehicle, notes)?,
+            playability: index::playability(tree, vehicle, evidence),
+            physics_mass: aggregate::physics_value(fields)?,
+        })
+    })
+}
+
+fn read_fields<'read, 'source, D>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    fields: Observed<'_, '_, 'read, 'source>,
+    details: impl FnOnce(
+        &SelectedSource<'read, 'source>,
+        &SelectedSource<'read, 'source>,
+        &mut Vec<FieldError>,
+    ) -> Result<D, CatalogError>,
+) -> Result<SourceFields<'source, D>, CatalogError> {
+    let originals = fields.originals;
     let vehicle = SelectedSource::read(originals, "Components", crate::ship::VEHICLE_COMPONENT)?;
     let attachment = SelectedSource::read(originals, "Components", "SAttachableComponentParams")?;
     let crew = SelectedSource::read(
@@ -123,30 +232,19 @@ fn read_originals<'read, 'source>(
     let crew_size = fields::selected(fields, &vehicle, |owner| {
         owner.authored_number("crewSize", &mut notes)
     })?;
-    let variant =
-        variant_operands::read_selected(fields, input, admission, &vehicle, &crew, &mut notes)?;
-    let (aggregate, physics_notes) =
-        aggregate::read(fields, &vehicle, variant.modification, &mut notes)?;
+    let details = details(&vehicle, &crew, &mut notes)?;
     let insurance = insurance::read(fields, &insured, &mut notes)?;
     let playability_inputs = fields::crew(fields, &crew, &mut notes)?;
 
-    Ok(ShipSourceRead {
-        header: CanonicalRecordHeader::read(tree, input.origins())?,
-        vehicle: variant.vehicle,
+    Ok(SourceFields {
+        header: CanonicalRecordHeader::read(tree, projection.original().origins())?,
         presentation,
         radar_properties,
         crew_size,
-        vehicle_definition: variant.definition,
         insurance,
         playability_inputs,
-        playability_proof: variant.playability,
         notes,
-        aggregate,
-        physics_notes,
-        numbers: NumberCapture::deduplicate(numbers.into_inner())?,
-        unchecked_variant: crate::variant_decision::VariantDecision::unresolved(
-            &input.origins().uses,
-        ),
+        details,
     })
 }
 

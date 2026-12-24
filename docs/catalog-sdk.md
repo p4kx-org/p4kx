@@ -1302,6 +1302,25 @@ A measured cargo amount can be partial even with zero reported grid issues.
 `installed_scu` includes dedicated storage. Only `freight_scu` describes
 ordinary freight. Use a checked query to certify capacities for loading.
 
+### Ship source values
+
+Use `parsed.values_only().with_ship_sources(selection, cancel, inspect)`
+for insurance, crew, manufacturers, descriptive texts, vehicle measurements
+and physical cargo mounts. For the entire fleet with Store mappings use
+`parsed.values_only().with_ship_sources_and_store_slugs(cancel, inspect)`.
+Both callbacks receive `ship_source_values::ShipSourceValues`. Match
+`description` against `game_texts` and name, role and career against
+`public_names`. Keep the insurance parameter states and numeric types,
+including zero wait times. A missing value does not imply a free claim.
+
+Use `mass.kg` for kilograms and `mass.basis` for the calculation method. Match cargo mounts by
+Record index and port ordinals. Display paths can repeat. The index and
+source views both expose `cargo.has_unresolved_loadout` for problems
+detected during resolution. A false value does not establish completeness.
+Check `failed_roots` and `selection` separately. Use the checked query for
+evidence, dependency coverage or absence claims. The opt-in applies only
+to the selected call, including when a parsed session is reused.
+
 ### Standalone Store values
 
 Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`

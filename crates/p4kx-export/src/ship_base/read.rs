@@ -25,7 +25,7 @@ use crate::record_fields::{class_name, component, integer, number, structure, te
 use crate::selection::{Exosuit, exosuit_control_supported, starts_with_folder};
 use crate::{CatalogFailure, CatalogReadFailure};
 
-pub(crate) use aggregate::VehicleMeasurements;
+pub(crate) use aggregate::{PhysicalMeasurements, VehicleMeasurements};
 
 pub(crate) struct VehicleReadParts {
     pub(crate) totals: VehicleTotals,

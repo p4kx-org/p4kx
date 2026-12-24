@@ -9,7 +9,7 @@ use p4kx_extraction::{Build, EvidenceStatus, Guid, Language, LocalizationNote, S
 
 use super::equipment::{EquipmentSnapshot, ShipSourceDependencyCoverage};
 use crate::Playability;
-use crate::catalog_text_contract::{CanonicalText, PublicNameRef};
+use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::ship_base::CargoByUse;
 
 /// Ship index rows and the public names reached by the selected Records.
@@ -100,19 +100,24 @@ impl<'source> ShipIndexRow<'source> {
     }
 }
 
-/// Compact Ship rows with local names and no dependency or source assessment.
+/// Ship index rows with local names and no dependency or source assessment.
+pub type ShipIndexValues<'source> = ShipValues<'source, ShipIndexValue<'source>>;
+
+/// Physical Ship rows and the local texts reached by this query.
 #[derive(Debug)]
 #[non_exhaustive]
 #[must_use]
-pub struct ShipIndexValues<'source> {
+pub struct ShipValues<'source, Row> {
     /// Build of the Archive.
     pub build: Option<Build>,
     /// Presence of the entity declaration or selected rows.
     pub availability: DatasetAvailability,
-    /// Physical Ships in the same order as the checked index.
-    pub rows: Vec<ShipIndexValue<'source>>,
+    /// Physical Ships in the same order as the checked query.
+    pub rows: Vec<Row>,
     /// Public names reached by the selected Ships.
     pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
+    /// Game texts reached by the selected Ships.
+    pub game_texts: Vec<CanonicalText<'source, GameTextRef>>,
     /// Requested languages in query order.
     pub requested_languages: Vec<Language>,
     /// Requested languages with available files.

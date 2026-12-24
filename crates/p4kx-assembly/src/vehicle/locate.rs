@@ -188,6 +188,7 @@ fn project(
         patch_path: modified.patch_path,
         modification: selected,
         report: modified.report,
+        modification_failed: modified.failed,
         elems: modified.elems,
         name: root.attribute("name").unwrap_or_default().to_owned(),
         port_paths: parts.paths,

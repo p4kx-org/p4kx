@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::{VehicleImplementation, VehicleTotals};
+use p4kx_assembly::{VehicleImplementation, VehicleSums, VehicleTotals};
 use p4kx_extraction::RecordTree;
 
 use super::{
@@ -50,10 +50,7 @@ fn mass(
     physics_mass: impl FnOnce() -> Option<f32>,
 ) -> Option<Mass> {
     if let (Some(vehicle), Some(totals)) = (vehicle, totals)
-        && totals.mass_parts() > 0
-        && totals.mass() > 0.0
-        && let kg = rounded(totals.mass())
-        && kg.is_finite()
+        && let Some(kg) = parts_mass(totals.sums())
     {
         return Some(Mass {
             kg,
@@ -65,11 +62,7 @@ fn mass(
             cleaned: totals.cleaned_mass(),
         });
     }
-    let kg = physics_mass().filter(|kg| *kg > 0.0)?;
-    let kg = rounded(f64::from(kg));
-    if !kg.is_finite() {
-        return None;
-    }
+    let kg = fallback_mass(physics_mass())?;
     Some(Mass {
         kg,
         basis: MassBasis::Physics,
@@ -89,13 +82,7 @@ fn mass(
 }
 
 fn hull(vehicle: &VehicleImplementation, totals: &VehicleTotals) -> Option<Hull> {
-    if totals.health_parts() == 0 {
-        return None;
-    }
-    let health = rounded(totals.health());
-    if !health.is_finite() {
-        return None;
-    }
+    let health = hull_health(totals.sums())?;
     Some(Hull {
         health,
         parts: totals.health_parts(),
@@ -106,4 +93,58 @@ fn hull(vehicle: &VehicleImplementation, totals: &VehicleTotals) -> Option<Hull>
         partial: partial(totals, &["damageMax", "detachRatio"]),
         cleaned: totals.cleaned_damage(),
     })
+}
+
+fn parts_mass(totals: &VehicleSums) -> Option<f64> {
+    if totals.mass_parts == 0 || totals.mass <= 0.0 {
+        return None;
+    }
+    let kg = rounded(totals.mass);
+    kg.is_finite().then_some(kg)
+}
+
+fn fallback_mass(physics_mass: Option<f32>) -> Option<f64> {
+    let kg = physics_mass.filter(|kg| *kg > 0.0)?;
+    let kg = rounded(f64::from(kg));
+    if !kg.is_finite() {
+        return None;
+    }
+    Some(kg)
+}
+
+fn hull_health(totals: &VehicleSums) -> Option<f64> {
+    if totals.health_parts == 0 {
+        return None;
+    }
+    let health = rounded(totals.health);
+    if !health.is_finite() {
+        return None;
+    }
+    Some(health)
+}
+
+pub(crate) struct PhysicalMeasurements {
+    pub(crate) kind: Option<VehicleKind>,
+    pub(crate) mass: Option<(f64, MassBasis)>,
+    pub(crate) hull_health: Option<f64>,
+}
+
+impl PhysicalMeasurements {
+    pub(crate) fn read(
+        tree: &RecordTree<'_>,
+        vehicle: Option<&VehicleImplementation>,
+        physics_mass: Option<f32>,
+    ) -> Self {
+        let totals = vehicle.map(VehicleImplementation::part_sums);
+        let mass = totals
+            .as_ref()
+            .and_then(parts_mass)
+            .map(|kg| (kg, MassBasis::Parts))
+            .or_else(|| fallback_mass(physics_mass).map(|kg| (kg, MassBasis::Physics)));
+        Self {
+            kind: VehicleKindPath::of(tree.record_path()).classify(tree, vehicle),
+            mass,
+            hull_health: totals.as_ref().and_then(hull_health),
+        }
+    }
 }

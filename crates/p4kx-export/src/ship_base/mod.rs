@@ -40,9 +40,9 @@ use crate::build::source;
 use crate::guid_text::CatalogGuid;
 use crate::{CatalogFailure, CatalogProgress};
 
-pub use cargo::ShipCargoValues;
 pub(crate) use cargo::{GridValues, Observation as ShipCargoObservation};
 pub use cargo::{ShipCargoMountSource, ShipCargoSource};
+pub use cargo::{ShipCargoMountValue, ShipCargoValues};
 pub use evidence::ShipBaseEvidence;
 pub(crate) use evidence::{ShipSize, SizeSourceOrigins};
 pub(crate) use loadout_evidence::StandaloneLoadoutCapture;
@@ -59,7 +59,7 @@ pub use model::{
 pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
-pub(crate) use read::{VehicleKindPath, VehicleReadParts};
+pub(crate) use read::{PhysicalMeasurements, VehicleKindPath, VehicleReadParts};
 pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 

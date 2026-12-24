@@ -78,19 +78,25 @@ pub(crate) fn values<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<IndexFields<'source, Option<Playability>>, CatalogError> {
     project(tree, projection, admission, cancel, |_, vehicle, _| {
-        if let Some(exosuit) =
-            Exosuit::from_header(tree.record_path(), tree.name(), tree.type_name())
-        {
-            return Ok(exosuit
-                .supports_control(tree)
-                .then_some(Playability::Player));
-        }
-        let body = match vehicle.value {
-            Some(Value::Struct(body)) => Some(body),
-            _ => None,
-        };
-        Ok(crate::playability_rules::ship(tree, body, evidence))
+        Ok(playability(tree, vehicle, evidence))
     })
+}
+
+pub(super) fn playability(
+    tree: &RecordTree<'_>,
+    vehicle: &SelectedSource<'_, '_>,
+    evidence: &Evidence,
+) -> Option<Playability> {
+    if let Some(exosuit) = Exosuit::from_header(tree.record_path(), tree.name(), tree.type_name()) {
+        return exosuit
+            .supports_control(tree)
+            .then_some(Playability::Player);
+    }
+    let body = match vehicle.value {
+        Some(Value::Struct(body)) => Some(body),
+        _ => None,
+    };
+    crate::playability_rules::ship(tree, body, evidence)
 }
 
 fn project<'source, T>(

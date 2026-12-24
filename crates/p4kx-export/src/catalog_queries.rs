@@ -147,6 +147,7 @@ mod reputation_triggers;
 pub mod equipment;
 pub mod part_index;
 pub mod ship_index;
+pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
 mod values_only;

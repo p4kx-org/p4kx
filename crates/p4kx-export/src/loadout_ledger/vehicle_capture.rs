@@ -7,8 +7,7 @@ mod standalone_patch_origin;
 use std::ops::ControlFlow;
 
 use p4kx_assembly::{
-    LoadoutFileObservation, LoadoutRequest, VehicleAggregateIssue, VehicleImplementation,
-    VehicleXmlSite,
+    LoadoutFileObservation, LoadoutRequest, VehicleImplementation, VehicleXmlSite,
 };
 use p4kx_extraction::{FieldOrigin, Record, SourceUseRole, SourceValueState, SourcedValue};
 
@@ -233,7 +232,7 @@ impl Capture<'_> {
         } else {
             None
         };
-        let unavailable_inputs = original.issues().iter().copied().any(unreadable_stage);
+        let unavailable_inputs = implementation.modification_failed();
         if !original.has_complete_coordinates() || unavailable_inputs {
             membership.incomplete();
         }
@@ -318,16 +317,6 @@ pub(super) fn known<T>(value: &SourcedValue<T>) -> bool {
         value.state(),
         SourceValueState::Present | SourceValueState::Absent | SourceValueState::Null
     ) && value.origin().source_set_complete()
-}
-
-const fn unreadable_stage(issue: VehicleAggregateIssue) -> bool {
-    !matches!(
-        issue,
-        VehicleAggregateIssue::ModificationUnavailable
-            | VehicleAggregateIssue::ExplicitPatchMissing
-            | VehicleAggregateIssue::PatchPathRejected
-            | VehicleAggregateIssue::OriginalEvidenceUnavailable
-    )
 }
 
 pub(super) fn modification_origin(

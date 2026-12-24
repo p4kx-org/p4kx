@@ -9,8 +9,10 @@ use p4kx_extraction::{
 
 use super::ShipSourceSnapshot;
 use super::read::Query;
+use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_queries::ValuesOnly;
 use crate::catalog_queries::ship_index::{ShipIndexSnapshot, ShipIndexValues};
+use crate::catalog_queries::ship_source_values::ShipSourceValues;
 use crate::catalog_queries::unlocalized_record_query::plan::Plan;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
@@ -18,7 +20,7 @@ use crate::catalog_queries::{
 };
 use crate::catalog_query_session;
 use crate::entity_selection::{self, Selected};
-use crate::ship::ShipIdentity;
+use crate::ship::{ShipIdentity, ShipSource};
 use crate::ship_store_slugs::{Resolved, StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError, Kind, StoreSlugSummary};
 
@@ -190,7 +192,12 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ShipSourceSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
     ) -> Result<T, CatalogError> {
         self.with_ship_sources(CatalogRecordSelection::All, cancel, |snapshot| {
-            let resolved = resolve_sources(&snapshot, mapping, StoreScope::Complete, cancel)?;
+            let resolved = resolve_sources(
+                snapshot.rows().iter().map(ShipSource::source),
+                mapping,
+                StoreScope::Complete,
+                cancel,
+            )?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
     }
@@ -218,7 +225,12 @@ impl ParsedCatalogQueries<'_> {
                 } else {
                     StoreScope::Complete
                 };
-                let resolved = resolve_sources(&snapshot, mapping, scope, cancel)?;
+                let resolved = resolve_sources(
+                    snapshot.rows().iter().map(ShipSource::source),
+                    mapping,
+                    scope,
+                    cancel,
+                )?;
                 Ok(inspect(ShipStoreSlugSnapshot {
                     build: snapshot.build,
                     rows: resolved.exported,
@@ -232,6 +244,25 @@ impl ParsedCatalogQueries<'_> {
 }
 
 impl ValuesOnly<'_, '_> {
+    /// Resolves Store slugs over unassessed Ship fields including insurance.
+    /// Missing targets can reflect unobserved dependencies.
+    ///
+    /// # Errors
+    /// Returns mapping, input, Archive-change or cancellation errors.
+    pub fn with_ship_sources_and_store_slugs<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceValues<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        catalog_query_session::checkpoint(cancel)?;
+        let mapping = StoreSlugs::embedded()?;
+        self.with_ship_sources(CatalogRecordSelection::All, cancel, |snapshot| {
+            let headers = snapshot.rows.iter().map(|ship| &ship.source);
+            let resolved = resolve_sources(headers, &mapping, StoreScope::Complete, cancel)?;
+            Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
+        })?
+    }
+
     /// Resolves Store slugs over unassessed Ship values in one pass.
     /// Missing targets can reflect unobserved dependencies.
     ///
@@ -264,14 +295,14 @@ impl ValuesOnly<'_, '_> {
     }
 }
 
-fn resolve_sources<'mapping>(
-    snapshot: &ShipSourceSnapshot<'_>,
+fn resolve_sources<'mapping, 'row, 'source: 'row>(
+    headers: impl ExactSizeIterator<Item = &'row CanonicalRecordHeader<'source>>,
     mapping: &'mapping StoreSlugs,
     scope: StoreScope,
     cancel: Option<&CancelToken>,
 ) -> Result<Resolved<'mapping>, CatalogError> {
-    let identities = snapshot.rows().iter().map(|ship| {
-        let identity = ShipIdentity::read(ship.source())?;
+    let identities = headers.map(|header| {
+        let identity = ShipIdentity::read(header)?;
         Ok((identity.guid.0, identity.class_name))
     });
     let resolved = mapping.try_resolve(identities, scope)?;

@@ -6,8 +6,24 @@ use p4kx_foundation::read_text_number;
 use super::super::number_diagnostic::NumberField;
 use super::super::{VehicleNumberDiagnostic, VehicleNumberUse, VehiclePart, VehicleThresholdKind};
 use super::{
-    PartThreshold, PartialValue, UnreadableValue, VehicleTotalFieldUse, VehicleTotals, field_use,
+    PartThreshold, PartialValue, UnreadableValue, VehicleSums, VehicleTotalFieldUse, VehicleTotals,
+    field_use,
 };
+
+pub(super) fn part_sums(sums: &mut VehicleSums, part: &VehiclePart) {
+    if let Some(mass) = NumberField::Mass.value(part) {
+        sums.add_mass(mass);
+    }
+    if let Some(health) = hull_damage(NumberField::DamageMax.value(part))
+        && counts_as_hull(part)
+    {
+        sums.add_health(health);
+    }
+}
+
+fn hull_damage(value: Option<f64>) -> Option<f64> {
+    value.filter(|health| *health > 0.0)
+}
 
 pub(super) fn mass<'vehicle>(
     totals: &mut VehicleTotals,
@@ -19,8 +35,7 @@ pub(super) fn mass<'vehicle>(
     let origin = mass.map(|_| part.origin_of(NumberField::Mass.name()));
     field_use::observe_mass(part, origin, observe);
     if let Some((mass, origin)) = mass.zip(origin) {
-        totals.mass += mass;
-        totals.mass_parts = totals.mass_parts.saturating_add(1);
+        totals.sums.add_mass(mass);
         totals.mass_origins.add(origin);
         note_partial(totals, part, NumberField::Mass, mass, diagnostic);
     }
@@ -34,7 +49,7 @@ pub(super) fn hull<'vehicle>(
     mut use_threshold: impl FnMut(VehicleThresholdKind, usize),
 ) {
     let detach = number_of(totals, part, NumberField::DetachRatio, diagnostic);
-    let health = number_of(totals, part, NumberField::DamageMax, diagnostic).filter(|h| *h > 0.0);
+    let health = hull_damage(number_of(totals, part, NumberField::DamageMax, diagnostic));
     let Some(health) = health else {
         field_use::observe_hull(part, false, None, observe);
         return;
@@ -43,8 +58,7 @@ pub(super) fn hull<'vehicle>(
     let in_hull = counts_as_hull(part);
     field_use::observe_hull(part, true, in_hull.then_some(origin), observe);
     if in_hull {
-        totals.health += health;
-        totals.health_parts = totals.health_parts.saturating_add(1);
+        totals.sums.add_health(health);
         totals.health_origins.add(origin);
     }
     let mut damage_used = in_hull;

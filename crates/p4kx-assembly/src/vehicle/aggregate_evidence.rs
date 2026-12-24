@@ -306,6 +306,9 @@ mod presence_tests;
 #[path = "running_gear_tests.rs"]
 mod running_gear_tests;
 #[cfg(test)]
+#[path = "aggregate_sums_tests.rs"]
+mod sums_tests;
+#[cfg(test)]
 #[path = "aggregate_test_support.rs"]
 pub(crate) mod support;
 

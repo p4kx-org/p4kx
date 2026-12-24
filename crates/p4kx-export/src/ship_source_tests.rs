@@ -14,6 +14,8 @@ use crate::variants::ShipKey;
 mod fixture;
 #[path = "ship_source_states_tests.rs"]
 mod states;
+#[path = "ship_source_value_tests.rs"]
+mod values;
 #[path = "ship_variant_cohort_input_tests.rs"]
 mod variant_input_tests;
 
