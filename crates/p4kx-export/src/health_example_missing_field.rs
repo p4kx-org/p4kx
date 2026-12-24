@@ -3,12 +3,11 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{SourceUseRole, SourceValue};
+use p4kx_extraction::SourceUseRole;
 
 use super::super::health_value_chain;
 use super::{ExampleBodyCapture, ExampleBodyReceipt, ReferenceDatum, ReferenceUse};
-use crate::catalog_read::original::{OriginalMissingField, OriginalValuePart};
-use crate::record_header_field::RecordHeaderField;
+use crate::catalog_read::original::OriginalMissingField;
 use crate::{CatalogError, ExportAccountingError};
 
 impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
@@ -21,38 +20,24 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         }
         self.frame.check_scope(missing.scope())?;
         let ancestors = missing.ancestors()?;
-        let mut inputs = Vec::new();
-        for ancestor in &ancestors {
-            super::add_path(&mut inputs, ancestor);
-        }
         if let Some(parent) = missing.parent() {
             self.check_fact(parent)?;
             health_value_chain::check(parent, &ancestors)?;
-            super::add_path(&mut inputs, parent);
         }
-        inputs.push(ReferenceUse::captured(
-            missing.survey_location()?,
-            SourceUseRole::Selector,
-        ));
-        let owner = missing.parent().map_or_else(
-            || RecordHeaderField::SourceType.location(missing.scope().record().index()),
-            |parent| parent.location(OriginalValuePart::ConcreteType),
-        );
+        let survey = missing.survey_location()?;
+        let field = self.text_datum(missing.path(), || {
+            let mut inputs = missing
+                .parent()
+                .map_or_else(Vec::new, |parent| super::path_inputs(parent, &ancestors));
+            if let Some(location) = survey {
+                inputs.push(ReferenceUse::captured(location, SourceUseRole::Selector));
+            }
+            inputs
+        })?;
         Ok(ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text(missing.path())?.text().clone()),
-                inputs,
-            ),
-            ReferenceDatum::captured(
-                SourceValue::Present(
-                    self.texts
-                        .retain_text(missing.source().type_name())?
-                        .text()
-                        .clone(),
-                ),
-                vec![ReferenceUse::captured(owner, SourceUseRole::Selector)],
-            ),
+            field,
+            self.type_datum(missing.source().type_name(), missing.parent())?,
             ReferenceDatum::absent(),
         ))
     }

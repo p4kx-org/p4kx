@@ -31,7 +31,15 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         scope: &'scope OriginalRecordScope<'read, 'source>,
         cancel: Option<&'scope CancelToken>,
     ) -> Result<Self, CatalogError> {
-        Self::collect(scope, cancel, None::<IndexObserver<'scope, 'read, 'source>>)
+        // Only a read without observers always expects every value.
+        let slots = usize::try_from(scope.tree().materialized_value_count()).ok();
+        Self::collect(
+            scope,
+            cancel,
+            slots,
+            None::<IndexObserver<'scope, 'read, 'source>>,
+            |_| Ok(()),
+        )
     }
 
     /// Visits the same actual events while indexing their original facts.
@@ -40,29 +48,40 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         cancel: Option<&'scope CancelToken>,
         observe: impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
     ) -> Result<Self, CatalogError> {
-        Self::collect(scope, cancel, Some(observe))
+        Self::collect(scope, cancel, None, Some(observe), |_| Ok(()))
+    }
+
+    /// Visits validated facts in preorder without rendering paths or retaining a second index.
+    pub(crate) fn read_facts(
+        scope: &'scope OriginalRecordScope<'read, 'source>,
+        cancel: Option<&'scope CancelToken>,
+        visit: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<(), CatalogError>,
+    ) -> Result<Self, CatalogError> {
+        Self::collect(
+            scope,
+            cancel,
+            None,
+            None::<IndexObserver<'scope, 'read, 'source>>,
+            visit,
+        )
     }
 
     fn collect(
         scope: &'scope OriginalRecordScope<'read, 'source>,
         cancel: Option<&'scope CancelToken>,
+        slots: Option<usize>,
         observe: Option<
             impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
         >,
+        mut visit: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<(), CatalogError>,
     ) -> Result<Self, CatalogError> {
         #[cfg(test)]
         crate::variants::observation::walk();
-        // An observer can stop at any prefix of the tree.
-        let slots = if observe.is_some() {
-            None
-        } else {
-            usize::try_from(scope.tree().materialized_value_count()).ok()
-        };
         let mut fields = Self::prepare(scope, cancel, slots)?;
         scope.visit_index(
             cancel,
             |event| match event {
-                OriginalIndexEvent::Fact(fact) => fields.retain(fact),
+                OriginalIndexEvent::Fact(fact) => fields.retain(fact, &mut visit),
                 OriginalIndexEvent::EndContainer { ordinal, kind } => fields.end(ordinal, kind),
             },
             observe,
@@ -111,6 +130,7 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
     fn retain(
         &mut self,
         fact: OriginalValueFact<'scope, 'read, 'source>,
+        visit: &mut impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<(), CatalogError>,
     ) -> Result<(), CatalogError> {
         if !std::ptr::eq(fact.scope(), self.scope) {
             return Err(SourceEvidenceError::ForeignEvidence.into());
@@ -139,6 +159,7 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             )
         };
         self.retain_structure(&fact, index)?;
+        visit(&fact)?;
         self.facts.push(fact);
         self.ends.push(end);
         Ok(())

@@ -19,6 +19,8 @@ use crate::{CatalogError, ExportAccountingError};
 mod fixture;
 #[path = "original_flow_reference_tests.rs"]
 mod reference_tests;
+#[path = "original_flow_values_tests.rs"]
+mod value_tests;
 
 #[test]
 fn repeated_consumed_ordinals_keep_duplicate_fields_and_nested_slots() -> TestResult {
@@ -260,9 +262,18 @@ fn same_record_and_tree_do_not_make_two_scope_frames_interchangeable() -> TestRe
         let Some(OriginalValueEvent::Value(site)) = walk.next_event()? else {
             return Err("actual foreign-frame first value".into());
         };
+        let mut visited = false;
+        let result = fields.retain(site.fact(), &mut |_| {
+            visited = true;
+            Ok(())
+        });
+        assert!(
+            !visited,
+            "a foreign occurrence cannot reach a fact observer"
+        );
         assert!(
             matches!(
-                fields.retain(site.fact()),
+                result,
                 Err(CatalogError::SourceEvidence(
                     SourceEvidenceError::ForeignEvidence
                 ))

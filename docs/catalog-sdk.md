@@ -2276,6 +2276,15 @@ occurrences within that arena. Retrieve the arena for that owner through
 `with_contract_generators` when needed. Scenario references retain their original target
 headers for independent lookup.
 
+Use `parsed.values_only().with_contract_generators` or
+`parsed.values_only().with_contract_generator_facets` to skip field origins and
+dependency checks for a single call. Both views preserve physical order, duplicate
+GUIDs and schema availability. Check `selection` for physical read failures. Definitions
+also retain the original value arena, `projection_notes` and `projection_failures`.
+The facet links resolve against the same physical Generator arena. Neither query
+opens localization files. Results report `unassessed`. Use the checked methods
+for encryption or completeness decisions.
+
 The same typed local settings are available through `local_generators` in the
 facets, detailed contract, summary and board candidate queries.
 

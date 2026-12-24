@@ -18,6 +18,8 @@ use super::{Route, TestResult};
 
 #[path = "sdk_generator_facet_fixture.rs"]
 mod fixture;
+#[path = "sdk_generator_facet_values.rs"]
+mod values;
 
 pub(super) fn read() -> TestResult<[Route; 2]> {
     let (_folder, archive) = fixture::open(fixture::Input::Encrypted)?;

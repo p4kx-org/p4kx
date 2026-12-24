@@ -20,8 +20,7 @@ const OTHER: u128 = 0x1100_0000_0000_4000_8000_0000_0000_00a1;
 const DEV: u128 = 0x1100_0000_0000_4000_8000_0000_0000_00a2;
 pub(super) const PREFIX: &str = "libs/foundry/records/contracts/contractgenerator/";
 
-#[test]
-fn generator_selection_keeps_physical_duplicates_without_opening_other_payloads() -> TestResult {
+pub(super) fn locked_archive() -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("fixture.p4k");
     ArchiveBuilder::new()
@@ -35,6 +34,12 @@ fn generator_selection_keeps_physical_duplicates_without_opening_other_payloads(
         .entry(TestEntry::stored("Data/ObjectContainers/broken.soc", b"locked world").encrypted())
         .write_to(&path)?;
     let archive = Archive::open(path)?;
+    Ok((folder, archive))
+}
+
+#[test]
+fn generator_selection_keeps_physical_duplicates_without_opening_other_payloads() -> TestResult {
+    let (_folder, archive) = locked_archive()?;
     let entry = DataForgeEntry::read(&archive)?;
     with_contract_generators_from(
         &archive,
@@ -122,7 +127,7 @@ fn verify_scope(snapshot: &ContractGeneratorSnapshot<'_>) -> TestResult {
     Ok(())
 }
 
-fn scope_database() -> DataForgeBuilder {
+pub(super) fn scope_database() -> DataForgeBuilder {
     let source = DataForgeBuilder::new()
         .version(8)
         .structure(TestStruct::new("ContractGenerator").field("marker", TestType::String))
@@ -234,7 +239,7 @@ fn raw_generator_coverage_distinguishes_unresolved_links_from_decoding_failures(
     Ok(())
 }
 
-fn coverage_database() -> DataForgeBuilder {
+pub(super) fn coverage_database() -> DataForgeBuilder {
     let generator = |owner, name: &str, enabled| {
         TestRecord::new(
             owner,

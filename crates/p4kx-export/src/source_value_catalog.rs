@@ -47,7 +47,8 @@ pub use crate::catalog_read::original::OriginalInstanceLocation;
 pub use crate::guid_text::CatalogGuid;
 pub use arena::SourceArenaOutput;
 pub(crate) use arena::{
-    read as read_arena, read_indexed as read_indexed_arena, read_members, read_subtree,
+    read as read_arena, read_indexed as read_indexed_arena, read_indexed_values, read_members,
+    read_subtree,
 };
 pub use authored_field::AuthoredField;
 pub use data_type::SourceDataType;

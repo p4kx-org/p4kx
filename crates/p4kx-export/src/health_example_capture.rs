@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Guid, InputScope, SourceUse, SourceUseRole, SourceValue, StructValue, Value,
+    EvidenceMode, Guid, InputScope, SourceUse, SourceUseRole, SourceValue, StructValue, Value,
 };
 
 use super::health_example_body::ExampleBodyReceipt;
@@ -63,32 +63,26 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
     ) -> Result<ExampleObservation, CatalogError> {
         self.check_fact(fact)?;
         super::health_value_chain::check(fact, ancestors)?;
-        let (source_type, location) = match (part, fact.value()) {
+        let source_type = match (part, fact.value()) {
             (OriginalValuePart::Value, Value::String(value) | Value::Enum(value))
                 if !value.is_empty() =>
             {
-                (
-                    self.record_type_datum()?,
-                    fact.location(OriginalValuePart::Value),
-                )
+                self.record_type_datum()?
             }
-            (OriginalValuePart::ConcreteType, Value::Struct(value)) => (
-                ReferenceDatum::captured(
-                    SourceValue::Present(HealthText::new(value.type_name())),
-                    vec![ReferenceUse::captured(
-                        fact.location(OriginalValuePart::ConcreteType),
-                        SourceUseRole::Selector,
-                    )],
-                ),
-                fact.location(OriginalValuePart::ConcreteType),
-            ),
+            (OriginalValuePart::ConcreteType, Value::Struct(value)) => self
+                .datum(HealthText::new(value.type_name()), || {
+                    vec![ReferenceUse::for_fact(fact, part, SourceUseRole::Selector)]
+                }),
             _ => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
         };
-        let mut inputs = path_inputs(fact, ancestors);
-        inputs.push(ReferenceUse::captured(location, SourceUseRole::Selector));
+        let field = self.datum(HealthText::new(path), || {
+            let mut inputs = path_inputs(fact, ancestors);
+            inputs.push(ReferenceUse::for_fact(fact, part, SourceUseRole::Selector));
+            inputs
+        });
         let body = ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
-            ReferenceDatum::captured(SourceValue::Present(HealthText::new(path)), inputs),
+            field,
             source_type,
             ReferenceDatum::absent(),
         );
@@ -115,17 +109,8 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         };
         Ok(ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text(field_text)?.text().clone()),
-                Vec::new(),
-            ),
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text(value.type_name())?.text().clone()),
-                vec![ReferenceUse::captured(
-                    fact.location(OriginalValuePart::ConcreteType),
-                    SourceUseRole::Selector,
-                )],
-            ),
+            self.text_datum(field_text, Vec::new)?,
+            self.type_datum(value.type_name(), Some(fact))?,
             ReferenceDatum::absent(),
         ))
     }
@@ -144,13 +129,7 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         Ok(ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
             self.path_datum(fact, ancestors, field_text)?,
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text(value.type_name())?.text().clone()),
-                vec![ReferenceUse::captured(
-                    fact.location(OriginalValuePart::ConcreteType),
-                    SourceUseRole::Selector,
-                )],
-            ),
+            self.type_datum(value.type_name(), Some(fact))?,
             ReferenceDatum::absent(),
         ))
     }
@@ -159,10 +138,7 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         self.frame.check_scope(self.original_scope)?;
         Ok(ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text("")?.text().clone()),
-                Vec::new(),
-            ),
+            self.text_datum("", Vec::new)?,
             self.record_type_datum()?,
             ReferenceDatum::absent(),
         ))
@@ -234,10 +210,6 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let owner = parent_site.map_or_else(
-            || RecordHeaderField::SourceType.location(fact.scope().record().index()),
-            |parent| parent.location(OriginalValuePart::ConcreteType),
-        );
         let target = target()?;
         let mut field = self.path_datum(fact, ancestors, field_text)?;
         if let FieldFailureKind::NominalDeclaration(selectors) = kind {
@@ -246,10 +218,7 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         Ok(ExampleBodyReceipt::captured(
             Arc::clone(&self.frame),
             field,
-            ReferenceDatum::captured(
-                SourceValue::Present(self.texts.retain_text(parent.type_name())?.text().clone()),
-                vec![ReferenceUse::captured(owner, SourceUseRole::Selector)],
-            ),
+            self.type_datum(parent.type_name(), parent_site)?,
             target,
         ))
     }
@@ -291,21 +260,54 @@ impl<'scope, 'read, 'source> ExampleBodyCapture<'scope, 'read, 'source> {
         ancestors: &[&OriginalValueFact<'scope, 'read, 'source>],
         field_text: &str,
     ) -> Result<ReferenceDatum<HealthText>, CatalogError> {
-        Ok(ReferenceDatum::captured(
-            SourceValue::Present(self.texts.retain_text(field_text)?.text().clone()),
-            path_inputs(fact, ancestors),
-        ))
+        self.text_datum(field_text, || path_inputs(fact, ancestors))
     }
 
     fn record_type_datum(&self) -> Result<ReferenceDatum<HealthText>, CatalogError> {
-        let value = self.original_scope.tree().root().type_name();
-        Ok(ReferenceDatum::captured(
-            SourceValue::Present(self.texts.retain_text(value)?.text().clone()),
-            vec![ReferenceUse::captured(
-                RecordHeaderField::SourceType.location(self.original_scope.record().index()),
-                SourceUseRole::Selector,
-            )],
-        ))
+        self.type_datum(self.original_scope.tree().root().type_name(), None)
+    }
+
+    fn type_datum(
+        &self,
+        value: &str,
+        owner: Option<&OriginalValueFact<'scope, 'read, 'source>>,
+    ) -> Result<ReferenceDatum<HealthText>, CatalogError> {
+        self.text_datum(value, || {
+            let role = SourceUseRole::Selector;
+            let source = owner.map_or_else(
+                || {
+                    ReferenceUse::header(
+                        self.original_scope.record().index(),
+                        RecordHeaderField::SourceType,
+                        role,
+                    )
+                },
+                |fact| ReferenceUse::for_fact(fact, OriginalValuePart::ConcreteType, role),
+            );
+            vec![source]
+        })
+    }
+
+    fn text_datum(
+        &self,
+        text: &str,
+        inputs: impl FnOnce() -> Vec<ReferenceUse>,
+    ) -> Result<ReferenceDatum<HealthText>, CatalogError> {
+        let value = self.texts.retain_text(text)?.text().clone();
+        Ok(self.datum(value, inputs))
+    }
+
+    fn datum(
+        &self,
+        value: HealthText,
+        inputs: impl FnOnce() -> Vec<ReferenceUse>,
+    ) -> ReferenceDatum<HealthText> {
+        match self.original_scope.sources().evidence_mode() {
+            EvidenceMode::Checked => {
+                ReferenceDatum::captured(SourceValue::Present(value), inputs())
+            }
+            EvidenceMode::ValuesOnly => ReferenceDatum::unproved(value),
+        }
     }
 }
 
@@ -323,14 +325,16 @@ fn path_inputs(
 
 fn add_path(inputs: &mut Vec<ReferenceUse>, fact: &OriginalValueFact<'_, '_, '_>) {
     if matches!(fact.edge(), OriginalValueEdge::Field { .. }) {
-        inputs.push(ReferenceUse::captured(
-            fact.location(OriginalValuePart::FieldName),
+        inputs.push(ReferenceUse::for_fact(
+            fact,
+            OriginalValuePart::FieldName,
             SourceUseRole::Conversion,
         ));
     }
     if matches!(fact.value(), Value::Array(_)) {
-        inputs.push(ReferenceUse::captured(
-            fact.location(OriginalValuePart::Value),
+        inputs.push(ReferenceUse::for_fact(
+            fact,
+            OriginalValuePart::Value,
             SourceUseRole::Selector,
         ));
     }
