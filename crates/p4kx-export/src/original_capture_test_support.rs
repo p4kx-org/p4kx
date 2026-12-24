@@ -163,6 +163,22 @@ pub(crate) fn with_archive_input(
     with_archive_input_with_mode(archive, ProvenanceMode::Full, check)
 }
 
+pub(crate) fn with_archive_values(
+    archive: &Archive,
+    check: impl FnOnce(&OriginalCatalogInput<'_, '_>) -> Result<(), CatalogError>,
+) -> Result<(), CatalogError> {
+    use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session
+        .parsed(None)?
+        .project(None, |archive, source, forge| {
+            let origins = source.record_values(archive)?;
+            check(&OriginalCatalogInput::new(forge, &origins))
+        })
+}
+
 pub(crate) fn with_archive_input_with_mode(
     archive: &Archive,
     mode: ProvenanceMode,

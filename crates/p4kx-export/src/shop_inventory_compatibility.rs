@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use p4kx_extraction::{
-    CancelToken, DecimalU64, FieldOrigin, SourceUses, SourceValue, SourceValueState, SourcedValue,
+    CancelToken, DecimalU64, EvidenceMode, FieldOrigin, SourceUses, SourceValue, SourceValueState,
+    SourcedValue,
 };
 
 use crate::catalog_read::parsed_entry_json::{ParsedEntryJson, SourceNodeValue};
@@ -89,7 +90,10 @@ pub(super) fn items(
                 dropped += 1;
                 continue;
             };
-            source::push(found.entry(guid).or_default(), alternative.origin())?;
+            let origins = found.entry(guid).or_default();
+            if sources.evidence_mode() == EvidenceMode::Checked {
+                source::push(origins, alternative.origin())?;
+            }
         }
     }
     let mut guids = Vec::new();

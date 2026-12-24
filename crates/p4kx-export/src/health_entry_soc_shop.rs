@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::cryxml::{SourceAttribute, SourceElement};
-use p4kx_extraction::{SourceLocation, SourceUseRole};
+use p4kx_extraction::{EvidenceMode, SourceLocation, SourceUseRole};
 
 use super::super::entry_selection_input::{EntrySelectionUse, SelectionSource};
 use super::super::{AuthoredEntryPath, EntryCapture};
@@ -60,7 +60,7 @@ impl<'source> EntrySocEntity<'source> {
             supported.push(component.position());
             let (marker, unknown) =
                 sites.component(wrapper, component, &initial_selectors, &mut values)?;
-            markers.push(marker);
+            markers.extend(marker);
             unsupported |= unknown;
         }
         unsupported |= descendants(entity)
@@ -88,13 +88,17 @@ impl Sites<'_, '_, '_, '_> {
         component: SourceElement<'_>,
         initial_selectors: &[SourceLocation],
         values: &mut Vec<AuthoredEntryPath>,
-    ) -> Result<(AuthoredEntryPath, bool), CatalogError> {
+    ) -> Result<(Option<AuthoredEntryPath>, bool), CatalogError> {
         let mut selectors = initial_selectors.to_vec();
         if let Some(wrapper) = wrapper {
             selectors.push(self.node(wrapper)?);
         }
         let location = self.node(component)?;
-        let marker = self.retain(component.name(), location.clone(), &selectors)?;
+        let marker = if self.capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+            Some(self.retain(component.name(), location.clone(), &selectors)?)
+        } else {
+            None
+        };
         selectors.push(location);
         let mut unsupported = self.values(component, &selectors, values)?;
         for child in component.elements() {
@@ -123,6 +127,11 @@ impl Sites<'_, '_, '_, '_> {
         {
             if attribute.namespace().is_some() {
                 unsupported = true;
+                continue;
+            }
+            if attribute.value().trim().is_empty()
+                && self.capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly
+            {
                 continue;
             }
             let location = self.attribute(&attribute)?;

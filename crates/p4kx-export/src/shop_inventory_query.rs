@@ -41,6 +41,10 @@ use crate::{
 };
 use crate::{export_health_entries, shop_inventories, starmap_index};
 
+pub use super::shop_values::{
+    ShopReadObservations, ShopRowValues, ShopRowsValues, ShopValueResult, ShopVisitValues,
+};
+
 /// Selects original shop inventory Entries in one Archive.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]

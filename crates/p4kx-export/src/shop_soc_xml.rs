@@ -3,7 +3,7 @@
 
 use p4kx_extraction::chunks::Container;
 use p4kx_extraction::model::SocEntitySourceError;
-use p4kx_extraction::{Archive, CancelToken};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode};
 
 use super::observation::{self, CapturedScan};
 use super::{Anchors, ShopComponent};
@@ -105,14 +105,17 @@ fn capture_paths(
     values: Vec<AuthoredEntryPath>,
     unsupported: bool,
 ) -> Result<(), CatalogError> {
+    let checked = paths.capture.source_uses().evidence_mode() == EvidenceMode::Checked;
     let mut empty = Vec::new();
     let mut populated = false;
     for value in values {
-        let value = value.selected_by(metadata)?;
         if value.as_str().trim().is_empty() {
-            empty.push(value);
+            if checked {
+                empty.push(value.selected_by(metadata)?);
+            }
             continue;
         }
+        let value = value.selected_by(metadata)?;
         populated = true;
         if let Some(inventory) = paths.inventory(&value)? {
             found.scan.components.push(ShopComponent {
@@ -121,6 +124,9 @@ fn capture_paths(
             });
         } else {
             found.scan.malformed = true;
+            if !checked {
+                continue;
+            }
             found
                 .rejected
                 .entry(guid.clone())
@@ -129,11 +135,13 @@ fn capture_paths(
         }
     }
     if !populated && !unsupported {
-        let observed = found.no_file.entry(guid.clone()).or_default();
-        for mark in markers {
-            observed.push(mark.selected_by(metadata)?);
+        if checked {
+            let observed = found.no_file.entry(guid.clone()).or_default();
+            for mark in markers {
+                observed.push(mark.selected_by(metadata)?);
+            }
+            observed.extend(empty);
         }
-        observed.extend(empty);
         found.scan.components.push(ShopComponent {
             entity: guid,
             inventory: None,

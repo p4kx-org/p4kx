@@ -18,6 +18,7 @@ use crate::{CatalogError, StarmapTraversalBudget};
 
 #[path = "shop_row_visit_input.rs"]
 mod input;
+pub(crate) use input::{Completed, Selection};
 
 /// Build, source coverage and retained evidence from the complete Shop visit.
 #[derive(Debug)]
@@ -154,22 +155,47 @@ fn visit_captured<E: From<CatalogError>>(
     cancel: Option<&CancelToken>,
     mut visit: impl FnMut(&Shop) -> Result<(), E>,
 ) -> Result<ShopRowVisitSummary, E> {
-    let mut lookup = Lookup::new(archive, capture, budget, names, cancel);
-    let completed = input::visit(archive, capture, cancel, |prepared| {
-        let link = lookup.link(&prepared.registry.location)?;
-        checkpoint(cancel)?;
-        visit(&prepared.with_location_link(link))?;
-        checkpoint(cancel).map_err(E::from)
-    })?;
-    let mut coverage = completed.coverage;
-    coverage.names = lookup.coverage();
-    drop(lookup);
+    let completed = rows(
+        archive,
+        budget,
+        names,
+        capture,
+        cancel,
+        Selection::All,
+        |_, row| visit(&row),
+    )?;
     let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
     Ok(ShopRowVisitSummary {
         build: archive.build().cloned(),
         availability: completed.availability,
         row_count: completed.row_count,
         source_inventory,
-        coverage,
+        coverage: completed.coverage,
     })
+}
+
+pub(crate) fn rows<E: From<CatalogError>>(
+    archive: &Archive,
+    budget: StarmapTraversalBudget,
+    names: NameInput<'_, '_>,
+    capture: &EntryCapture<'_>,
+    cancel: Option<&CancelToken>,
+    selection: Selection<'_>,
+    mut visit: impl FnMut(&[usize], Shop) -> Result<(), E>,
+) -> Result<Completed, E> {
+    let mut lookup = Lookup::new(archive, capture, budget, names, cancel);
+    let mut completed = input::visit(
+        archive,
+        capture,
+        cancel,
+        selection,
+        |positions, prepared| {
+            let link = lookup.link(&prepared.registry.location)?;
+            checkpoint(cancel)?;
+            visit(positions, prepared.with_location_link(link))?;
+            checkpoint(cancel).map_err(E::from)
+        },
+    )?;
+    completed.coverage.names = lookup.coverage();
+    Ok(completed)
 }

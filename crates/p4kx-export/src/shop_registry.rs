@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_assembly::{ArchiveFiles, LoadoutFileError, LoadoutFileRead, LoadoutFiles};
-use p4kx_extraction::{Archive, SourceEvidenceError};
+use p4kx_extraction::{Archive, EvidenceMode, SourceEvidenceError};
 
 use crate::catalog_read::original::{
     AuthoredEntryPath, EntryCapture, EntryDiagnosis, EntryRead, EntryXml,
@@ -15,7 +15,7 @@ use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::shop_summary::ShopSummary;
 use crate::shops::REGISTRY;
-use crate::starmap_xml::Node;
+use crate::starmap_xml::{self, Node};
 use crate::{CatalogError, Kind};
 
 #[path = "shop_registry_datum.rs"]
@@ -37,17 +37,28 @@ pub(crate) struct RegistryShop {
 pub(crate) enum RegistryId {
     Authored(AuthoredEntryPath),
     Absent,
-    #[cfg(test)]
-    Fixture(String),
+    Text(String),
 }
 
 impl RegistryId {
+    fn read<'node>(
+        xml: &EntryXml<'_, '_, '_>,
+        node: impl Node<'node>,
+    ) -> Result<Self, CatalogError> {
+        if xml.capture().source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(starmap_xml::attribute(node, "ID")
+                .map_or(Self::Absent, |id| Self::Text(id.to_owned())));
+        }
+        Ok(xml
+            .attribute(node, "ID")?
+            .map_or(Self::Absent, Self::Authored))
+    }
+
     pub(crate) fn text(&self) -> &str {
         match self {
             Self::Authored(value) => value.as_str(),
             Self::Absent => "",
-            #[cfg(test)]
-            Self::Fixture(value) => value,
+            Self::Text(value) => value,
         }
     }
 
@@ -215,9 +226,7 @@ fn collect(xml: &EntryXml<'_, '_, '_>) -> Result<Vec<RegistryShop>, CatalogError
                 for shop in named(list, "ShopBackup") {
                     shops.push(RegistryShop {
                         platform: Arc::clone(&platform),
-                        id: xml
-                            .attribute(shop, "ID")?
-                            .map_or(RegistryId::Absent, RegistryId::Authored),
+                        id: RegistryId::read(xml, shop)?,
                         id_origin: RegistryAttributeOrigin::read(xml, shop, "ID")?,
                         super_name: RegistryAttribute::read(xml, shop, "SuperName")?,
                         default_value: RegistryAttribute::read(xml, shop, "DefaultValue")?,

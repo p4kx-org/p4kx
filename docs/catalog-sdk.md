@@ -807,6 +807,15 @@ expose the same visitor. A standalone visit with no located shops needs no DataF
 An exhaustive Archive directory with no registry yields `Absent` in this query.
 The complete catalog producer can require the registry when exporting Starmap data.
 
+Call `parsed.values_only().read_shop`, `read_shops` or `visit_shops` with the
+same arguments to skip field origins and dependency assessment. The batch shares one
+registry scan, opens declarations only for admitted selections and reads the last
+matching physical inventory once per requested stem. Its observations cover the
+entire batch. An empty request opens no registry and carries no availability.
+The visitor keeps canonical key order. All three expose observed failures, retain
+ambiguous and unreadable states and mark their results as unassessed. A missing row
+cannot establish absence. Use the checked methods for coverage or encryption decisions.
+
 Synthetic fixtures compare the selected Shop row and the complete ordered array
 with catalog output and exercise incomplete and ambiguous location evidence. Isolated Windows debug test processes built from
 `0dbe2469c` resolved the original registry coordinate, a complete sourced Starmap

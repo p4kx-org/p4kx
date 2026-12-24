@@ -3,6 +3,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::shop_inventory_file::RecordedItems;
+use p4kx_extraction::EvidenceMode;
+
 use super::{
     Archive, CancelToken, CatalogError, Entry, EntryCapture, ExportLedger, Inventories,
     InventoryFileEvidence, InventoryFiles, ReadInventory, directory_origin, inventory_stem, source,
@@ -67,6 +70,7 @@ impl Inventories {
         cancel: Option<&CancelToken>,
         select: impl Fn(&str, &[&'archive Entry]) -> Option<&'archive Entry>,
     ) -> Result<(Self, usize), CatalogError> {
+        let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
         let occurrences = survey(archive, cancel)?;
         let mut by_stem = HashMap::new();
         by_stem
@@ -74,7 +78,23 @@ impl Inventories {
             .map_err(CatalogError::JsonSourceAllocation)?;
         let mut payloads = 0;
         for (stem, entries) in occurrences {
-            let selected = select(stem.as_str(), &entries).map(Entry::index);
+            let selected = select(stem.as_str(), &entries);
+            if !checked {
+                if let Some(entry) = selected {
+                    let selected =
+                        RecordedItems::read_values(archive, entry, capture, ledger, cancel)?;
+                    by_stem.insert(
+                        stem,
+                        InventoryFiles {
+                            selected: Some(selected),
+                            physical: Vec::new(),
+                        },
+                    );
+                    payloads += 1;
+                }
+                continue;
+            }
+            let selected = selected.map(Entry::index);
             let mut files = InventoryFiles::default();
             for entry in entries {
                 source::check_cancel(cancel)?;
@@ -91,7 +111,8 @@ impl Inventories {
             }
             by_stem.insert(stem, files);
         }
-        let complete_directory = crate::export_archive_health::inventory(archive).is_none();
+        let complete_directory = (checked || archive.root_directory_entry_count().is_some())
+            && crate::export_archive_health::inventory(archive).is_none();
         Ok((
             Self {
                 count: by_stem.len(),

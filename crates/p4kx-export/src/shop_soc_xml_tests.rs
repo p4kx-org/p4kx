@@ -20,6 +20,9 @@ use crate::shop_containers::Component;
 use crate::shop_inventory_observations::RejectedInventoryPath;
 use crate::{CatalogError, Kind};
 
+#[path = "shop_values_observation_tests.rs"]
+mod observations;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const FIRST: &str = "a0000000-0000-4000-8000-000000000001";

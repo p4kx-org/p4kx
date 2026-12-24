@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_assembly::LoadoutFileObservation;
-use p4kx_extraction::SourceUse;
+use p4kx_extraction::{SourceLocation, SourceUse};
 
 use super::OriginalDatum;
 use super::authored_entry_text::AuthoredEntryText;
@@ -89,6 +89,15 @@ impl AuthoredEntryPath {
     ) -> Result<(), ExportAccountingError> {
         self.inner.check_input(input)
     }
+    /// Returns the sole original Entry payload location for a fully bound path.
+    pub(crate) fn single_entry_payload(
+        &self,
+        capture: &EntryCapture<'_>,
+    ) -> Result<Option<&SourceLocation>, ExportAccountingError> {
+        self.frame().check_frame(&capture.frame())?;
+        Ok(self.inner.single_entry_payload())
+    }
+
     pub(crate) fn retain_in(
         &self,
         capture: &EntryCapture<'_>,

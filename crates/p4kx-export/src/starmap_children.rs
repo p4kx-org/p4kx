@@ -9,7 +9,8 @@ use p4kx_assembly::is_external_child_value;
 use p4kx_extraction::{CancelToken, EvidenceMode, Guid, SourceUses};
 
 use super::entxml::{self, EntXmlIndex};
-use super::{Bounds, CHILD, CHILDREN, Child, Level, Pose, hcd::HcdReader};
+use super::hcd::HcdReader;
+use super::{Bounds, CHILD, CHILDREN, Child, DescriptorScope, Level, Pose};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryXml, XmlNodeSource};
 use crate::export_ledger::ExportLedger;
 use crate::starmap_containers::location_declaration::ChildLocation;
@@ -164,6 +165,12 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
         Ok(Child {
             pose,
             record,
+            lossless_shop_selector: external.is_some()
+                && matches!(
+                    self.bounds.scope,
+                    DescriptorScope::ShopNames(EvidenceMode::ValuesOnly)
+                )
+                && !xml.is_lossy(),
             external,
             unresolved_external,
             deferred_external,

@@ -159,7 +159,7 @@ pub(crate) mod starmap_name_owners;
 
 #[path = "catalog_language_query.rs"]
 pub mod localization;
-
+mod shop_values;
 #[path = "shop_inventory_query.rs"]
 pub mod shops;
 

@@ -138,7 +138,7 @@ impl<'object, 'read> EntryJsonObject<'object, 'read> {
                     };
                     members.push(self.sources.value(
                         value,
-                        std::slice::from_ref(&element.payload),
+                        std::slice::from_ref(element.checked_payload()?),
                         true,
                     ));
                 }

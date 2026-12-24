@@ -22,10 +22,11 @@ mod placement;
 #[path = "shop_row_visit.rs"]
 mod visit;
 
+pub(crate) use visit::{Completed, Selection, rows};
 pub use visit::{ShopRowVisitSummary, visit_shops, visit_shops_from};
 
 /// A physical `ShopBackup` node in the original shop registry selected by the catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ShopRegistrySelection {
     /// Physical registry Entry index in the Archive directory.

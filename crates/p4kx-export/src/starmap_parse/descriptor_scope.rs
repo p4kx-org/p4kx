@@ -14,7 +14,7 @@ pub(crate) enum DescriptorScope {
     ContainerPlacements,
     ContainerRows,
     LocationPlacements,
-    ShopNames,
+    ShopNames(EvidenceMode),
     Harvest {
         read_presets: bool,
         evidence: EvidenceMode,
@@ -26,7 +26,7 @@ pub(crate) enum DescriptorScope {
 impl DescriptorScope {
     pub(crate) const fn placement_evidence(self) -> EvidenceMode {
         match self {
-            Self::Harvest { evidence, .. } => evidence,
+            Self::Harvest { evidence, .. } | Self::ShopNames(evidence) => evidence,
             _ => EvidenceMode::Checked,
         }
     }
@@ -38,7 +38,9 @@ impl DescriptorScope {
     pub(super) const fn reads_location_declarations(self) -> bool {
         matches!(
             self,
-            Self::Catalog { .. } | Self::LocationPlacements | Self::ShopNames
+            Self::Catalog { .. }
+                | Self::LocationPlacements
+                | Self::ShopNames(EvidenceMode::Checked)
         )
     }
 
@@ -47,7 +49,10 @@ impl DescriptorScope {
     }
 
     pub(super) const fn resolves_placements(self) -> bool {
-        !matches!(self, Self::Harvest { .. })
+        !matches!(
+            self,
+            Self::Harvest { .. } | Self::ShopNames(EvidenceMode::ValuesOnly)
+        )
     }
 
     pub(super) const fn reads_location_physics(self) -> bool {
