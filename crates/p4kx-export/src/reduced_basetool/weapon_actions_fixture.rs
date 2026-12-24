@@ -27,6 +27,8 @@ const HEALING: &str = "SWeaponActionFireHealingBeamParams";
 const REPAIR: &str = "SWeaponActionFireSalvageRepairParams";
 const TOGGLE: &str = "SWeaponActionToggleParams";
 const PARALLEL: &str = "SWeaponActionParallelParams";
+const SEQUENCE: &str = "SWeaponActionSequenceParams";
+const ENTRY: &str = "SWeaponSequenceEntryParams";
 const AIM: &str = "SWeaponActionAimSimpleParams";
 const DAMAGE: &str = "DamageBase";
 const INFO: &str = "DamageInfo";
@@ -117,6 +119,21 @@ pub(super) fn database(ranges: Ranges) -> Vec<u8> {
 fn with_actions(builder: DataForgeBuilder) -> DataForgeBuilder {
     builder
         .structure(TestStruct::new(ACTION))
+        .enumeration("ESequenceMode", ["Automatically"])
+        .enumeration("EDelayUnit", ["RPM", "Seconds"])
+        .structure(
+            TestStruct::new(SEQUENCE)
+                .parent(ACTION)
+                .field("mode", TestType::Enum("ESequenceMode".into()))
+                .array("sequenceEntries", TestType::Class(ENTRY.into())),
+        )
+        .structure(
+            TestStruct::new(ENTRY)
+                .field("delay", TestType::Single)
+                .field("unit", TestType::Enum("EDelayUnit".into()))
+                .field("repetitions", TestType::Int32)
+                .field("weaponAction", pointer(ACTION)),
+        )
         .structure(
             TestStruct::new(RAPID)
                 .parent(ACTION)
@@ -190,6 +207,29 @@ fn secondary() -> TestValue {
     ])
 }
 
+#[must_use]
+fn sequence() -> TestValue {
+    let entry = |delay, unit, count, action| {
+        TestValue::Struct(
+            TestInstance::new(ENTRY)
+                .value("delay", TestValue::Single(delay))
+                .value("unit", TestValue::text(unit))
+                .value("repetitions", TestValue::Int32(count))
+                .value("weaponAction", action),
+        )
+    };
+    let entries = vec![
+        entry(750.0, "RPM", 2, rate(RAPID, 500)),
+        entry(0.25, "Seconds", 1, rate(RAPID, 600)),
+        entry(0.0, "Seconds", -1, TestValue::Null),
+    ];
+    TestValue::Struct(
+        TestInstance::new(SEQUENCE)
+            .value("mode", TestValue::text("Automatically"))
+            .value("sequenceEntries", TestValue::Array(entries)),
+    )
+}
+
 fn primary(beam: TestValue) -> TestValue {
     let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
         "weaponActions",
@@ -207,7 +247,7 @@ fn primary(beam: TestValue) -> TestValue {
             .value("weaponRegenConsumerParams", TestValue::Struct(regen))
             .value(
                 "fireActions",
-                TestValue::Array(vec![rate(RAPID, 540), toggle, parallel]),
+                TestValue::Array(vec![rate(RAPID, 540), toggle, parallel, sequence()]),
             )
             .value("aimAction", TestValue::Struct(TestInstance::new(AIM))),
     )

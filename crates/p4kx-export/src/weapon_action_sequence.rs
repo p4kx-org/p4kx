@@ -132,7 +132,22 @@ impl<'source> SequenceAction<'source> {
     }
 }
 
-impl SequenceActionEntry<'_> {
+impl<'source> SequenceActionEntry<'source> {
+    #[must_use]
+    pub(crate) const fn delay(&self) -> &SourcedValue<ResourceFloat32> {
+        &self.delay
+    }
+
+    #[must_use]
+    pub(crate) const fn unit(&self) -> &SourcedValue<&'source str> {
+        &self.unit
+    }
+
+    #[must_use]
+    pub(crate) const fn repetitions(&self) -> &SourcedValue<i32> {
+        &self.repetitions
+    }
+
     pub(crate) const fn weapon_action(&self) -> &SourcedValue<u32> {
         &self.weapon_action
     }

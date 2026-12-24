@@ -1,6 +1,7 @@
 # Values by Crafting quality
 
-`formulaVersion: 2` governs consumer calculations against Catalog
+For consumer calculations, `formulaVersion: 3` adds a fire sequence estimate
+to version 2. Both versions use Catalog
 `schemaVersion: 3`. P4KX supplies authored inputs, Blueprint positions and derived factory
 weapon values. Consumers select equipment, modes, branches and qualities, apply the formula
 and aggregate their selected loadouts. The versioned fixtures describe synthetic builds.
@@ -112,7 +113,8 @@ fire-rate property, all under `fpsgear`. Matching creation `entityClass` GUIDs
 to physical weapon components under `scitem/ships` identified 128 Blueprints.
 None references the property. One cooler Blueprint has an unreadable output
 reference and no fire-rate reference. Leave the crafting mapping for ship
-weapons unverified. Use their authored RPM for the nominal model.
+weapons unverified. Use each action's authored RPM for its own nominal DPS.
+For an enclosing sequence, use the [step delays](#fire-sequences-in-formula-version-3).
 
 ## Weapon projection
 
@@ -167,8 +169,9 @@ slots with unavailable actions. An unavailable whole action array has no address
 
 ## Reduced catalog mode values
 
-The reduced Basetool catalog keeps `formatVersion` 1, Catalog `schemaVersion` 3 and
-`formulaVersion` 1. Its `projections.weaponCombatBases.rows[]` includes the original
+The reduced Basetool catalog keeps `formatVersion` 1 and Catalog `schemaVersion` 3.
+Read `formulaVersion` on each projected row (2 for current action values).
+Its `projections.weaponCombatBases.rows[]` includes the original
 slots and projectable descendants. Join the owner and component to
 `configurations.weaponActions.rows[]`. The zero-based `modeIndex.value` identifies the root
 slot throughout its subtree. Match the decimal string in `actionSourceValueOrdinal.value`
@@ -205,6 +208,66 @@ zero and false values. Missing operands supply no numeric default.
   Each cell keeps its source state and encryption indicator. A present zero is distinct
   from an absent field. An unreadable field fails the completeness check for the reduced
   dataset. Consumers can encounter earlier catalogs without these four properties.
+
+## Fire sequences in formula version 3
+
+For one selected `sequence` node, read `kind.value.mode.value` and walk
+`kind.value.sequenceEntries.value[]` in order. Each populated slot's `value`
+links to its own child via `weaponAction.value` and, in the reduced export,
+`actionSourceValueOrdinal.value` under the same component and root mode.
+Resolve one single or rapid projectile discharge per step. Use each child's
+direct alpha per channel after applicable quality adjustments. Count repeated
+occurrences even when their child is the same.
+
+Report `sequenceNominalDps` in damage points per second as **estimated**.
+Assume the steps take turns. Each repetition fires once and advances after
+its own delay, including the last delay before a restart. Assume no extra
+trigger, restart, spin, charge, reload, heat or resource wait. These timing
+assumptions have no in-game confirmation. They apply equally to one step
+and to several. The child's `fireRate` still determines its own `nominalDps`.
+It neither caps nor replaces the sequence delay. A rate modifier alone
+does not change that delay.
+
+| Authored mode | Assumption for the nominal cycle |
+| --- | --- |
+| `Individually` | Supply every required trigger at the first possible instant. |
+| `Automatically` | Let the sequence advance and restart it immediately when ready. |
+| `Looping` | Hold the trigger through the wrap to the first step. |
+
+Mode specifies the assumed input pattern. It adds no numeric factor.
+Interpret `repetitions` as the total number of discharges at that step,
+including the first. For each channel, start both sums at zero and use
+binary64 arithmetic in entry order. Recover the binary32 delay before promotion.
+
+```text
+seconds_i = 60 / delay_i  for RPM
+seconds_i = delay_i       for Seconds
+damage += repetitions_i * alpha_i
+time   += repetitions_i * seconds_i
+sequenceNominalDps = damage / time
+```
+
+For example, one step with alpha 12, delay 750 RPM and fire rate 500 RPM
+gives 150 estimated damage points per second for the sequence and 100
+nominal damage points per second for the child. Two identical steps give
+24 points over 0.16 seconds, still 150 per second. Count the sequence only
+once when aggregating a loadout. Any total using this prediction remains estimated.
+
+Require a known mode, a nonempty sequence, resolved steps, positive finite
+delays in the listed units and positive integer counts. Each channel needs
+finite nonnegative alpha at every step. Zero damage is valid. Return
+`unavailable` for the affected result if an input is missing or invalid,
+a child has unsupported firing semantics, or a calculation is nonfinite.
+Keep the source reason. Never skip a step or substitute a child rate for
+missing timing in an older export. The consumer computes this metric.
+Existing per-action projections retain their own formula version and values.
+
+On LIVE 5.0.205.33738 (change 13468618), the 153 top-level ship weapon sequences
+under `entities/scitem/ships/weapons/` included 99 single-step and 54
+multi-step sequences. All steps had one repetition. Nine rocket pod
+sequences had a delay of zero seconds. Preserve those zeros and report
+the cycle rate as unavailable. The observed fields establish neither
+the cadence in play nor the behavior of counts greater than one.
 
 ## Ship scenario
 
@@ -276,10 +339,9 @@ Keep this label independent of completeness and input provenance.
 | 1 and 2 | Direct alpha, nominal continuous DPS, nominal constant-speed flight distance, per-group sums and installed maximum shield health. Each result describes the stated arithmetic under the selected scenario. |
 | 2 | Installed missile damage, cargo, separate generated and drawn resource totals and one burst's damage. No sustained fire, actual delivery, usable hold or resource balance is inferred. |
 
-Version 2 adds no gameplay estimate. An estimate must include its assumption,
-units and formula version. Keep observations in `measuredCases` in the
-[version 2 fixture](examples/catalog-combat-quality-v2.json). It is empty until
-a measurement is available. Each entry must carry a unique `id`, a `build`
+An estimate must include its assumption, units and formula version.
+Keep observations in `measuredCases` in the fixture for that formula version.
+Leave it empty until a measurement is available. Each entry must carry a unique `id`, a `build`
 object with `branch`, `version`, `changeNumber` and `buildId`, the
 `formulaVersion`, `metric`, `unit`, `assumption`, the resolved `loadout`
 (port paths, physical part identities, modes, qualities and states), test
@@ -288,6 +350,11 @@ object with `branch`, `version`, `changeNumber` and `buildId`, the
 and retain failures. Keep measurements separate from synthetic vectors.
 
 ## Fixtures and importer changes
+
+[Version 3 vectors](examples/catalog-combat-quality-v3.json) inherit version 2.
+Each step supplies one channel's resolved alpha, the child rate in RPM for
+comparison, and the original timing inputs. The examples include mixed
+units, repeated steps, unequal rates and unavailable results.
 
 [Version 2 vectors](examples/catalog-combat-quality-v2.json) inherit the entire
 version 1 file via `inherits`. The reference test replays those cases unchanged.
