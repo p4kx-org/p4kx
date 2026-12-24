@@ -3,7 +3,9 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::{CancelToken, Guid, RecordTree, SourceUses, SourceValueState, SourcedValue};
+use p4kx_extraction::{
+    CancelToken, Guid, RecordTree, SourceUses, SourceValueState, SourcedValue, Value,
+};
 
 use super::super::ship_presentation;
 use super::selection::SelectedSource;
@@ -18,10 +20,14 @@ use crate::source_fields::FieldError;
 use crate::template_field_capture::TemplateFieldCapture;
 use crate::{CatalogError, ExportAccountingError, Playability};
 
-pub(crate) struct IndexFields<'source> {
+pub(crate) struct IndexFields<'source, T> {
     pub(crate) name: SourcedValue<PublicNameRef>,
     pub(crate) manufacturer_guid: SourcedValue<Guid>,
     pub(crate) attachment_tags: SourcedValue<&'source str>,
+    pub(crate) details: T,
+}
+
+pub(crate) struct Checked {
     pub(crate) playability: SourcedValue<Playability>,
     pub(crate) aggregate: ShipAggregateOperands,
     pub(crate) notes: Vec<FieldError>,
@@ -33,7 +39,71 @@ pub(crate) fn read<'source>(
     admission: &RecordObservation<'_, 'source>,
     evidence: &Evidence,
     cancel: Option<&CancelToken>,
-) -> Result<IndexFields<'source>, CatalogError> {
+) -> Result<IndexFields<'source, Checked>, CatalogError> {
+    let input = projection.original();
+    project(
+        tree,
+        projection,
+        admission,
+        cancel,
+        |fields, vehicle, mut notes| {
+            let crew = SelectedSource::read(
+                fields.originals,
+                "Components",
+                "SEntityComponentCrewManifestParams",
+            )?;
+            let operands = variant_operands::read_selected(
+                fields, input, admission, vehicle, &crew, &mut notes,
+            )?;
+            let (aggregate, _) =
+                aggregate::read(fields, vehicle, operands.modification, &mut notes)?;
+            let playability =
+                operands
+                    .playability
+                    .decide(tree, operands.vehicle, evidence, input)?;
+            Ok(Checked {
+                playability,
+                aggregate,
+                notes,
+            })
+        },
+    )
+}
+
+pub(crate) fn values<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    evidence: &Evidence,
+    cancel: Option<&CancelToken>,
+) -> Result<IndexFields<'source, Option<Playability>>, CatalogError> {
+    project(tree, projection, admission, cancel, |_, vehicle, _| {
+        if let Some(exosuit) =
+            Exosuit::from_header(tree.record_path(), tree.name(), tree.type_name())
+        {
+            return Ok(exosuit
+                .supports_control(tree)
+                .then_some(Playability::Player));
+        }
+        let body = match vehicle.value {
+            Some(Value::Struct(body)) => Some(body),
+            _ => None,
+        };
+        Ok(crate::playability_rules::ship(tree, body, evidence))
+    })
+}
+
+fn project<'source, T>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+    finish: impl for<'read> FnOnce(
+        Observed<'_, '_, 'read, 'source>,
+        &SelectedSource<'read, 'source>,
+        Vec<FieldError>,
+    ) -> Result<T, CatalogError>,
+) -> Result<IndexFields<'source, T>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let originals = OriginalFlowFields::read(&scope, cancel)?;
@@ -42,11 +112,6 @@ pub(crate) fn read<'source>(
     let fields = Observed::definition(&originals, input, &capture, &numbers);
     let vehicle = SelectedSource::read(&originals, "Components", crate::ship::VEHICLE_COMPONENT)?;
     let attachment = SelectedSource::read(&originals, "Components", "SAttachableComponentParams")?;
-    let crew = SelectedSource::read(
-        &originals,
-        "Components",
-        "SEntityComponentCrewManifestParams",
-    )?;
     let mut notes = Vec::new();
     let name = name(tree, projection, fields, &vehicle, &attachment, &mut notes)?;
     let manufacturer_guid = fields::selected(fields, &vehicle, |owner| {
@@ -59,19 +124,11 @@ pub(crate) fn read<'source>(
         })?;
         child(originals.sources(), tags, Clone::clone)
     })?;
-    let operands =
-        variant_operands::read_selected(fields, input, admission, &vehicle, &crew, &mut notes)?;
-    let (aggregate, _) = aggregate::read(fields, &vehicle, operands.modification, &mut notes)?;
-    let playability = operands
-        .playability
-        .decide(tree, operands.vehicle, evidence, input)?;
     Ok(IndexFields {
         name,
         manufacturer_guid,
         attachment_tags,
-        playability,
-        aggregate,
-        notes,
+        details: finish(fields, &vehicle, notes)?,
     })
 }
 

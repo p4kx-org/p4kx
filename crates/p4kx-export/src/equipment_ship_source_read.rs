@@ -27,6 +27,8 @@ use crate::{CatalogError, Kind};
 
 #[path = "equipment_ship_source_profile.rs"]
 mod profile;
+#[path = "equipment_ship_index_values.rs"]
+mod values;
 
 use profile::{Index, Profile};
 

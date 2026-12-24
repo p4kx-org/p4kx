@@ -268,6 +268,9 @@ fn ambiguous_or_restricted_storage_never_certifies_freight() -> TestResult {
     Ok(())
 }
 
+#[path = "ship_index_value_tests.rs"]
+mod values;
+
 #[test]
 fn missing_record_skips_locale_and_cancellation_prevents_publication() -> TestResult {
     let folder = tempfile::tempdir()?;
@@ -277,6 +280,12 @@ fn missing_record_skips_locale_and_cancellation_prevents_publication() -> TestRe
     let parsed = session.parsed(None)?;
     let missing = CatalogRecordSelection::RecordIndex(u32::MAX);
     let cancel = CancelToken::new();
+    parsed
+        .values_only()
+        .with_ship_index(missing, None, |snapshot| {
+            assert!(snapshot.rows.is_empty(), "missing physical index");
+            assert!(snapshot.available_languages.is_empty(), "no locale read");
+        })?;
     let result = parsed.with_ship_index(missing, Some(&cancel), |snapshot| {
         assert!(snapshot.rows().is_empty());
         assert_eq!(snapshot.coverage().unreadable_headers, Vec::<u32>::new());

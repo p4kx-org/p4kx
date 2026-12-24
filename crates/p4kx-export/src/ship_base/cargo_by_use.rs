@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{FieldOrigin, SourceUses, SourceValue, SourceValueState, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -29,6 +29,19 @@ impl CargoPurpose {
     #[must_use]
     pub const fn auto_load_eligible(self) -> bool {
         matches!(self, Self::Freight)
+    }
+
+    pub(super) fn from_storage(
+        class: &str,
+        flag: &SourcedValue<bool>,
+        ordinary: &SourcedValue<bool>,
+    ) -> SourceValue<Self> {
+        let mining = if flag.state() == SourceValueState::Absent {
+            (ordinary.value() == Some(&true)).then_some(false)
+        } else {
+            flag.value().copied()
+        };
+        Self::classify(class, mining)
     }
 
     pub(super) fn classify(class: &str, mining: Option<bool>) -> SourceValue<Self> {

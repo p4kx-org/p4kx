@@ -15,9 +15,34 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
 };
-use crate::{CatalogError, CatalogOptions, build_catalog};
+use crate::{CatalogError, CatalogOptions, Playability, build_catalog};
 
 const ALIAS_PAINT_RECORD: u32 = 9;
+
+#[test]
+fn ship_index_values_require_a_readable_exosuit_driver() -> TestResult {
+    for (seat, expected) in [
+        (driver(), Some(Playability::Player)),
+        (driver().with_instance_index(u16::MAX), None),
+    ] {
+        let scratch = tempfile::tempdir()?;
+        let archive = open_archive(scratch.path(), seat, None)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let actor = CatalogRecordSelection::RecordIndex(ATLS_RECORD);
+        let checked = parsed.with_ship_index(actor, None, |ships| {
+            assert_eq!(ships.rows().len(), 1, "checked Actor");
+            ships.rows()[0].playability().value().copied()
+        })?;
+        assert_eq!(checked, expected, "driver admission");
+        parsed.values_only().with_ship_index(actor, None, |ships| {
+            assert_eq!(ships.rows.len(), 1, "preview Actor");
+            assert_eq!(ships.rows[0].playability, checked, "same driver decision");
+        })?;
+    }
+    Ok(())
+}
 
 #[test]
 fn marker_fleet_visits_match_the_full_catalogs_physical_paint_and_ship_links() -> TestResult {

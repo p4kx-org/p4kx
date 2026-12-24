@@ -5,6 +5,7 @@ use p4kx_extraction::{Archive, CancelToken, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
 
 use crate::StoreSlugSummary;
+use crate::catalog_queries::ParsedCatalogQueries;
 use crate::contract_store_slugs::ShipStoreSlug;
 
 use super::{
@@ -14,7 +15,7 @@ use super::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn compare_store_values(
-    parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
     mapping: &StoreSlugs,
     filter: Option<&Filter>,
 ) -> TestResult {
@@ -72,10 +73,7 @@ fn compare_store_values(
     })?
 }
 
-fn check_combined(
-    parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
-    mapping: &StoreSlugs,
-) -> TestResult {
+fn check_combined(parsed: &ParsedCatalogQueries<'_>, mapping: &StoreSlugs) -> TestResult {
     compare_store_values(parsed, mapping, None)?;
     compare_store_values(parsed, mapping, Some(&Filter::new("spaceships/")))?;
     compare_store_values(parsed, mapping, Some(&Filter::new("missing/")))?;
@@ -102,11 +100,31 @@ fn check_combined(
     let coverage = parsed.with_ship_index(CatalogRecordSelection::All, None, |index| {
         index.coverage().clone()
     })?;
+    parsed.values_only().with_index_mapping(
+        mapping,
+        None,
+        |ships, rows, summary| -> TestResult {
+            assert_eq!(
+                ships.rows.len(),
+                2,
+                "physical index used for Store resolution"
+            );
+            compare(rows, summary)
+        },
+    )??;
     parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {
         assert_eq!(ships.coverage(), &coverage, "complete physical coverage");
         assert_eq!(ships.rows().len(), 2, "complete physical Ship list");
         compare(rows, summary)
     })??;
+    check_source_mapping(parsed, mapping, compare)
+}
+
+fn check_source_mapping(
+    parsed: &ParsedCatalogQueries<'_>,
+    mapping: &StoreSlugs,
+    compare: impl FnOnce(&[ShipStoreSlug<'_>], &StoreSlugSummary) -> TestResult,
+) -> TestResult {
     let (sources, dependencies) =
         parsed.with_ship_sources(CatalogRecordSelection::All, None, |ships| {
             (
@@ -139,6 +157,13 @@ fn cancelled_store_queries_do_not_call_consumers() -> TestResult {
     let cancel = CancelToken::new();
     cancel.cancel();
     let mut called = false;
+    let values = parsed
+        .values_only()
+        .with_ship_index_and_store_slugs(Some(&cancel), |_, _, _| called = true);
+    assert!(
+        matches!(values, Err(CatalogError::Cancelled)),
+        "cancelled preview"
+    );
     let combined = parsed.with_ship_index_and_store_slugs(Some(&cancel), |_, _, _| called = true);
     assert!(
         matches!(combined, Err(CatalogError::Cancelled)),

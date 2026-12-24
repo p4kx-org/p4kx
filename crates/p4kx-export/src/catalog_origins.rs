@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, IniEncoding, InputScope, Language,
-    ProvenanceMode, SourceInput, SourceScope, SourceUse, SourceUses,
+    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, EvidenceMode, IniEncoding, InputScope,
+    Language, ProvenanceMode, SourceInput, SourceScope, SourceUse, SourceUses,
 };
 
 use crate::CatalogError;
@@ -80,6 +80,19 @@ impl CatalogOrigins {
             entry,
             Some(texts),
             SourceUses::with_provenance_mode(provenance_mode),
+        )
+    }
+
+    pub(crate) fn for_text_values(
+        archive: &Archive,
+        entry: &DataForgeEntry,
+        texts: &TextSources,
+    ) -> Result<Self, CatalogError> {
+        Self::from_inputs(
+            archive,
+            entry,
+            Some(texts),
+            SourceUses::for_field_projection(EvidenceMode::ValuesOnly),
         )
     }
 

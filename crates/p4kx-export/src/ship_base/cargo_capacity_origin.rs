@@ -75,6 +75,18 @@ pub(super) struct CapacitySource {
     pub(super) standalone: Option<Arc<CapacityEvidence>>,
 }
 
+impl CapacitySource {
+    pub(super) fn storage_policy<'a>(
+        &'a self,
+        operands: &mut Vec<&'a FieldOrigin>,
+    ) -> Option<&'a SourcedValue<bool>> {
+        operands.push(self.record_index.origin());
+        let selection = self.storage.as_ref()?;
+        operands.push(&selection.identity);
+        selection.ordinary.as_ref()
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct StorageSelection {
     pub(super) identity: FieldOrigin,
@@ -92,24 +104,35 @@ fn storage_selection<'source>(
         context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
         context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
     ];
-    let ordinary = if let Some(other) = input.forge().records_by_guid(record.guid()).nth(1) {
+    let ordinary = ordinary_policy(input, record, tree, fields, |other| {
         selectors.push(
             input
                 .record_context(&other)?
                 .observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
         );
-        None
-    } else if tree.type_name() == inventory_container_definition::SOURCE_TYPE {
-        Some(inventory_container_definition::storage_policy(
-            input, record, fields,
-        )?)
-    } else {
-        None
-    };
+        Ok(())
+    })?;
     Ok(StorageSelection {
         identity: fields.sources().origin(&selectors, true),
         ordinary,
     })
+}
+
+pub(super) fn ordinary_policy<'source>(
+    input: &OriginalCatalogInput<'_, 'source>,
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    duplicate: impl FnOnce(Record<'_>) -> Result<(), CatalogError>,
+) -> Result<Option<SourcedValue<bool>>, CatalogError> {
+    if let Some(other) = input.forge().records_by_guid(record.guid()).nth(1) {
+        duplicate(other)?;
+        return Ok(None);
+    }
+    if tree.type_name() != inventory_container_definition::SOURCE_TYPE {
+        return Ok(None);
+    }
+    inventory_container_definition::storage_policy(input, record, fields).map(Some)
 }
 
 #[derive(Debug)]
