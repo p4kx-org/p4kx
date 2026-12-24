@@ -9,7 +9,7 @@ use crate::catalog_number_capture::CapturedNumber;
 use crate::guid_text::CatalogGuid;
 use crate::schema_fields::every_field_required;
 
-use crate::source_value_catalog::{SourceField, SourceNode, SourceValueRef};
+use crate::source_value_catalog::{ArenaSlice, SourceField, SourceNode, SourceValueRef};
 
 /// Complete ordered source fields and values of one physical Loot Record.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -26,8 +26,10 @@ pub struct LootDefinition<'source> {
     pub(crate) incomplete_fields: bool,
     #[serde(flatten)]
     pub(crate) source: CanonicalRecordHeader<'source>,
-    pub(crate) fields: Vec<SourceField<'source>>,
-    pub(crate) values: Vec<SourceNode<'source>>,
+    #[schemars(with = "Vec<SourceField<'source>>")]
+    pub(crate) fields: ArenaSlice<SourceField<'source>>,
+    #[schemars(with = "Vec<SourceNode<'source>>")]
+    pub(crate) values: ArenaSlice<SourceNode<'source>>,
 }
 
 impl<'source> LootDefinition<'source> {

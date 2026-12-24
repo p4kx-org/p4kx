@@ -3,6 +3,9 @@
 
 //! Shared exact original value contents for physical owner-local Catalog inventories.
 
+#[path = "arena_pool.rs"]
+mod arena_pool;
+pub(crate) use arena_pool::{ArenaPool, ArenaSlice};
 #[path = "source_arena.rs"]
 mod arena;
 #[path = "authored_field.rs"]
@@ -11,6 +14,8 @@ pub(crate) mod authored_field;
 mod container;
 #[path = "source_data_type.rs"]
 mod data_type;
+#[path = "source_equivalence.rs"]
+mod equivalence;
 #[path = "original_value_error.rs"]
 mod error;
 #[cfg(test)]

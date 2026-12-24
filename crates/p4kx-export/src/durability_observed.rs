@@ -17,6 +17,7 @@ use crate::catalog_read::original::{
     OriginalDatum, OriginalFlowFields, OriginalValueFact, OriginalValuePart,
 };
 use crate::source_fields::{FieldCapture, FieldError};
+use crate::source_value_catalog::ArenaPool;
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "authored_alignment.rs"]
@@ -78,6 +79,7 @@ pub(super) struct Observed<'reader, 'scope, 'read, 'source> {
     capture: &'reader dyn FieldCapture<'source>,
     numbers: &'reader RefCell<Vec<CapturedNumber>>,
     number_owner: AuthoredNumberOwner,
+    arenas: Option<&'reader ArenaPool<'source>>,
 }
 
 impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> {
@@ -95,6 +97,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             capture,
             numbers,
             number_owner: AuthoredNumberOwner::ItemComponent,
+            arenas: None,
         }
     }
 
@@ -111,7 +114,13 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             capture,
             numbers,
             number_owner: AuthoredNumberOwner::Definition,
+            arenas: None,
         }
+    }
+
+    #[must_use]
+    pub(super) const fn with_arenas(self, arenas: Option<&'reader ArenaPool<'source>>) -> Self {
+        Self { arenas, ..self }
     }
 
     pub(super) const fn at_owner(self, owner: &'reader Fact<'scope, 'read, 'source>) -> Self {

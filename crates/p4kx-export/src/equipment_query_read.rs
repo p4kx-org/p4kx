@@ -10,7 +10,7 @@ use p4kx_extraction::{
 
 use super::batch::{self, Batch};
 use super::owner_groups::OwnerGroups;
-use super::rows::{Family, Projector, ReadOptions};
+use super::rows::{ConfigurationFamily, Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
 use crate::build::catalog_queries::unlocalized_record_query::plan::{BatchedOwners, Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
@@ -23,6 +23,7 @@ use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
+use crate::source_value_catalog::ArenaPool;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
@@ -122,14 +123,8 @@ impl<'query> Query<'query> {
     ) -> Result<T, CatalogError> {
         let mut groups = self.owner_groups(P::FAMILY, observer, item_filter)?;
         let requested = self.requested(P::FAMILY);
-        // A Medical Bed may first occur after several groups of unrelated facilities.
-        let needs_languages = !requested.is_empty()
-            && (!matches!(P::FAMILY, Family::Facilities)
-                || groups.may_contain_component(
-                    self.forge,
-                    crate::catalog_v3::catalog_facility::LOCALIZED_TYPES,
-                    self.cancel,
-                )?);
+        let needs_languages =
+            !requested.is_empty() && groups.needs_languages(self.forge, P::FAMILY, self.cancel)?;
         let mut owners = Vec::new();
         groups.fill(&mut owners, self.cancel)?;
         let selected_languages = if needs_languages && !owners.is_empty() {
@@ -144,8 +139,10 @@ impl<'query> Query<'query> {
         let input = OriginalCatalogInput::new(self.forge, &origins);
         let texts = Texts::parse(&sources)?;
         let registry = CatalogTextRegistry::default();
-        let projection =
+        let pool = self.arena_pool(P::FAMILY, &origins.uses);
+        let mut projection =
             CatalogProjection::new(&texts, &input, &registry).for_kind(P::FAMILY.kind());
+        projection.arenas = pool.as_ref();
         let ProjectedRows {
             mut rows,
             mut coverage,
@@ -157,6 +154,7 @@ impl<'query> Query<'query> {
             .map_or_else(Default::default, |rows| {
                 (rows.public_names, rows.game_texts)
             });
+        drop(pool);
         let batch = Batch {
             table: CatalogTable {
                 availability: P::FAMILY.availability(self.forge, rows.len()),
@@ -326,6 +324,16 @@ impl<'query> Query<'query> {
             },
             item_filter,
         })
+    }
+
+    fn arena_pool<'source>(&self, family: Family, uses: &SourceUses) -> Option<ArenaPool<'source>> {
+        match (family, self.selection) {
+            (
+                Family::Configuration(ConfigurationFamily::Interactions),
+                CatalogRecordSelection::All,
+            ) => ArenaPool::for_snapshot(uses),
+            _ => None,
+        }
     }
 
     pub(super) const fn requested(&self, family: Family) -> &[Language] {

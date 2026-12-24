@@ -12,12 +12,7 @@ impl<'source> CatalogProjection<'_, 'source> {
         &'staged self,
         registry: &'staged CatalogTextRegistry<'source>,
     ) -> CatalogProjection<'staged, 'source> {
-        CatalogProjection {
-            texts: self.texts,
-            original: self.original,
-            registry,
-            owner: self.owner,
-        }
+        CatalogProjection { registry, ..*self }
     }
 
     /// Moves staged text registrations into this projection's registry.

@@ -5,6 +5,7 @@ use std::vec::IntoIter;
 
 use p4kx_extraction::{CancelToken, DataForge, Record, TreeBuilder};
 
+use super::rows::Family;
 use crate::build::catalog_queries::unlocalized_record_query::{self, plan};
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
@@ -78,12 +79,17 @@ impl<'source> OwnerGroups<'source> {
         }
     }
 
-    pub(super) fn may_contain_component(
+    pub(super) fn needs_languages(
         &mut self,
         forge: &'source DataForge<'source>,
-        types: &[&str],
+        family: Family,
         cancel: Option<&CancelToken>,
     ) -> Result<bool, CatalogError> {
+        if !matches!(family, Family::Facilities) {
+            return Ok(true);
+        }
+        // A Medical Bed may first occur after several groups of unrelated facilities.
+        let types = crate::catalog_v3::catalog_facility::LOCALIZED_TYPES;
         let (records, owners): (&[_], &[_]) = match &self.pending {
             PendingOwners::Records(records) => (records.as_slice(), &[]),
             PendingOwners::Prepared(owners) => (&[], owners.as_slice()),
