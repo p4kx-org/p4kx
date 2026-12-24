@@ -21,7 +21,8 @@ impl<'session> ParsedCatalogQueries<'session> {
 }
 
 /// Record selection diagnostics independent of any assessment of projected fields.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ValueSelection {
     /// Physical indices whose headers could not be classified.

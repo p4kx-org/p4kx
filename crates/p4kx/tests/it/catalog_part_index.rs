@@ -117,6 +117,34 @@ fn explicit_languages_complete_a_localized_part_but_defaults_include_missing_sou
     assert_eq!(status, Some(0), "both translations are present");
     assert_eq!(data["summary"]["complete"], true, "all requested fields");
     check_localized_row(&data["rows"][0])?;
+    assert_eq!(data["summary"]["version"], 1);
+    assert!(data["summary"].get("evidence").is_none());
+    let (status, values) = run(&[
+        "--language",
+        "en",
+        "--language",
+        "de",
+        "--provenance",
+        "values-only",
+    ])?;
+    assert_eq!(status, Some(0));
+    let mut row = data["rows"][0].clone();
+    row["evidence"] = json!("unassessed");
+    row["name"] = json!({
+        "id": row["name"]["id"]["value"],
+        "key": "@part_name",
+        "translations": {
+            "en": {"sourceText": "Power", "displayText": "Power"},
+            "de": {"sourceText": "Strom", "displayText": "Strom"}
+        }
+    });
+    assert_eq!(values["rows"], json!([row]));
+    assert_eq!(values["summary"]["requestedLanguages"], json!(["en", "de"]));
+    assert_eq!(values["summary"]["items"]["ownerCount"], 1);
+    assert_eq!(values["summary"]["version"], 2);
+    assert_eq!(values["summary"]["evidence"], "unassessed");
+    assert!(values["summary"].get("complete").is_none());
+    assert!(values["summary"]["items"].get("coverage").is_none());
     let (status, default) = run(&[])?;
     assert_eq!(status, Some(1), "absent supported languages");
     check_missing_languages(&default);
@@ -165,6 +193,50 @@ fn check_missing_languages(default: &Value) {
 
 fn marker(value: &str) -> Value {
     json!({"state": "present", "value": value, "containsEncryptedSource": false})
+}
+
+#[test]
+fn values_preserve_physical_aliases_and_report_missing_indices() -> TestResult {
+    let (_dir, path) = fixture()?;
+    let run = |selection: &[&str]| -> TestResult<(Option<i32>, Value)> {
+        let output = p4kx_testkit::p4kx()?
+            .args([
+                "--provenance",
+                "values-only",
+                "--json",
+                "catalog",
+                "part-index",
+            ])
+            .arg(&path)
+            .args(selection)
+            .output()?;
+        assert_eq!(std::str::from_utf8(&output.stdout)?.lines().count(), 1);
+        Ok((
+            output.status.code(),
+            serde_json::from_slice(&output.stdout)?,
+        ))
+    };
+    let (status, values) = run(&[])?;
+    assert_eq!(status, Some(0));
+    let rows = values["rows"].as_array().ok_or("part rows")?;
+    assert_eq!(rows.len(), 2);
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["recordIndex"], index);
+        assert_eq!(row["guid"], "00000000-0000-0000-0000-000000000007");
+        assert_eq!(row["evidence"], "unassessed");
+        assert_eq!(row["name"], Value::Null);
+    }
+    let (status, missing) = run(&["--record-index", "88"])?;
+    assert_eq!(status, Some(1));
+    assert_eq!(
+        missing["summary"]["items"]["missingRecordIndices"],
+        json!([88])
+    );
+    assert_eq!(missing["summary"]["evidence"], "unassessed");
+    let (status, empty) = run(&["--guid", "00000000-0000-0000-0000-000000000000"])?;
+    assert_eq!(status, Some(0));
+    assert_eq!(empty["rows"], json!([]));
+    Ok(())
 }
 
 #[test]
@@ -280,6 +352,14 @@ fn part_index_help_and_invalid_arguments_are_handled_before_reading_input() -> T
             .output()?;
         assert_eq!(output.status.code(), Some(2), "{flags:?}");
         assert!(output.stdout.is_empty(), "no partial JSON for {flags:?}");
+        if flags == ["--provenance", "full"] {
+            let error = std::str::from_utf8(&output.stderr)?;
+            assert!(
+                error.contains("does not support full provenance"),
+                "{error}"
+            );
+            assert!(error.contains("markers-only"), "{error}");
+        }
     }
     Ok(())
 }

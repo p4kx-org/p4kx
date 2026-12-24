@@ -10,7 +10,8 @@ use super::PartIndexEntry;
 use crate::catalog_queries::{DatasetAvailability, PublicNameRef, ValueSelection};
 
 /// Public name without evidence of source attribution or translation coverage.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct PartNameValue<'read> {
     /// Canonical public name identifier.
@@ -22,7 +23,8 @@ pub struct PartNameValue<'read> {
 }
 
 /// Both text forms for one available name translation.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct PartTextValue<'read> {
     /// Decoded source text.
@@ -35,7 +37,8 @@ pub struct PartTextValue<'read> {
 pub type PartValue<'read> = PartIndexEntry<'read, PartNameValue<'read>>;
 
 /// Delivery and selection diagnostics without field or dependency assessments.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 #[must_use]
 pub struct PartValueSummary {

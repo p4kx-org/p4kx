@@ -49,9 +49,10 @@ existing layout. Keep the requested mode with any stored result.
 |---|---|
 | Return selected values and keep read failures | `list`, `search`, `info`, `grep`, `verify`, `coverage`, `dcb info`, `dcb refs`, `dcb fields`, `dcb tags`, `socpak list`, `socpak verify` |
 | Return selected values from game or standalone inputs | `loc languages`, `loc get`, `entity loadout`, `entity audio` without extraction, `prefab list`, `prefab dump`, `model info`, `chunks list`, `texture info`, `ui assets`, `ui screens`, `ui bindings`, `ui style`, `audio info`, `bnk list`, `bnk objects`, `wwise resolve`, `wwise events`, `chf diff` |
+| Return unassessed rows and physical selection diagnostics | `catalog part-index` |
 | Keep plain streams or text when no receipt is requested | `dcb query` including ordinary output files, `cryxml` stdout, `loc export` stdout, `actionmap export` stdout, `compare` text without a report |
 | No optional game-field evidence | `check-update`, `channels`, `channels add`, `channels remove`, `key set`, `key show`, `key remove`, `armour bodies`, `media schema` |
-| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `catalog board-candidates`, `catalog item-storage`, `catalog part-index`, `catalog ship-facilities`, `catalog spawn-loadout-presets`, `actionmap settings`, `compare` JSON and reports |
+| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `catalog board-candidates`, `catalog item-storage`, `catalog ship-facilities`, `catalog spawn-loadout-presets`, `actionmap settings`, `compare` JSON and reports |
 | Require a checked profile for publication or conversion | `extract`, `convert`, `dcb export`, `media export`, `ships`, `socpak extract`, `entity glb`, `entity package`, `entity audio` with extraction, `interior glb`, `interior package`, `interior source`, `character package`, `character source`, `armour glb`, `model glb`, `chf glb`, `chf to-json`, `chf from-json`, `chunks dump`, `texture merge`, `texture png`, `ui extract`, `ui render`, `ui hologram`, `audio wav`, `audio ogg`, `bnk extract`, `wwise extract` |
 
 Explicit receipts, companion files and checked-only operations reject the option
@@ -103,8 +104,8 @@ for joins and arithmetic limits.
 ## Part index
 
 `p4kx catalog part-index <archive> --language en --language de --json` emits
-one compact JSON object. Omit `--json` for indentation. The command accepts
-marker provenance only. It stages the result on disk until the SDK visit and
+one compact JSON object. Omit `--json` for indentation. The default profile uses
+markers. Full provenance is unsupported. Output stays on disk until the SDK visit and
 Archive checks succeed.
 
 `rows` preserves physical Record order, including aliases. Each row has
@@ -128,6 +129,20 @@ incomplete fields yield `complete: false` and exit 1. Policy exclusions
 alone do not indicate a partial read. A readable selection with no matching
 `--guid` returns empty rows and exits 0. Use `--record-index` to select one
 physical Record, or omit both selectors for all admitted Items.
+
+### Unassessed part index
+
+`p4kx catalog part-index <archive> --language en --provenance values-only --json`
+uses the SDK values-only visitor. Each row and the summary include
+`"evidence":"unassessed"`. The summary uses version 2. Field origins, `complete`
+and `incompleteFields` are omitted. The name contains a plain `id`, `key`
+and `translations`. Each translation has plain `sourceText` and `displayText`
+or is null when the key is missing. Unavailable languages have no entry.
+
+`summary.items` contains `availability`, `ownerCount`, `missingRecordIndices`
+and `selection` with `unreadableHeaders`, `unreadableBodies` and `skippedLeftovers`.
+Missing requested indices, unreadable records or unavailable declarations
+still yield exit 1. Exit 0 makes no claim about field or language completeness.
 
 ## Board candidates
 

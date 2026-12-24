@@ -71,6 +71,19 @@ pub(super) fn run_localized(
     ) -> Result<u8>,
 ) -> Result<ExitCode> {
     require_markers(mode)?;
+    stage_localized(args, compact, stage)
+}
+
+pub(super) fn stage_localized(
+    args: &LocalizedRecordArgs,
+    compact: bool,
+    stage: impl FnOnce(
+        &CatalogQuerySession<'_>,
+        CatalogRecordSelection,
+        &CancelToken,
+        &mut StagedJson,
+    ) -> Result<u8>,
+) -> Result<ExitCode> {
     let archive = key::open(&args.records.archive)?;
     let cancel = extract::cancel_on_interrupt()?;
     let session = CatalogQuerySession::open(&archive, args.languages(), Some(&cancel))
@@ -85,7 +98,7 @@ pub(super) fn run_localized(
 }
 
 #[derive(Debug, Error)]
-#[error("this query supports only the markers-only provenance profile")]
+#[error("this query does not support full provenance. Use markers-only for checked output")]
 pub(crate) struct InvalidProvenance;
 
 pub(crate) fn require_markers(mode: ProvenanceMode) -> Result<()> {
