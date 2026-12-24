@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter};
+use std::collections::HashSet;
+
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter, Guid, Record,
+};
 
 use super::ShipSourceSnapshot;
 use super::read::Query;
@@ -253,20 +257,32 @@ fn plan<'source>(
         CatalogRecordSelection::All,
         cancel,
         None,
-        |record, _, coverage| {
-            if !guids.contains(&record.guid()) {
-                return Ok(false);
-            }
-            match entity_selection::select(record, filter) {
-                Ok(Some(Selected::Entity(Kind::Ships))) => return Ok(true),
-                Ok(Some(Selected::Leftover(Kind::Ships))) => coverage.skipped_leftovers += 1,
-                Ok(_) => {}
-                Err(_) => coverage.unreadable_headers.push(record.index()),
-            }
-            Ok(false)
-        },
+        |record, _, coverage| Ok(selected(record, &guids, filter, coverage)),
     )
 }
+
+fn selected(
+    record: &Record<'_>,
+    guids: &HashSet<Guid>,
+    filter: Option<&Filter>,
+    coverage: &mut CatalogRecordCoverage,
+) -> bool {
+    if !guids.contains(&record.guid()) {
+        return false;
+    }
+    match entity_selection::select(record, filter) {
+        Ok(Some(Selected::Entity(Kind::Ships))) => return true,
+        Ok(Some(Selected::Leftover(Kind::Ships))) => coverage.skipped_leftovers += 1,
+        Ok(_) => {}
+        Err(_) => coverage.unreadable_headers.push(record.index()),
+    }
+    false
+}
+
+#[path = "store_slug_values.rs"]
+mod values;
+
+pub use values::ShipStoreSlugValues;
 
 #[cfg(test)]
 #[path = "equipment_ship_store_slug_tests.rs"]

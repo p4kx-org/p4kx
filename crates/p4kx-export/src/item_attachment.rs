@@ -15,8 +15,8 @@ use crate::source_fields::FieldError;
 use crate::template_field_capture::TemplateFieldCapture;
 
 pub(super) const COMPONENT: &str = "SAttachableComponentParams";
-const DEFINITION: &str = "AttachDef";
-const TYPE: &str = "Type";
+pub(super) const DEFINITION: &str = "AttachDef";
+pub(super) const TYPE: &str = "Type";
 
 pub(crate) fn first<'read, 'source>(
     tree: &'read RecordTree<'source>,

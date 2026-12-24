@@ -13,10 +13,72 @@ use super::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn compare_store_values(
+    parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
+    mapping: &StoreSlugs,
+    filter: Option<&Filter>,
+) -> TestResult {
+    use crate::options::CatalogStage;
+    use crate::variants::observation::Observer;
+
+    parsed.with_store_mapping(mapping, filter, None, |checked| -> TestResult {
+        let observer = Observer::default();
+        let stage = CatalogStage::ProjectShipVariants;
+        let _ = observer.phase(stage);
+        parsed
+            .values_only()
+            .with_store_mapping(mapping, filter, None, |plain| -> TestResult {
+                let survey = observer.phase(stage).expect("started survey");
+                assert_eq!(survey.reads.walks, 0, "no original-field index");
+                assert_eq!(survey.reads.inspections, 0, "no dependency walk");
+                assert_eq!(
+                    serde_json::to_value(plain.rows)?,
+                    serde_json::to_value(checked.rows())?,
+                    "rows"
+                );
+                assert_eq!(
+                    plain.summary,
+                    checked.summary(),
+                    "curated mapping counts and stale targets"
+                );
+                assert_eq!(plain.filter, checked.filter(), "filter");
+                assert_eq!(plain.build, checked.build(), "build");
+                let coverage = checked.coverage();
+                if filter.is_none() {
+                    assert_eq!(
+                        plain.selection.unreadable_bodies,
+                        [2],
+                        "unreadable physical alias"
+                    );
+                    assert!(
+                        plain.rows.iter().any(|row| row.slug() == "Active"),
+                        "readable alias resolves"
+                    );
+                }
+                assert_eq!(
+                    plain.selection.unreadable_headers, coverage.unreadable_headers,
+                    "headers"
+                );
+                assert_eq!(
+                    plain.selection.unreadable_bodies, coverage.unreadable_bodies,
+                    "bodies"
+                );
+                assert_eq!(
+                    plain.selection.skipped_leftovers, coverage.skipped_leftovers,
+                    "leftovers"
+                );
+                Ok(())
+            })?
+    })?
+}
+
 fn check_combined(
     parsed: &crate::catalog_queries::ParsedCatalogQueries<'_>,
     mapping: &StoreSlugs,
 ) -> TestResult {
+    compare_store_values(parsed, mapping, None)?;
+    compare_store_values(parsed, mapping, Some(&Filter::new("spaceships/")))?;
+    compare_store_values(parsed, mapping, Some(&Filter::new("missing/")))?;
     let (expected, expected_summary) =
         parsed.with_store_mapping(mapping, None, None, |snapshot| {
             (
@@ -92,6 +154,13 @@ fn cancelled_store_queries_do_not_call_consumers() -> TestResult {
     assert!(
         matches!(filtered, Err(CatalogError::Cancelled)),
         "filtered Store query"
+    );
+    let values = parsed
+        .values_only()
+        .with_ship_store_slugs(None, Some(&cancel), |_| called = true);
+    assert!(
+        matches!(values, Err(CatalogError::Cancelled)),
+        "Store values"
     );
     assert!(!called, "no callback after cancellation");
     Ok(())
@@ -215,6 +284,15 @@ fn open() -> Result<(tempfile::TempDir, Archive), Box<dyn std::error::Error>> {
                 "libs/foundry/records/entities/spaceships/revived.xml",
             )
             .record(),
+        )
+        .record(
+            TestEntity::new(
+                1,
+                "UnreadableAlias",
+                "libs/foundry/records/entities/spaceships/unreadable.xml",
+            )
+            .record()
+            .with_instance_index(u16::MAX),
         );
     ArchiveBuilder::new()
         .entry(TestEntry::stored(r"Data\Game2.dcb", database.build()))
