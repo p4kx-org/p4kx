@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ptr;
+
 use p4kx_extraction::{Archive, CancelToken, EvidenceMode, EvidenceStatus, Language};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestPort, TestRecord,
@@ -9,12 +11,14 @@ use p4kx_testkit::{
 use serde::Serialize;
 use serde_json::Value;
 
+use super::super::interactions::InteractionConfiguration;
+use super::super::owner_groups::OWNER_GROUP_SIZE;
 use crate::CatalogError;
 use crate::build::original_input::test_support::TestResult;
 use crate::catalog_queries::equipment::{EquipmentSnapshot, markers};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    RecordValues,
+    RecordValues, SourcePayload,
 };
 use crate::catalog_read::original::OriginalValueFact;
 
@@ -26,6 +30,8 @@ const METADATA: &str = "SEntityComponentObjectMetadataParams";
 const RECOVERY: &str = "ItemRecoveryConfigurationParams";
 const ECONOMY: &str = "ItemRecoveryEconomyParams";
 const INVALID_AMMO: u32 = 3;
+const DISTINCT_OWNER: usize = OWNER_GROUP_SIZE + 1;
+const EXTENSION: &str = "fixtureExtension";
 
 fn entity(name: &str) -> TestRecord {
     TestEntity::new(
@@ -107,10 +113,17 @@ fn database() -> DataForgeBuilder {
 }
 
 fn with_records(check: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult) -> TestResult {
+    with_database(&database(), check)
+}
+
+fn with_database(
+    fixtures: &DataForgeBuilder,
+    check: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult,
+) -> TestResult {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("equipment.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database().build()))
+        .entry(TestEntry::stored("Data/Game2.dcb", fixtures.build()))
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             b"label=Title\ntype=Type\n",
@@ -285,4 +298,92 @@ fn values_respect_cancellation_before_and_after_callbacks() -> TestResult {
         );
         Ok(())
     })
+}
+
+#[test]
+fn interaction_snapshots_share_equal_arenas_across_owner_groups() -> TestResult {
+    let mut fixtures = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8)).structure(
+        TestStruct::new(KIOSK)
+            .parent(COMPONENT)
+            .field(EXTENSION, TestType::Bool),
+    );
+    for index in 0..=DISTINCT_OWNER {
+        let kiosk =
+            TestInstance::new(KIOSK).value(EXTENSION, TestValue::Bool(index == DISTINCT_OWNER));
+        fixtures = fixtures.record(
+            TestEntity::new(
+                u128::try_from(index)? + 1,
+                format!("Kiosk{index}"),
+                format!("libs/foundry/records/entities/scitem/fixture/kiosk{index}.xml"),
+            )
+            .attach_type("Misc")
+            .component(TestValue::Struct(kiosk))
+            .record(),
+        );
+    }
+    with_database(&fixtures, |parsed| {
+        parsed.with_interactions(ALL, None, |view| {
+            check_arenas(view.rows(), EvidenceMode::Checked)
+        })??;
+        parsed.values_only().with_interactions(ALL, None, |view| {
+            check_arenas(&view.rows, EvidenceMode::ValuesOnly)
+        })?
+    })
+}
+
+fn check_arenas(rows: &[InteractionConfiguration<'_>], mode: EvidenceMode) -> TestResult {
+    assert_eq!(
+        rows.len(),
+        DISTINCT_OWNER + 1,
+        "one kiosk per physical owner"
+    );
+    let first = rows
+        .first()
+        .ok_or("missing first kiosk")?
+        .source()
+        .additional_fields();
+    for (index, row) in rows.iter().enumerate() {
+        let owner = u32::try_from(index)?;
+        assert_eq!(
+            row.owner().record_index().value(),
+            Some(&owner),
+            "physical owner order"
+        );
+        let fields = row.source().additional_fields();
+        let ([root], [_]) = (fields.roots(), fields.values()) else {
+            return Err("expected one additional field and one value per kiosk".into());
+        };
+        assert_eq!(
+            root.name().value(),
+            Some(&EXTENSION),
+            "retained kiosk extension"
+        );
+        assert_eq!(root.name().origin().evidence_mode(), mode, "root evidence");
+        let node = fields
+            .value(root.value())
+            .ok_or("missing extension value")?;
+        assert_eq!(
+            node.value().origin().evidence_mode(),
+            mode,
+            "extension evidence"
+        );
+        let Some(SourcePayload::Boolean { value }) = node.value().value() else {
+            return Err("expected a Boolean kiosk extension".into());
+        };
+        assert_eq!(
+            *value,
+            index == DISTINCT_OWNER,
+            "original payload for kiosk {index}"
+        );
+        assert!(
+            ptr::eq(first.roots(), fields.roots()),
+            "identical root declarations for kiosk {index}"
+        );
+        assert_eq!(
+            ptr::eq(first.values(), fields.values()),
+            index != DISTINCT_OWNER,
+            "only equal values may share storage for kiosk {index}"
+        );
+    }
+    Ok(())
 }
