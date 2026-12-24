@@ -87,8 +87,8 @@ impl CapturedCandidates {
         path: &InventoryDeclaration,
         capture: &EntryCapture<'_>,
     ) -> Result<(), CatalogError> {
-        let original = path.original.retain_in(capture)?;
-        let mut normalized = path.stem.retain_in(capture)?;
+        let original = path.original.project_in(capture)?;
+        let mut normalized = path.stem.project_in(capture)?;
         if let Some(selector) = &path.directory_selector {
             normalized.contribute(selector.clone());
             extend(&mut self.uses, std::slice::from_ref(selector))?;
@@ -109,12 +109,12 @@ impl CapturedCandidates {
         for path in paths {
             let (original, source_path) = match path {
                 RejectedInventoryPath::Text(token) => {
-                    let original = token.retain_in(capture)?;
+                    let original = token.project_in(capture)?;
                     let cell = text_cell(&original, capture.source_uses())?;
                     (original, cell)
                 }
                 RejectedInventoryPath::Unreadable(property) => (
-                    property.retain_in(capture)?,
+                    property.project_in(capture)?,
                     capture
                         .source_uses()
                         .value(SourceValue::Unreadable, &[], false),
@@ -136,7 +136,7 @@ impl CapturedCandidates {
         value: InventoryCandidate,
         capture: &EntryCapture<'_>,
     ) -> Result<(), CatalogError> {
-        self.add(&token.retain_in(capture)?, value, capture)
+        self.add(&token.project_in(capture)?, value, capture)
     }
 
     fn add(

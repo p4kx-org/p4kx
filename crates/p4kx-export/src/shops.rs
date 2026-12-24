@@ -16,6 +16,7 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::shop_containers::Containers;
 use crate::shop_entry_read;
 use crate::shop_inventories::{Inventories, ItemList, PreparedInventories, is_placeholder};
+use crate::shop_inventory_path::DeclarationRead;
 use crate::shop_inventory_resolution::{InventoryResolver, ShopInventoryResolution};
 use crate::shop_links::{Links, ShopLinkSubject};
 use crate::shop_prefabs::Prefabs;
@@ -77,11 +78,20 @@ impl ShopDeclarations {
         capture: &EntryCapture<'_>,
         summary: &mut ShopSummary,
     ) -> Result<Self, CatalogError> {
+        Self::read_for(archive, cancel, capture.into(), summary)
+    }
+
+    fn read_for(
+        archive: &Archive,
+        cancel: Option<&CancelToken>,
+        declarations: DeclarationRead<'_, '_>,
+        summary: &mut ShopSummary,
+    ) -> Result<Self, CatalogError> {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }
-        let mut containers = Containers::read(archive, cancel, capture)?;
-        let mut prefabs = Prefabs::read(archive, cancel, capture)?;
+        let mut containers = Containers::read(archive, cancel, declarations)?;
+        let mut prefabs = Prefabs::read(archive, cancel, declarations)?;
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }

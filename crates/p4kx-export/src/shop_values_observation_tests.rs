@@ -10,6 +10,8 @@ use rayon::ThreadPoolBuilder;
 
 use super::{FIRST, INVENTORY, SECOND, TestResult, entity, metadata};
 use crate::build::original_input::test_support;
+use crate::catalog_queries::ArchiveValuesOnly;
+use crate::catalog_queries::shops::{self, ShopInventorySelection, ShopResolutionSelection};
 use crate::catalog_read::original::{EntryCapture, with_entry_capture};
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::shop_containers::{Component, Containers, Inventory};
@@ -23,6 +25,10 @@ use crate::{CatalogError, ExportAccountingError};
 const MISSING: &str = "a0000000-0000-4000-8000-000000000003";
 const CONFLICT: &str = "a0000000-0000-4000-8000-000000000004";
 const UNOWNED: &str = "a0000000-0000-4000-8000-000000000005";
+const BARE: &str = "a0000000-0000-4000-8000-000000000006";
+
+#[path = "shop_archive_projection_tests.rs"]
+mod archive_projection;
 
 fn compare(
     entries: Vec<TestEntry>,
@@ -100,6 +106,7 @@ fn declaration(attribute: &str, path: &str) -> TestEntry {
             ),
         )
         .child(entity(SECOND).child(component().attribute("offlineInventoryJSON", "")))
+        .child(entity(BARE).child(component()))
         .child(
             entity(CONFLICT).child(
                 component()
@@ -114,13 +121,65 @@ fn declaration(attribute: &str, path: &str) -> TestEntry {
     let container = TestContainer::new()
         .entry(TestEntry::stored(
             "metadata/entitycomponentshop.xml",
-            metadata(&[FIRST, SECOND, MISSING, CONFLICT]),
+            metadata(&[FIRST, SECOND, MISSING, CONFLICT, BARE]),
         ))
         .entry(TestEntry::stored("fixture.soc", soc));
     TestEntry::stored(
         "Data/ObjectContainers/PU/Shops/food/fixture.socpak",
         container.build(),
     )
+}
+
+fn registry(entity: &str) -> TestEntry {
+    let shop = TestElement::new("ShopBackup")
+        .attribute("ID", format!("{UNOWNED},{entity}"))
+        .attribute("SuperName", "Root,Terminal");
+    let layer = TestElement::new("LayerBackup").child(TestElement::new("ShopBackups").child(shop));
+    let registry =
+        TestElement::new("BackupData").child(TestElement::new("LayerBackups").child(layer));
+    TestEntry::stored(crate::shops::REGISTRY, registry.to_xml())
+}
+
+#[test]
+fn archive_inventory_values_skip_optional_observations_in_both_projections() -> TestResult {
+    let entries = vec![
+        registry(FIRST),
+        declaration("offlineInventoryJSON", &format!("{INVENTORY}n")),
+        TestEntry::stored(
+            "Data/Scripts/ShopInventories/other.json",
+            r#"{"Inventory":[]}"#,
+        ),
+    ];
+    compare(entries, |archive, _, _| {
+        let view = ArchiveValuesOnly::new(archive);
+        let before = EntryCapture::optional_observation_count();
+        let definitions = view.read_shop_inventories(ShopInventorySelection::All, None)?;
+        let resolutions =
+            view.read_shop_inventory_resolutions(ShopResolutionSelection::All, None)?;
+        assert_eq!(definitions.rows.len(), 2, "empty and parsed documents");
+        assert_eq!(
+            resolutions.inventory_payloads,
+            Some(1),
+            "corrected declaration"
+        );
+        assert_eq!(
+            EntryCapture::optional_observation_count(),
+            before,
+            "no field observations for documents or candidates"
+        );
+        let checked =
+            shops::read_shop_inventory_resolutions(archive, ShopResolutionSelection::All, None)?;
+        assert_eq!(checked.rows.len(), resolutions.rows.len(), "same placement");
+        let after = EntryCapture::optional_observation_count();
+        assert!(after > before, "checked candidate observations");
+        let checked = shops::read_shop_inventories(archive, ShopInventorySelection::All, None)?;
+        assert_eq!(checked.rows.len(), definitions.rows.len(), "same documents");
+        assert!(
+            EntryCapture::optional_observation_count() > after,
+            "checked tokens"
+        );
+        Ok(())
+    })
 }
 
 fn failed(ledger: &ExportLedger) -> usize {
@@ -136,13 +195,13 @@ fn repaired_and_rejected_declarations_keep_component_decisions_and_failures() ->
     let soc = declaration("offlineInventoryJSON", &format!("{INVENTORY}n"));
     compare(vec![soc], |archive, values, checked| {
         let before = EntryCapture::optional_observation_count();
-        let observed = Containers::read(archive, None, values)?;
+        let observed = Containers::read(archive, None, values.into())?;
         assert_eq!(
             EntryCapture::optional_observation_count(),
             before,
             "no target selector"
         );
-        let original = Containers::read(archive, None, checked)?;
+        let original = Containers::read(archive, None, checked.into())?;
         assert!(
             EntryCapture::optional_observation_count() > before,
             "checked selectors"
@@ -163,6 +222,7 @@ fn check_components(observed: &Containers, original: &Containers) -> Result<(), 
     for (entity, expected) in [
         (FIRST, Inventory::One("fixture")),
         (SECOND, Inventory::None),
+        (BARE, Inventory::None),
         (MISSING, Inventory::Unknown),
         (CONFLICT, Inventory::Ambiguous),
     ] {
@@ -217,7 +277,7 @@ fn repair_requires_the_structured_attribute_and_unique_target_in_both_modes() ->
     ] {
         compare(entries, |archive, values, checked| {
             for capture in [values, checked] {
-                let containers = Containers::read(archive, None, capture)?;
+                let containers = Containers::read(archive, None, capture.into())?;
                 assert_eq!(
                     containers.inventory(FIRST),
                     Inventory::Unknown,
@@ -240,8 +300,8 @@ fn rejected_prefab_keeps_projection_failure_without_the_path_collection() -> Tes
         .child(TestElement::new("PropertiesDataCore").child(component));
     let entry = TestEntry::stored("Data/Prefabs/Shops/fixture.xml", object.to_xml());
     compare(vec![entry], |archive, values, checked| {
-        let observed = Prefabs::read(archive, None, values)?;
-        let original = Prefabs::read(archive, None, checked)?;
+        let observed = Prefabs::read(archive, None, values.into())?;
+        let original = Prefabs::read(archive, None, checked.into())?;
         assert!(observed.rejected.is_empty(), "no rejected path retained");
         assert_eq!(original.rejected.len(), 1, "checked rejected path");
         assert_eq!(failed(&observed.ledger), 1, "prefab projection failure");

@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use p4kx_extraction::EvidenceMode;
+
 use crate::catalog_read::original::{AuthoredEntryPath, EntryXml};
 use crate::shop_registry::is_guid;
 use crate::starmap_xml::{Node, attribute};
@@ -45,10 +47,18 @@ pub(super) fn captured_guids(
     xml: &EntryXml<'_, '_, '_>,
 ) -> Result<Entities<(String, AuthoredEntryPath)>, CatalogError> {
     guids(xml.root(), |node, value| {
-        let guid = xml
-            .attribute(node, "CryGUID")?
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let guid = guid.selected_by(&xml.name(node)?)?;
+        let guid = if xml.capture().source_uses().evidence_mode() == EvidenceMode::Checked {
+            xml.attribute(node, "CryGUID")?
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?
+                .selected_by(&xml.name(node)?)?
+        } else {
+            let ordinal = node
+                .attributes()
+                .position(|(name, _)| name.eq_ignore_ascii_case("CryGUID"))
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            xml.projected_attribute_at(node, ordinal)?
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?
+        };
         Ok((value.to_ascii_lowercase(), guid))
     })
 }
@@ -109,6 +119,10 @@ pub(super) fn captured_objects(
         xml.root(),
         |node, _, guid| {
             let mut inputs = Vec::new();
+            if xml.capture().source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+                xml.node_source(node)?;
+                return Ok((guid.to_ascii_lowercase(), inputs));
+            }
             for field in ["type", "name", "guid"] {
                 inputs.push(
                     xml.attribute(node, field)?

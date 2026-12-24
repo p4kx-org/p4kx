@@ -206,6 +206,11 @@ impl EntryRead {
         {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
+        let entry = self.receipt.payload_entry()?;
+        if !entry.collects_evidence() {
+            entry.check_frame(capture.frame_handle())?;
+            return AuthoredEntryPath::captured(capture, value, Vec::new());
+        }
         let offset =
             u64::try_from(offset).map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
         let location = SourceLocation::Subresource {
@@ -214,7 +219,7 @@ impl EntryRead {
             field: "string".to_owned(),
         };
         let payload = EntrySelectionUse::entry(
-            SelectionSource::Entry(self.receipt.payload_entry()?.clone()),
+            SelectionSource::Entry(entry.clone()),
             location,
             SourceUseRole::Payload,
         );

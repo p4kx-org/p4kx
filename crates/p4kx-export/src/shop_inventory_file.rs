@@ -146,6 +146,12 @@ struct ReadDocument {
     content: Option<SourceUse>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Projection {
+    Document,
+    Items,
+}
+
 impl ReadInventory {
     pub(super) fn read(
         archive: &Archive,
@@ -156,7 +162,14 @@ impl ReadInventory {
         let source =
             EntrySource::outer(capture, archive, entry)?.operation(EntryOperation::ShopInventory);
         let identity = source.receipt().physical_file(starmap_index::key)?;
-        let read = read_document(archive, entry, capture, &source, cancel)?;
+        let read = read_document(
+            archive,
+            entry,
+            capture,
+            &source,
+            Projection::Document,
+            cancel,
+        )?;
         Ok(Self {
             definition: ShopInventoryDefinition {
                 identity,
@@ -184,15 +197,19 @@ impl ReadInventory {
     ) {
         self.file_outcome
             .record(self.items.source.clone(), Kind::ShopInventories, ledger);
-        let evidence = InventoryFileEvidence {
-            receipt: self.items.source.receipt().clone(),
-            content: self.content,
-        };
+        let evidence = self.items.file_evidence(self.content);
         (self.definition, self.items, evidence)
     }
 }
 
 impl RecordedItems {
+    pub(super) fn file_evidence(&self, content: Option<SourceUse>) -> InventoryFileEvidence {
+        InventoryFileEvidence {
+            receipt: self.source.receipt().clone(),
+            content,
+        }
+    }
+
     pub(super) fn read_values(
         archive: &Archive,
         entry: &Entry,
@@ -202,7 +219,7 @@ impl RecordedItems {
     ) -> Result<Self, CatalogError> {
         let source =
             EntrySource::outer(capture, archive, entry)?.operation(EntryOperation::ShopInventory);
-        let read = read_document(archive, entry, capture, &source, cancel)?;
+        let read = read_document(archive, entry, capture, &source, Projection::Items, cancel)?;
         read.file_outcome
             .record(source.clone(), Kind::ShopInventories, ledger);
         Ok(Self {
@@ -224,6 +241,7 @@ fn read_document(
     entry: &Entry,
     capture: &EntryCapture<'_>,
     source: &EntrySource,
+    projection: Projection,
     cancel: Option<&CancelToken>,
 ) -> Result<ReadDocument, CatalogError> {
     let uses = source.receipt().source_uses();
@@ -233,7 +251,7 @@ fn read_document(
         crate::shop_entry_read::read_all(capture, source, archive, entry, cancel)?
     };
     Ok(match result {
-        Ok(read) => document(&read, capture, entry, uses, cancel)?,
+        Ok(read) => document(&read, capture, entry, uses, projection, cancel)?,
         Err(error) => failed(
             SourceValue::Unreadable,
             entry.path(),
@@ -252,11 +270,12 @@ fn document(
     capture: &EntryCapture<'_>,
     entry: &Entry,
     uses: &SourceUses,
+    projection: Projection,
     cancel: Option<&CancelToken>,
 ) -> Result<ReadDocument, CatalogError> {
     let path = entry.path();
     if entry.uncompressed_size() == 0 && read.bytes().is_empty() {
-        return empty_source(read, capture, path, uses);
+        return empty_source(read, capture, path, uses, projection);
     }
     let Ok(root) = EntryJson::parse(read, capture)? else {
         return Ok(ReadDocument {
@@ -273,30 +292,22 @@ fn document(
     let parsed = ParsedEntryJson::read_in_mode(root, cancel, uses.evidence_mode())?;
     let fields = ShopInventoryFields::read(&parsed, uses, cancel)?;
     let items = compatibility::items(&fields, &parsed, uses, cancel)?;
-    let (document, content) = if uses.evidence_mode() == EvidenceMode::Checked {
+    let (document, content) = if projection == Projection::Document {
         let public_strings = fields.public_strings(&parsed, cancel)?;
         let source = parsed.into_wire(uses, &public_strings, cancel)?;
-        let content = root.observe(SourceUseRole::Payload)?;
+        let content = (uses.evidence_mode() == EvidenceMode::Checked)
+            .then(|| root.observe(SourceUseRole::Payload))
+            .transpose()?;
         let document = uses.value(
             SourceValue::Present(ShopInventoryDocument { source, fields }),
-            std::slice::from_ref(&content),
-            true,
+            content.as_slice(),
+            content.is_some(),
         );
-        (Some(document), Some(content))
+        (Some(document), content)
     } else {
         (None, None)
     };
-    let (list, item_outcome) = match items {
-        Some(ItemList::Items { guids, dropped }) if dropped > 0 => (
-            ItemList::Items { guids, dropped },
-            Outcome::malformed("Inventory[].ID.ID[]"),
-        ),
-        Some(list) => (list, Outcome::projected()),
-        None => (
-            unreadable(path, &compatibility::why_unparsed(read.bytes())),
-            Outcome::malformed("Collection.Inventory"),
-        ),
-    };
+    let (list, item_outcome) = item_outcome(items, read, path);
     Ok(ReadDocument {
         document,
         list,
@@ -306,11 +317,26 @@ fn document(
     })
 }
 
+fn item_outcome(items: Option<ItemList>, read: &EntryRead, path: &str) -> (ItemList, Outcome) {
+    match items {
+        Some(ItemList::Items { guids, dropped }) if dropped > 0 => (
+            ItemList::Items { guids, dropped },
+            Outcome::malformed("Inventory[].ID.ID[]"),
+        ),
+        Some(list) => (list, Outcome::projected()),
+        None => (
+            unreadable(path, &compatibility::why_unparsed(read.bytes())),
+            Outcome::malformed("Collection.Inventory"),
+        ),
+    }
+}
+
 fn empty_source(
     read: &EntryRead,
     capture: &EntryCapture<'_>,
     path: &str,
     uses: &SourceUses,
+    projection: Projection,
 ) -> Result<ReadDocument, CatalogError> {
     let content = match uses.evidence_mode() {
         EvidenceMode::Checked => Some(
@@ -320,9 +346,8 @@ fn empty_source(
         EvidenceMode::ValuesOnly => None,
     };
     Ok(ReadDocument {
-        document: content
-            .as_ref()
-            .map(|payload| uses.value(SourceValue::Absent, std::slice::from_ref(payload), true)),
+        document: (projection == Projection::Document)
+            .then(|| uses.value(SourceValue::Absent, content.as_slice(), content.is_some())),
         list: ItemList::EmptySource(format!("{path}: the file is empty")),
         file_outcome: Outcome::projected(),
         item_outcome: Outcome::projected(),

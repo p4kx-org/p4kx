@@ -3,11 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use p4kx_extraction::{SourceUse, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUse, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
+use crate::catalog_read::original::{
+    AuthoredEntryPath, EntryCapture, OriginalDatum, PhysicalEntryRef,
+};
 use crate::schema_fields::{compact_string_enum, every_field_required};
 use crate::shop_containers::{Component, Containers, Inventory};
 use crate::shop_inventories::{self, Inventories, ItemList};
@@ -17,7 +19,7 @@ mod candidates;
 use crate::shop_inventory_file::InventoryFileEvidence;
 use crate::shop_prefabs::Prefabs;
 use crate::shop_registry::RegistryShop;
-use crate::{CatalogError, ExportAccountingError};
+use crate::{CatalogError, ExportAccountingError, HealthText};
 use candidates::CapturedCandidates;
 pub use candidates::InventoryCandidate;
 
@@ -166,13 +168,16 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
         shop_key: &str,
         entity_guid: &str,
     ) -> Result<ShopInventoryResolution, CatalogError> {
-        let authored = registry
-            .id
-            .authored()
-            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-        let key = AuthoredEntryPath::derived(self.capture, &[authored], shop_key)?
-            .retain_in(self.capture)?;
-        let sources = self.capture.source_uses();
+        let key = (self.capture.source_uses().evidence_mode() == EvidenceMode::Checked)
+            .then(|| {
+                let authored = registry
+                    .id
+                    .authored()
+                    .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+                AuthoredEntryPath::derived(self.capture, &[authored], shop_key)?
+                    .retain_in(self.capture)
+            })
+            .transpose()?;
         let observation = self.containers.inventory_observations(entity_guid);
         let mut captured =
             CapturedCandidates::read(observation, self.capture, self.declaration_complete)?;
@@ -180,16 +185,34 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
         if let Some(rejected) = rejected {
             captured.rejected(rejected, self.capture)?;
         }
+        let decision = self.decide(entity_guid, observation.map(|(components, _)| components));
+        let Some(key) = key else {
+            return self.observed_row(shop_key, captured, &decision);
+        };
+        self.checked_row(
+            &key,
+            captured,
+            &decision,
+            observation.is_none() && rejected.is_none(),
+        )
+    }
+
+    fn checked_row(
+        &self,
+        key: &OriginalDatum<HealthText>,
+        mut captured: CapturedCandidates,
+        decision: &Decision<'_>,
+        no_declaration: bool,
+    ) -> Result<ShopInventoryResolution, CatalogError> {
+        let sources = self.capture.source_uses();
         let (key_uses, key_complete) = key.contributions();
         candidates::extend(&mut captured.uses, key_uses)?;
         let basis = sources.shared_origin(&captured.uses, captured.complete && key_complete);
-        let decision = self.decide(entity_guid, observation.map(|(components, _)| components));
         let verified_no_observed_declaration = decision.status == ResolutionStatus::Unscanned
             && self.declaration_complete
             && self.inventories.complete_directory()
             && key_complete
-            && observation.is_none()
-            && rejected.is_none();
+            && no_declaration;
         let Targets {
             references,
             mut uses,
@@ -214,7 +237,7 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
             decision.complete,
         )?;
         Ok(ShopInventoryResolution {
-            shop_key: candidates::text_cell(&key, sources)?,
+            shop_key: candidates::text_cell(key, sources)?,
             status,
             candidates: sources.value_with_shared_origin(
                 SourceValue::Present(captured.values),
@@ -224,6 +247,23 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
             )?,
             physical_targets,
             verified_no_observed_declaration,
+        })
+    }
+
+    fn observed_row(
+        &self,
+        key: &str,
+        captured: CapturedCandidates,
+        decision: &Decision<'_>,
+    ) -> Result<ShopInventoryResolution, CatalogError> {
+        let sources = self.capture.source_uses();
+        let targets = self.targets(decision.files, &captured.values)?;
+        Ok(ShopInventoryResolution {
+            shop_key: sources.value(SourceValue::Present(key.to_owned()), &[], false),
+            status: sources.value(SourceValue::Present(decision.status), &[], false),
+            candidates: sources.value(SourceValue::Present(captured.values), &[], false),
+            physical_targets: sources.value(SourceValue::Present(targets.references), &[], false),
+            verified_no_observed_declaration: false,
         })
     }
 

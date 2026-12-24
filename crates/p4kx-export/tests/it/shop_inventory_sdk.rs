@@ -3,19 +3,20 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
     ShopInventoryDefinition, ShopInventorySelection, ShopInventoryString, ShopInventoryToken,
     read_shop_inventories,
 };
+use p4kx_export::catalog_queries::{ArchiveValuesOnly, DatasetAvailability};
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, ProvenanceMode, SourceValueState};
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus, ProvenanceMode, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct, test_key};
 use serde_json::{Value, json};
 
 use super::TestResult;
 use crate::health_origin_assertions as proof;
 use crate::marker_projection::project_full_value;
+use crate::sdk_marker_values;
 
 const NAME: &str = "Data\\Scripts\\ShopInventories\\Inv_Duplicate.json";
 const ALIAS: &str = "data/scripts/shopinventories/inv_duplicate.JSON";
@@ -24,6 +25,49 @@ const EMPTY: &str = "Data\\Scripts\\ShopInventories\\Inv_ZeroBytes.json";
 const KEYED: &str = "Data\\Scripts\\ShopInventories\\Inv_Keyed.json";
 const DATASET: &str = "/definitions/shopInventories/rows";
 const EXACT_PRICE: &str = "18446744073709551616";
+
+#[test]
+fn inventory_values_keep_full_documents_and_observed_failures() -> TestResult {
+    for with_key in [false, true] {
+        let (_directory, archive) = fixture(with_key)?;
+        let view = ArchiveValuesOnly::new(&archive);
+        for selection in [
+            ShopInventorySelection::All,
+            ShopInventorySelection::ArchivePath(ALIAS),
+            ShopInventorySelection::EntryIndex(0),
+            ShopInventorySelection::EntryIndex(u32::MAX),
+        ] {
+            let values = view.read_shop_inventories(selection, None)?;
+            let checked = read_shop_inventories(&archive, selection, None)?;
+            assert!(
+                matches!(values.evidence, EvidenceStatus::Unassessed),
+                "query status"
+            );
+            assert_eq!(values.build, checked.build, "original build");
+            assert_eq!(
+                values.entries, checked.coverage.entries,
+                "actual operations"
+            );
+            assert_eq!(values.failures, checked.coverage.failures, "diagnoses");
+            assert_eq!(
+                serde_json::to_value(values.availability)?,
+                serde_json::to_value(checked.availability)?,
+                "physical selection"
+            );
+            sdk_marker_values::check(&checked.rows, &values.rows)?;
+        }
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(
+            matches!(
+                view.read_shop_inventories(ShopInventorySelection::All, Some(&cancel)),
+                Err(CatalogError::Cancelled)
+            ),
+            "cancelled before reading"
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn shop_inventory_sdk_matches_the_canonical_definition_table() -> TestResult {

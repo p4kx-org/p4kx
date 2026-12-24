@@ -139,7 +139,7 @@ fn write_receipt(
 }
 
 fn collect(archive: &Archive, capture: &EntryCapture<'_>) -> Result<Vec<Match>, CatalogError> {
-    let shops = Containers::read(archive, None, capture)?;
+    let shops = Containers::read(archive, None, capture.into())?;
     let index = PathIndex::new(archive);
     let mut verifier = Verifier {
         index: &index,

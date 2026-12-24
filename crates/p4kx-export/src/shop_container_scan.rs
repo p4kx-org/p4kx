@@ -10,11 +10,12 @@ use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryXml};
 use crate::container_read::soc_entries;
 use crate::entry_source::EntrySource;
 use crate::export_entry_ledger::EntryOperation;
-use crate::export_ledger::{ExportLedger, SourceDisposition};
+use crate::export_ledger::ExportLedger;
 use crate::shop_container_xml;
 use crate::shop_containers::{Component, Inventory, verdict};
 use crate::shop_entry_read;
 use crate::shop_inventory_observations::InventoryObservations;
+use crate::shop_inventory_path::DeclarationRead;
 use crate::shop_soc::{self, Anchors, CapturedScan};
 use crate::starmap_index::key;
 use crate::starmap_xml::Node;
@@ -67,10 +68,10 @@ pub(crate) fn shop_entities(
     archive: &Archive,
     socpak: &Entry,
     cancel: Option<&CancelToken>,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<Scanned, CatalogError> {
     let mut ledger = ExportLedger::default();
-    let Some(prepared) = scan(archive, socpak, &mut ledger, cancel, capture)? else {
+    let Some(prepared) = scan(archive, socpak, &mut ledger, cancel, declarations)? else {
         return Ok(Scanned {
             ledger,
             ..Scanned::default()
@@ -93,16 +94,12 @@ fn scan(
     socpak: &Entry,
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<Option<PreparedShops>, CatalogError> {
-    let source = EntrySource::outer(capture, archive, socpak)?.dependency();
-    source.receipt().attempted_payload()?;
-    let Ok(container) = archive.open_container(socpak) else {
-        ledger.incomplete_inventory(crate::Kind::Shops);
-        source.record(ledger, crate::Kind::Shops, SourceDisposition::ReadFailed);
+    let capture = declarations.capture();
+    let Some(container) = entry_read::open_container(archive, socpak, capture, ledger)? else {
         return Ok(None);
     };
-    source.record(ledger, crate::Kind::Shops, SourceDisposition::Projected);
     let mut matches = container.entries().iter().filter(|inner| {
         let name = key(inner.path());
         name.ends_with(SHOP_METADATA) || name == SHOP_METADATA.trim_start_matches('\\')
@@ -135,14 +132,10 @@ fn scan(
     };
     let entities = shop_container_xml::captured_guids(&xml)?;
     projected(source, ledger, entities.malformed, "Entity.CryGUID");
-    let root = xml.root();
-    let name = root.name();
     let complete = directory_complete
         && matches.next().is_none()
         && !entities.malformed
-        && !xml.is_lossy()
-        && (name.eq_ignore_ascii_case("Entities")
-            || name.eq_ignore_ascii_case("EntityComponentShop"));
+        && complete_metadata(&xml);
     let mut result = finish(
         archive,
         socpak,
@@ -150,10 +143,18 @@ fn scan(
         entities.guids,
         ledger,
         cancel,
-        capture,
+        declarations,
     )?;
     result.class_complete = complete;
     Ok(Some(result))
+}
+
+fn complete_metadata(xml: &EntryXml<'_, '_, '_>) -> bool {
+    let root = xml.root();
+    let name = root.name();
+    !xml.is_lossy()
+        && (name.eq_ignore_ascii_case("Entities")
+            || name.eq_ignore_ascii_case("EntityComponentShop"))
 }
 
 fn finish(
@@ -163,8 +164,9 @@ fn finish(
     guids: Vec<(String, AuthoredEntryPath)>,
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<PreparedShops, CatalogError> {
+    let capture = declarations.capture();
     // Output order includes repeated declarations; the anchor index consumes their receipts.
     let mut entity_ids = Vec::with_capacity(guids.len());
     entity_ids.extend(guids.iter().map(|(guid, _)| guid.clone()));
@@ -173,12 +175,19 @@ fn finish(
         object_names(archive, container, socpak, ledger, capture)?.unwrap_or_default(),
     );
     let mut components = scan_components(
-        archive, container, socpak, &anchors, ledger, cancel, capture,
+        archive,
+        container,
+        socpak,
+        &anchors,
+        ledger,
+        cancel,
+        declarations,
     )?;
     let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
     let mut shops = Vec::with_capacity(entity_ids.len());
     for guid in entity_ids {
-        let state = components.resolve(&guid, checked.then_some(&anchors))?;
+        let state =
+            components.resolve(&guid, declarations.retains_candidates().then_some(&anchors))?;
         shops.push((guid, state));
     }
     Ok(PreparedShops {
@@ -295,8 +304,9 @@ fn scan_components(
     anchors: &Anchors,
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<Components, CatalogError> {
+    let capture = declarations.capture();
     let mut components = Components::default();
     for inner in soc_entries(container) {
         let source = EntrySource::inner(capture, archive, socpak, container, inner)?
@@ -309,10 +319,10 @@ fn scan_components(
                 continue;
             }
         };
-        let observed = shop_soc::read_components(&bytes, capture, anchors, archive, cancel)?;
+        let observed = shop_soc::read_components(&bytes, declarations, anchors, archive, cancel)?;
         #[cfg(test)]
         {
-            let raw = shop_soc::read_legacy_components(&bytes, capture, anchors)?;
+            let raw = shop_soc::read_legacy_components(&bytes, declarations, anchors)?;
             if let Some(mut findings) = soc_subtypes::findings(&source, &raw)? {
                 let probe = soc_subtypes::Probe { capture, anchors };
                 findings.inspect(&probe, &bytes, &raw);
