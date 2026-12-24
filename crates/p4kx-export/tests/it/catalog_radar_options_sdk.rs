@@ -5,8 +5,8 @@ use p4kx_export::catalog_queries::game_modes::{RadarOptionsSnapshot, with_radar_
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{DataForgeEntry, SourceValueState};
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceMode, SourceValueState};
 use serde_json::Value;
 
 use super::fixture::{self, Layout};
@@ -151,6 +151,43 @@ fn parity(snapshot: &RadarOptionsSnapshot<'_>, catalog: &Value) -> TestResult {
         &serde_json::to_value(snapshot.rows())?,
         rows,
         "physical radar rows and their markers match the producer"
+    );
+    Ok(())
+}
+
+#[test]
+fn radar_values_preserve_sibling_isolation_and_stop_on_cancellation() -> TestResult {
+    let (_folder, archive) =
+        common::open(&fixture::database(Layout::Invalid), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let selection = CatalogRecordSelection::All;
+    values.with_radar_options(selection, None, |result| -> TestResult {
+        let [first, second, _, _] = result.rows.as_slice() else {
+            return Err("four game modes despite the malformed network".into());
+        };
+        for (row, expected) in [(first, true), (second, false)] {
+            let mode = row.params().value().ok_or("selected game mode")?;
+            let radar = mode.radar_option_params().value().ok_or("radar options")?;
+            let flag = radar.allow_fps_ping_wave();
+            assert_eq!(flag.value(), Some(&expected), "original flag");
+            assert_eq!(
+                flag.origin().evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "nested radar flag"
+            );
+        }
+        Ok(())
+    })??;
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut called = false;
+    let result = values.with_radar_options(selection, Some(&cancel), |_| called = true);
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)) && !called,
+        "cancel before callback"
     );
     Ok(())
 }

@@ -225,7 +225,9 @@ impl CatalogLocaleOrigins {
                 );
             }
         }
-        let directory = if scopes.len() < Language::ALL.len() {
+        let directory = if uses.evidence_mode() == EvidenceMode::Checked
+            && scopes.len() < Language::ALL.len()
+        {
             uses.observe_root_directory_paths(archive)?
         } else {
             None
@@ -249,5 +251,72 @@ impl CatalogLocaleOrigins {
 
     pub(crate) const fn directory_complete(&self) -> bool {
         self.directory_complete
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::{Archive, DataForgeEntry, EvidenceMode, Language};
+    use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct};
+
+    use super::CatalogOrigins;
+    use crate::build::original_input::test_support::TestResult;
+    use crate::source_header;
+    use crate::texts::TextSources;
+
+    #[test]
+    fn text_values_keep_normalized_names_without_directory_evidence() -> TestResult {
+        let bytes = DataForgeBuilder::new()
+            .version(8)
+            .structure(TestStruct::new("Type"))
+            .record(TestRecord::new(1, "Type", "Type.Name", "fixtures/name.xml"))
+            .build();
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("names.p4k");
+        ArchiveBuilder::new()
+            .entry(TestEntry::stored("Data/Game2.dcb", bytes))
+            .entry(TestEntry::stored(
+                Language::English.global_ini_path(),
+                b"name=Name",
+            ))
+            .write_to(&path)?;
+        let archive = Archive::open(path)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let forge = entry.open()?;
+        let tree = forge.record(0).ok_or("physical record")?.tree()?;
+        let texts = TextSources::read(&archive)?;
+        let checked = CatalogOrigins::new(&archive, &entry, &texts)?;
+        let values = CatalogOrigins::for_text_values(&archive, &entry, &texts)?;
+        assert!(
+            checked.locale_directory().is_some(),
+            "checked directory contribution"
+        );
+        assert!(
+            values.locale_directory().is_none(),
+            "no optional directory observation"
+        );
+        assert!(
+            !values.locale_directory_complete(),
+            "unassessed locale directory"
+        );
+        let original = source_header::class_name(&tree, &checked)?;
+        let compact = source_header::class_name(&tree, &values)?;
+        assert_eq!(
+            original.value().copied(),
+            Some("Name"),
+            "type prefix removed"
+        );
+        assert_eq!(original.value(), compact.value(), "same class name");
+        assert_eq!(
+            original.origin().source_uses_refs().len(),
+            2,
+            "name and type"
+        );
+        assert_eq!(
+            compact.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "unassessed class"
+        );
+        Ok(())
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, RecordTree, SourceUseRole, SourceValue, SourcedValue};
 
 use crate::catalog_origins::CatalogOrigins;
 use crate::guid_text::CatalogGuid;
@@ -40,15 +40,15 @@ pub(crate) fn class_name<'source>(
         || context.header_selector(RecordHeaderField::RecordName, SourceValue::Present("")),
         || context.header_selector(RecordHeaderField::RecordName, SourceValue::Present("")),
         |_| {
+            let name = SourceValue::Present(record_fields::class_name(tree));
+            if origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+                return context.header_conversion(RecordHeaderField::RecordName, name);
+            }
             let inputs = [
                 context.observe_header(RecordHeaderField::RecordName, SourceUseRole::Conversion)?,
                 context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
             ];
-            Ok(origins.uses.value(
-                SourceValue::Present(record_fields::class_name(tree)),
-                &inputs,
-                true,
-            ))
+            Ok(origins.uses.value(name, &inputs, true))
         },
     )
 }

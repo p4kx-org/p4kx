@@ -5,7 +5,7 @@ use p4kx_export::catalog_queries::equipment::component_definitions::TurretHealth
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
 };
-use p4kx_extraction::{DataForge, Guid};
+use p4kx_extraction::{DataForge, EvidenceMode, Guid};
 use p4kx_testkit::DataForgeBuilder;
 use serde_json::Value;
 
@@ -286,6 +286,41 @@ fn assert_curve(row: &TurretHealthModifier<'_>) -> TestResult {
             Some(true),
             "the coordinate retains its field evidence"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn modifier_values_keep_discovered_types_and_duplicate_physical_definitions() -> TestResult {
+    let (_folder, archive) = common::open(&super::derived_database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    for (target, count) in [(DEFINITION, 2), (DERIVED_TARGET, 1), (MISSING, 0)] {
+        let selection = CatalogRecordSelection::Guid(guid(target)?);
+        let expected = parsed.with_turret_health_modifiers(selection, None, |snapshot| {
+            snapshot
+                .rows()
+                .iter()
+                .map(|row| row.source().record_index().value().copied())
+                .collect::<Vec<_>>()
+        })?;
+        assert_eq!(expected.len(), count, "fixture target {target}");
+        parsed
+            .values_only()
+            .with_turret_health_modifiers(selection, None, |result| {
+                let indices = result.rows.iter().map(|row| row.source().record_index());
+                assert!(
+                    indices
+                        .clone()
+                        .all(|index| index.origin().evidence_mode() == EvidenceMode::ValuesOnly),
+                    "unassessed definition indices"
+                );
+                assert!(
+                    indices.map(|index| index.value().copied()).eq(expected),
+                    "physical record order for {target}"
+                );
+            })?;
     }
     Ok(())
 }
