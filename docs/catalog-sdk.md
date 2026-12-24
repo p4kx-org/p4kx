@@ -1152,6 +1152,14 @@ uses the embedded mapping and the index's coverage. Filter for playability
 after mapping so aliases and retired identities can be checked against the
 whole Build. Use `with_ship_store_slugs` for a separate Store query.
 
+Choose `with_ship_sources_and_store_slugs` for Ship insurance, mass or hull
+fields alongside Store mappings. It reads all Ship sources in the session's
+languages and resolves the mapping from their physical identities. Check
+`coverage()` and `dependency_coverage()` on the source snapshot before using
+the results. Missing Ship sources can affect stale mapping reports. Apply
+playability filters after mapping and publish only after the outer call
+succeeds.
+
 Both index calls resolve the factory Loadout and follow the container and port
 dependencies needed for cargo capacity. The index skips the exporter's vehicle
 totals and measurement evidence for mass and running gear. The resolver still

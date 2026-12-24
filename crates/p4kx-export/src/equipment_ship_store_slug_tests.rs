@@ -4,6 +4,7 @@
 use p4kx_extraction::{Archive, CancelToken, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
 
+use crate::StoreSlugSummary;
 use crate::contract_store_slugs::ShipStoreSlug;
 
 use super::{
@@ -23,22 +24,46 @@ fn check_combined(
                 snapshot.summary().clone(),
             )
         })?;
+    let expected = expected?;
+    let compare = |rows: &[ShipStoreSlug<'_>], summary: &StoreSlugSummary| -> TestResult {
+        assert_eq!(
+            serde_json::to_value(rows)?,
+            expected,
+            "all curated identities"
+        );
+        assert_eq!(
+            summary, &expected_summary,
+            "mapping counts and stale targets"
+        );
+        Ok(())
+    };
     let coverage = parsed.with_ship_index(CatalogRecordSelection::All, None, |index| {
         index.coverage().clone()
     })?;
     parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {
         assert_eq!(ships.coverage(), &coverage, "complete physical coverage");
         assert_eq!(ships.rows().len(), 2, "complete physical Ship list");
+        compare(rows, summary)
+    })??;
+    let (sources, dependencies) =
+        parsed.with_ship_sources(CatalogRecordSelection::All, None, |ships| {
+            (
+                ships.coverage().clone(),
+                serde_json::to_value(ships.dependency_coverage()),
+            )
+        })?;
+    parsed.with_source_mapping(mapping, None, |ships, rows, summary| -> TestResult {
+        assert_eq!(ships.coverage(), &sources, "full source coverage");
         assert_eq!(
-            serde_json::to_value(rows)?,
-            expected?,
-            "all curated identities"
+            ships.rows().len(),
+            2,
+            "all source rows before Store matching"
         );
         assert_eq!(
-            summary, &expected_summary,
-            "all mapping counts and stale targets"
+            serde_json::to_value(ships.dependency_coverage())?,
+            dependencies?
         );
-        Ok(())
+        compare(rows, summary)
     })??;
     Ok(())
 }
@@ -56,6 +81,11 @@ fn cancelled_store_queries_do_not_call_consumers() -> TestResult {
     assert!(
         matches!(combined, Err(CatalogError::Cancelled)),
         "combined Store query"
+    );
+    let sources = parsed.with_ship_sources_and_store_slugs(Some(&cancel), |_, _, _| called = true);
+    assert!(
+        matches!(sources, Err(CatalogError::Cancelled)),
+        "combined Ship sources"
     );
     let filter = Filter::new("spaceships/");
     let filtered = parsed.with_ship_store_slugs(Some(&filter), Some(&cancel), |_| called = true);
