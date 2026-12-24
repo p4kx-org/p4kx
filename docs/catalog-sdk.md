@@ -1152,6 +1152,14 @@ uses the embedded mapping and the index's coverage. Filter for playability
 after mapping so aliases and retired identities can be checked against the
 whole Build. Use `with_ship_store_slugs` for a separate Store query.
 
+Choose `with_ship_sources_and_store_slugs` for Ship insurance, mass or hull
+fields alongside Store mappings. It reads all Ship sources in the session's
+languages and resolves the mapping from their physical identities. Check
+`coverage()` and `dependency_coverage()` on the source snapshot before using
+the results. Missing Ship sources can affect stale mapping reports. Apply
+playability filters after mapping and publish only after the outer call
+succeeds.
+
 Both index calls resolve the factory Loadout and follow the container and port
 dependencies needed for cargo capacity. The index skips the exporter's vehicle
 totals and measurement evidence for mass and running gear. The resolver still
@@ -2520,6 +2528,50 @@ effect slots, and per-value source facts. The consumable capacity retains its au
 Use the physical indices in the mining global and consumable subtype links with the queries
 below. Subtype text selection belongs to the separate definition query. Component queries
 expose read completeness through `coverage()`.
+
+## Compact Contract summaries with Ship encounters
+
+Use `ParsedCatalogQueries::with_contract_summaries_and_ship_spawns` when a
+refresh needs both the summaries and the Ship encounters. The regular
+`with_contract_summaries` call keeps its existing payload. Both read the same
+summary fields, text references, rewards, locations and coverage.
+
+```rust,ignore
+use std::collections::HashMap;
+use p4kx_export::catalog_queries::CatalogRecordSelection;
+
+let encounters = parsed.with_contract_summaries_and_ship_spawns(
+    CatalogRecordSelection::All,
+    None,
+    |view| {
+        let pools: HashMap<_, _> = view.ship_spawns().iter()
+            .map(|pool| (pool.guid.get(), pool))
+            .collect();
+        let mut counts = Vec::new();
+        for (row, links) in view.rows() {
+            let parent = row.guid.value().map(|id| id.get());
+            let child = row.sub_contract_guid.value().map(|id| id.get());
+            for link in links {
+                let groups = pools.get(&link.pool_guid.get()).map(|pool| pool.groups.len());
+                counts.push((parent, child, link.variable.clone(), groups));
+            }
+        }
+        counts
+    },
+)?;
+```
+
+Check `view.summaries().coverage` before using the results and publish only
+after the outer call succeeds. The row iterator keeps physical selection
+and canonical parent and sub-contract order, including rows with no links.
+An explicit empty override suppresses the inherited link. The pool table
+contains only referenced, available Ship pools and retains the detailed
+query's ordering. A missing pool leaves its link unresolved. In the example
+`None` distinguishes this case from a known group count.
+
+Use the link's variable, token and level in the mission context. A Ship
+encounter alone does not establish hostility. Options within a slot are
+alternatives. To inspect NPC or entity spawns use the detailed query.
 
 ## Mission boards
 

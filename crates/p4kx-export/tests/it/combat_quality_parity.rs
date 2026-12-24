@@ -143,7 +143,12 @@ fn expected(case: &Case, default: u32, mapping: &BTreeMap<&str, Stat>) -> TestRe
     Ok(Value::Object(whole))
 }
 
-fn compare(actual: &Value, expected: &Value, tolerance: &Tolerance, path: &str) -> TestResult {
+pub(super) fn compare(
+    actual: &Value,
+    expected: &Value,
+    tolerance: &Tolerance,
+    path: &str,
+) -> TestResult {
     match (actual, expected) {
         (Value::Object(actual), Value::Object(expected)) => {
             assert_eq!(

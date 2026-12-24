@@ -40,6 +40,7 @@ use charge::ChargedAction;
 pub(crate) use condition::ConditionalAction;
 use condition::ToggleAction;
 use launcher::WeaponLauncher;
+pub(crate) use sequence::SequenceActionEntry;
 use sequence::{ParallelAction, SequenceAction};
 use tools::{GatheringBeamAction, HealingBeamAction, MiningAction, SalvageRepairAction};
 pub(crate) use tractor::TractorBeamAction;

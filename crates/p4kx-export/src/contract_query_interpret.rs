@@ -14,7 +14,7 @@ use crate::mission_entry_source::MissionEntryContext;
 use crate::mission_index::demand::DependencyRequired;
 use crate::mission_index::{MissionIndex, read::CachedTree};
 use crate::missions::record_read::{
-    GeneratorFacets, GeneratorProjection, ObservedPiece, Piece, ProjectContracts,
+    CandidateCursor, GeneratorFacets, GeneratorProjection, ObservedPiece, Piece, ProjectContracts,
     ProjectedContracts, project_observed,
 };
 use crate::record_observation::RecordObservation;
@@ -105,6 +105,7 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         registry: &mut CatalogTextRegistry<'source>,
         coverage: &mut ContractQueryCoverage<'source>,
     ) -> Result<ProjectedContracts<'source>, ReadError> {
+        let mut cursor = CandidateCursor::default();
         loop {
             crate::catalog_query_session::checkpoint(self.cancel)?;
             self.dependencies.prepared.begin_attempt()?;
@@ -119,12 +120,18 @@ impl<'context, 'source> Interpreter<'context, 'source> {
                 places: &places,
                 cancel: self.cancel,
             };
-            let request = match attempt(&context) {
+            let request = match attempt(&context, &mut cursor) {
+                Err(error) => Some(error.downcast::<DependencyRequired>()?),
+                // Only a full traversal can publish rows, pools and text registrations.
+                Ok(_) if cursor.is_partial() => None,
                 Ok(piece) => return Ok(piece),
-                Err(error) => error.downcast::<DependencyRequired>()?,
             };
-            // Provisional text registrations belong only to the discarded attempt.
             *registry = CatalogTextRegistry::default();
+            let Some(request) = request else {
+                cursor = CandidateCursor::default();
+                continue;
+            };
+            cursor.resume();
             let place_registry = CatalogTextRegistry::default();
             let place_projection = CatalogProjection::new(
                 self.projection.legacy_texts(),

@@ -27,7 +27,8 @@ pub use regen::WeaponRegenConsumerParams;
 mod slots;
 
 pub(crate) use action::{
-    BeamAction, BeamDamageInputs, ConditionalAction, TractorBeamAction, WeaponActionKind,
+    BeamAction, BeamDamageInputs, ConditionalAction, SequenceActionEntry, TractorBeamAction,
+    WeaponActionKind,
 };
 pub(super) use action::{ProjectileAction, ProjectileSelector};
 pub use action::{ProjectileCombatInputs, WeaponAction, WeaponModeKind};
