@@ -34,14 +34,20 @@ pub(super) fn read(
     let Some(locale) = projection.origins().locale(Language::English) else {
         return missing_english(key, projection);
     };
-    let selector = input
-        .selector()
-        .ok_or(ExportAccountingError::MissingFieldInspection)?;
+    let selectors = if projection.original().collects_evidence() {
+        std::slice::from_ref(
+            input
+                .selector()
+                .ok_or(ExportAccountingError::MissingFieldInspection)?,
+        )
+    } else {
+        &[]
+    };
     let projected = catalog_text_forms::project(
         uses,
         locale,
         Language::English,
-        std::slice::from_ref(selector),
+        selectors,
         texts.lookup_forms(Language::English, token),
         true,
     )?;

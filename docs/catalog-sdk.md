@@ -2602,6 +2602,15 @@ prove the fleet is empty, the field contains zero counts. Catalog production can
 this field from a surveyed vehicle scope. Check terminal coverage before committing staged
 rows.
 
+For an unassessed read, call `parsed.values_only().with_item_sources(selection, cancel, inspect)`
+or `parsed.values_only().with_items(selection, cancel, inspect)`. The callback receives
+`equipment::EquipmentValues`. Both methods keep the same physical rows, first component
+ordinals, English classification and playability states. Only `with_items` compares the
+unfiltered variant candidates and reports default mount availability. An unreadable
+competing candidate can still leave `variantOf` unreadable. Check `selection` for header
+and body failures. These calls skip optional field origins and dependency coverage.
+Use the checked methods for encryption markers and publication checks.
+
 Use `visit_items_with_default_mounts` when an Item needs the default placements from the
 whole vehicle fleet. The free function, its `_from` form, the session and the parsed view
 accept the same Item selection and visitor as their `visit_items` counterparts. Even a

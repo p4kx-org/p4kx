@@ -59,7 +59,11 @@ pub(crate) fn item<'source>(
     projection: &CatalogProjection<'_, 'source>,
 ) -> Result<(Item<'source>, ClassLine), CatalogError> {
     let read = project_source(tree, definition, originals, projection, |inputs| {
-        inputs.paint(originals.sources())
+        if originals.collects_evidence() {
+            inputs.paint(originals.sources())
+        } else {
+            Ok(ItemPaintFacts::default())
+        }
     })?;
     let identity = ItemIdentity::read(read.source.source())?;
     Ok((

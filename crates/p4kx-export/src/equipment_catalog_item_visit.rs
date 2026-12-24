@@ -18,7 +18,6 @@ use crate::default_mount_editability::DefaultMountIndex;
 use crate::item::Item;
 use crate::item_variant;
 use crate::item_variant_survey::Selection;
-use crate::texts::Texts;
 use crate::{CatalogError, CatalogProvenance, ExportAccountingError, Kind};
 
 /// Build, source coverage and marker metadata of a completed canonical Item visit.
@@ -154,9 +153,9 @@ fn visit_query<T, E: From<CatalogError>>(
         |record, coverage| unlocalized_record_query::selected(record, Kind::Items, coverage),
     )?;
     let selection = variant_selection(&plan, query.cancel)?;
-    let sources = query.text_sources(Family::Items, !selection.is_empty(), &[])?;
-    let texts = Texts::parse(&sources)?;
-    let origins = query.entry.with_texts(query.archive, &sources)?;
+    let localized = query.localization(Family::Items, !selection.is_empty(), &[])?;
+    let texts = localized.parse()?;
+    let origins = query.entry.with_texts(query.archive, localized.sources())?;
     let input = OriginalCatalogInput::new(query.forge, &origins);
     let (mut mounts, scope) = prepare(query, &input, !selection.is_empty())?;
     let mut variants = selection.prepare(&input, query.cancel)?;
@@ -200,7 +199,7 @@ fn visit_query<T, E: From<CatalogError>>(
         build: query.archive.build().cloned(),
         availability: Family::Items.availability(query.forge, row_count),
         row_count,
-        localization_notes: texts.notes().to_vec(),
+        localization_notes: texts.into_notes(),
         coverage,
         provenance: CatalogProvenance::new(inventory).with_variant_source_use_sets(sets),
     };

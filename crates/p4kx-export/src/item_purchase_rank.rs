@@ -23,12 +23,14 @@ pub(crate) fn read_item_purchase_rank<'source>(
     originals: &OriginalFlowFields<'_, '_, 'source>,
 ) -> Result<SourcedValue<PurchaseRank>, CatalogError> {
     originals.check_tree(tree)?;
+    let record = originals.scope().record();
+    let context = input.record_context(record)?;
+    originals.check_context(context.sources(), context.dataforge(), record.index())?;
     ItemSourceSelection::with_purchasable(tree, originals, |ordinal, value| {
         let Some(value) = value else {
             return read_purchase_rank(&ordinal, None, originals.sources());
         };
-        let scope = originals.scope();
-        let admission = RecordObservation::capture(input, scope.record())?;
+        let admission = RecordObservation::project(input, record)?;
         let capture = TemplateFieldCapture::new(originals, input, &admission)?;
         let numbers = RefCell::new(Vec::new());
         let fact = originals.fact(value)?;

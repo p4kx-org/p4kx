@@ -101,6 +101,40 @@ fn relevant_header_failures_keep_their_original_attempts_and_no_variant_winner()
 }
 
 #[test]
+fn item_values_distinguish_disjoint_headers_from_undecidable_admission() -> TestResult {
+    for (scope, expected) in [
+        (Scope::PossibleItem, SourceValueState::Unreadable),
+        (Scope::Excluded, SourceValueState::Present),
+    ] {
+        let (_folder, archive) =
+            common::open_bytes(fixture_bytes(Fault::FileName, scope)?, DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let selection = CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX);
+        parsed
+            .values_only()
+            .with_items(selection, None, |result| -> TestResult {
+                let [item] = result.rows.as_slice() else {
+                    return Err("selected variant".into());
+                };
+                assert_eq!(
+                    item.variant_of().state(),
+                    expected,
+                    "candidate eligibility controls the decision"
+                );
+                assert_eq!(
+                    item.variant_of().origin().contains_encrypted_source(),
+                    None,
+                    "unassessed decision"
+                );
+                Ok(())
+            })??;
+    }
+    Ok(())
+}
+
+#[test]
 fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> TestResult {
     let bytes = fixture_bytes(Fault::FileName, Scope::PossibleItem)?;
     let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;

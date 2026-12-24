@@ -6,6 +6,16 @@ use std::collections::btree_map::Entry;
 use super::{CatalogProjection, CatalogTextRegistry, RegistryState};
 use crate::{CatalogError, ExportAccountingError};
 
+impl CatalogTextRegistry<'_> {
+    /// Retains no lookup rows when callers consume only canonical text identifiers.
+    pub(crate) fn identifiers_only() -> Self {
+        Self {
+            identifiers_only: true,
+            ..Self::default()
+        }
+    }
+}
+
 impl<'source> CatalogProjection<'_, 'source> {
     /// Stages text registrations against the same observed inputs.
     pub(crate) const fn with_text_registry<'staged>(

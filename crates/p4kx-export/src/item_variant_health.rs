@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashSet;
+
 use p4kx_extraction::{CancelToken, SourceValueState};
 
 use super::{index, project};
@@ -21,14 +23,27 @@ pub(crate) fn project_for_catalog<'source>(
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
 ) -> Result<VariantCounts, CatalogError> {
-    let counts = project(input, items, cancel)?;
+    project(input, items, cancel)?;
+    let mut groups = HashSet::new();
+    let mut variants = 0;
     for item in items {
         checkpoint(cancel)?;
-        if item.variant_of().state() == SourceValueState::Unreadable {
+        if let Some(target) = item.variant_of().value() {
+            let base = target
+                .target_record_index()
+                .value()
+                .copied()
+                .ok_or(ExportAccountingError::MissingFieldInspection)?;
+            groups.insert(base);
+            variants += 1;
+        } else if item.variant_of().state() == SourceValueState::Unreadable {
             retain_failure(input, item, ledger)?;
         }
     }
-    Ok(counts)
+    Ok(VariantCounts {
+        groups: groups.len(),
+        variants,
+    })
 }
 
 fn retain_failure(

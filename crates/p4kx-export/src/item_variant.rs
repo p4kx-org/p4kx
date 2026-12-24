@@ -15,6 +15,10 @@ use crate::record_fields::{integer, reference, text};
 mod component_origin;
 pub(crate) use component_origin::capture_component_key;
 
+#[path = "item_variant_comparison.rs"]
+mod comparison;
+pub(crate) use comparison::Comparison;
+
 const ATTACHABLE: &str = "SAttachableComponentParams";
 const GEOMETRY: &str = "SGeometryResourceParams";
 const INVENTORY: &str = "SCItemInventoryContainerComponentParams";

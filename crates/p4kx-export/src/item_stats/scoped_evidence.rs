@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, DataForgeError, Record, RecordTree, SourceEvidenceError, SourceUse, SourceUseRole,
-    SourceUses, Value,
+    CancelToken, DataForgeError, EvidenceMode, Record, RecordTree, SourceEvidenceError, SourceUse,
+    SourceUseRole, SourceUses, Value,
 };
 
 use crate::build::original_input::OriginalCatalogInput;
@@ -11,6 +11,7 @@ use crate::catalog_read::original::{
     OriginalFlowFields, OriginalReferenceObservation, OriginalValueEvent, OriginalValueFact,
     OriginalValuePart,
 };
+use crate::item_variant::Comparison;
 use crate::record_header_field::RecordHeaderField;
 use crate::variant_evidence::VariantEvidence;
 use crate::{CatalogError, ExportAccountingError};
@@ -27,11 +28,10 @@ impl Evidence {
         input: &OriginalCatalogInput<'_, '_>,
         record: &Record<'_>,
     ) -> Result<(), CatalogError> {
-        self.uses.push(
-            input
-                .record_context(record)?
-                .observe("", SourceUseRole::Payload)?,
-        );
+        let context = input.record_context(record)?;
+        if input.collects_evidence() {
+            self.uses.push(context.observe("", SourceUseRole::Payload)?);
+        }
         Ok(())
     }
 
@@ -56,7 +56,7 @@ impl Evidence {
         if let Some((_, fact)) = fields.field(Some(parent), name)? {
             self.value(fact, SourceUseRole::Payload)
         } else {
-            self.uses.push(fields.survey(Some(parent))?);
+            self.survey(fields, Some(parent))?;
             Ok(())
         }
     }
@@ -92,7 +92,7 @@ impl Evidence {
     ) -> Result<(), CatalogError> {
         let parent = fields.fact(parent)?;
         let Some((_, fact)) = fields.field(Some(parent), name)? else {
-            self.uses.push(fields.survey(Some(parent))?);
+            self.survey(fields, Some(parent))?;
             return Ok(());
         };
         if !matches!(fact.value(), Value::Reference(_)) {
@@ -123,14 +123,20 @@ impl Evidence {
         original: &OriginalReferenceObservation<'_, '_, '_, 'source>,
         target: &Record<'source>,
     ) -> Result<Option<&'source str>, CatalogError> {
-        let origin = original.guid_selector()?;
-        let (uses, complete) = origin.contributions();
-        self.uses.extend_from_slice(uses);
-        self.incomplete |= !complete;
         let context = input.record_context(target)?;
-        self.uses
-            .push(context.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?);
+        if input.collects_evidence() {
+            let origin = original.guid_selector()?;
+            let (uses, complete) = origin.contributions();
+            self.uses.extend_from_slice(uses);
+            self.incomplete |= !complete;
+            self.uses.push(
+                context.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?,
+            );
+        }
         let source_type = target.type_name().ok();
+        if !input.collects_evidence() && source_type.is_some() {
+            return Ok(source_type);
+        }
         let role = if source_type.is_some() {
             SourceUseRole::Selector
         } else {
@@ -180,7 +186,7 @@ impl Evidence {
         name: &str,
     ) -> Result<(), CatalogError> {
         let Some((_, root)) = fields.field(None, name)? else {
-            self.uses.push(fields.survey(None)?);
+            self.survey(fields, None)?;
             return Ok(());
         };
         self.value(root, SourceUseRole::Payload)?;
@@ -193,6 +199,17 @@ impl Evidence {
             if matches!(fact.value(), Value::Error(_)) {
                 self.value(fact, SourceUseRole::Payload)?;
             }
+        }
+        Ok(())
+    }
+
+    fn survey<'scope, 'read, 'source>(
+        &mut self,
+        fields: &OriginalFlowFields<'scope, 'read, 'source>,
+        parent: Option<&OriginalValueFact<'scope, 'read, 'source>>,
+    ) -> Result<(), CatalogError> {
+        if fields.collects_evidence() {
+            self.uses.push(fields.survey(parent)?);
         }
         Ok(())
     }
@@ -217,6 +234,9 @@ impl Evidence {
         role: SourceUseRole,
     ) -> Result<(), CatalogError> {
         let readable = !matches!(fact.value(), Value::Error(_));
+        if readable && !fact.collects_evidence() {
+            return Ok(());
+        }
         self.incomplete |= !readable;
         self.uses.push(fact.observe(
             OriginalValuePart::Value,
@@ -234,7 +254,14 @@ impl Evidence {
         self.incomplete |= other.incomplete;
     }
 
-    pub(super) fn finish(self, sources: &SourceUses) -> VariantEvidence {
-        VariantEvidence::from_uses(sources, &self.uses, !self.incomplete)
+    pub(super) fn finish(self, sources: &SourceUses) -> Comparison {
+        match sources.evidence_mode() {
+            EvidenceMode::Checked => Comparison::Checked(VariantEvidence::from_uses(
+                sources,
+                &self.uses,
+                !self.incomplete,
+            )),
+            EvidenceMode::ValuesOnly => Comparison::from_readable(!self.incomplete),
+        }
     }
 }

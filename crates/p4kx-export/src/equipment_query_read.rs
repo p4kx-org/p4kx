@@ -24,7 +24,7 @@ use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
 use crate::source_value_catalog::ArenaPool;
-use crate::texts::{TextSources, Texts};
+use crate::texts::QueryLocalization;
 use crate::{CatalogError, Kind};
 
 pub(super) fn with_archive<P: Projector, T>(
@@ -133,12 +133,17 @@ impl<'query> Query<'query> {
             &[]
         };
         let item_projection = matches!(P::FAMILY, Family::Items | Family::ItemSources);
-        let sources = self.text_sources(P::FAMILY, !owners.is_empty(), selected_languages)?;
+        let localized = self.localization(P::FAMILY, !owners.is_empty(), selected_languages)?;
+        let sources = localized.sources();
         checkpoint(self.cancel)?;
-        let origins = batch::origins(mode, self.archive, self.entry, &sources)?;
+        let origins = batch::origins(mode, self.archive, self.entry, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
-        let texts = Texts::parse(&sources)?;
-        let registry = CatalogTextRegistry::default();
+        let texts = localized.parse()?;
+        let registry = if item_projection && !input.collects_evidence() {
+            CatalogTextRegistry::identifiers_only()
+        } else {
+            CatalogTextRegistry::default()
+        };
         let pool = self.arena_pool(P::FAMILY, &origins.uses);
         let mut projection =
             CatalogProjection::new(&texts, &input, &registry).for_kind(P::FAMILY.kind());
@@ -168,7 +173,7 @@ impl<'query> Query<'query> {
                 .copied()
                 .filter(|language| sources.entry(*language).is_some())
                 .collect(),
-            localization_notes: texts.notes().to_vec(),
+            localization_notes: texts.into_notes(),
             coverage,
             dependencies: (),
         };
@@ -197,17 +202,18 @@ impl<'query> Query<'query> {
         )
     }
 
-    pub(super) fn text_sources(
+    pub(super) fn localization(
         &self,
         family: Family,
         has_owners: bool,
         languages: &[Language],
-    ) -> Result<TextSources, CatalogError> {
-        if matches!(family, Family::ItemSources | Family::Items) && has_owners {
-            TextSources::read_item_languages(self.archive, &[])
+    ) -> Result<QueryLocalization<'query>, CatalogError> {
+        let languages = if matches!(family, Family::ItemSources | Family::Items) && has_owners {
+            &[Language::English]
         } else {
-            TextSources::read_languages(self.archive, languages)
-        }
+            languages
+        };
+        self.entry.localization(self.archive, languages)
     }
 
     pub(super) fn owner_groups(
@@ -216,18 +222,10 @@ impl<'query> Query<'query> {
         observer: Option<Arc<dyn CanonicalReadObserver>>,
         item_filter: Option<&Filter>,
     ) -> Result<OwnerGroups<'query>, CatalogError> {
-        if matches!(family, Family::Definitions | Family::Items)
-            && matches!(self.selection, CatalogRecordSelection::All)
-            && observer.is_none()
-            && item_filter.is_none()
-        {
-            return OwnerGroups::all(self.forge, Kind::Items, self.cancel);
-        }
         checkpoint(self.cancel)?;
         let forge = self.forge;
         let selection = self.selection;
         let cancel = self.cancel;
-        let read = |observer| Plan::read(forge, family.kind(), selection, cancel, observer);
         match family {
             Family::MagazineResolutions if item_filter.is_some() => self
                 .plan_filtered_magazines(item_filter, observer)
@@ -243,9 +241,12 @@ impl<'query> Query<'query> {
             | Family::ResourceNetworkGlobals
             | Family::ProceduralPlanetAudio
             | Family::Factions
-            | Family::ContractScopes => read(observer).map(OwnerGroups::prepared),
+            | Family::ContractScopes => {
+                OwnerGroups::ordered(forge, family.kind(), selection, cancel, observer)
+            }
             Family::WeaponSources | Family::ProjectileAmmo | Family::MagazineResolutions => {
-                read(observer).map(OwnerGroups::by_index)
+                Plan::read(forge, family.kind(), selection, cancel, observer)
+                    .map(OwnerGroups::by_index)
             }
             Family::Configuration(family) => BatchedOwners::read_entity_components(
                 forge,

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
 use std::vec::IntoIter;
 
-use p4kx_extraction::{CancelToken, DataForge, Record, TreeBuilder};
+use p4kx_extraction::{CancelToken, CanonicalReadObserver, DataForge, Record, TreeBuilder};
 
 use super::rows::Family;
 use crate::build::catalog_queries::unlocalized_record_query::{self, plan};
@@ -33,13 +34,24 @@ impl<'source> OwnerGroups<'source> {
         kind: Kind,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
-        let (records, coverage) = OrderedOwnerPlan::select(
-            forge,
-            CatalogRecordSelection::All,
-            cancel,
-            |record, coverage| unlocalized_record_query::selected(record, kind, coverage),
-        )?
-        .into_parts();
+        Self::ordered(forge, kind, CatalogRecordSelection::All, cancel, None)
+    }
+
+    pub(super) fn ordered(
+        forge: &'source DataForge<'source>,
+        kind: Kind,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+    ) -> Result<Self, CatalogError> {
+        if observer.is_some() {
+            return Plan::read(forge, kind, selection, cancel, observer).map(Self::prepared);
+        }
+        let (records, coverage) =
+            OrderedOwnerPlan::select(forge, selection, cancel, |record, coverage| {
+                unlocalized_record_query::selected(record, kind, coverage)
+            })?
+            .into_parts();
         Ok(Self::batched(BatchedOwners {
             records,
             trees: TreeBuilder::new(),

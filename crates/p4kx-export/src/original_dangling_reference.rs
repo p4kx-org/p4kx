@@ -48,6 +48,9 @@ impl OriginalValueFact<'_, '_, '_> {
             if self.field().storage().data_type() != DataType::WeakPointer {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
+            if !self.collects_evidence() {
+                return Ok(true);
+            }
             for part in [
                 OriginalValuePart::DataType,
                 OriginalValuePart::Error(OriginalErrorParameter::StructIndex),
@@ -66,6 +69,9 @@ impl OriginalValueFact<'_, '_, '_> {
         &self,
         uses: &mut Vec<SourceUse>,
     ) -> Result<bool, CatalogError> {
+        if !self.collects_evidence() {
+            return Ok(self.dangling_reference_target()?.is_some());
+        }
         let Some(guid) = self.dangling_guid(SourceUseRole::Selector)? else {
             return Ok(false);
         };
