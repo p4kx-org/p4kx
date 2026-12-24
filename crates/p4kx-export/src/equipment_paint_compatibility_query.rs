@@ -16,7 +16,7 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::tag_catalog;
 use crate::item::paint_input::OwnerScope;
-use crate::paint::{PaintCandidate, PaintRequirements, ProjectedPaint};
+use crate::paint::{PaintRequirements, ProjectedPaint};
 
 pub use crate::contract_entities::Paint;
 pub use crate::paint::{PaintAppearance, PaintPaletteSlot};
@@ -30,10 +30,16 @@ mod owners;
 mod record_inputs;
 #[path = "paint_link_selection.rs"]
 mod selection;
+#[path = "paint_value_fleet.rs"]
+mod value_fleet;
+#[path = "paint_compatibility_values.rs"]
+mod values;
 #[path = "equipment_paint_compatibility_visit.rs"]
 mod visit;
 
 pub use selection::{PaintLinkSelection, visit_paint_links};
+pub use value_fleet::PaintFleetValues;
+pub use values::{PaintCompatibilityValueSummary, PaintCompatibilityValues};
 pub use visit::{
     PaintCompatibilityRow, PaintCompatibilityVisitSummary, visit_paint_compatibility,
     visit_paint_compatibility_from,
@@ -49,6 +55,15 @@ pub enum PaintSelection {
     RecordIndex(u32),
     /// Selects one Paint GUID when the canonical physical owner is unique.
     Guid(Guid),
+}
+
+impl PaintSelection {
+    const fn records(self) -> CatalogRecordSelection {
+        match self {
+            Self::RecordIndex(index) => CatalogRecordSelection::RecordIndex(index),
+            Self::Guid(guid) => CatalogRecordSelection::Guid(guid),
+        }
+    }
 }
 
 /// Result of an exact original Paint compatibility scope.
@@ -170,14 +185,12 @@ fn snapshot<'source>(
     selection: PaintSelection,
     cancel: Option<&CancelToken>,
 ) -> Result<PaintCompatibilitySnapshot, CatalogError> {
-    let selection = match selection {
-        PaintSelection::RecordIndex(index) => CatalogRecordSelection::RecordIndex(index),
-        PaintSelection::Guid(guid) => CatalogRecordSelection::Guid(guid),
-    };
+    let selection = selection.records();
     let Survey {
         candidates,
         origin,
         records,
+        ..
     } = owners::read(input, selection, OwnerScope::Confirmed, cancel)?;
     let paint_record_indices = candidates.iter().map(|owner| owner.index).collect();
     let mut status = match candidates.len() {
@@ -259,15 +272,7 @@ fn project<'source>(
     let complete = complete(&records) && dependencies.is_complete() && failures.is_empty();
     let origin =
         sources.origin_with_origins(origins.iter().chain(std::iter::once(paint)), complete)?;
-    let candidate = PaintCandidate::from_authored(
-        owner.index,
-        &owner.inputs.guid,
-        &owner.inputs.tags,
-        &owner.inputs.required_tags,
-    )?;
-    let ProjectedPaint { row, owners } = candidate
-        .with_appearance(owner.inputs.appearance.as_ref())
-        .project_links(links, cancel)?;
+    let ProjectedPaint { row, owners } = owner.candidate()?.project_links(links, cancel)?;
     Ok(Fit {
         ship_record_indices: owners.into_iter().map(|ship| ship.record_index).collect(),
         row,

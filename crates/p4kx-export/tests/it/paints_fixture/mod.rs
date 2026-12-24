@@ -5,6 +5,7 @@
 pub(crate) mod family;
 mod links;
 mod types;
+mod values;
 
 use types::{builder, class, component, item_definition, with_definition};
 pub(crate) mod vehicle_lookup;
@@ -139,10 +140,28 @@ fn tagged_ship(
     ports: Vec<TestValue>,
     tags: &str,
 ) -> TestRecord {
+    ship_with_selectors(
+        guid,
+        class,
+        TestValue::text(definition),
+        TestValue::text(modification),
+        ports,
+        tags,
+    )
+}
+
+fn ship_with_selectors(
+    guid: u128,
+    class: &str,
+    definition: TestValue,
+    modification: TestValue,
+    ports: Vec<TestValue>,
+    tags: &str,
+) -> TestRecord {
     let mut components = vec![TestValue::Struct(
         TestInstance::new("VehicleComponentParams")
-            .value("vehicleDefinition", TestValue::text(definition))
-            .value("modification", TestValue::text(modification))
+            .value("vehicleDefinition", definition)
+            .value("modification", modification)
             .value("vehicleName", TestValue::text("@vehicle_NameShip")),
     )];
     if !tags.is_empty() {

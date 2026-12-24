@@ -115,6 +115,13 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Values-only Paint compatibility retains typed owner selection, Tag ancestry
+matching, effective vehicle ports and physical aliases. It reports observed
+Record and file failures. Physical indices identify unreadable Paint inputs
+even for rejected owners and unreadable vehicle selectors even when other
+ports yield a match. An empty match list cannot establish absence or complete
+fleet coverage. Exact lookups still require a unique readable owner.
+
 Crafting station, ship mount, global configuration, dismantle and harvestable
 provider queries allow the same explicit opt-in. The view retains physical
 aliases, nested mount ordinals, duration conversions and the actual entity

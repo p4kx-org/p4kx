@@ -95,6 +95,13 @@ pub(crate) fn first_match<T>(
     Ok(None)
 }
 
+pub(crate) fn values<'read>(
+    tree: &'read RecordTree<'_>,
+) -> impl Iterator<Item = PaintPort> + 'read {
+    let container = component_occurrence(tree, PORT_COMPONENT).map(|(_, owner)| owner);
+    eligible_ports(container).map(|(_, port)| port.value())
+}
+
 pub(crate) fn takes_paints(port: &StructValue<'_>) -> bool {
     paint_type_ordinal(port).is_some()
 }
@@ -253,6 +260,21 @@ pub(crate) enum Shape {
     Struct,
 }
 
+impl Shape {
+    pub(crate) const fn accepts(self, value: &Value<'_>) -> bool {
+        matches!(value, Value::Null)
+            || matches!(
+                (self, value),
+                (
+                    Self::Path,
+                    Value::String(_) | Value::Locale(_) | Value::Enum(_)
+                ) | (Self::Label, Value::String(_) | Value::Enum(_))
+                    | (Self::Array, Value::Array(_))
+                    | (Self::Struct, Value::Struct(_))
+            )
+    }
+}
+
 pub(crate) struct Evidence {
     pub(crate) uses: Vec<SourceUse>,
     pub(crate) complete: bool,
@@ -273,23 +295,16 @@ impl Evidence {
         fact: &OriginalValueFact<'_, '_, '_>,
         shape: Shape,
     ) -> Result<bool, CatalogError> {
-        let admissible = matches!(fact.value(), Value::Null)
-            || matches!(
-                (shape, fact.value()),
-                (
-                    Shape::Path,
-                    Value::String(_) | Value::Locale(_) | Value::Enum(_)
-                ) | (Shape::Label, Value::String(_) | Value::Enum(_))
-                    | (Shape::Array, Value::Array(_))
-                    | (Shape::Struct, Value::Struct(_))
-            );
+        let admissible = shape.accepts(fact.value());
         let role = if admissible {
             SourceUseRole::Selector
         } else {
             SourceUseRole::Attempted
         };
-        self.uses
-            .push(fact.observe(OriginalValuePart::Value, role)?);
+        if !admissible || fact.collects_evidence() {
+            self.uses
+                .push(fact.observe(OriginalValuePart::Value, role)?);
+        }
         self.complete &= admissible;
         Ok(admissible && !matches!(fact.value(), Value::Null))
     }
