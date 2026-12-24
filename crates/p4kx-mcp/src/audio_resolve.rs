@@ -5,6 +5,7 @@ use p4kx_assembly::audio::{
     AudioIndex, BrokenLink, LanguageChoice, ResolveOptions, SoundVariant, TriggerSounds,
 };
 use p4kx_extraction::Archive;
+use p4kx_extraction::EvidenceMode;
 
 use crate::archives::Opened;
 use crate::audio_convert as convert;
@@ -13,7 +14,7 @@ use crate::audio_shapes::{
     BreakShape, CountsShape, IssueShape, LanguageShape, TriggerShape, TriggerSoundsResult,
     VariantShape,
 };
-use crate::budget::{Budget, MAX_RESPONSE_LEN, fill_within, fit_prefix, json_len, structured_len};
+use crate::budget::{Budget, fill_within, json_len};
 use crate::budget_text;
 use crate::error::ToolError;
 use crate::page::Page;
@@ -32,7 +33,7 @@ pub(crate) fn resolve(
     params: &TriggerParams,
     page: Page,
 ) -> Result<TriggerSoundsResult, ToolError> {
-    let index = opened.audio_index();
+    let index = opened.audio_index(page.evidence);
     let audio = opened.audio(&index);
     let index = audio.index();
     let choice = language_choice(
@@ -40,7 +41,10 @@ pub(crate) fn resolve(
         params.lang.as_deref(),
         params.fallback_lang.as_deref(),
     )?;
-    let options = ResolveOptions::default().with_path_sources();
+    let options = match page.evidence {
+        EvidenceMode::Checked => ResolveOptions::default().with_path_sources(),
+        EvidenceMode::ValuesOnly => ResolveOptions::default(),
+    };
     let options = params
         .max_visits
         .map_or(options, |limit| options.with_max_visits(limit));
@@ -129,17 +133,12 @@ impl Selection<'_, '_> {
             |variant| format!("variant of the sound {}", variant.sound_id),
         )?;
         let response = |count, mode| self.response(envelope, &rows, count, mode);
-        let (kept, witness) = fit_prefix(
+        self.page.fit_evidence(
             rows.len(),
             |count| response(count, SurveyMode::Witness),
+            |count| response(count, SurveyMode::Complete),
             || "resolved audio variant".to_owned(),
-        )?;
-        let complete = response(kept, SurveyMode::Complete)?;
-        if structured_len(&complete) <= MAX_RESPONSE_LEN {
-            Ok(complete)
-        } else {
-            Ok(witness)
-        }
+        )
     }
 
     fn response(
@@ -154,14 +153,16 @@ impl Selection<'_, '_> {
         let next_cursor = self
             .page
             .next_cursor_after(count, self.sounds.variants().len())?;
-        let origins = origins::capture(
-            self,
-            variants,
-            rows,
-            envelope.issues.len(),
-            next_cursor.is_some(),
-            mode,
-        )?;
+        let origins = self.page.evidence.assess(|| {
+            origins::capture(
+                self,
+                variants,
+                rows,
+                envelope.issues.len(),
+                next_cursor.is_some(),
+                mode,
+            )
+        })?;
         Ok(TriggerSoundsResult {
             archive: envelope.archive.clone(),
             language: envelope.language.clone(),

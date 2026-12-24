@@ -4,7 +4,8 @@
 use std::ops::Range;
 
 use p4kx_extraction::{
-    AnimationInfo, ArchiveModelAnimations, ArchivePositionedAnimation, FieldOrigins, FieldPath,
+    AnimationChoice, AnimationInfo, AnimationSet, ArchiveModelAnimations,
+    ArchivePositionedAnimation, EvidenceMode, FieldOrigins, FieldPath,
 };
 
 use crate::content_origin::EntryPageSources;
@@ -18,6 +19,21 @@ use crate::models;
 
 pub(crate) fn list(request: &ModelItemPage<'_>, path: &str) -> Result<ModelItemsResult, ToolError> {
     let index = request.opened.index();
+    if request.page.evidence == EvidenceMode::ValuesOnly {
+        let set =
+            AnimationSet::from_archive(&index, request.source.name(), &AnimationChoice::All, &[])
+                .map_err(|error| models::converted(path, "a model with its animations", error))?;
+        let values = request
+            .page
+            .slice(&set.animations)
+            .iter()
+            .zip(request.page.slice(&set.origins))
+            .map(|(clip, name)| {
+                serde_json::to_value(AnimationInfo::of(request.source.model(), clip, name))
+                    .map_err(ToolError::from)
+            });
+        return request.publish_values(set.animations.len(), values);
+    }
     let read = ArchiveModelAnimations::read(&index, request.source.name())
         .map_err(|error| models::converted(path, "a model with its animations", error))?;
     let clips = read.clips();

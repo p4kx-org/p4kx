@@ -54,11 +54,13 @@ fn model_overview_tracks_each_original_entry_and_exact_field_paths() -> TestResu
             }
         }
         let tools = server.tools()?;
-        let required = tools
+        let schema = tools
             .iter()
             .find(|tool| tool.get("name").and_then(Value::as_str) == Some("get_model_info"))
-            .and_then(|tool| tool.pointer("/outputSchema/required"))
-            .and_then(Value::as_array)
+            .and_then(|tool| tool.get("outputSchema"))
+            .ok_or("model overview schema")?;
+        let required = crate::tool_list::checked_schema(schema)?["required"]
+            .as_array()
             .ok_or("required model overview schema fields")?;
         for name in ["fieldOrigins", "provenance"] {
             assert!(required.contains(&json!(name)), "schema requires {name}");

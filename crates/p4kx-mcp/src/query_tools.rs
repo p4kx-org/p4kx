@@ -53,7 +53,12 @@ impl Server {
             capped("query", &params.query, MAX_QUERY_LEN)?;
             let opened = state.forge(params.archive.as_deref())?;
             let listing = ("run_query", opened.version(), &params.query);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let held = opened.clone();
             opened.with_dataforge_origin(move |forge, archive, origin| {
                 let target = Target {

@@ -3,18 +3,19 @@
 
 use anyhow::{Result, anyhow};
 use p4kx_extraction::{
-    Archive, Entry, EntryDirectoryOrigins, FieldOrigins, ProvenanceMode, SourceUses, TextureGroup,
+    Archive, Assessment, Entry, EntryDirectoryOrigins, FieldOrigins, SourceUses, TextureGroup,
     TextureGroups,
 };
 use serde::ser::{Error as _, SerializeSeq};
 use serde::{Serialize, Serializer};
 
+use crate::cli_provenance::ProvenanceArg;
 use crate::json::{EntryJson, QueryOrigins};
 
 pub(crate) struct EntryRows<'archive> {
     archive: &'archive Archive,
     selection: Selection<'archive>,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
 }
 
 enum Selection<'archive> {
@@ -26,7 +27,7 @@ impl<'archive> EntryRows<'archive> {
     pub(crate) const fn physical(
         archive: &'archive Archive,
         entries: &'archive [&'archive Entry],
-        mode: ProvenanceMode,
+        mode: ProvenanceArg,
     ) -> Self {
         Self {
             archive,
@@ -38,7 +39,7 @@ impl<'archive> EntryRows<'archive> {
     pub(crate) const fn grouped(
         archive: &'archive Archive,
         groups: &'archive TextureGroups,
-        mode: ProvenanceMode,
+        mode: ProvenanceArg,
     ) -> Self {
         Self {
             archive,
@@ -79,7 +80,7 @@ struct EntryRow<'archive> {
     #[serde(flatten)]
     entry: EntryJson<'archive>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 impl<'archive> EntryRow<'archive> {
@@ -87,31 +88,43 @@ impl<'archive> EntryRow<'archive> {
         archive: &'archive Archive,
         entry: &'archive Entry,
         group: Option<&TextureGroup>,
-        mode: ProvenanceMode,
+        mode: ProvenanceArg,
     ) -> Result<Self> {
-        let uses = SourceUses::with_compact_use_refs_for(mode);
-        let header = EntryDirectoryOrigins::observe(archive, entry, uses.clone())?;
-        let mut fields = FieldOrigins::new();
-        let mut entry = EntryJson::from(entry);
+        let mut row = EntryJson::from(entry);
+        let mut observed = mode.evidence().assess(|| -> Result<_> {
+            let uses = SourceUses::with_compact_use_refs_for(mode.checked()?);
+            let header = EntryDirectoryOrigins::observe(archive, entry, uses.clone())?;
+            Ok((uses, header, Vec::new()))
+        })?;
         if let Some(group) = group {
-            let mut parts = Vec::with_capacity(group.parts().len());
             let mut paths = Vec::with_capacity(group.parts().len());
+            if let Assessment::Checked((_, _, parts)) = &mut observed {
+                parts.reserve(group.parts().len());
+            }
             for position in group.parts() {
                 let part = archive
                     .entries()
                     .get(position)
                     .ok_or_else(|| anyhow!("missing original texture part"))?;
-                parts.push(EntryDirectoryOrigins::observe(archive, part, uses.clone())?);
+                if let Assessment::Checked((uses, _, parts)) = &mut observed {
+                    parts.push(EntryDirectoryOrigins::observe(archive, part, uses.clone())?);
+                }
                 paths.push(part.path());
             }
-            header.write_group(&mut fields, "", entry.metadata(), &parts)?;
-            entry = entry.grouped(group.compressed_size(), group.uncompressed_size(), paths);
-        } else {
-            header.write(&mut fields, "", entry.metadata())?;
+            row = row.grouped(group.compressed_size(), group.uncompressed_size(), paths);
         }
+        let origins = observed.try_map(|(uses, header, parts)| -> Result<_> {
+            let mut fields = FieldOrigins::new();
+            if group.is_some() {
+                header.write_group(&mut fields, "", row.metadata(), &parts)?;
+            } else {
+                header.write(&mut fields, "", row.metadata())?;
+            }
+            Ok(QueryOrigins::from_inventory(fields, uses.freeze()?))
+        })?;
         Ok(Self {
-            entry,
-            origins: QueryOrigins::from_inventory(fields, uses.freeze()?),
+            entry: row,
+            origins,
         })
     }
 }

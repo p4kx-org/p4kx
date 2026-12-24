@@ -5,10 +5,11 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Guid, ProvenanceMode, Tag, TagTree, TagTreeIssues};
+use p4kx_extraction::{Guid, Tag, TagTree, TagTreeIssues};
 use thiserror::Error;
 
 use crate::cli::{DcbTagsArgs, TagsFormat};
+use crate::cli_provenance::ProvenanceArg;
 use crate::dcb_refs::JsonWithTable;
 use crate::forge_input::ForgeInput;
 use crate::{dcb_tags_json, dcb_tags_table, exit};
@@ -46,15 +47,17 @@ pub(crate) struct Listing<'t> {
 }
 
 /// Lists the tag tree of the Archive's DataForge as the arguments ask and writes it to stdout.
-pub(crate) fn run(args: &DcbTagsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &DcbTagsArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(TagsFormat::Table)) => return Err(JsonWithTable.into()),
         (as_json, format) => as_json || format == Some(TagsFormat::Json),
     };
     let input = ForgeInput::open(&args.archive)?;
-    let origins = json
-        .then(|| origins::TagOrigins::build(&input, mode))
-        .transpose()?;
+    let origins = if json && mode != ProvenanceArg::ValuesOnly {
+        Some(origins::TagOrigins::build(&input, mode.checked()?)?)
+    } else {
+        None
+    };
     let table_tags;
     let tags = if let Some(origins) = &origins {
         origins.tree()
@@ -66,8 +69,14 @@ pub(crate) fn run(args: &DcbTagsArgs, as_json: bool, mode: ProvenanceMode) -> Re
     warn(tags.issues());
     let listing = listing(tags, args.tag.as_deref())?;
     let mut out = BufWriter::new(io::stdout().lock());
-    let written = if let Some(origins) = &origins {
-        dcb_tags_json::write(&mut out, &args.archive, &listing, args.tree, origins)
+    let written = if json {
+        dcb_tags_json::write(
+            &mut out,
+            &args.archive,
+            &listing,
+            args.tree,
+            origins.as_ref(),
+        )
     } else {
         dcb_tags_table::write(&mut out, &listing, args.tree)
     };

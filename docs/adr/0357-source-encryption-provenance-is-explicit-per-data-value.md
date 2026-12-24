@@ -6,6 +6,29 @@ It does not change key policy, decryption policy, filtering, file contents or pu
 [ADR 0418](0418-paired-zip-flags-in-containers.md) defines the separate positive
 header evidence for ordinary ZIP members inside Containers.
 
+## Request-local evidence
+
+SDK, CLI and MCP clients can request values without optional field attribution or
+dependency checks on an individual read. The default remains checked. The
+shared SDK policy uses `EvidenceMode` and a separate skipped result in
+`Assessment`. A skipped assessment records `unassessed`. It cannot establish
+a complete source set or the absence of encrypted input. Where there is no
+game data to assess, the existing applicability statement stands.
+
+Keep the choice local to each request and separate the corresponding cursors
+and cached projections. Preserve physical input selection, access rules,
+limits, read failures, cancellation and content restrictions in either mode.
+This exception gives no permission to skip mandatory artifact validation,
+issue a receipt from an unassessed read or change a versioned export format.
+
+Field producers can use `SourceUses::for_field_projection` to choose between
+checked markers and explicitly unassessed fields. For a values-only read,
+`value_at_with` skips optional coordinates. It retains mandatory attempts,
+input ownership checks and value states. A serialized unassessed field uses
+`evidence: "unassessed"` and omits the encryption marker. A checked reader
+rejects this status even if a marker is also present. Neither such a field nor
+its capture can supply an origin companion or an inventory receipt.
+
 ## Physical observations and actual contributions
 
 Each physical source retains identity, ordered container ancestry and storedEncryption with closed
@@ -61,12 +84,24 @@ Archive owns physical declaration capture; extraction owns the common serializab
 contract consumed by export, media, assembly, Blender, CLI, GUI and MCP. Extend existing source
 and container identities, not a second traversal/registry system.
 
-The default Catalog and all public selective SDK queries retain the immediate
-`containsEncryptedSource` marker for each source-backed value. SDK queries always
-use MarkersOnly. They expose typed game values, value states, text and media
+The default Catalog and selective SDK queries retain the immediate
+`containsEncryptedSource` marker for each source-backed value. The default SDK
+profile is MarkersOnly. These queries expose typed game values, value states, text and media
 references, and the marker. Protected text and typed media roles remain explicit
 in the result schema. Field source-use references, source-set completeness and
 physical proof inventories belong to the Full Catalog export.
+
+A caller may explicitly choose the values-only view for resolved slots,
+standalone Store slugs and the part index on a parsed SDK session. It preserves physical selection,
+language and ordering. The part index can use the full decoder to resolve
+ambiguous declarations. The view omits optional field attribution and
+dependency assessment from its contract. Its distinct result types carry
+selection diagnostics and, for slots, root failures. Neither the presence of
+values nor an empty list of failures establishes a complete or unencrypted
+source set.
+The choice is local to the view. Archive binding, change detection, access rules,
+cancellation and protected-content policy still apply. The view cannot supply an
+origin receipt, a publication check or a replacement for a checked Catalog.
 
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries

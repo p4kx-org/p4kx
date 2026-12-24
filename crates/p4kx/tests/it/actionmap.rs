@@ -246,3 +246,20 @@ fn csv_raw_with_json_is_invalid_input() -> TestResult {
         .stderr(predicate::str::contains("--csv-raw needs --format csv"));
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_raw_actions() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = standard(dir.path())?;
+    for format in ["json", "csv"] {
+        let checked = export(&path, &["--format", format], 0)?;
+        let plain = export(
+            &path,
+            &["--format", format, "--provenance", "values-only"],
+            0,
+        )?;
+        assert!(!checked.is_empty(), "expected action rows");
+        assert_eq!(plain, checked, "{format} export");
+    }
+    Ok(())
+}

@@ -4,9 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use p4kx_archive::{Archive, Entry, ObservedEntry};
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
-use super::banks::{BankStinger, StingerDeclaration};
+use super::banks::{BankEvents, BankStinger, StingerDeclaration};
 use super::event_sources::BankEventIndex;
 use super::index_read::{self, BankRead};
 use super::inventory::{AudioSurveys, Candidate};
@@ -26,6 +26,7 @@ use super::{
 /// name the same trigger, the first by Entry path wins.
 #[derive(Debug, Default)]
 pub struct AudioIndex {
+    mode: EvidenceMode,
     pub(super) definitions: AtlDefinitions,
     pub(super) surveys: AudioSurveys,
     soundbanks: Vec<IndexedSoundbank>,
@@ -42,7 +43,19 @@ impl AudioIndex {
     /// Reads the ATL definitions and soundbanks of `archive` into an index.
     #[must_use]
     pub fn build(archive: &Archive) -> Self {
-        Self::build_until(archive, &CancelToken::new()).unwrap_or_default()
+        Self::build_with_evidence(archive, EvidenceMode::Checked)
+    }
+
+    /// Returns whether source surveys and event declaration indexes are available.
+    #[must_use]
+    pub const fn evidence_mode(&self) -> EvidenceMode {
+        self.mode
+    }
+
+    /// Builds an index with optional source surveys and event declarations.
+    #[must_use]
+    pub fn build_with_evidence(archive: &Archive, mode: EvidenceMode) -> Self {
+        Self::read(archive, &CancelToken::new(), mode).unwrap_or_default()
     }
 
     /// Reads the ATL definitions and soundbanks of `archive` into an index like
@@ -50,6 +63,14 @@ impl AudioIndex {
     /// then.
     #[must_use]
     pub fn build_until(archive: &Archive, cancel: &CancelToken) -> Option<Self> {
+        Self::read(archive, cancel, EvidenceMode::Checked)
+    }
+
+    pub(super) fn read(
+        archive: &Archive,
+        cancel: &CancelToken,
+        mode: EvidenceMode,
+    ) -> Option<Self> {
         let mut bank_entries: Vec<(usize, &Entry)> = archive
             .entries()
             .iter()
@@ -71,10 +92,11 @@ impl AudioIndex {
             .collect();
         bank_entries.sort_by(|(_, a), (_, b)| folded_order(a.path(), b.path()));
         wem_entries.sort_by(|a, b| folded_order(a.path, b.path));
-        let mut definitions = AtlDefinitions::build_until(archive, cancel)?;
-        let soundbanks = index_read::read_soundbanks(archive, &bank_entries, cancel)?;
+        let mut definitions = AtlDefinitions::read(archive, cancel, mode)?;
+        let soundbanks = index_read::read_soundbanks(archive, &bank_entries, cancel, mode)?;
         let issues = definitions.take_issues();
         let mut index = Self {
+            mode,
             definitions,
             issues,
             surveys: AudioSurveys::new(archive),
@@ -101,6 +123,41 @@ impl AudioIndex {
         Some(index)
     }
 
+    fn add_events(
+        &mut self,
+        archive: &Archive,
+        entry: &Entry,
+        position: u32,
+        declarations: BankEvents,
+        events: &mut HashMap<u32, Vec<u32>>,
+    ) {
+        let mut register = |id| {
+            let holders = events.entry(id).or_default();
+            if holders.last() != Some(&position) {
+                holders.push(position);
+            }
+        };
+        match declarations {
+            BankEvents::Values(ids) => {
+                for id in ids {
+                    register(id);
+                }
+            }
+            BankEvents::Checked {
+                declarations,
+                version,
+            } => {
+                for declaration in &declarations {
+                    register(declaration.id);
+                }
+                let source = archive
+                    .observed_entry(entry)
+                    .map(|entry| BankEventIndex::new(entry, version, declarations));
+                self.event_sources.push(source);
+            }
+        }
+    }
+
     fn add_soundbanks(
         &mut self,
         archive: &Archive,
@@ -112,11 +169,13 @@ impl AudioIndex {
         let mut bank_ids: HashMap<u32, Vec<u32>> = HashMap::new();
         let mut stingers = StingerList::default();
         for ((_, entry), soundbank) in entries.iter().zip(soundbanks) {
-            self.surveys.soundbanks.push(Candidate::of(
-                entry,
-                soundbank.result.as_ref().err(),
-                soundbank.decoded_bytes,
-            ));
+            if self.mode == EvidenceMode::Checked {
+                self.surveys.soundbanks.push(Candidate::of(
+                    entry,
+                    soundbank.result.as_ref().err(),
+                    soundbank.decoded_bytes,
+                ));
+            }
             match soundbank.result {
                 Ok(contents) => {
                     let position = u32::try_from(self.soundbanks.len()).unwrap_or(u32::MAX);
@@ -126,16 +185,7 @@ impl AudioIndex {
                         .push(position);
                     self.soundbanks.push(contents.soundbank);
                     stingers.add(position, &contents.stingers);
-                    for declaration in &contents.events {
-                        let holders = events.entry(declaration.id).or_default();
-                        if holders.last() != Some(&position) {
-                            holders.push(position);
-                        }
-                    }
-                    let source = archive.observed_entry(entry).map(|entry| {
-                        BankEventIndex::new(entry, contents.event_version, contents.events)
-                    });
-                    self.event_sources.push(source);
+                    self.add_events(archive, entry, position, contents.events, &mut events);
                     for wem in contents.media {
                         media.entry(wem.id).or_default().push(MediaSpot {
                             soundbank: position,
@@ -344,51 +394,5 @@ struct MediaSpot {
 }
 
 #[cfg(test)]
-mod tests {
-    use p4kx_audio::MusicStinger;
-
-    use super::*;
-
-    fn stinger(trigger_id: u32, segment_id: u32) -> BankStinger {
-        BankStinger {
-            ids: MusicStinger {
-                trigger_id,
-                segment_id,
-            },
-            scheduled_at: None,
-        }
-    }
-
-    #[test]
-    fn all_distinct_stinger_tuples_survive_multiple_banks() {
-        let crafted: Vec<BankStinger> = (0..524_288).map(|number| stinger(number, 1)).collect();
-        let mut list = StingerList::default();
-        list.add(0, &crafted);
-        list.add(1, &crafted);
-        assert_eq!(
-            list.seen.len(),
-            2 * crafted.len(),
-            "every distinct bank tuple is retained"
-        );
-        assert_eq!(
-            list.found.len(),
-            crafted.len(),
-            "all original trigger identities survive"
-        );
-        assert!(
-            list.found.values().all(|found| found.len() == 2),
-            "each trigger keeps both distinct bank declarations"
-        );
-    }
-
-    #[test]
-    fn a_stinger_repeated_in_one_trigger_is_kept_once() {
-        let repeated = vec![stinger(7, 1); 100_000];
-        let mut list = StingerList::default();
-        list.add(3, &repeated);
-        list.add(3, &repeated);
-        list.add(4, &[stinger(7, 1)]);
-        let found = list.found.get(&7).map_or(0, Vec::len);
-        assert_eq!(found, 2);
-    }
-}
+#[path = "index_tests.rs"]
+mod tests;

@@ -378,3 +378,10 @@ fn a_missing_file_or_entry_exits_with_code_2() -> TestResult {
         .code(2);
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_chunks_list() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["chunks", "list"], &[MODEL_ENTRY])
+}

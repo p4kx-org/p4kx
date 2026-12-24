@@ -8,13 +8,13 @@ use p4kx_assembly::audio::{
     AudioIndex, EntityAudio, PositionedTriggerReference, TriggerOccurrence, TriggerScope,
     positioned_trigger_references_in,
 };
-use p4kx_extraction::{Archive, DataForgeOrigin, Record, TreeBuilder};
+use p4kx_extraction::{Archive, DataForgeOrigin, EvidenceMode, Record, TreeBuilder};
 
 use crate::archives::Opened;
 use crate::audio_convert as convert;
 use crate::audio_params::EntitySoundsParams;
 use crate::audio_shapes::EntitySoundsResult;
-use crate::budget::{Budget, MAX_RESPONSE_LEN, fill_within, fit_prefix, json_len, structured_len};
+use crate::budget::{Budget, fill_within, json_len};
 use crate::budget_text;
 use crate::error::ToolError;
 use crate::page::Page;
@@ -32,19 +32,34 @@ pub(crate) fn entity_sounds(
     params: &EntitySoundsParams,
     page: Page,
 ) -> Result<EntitySoundsResult, ToolError> {
-    opened.audio_index();
+    let index = opened.audio_index(page.evidence);
     let held = Arc::clone(opened);
     let identifier = params.entity.clone();
     opened.with_dataforge_origin(move |forge, _, input| {
         let record = Entities::new(forge).find(&identifier)?;
-        let tree = TreeBuilder::new().build_positioned(&record)?;
-        let tree_complete = tree.tree().errors().next().is_none();
-        let (references, occurrences) =
-            positioned_trigger_references_in(&tree, TriggerScope::default())?
-                .into_iter()
-                .map(PositionedTriggerReference::into_parts)
-                .unzip();
-        let index = held.audio_index();
+        let (references, occurrences, tree_complete) = match page.evidence {
+            EvidenceMode::Checked => {
+                let tree = TreeBuilder::new().build_positioned(&record)?;
+                let (references, occurrences) =
+                    positioned_trigger_references_in(&tree, TriggerScope::default())?
+                        .into_iter()
+                        .map(PositionedTriggerReference::into_parts)
+                        .unzip();
+                (
+                    references,
+                    occurrences,
+                    tree.tree().errors().next().is_none(),
+                )
+            }
+            EvidenceMode::ValuesOnly => {
+                let tree = TreeBuilder::new().build(&record)?;
+                (
+                    p4kx_assembly::audio::trigger_references_in(&tree, TriggerScope::default()),
+                    Vec::new(),
+                    false,
+                )
+            }
+        };
         Listing {
             archive: held.archive(),
             record: &record,
@@ -89,20 +104,22 @@ impl Listing<'_, '_, '_> {
         let response = |count, mode| {
             let listed = rows.get(..count).ok_or_else(position_error)?;
             let triggers = candidates.get(..count).ok_or_else(position_error)?;
-            let occurrence_rows = page
-                .slice(&self.occurrences)
-                .get(..count)
-                .ok_or_else(position_error)?;
             let next_cursor = page.next_cursor_after(count, total)?;
-            let evidence = origins::capture(
-                self,
-                triggers,
-                occurrence_rows,
-                listed,
-                issues.len(),
-                next_cursor.is_some(),
-                mode,
-            )?;
+            let evidence = page.evidence.assess(|| {
+                let occurrence_rows = page
+                    .slice(&self.occurrences)
+                    .get(..count)
+                    .ok_or_else(position_error)?;
+                origins::capture(
+                    self,
+                    triggers,
+                    occurrence_rows,
+                    listed,
+                    issues.len(),
+                    next_cursor.is_some(),
+                    mode,
+                )
+            })?;
             Ok(EntitySoundsResult {
                 archive: archive.clone(),
                 entity: entity.clone(),
@@ -115,17 +132,12 @@ impl Listing<'_, '_, '_> {
                 origins: evidence,
             })
         };
-        let (kept, witness) = fit_prefix(
+        page.fit_evidence(
             rows.len(),
             |count| response(count, SurveyMode::Witness),
+            |count| response(count, SurveyMode::Complete),
             || "Entity audio trigger".to_owned(),
-        )?;
-        let complete = response(kept, SurveyMode::Complete)?;
-        if structured_len(&complete) <= MAX_RESPONSE_LEN {
-            Ok(complete)
-        } else {
-            Ok(witness)
-        }
+        )
     }
 }
 

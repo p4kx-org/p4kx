@@ -107,7 +107,7 @@ available list. Compare physical Record indices only within the same DataForge i
 
 ## Provenance detail
 
-All selective SDK queries use `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
+Selective SDK queries default to `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
 decoded-Entry readers, sessions and visitor callbacks. Where the API returns a
 `SourceInventory`, it reports the profile and has zero physical source and use rows.
 Sourced values serialize with `state`, `value` and `containsEncryptedSource`. Read a payload
@@ -858,6 +858,34 @@ Session methods open a parsed view for one request. For consecutive requests,
 call `parsed` once and use that borrowed view to retain the DataForge's layout and lookup indexes.
 Other input payloads use the Archive's configured key when the query reads them.
 
+For a batch of localized reads, use `with_localized_queries` on the same session.
+It reads and indexes the selected languages before entering the callback. A missing
+language remains unavailable. An unreadable selected entry fails preparation even
+when a later query would find no rows. Prefer `parsed` for sparse requests or when
+you need lazy reads.
+
+```rust
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
+
+fn counts(session: &CatalogQuerySession<'_>) -> Result<(usize, usize), CatalogError> {
+    session.with_localized_queries(None, |parsed| {
+        let all = CatalogRecordSelection::All;
+        let makers = parsed.with_manufacturer_names(all, None, |result| result.rows.len())?;
+        let places = parsed.with_mission_location_templates(all, None, |result| result.rows.len())?;
+        Ok((makers, places))
+    })
+}
+```
+
+Contract reads, Ship sources, the part index, localized component definitions,
+manufacturers, mission location templates and reputation can reuse the index when
+their language selection matches. Other selections read their own inputs. Each
+query keeps its own evidence, notes and counters. The scope retains the selected
+text and index until the callback returns, including during concurrent reads.
+The scope checks the Archive and its cancellation token around each query.
+Pass the token to each query as well for checkpoints during long reads.
+
 Use `read_harvestable_provider_presets` or its session method to read
 `harvestableProviderPresets` by GUID, physical Record index or dataset. The query follows the
 provider's actual preset, entity and mining component selectors. It reads no localization,
@@ -1162,6 +1190,14 @@ value leaves the amount undecided.
 `mount.purpose()` identifies each occurrence and `CargoPurpose::auto_load_eligible`
 reports eligibility by role.
 
+Choose `with_ship_sources_and_store_slugs` for Ship insurance, mass or hull
+fields alongside Store mappings. It reads all Ship sources in the session's
+languages and resolves the mapping from their physical identities. Check
+`coverage()` and `dependency_coverage()` on the source snapshot before using
+the results. Missing Ship sources can affect stale mapping reports. Apply
+playability filters after mapping and publish only after the outer call
+succeeds.
+
 Both index calls resolve the factory Loadout and follow the container and port
 dependencies needed for cargo capacity. The index skips the exporter's vehicle
 totals and measurement evidence for mass and running gear. The resolver still
@@ -1188,6 +1224,77 @@ before publishing a staged cache. A window of 32 bounds read-ahead independently
 of the thread count. The [installed refresh test](../crates/p4kx-export/tests/real_archive/real_archive_equipment_index.rs)
 shows the combined Store read, checks owner joins and compares selected values
 with the fuller SDK readers.
+
+### Slot values without dependency checks
+
+For a local preview that can tolerate missing attachments, use
+`parsed.values_only().visit_slot_owners_parallel(selection, window, cancel, visit)`.
+The view skips field origins and dependency assessment before projection. It uses
+the same physical selection, owner ordering, slot layout and bounded read-ahead.
+It leaves the session and concurrent calls unchanged.
+
+The callback receives a `SlotValueOwner`. A failed root has a `resolution_error`.
+An Item with no resolved ports may have no row even when resolving the root
+succeeded. A Ship with no ports has a present empty slice. An unresolved
+attachment can still name an authored class or GUID.
+
+Use `owner.observed_issues` to flag problems the resolver saw during this
+visit. It is absent when the root failed. For a successful root it reports
+unresolved attachments, blocking loadout issues and vehicle implementation
+issues on visited entities. A docked vehicle can report an ambiguous class
+even though traversal stops there. These are counts of occurrences.
+They can describe the same dependency. An Item with no row can still have
+a read issue. Empty ports, non-blocking notes and deliberate stops at docked
+vehicles do not count as failures.
+
+`summary.owners_with_issues` counts each successfully resolved owner with
+any reported issue once. Check `summary.failed_roots` and the physical
+selection diagnostics separately. Zero reported issues does not establish
+dependency completeness. Keep a checked baseline for each Build and input
+configuration. Compare the affected physical owners when refreshing a preview.
+Use the checked visitor for any result that needs a completeness assertion.
+
+`SlotValueSummary` reports owner and row counts, selection diagnostics, missing
+requested indices and failed roots. It provides no assertion about the
+completeness of dependencies or the encryption of the inputs. Keep the default
+visitor when validating a cache for publication. Handle cancellation and Archive
+changes in either mode and discard staged output on failure.
+
+### Standalone Store values
+
+Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`
+when you need the curated mappings and no Ship details. The query checks
+the same physical candidates and reads their bodies one at a time. It
+joins the GUID and class name to the curated mapping without evaluating
+loadouts, cargo or Ship dependency coverage. `ShipStoreSlugValues` retains
+the Build, filter, ordered rows, mapping summary and physical selection
+diagnostics. An unfiltered stale mapping describes the identity join only.
+The absence of unreadable bodies says nothing about Ship dependencies.
+
+### Part values without field assessments
+
+Use `parsed.values_only().visit_part_index(selection, cancel, visit)` to
+read physical part identities, fit fields and public names for a preview.
+The callback receives a physical Record index and a borrowed `PartValue`.
+The first attachment wins even when it lacks a field. A purchase component
+can supply the name only when there is no attachment.
+
+`PartNameValue` retains the public identifier and locale token. Its
+`translations` map contains one entry per available requested language.
+A missing translation is `None`. A present empty string stays present.
+`PartTextValue` contains both the decoded and display forms. No fallback
+language is added.
+
+Directly declared scalar fields skip the original-field index and per-owner
+inventory. Derived pointers, ambiguous declarations and selected field errors
+can require the full decoder for that owner. The callback still receives only
+values. `PartValueSummary` reports availability, owner count, missing requested
+indices and physical selection diagnostics. These do not describe field
+completeness or encryption. Use the checked visitor before publishing results.
+Both visitors propagate cancellation and callback errors. The Archive is
+checked before and after the query. A change during the query can allow
+callbacks to run but prevents a successful summary. Discard staged rows
+on any failure.
 
 ## Declared ship and item equipment
 
@@ -2530,6 +2637,50 @@ effect slots, and per-value source facts. The consumable capacity retains its au
 Use the physical indices in the mining global and consumable subtype links with the queries
 below. Subtype text selection belongs to the separate definition query. Component queries
 expose read completeness through `coverage()`.
+
+## Compact Contract summaries with Ship encounters
+
+Use `ParsedCatalogQueries::with_contract_summaries_and_ship_spawns` when a
+refresh needs both the summaries and the Ship encounters. The regular
+`with_contract_summaries` call keeps its existing payload. Both read the same
+summary fields, text references, rewards, locations and coverage.
+
+```rust,ignore
+use std::collections::HashMap;
+use p4kx_export::catalog_queries::CatalogRecordSelection;
+
+let encounters = parsed.with_contract_summaries_and_ship_spawns(
+    CatalogRecordSelection::All,
+    None,
+    |view| {
+        let pools: HashMap<_, _> = view.ship_spawns().iter()
+            .map(|pool| (pool.guid.get(), pool))
+            .collect();
+        let mut counts = Vec::new();
+        for (row, links) in view.rows() {
+            let parent = row.guid.value().map(|id| id.get());
+            let child = row.sub_contract_guid.value().map(|id| id.get());
+            for link in links {
+                let groups = pools.get(&link.pool_guid.get()).map(|pool| pool.groups.len());
+                counts.push((parent, child, link.variable.clone(), groups));
+            }
+        }
+        counts
+    },
+)?;
+```
+
+Check `view.summaries().coverage` before using the results and publish only
+after the outer call succeeds. The row iterator keeps physical selection
+and canonical parent and sub-contract order, including rows with no links.
+An explicit empty override suppresses the inherited link. The pool table
+contains only referenced, available Ship pools and retains the detailed
+query's ordering. A missing pool leaves its link unresolved. In the example
+`None` distinguishes this case from a known group count.
+
+Use the link's variable, token and level in the mission context. A Ship
+encounter alone does not establish hostility. Options within a slot are
+alternatives. To inspect NPC or entity spawns use the detailed query.
 
 ## Mission boards
 

@@ -5,6 +5,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use p4kx_extraction::EvidenceMode;
 use p4kx_testkit::{ArchiveBuilder, TestEntry, other_test_key, test_key};
 
 use super::Archives;
@@ -111,9 +112,29 @@ fn the_kept_audio_index_built_with_the_key_is_reused() -> Result<(), Box<dyn Err
     let opened = Archives::default().get(&path)?;
     opened.archive().set_key(test_key());
 
-    let first = opened.audio_index();
+    let values = opened.audio_index(EvidenceMode::ValuesOnly);
+    assert_eq!(
+        values.evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "plain initial index"
+    );
+    let first = opened.audio_index(EvidenceMode::Checked);
+    assert!(
+        !Arc::ptr_eq(&first, &values),
+        "checked requests cannot reuse unassessed data"
+    );
+    assert_eq!(
+        first.evidence_mode(),
+        EvidenceMode::Checked,
+        "upgraded index"
+    );
+    let reused = opened.audio_index(EvidenceMode::ValuesOnly);
+    assert!(
+        Arc::ptr_eq(&first, &reused),
+        "a warm index supplies the same values"
+    );
     opened.archive().set_key(other_test_key());
-    let second = opened.audio_index();
+    let second = opened.audio_index(EvidenceMode::Checked);
 
     assert!(
         Arc::ptr_eq(&first, &second),

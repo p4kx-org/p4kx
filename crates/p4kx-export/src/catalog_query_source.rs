@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, DataForgeEntry, ProvenanceMode, SourceUses};
+use p4kx_extraction::{Archive, DataForgeEntry, Language, ProvenanceMode, SourceUses};
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
-use crate::texts::TextSources;
+use crate::texts::{QueryLocalization, TextSources, Texts};
 
 #[derive(Clone, Copy)]
 pub(crate) struct CatalogQuerySource<'query> {
     entry: &'query DataForgeEntry,
     provenance_mode: ProvenanceMode,
+    localization: Option<&'query Texts<'query>>,
 }
 
 impl<'query> CatalogQuerySource<'query> {
     pub(crate) const fn markers(entry: &'query DataForgeEntry) -> Self {
         Self {
             entry,
+            localization: None,
             provenance_mode: ProvenanceMode::MarkersOnly,
         }
     }
@@ -25,8 +27,27 @@ impl<'query> CatalogQuerySource<'query> {
     pub(crate) const fn full_for_test(entry: &'query DataForgeEntry) -> Self {
         Self {
             entry,
+            localization: None,
             provenance_mode: ProvenanceMode::Full,
         }
+    }
+
+    pub(super) const fn with_localization(
+        self,
+        localization: Option<&'query Texts<'query>>,
+    ) -> Self {
+        Self {
+            localization,
+            ..self
+        }
+    }
+
+    pub(crate) fn localization(
+        self,
+        archive: &Archive,
+        languages: &[Language],
+    ) -> Result<QueryLocalization<'query>, CatalogError> {
+        QueryLocalization::read(self.localization, archive, languages)
     }
 
     pub(crate) const fn entry(self) -> &'query DataForgeEntry {

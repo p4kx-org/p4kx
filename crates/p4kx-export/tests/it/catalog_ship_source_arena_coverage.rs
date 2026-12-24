@@ -5,7 +5,8 @@ use p4kx_export::catalog_queries::equipment::{
     self, ShipManufacturerValue, ShipSource, ShipSourceSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, SourceArenaOutput, SourcePayload,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, SourceArenaOutput,
+    SourcePayload,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState};
 use p4kx_testkit::{
@@ -73,6 +74,17 @@ fn check(scope: Scope, invalid: bool) -> TestResult {
         None,
         |snapshot| coverage(&snapshot, scope, invalid),
     )??;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    session
+        .parsed(None)?
+        .with_ship_sources_and_store_slugs(None, |snapshot, _, _| {
+            coverage(&snapshot, scope, invalid)
+        })??;
     Ok(())
 }
 

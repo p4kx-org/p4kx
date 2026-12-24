@@ -158,7 +158,11 @@ impl StoreSlugs {
         Ok(self.resolve_classes(&classes, matches!(scope, StoreScope::Filtered)))
     }
 
-    fn resolve_classes(&self, classes: &HashSet<(Guid, &str)>, filtered: bool) -> Resolved<'_> {
+    pub(crate) fn resolve_classes(
+        &self,
+        classes: &HashSet<(Guid, &str)>,
+        filtered: bool,
+    ) -> Resolved<'_> {
         let mut summary = StoreSlugSummary {
             slugs: self.slugs.len(),
             ..StoreSlugSummary::default()

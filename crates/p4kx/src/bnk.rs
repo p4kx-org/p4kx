@@ -9,12 +9,13 @@ use anyhow::Result;
 use p4kx_extraction::bank::RawBankExtraction;
 use p4kx_extraction::bank_wem_evidence::{BankWemRead, BankWemReadMode};
 use p4kx_extraction::{
-    Archive, Bank, BankExtraction, ConversionError, MediaClass, OriginArtifactDigest,
-    ProvenanceMode, WemFormat,
+    Archive, Assessment, Bank, BankExtraction, ConversionError, MediaClass, OriginArtifactDigest,
+    WemFormat,
 };
 use serde::Serialize;
 
 use crate::cli::{BnkAction, BnkArgs, BnkFormat, BnkSource};
+use crate::cli_provenance::ProvenanceArg;
 use crate::{bnk_objects, exit, json};
 
 #[path = "bnk_list_evidence.rs"]
@@ -29,7 +30,7 @@ struct ListJson<'a> {
     bank_id: u32,
     wems: Vec<WemJson>,
     #[serde(flatten)]
-    origins: json::QueryOrigins,
+    origins: Assessment<json::QueryOrigins>,
 }
 
 #[derive(Serialize)]
@@ -80,11 +81,16 @@ struct FailedJson {
 }
 
 /// Runs a `p4kx bnk` subcommand.
-pub(crate) fn run(args: &BnkArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &BnkArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     match &args.action {
         BnkAction::List(source) => {
             if as_json {
-                list_json(&open_observed(source)?, mode)?;
+                let bank = if mode == ProvenanceArg::ValuesOnly {
+                    open(source)?
+                } else {
+                    open_observed(source)?
+                };
+                list_json(&bank, mode)?;
             } else {
                 list(&open(source)?)?;
             }
@@ -96,6 +102,7 @@ pub(crate) fn run(args: &BnkArgs, as_json: bool, mode: ProvenanceMode) -> Result
             out,
             format,
         } => {
+            mode.checked()?;
             let bank = match format {
                 BnkFormat::Wem => open_observed(source)?,
                 BnkFormat::Wav | BnkFormat::Ogg => open(source)?,
@@ -152,25 +159,38 @@ fn describe(read: &BankWemRead<'_>) -> WemJson {
     json
 }
 
-fn list_json(bank: &Bank, mode: ProvenanceMode) -> Result<()> {
+fn list_json(bank: &Bank, mode: ProvenanceArg) -> Result<()> {
     let soundbank = bank.soundbank();
-    let listing = list_evidence::list(bank, mode)?;
+    let (wems, origins) = mode.project(
+        || wem_list(bank),
+        |mode| {
+            let listing = list_evidence::list(bank, mode)?;
+            Ok((
+                listing.wems,
+                json::QueryOrigins::from_inventory(listing.field_origins, listing.provenance),
+            ))
+        },
+    )?;
     json::print(&ListJson {
         soundbank: bank.name(),
         version: soundbank.header().version,
         bank_id: soundbank.header().id,
-        wems: listing.wems,
-        origins: json::QueryOrigins::from_inventory(listing.field_origins, listing.provenance),
+        wems,
+        origins,
     })?;
     Ok(())
 }
 
-fn list(bank: &Bank) -> Result<()> {
-    let soundbank = bank.soundbank();
-    let wems: Vec<_> = soundbank
+fn wem_list(bank: &Bank) -> Vec<WemJson> {
+    bank.soundbank()
         .wems()
         .map(|wem| describe(&BankWemRead::read(wem, BankWemReadMode::SoundCandidates)))
-        .collect();
+        .collect()
+}
+
+fn list(bank: &Bank) -> Result<()> {
+    let soundbank = bank.soundbank();
+    let wems = wem_list(bank);
     let mut out = BufWriter::new(io::stdout().lock());
     writeln!(out, "Soundbank:   {}", bank.name())?;
     writeln!(out, "Version:     {}", soundbank.header().version)?;

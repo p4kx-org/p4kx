@@ -268,3 +268,10 @@ fn unreadable_entry_data_or_an_unreadable_file_is_a_read_error() -> TestResult {
         .stderr(predicate::str::contains("cannot read"));
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_audio_info() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["audio", "info"], &[PCM_ENTRY])
+}

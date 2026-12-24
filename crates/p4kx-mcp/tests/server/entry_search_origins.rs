@@ -182,10 +182,7 @@ fn duplicate_paths_keep_distinct_owners_and_output_schema_requires_origins() -> 
         .iter()
         .find(|tool| tool["name"] == "search_entries")
         .ok_or("search tool")?;
-    let required = search["outputSchema"]["required"]
-        .as_array()
-        .ok_or("required fields")?;
-    assert!(required.contains(&json!("fieldOrigins")) && required.contains(&json!("provenance")));
+    crate::tool_list::assert_origin_schema(search)?;
     Ok(())
 }
 

@@ -151,14 +151,7 @@ fn equivalent_archive_and_standalone_records_keep_their_own_provenance() -> Test
         .iter()
         .find(|tool| tool.get("name").and_then(Value::as_str) == Some("search_records"))
         .ok_or("search tool")?;
-    let required = search
-        .pointer("/outputSchema/required")
-        .and_then(Value::as_array)
-        .ok_or("required output fields")?;
-    assert!(
-        required.contains(&json!("fieldOrigins")) && required.contains(&json!("provenance")),
-        "new writers must include both provenance fields"
-    );
+    crate::tool_list::assert_origin_schema(search)?;
     Ok(())
 }
 

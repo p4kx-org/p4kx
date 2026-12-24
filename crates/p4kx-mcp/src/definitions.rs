@@ -3,7 +3,10 @@
 
 use std::cmp::Ordering;
 
-use p4kx_extraction::{DataForge, DataForgeError, DataForgeOrigin, Enum, Filter, Property, Struct};
+use p4kx_extraction::{
+    Assessment, DataForge, DataForgeError, DataForgeOrigin, Enum, EvidenceMode, Filter, Property,
+    Struct,
+};
 use serde::Serialize;
 
 use crate::budget::{fill_within, fit_prefix, json_len};
@@ -35,7 +38,7 @@ pub(crate) fn structs(
     let items = page
         .slice(&named)
         .iter()
-        .map(|(name, definition)| struct_shape(name, definition));
+        .map(|(name, definition)| struct_shape(name, definition, page.evidence));
     let selected = listing.fill(named.len(), items, |value| &value.name)?;
     Ok(StructsResult {
         archive,
@@ -98,7 +101,7 @@ struct Listing<'a> {
 struct Selected<T> {
     values: Vec<T>,
     next_cursor: Option<String>,
-    origins: ForgeFieldOrigins,
+    origins: Assessment<ForgeFieldOrigins>,
 }
 
 #[derive(Serialize)]
@@ -110,7 +113,7 @@ struct MeasuredPage<'a, T> {
     #[serde(skip_serializing_if = "Option::is_none")]
     next_cursor: Option<String>,
     #[serde(flatten)]
-    origins: ForgeFieldOrigins,
+    origins: Assessment<ForgeFieldOrigins>,
 }
 
 #[derive(Serialize)]
@@ -136,14 +139,16 @@ impl Listing<'_> {
             |len| {
                 let next_cursor = self.page.next_cursor_after(len, total)?;
                 let selected = rows.split_at(len).0;
-                let origins = definition_origins::project(
-                    self.origin,
-                    self.kind,
-                    self.definitions,
-                    self.filtered,
-                    next_cursor.is_some(),
-                    selected.iter().map(|row| &row.declaration),
-                )?;
+                let origins = self.page.evidence.assess(|| {
+                    definition_origins::project(
+                        self.origin,
+                        self.kind,
+                        self.definitions,
+                        self.filtered,
+                        next_cursor.is_some(),
+                        selected.iter().map(|row| &row.declaration),
+                    )
+                })?;
                 let values = match self.kind {
                     Kind::Structs => NamedValues::Structs { structs: selected },
                     Kind::Enums => NamedValues::Enums { enums: selected },
@@ -193,7 +198,11 @@ fn matching<'f, T>(
     Ok(named)
 }
 
-fn struct_shape(name: &str, definition: &Struct<'_>) -> Result<Observed<StructShape>, ToolError> {
+fn struct_shape(
+    name: &str,
+    definition: &Struct<'_>,
+    evidence: EvidenceMode,
+) -> Result<Observed<StructShape>, ToolError> {
     let parent = definition
         .parent()
         .map(|parent| parent.name().map(|name| (parent.index(), name.to_owned())))
@@ -203,7 +212,9 @@ fn struct_shape(name: &str, definition: &Struct<'_>) -> Result<Observed<StructSh
     for property in definition.properties() {
         let (value, site) = field_shape(&property)?;
         fields.push(value);
-        properties.push(site);
+        if evidence == EvidenceMode::Checked {
+            properties.push(site);
+        }
     }
     let parent_index = parent.as_ref().map(|(index, _)| *index);
     Ok(Observed {

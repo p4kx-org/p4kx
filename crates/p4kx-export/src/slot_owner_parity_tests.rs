@@ -13,7 +13,8 @@ use super::{
     ship_pool_test_input,
 };
 use crate::CatalogError;
-use crate::catalog_queries::equipment::LoadoutOwnerSnapshot;
+use crate::catalog_queries::ParsedCatalogQueries;
+use crate::catalog_queries::equipment::{LoadoutOwnerSnapshot, LoadoutVisitSummary};
 use crate::contract_loadout::Loadout;
 
 const WIDTH: usize = 64;
@@ -50,6 +51,38 @@ fn successful_slot_visits_match_every_resolved_port_and_fit() -> TestResult {
     compare(&deep_database(), Vec::new(), &[DEPTH - 1, 0, 0, u32::MAX])
 }
 
+#[test]
+fn vehicle_xml_supplies_slots_without_a_record_definition() -> TestResult {
+    use p4kx_testkit::{TestLoadout, TestLoadoutEntry};
+
+    const VEHICLE: &str = "Scripts/Entities/Vehicles/Implementations/Xml/Slots.xml";
+    let vehicle = TestEntity::new(
+        1,
+        "Fixture_Vehicle",
+        "libs/foundry/records/entities/spaceships/vehicle.xml",
+    )
+    .vehicle(VEHICLE, "")
+    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
+        "mount", 2,
+    )]));
+    let item = TestEntity::new(
+        2,
+        "Fixture_Weapon",
+        "libs/foundry/records/entities/scitem/fixture/weapon.xml",
+    );
+    let bytes = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+        .record(vehicle.record())
+        .record(item.record())
+        .build();
+    let xml = r#"<Vehicle><Parts><Part name="mount" class="ItemPort">
+            <ItemPort minSize="1" maxSize="3" flags="$uneditable swapOnly">
+                <Types><Type type="WeaponGun" subtypes="Gun,Rocket"/></Types>
+            </ItemPort>
+        </Part></Parts></Vehicle>"#;
+    let file = TestEntry::stored(format!("Data/{VEHICLE}"), xml);
+    compare(&bytes, vec![file], &[0, u32::MAX])
+}
+
 fn compare(bytes: &[u8], files: Vec<TestEntry>, indices: &[u32]) -> TestResult {
     ship_pool_test_input::with_input(bytes, files, |archive, _, _, _| {
         let session =
@@ -64,7 +97,7 @@ fn compare(bytes: &[u8], files: Vec<TestEntry>, indices: &[u32]) -> TestResult {
                 order.push(owner.record_index);
                 Ok::<_, CatalogError>(())
             })?;
-        let mut expected = order.into_iter();
+        let mut expected = order.iter().copied();
         let summary = compact.visit_slot_owners_parallel(
             selection,
             window,
@@ -83,6 +116,7 @@ fn compare(bytes: &[u8], files: Vec<TestEntry>, indices: &[u32]) -> TestResult {
             },
         )?;
         assert_eq!(expected.next(), None, "every selected owner visited");
+        compare_values(&compact, &canonical, selection, window, &order, &original)?;
         assert_eq!(summary.owner_count, original.owner_count, "distinct owners");
         assert_eq!(summary.row_count, original.row_count, "resolved rows");
         assert_eq!(
@@ -99,6 +133,50 @@ fn compare(bytes: &[u8], files: Vec<TestEntry>, indices: &[u32]) -> TestResult {
     })
 }
 
+fn compare_values(
+    compact: &ParsedCatalogQueries<'_>,
+    canonical: &ParsedCatalogQueries<'_>,
+    selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
+    order: &[u32],
+    original: &LoadoutVisitSummary,
+) -> TestResult {
+    let mut values_order = Vec::new();
+    let values = compact.values_only().visit_slot_owners_parallel(
+        selection,
+        window,
+        None,
+        |actual| -> TestResult {
+            values_order.push(actual.record_index);
+            let one = [actual.record_index];
+            let snapshot = canonical.visit_loadout_owners_parallel(
+                LoadoutOwnerSelection::RecordIndices(&one),
+                NonZeroUsize::MIN,
+                None,
+                |owner| {
+                    assert_eq!(actual.entity_guid, owner.entity_guid, "values-only GUID");
+                    assert_eq!(actual.entity_kind, owner.entity_kind, "values-only kind");
+                    compare_slots(actual.slots, owner)
+                },
+            )?;
+            assert_eq!(snapshot.owner_count, 1, "one physical source");
+            Ok(())
+        },
+    )?;
+    assert_eq!(values_order, order, "values-only order");
+    assert_eq!(
+        values.owner_count, original.owner_count,
+        "values-only owners"
+    );
+    assert_eq!(values.row_count, original.row_count, "values-only rows");
+    assert_eq!(
+        values.missing_record_indices,
+        [u32::MAX],
+        "values-only misses"
+    );
+    Ok(())
+}
+
 fn compare_owner(actual: &SlotOwner<'_>, owner: &LoadoutOwnerSnapshot) -> TestResult {
     assert_eq!(actual.entity_guid, owner.entity_guid, "owner GUID");
     assert_eq!(actual.entity_kind, owner.entity_kind, "owner kind");
@@ -107,8 +185,12 @@ fn compare_owner(actual: &SlotOwner<'_>, owner: &LoadoutOwnerSnapshot) -> TestRe
         owner.dependencies.is_complete(),
         "owner coverage"
     );
+    compare_slots(actual.slots, owner)
+}
+
+fn compare_slots(slots: Option<&[Slot<'_>]>, owner: &LoadoutOwnerSnapshot) -> TestResult {
     let ports = owner.row.as_ref().map(Loadout::ports);
-    match (actual.slots, ports) {
+    match (slots, ports) {
         (None, None) => Ok(()),
         (Some(slots), Some(ports)) => {
             let mut rows = slots.iter().enumerate();

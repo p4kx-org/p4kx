@@ -339,6 +339,7 @@ fn pages_follow_bank_order_and_name_the_next_offset() -> TestResult {
     let dir = tempfile::tempdir()?;
     let file = write_bank(dir.path(), &music_bank())?;
 
+    crate::values_only::compare(&file, &["bnk", "objects"], &["--limit", "4"])?;
     let first = json(&["--limit", "4"], &file)?;
     assert_eq!(ids(&first), [10, 11, 12, 13]);
     assert_eq!(first["next_offset"], 4);

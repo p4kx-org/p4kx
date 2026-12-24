@@ -25,6 +25,37 @@ fn port<'a>(loadout: &'a Value, path: &str) -> TestResult<&'a Value> {
 }
 
 #[test]
+fn values_only_preserves_ports_and_separates_cursors_and_cached_trees() -> TestResult {
+    let install = install()?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    let checked = json!({"entity":"test_ship","limit":2});
+    let mut values = checked.clone();
+    values["evidence"] = json!("valuesOnly");
+    let plain = server.ok("entity_loadout", &values)?;
+    assert_eq!(plain["evidence"], "unassessed");
+    assert!(plain.get("fieldOrigins").is_none());
+    assert!(plain.get("provenance").is_none());
+    let original = server.ok("entity_loadout", &checked)?;
+    assert!(original.get("fieldOrigins").is_some());
+    assert!(original.get("provenance").is_some());
+    assert!(original.get("evidence").is_none());
+    for key in ["archive", "entity", "counts", "total", "deeper", "ports"] {
+        assert_eq!(plain[key], original[key], "{key}");
+    }
+    let mut next = values.clone();
+    next["cursor"] = original["next_cursor"].clone();
+    assert!(next["cursor"].is_string());
+    let error = server.error("entity_loadout", &next)?;
+    assert!(error.contains("cursor"), "{error}");
+    next["cursor"] = plain["next_cursor"].clone();
+    let page = server.ok("entity_loadout", &next)?;
+    assert_eq!(page["evidence"], "unassessed");
+    assert_eq!(server.ok("entity_loadout", &values)?, plain);
+    assert_eq!(server.ok("entity_loadout", &checked)?, original);
+    Ok(())
+}
+
+#[test]
 fn the_loadout_tree_lists_every_port_with_what_it_holds() -> TestResult {
     let install = install()?;
     let mut server = install.serve(&["--archive", "LIVE"])?;
@@ -203,4 +234,24 @@ fn item_types_and_sub_types_of_a_port_are_capped_and_counted() -> TestResult {
 
 fn port_of<'a>(loadout: &'a Value, path: &str) -> TestResult<&'a Value> {
     port(loadout, path)
+}
+#[test]
+fn simultaneous_loadout_modes_do_not_mix_cache_entries() -> TestResult {
+    let install = install()?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    let checked = json!({"entity":"test_ship","limit":2});
+    let values = json!({"entity":"test_ship","limit":2,"evidence":"valuesOnly"});
+    let tool = "entity_loadout";
+    let [a, b] = server.pair(tool, [&checked, &values])?;
+    assert!(a.get("fieldOrigins").is_some(), "checked origins");
+    assert_eq!(
+        b.get("evidence"),
+        Some(&json!("unassessed")),
+        "unassessed values"
+    );
+    assert_eq!(a.get("ports"), b.get("ports"), "same ports");
+    let [c, d] = server.pair(tool, [&values, &checked])?;
+    assert_eq!(a, d, "checked retry");
+    assert_eq!(b, c, "values retry");
+    Ok(())
 }

@@ -5,10 +5,11 @@ use std::io::{self, Write};
 
 use anyhow::Result;
 use p4kx_channels::channel_name;
-use p4kx_extraction::{Archive, ArchiveSummary, Build, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveSummary, Assessment, Build, EvidenceMode, ProvenanceMode};
 use serde::Serialize;
 
 use crate::cli::InfoArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::json::{self, BuildJson, QueryOrigins};
 
 const UNKNOWN: &str = "unknown";
@@ -21,11 +22,11 @@ struct Info<'a> {
     #[serde(flatten)]
     summary: ArchiveSummary,
     #[serde(flatten)]
-    origins: Option<QueryOrigins>,
+    origins: Assessment<QueryOrigins>,
 }
 
 /// Prints the Channel, the Build and a summary of the Archive, one `Label: value` line each.
-pub(crate) fn run(args: &InfoArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &InfoArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     if archive.build().is_none() {
         warn_about_manifest(&archive)?;
@@ -33,18 +34,24 @@ pub(crate) fn run(args: &InfoArgs, as_json: bool, mode: ProvenanceMode) -> Resul
     crate::issues::warn(&archive)?;
     let patches = crate::launcher_discovery::patches()?;
     let build = archive.build().map(|build| patches.attach(build));
-    let (summary, origins) = if as_json {
-        let (summary, origins) = ArchiveSummary::project_with_provenance(&archive, "", mode)?;
-        (
-            summary,
-            Some(QueryOrigins::from_inventory(
-                origins.field_origins,
-                origins.provenance,
-            )),
-        )
+    let evidence = if as_json {
+        mode.evidence()
     } else {
-        (ArchiveSummary::of(&archive), None)
+        EvidenceMode::ValuesOnly
     };
+    let (summary, origins) = ArchiveSummary::project_with_evidence(
+        &archive,
+        "",
+        0,
+        evidence,
+        if mode == ProvenanceArg::Full {
+            ProvenanceMode::Full
+        } else {
+            ProvenanceMode::MarkersOnly
+        },
+    )?;
+    let origins = origins
+        .map(|origins| QueryOrigins::from_inventory(origins.field_origins, origins.provenance));
     let info = Info {
         archive: json::path(archive.path()),
         channel: channel_name(archive.path()),

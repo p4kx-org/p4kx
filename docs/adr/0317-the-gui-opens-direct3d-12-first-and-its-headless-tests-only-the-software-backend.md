@@ -48,3 +48,20 @@ window on a machine with a working Direct3D 12. A new headless GUI test takes
 `software_wgpu_setup()`; a test that calls `default_wgpu_setup()` directly is a regression. A
 machine whose Direct3D 12 yields no adapter or device, or hangs, opens the window as before after a
 probe of at most 4 seconds. A Direct3D 12 that passes the probe and fails later is not retried.
+
+## Amendment (issue #1322)
+
+With Direct3D 12 alone, concurrent headless renderers still reproduced exception `0x87D`.
+In a reduced run with 32 threads, the debug layer reported `INVALID_DESCRIPTOR_HANDLE` (error 646)
+in `CreateSampler2` during a texture upload. A separate run that only created and dropped render
+states also exited with 2173. The trace identifies where validation failed. It does not establish
+which operation invalidated the descriptor or whether every crash had the same cause.
+
+Within each Windows GUI test binary, one test thread at a time may open Direct3D 12. The
+parallel test harness gives each test its own thread. The thread holds the lock from the first
+setup until thread exit, after its renderers and devices have dropped. This covers readback and
+teardown even though the renderer consumes its setup before drawing. A test can open several
+windows on that thread. It must not wait for a second thread to open another Direct3D 12 setup.
+
+Each window still gets a fresh device, including tests that destroy a device or restrict its
+limits. Other tests can run in parallel. The desktop probe and the window keep their own setup.

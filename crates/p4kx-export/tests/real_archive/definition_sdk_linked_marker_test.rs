@@ -5,7 +5,7 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
     ConsumableSubtype, ConsumableType,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Language};
 use p4kx_testkit::{
@@ -22,6 +22,37 @@ use crate::consumable_fixture;
 const GLOBAL: &str = "libs/foundry/records/fixtures/mining_global.xml";
 const SUBTYPE: &str = "libs/foundry/records/fixtures/consumable_subtype.xml";
 const RTPC: &str = "AudioRtpc";
+
+#[test]
+fn localized_scope_preserves_consumable_subtypes_and_discovery() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(r"Data\Game2.dcb", database()))
+        .entry(TestEntry::stored(
+            Language::English.global_ini_path(),
+            b"broken\nfixture_subtype=Fixture subtype\n",
+        ))
+        .write_to(&path)?;
+    let archive = Archive::open(&path)?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English, Language::French]),
+        None,
+    )?;
+    let read = |parsed: &ParsedCatalogQueries<'_>| {
+        parsed.with_consumable_subtypes(CatalogRecordSelection::All, None, |snapshot| {
+            assert_eq!(snapshot.rows().len(), 1);
+            assert_eq!(snapshot.requested_languages(), session.languages());
+            assert_eq!(snapshot.available_languages(), [Language::English]);
+            assert_eq!(snapshot.localization_notes().len(), 1);
+            format!("{snapshot:?}")
+        })
+    };
+    let expected = read(&session.parsed(None)?)?;
+    assert_eq!(session.with_localized_queries(None, read)?, expected);
+    Ok(())
+}
 
 #[test]
 fn linked_component_definition_witness_uses_exact_marker_and_full_owners() -> TestResult {

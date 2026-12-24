@@ -230,7 +230,7 @@ to report its canonical coverage for these Loadouts.
 | `thrusters` | Physical thruster components with `thrusterType`, `thrustCapacity` and `thrustCapacityNew`. |
 | `turretHealth` | Only the component identity and `allowVehiclePilot`. A null pointer, an absent field and a present `false` remain distinct. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
-| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, heat, spin, weapon regeneration, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, heat, spin, sequence mode and each entry's `delay`, `unit`, `repetitions` and child links, weapon regeneration, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
 
 ### Loadout inputs
 
@@ -251,6 +251,16 @@ On `ships[].radarProperties.value.crossSectionParams.value`, inspect `type`.
 Only `manual` carries a `crossSection` cell with sourced `x`, `y`, `z`. The
 `sdf`, `base` and `actor` variants carry no manual vector. The same selection
 is available on full Ship rows. A missing contact has its own outer state.
+
+For `actionNodes[].kind.type = sequence`, each populated slot in
+`kind.value.sequenceEntries.value[]` retains its timing alongside
+`weaponAction` and `actionSourceValueOrdinal`. Read `delay` as a sourced
+binary32 quantity, `unit` as the original enum string and `repetitions`
+as a signed 32-bit integer cell. All three cells participate in completeness
+checks for `configurations.weaponActions` even when the child pointer is null.
+Older exports can omit the entire timing group. Some retain only the
+local `weaponAction` link without `actionSourceValueOrdinal`. See the
+[sequence estimate](catalog-combat-quality.md#fire-sequences-in-formula-version-3).
 
 On a weapon component, `weaponRegenConsumerParams` holds `initialRegenPerSec`,
 `maxRegenPerSec`, `requestedRegenPerSec`, `maxAmmoLoad`, `requestedAmmoLoad`,

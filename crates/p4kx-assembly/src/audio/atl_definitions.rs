@@ -7,8 +7,8 @@ use std::mem;
 use std::ptr;
 
 use p4kx_archive::{Archive, Entry, ObservedEntry, ObservedEntryBinding};
-use p4kx_extraction::CancelToken;
 use p4kx_extraction::sound::wwise_path;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
 use super::index_read::{self, DefinitionRead};
 use super::inventory::Candidate;
@@ -43,6 +43,14 @@ impl AtlDefinitions {
     /// Returns `None` when cancellation is observed between Entries.
     #[must_use]
     pub fn build_until(archive: &Archive, cancel: &CancelToken) -> Option<Self> {
+        Self::read(archive, cancel, EvidenceMode::Checked)
+    }
+
+    pub(super) fn read(
+        archive: &Archive,
+        cancel: &CancelToken,
+        mode: EvidenceMode,
+    ) -> Option<Self> {
         let mut entries: Vec<_> = archive
             .entries()
             .iter()
@@ -52,7 +60,7 @@ impl AtlDefinitions {
         entries.sort_by(|(_, left), (_, right)| read::folded_order(left.path(), right.path()));
         let definitions = index_read::read_definitions(archive, &entries, cancel)?;
         let mut index = Self::default();
-        index.add_definitions(archive, &entries, definitions, MAX_AUDIO_TRIGGERS);
+        index.add_definitions(archive, &entries, definitions, MAX_AUDIO_TRIGGERS, mode);
         Some(index)
     }
 
@@ -129,6 +137,7 @@ impl AtlDefinitions {
         entries: &[(usize, &Entry)],
         definitions: Vec<DefinitionRead>,
         trigger_limit: usize,
+        mode: EvidenceMode,
     ) {
         self.files = entries
             .iter()
@@ -144,11 +153,13 @@ impl AtlDefinitions {
                 Ok(triggers) => self.add_triggers(triggers, trigger_limit).err(),
                 Err(error) => Some(error),
             };
-            let mut candidate = Candidate::of(entry, error.as_ref(), definition.decoded_bytes);
-            if self.triggers.len() > before {
-                candidate.retain_prefix();
+            if mode == EvidenceMode::Checked {
+                let mut candidate = Candidate::of(entry, error.as_ref(), definition.decoded_bytes);
+                if self.triggers.len() > before {
+                    candidate.retain_prefix();
+                }
+                self.candidates.push(candidate);
             }
-            self.candidates.push(candidate);
             if let Some(error) = error {
                 self.issues.push(AudioIssue::new(archive, entry, error));
             }

@@ -63,6 +63,60 @@ fn entry_rows_bind_directory_facts_and_split_texture_members() -> TestResult {
 }
 
 #[test]
+fn opting_out_keeps_directory_and_loadout_values_without_evidence() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/group.dds", [1; 4]))
+        .entry(TestEntry::deflated("Data/group.dds.1", [2; 4]).encrypted())
+        .entry(TestEntry::zstd(
+            "Data/Game2.dcb",
+            p4kx_testkit::sample_ship().build(),
+        ))
+        .write_to(&path)?;
+    for (command, extra) in [
+        (&["list"][..], &[][..]),
+        (&["list"], &["--parts"]),
+        (&["search"], &["group.dds.1"]),
+        (&["search"], &["no-match"]),
+        (&["info"], &[]),
+        (&["entity", "loadout"], &["TEST_Ship"]),
+    ] {
+        let mut checked = output(command, &path, extra)?;
+        let mut plain = projected(command, &path, extra, "values-only")?;
+        assert_eq!(plain["evidence"], "unassessed");
+        plain.as_object_mut().ok_or("report")?.remove("evidence");
+        if let Some(rows) = plain.get_mut("entries").and_then(Value::as_array_mut) {
+            for row in rows {
+                strip_evidence(row, false)?;
+            }
+            for row in checked["entries"].as_array_mut().ok_or("rows")? {
+                strip_evidence(row, true)?;
+            }
+        } else {
+            strip_evidence(&mut checked, true)?;
+        }
+        assert_eq!(plain, checked, "{command:?} {extra:?}");
+    }
+    Ok(())
+}
+
+fn strip_evidence(value: &mut Value, checked: bool) -> TestResult {
+    let row = value.as_object_mut().ok_or("row")?;
+    if checked {
+        assert!(row.remove("fieldOrigins").is_some(), "checked fields");
+        assert!(row.remove("provenance").is_some(), "checked inventory");
+    } else {
+        assert_eq!(
+            row.remove("evidence"),
+            Some(json!("unassessed")),
+            "explicit opt-out"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn entry_rows_retain_original_encrypted_container_ancestry() -> TestResult {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("Data.p4k");
@@ -96,11 +150,20 @@ fn entry_rows_retain_original_encrypted_container_ancestry() -> TestResult {
 }
 
 fn output(command: &[&str], archive: &std::path::Path, extra: &[&str]) -> TestResult<Value> {
+    projected(command, archive, extra, "full")
+}
+
+fn projected(
+    command: &[&str],
+    archive: &std::path::Path,
+    extra: &[&str],
+    mode: &str,
+) -> TestResult<Value> {
     let output = p4kx_testkit::p4kx()?
         .args([
             "--json",
             "--provenance",
-            "full",
+            mode,
             "--key",
             &test_key().to_hex(),
         ])

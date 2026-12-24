@@ -19,7 +19,9 @@ mod set;
 #[path = "localization_value_source.rs"]
 mod value_source;
 
-pub use lookup::{LocalizationLookupError, LocalizationLookupIndex, ObservedLocalization};
+pub use lookup::{
+    LocalizationLookupError, LocalizationLookupIndex, LocalizationValues, ObservedLocalization,
+};
 pub use scope::LocalizationScope;
 pub use set::{LocalizationNote, LocalizationSet};
 pub(crate) use value_source::{LocalizationValueEvidence, offset_of};

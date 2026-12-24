@@ -15,9 +15,7 @@ use p4kx_extraction::{
     Record, RecordJsonLocation, RecordTree, SourceInput, SourceLocation, SourceScope,
     SourceUseRole, SourceUses,
 };
-use serde::Serialize;
 
-use crate::entity_json::LoadoutJson;
 use crate::json;
 
 #[path = "entity_loadout_attachment_origins.rs"]
@@ -50,13 +48,12 @@ impl<'forge> Capture<'forge> {
         }
     }
 
-    pub(super) fn print(
+    pub(super) fn finish(
         &self,
-        payload: LoadoutJson<'_>,
         original: Option<&DataForgeOrigin>,
         tree: &EntityNode,
         mode: ProvenanceMode,
-    ) -> Result<()> {
+    ) -> Result<json::QueryOrigins> {
         let facts = self
             .facts
             .lock()
@@ -83,11 +80,7 @@ impl<'forge> Capture<'forge> {
         output.entity(tree, "/entity", None, &mut Vec::new())?;
         let Output { fields, uses, .. } = output;
         drop(facts);
-        json::print(&Report {
-            payload,
-            origins: json::QueryOrigins::from_inventory(fields, uses.freeze()?),
-        })?;
-        Ok(())
+        Ok(json::QueryOrigins::from_inventory(fields, uses.freeze()?))
     }
 }
 
@@ -256,14 +249,6 @@ impl LoadoutReadObserver for Capture<'_> {
         facts.class_record(selection, record.index());
         ControlFlow::Continue(())
     }
-}
-
-#[derive(Serialize)]
-struct Report<'a> {
-    #[serde(flatten)]
-    payload: LoadoutJson<'a>,
-    #[serde(flatten)]
-    origins: json::QueryOrigins,
 }
 
 struct Output<'input, 'forge> {

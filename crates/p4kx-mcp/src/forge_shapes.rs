@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigins, SourceInventory};
+use p4kx_extraction::{Assessment, FieldOrigins, SourceInventory};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -22,7 +22,7 @@ pub(crate) struct RecordResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 /// One Record as a listing shows it.
@@ -53,7 +53,7 @@ pub(crate) struct RecordSearchResult<Records = Vec<RecordShape>> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -106,7 +106,7 @@ pub(crate) struct StructsResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 /// One enum definition.
@@ -131,7 +131,7 @@ pub(crate) struct EnumsResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 /// One column of a Query result after the record path.
@@ -179,5 +179,5 @@ pub(crate) struct QueryResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }

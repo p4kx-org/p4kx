@@ -42,18 +42,26 @@ pub(crate) fn write(
     archive: &Path,
     listing: &Listing<'_>,
     tree: bool,
-    origins: &TagOrigins,
+    origins: Option<&TagOrigins>,
 ) -> io::Result<()> {
-    let summary = origins.summary(listing).map_err(io::Error::other)?;
     out.write_all(b"{\"archive\":")?;
     serde_json::to_writer(&mut *out, &json::path(archive))?;
     field(out, "tag_count", &listing.total)?;
     field(out, "shown_count", &listing.rows.len())?;
     field(out, "issues", &Issues(listing.issues))?;
     field(out, "tree", &tree)?;
-    field(out, "fieldOrigins", &summary)?;
-    if let Some(inventory) = origins.inventory() {
-        field(out, "provenance", inventory)?;
+    if let Some(origins) = origins {
+        let summary = origins.summary(listing).map_err(io::Error::other)?;
+        field(out, "fieldOrigins", &summary)?;
+        if let Some(inventory) = origins.inventory() {
+            field(out, "provenance", inventory)?;
+        }
+    } else {
+        field(
+            out,
+            "evidence",
+            &p4kx_extraction::EvidenceStatus::Unassessed,
+        )?;
     }
     out.write_all(b",\"tags\":[")?;
     if tree {
@@ -93,9 +101,10 @@ fn comma(out: &mut impl Write, index: usize) -> io::Result<()> {
     Ok(())
 }
 
-fn flat(out: &mut impl Write, tag: Tag<'_>, origins: &TagOrigins) -> io::Result<()> {
+fn flat(out: &mut impl Write, tag: Tag<'_>, origins: Option<&TagOrigins>) -> io::Result<()> {
     let fields = origins
-        .row(tag.position(), true)
+        .map(|input| input.row(tag.position(), true))
+        .transpose()
         .map_err(io::Error::other)?;
     head(out, tag)?;
     field(
@@ -104,7 +113,9 @@ fn flat(out: &mut impl Write, tag: Tag<'_>, origins: &TagOrigins) -> io::Result<
         &tag.parent().map(|parent| parent.guid().to_string()),
     )?;
     field(out, "depth", &tag.depth())?;
-    field(out, "fieldOrigins", &fields)?;
+    if let Some(fields) = fields {
+        field(out, "fieldOrigins", &fields)?;
+    }
     out.write_all(b",\"children\":[")?;
     for (index, child) in tag.children().enumerate() {
         comma(out, index)?;
@@ -113,7 +124,7 @@ fn flat(out: &mut impl Write, tag: Tag<'_>, origins: &TagOrigins) -> io::Result<
     out.write_all(b"]}")
 }
 
-fn nested(out: &mut impl Write, top: Tag<'_>, origins: &TagOrigins) -> io::Result<()> {
+fn nested(out: &mut impl Write, top: Tag<'_>, origins: Option<&TagOrigins>) -> io::Result<()> {
     let base_depth = top.depth();
     let mut open = 0;
     for tag in std::iter::once(top).chain(top.descendants()) {
@@ -123,10 +134,13 @@ fn nested(out: &mut impl Write, top: Tag<'_>, origins: &TagOrigins) -> io::Resul
             out.write_all(b",")?;
         }
         let fields = origins
-            .row(tag.position(), false)
+            .map(|input| input.row(tag.position(), false))
+            .transpose()
             .map_err(io::Error::other)?;
         head(out, tag)?;
-        field(out, "fieldOrigins", &fields)?;
+        if let Some(fields) = fields {
+            field(out, "fieldOrigins", &fields)?;
+        }
         out.write_all(b",\"children\":[")?;
         open = depth + 1;
     }

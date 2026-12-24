@@ -12,6 +12,8 @@ use crate::CatalogError;
 use crate::build::original_input::ship_pool_test_input;
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 
+#[path = "slot_issue_tests.rs"]
+mod issues;
 #[path = "slot_owner_parity_tests.rs"]
 mod parity;
 
@@ -265,6 +267,60 @@ fn empty_and_unresolved_owners_remain_distinct() -> TestResult {
         assert_eq!(
             summary.owners_with_incomplete_dependencies, 1,
             "rowless Item counts"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn values_only_preserves_early_exit_and_does_not_change_checked_calls() -> TestResult {
+    ship_pool_test_input::with_input(&database(), Vec::new(), |archive, _, _, _| {
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let window = NonZeroUsize::new(2).ok_or("window")?;
+        let selection = LoadoutOwnerSelection::Ships;
+        let values = parsed.values_only();
+        let token = CancelToken::new();
+        let mut visits = 0;
+        let cancelled = values.visit_slot_owners_parallel::<CatalogError>(
+            selection,
+            window,
+            Some(&token),
+            |_| {
+                visits += 1;
+                token.cancel();
+                Ok(())
+            },
+        );
+        assert!(
+            matches!(cancelled, Err(CatalogError::Cancelled)),
+            "cancellation is preserved"
+        );
+        assert_eq!(visits, 1, "no later owner after cancellation");
+        let mut attempted = Vec::new();
+        let stopped = values.visit_slot_owners_parallel(
+            selection,
+            NonZeroUsize::MIN,
+            None,
+            |owner| -> TestResult {
+                attempted.push(owner.record_index);
+                Err("stop at first owner".into())
+            },
+        );
+        assert_eq!(attempted, [0], "no later owner after a visitor error");
+        assert_eq!(
+            stopped.expect_err("visitor error").to_string(),
+            "stop at first owner",
+            "the original visitor error"
+        );
+        let checked =
+            parsed
+                .visit_slot_owners_parallel::<CatalogError>(selection, window, None, |_| Ok(()))?;
+        assert_eq!(checked.owner_count, 2, "subsequent checked visit");
+        assert!(
+            checked.dependencies_complete,
+            "checked coverage remains available"
         );
         Ok(())
     })

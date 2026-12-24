@@ -3,7 +3,8 @@
 
 use p4kx_extraction::model::{LodSelection, MaterialReading, Model, PositionBox};
 use p4kx_extraction::{
-    ArchiveModelAnimationSummary, ConversionError, LibraryInfo, ModelSource, TextureVerdicts,
+    ArchiveModelAnimationSummary, Assessment, ConversionError, EvidenceMode, EvidenceStatus,
+    LibraryInfo, ModelSource, TextureVerdicts,
 };
 
 use crate::archives::Opened;
@@ -28,15 +29,28 @@ mod overview_origins;
 mod unread_animation_items;
 
 /// Returns the summary of the model Entry at `path`.
-pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, ToolError> {
-    let source = read(opened, path, ModelRead::Overview)?;
-    let index = opened.index();
-    let animations = ArchiveModelAnimationSummary::read(&index, source.name())
-        .map_err(|error| converted(path, "a model with its animations", error))?;
+pub(crate) fn overview(
+    opened: &Opened,
+    path: &str,
+    evidence: EvidenceMode,
+) -> Result<ModelOverview, ToolError> {
+    let source = read(opened, path, ModelRead::Overview, evidence)?;
     let model = source.model();
+    let (counts, proof) = animation_counts(opened, &source, path, evidence)?;
     let library = serde_json::to_value(LibraryInfo::of(model))?;
     let material_ids = model.material_ids();
-    let origins = overview_origins::capture(&source, &library, &material_ids, &animations, false)?;
+    let origins = match &proof {
+        Some(animations) => Assessment::Checked(overview_origins::capture(
+            &source,
+            &library,
+            &material_ids,
+            animations,
+            false,
+        )?),
+        None => Assessment::Skipped {
+            evidence: EvidenceStatus::Unassessed,
+        },
+    };
     let mut overview = ModelOverview {
         archive: opened.archive().path().display().to_string(),
         model: source.name().to_owned(),
@@ -44,7 +58,7 @@ pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, Too
         material_library: model.material_library.clone(),
         material_ids,
         library,
-        counts: counts(model, &animations),
+        counts,
         lods: model
             .lods
             .iter()
@@ -60,14 +74,14 @@ pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, Too
     if json_len(&overview) <= MAX_RESPONSE_LEN {
         return Ok(overview);
     }
-    if !animations.admissions.is_empty() || !animations.unread.is_empty() {
-        overview.origins = overview_origins::capture(
+    if let Some(animations) = proof.filter(|a| !a.admissions.is_empty() || !a.unread.is_empty()) {
+        overview.origins = Assessment::Checked(overview_origins::capture(
             &source,
             &overview.library,
             &overview.material_ids,
             &animations,
             true,
-        )?;
+        )?);
     }
     if json_len(&overview) > MAX_RESPONSE_LEN {
         return Err(ToolError::TooLargeItem {
@@ -79,7 +93,31 @@ pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, Too
     Ok(overview)
 }
 
-fn counts(model: &Model, animations: &ArchiveModelAnimationSummary) -> ModelCounts {
+fn animation_counts(
+    opened: &Opened,
+    source: &ModelSource,
+    path: &str,
+    evidence: EvidenceMode,
+) -> Result<(ModelCounts, Option<ArchiveModelAnimationSummary>), ToolError> {
+    let index = opened.index();
+    let model = source.model();
+    let failure = |error| converted(path, "a model with its animations", error);
+    let (clips, unread, proof) = match evidence {
+        EvidenceMode::Checked => {
+            let summary =
+                ArchiveModelAnimationSummary::read(&index, source.name()).map_err(failure)?;
+            (summary.clips, summary.unread.len(), Some(summary))
+        }
+        EvidenceMode::ValuesOnly => {
+            let (clips, unread) = ArchiveModelAnimationSummary::read_values(&index, source.name())
+                .map_err(failure)?;
+            (clips, unread.len(), None)
+        }
+    };
+    Ok((counts(model, clips, unread), proof))
+}
+
+fn counts(model: &Model, clips: usize, unread: usize) -> ModelCounts {
     ModelCounts {
         materials: model
             .materials
@@ -89,8 +127,8 @@ fn counts(model: &Model, animations: &ArchiveModelAnimationSummary) -> ModelCoun
         lods: model.lods.len(),
         meshes: model.lods.iter().map(|lod| lod.meshes.len()).sum(),
         bones: model.bones.len(),
-        animations: animations.clips,
-        unread_animations: animations.unread.len(),
+        animations: clips,
+        unread_animations: unread,
         chunks: model.chunks.len(),
     }
 }
@@ -103,7 +141,7 @@ pub(crate) fn items(
     section: Section,
     page: Page,
 ) -> Result<ModelItemsResult, ToolError> {
-    let source = read(opened, path, ModelRead::Section(section))?;
+    let source = read(opened, path, ModelRead::Section(section), page.evidence)?;
     let what = section.name();
     let reserved = envelope_len(opened, source.name(), what);
     let observed = ModelItemPage {
@@ -139,8 +177,24 @@ enum ModelRead {
     Section(Section),
 }
 
-fn read(opened: &Opened, path: &str, request: ModelRead) -> Result<ModelSource, ToolError> {
+fn read(
+    opened: &Opened,
+    path: &str,
+    request: ModelRead,
+    evidence: EvidenceMode,
+) -> Result<ModelSource, ToolError> {
     let index = opened.index();
+    if evidence == EvidenceMode::ValuesOnly {
+        return ModelSource::from_index_reading(
+            &index,
+            path,
+            LodSelection::All,
+            PositionBox::default(),
+            MaterialReading::Plain,
+            &TextureVerdicts::new(),
+        )
+        .map_err(|error| converted(path, "a model", error));
+    }
     if matches!(request, ModelRead::Section(Section::Materials)) {
         let source =
             ModelSource::from_index_with_material_pages(&index, path, &TextureVerdicts::new())

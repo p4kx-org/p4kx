@@ -1,0 +1,119 @@
+{
+  "fixtureVersion": 1,
+  "formulaVersion": 3,
+  "catalogSchemaVersion": 3,
+  "inherits": "catalog-combat-quality-v2.json",
+  "measuredCases": [],
+  "metric": "sequenceNominalDps",
+  "unit": "damagePointsPerSecond",
+  "assumption": "Each repetition fires once and advances after its delay, including the last. Triggers and restarts add no time.",
+  "tolerance": {"absolute": 1e-12, "relative": 1e-12},
+  "sequences": [
+    {
+      "id": "single-rate-mismatch",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": 750, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 150}
+    },
+    {
+      "id": "identical-steps",
+      "mode": "Looping",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": 750, "unit": "RPM", "repetitions": 1},
+        {"alpha": 12, "fireRate": 500, "delay": 750, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 150}
+    },
+    {
+      "id": "unequal-rates",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 30, "fireRate": 50, "delay": 40, "unit": "RPM", "repetitions": 1},
+        {"alpha": 60, "fireRate": 225, "delay": 225, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 50.943396226415096}
+    },
+    {
+      "id": "seconds",
+      "mode": "Individually",
+      "steps": [
+        {"alpha": 12, "fireRate": 360, "delay": 0.25, "unit": "Seconds", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 48}
+    },
+    {
+      "id": "repeated-mixed",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 5, "fireRate": 300, "delay": 600, "unit": "RPM", "repetitions": 2},
+        {"alpha": 10, "fireRate": 100, "delay": 0.5, "unit": "Seconds", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 28.571428571428573}
+    },
+    {
+      "id": "zero-alpha",
+      "mode": "Looping",
+      "steps": [
+        {"alpha": 0, "fireRate": 100, "delay": 100, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "estimated", "value": 0}
+    },
+    {
+      "id": "unknown-mode",
+      "mode": "Other",
+      "steps": [
+        {"alpha": 5, "fireRate": 500, "delay": 500, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "missing-delay",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": null, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "zero-delay",
+      "mode": "Looping",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": 0, "unit": "Seconds", "repetitions": 1}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "invalid-count",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 5, "fireRate": 300, "delay": 600, "unit": "RPM", "repetitions": 0}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "unknown-unit",
+      "mode": "Automatically",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": 1, "unit": "Other", "repetitions": 1}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "unresolved-step",
+      "mode": "Looping",
+      "steps": [
+        {"alpha": 12, "fireRate": 500, "delay": 750, "unit": "RPM", "repetitions": 1},
+        {"alpha": null, "fireRate": 500, "delay": 750, "unit": "RPM", "repetitions": 1}
+      ],
+      "expected": {"status": "unavailable"}
+    },
+    {
+      "id": "empty",
+      "mode": "Automatically",
+      "steps": [],
+      "expected": {"status": "unavailable"}
+    }
+  ]
+}

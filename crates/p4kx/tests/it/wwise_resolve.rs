@@ -173,3 +173,10 @@ fn an_undefined_trigger_is_invalid_input() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_wwise_resolve() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["wwise", "resolve"], &["play_engine"])
+}

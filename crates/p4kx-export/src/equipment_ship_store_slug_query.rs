@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter};
+use std::collections::HashSet;
 
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter, Guid, Record,
+};
+
+use super::ShipSourceSnapshot;
 use super::read::Query;
 use crate::catalog_queries::ship_index::ShipIndexSnapshot;
 use crate::catalog_queries::unlocalized_record_query::plan::Plan;
@@ -10,10 +15,10 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     ParsedCatalogQueries,
 };
-use crate::catalog_query_session::checkpoint;
+use crate::catalog_query_session;
 use crate::entity_selection::{self, Selected};
 use crate::ship::ShipIdentity;
-use crate::ship_store_slugs::{StoreScope, StoreSlugs};
+use crate::ship_store_slugs::{Resolved, StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError, Kind, StoreSlugSummary};
 
 pub use crate::contract_store_slugs::ShipStoreSlug;
@@ -135,7 +140,7 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ShipIndexSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
     ) -> Result<T, CatalogError> {
-        checkpoint(cancel)?;
+        catalog_query_session::checkpoint(cancel)?;
         self.with_index_mapping(&StoreSlugs::embedded()?, cancel, inspect)
     }
 
@@ -158,7 +163,33 @@ impl ParsedCatalogQueries<'_> {
                 Ok::<_, CatalogError>((*guid, *class))
             });
             let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
-            checkpoint(cancel)?;
+            catalog_query_session::checkpoint(cancel)?;
+            Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
+        })?
+    }
+
+    /// Supplies all Ship sources and Store slugs resolved from the same physical identities.
+    /// Check the source snapshot's coverage before relying on missing Store targets.
+    ///
+    /// # Errors
+    /// Returns mapping, identity, source, Archive-change or cancellation errors.
+    pub fn with_ship_sources_and_store_slugs<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        catalog_query_session::checkpoint(cancel)?;
+        self.with_source_mapping(&StoreSlugs::embedded()?, cancel, inspect)
+    }
+
+    fn with_source_mapping<T>(
+        &self,
+        mapping: &StoreSlugs,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceSnapshot<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
+        self.with_ship_sources(CatalogRecordSelection::All, cancel, |snapshot| {
+            let resolved = resolve_sources(&snapshot, mapping, StoreScope::Complete, cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
     }
@@ -181,17 +212,12 @@ impl ParsedCatalogQueries<'_> {
                 cancel,
             };
             query.run_plan(plan, |snapshot| {
-                let ships = snapshot.rows().iter().map(|ship| {
-                    let identity = ShipIdentity::read(ship.source())?;
-                    Ok((identity.guid.0, identity.class_name))
-                });
                 let scope = if filter.is_some() {
                     StoreScope::Filtered
                 } else {
                     StoreScope::Complete
                 };
-                let resolved = mapping.try_resolve(ships, scope)?;
-                checkpoint(cancel)?;
+                let resolved = resolve_sources(&snapshot, mapping, scope, cancel)?;
                 Ok(inspect(ShipStoreSlugSnapshot {
                     build: snapshot.build,
                     rows: resolved.exported,
@@ -202,6 +228,21 @@ impl ParsedCatalogQueries<'_> {
             })?
         })
     }
+}
+
+fn resolve_sources<'mapping>(
+    snapshot: &ShipSourceSnapshot<'_>,
+    mapping: &'mapping StoreSlugs,
+    scope: StoreScope,
+    cancel: Option<&CancelToken>,
+) -> Result<Resolved<'mapping>, CatalogError> {
+    let identities = snapshot.rows().iter().map(|ship| {
+        let identity = ShipIdentity::read(ship.source())?;
+        Ok((identity.guid.0, identity.class_name))
+    });
+    let resolved = mapping.try_resolve(identities, scope)?;
+    catalog_query_session::checkpoint(cancel)?;
+    Ok(resolved)
 }
 
 fn plan<'source>(
@@ -216,20 +257,32 @@ fn plan<'source>(
         CatalogRecordSelection::All,
         cancel,
         None,
-        |record, _, coverage| {
-            if !guids.contains(&record.guid()) {
-                return Ok(false);
-            }
-            match entity_selection::select(record, filter) {
-                Ok(Some(Selected::Entity(Kind::Ships))) => return Ok(true),
-                Ok(Some(Selected::Leftover(Kind::Ships))) => coverage.skipped_leftovers += 1,
-                Ok(_) => {}
-                Err(_) => coverage.unreadable_headers.push(record.index()),
-            }
-            Ok(false)
-        },
+        |record, _, coverage| Ok(selected(record, &guids, filter, coverage)),
     )
 }
+
+fn selected(
+    record: &Record<'_>,
+    guids: &HashSet<Guid>,
+    filter: Option<&Filter>,
+    coverage: &mut CatalogRecordCoverage,
+) -> bool {
+    if !guids.contains(&record.guid()) {
+        return false;
+    }
+    match entity_selection::select(record, filter) {
+        Ok(Some(Selected::Entity(Kind::Ships))) => return true,
+        Ok(Some(Selected::Leftover(Kind::Ships))) => coverage.skipped_leftovers += 1,
+        Ok(_) => {}
+        Err(_) => coverage.unreadable_headers.push(record.index()),
+    }
+    false
+}
+
+#[path = "store_slug_values.rs"]
+mod values;
+
+pub use values::ShipStoreSlugValues;
 
 #[cfg(test)]
 #[path = "equipment_ship_store_slug_tests.rs"]

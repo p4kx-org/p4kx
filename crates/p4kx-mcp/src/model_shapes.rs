@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{ChunkJson, FieldOrigins, SourceInventory};
+use crate::shapes::FieldEvidence;
+use p4kx_extraction::Assessment;
+use p4kx_extraction::{ChunkJson, FieldOrigins};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -28,11 +30,8 @@ pub(crate) struct ChunksResult {
     /// The cursor of the next page; absent on the last page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
-    /// The original inputs of each structured output field.
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: FieldOrigins,
-    /// The physical sources and exact uses referenced by the fields.
-    pub(crate) provenance: SourceInventory,
+    #[serde(flatten)]
+    pub(crate) origins: Assessment<ModelItemOrigins>,
 }
 
 /// One chunk of a chunk file.
@@ -68,7 +67,7 @@ pub(crate) struct ModelOverview {
     /// The levels of detail with their size.
     pub(crate) lods: Vec<LodShape>,
     #[serde(flatten)]
-    pub(crate) origins: ModelItemOrigins,
+    pub(crate) origins: Assessment<ModelItemOrigins>,
 }
 
 /// The number of items in each section of a model.
@@ -107,10 +106,6 @@ pub(crate) struct LodShape {
 
 /// One page of a section of a model.
 #[derive(Debug, Serialize, JsonSchema)]
-#[schemars(extend("allOf" = [{
-    "if": { "properties": { "section": { "enum": ["animations", "bones", "chunks", "materials", "meshes", "nodes", "unread_animations"] } }, "required": ["section"] },
-    "then": { "required": ["fieldOrigins", "provenance"] }
-}]))]
 pub(crate) struct ModelItemsResult<Items = Vec<Value>> {
     /// The path of the Archive.
     pub(crate) archive: String,
@@ -128,12 +123,7 @@ pub(crate) struct ModelItemsResult<Items = Vec<Value>> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: Option<ModelItemOrigins>,
+    pub(crate) origins: Assessment<ModelItemOrigins>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct ModelItemOrigins {
-    #[serde(rename = "fieldOrigins")]
-    pub(crate) field_origins: FieldOrigins,
-    pub(crate) provenance: SourceInventory,
-}
+pub(crate) type ModelItemOrigins = FieldEvidence<FieldOrigins>;

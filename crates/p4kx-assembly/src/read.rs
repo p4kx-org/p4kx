@@ -53,10 +53,24 @@ pub(crate) fn text<'f>(structure: &StructValue<'f>, name: &str) -> &'f str {
 
 /// Returns the text of a string, localisation key or enum value, or an empty string.
 pub(crate) const fn value_text<'f>(value: &Value<'f>) -> &'f str {
-    match value {
-        Value::String(text) | Value::Locale(text) | Value::Enum(text) => text,
-        _ => "",
+    match optional_text(value) {
+        Some(text) => text,
+        None => "",
     }
+}
+
+pub(crate) const fn optional_text<'f>(value: &Value<'f>) -> Option<&'f str> {
+    match value {
+        Value::String(text) | Value::Locale(text) | Value::Enum(text) => Some(text),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_declared_empty_type_differs_from_an_unavailable_type() {
+    assert_eq!(optional_text(&Value::Null), None);
+    assert_eq!(optional_text(&Value::String("")), Some(""));
+    assert_eq!(value_text(&Value::Null), value_text(&Value::String("")));
 }
 
 /// Returns the texts of an array field of strings, localisation keys or enum values.

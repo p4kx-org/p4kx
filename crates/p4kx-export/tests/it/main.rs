@@ -120,6 +120,7 @@ mod combat_quality_loadout;
 mod combat_quality_math;
 mod combat_quality_parity;
 mod combat_quality_part;
+mod combat_quality_sequence;
 mod combat_quality_ship;
 mod combat_quality_vectors;
 mod commodity_v3;

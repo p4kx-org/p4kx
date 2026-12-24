@@ -24,7 +24,7 @@ pub(super) fn census(
         return Ok(local);
     };
     let record_count = state.users.record_count() as u64;
-    let index = state.users.index();
+    let index = state.users.index()?;
     let mut facts = Vec::new();
     facts.push(site(
         &output.scope,
@@ -86,7 +86,12 @@ pub(super) fn trigger(
         SurveyMode::Witness => shape.listed.len(),
         SurveyMode::Complete => shape.count,
     };
-    for (pos, (record, use_)) in state.users.observed(trigger.name).take(observe).enumerate() {
+    for (pos, (record, use_)) in state
+        .users
+        .observed(trigger.name)?
+        .take(observe)
+        .enumerate()
+    {
         let occurrence = if let Some(observation) = use_ {
             occurrence::collect(
                 output,
