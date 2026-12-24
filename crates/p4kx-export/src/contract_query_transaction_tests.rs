@@ -23,6 +23,9 @@ use crate::spawn_pools::SpawnPools;
 #[path = "../tests/it/catalog_contract_query_probe_fixture.rs"]
 mod fixture;
 
+#[path = "contract_query_prefix_tests.rs"]
+mod prefix;
+
 #[path = "contract_query_retry_tests.rs"]
 mod retry;
 
@@ -45,7 +48,7 @@ fn summary_retries_transfer_distinct_consulted_places_once() -> TestResult {
         let counts = RefCell::new(Vec::new());
         interpreter
             .resolve(
-                &|_| {
+                &|_, _| {
                     let mut attempts = counts.borrow_mut();
                     let first = attempts.len() < 2;
                     let count = attempts.push_mut(0);
