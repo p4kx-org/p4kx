@@ -111,7 +111,7 @@ impl<'source, T> PreparedDefinition<'source, T> {
         rows.sort_by_cached_key(|row| (CatalogGuid(row.guid).text(), row.index));
     }
 
-    pub(super) fn table(
+    pub(crate) fn table(
         forge: &DataForge<'_>,
         source_type: &str,
         rows: Vec<Self>,

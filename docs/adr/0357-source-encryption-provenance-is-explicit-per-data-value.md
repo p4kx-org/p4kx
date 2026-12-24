@@ -115,6 +115,13 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Values-only location vocabulary, entity declarations and inventories use the
+same physical selection, nominal type checks and target resolution as checked
+reads. They retain unreadable attempts, original slot order and protected
+delivery texts. They skip field attribution, field coverage assessment and
+inventory finalization. Each sourced cell and the query result report
+`unassessed`, including header-only definitions and empty selections.
+
 Values-only facility queries use the same physical Loadout links, room
 declarations, Archive ancestry checks, class selection and model transform
 validation. They retain attempted reads, unresolved targets and traversal

@@ -47,6 +47,14 @@ Each callback borrows source data for its duration. Copy the fields needed by th
 and publish them only after the outer result succeeds. Cancellation or an Archive change
 can invalidate the read even after the callback runs.
 
+For a local preview use
+`parsed.values_only().with_location_inventories(selection, cancel, inspect)`.
+`LocationInventoryValues` preserves the requested `scope`, `build`,
+`availability` and ordered `rows`. Use `selection` to inspect unreadable
+headers and bodies. The preview keeps the same `location_index()` lookups,
+including conflicts, cycles and incomplete routes. Its `evidence` is
+`unassessed`. Use the checked query for encryption markers and field coverage.
+
 ## Preserve physical identity
 
 `CatalogRecordSelection::{All, Guid, RecordIndex}` selects declaring Records by exact type

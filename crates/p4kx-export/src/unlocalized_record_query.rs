@@ -152,6 +152,29 @@ pub(super) fn selected(
     false
 }
 
+impl<'source> plan::Owner<'source> {
+    pub(super) fn project<Row>(
+        &self,
+        input: &OriginalCatalogInput<'_, 'source>,
+        coverage: &mut CatalogRecordCoverage,
+        read: impl FnOnce(
+            &RecordTree<'source>,
+            &RecordObservation<'_, 'source>,
+        ) -> Result<(Row, Vec<FieldError>), CatalogError>,
+    ) -> Result<Row, CatalogError> {
+        let admission = RecordObservation::project(input, &self.record)?;
+        let (row, notes) = read(&self.tree, &admission)?;
+        if input.origins().uses.evidence_mode() == EvidenceMode::Checked
+            && notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
+        {
+            coverage.incomplete_fields.push(self.record.index());
+        }
+        Ok(row)
+    }
+}
+
 impl<'source> plan::Plan<'source> {
     pub(super) fn project<Prepared, Row>(
         self,
@@ -171,15 +194,9 @@ impl<'source> plan::Plan<'source> {
         let mut rows = Vec::with_capacity(self.owners.len());
         for owner in self.owners {
             checkpoint(cancel)?;
-            let admission = RecordObservation::project(&input, &owner.record)?;
-            let (row, notes) = read(&owner.tree, &input, &admission, cancel)?;
-            if origins.uses.evidence_mode() == EvidenceMode::Checked
-                && notes
-                    .iter()
-                    .any(|note| note.description().issue.blocks_projection())
-            {
-                coverage.incomplete_fields.push(owner.record.index());
-            }
+            let row = owner.project(&input, &mut coverage, |tree, admission| {
+                read(tree, &input, admission, cancel)
+            })?;
             rows.push(row);
         }
         Ok(Batch::unlocalized(table(forge, rows), coverage, ()))

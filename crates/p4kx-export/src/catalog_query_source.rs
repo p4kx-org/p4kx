@@ -80,6 +80,17 @@ impl<'query> CatalogQuerySource<'query> {
         )
     }
 
+    pub(crate) fn records_for(
+        self,
+        archive: &Archive,
+        mode: EvidenceMode,
+    ) -> Result<CatalogOrigins, CatalogError> {
+        match mode {
+            EvidenceMode::Checked => self.records(archive),
+            EvidenceMode::ValuesOnly => self.record_values(archive),
+        }
+    }
+
     pub(crate) fn with_texts(
         self,
         archive: &Archive,
