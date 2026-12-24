@@ -275,6 +275,20 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+pub(crate) fn watched<T>(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    read: impl FnOnce() -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    checkpoint(cancel)?;
+    let watch = ArchiveWatch::new(archive);
+    watch.check()?;
+    let snapshot = read();
+    watch.check()?;
+    checkpoint(cancel)?;
+    snapshot
+}
+
 pub(crate) fn checkpoint(cancel: Option<&CancelToken>) -> Result<(), CatalogError> {
     if cancelled(cancel) {
         Err(CatalogError::Cancelled)

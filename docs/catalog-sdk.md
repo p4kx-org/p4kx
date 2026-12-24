@@ -731,6 +731,14 @@ With `--provenance full`, it uses `write_client_profile_settings_with_origins` t
 the detailed source inventory.
 [Profile document contract](client-profile-settings.md).
 
+Use the same method names on `catalog_queries::ArchiveValuesOnly::new(&archive)`
+to receive `ClientProfileValues`. Both profile slots keep their physical
+candidates, selection status and ordered XML contents. A single-profile call
+leaves the other payload unopened. The directory must still permit a safe
+selection. Ambiguous, unreadable and malformed profiles remain distinct.
+The result and its sourced fields report `unassessed` and omit the evidence
+inventory.
+
 ## Localization Entry metadata
 
 Use `catalog_queries::localization::catalog_language_policy` for the static
