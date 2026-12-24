@@ -13,6 +13,9 @@ use crate::source_use::{
 
 pub(crate) const RECORD_PATH_TEXT_RANGES: &str = "dataforgeRecordPathTextRanges";
 
+// A long, caller-supplied field must not size the registry for its entire lifetime.
+const MAX_RETAINED_KEY_BYTES: usize = 256;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoordinateEncoding {
     Standard,
@@ -22,7 +25,10 @@ pub(crate) enum CoordinateEncoding {
 pub(crate) enum UseReferences {
     Full,
     CompactOrdinals(CompactUseRefs),
-    CompactCoordinates(CoordinateEncoding),
+    CompactCoordinates {
+        encoding: CoordinateEncoding,
+        scratch: String,
+    },
 }
 
 #[derive(Default)]
@@ -32,6 +38,13 @@ pub(crate) struct CompactUseRefs {
 }
 
 impl UseReferences {
+    pub(crate) const fn coordinates(encoding: CoordinateEncoding) -> Self {
+        Self::CompactCoordinates {
+            encoding,
+            scratch: String::new(),
+        }
+    }
+
     pub(crate) fn ordinal() -> Self {
         Self::CompactOrdinals(CompactUseRefs::default())
     }
@@ -66,8 +79,11 @@ impl UseReferences {
         role: SourceUseRole,
         location: LocationView<'_>,
     ) -> (SourceUseRef, Option<usize>) {
-        if let Self::CompactCoordinates(encoding) = self {
-            return (encode_with(*encoding, source, scope, role, location), None);
+        if let Self::CompactCoordinates { encoding, scratch } = self {
+            return (
+                encode_with(scratch, *encoding, source, scope, role, location),
+                None,
+            );
         }
         let source = source.as_str();
         let location = location.key();
@@ -104,10 +120,18 @@ pub(crate) fn encode(
     role: SourceUseRole,
     location: LocationView<'_>,
 ) -> SourceUseRef {
-    encode_with(CoordinateEncoding::Standard, source, scope, role, location)
+    encode_with(
+        &mut String::new(),
+        CoordinateEncoding::Standard,
+        source,
+        scope,
+        role,
+        location,
+    )
 }
 
-pub(crate) fn encode_with(
+fn encode_with(
+    key: &mut String,
     encoding: CoordinateEncoding,
     source: &PhysicalSourceRef,
     scope: InputScope,
@@ -128,17 +152,23 @@ pub(crate) fn encode_with(
     };
 
     // Lengths count UTF-8 bytes. Numeric tokens end at a fixed separator.
-    let mut key = String::from("c");
-    append_counted(&mut key, source.as_str());
-    let _written = write!(key, "{scope}{role}");
+    key.clear();
+    key.push('c');
+    append_counted(key, source.as_str());
+    key.push(scope);
+    key.push(role);
     match location {
-        LocationView::Original(original) => append_location(&mut key, original, encoding),
+        LocationView::Original(original) => append_location(key, original, encoding),
         LocationView::DataForgeField(site) => {
-            append_dataforge(&mut key, site.record_index, site.field);
+            append_dataforge(key, site.record_index, site.field);
         }
-        LocationView::Subresource(site) => append_subresource(&mut key, &site, encoding),
+        LocationView::Subresource(site) => append_subresource(key, &site, encoding),
     }
-    SourceUseRef::registered(key)
+    let id = SourceUseRef::from_registered(key.as_str().into());
+    if key.capacity() > MAX_RETAINED_KEY_BYTES {
+        *key = String::new();
+    }
+    id
 }
 
 fn append_dataforge(key: &mut String, record_index: u32, field: &str) {

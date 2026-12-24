@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::num::NonZeroUsize;
-use std::sync::Arc;
-
-use p4kx_assembly::{ArchiveFiles, Entities, LoadoutRecordCache, LoadoutRecordReader};
+use p4kx_assembly::LoadoutRecordCache;
 use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
 
 use super::super::dependency_coverage::{EquipmentCoverageFold, EquipmentDependencyCoverage};
+pub(super) use super::resolver_inputs::ResolverInputs;
 use super::{LoadoutDependencyCoverage, LoadoutOwnerSelection, LoadoutSnapshot, scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
-use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::contract_loadout::Loadout;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::AlignmentLookup;
-use crate::loadout::alignment::direct::{AlignmentCaches, CachedAlignment, DirectAlignment};
+use crate::loadout::alignment::direct::{CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
-use crate::loadout::ledger::{CompleteInspections, MountFlagCapture, ResolverRejections};
+use crate::loadout::ledger::ResolverRejections;
 use crate::loadout::resolution::{
     self, LoadoutRetention, OrderedOwner, ResolverEvidence, UseCompaction,
 };
@@ -33,97 +30,6 @@ pub(in crate::build::catalog_queries::equipment) struct Query<'query> {
     pub(in crate::build::catalog_queries::equipment) entry: CatalogQuerySource<'query>,
     pub(in crate::build::catalog_queries::equipment) forge: &'query DataForge<'query>,
     pub(in crate::build::catalog_queries::equipment) cancel: Option<&'query CancelToken>,
-}
-
-const VISIT_RECORD_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(2_048 - 1);
-const VISIT_RECORD_CACHE_BYTES: usize = 32 << 20;
-const VISIT_XML_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(256 - 1);
-const VISIT_XML_CACHE_BYTES: usize = 8 << 20;
-
-pub(super) struct ResolverInputs<'source> {
-    files: ArchiveFiles<'source>,
-    entities: Arc<Entities<'source>>,
-    pub(super) records: Option<LoadoutRecordCache<'source>>,
-    #[cfg(feature = "verification")]
-    pub(super) timings: super::profile::OwnerTimings,
-    alignment_options: Option<AlignmentOptions<'source>>,
-    complete_inspections: Option<CompleteInspections<'source>>,
-    alignment_cache: Option<AlignmentCaches>,
-    pub(super) mount_flags: MountFlagCapture,
-    retention: LoadoutRetention,
-}
-
-impl<'source> ResolverInputs<'source> {
-    pub(super) fn new(archive: &'source Archive, forge: &'source DataForge<'source>) -> Self {
-        Self {
-            files: ArchiveFiles::new(archive),
-            entities: Arc::new(Entities::new(forge)),
-            records: None,
-            #[cfg(feature = "verification")]
-            timings: super::profile::OwnerTimings::default(),
-            alignment_options: None,
-            complete_inspections: None,
-            alignment_cache: None,
-            mount_flags: MountFlagCapture::Normalized,
-            retention: LoadoutRetention::Projection,
-        }
-    }
-
-    pub(super) fn visit_record_cache(
-        forge: &'source DataForge<'source>,
-    ) -> LoadoutRecordCache<'source> {
-        LoadoutRecordCache::new(forge, VISIT_RECORD_CACHE_ENTRIES, VISIT_RECORD_CACHE_BYTES)
-    }
-
-    pub(super) fn with_record_cache(mut self, records: LoadoutRecordCache<'source>) -> Self {
-        self.records = Some(records);
-        self
-    }
-
-    pub(super) fn for_visit(
-        archive: &'source Archive,
-        forge: &'source DataForge<'source>,
-        records: LoadoutRecordCache<'source>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let mut inputs = Self::new(archive, forge).with_record_cache(records);
-        inputs.files = inputs
-            .files
-            .with_xml_read_cache(VISIT_XML_CACHE_ENTRIES, VISIT_XML_CACHE_BYTES);
-        inputs.alignment_options = Some(AlignmentOptions::read(forge, cancel)?);
-        Ok(inputs)
-    }
-
-    pub(super) fn configure_alignment<'read>(
-        &'read self,
-        alignment: DirectAlignment<'read>,
-    ) -> DirectAlignment<'read> {
-        match self.alignment_options.as_ref().zip(self.records.as_ref()) {
-            Some((options, records)) => alignment.with_shared_inputs(options, records),
-            None => alignment,
-        }
-    }
-
-    pub(super) fn with_marker_reuse(
-        mut self,
-        provenance: ProvenanceMode,
-        selection: LoadoutOwnerSelection<'_>,
-    ) -> Self {
-        if provenance == ProvenanceMode::MarkersOnly {
-            self.complete_inspections = Some(CompleteInspections::new(self.entities.forge()));
-            self.alignment_cache = Some(AlignmentCaches::new(matches!(
-                selection,
-                LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
-            )));
-        }
-        self
-    }
-
-    fn record_reader(&self) -> Option<&dyn LoadoutRecordReader> {
-        self.records
-            .as_ref()
-            .map(|records| records as &dyn LoadoutRecordReader)
-    }
 }
 
 pub(super) enum LoadoutCoverage<'coverage> {

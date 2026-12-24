@@ -76,7 +76,7 @@ impl SourceRegistry {
             sources: BTreeMap::new(),
             uses: RegisteredUses::new(matches!(
                 use_references,
-                UseReferences::CompactCoordinates(_)
+                UseReferences::CompactCoordinates { .. }
             )),
             use_references,
             mode,
@@ -101,14 +101,14 @@ impl SourceRegistry {
     pub(crate) const fn with_compact_coordinates(identity: Arc<()>) -> Self {
         Self::with_references(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::Standard),
+            UseReferences::coordinates(CoordinateEncoding::Standard),
         )
     }
 
     pub(crate) const fn with_provenance_mode(identity: Arc<()>, mode: ProvenanceMode) -> Self {
         Self::with_mode(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::Standard),
+            UseReferences::coordinates(CoordinateEncoding::Standard),
             mode,
         )
     }
@@ -119,7 +119,7 @@ impl SourceRegistry {
     ) -> Self {
         Self::with_mode(
             identity,
-            UseReferences::CompactCoordinates(CoordinateEncoding::FieldStatistics),
+            UseReferences::coordinates(CoordinateEncoding::FieldStatistics),
             mode,
         )
     }
@@ -270,7 +270,10 @@ impl SourceRegistry {
         let (id, full_start) =
             self.use_references
                 .reference(source, scope, role, LocationView::Original(&location));
-        let compact = matches!(self.use_references, UseReferences::CompactCoordinates(_));
+        let compact = matches!(
+            self.use_references,
+            UseReferences::CompactCoordinates { .. }
+        );
         self.retain_use(id, source, scope, role, encryption, |id| {
             RetainedLocation::new(
                 location,
