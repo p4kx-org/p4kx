@@ -97,7 +97,9 @@ pub(crate) fn read<'context, 'source>(
         .rows
         .take()
         .ok_or(crate::ExportAccountingError::ConflictingTagTrace)?;
-    finish_rows(&mut rows, &context, cancel)?;
+    rows.paths = context.path_rows(cancel)?;
+    rows.definitions.sort_by_key(TagDefinition::order_key);
+    rows.roots.sort_by_key(TagRoots::order_key);
     capture.ledger.inventory(Kind::Tags);
     let [dependencies, paint_dependencies] = dependencies
         .map(|dependency| dependency.map(|capture| TagDependencies::finish(&context, capture)));
@@ -191,17 +193,6 @@ fn capture<'context, 'source, 'cancel>(
         cancel,
     )?;
     Ok((capture, context))
-}
-
-fn finish_rows(
-    rows: &mut TagRows<'_>,
-    context: &CapturedTags<'_, '_>,
-    cancel: Option<&CancelToken>,
-) -> Result<(), CatalogError> {
-    rows.paths = context.path_rows(cancel)?;
-    rows.definitions.sort_by_key(TagDefinition::order_key);
-    rows.roots.sort_by_key(TagRoots::order_key);
-    Ok(())
 }
 
 impl<'source> Capture<'_, 'source, '_> {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::{ShipBaseOptions, build_ship_base_from};
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{Archive, DataForgeEntry, FieldPath};
 use p4kx_testkit::{
     ArchiveBuilder, TestCargoGridLayout, TestEntry, cargo_grid_facility_database_for,
 };
@@ -217,5 +217,29 @@ pub(super) fn verify_absent_container(row: &Value, uses: &BTreeMap<&str, &Value>
             "an absent container has no payload, including a mount selector"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn encrypted_capacity_is_marked_when_mount_ancestry_is_incomplete() -> TestResult {
+    let built = crate::ship_base_fixture::build(None)?;
+    let (_, evidence) = built
+        .rows_with_evidence()
+        .find(|(ship, _)| ship.class_name == "ACME_Alpha")
+        .ok_or("vehicle with encrypted cargo inputs")?;
+    let address = FieldPath::parse("/cargo/grids/0/scu")?;
+    let origin = evidence
+        .field_origins()
+        .get(&address)
+        .ok_or("encrypted grid capacity origin")?;
+    assert_eq!(
+        origin.contains_encrypted_source(),
+        Some(true),
+        "an encrypted capacity contributor proves the marker"
+    );
+    assert!(
+        !origin.source_set_complete(),
+        "unobserved ancestors leave the contributor set incomplete"
+    );
     Ok(())
 }
