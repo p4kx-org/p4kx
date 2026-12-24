@@ -230,11 +230,9 @@ fn fields(
                     .sources()
                     .value_with_origins(datum(*value), &[role.origin(), *origin])?,
                 _ => {
-                    let origins: Vec<_> = std::iter::once(role.origin())
-                        .chain(observed.into_iter().map(|(_, origin)| origin))
-                        .collect();
-                    xml.sources()
-                        .value_with_origins(SourceValue::Invalid, &origins)?
+                    let origins = std::iter::once(role.origin())
+                        .chain(observed.into_iter().map(|(_, origin)| origin));
+                    xml.invalid_declaration(origins)?
                 }
             };
             Ok(RadarAudioCell { field, value })

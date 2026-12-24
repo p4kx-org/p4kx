@@ -264,6 +264,12 @@ discovery and membership source positions. An empty group list cannot prove
 absence of membership. Original numeric representations and protected text
 domains remain part of the values.
 
+The [Archive XML queries](../catalog-sdk.md#archive-values-for-xml-documents-and-materials)
+can omit source coordinates and optional inventory registration. Subsumption
+Event ID queries return matching documents without a uniqueness assessment.
+Material reads verify the selected original Entry and payload in both modes.
+Only checked material results expose the document encryption classification.
+
 For authored mission location queries the values-only view projects each
 occurrence directly to its source ordinal and plain content GUID. Computing
 the GUID still requires the original operands and tag resolution. Single-owner

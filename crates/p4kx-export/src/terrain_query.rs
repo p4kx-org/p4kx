@@ -7,7 +7,9 @@ use p4kx_extraction::{Archive, CancelToken};
 
 #[path = "material_surface_query.rs"]
 mod material_surfaces;
-pub use material_surfaces::{MaterialSurface, MaterialSurfaces, read_material_surfaces};
+pub use material_surfaces::{
+    MaterialSurface, MaterialSurfaceValues, MaterialSurfaces, read_material_surfaces,
+};
 
 use super::ArchiveValuesOnly;
 pub use super::geology_asset_query::{

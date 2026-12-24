@@ -10,6 +10,8 @@ use p4kx_extraction::{
     Archive, ArchiveWatch, Build, CancelToken, Entry, FieldOrigin, ProvenanceMode, SourceInventory,
 };
 
+use super::loose_definitions;
+use super::{ArchiveValuesOnly, LooseDefinitionValues};
 use crate::catalog_query_session::checkpoint;
 pub use crate::catalog_read::authored_xml_tree::{
     AuthoredXmlDeclaration, AuthoredXmlElement, AuthoredXmlText,
@@ -89,13 +91,7 @@ pub(crate) fn read_radar_audio_with_provenance_mode(
             archive_inventory_problem: inventory_problem,
             ..ExportLedger::default()
         };
-        let entries = match selection {
-            RadarAudioSelection::All => archive.entries(),
-            RadarAudioSelection::EntryIndex(index) => usize::try_from(index)
-                .ok()
-                .and_then(|index| archive.entries().get(index))
-                .map_or(&[][..], slice::from_ref),
-        };
+        let entries = candidates(archive, selection);
         let table =
             radar_audio_configuration::read(archive, entries, capture, None, cancel, &mut ledger)?;
         let registry = capture.source_uses();
@@ -122,6 +118,33 @@ pub(crate) fn read_radar_audio_with_provenance_mode(
     watch.check()?;
     checkpoint(cancel)?;
     snapshot
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Reads original radar audio configurations.
+    ///
+    /// # Errors
+    /// Returns Archive-change, invalid input or cancellation errors.
+    pub fn read_radar_audio(
+        &self,
+        selection: RadarAudioSelection,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<RadarAudioConfiguration>, CatalogError> {
+        loose_definitions::read_archive_values(self.archive, cancel, |capture, ledger, _| {
+            let entries = candidates(self.archive, selection);
+            radar_audio_configuration::read(self.archive, entries, capture, None, cancel, ledger)
+        })
+    }
+}
+
+fn candidates(archive: &Archive, selection: RadarAudioSelection) -> &[Entry] {
+    match selection {
+        RadarAudioSelection::All => archive.entries(),
+        RadarAudioSelection::EntryIndex(index) => usize::try_from(index)
+            .ok()
+            .and_then(|index| archive.entries().get(index))
+            .map_or(&[][..], slice::from_ref),
+    }
 }
 
 fn directory_origin(

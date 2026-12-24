@@ -325,6 +325,24 @@ pickup and drop-off arrays through the same definition's source arena. It is ava
 generator query and the logical contract query. Bindings point to individual owning orders at all
 authored levels, including contract and sub-contract overrides.
 
+## Archive values for XML documents and materials
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` with the same
+selection and cancellation token as the corresponding free function.
+
+- `read_flare_libraries`, `read_radar_audio` and `read_subsumption_events`
+  return `LooseDefinitionValues<Row>`. Check `failed_entries` for documents
+  that could not be read or projected. An Event ID selects all matching
+  documents and preserves the original event arrays. The checked query
+  also assesses whether the match is unique.
+- `read_material_surfaces(entry_index, cancel)` returns `MaterialSurfaceValues`
+  with the original physical Entry index and ordered material declarations.
+  Empty names and missing attributes remain distinct. A failed read or
+  malformed document returns an error.
+
+These reads verify payloads and report `unassessed` even for empty results.
+Use the checked functions for encryption markers and coverage.
+
 ## Lens flare libraries
 
 Use `catalog_queries::flares::read_flare_libraries` to read the physical rows from

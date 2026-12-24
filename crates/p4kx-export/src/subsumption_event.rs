@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{Archive, CancelToken, Entry, Filter, Guid, SourceValue};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Filter, Guid, SourceValue};
 
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::{EntryCapture, EntryDiagnosis, EntryRead, EntrySourceXml};
@@ -67,7 +67,10 @@ pub(crate) fn visit(
     ledger: &mut ExportLedger,
     mut emit: impl FnMut(SubsumptionEventDocument) -> Result<(), CatalogError>,
 ) -> Result<DatasetAvailability, CatalogError> {
-    ledger.inventory(KIND);
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        ledger.inventory(KIND);
+    }
     let mut available = false;
     let mut unknown = export_archive_health::inventory(archive).is_some();
     for entry in selection.entries {
@@ -92,10 +95,14 @@ pub(crate) fn visit(
             Observation::Projected(row) => {
                 emit(row)?;
                 available = true;
-                source.record(ledger, KIND, SourceDisposition::Projected);
+                if checked {
+                    source.record(ledger, KIND, SourceDisposition::Projected);
+                }
             }
             Observation::OutsideSelection => {
-                source.record(ledger, KIND, SourceDisposition::SkippedAfterRead);
+                if checked {
+                    source.record(ledger, KIND, SourceDisposition::SkippedAfterRead);
+                }
             }
             Observation::Failed(disposition, code) => {
                 unknown = true;
@@ -108,13 +115,7 @@ pub(crate) fn visit(
             }
         }
     }
-    Ok(if available {
-        DatasetAvailability::Available
-    } else if unknown {
-        DatasetAvailability::Unavailable
-    } else {
-        DatasetAvailability::Absent
-    })
+    Ok(DatasetAvailability::from_observation(!unknown, available))
 }
 
 enum Observation {

@@ -5,7 +5,9 @@ use p4kx_extraction::cryxml::{
     SourceAttributePosition, SourceDocument, SourceElement, SourceElementPosition, SourceReadError,
     SourceReadOptions,
 };
-use p4kx_extraction::{SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    FieldOrigin, SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -192,14 +194,44 @@ impl<'read> EntrySourceXml<'read> {
             .collect()
     }
 
+    pub(crate) fn invalid_declaration<'a, T>(
+        &self,
+        origins: impl Iterator<Item = &'a FieldOrigin>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        let sources = self.sources();
+        if !self.entry.collects_evidence() {
+            sources.origin_with_origins(origins, false)?;
+            return Ok(self.project(SourceValue::Invalid, &[]));
+        }
+        let origins = origins.collect::<Vec<_>>();
+        Ok(sources.value_with_origins(SourceValue::Invalid, &origins)?)
+    }
+
+    pub(crate) fn evidence_location(
+        &self,
+        make: impl FnOnce() -> Option<SourceLocation>,
+    ) -> Result<Option<SourceLocation>, CatalogError> {
+        if !self.entry.collects_evidence() {
+            return Ok(None);
+        }
+        Ok(Some(
+            make().ok_or(ExportAccountingError::ConflictingSourceDatum)?,
+        ))
+    }
+
     pub(crate) fn retain<T>(
         &self,
-        location: SourceLocation,
+        location: Option<SourceLocation>,
         value: T,
         role: SourceUseRole,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let source = self.entry.payload_at(location, role)?;
-        Ok(self.project(SourceValue::Present(value), &[source]))
+        let source = if self.entry.collects_evidence() {
+            let at = location.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            Some(self.entry.payload_at(at, role)?)
+        } else {
+            None
+        };
+        Ok(self.project(SourceValue::Present(value), source.as_slice()))
     }
 
     fn project<T>(&self, value: SourceValue<T>, references: &[SourceUse]) -> SourcedValue<T> {
