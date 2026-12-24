@@ -20,7 +20,6 @@ use crate::catalog_v3::reputation_faction_definition::FactionReputationDefinitio
 use crate::catalog_v3::reputation_scope_definition::ScopeDefinition;
 use crate::catalog_v3::reputation_standing_definition::StandingDefinition;
 use crate::source_value_catalog::SourceRecordReference;
-use crate::texts::{TextSources, Texts};
 
 pub use crate::catalog_v3::reputation_context_definition::{
     ContextDefinition as ReputationContextDefinition, ScopeContext as ReputationScopeContext,
@@ -257,11 +256,12 @@ fn with_parsed<T>(
         &[]
     };
     checkpoint(cancel)?;
-    let sources = TextSources::read_languages(archive, selected_languages)?;
+    let localized = entry.localization(archive, selected_languages)?;
+    let sources = localized.sources();
     checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
+    let origins = entry.with_texts(archive, sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
+    let texts = localized.parse()?;
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry);
     let rows = selected.project(forge, &projection, cancel)?;

@@ -858,6 +858,34 @@ Session methods open a parsed view for one request. For consecutive requests,
 call `parsed` once and use that borrowed view to retain the DataForge's layout and lookup indexes.
 Other input payloads use the Archive's configured key when the query reads them.
 
+For a batch of localized reads, use `with_localized_queries` on the same session.
+It reads and indexes the selected languages before entering the callback. A missing
+language remains unavailable. An unreadable selected entry fails preparation even
+when a later query would find no rows. Prefer `parsed` for sparse requests or when
+you need lazy reads.
+
+```rust
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
+
+fn counts(session: &CatalogQuerySession<'_>) -> Result<(usize, usize), CatalogError> {
+    session.with_localized_queries(None, |parsed| {
+        let all = CatalogRecordSelection::All;
+        let makers = parsed.with_manufacturer_names(all, None, |result| result.rows.len())?;
+        let places = parsed.with_mission_location_templates(all, None, |result| result.rows.len())?;
+        Ok((makers, places))
+    })
+}
+```
+
+Contract reads, Ship sources, the part index, localized component definitions,
+manufacturers, mission location templates and reputation can reuse the index when
+their language selection matches. Other selections read their own inputs. Each
+query keeps its own evidence, notes and counters. The scope retains the selected
+text and index until the callback returns, including during concurrent reads.
+The scope checks the Archive and its cancellation token around each query.
+Pass the token to each query as well for checkpoints during long reads.
+
 Use `read_harvestable_provider_presets` or its session method to read
 `harvestableProviderPresets` by GUID, physical Record index or dataset. The query follows the
 provider's actual preset, entity and mining component selectors. It reads no localization,

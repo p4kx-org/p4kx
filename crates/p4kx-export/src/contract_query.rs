@@ -15,7 +15,6 @@ use crate::catalog_query_session::{
 };
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
-use crate::texts::{TextSources, Texts};
 
 #[path = "contract_board_query.rs"]
 mod board_query;
@@ -297,11 +296,12 @@ fn read_parsed<T>(
         cancel,
     )?;
     let requested = if plan.has_rows { languages } else { &[] };
-    let sources = TextSources::read_languages(archive, requested)?;
+    let localized = entry.localization(archive, requested)?;
+    let sources = localized.sources();
     checkpoint(cancel)?;
-    origins.attach_texts(archive, &sources)?;
+    origins.attach_texts(archive, sources)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
+    let texts = localized.parse()?;
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry);
     let projected = read::read(forge, &projection, plan, retention, cancel)?;

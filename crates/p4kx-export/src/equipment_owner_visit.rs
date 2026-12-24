@@ -219,18 +219,18 @@ impl Query<'_> {
             let sources = if let Some(sources) = source_cache.get() {
                 sources
             } else {
-                let sources = TextSources::read_languages(self.archive, languages)?;
+                let sources = self.entry.localization(self.archive, languages)?;
                 source_cache.get_or_init(|| sources)
             };
             checkpoint(self.cancel)?;
             let texts = if let Some(texts) = text_cache.get() {
                 texts
             } else {
-                let texts = Texts::parse(sources)?;
+                let texts = sources.parse()?;
                 text_cache.get_or_init(|| texts)
             };
             let inputs = OwnerInputs {
-                sources,
+                sources: sources.sources(),
                 texts,
                 options: &options,
                 languages,

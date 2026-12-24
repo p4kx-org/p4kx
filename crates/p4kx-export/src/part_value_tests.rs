@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{
     CancelToken, CatalogError, CatalogRecordSelection, ItemDefinitionSelection, Language,
-    PartIndexEntry, TestResult, fixture, with_parts,
+    PartIndexEntry, TestResult, fixture, with_part_session, with_parts,
 };
 use crate::catalog_queries::part_index::PartValue;
 
@@ -122,6 +122,46 @@ fn values_preserve_selection_aliases_locales_and_checked_retries() -> TestResult
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn localized_scope_preserves_checked_and_plain_parts() -> TestResult {
+    let languages = [Language::English, Language::German, Language::French];
+    with_part_session(&fixture::database(), &languages, |session| {
+        let selection = ItemDefinitionSelection::Records(CatalogRecordSelection::All);
+        let mut expected = Vec::new();
+        let baseline = session.parsed(None)?.visit_part_index::<CatalogError>(
+            selection,
+            None,
+            |index, part| {
+                expected.push(checked(index, part));
+                Ok(())
+            },
+        )?;
+        assert_eq!(expected.len(), 3);
+        session.with_localized_queries(None, |parsed| -> TestResult {
+            let mut rows = Vec::new();
+            let plain_summary = parsed.values_only().visit_part_index::<CatalogError>(
+                selection,
+                None,
+                |index, part| {
+                    rows.push(plain(index, part));
+                    Ok(())
+                },
+            )?;
+            assert_eq!(rows, expected);
+            assert_eq!(plain_summary.owner_count, baseline.owner_count());
+            rows.clear();
+            let summary =
+                parsed.visit_part_index::<CatalogError>(selection, None, |index, part| {
+                    rows.push(checked(index, part));
+                    Ok(())
+                })?;
+            assert_eq!(rows, expected);
+            assert_eq!(summary.coverage(), baseline.coverage());
+            Ok(())
+        })
+    })
 }
 
 #[test]
