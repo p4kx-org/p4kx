@@ -26,6 +26,8 @@ pub use board_query::{
 
 #[path = "contract_board_index.rs"]
 mod board_index;
+#[path = "contract_summaries_with_ship_spawns.rs"]
+mod contract_summaries_with_ship_spawns;
 #[path = "contract_query_coverage.rs"]
 mod coverage;
 #[path = "contract_query_dependencies.rs"]
@@ -58,6 +60,7 @@ mod survey;
 
 pub use crate::mission_intros::CompletionRequirement;
 pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
+pub use contract_summaries_with_ship_spawns::ContractSummariesWithShipSpawns;
 pub use key::{ContractKey, with_contract, with_contract_from};
 pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};
 pub use summary::{
@@ -250,6 +253,27 @@ struct QueryOutput<'source> {
 struct QueryRequest {
     selection: plan::Lookup,
     retention: read::Retention,
+}
+
+impl QueryRequest {
+    fn project<T>(
+        self,
+        parsed: &ParsedCatalogQueries<'_>,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(QueryOutput<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        parsed.project(cancel, |archive, entry, forge| {
+            read_parsed(
+                archive,
+                entry,
+                forge,
+                self,
+                parsed.languages(),
+                cancel,
+                inspect,
+            )
+        })
+    }
 }
 
 fn read_parsed<T>(

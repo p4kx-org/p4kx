@@ -29,6 +29,9 @@ mod prefix;
 #[path = "contract_query_retry_tests.rs"]
 mod retry;
 
+#[path = "contract_ship_encounter_tests.rs"]
+mod ship_encounters;
+
 const FAILED: u32 = 0;
 const RETAINED: u32 = 4;
 
