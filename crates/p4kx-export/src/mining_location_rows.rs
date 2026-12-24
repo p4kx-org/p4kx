@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use p4kx_extraction::{CancelToken, Record, SourcedValue, TreeBuilder};
+use p4kx_extraction::{CancelToken, EvidenceMode, Record, SourcedValue, TreeBuilder};
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
@@ -49,7 +49,7 @@ pub(super) fn place_starmap<'source>(
             coverage.unreadable_record_bodies += 1;
             continue;
         };
-        let admission = RecordObservation::capture(input, &record)?;
+        let admission = RecordObservation::project(input, &record)?;
         let (authored, notes) =
             starmap_object_definition::read_navigation(&tree, &projection, &admission, cancel)?;
         coverage.unreadable_text_fields += authored.unreadable_name_fields;
@@ -72,7 +72,11 @@ impl PlacedObject<'_> {
         origins: &CatalogOrigins,
     ) -> Result<MiningStarmapObject, CatalogError> {
         let row = self.object;
-        let proof = PlacementBinding::new(&origins.uses, row.placement_proof.as_ref())?;
+        let placement = match origins.uses.evidence_mode() {
+            EvidenceMode::Checked => row.placement_proof.as_ref(),
+            EvidenceMode::ValuesOnly => None,
+        };
+        let proof = PlacementBinding::new(&origins.uses, placement)?;
         Ok(MiningStarmapObject {
             source: self.source,
             name: row.name,

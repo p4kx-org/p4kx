@@ -5,11 +5,12 @@ use std::collections::HashSet;
 use std::slice;
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForge, DataForgeEntry, Language, Record, TreeBuilder,
+    Archive, CancelToken, DataForge, DataForgeEntry, EvidenceMode, Language, Record, TreeBuilder,
 };
 
 use super::original_input::OriginalCatalogInput;
-use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
+use crate::catalog_projection::CatalogProjection;
+use crate::catalog_queries::ValuesOnly;
 use crate::catalog_query_session::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries,
     checkpoint,
@@ -22,12 +23,15 @@ use crate::entity_selection::{self, Selected};
 use crate::harvest_locations::{HarvestSurvey, Objects};
 use crate::mining_locations::{
     HarvestableProviderPreset, MineableComposition, MineableElement, MiningLocationCoverage,
-    MiningLocationOptions, MiningLocationSnapshot, MiningStarmapObject,
+    MiningLocationOptions, MiningLocationSnapshot, MiningLocationValues, MiningStarmapObject,
 };
 use crate::record_observation::RecordObservation;
 use crate::starmap_containers::Placements;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
+
+#[path = "mining_location_projection.rs"]
+mod projection;
+use projection::MiningProjection;
 
 #[path = "mining_location_rows.rs"]
 mod rows;
@@ -100,14 +104,44 @@ impl ParsedCatalogQueries<'_> {
         &self,
         options: MiningLocationOptions<'_>,
     ) -> Result<MiningLocationSnapshot, CatalogError> {
-        let languages = if self.languages().contains(&options.language) {
-            slice::from_ref(&options.language)
-        } else {
-            &[]
-        };
+        let languages = self.mining_languages(&options.language);
         self.project(options.cancel, |archive, entry, forge| {
             read_archive(archive, entry, forge, options, languages)
         })
+    }
+
+    fn mining_languages<'request>(&self, language: &'request Language) -> &'request [Language] {
+        if self.languages().contains(language) {
+            slice::from_ref(language)
+        } else {
+            &[]
+        }
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads mining definitions and placements without assessing field origins or dependencies.
+    /// The result cannot certify a complete placement inventory.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn read_mining_locations(
+        &self,
+        options: MiningLocationOptions<'_>,
+    ) -> Result<MiningLocationValues, CatalogError> {
+        let languages = self.parsed.mining_languages(&options.language);
+        self.parsed
+            .project(options.cancel, |archive, entry, forge| {
+                let rows = MiningProjection::read(
+                    archive,
+                    entry,
+                    forge,
+                    options,
+                    languages,
+                    EvidenceMode::ValuesOnly,
+                )?;
+                Ok(rows.values(archive, options.language))
+            })
     }
 }
 
@@ -118,55 +152,15 @@ fn read_archive(
     options: MiningLocationOptions<'_>,
     languages: &[Language],
 ) -> Result<MiningLocationSnapshot, CatalogError> {
-    let cancel = options.cancel;
-    let sources = TextSources::read_languages(archive, languages)?;
-    let texts = Texts::parse(&sources)?;
-    let origins = entry.with_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry);
-    let mut coverage = MiningLocationCoverage {
-        language_available: sources.entry(options.language).is_some(),
-        archive_inventory_incomplete: crate::export_archive_health::inventory(archive).is_some(),
-
-        ..MiningLocationCoverage::default()
-    };
-    let DefinitionRows {
-        mineable_elements,
-        mineable_compositions,
-        harvestable_provider_presets,
-        starmap_records,
-    } = DefinitionRows::read(&input, &projection, cancel, &mut coverage)?;
-    let resource_types =
-        resource_rows::read(&projection, &mineable_elements, cancel, &mut coverage)?;
-    let world = read_world(
+    let rows = MiningProjection::read(
         archive,
-        &input,
-        &projection,
-        starmap_records,
-        &harvestable_provider_presets,
+        entry,
+        forge,
         options,
-        &mut coverage,
+        languages,
+        EvidenceMode::Checked,
     )?;
-    let text_rows = projection.finish_rows()?;
-    let public_names = text_rows.public_names.into_iter().map(Into::into).collect();
-    let game_texts = text_rows.game_texts.into_iter().map(Into::into).collect();
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    Ok(MiningLocationSnapshot {
-        build: archive.build().cloned(),
-        language: options.language,
-        mineable_elements,
-        mineable_compositions,
-        harvestable_provider_presets,
-        harvestable_locations: world.locations.logical,
-        harvestable_occurrences: world.locations.physical,
-        starmap_objects: world.starmap_objects,
-        resource_types,
-        public_names,
-        game_texts,
-        source_inventory,
-        coverage,
-    })
+    rows.checked(archive, options.language, options.cancel)
 }
 
 struct WorldRows {
@@ -219,19 +213,19 @@ fn read_world<'source>(
     })
 }
 #[derive(Default)]
-struct DefinitionRows<'source> {
+struct DefinitionRows {
     mineable_elements: Vec<MineableElement>,
     mineable_compositions: Vec<MineableComposition>,
     harvestable_provider_presets: Vec<HarvestableProviderPreset>,
-    starmap_records: Vec<Record<'source>>,
 }
 
-impl<'source> DefinitionRows<'source> {
-    fn read(
+impl DefinitionRows {
+    fn read<'source>(
         input: &'source OriginalCatalogInput<'source, 'source>,
         projection: &CatalogProjection<'_, 'source>,
         cancel: Option<&CancelToken>,
         coverage: &mut MiningLocationCoverage,
+        starmap_records: &mut Vec<Record<'source>>,
     ) -> Result<Self, CatalogError> {
         let mut out = Self::default();
         let mut trees = TreeBuilder::new();
@@ -247,14 +241,14 @@ impl<'source> DefinitionRows<'source> {
                 }
             };
             if kind == Kind::StarmapObjects {
-                out.starmap_records.push(record);
+                starmap_records.push(record);
                 continue;
             }
             let Ok(tree) = trees.build(&record) else {
                 coverage.unreadable_record_bodies += 1;
                 continue;
             };
-            let admission = RecordObservation::capture(input, &record)?;
+            let admission = RecordObservation::project(input, &record)?;
             match kind {
                 Kind::MineableElements => {
                     let (row, notes) =

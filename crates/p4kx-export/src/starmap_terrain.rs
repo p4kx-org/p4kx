@@ -7,11 +7,11 @@ use std::collections::HashMap;
 
 use p4kx_extraction::{Archive, SourceUse, SourceUseRole, SourceValue};
 
-use crate::CatalogError;
 use crate::catalog_read::original::{EntryXml, XmlAttributeSource};
 use crate::starmap_index::Index;
 use crate::starmap_parse::{Body, Child};
 use crate::starmap_xml::{self, Node};
+use crate::{CatalogError, ExportAccountingError};
 
 const FIELD: &str = "planetRadius";
 
@@ -93,7 +93,10 @@ impl Radius {
             }));
         };
         inputs.push(file.descriptor_selector()?);
-        let terrain = &file.terrain;
+        let terrain = file
+            .terrain
+            .as_ref()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         for source in &terrain.declarations {
             inputs.push(source.observe(SourceUseRole::Conversion)?);
         }

@@ -12,6 +12,7 @@ use p4kx_testkit::{
 use serde_json::Value;
 
 use super::super::tests as reader_tests;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use crate::mining_locations::{MiningLocationOptions, MiningStarmapObject};
 use crate::{CatalogOptions, build_catalog};
 
@@ -47,6 +48,47 @@ fn authored_and_placement_parents_match_their_distinct_catalog_sources() -> Test
         [child.parent.origin(), child.placed_under_guid.origin()],
     );
     Ok(())
+}
+
+#[test]
+fn values_preserve_parent_targets_and_selected_entity_name() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = archive(&folder.path().join("Data.p4k"))?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let options = MiningLocationOptions::new(Language::English, None);
+    let checked = parsed.read_mining_locations(options)?;
+    let values = parsed.values_only().read_mining_locations(options)?;
+    let child = values
+        .starmap_objects
+        .iter()
+        .find(|row| row.source.record_index.value() == Some(&2))
+        .ok_or("physical child")?;
+    let parent = child.parent.value().ok_or("authored parent")?;
+    assert_eq!(
+        parent.target_record_index().value(),
+        Some(&0),
+        "original parent"
+    );
+    assert_eq!(
+        child.entity_name.value().map(String::as_str),
+        Some("PlacedChild"),
+        "selected name"
+    );
+    assert_eq!(
+        child
+            .placed_under_guid
+            .value()
+            .map(ToString::to_string)
+            .as_deref(),
+        Some(PHYSICAL_GUID),
+        "enclosing parent"
+    );
+    reader_tests::check_world(&checked, &values)
 }
 
 fn compare_parents(child: &MiningStarmapObject, catalog: &Value) -> TestResult {
@@ -121,7 +163,7 @@ fn archive(path: &Path) -> TestResult<Archive> {
     let root = format!(
         r#"<ObjectContainer><ChildObjectContainers>
         <Child starMapRecord="{PHYSICAL_GUID}" pos="10,0,0"><ChildObjectContainers>
-        <Child starMapRecord="{CHILD_GUID}" pos="1,0,0"/>
+        <Child starMapRecord="{CHILD_GUID}" entityName="PlacedChild" pos="1,0,0"/>
         </ChildObjectContainers></Child>
         </ChildObjectContainers></ObjectContainer>"#,
     );

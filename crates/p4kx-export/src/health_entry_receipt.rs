@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use p4kx_assembly::{LoadoutFileError, LoadoutFileRead};
 use p4kx_extraction::{
-    Archive, Entry, Guid, SourceLocation, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+    Archive, Entry, EvidenceMode, Guid, SourceLocation, SourceUse, SourceUseRole, SourceValue,
+    SourcedValue,
 };
 
 use super::health_entry_frame::{EntryCapture, EntryFrame};
@@ -316,6 +317,10 @@ impl EntryReceipt {
             .inner
             .as_ref()
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let sources = capture.source_uses();
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(sources.value(SourceValue::Present(matched.guid), &[], false));
+        }
         let location = |range: std::ops::Range<u64>, field: &str| SourceLocation::Subresource {
             namespace: "socHarvestPreset".to_owned(),
             indices: vec![range.start, range.end],
@@ -325,9 +330,7 @@ impl EntryReceipt {
             inner.payload_at(location(matched.key, "key"), SourceUseRole::Selector)?,
             inner.payload_at(location(matched.value, "guid"), SourceUseRole::Payload)?,
         ];
-        Ok(capture
-            .source_uses()
-            .value(SourceValue::Present(matched.guid), &uses, true))
+        Ok(sources.value(SourceValue::Present(matched.guid), &uses, true))
     }
 
     pub(crate) fn soc_tag_id(

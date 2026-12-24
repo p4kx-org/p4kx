@@ -135,6 +135,12 @@ the original examples for rejected declarations. They skip optional field
 inspections, relative origin maps and dependency coverage lists. A contract's
 completion requirement state remains independent of source-set completeness.
 
+Mining location previews retain physical occurrence keys, parent links,
+selected translations and observed failures. They skip route attribution,
+directory absence proofs and the inventory receipt. An unresolved external
+target stays unavailable. Only a checked read can certify that a missing
+target is absent from an intact directory.
+
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry

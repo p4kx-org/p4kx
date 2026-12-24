@@ -66,7 +66,7 @@ pub(super) fn read(
     } else {
         (None, None)
     };
-    let mut file = ContainerFile::from_xml(&xml, files.capture)?;
+    let mut file = ContainerFile::from_xml(&xml, files.capture, bounds.scope.placement_evidence())?;
     if bounds.scope.reads_location_physics() {
         file.location_physics = crate::location_physics::read(
             read,

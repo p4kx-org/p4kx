@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 
-use p4kx_extraction::{Archive, CancelToken, SourceUse};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, SourceUse};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 use super::{
@@ -104,9 +104,12 @@ pub(crate) fn read_all_scoped(
         children: children.map(AtomicUsize::new),
         location_grid_paths: OnceLock::new(),
         scope,
-        directory: capture
-            .source_uses()
-            .observe_root_directory_paths(archive)?,
+        directory: match scope.placement_evidence() {
+            EvidenceMode::Checked => capture
+                .source_uses()
+                .observe_root_directory_paths(archive)?,
+            EvidenceMode::ValuesOnly => None,
+        },
     };
     let mut observed = Read::new(scope, bounds.directory.as_ref());
     let mut pending = HashSet::new();
@@ -116,12 +119,10 @@ pub(crate) fn read_all_scoped(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
+    let ordered =
+        matches!(scope, DescriptorScope::Harvest { .. }) && children.is_some_and(|limit| limit > 0);
     while !frontier.is_empty() && !cancel.is_some_and(CancelToken::is_cancelled) {
-        let read: Vec<_> = frontier
-            .par_iter()
-            .filter(|_| !cancel.is_some_and(CancelToken::is_cancelled))
-            .map(|&entry| parse(archive, index, entry, &bounds, capture).map(|read| (entry, read)))
-            .collect::<Result<_, _>>()?;
+        let read = parse_frontier(archive, index, &bounds, capture, &mut frontier, ordered)?;
         let external = external_sources::next_sources(
             read.iter().map(|(_, descriptor)| &descriptor.body),
             index,
@@ -144,4 +145,34 @@ pub(crate) fn read_all_scoped(
         failed_links::completed(&pending, cancel)?;
     }
     Ok(observed)
+}
+
+fn parse_frontier(
+    archive: &Archive,
+    index: &Index<'_>,
+    bounds: &Bounds<'_>,
+    capture: &EntryCapture<'_>,
+    frontier: &mut [usize],
+    ordered: bool,
+) -> Result<Vec<(usize, DescriptorRead)>, CatalogError> {
+    let active = |_: &usize| !bounds.cancel.is_some_and(CancelToken::is_cancelled);
+    let read_entry =
+        |entry| parse(archive, index, entry, bounds, capture).map(|read| (entry, read));
+    // A shared positive Child quota needs a stable winner across descriptors.
+    if ordered {
+        frontier.sort_unstable();
+        frontier
+            .iter()
+            .copied()
+            .filter(active)
+            .map(read_entry)
+            .collect()
+    } else {
+        frontier
+            .par_iter()
+            .copied()
+            .filter(active)
+            .map(read_entry)
+            .collect()
+    }
 }

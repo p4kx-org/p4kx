@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, CancelToken, Guid, SourceUse, SourcedValue};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, Guid, SourceUse, SourcedValue};
 
 use crate::catalog_queries::starmap::{ContainerPlacementEvent, ContainerPlacementRowCounts};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
@@ -366,8 +366,13 @@ impl System<'_> {
                 proof: PlacementProof {
                     root: Arc::clone(&self.root),
                     last: Arc::clone(last),
-                    radius: Radius::resolve(child, self.archive, self.index, self.bodies)?
-                        .map(Arc::new),
+                    radius: if matches!(self.rows, PlacementRows::Harvest(_))
+                        && self.capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly
+                    {
+                        None
+                    } else {
+                        Radius::resolve(child, self.archive, self.index, self.bodies)?.map(Arc::new)
+                    },
                 },
             },
         ));

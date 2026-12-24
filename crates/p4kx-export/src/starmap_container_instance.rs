@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUse, SourceUseRole, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -21,7 +21,7 @@ pub(crate) struct ContainerFile {
     reference: SourcedValue<PhysicalEntryRef>,
     path: SourcedValue<HealthText>,
     root: XmlNodeSource,
-    pub(crate) terrain: Terrain,
+    pub(crate) terrain: Option<Terrain>,
     pub(crate) location_physics: crate::location_physics::GridRead,
 }
 
@@ -37,6 +37,7 @@ impl ContainerFile {
     pub(crate) fn from_xml(
         xml: &EntryXml<'_, '_, '_>,
         capture: &EntryCapture<'_>,
+        evidence: EvidenceMode,
     ) -> Result<Self, CatalogError> {
         let receipt = xml.containing_entry()?;
         let sources = capture.source_uses();
@@ -44,7 +45,9 @@ impl ContainerFile {
             reference: receipt.physical_reference(capture)?.into_cell(sources),
             path: receipt.physical_path()?.into_cell(sources),
             root: xml.node_source(xml.root())?,
-            terrain: Terrain::read(xml)?,
+            terrain: (evidence == EvidenceMode::Checked)
+                .then(|| Terrain::read(xml))
+                .transpose()?,
             location_physics: crate::location_physics::GridRead::Unavailable,
         })
     }

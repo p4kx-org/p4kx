@@ -11,6 +11,7 @@ use p4kx_testkit::{
 use serde_json::Value;
 
 use super::super::tests as reader_tests;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use crate::mining_locations::{
     MiningLocationOptions, MiningLocationSnapshot, MiningResourceType, read_mining_locations,
 };
@@ -25,7 +26,7 @@ const ELEMENT: u128 = 0x6;
 #[test]
 fn resource_dependencies_match_canonical_rows_and_close_both_display_names() -> TestResult {
     let folder = tempfile::tempdir()?;
-    let archive = archive(&folder.path().join("Data.p4k"), true)?;
+    let archive = archive(&folder.path().join("Data.p4k"), Some(ORE))?;
     let snapshot = reader_tests::read_with_full_provenance(
         &archive,
         MiningLocationOptions::new(Language::English, None),
@@ -36,6 +37,34 @@ fn resource_dependencies_match_canonical_rows_and_close_both_display_names() -> 
     )?;
     let catalog: Value = serde_json::from_slice(built.json())?;
     check_dependencies(&snapshot, &catalog)?;
+    Ok(())
+}
+
+#[test]
+fn values_keep_ore_and_refined_names_and_report_dangling_links() -> TestResult {
+    const MISSING: u128 = 0xff;
+    let folder = tempfile::tempdir()?;
+    for (target, expected) in [(ORE, 0), (MISSING, 1)] {
+        let path = folder.path().join(format!("{target}.p4k"));
+        let archive = archive(&path, Some(target))?;
+        let languages = CatalogLanguageSelection::Selected(&[Language::English]);
+        let session = CatalogQuerySession::open(&archive, languages, None)?;
+        let parsed = session.parsed(None)?;
+        let options = MiningLocationOptions::new(Language::English, None);
+        let checked = parsed.read_mining_locations(options)?;
+        let values = parsed.values_only().read_mining_locations(options)?;
+        assert_eq!(
+            checked.coverage.unresolved_resource_links, expected,
+            "checked"
+        );
+        assert_eq!(values.issues.unresolved_resource_links, expected, "values");
+        if target == ORE {
+            assert_eq!(values.resource_types.len(), 2, "ore and refined product");
+            assert_eq!(values.public_names.len(), 2, "both localized names");
+        }
+        reader_tests::markers::check(&checked.resource_types, &values.resource_types)?;
+        reader_tests::markers::check(&checked.public_names, &values.public_names)?;
+    }
     Ok(())
 }
 
@@ -139,7 +168,7 @@ fn check_row(
 #[test]
 fn no_element_resource_link_produces_no_resource_names() -> TestResult {
     let folder = tempfile::tempdir()?;
-    let archive = archive(&folder.path().join("Data.p4k"), false)?;
+    let archive = archive(&folder.path().join("Data.p4k"), None)?;
     let snapshot = read_mining_locations(
         &archive,
         MiningLocationOptions::new(Language::English, None),
@@ -166,9 +195,9 @@ fn no_element_resource_link_produces_no_resource_names() -> TestResult {
     Ok(())
 }
 
-fn archive(path: &Path, linked: bool) -> TestResult<Archive> {
+fn archive(path: &Path, target: Option<u128>) -> TestResult<Archive> {
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", dataforge(linked)))
+        .entry(TestEntry::stored("Data/Game2.dcb", dataforge(target)))
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             b"ore=Fixture ore\nrefined=Fixture refined\nunreached=Unreached resource\n",
@@ -177,7 +206,7 @@ fn archive(path: &Path, linked: bool) -> TestResult<Archive> {
     Ok(Archive::open(path)?)
 }
 
-fn dataforge(linked: bool) -> Vec<u8> {
+fn dataforge(target: Option<u128>) -> Vec<u8> {
     let resource = TestStruct::new("ResourceType")
         .field("displayName", TestType::Locale)
         .field(
@@ -194,8 +223,8 @@ fn dataforge(linked: bool) -> Vec<u8> {
         "MineableElement.Fixture",
         "libs/foundry/records/mining/mineableelements/fixture.xml",
     );
-    if linked {
-        source = source.value("resourceType", TestValue::Reference(ORE));
+    if let Some(target) = target {
+        source = source.value("resourceType", TestValue::Reference(target));
     }
     DataForgeBuilder::new()
         .version(8)

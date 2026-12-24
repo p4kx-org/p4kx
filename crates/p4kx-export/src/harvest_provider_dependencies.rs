@@ -75,6 +75,21 @@ pub struct HarvestMiningParams {
     pub global_params: RecordLink,
 }
 
+impl HarvestMiningParams {
+    fn has_failed_link(&self) -> bool {
+        [&self.composition, &self.global_params]
+            .into_iter()
+            .any(|link| {
+                matches!(
+                    link.state(),
+                    SourceValueState::Unreadable
+                        | SourceValueState::Invalid
+                        | SourceValueState::Unsupported
+                )
+            })
+    }
+}
+
 /// Intrinsic entity bodies admitted within a single projection input.
 #[derive(Default)]
 pub(crate) struct ProviderDependencies {
@@ -196,7 +211,7 @@ impl ProviderDependencies {
             .record(index)
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let found = if let Ok(tree) = TreeBuilder::new().build(&record) {
-            let admission = RecordObservation::capture(input, &record)?;
+            let admission = RecordObservation::project(input, &record)?;
             let (observed, details) = PreparedDefinition::read_original(
                 &tree,
                 input,
@@ -212,12 +227,20 @@ impl ProviderDependencies {
                     })
                 },
             )?;
-            if !details.is_empty() {
+            let parameters = observed.into_definition();
+            let failed = if input.collects_field_diagnostics() {
+                !details.is_empty()
+            } else {
+                parameters
+                    .value()
+                    .is_some_and(HarvestMiningParams::has_failed_link)
+            };
+            if failed {
                 self.unreadable(format!(
                     "entity Record {index} has unreadable mining parameter fields"
                 ))?;
             }
-            observed.into_definition()
+            parameters
         } else {
             self.unreadable(format!("entity Record {index} cannot be read"))?;
             input

@@ -20,7 +20,7 @@ use crate::texts::TextSources;
 /// Results cannot establish complete dependencies or unencrypted inputs.
 #[must_use]
 pub struct ValuesOnly<'query, 'session> {
-    pub(super) parsed: &'query ParsedCatalogQueries<'session>,
+    pub(in crate::build) parsed: &'query ParsedCatalogQueries<'session>,
 }
 
 impl<'session> ParsedCatalogQueries<'session> {
@@ -115,7 +115,7 @@ impl<'source, Row, Dependencies> Batch<'source, Row, Dependencies> {
     }
 }
 
-pub(super) fn origins(
+pub(in crate::build) fn origins(
     mode: EvidenceMode,
     archive: &Archive,
     entry: CatalogQuerySource<'_>,

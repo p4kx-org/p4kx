@@ -190,7 +190,7 @@ fn fallback<'source>(
             selection,
         ));
     };
-    let admission = RecordObservation::capture(input, &record)?;
+    let admission = RecordObservation::project(input, &record)?;
     let (prepared, _) =
         PreparedDefinition::read_original(&tree, input, &admission, cancel, |_, fields, notes| {
             link(&fields, "entityClass", notes)
