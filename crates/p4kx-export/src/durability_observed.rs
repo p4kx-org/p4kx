@@ -290,11 +290,13 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         let owner = self
             .owner
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        notes.push(
-            self.variant_note(owner, self.structure()?, |source_type, field| {
-                FieldError::RetainedVariant { source_type, field }
-            })?,
-        );
+        let structure = self.structure()?;
+        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
+        notes.push(self.variant_note(owner, structure, |source_type, field| {
+            FieldError::RetainedVariant { source_type, field }
+        })?);
         Ok(())
     }
 

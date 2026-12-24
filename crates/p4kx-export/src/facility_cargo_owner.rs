@@ -34,7 +34,8 @@ impl OwnerComponents {
         let Value::Array(slots) = fact.value() else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
-        let mut selectors = vec![fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?];
+        let mut selectors = Vec::new();
+        fact.push_selector(OriginalValuePart::Value, &mut selectors)?;
         let storage = Self::select_storage(originals, slots, &mut selectors)?;
         let origin = originals
             .sources()
@@ -60,9 +61,7 @@ impl OwnerComponents {
             let fact = originals.fact(slot)?;
             match slot {
                 Value::Struct(component) => {
-                    selectors.push(
-                        fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
-                    );
+                    fact.push_selector(OriginalValuePart::ConcreteType, selectors)?;
                     let source_type = component.type_name();
                     if source_type == inventory_owner_storage::ITEM_COMPONENT {
                         if storage.replace(ordinal).is_some() {
@@ -81,8 +80,7 @@ impl OwnerComponents {
                     }
                 }
                 Value::Null => {
-                    selectors
-                        .push(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+                    fact.push_selector(OriginalValuePart::Value, selectors)?;
                 }
                 _ => {
                     selectors
@@ -96,11 +94,9 @@ impl OwnerComponents {
         }
         if !grid {
             let item_type = attachment_type.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            selectors.push(
-                originals
-                    .fact(item_type)?
-                    .observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
-            );
+            originals
+                .fact(item_type)?
+                .push_selector(OriginalValuePart::Value, selectors)?;
         }
         Ok(storage.map_or(StorageSelection::Missing, StorageSelection::Unique))
     }

@@ -78,13 +78,12 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
         &self,
         index: u16,
     ) -> Result<(Result<&str, ValueError>, Option<SourceUse>), CatalogError> {
-        if self.origins.uses.evidence_mode() == EvidenceMode::ValuesOnly
-            && let Some(name) = self.struct_name(index)
-        {
+        let checked = self.origins.uses.evidence_mode() == EvidenceMode::Checked;
+        if !checked && let Some(name) = self.struct_name(index) {
             return Ok((Ok(name), None));
         }
         let (name, observed) = self.declared_struct_name(index, SourceUseRole::Selector)?;
-        Ok((name, Some(observed)))
+        Ok((name, checked.then_some(observed)))
     }
 
     /// Reads the actual name of a declared original Enum target.
@@ -96,7 +95,8 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
             Some(declaration) => declaration_name(declaration.name())?,
             None => Err(ValueError::UnknownEnum { index }),
         };
-        if name.is_ok() && self.origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        let checked = self.origins.uses.evidence_mode() == EvidenceMode::Checked;
+        if name.is_ok() && !checked {
             return Ok((name, None));
         }
         let used = self.declaration_name_use(
@@ -105,7 +105,7 @@ impl<'read, 'source> OriginalCatalogInput<'read, 'source> {
             SourceUseRole::Selector,
             name.is_ok(),
         )?;
-        Ok((name, Some(used)))
+        Ok((name, checked.then_some(used)))
     }
 
     fn declaration_name_use(

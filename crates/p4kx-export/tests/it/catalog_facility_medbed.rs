@@ -35,6 +35,51 @@ fn medbed_configuration_and_tier_sources_join_at_their_original_occurrences() ->
 }
 
 #[test]
+fn facility_values_keep_selected_injury_translations_unassessed() -> TestResult {
+    let (_directory, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
+    let languages = [Language::German];
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&languages),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::RecordIndex(0);
+    parsed
+        .values_only()
+        .with_facilities(selection, None, |values| -> TestResult {
+            assert_eq!(values.requested_languages, languages, "requested languages");
+            assert_eq!(
+                values.available_languages, languages,
+                "available translations"
+            );
+            let labels = serde_json::to_value(values.game_texts)?;
+            let translations = proof::at(&labels, "/0/translations/value")?;
+            assert_eq!(
+                translations.as_object().ok_or("language map")?.len(),
+                1,
+                "only the requested translation"
+            );
+            let label = proof::at(translations, "/de/sourceText")?;
+            assert_eq!(
+                proof::at(label, "/value")?,
+                "Gemeinsamer Text",
+                "injury label"
+            );
+            assert_eq!(
+                proof::at(label, "/evidence")?,
+                "unassessed",
+                "origin status"
+            );
+            assert!(
+                label.get("containsEncryptedSource").is_none(),
+                "no encryption assessment"
+            );
+            Ok(())
+        })?
+}
+
+#[test]
 fn facility_sessions_resolve_only_requested_injury_translations() -> TestResult {
     let (_directory, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;

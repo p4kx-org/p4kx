@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, CancelToken, CanonicalReadObserver, DataForge, DataForgeEntry, Filter, Language,
+    Archive, CancelToken, CanonicalReadObserver, DataForge, DataForgeEntry, EvidenceMode, Filter,
+    Language, SourceUses,
 };
 
+use super::batch::{self, Batch};
 use super::owner_groups::OwnerGroups;
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
@@ -17,6 +19,7 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
 };
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
@@ -99,6 +102,24 @@ impl<'query> Query<'query> {
         item_filter: Option<&Filter>,
         inspect: impl for<'source> FnOnce(EquipmentSnapshot<'source, P::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
+        self.project::<P, T>(
+            EvidenceMode::Checked,
+            observer,
+            item_filter,
+            |batch, uses| Ok(inspect(batch.checked(self.archive, uses, self.cancel)?)),
+        )
+    }
+
+    pub(super) fn project<P: Projector, T>(
+        &self,
+        mode: EvidenceMode,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+        item_filter: Option<&Filter>,
+        finish: impl for<'source> FnOnce(
+            Batch<'source, P::Row<'source>>,
+            &SourceUses,
+        ) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
         let mut groups = self.owner_groups(P::FAMILY, observer, item_filter)?;
         let requested = self.requested(P::FAMILY);
         // A Medical Bed may first occur after several groups of unrelated facilities.
@@ -119,7 +140,7 @@ impl<'query> Query<'query> {
         let item_projection = matches!(P::FAMILY, Family::Items | Family::ItemSources);
         let sources = self.text_sources(P::FAMILY, !owners.is_empty(), selected_languages)?;
         checkpoint(self.cancel)?;
-        let origins = self.entry.with_texts(self.archive, &sources)?;
+        let origins = batch::origins(mode, self.archive, self.entry, &sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
         let texts = Texts::parse(&sources)?;
         let registry = CatalogTextRegistry::default();
@@ -136,12 +157,11 @@ impl<'query> Query<'query> {
             .map_or_else(Default::default, |rows| {
                 (rows.public_names, rows.game_texts)
             });
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(EquipmentSnapshot {
-            build: self.archive.build().cloned(),
-            availability: P::FAMILY.availability(self.forge, rows.len()),
-            rows,
+        let batch = Batch {
+            table: CatalogTable {
+                availability: P::FAMILY.availability(self.forge, rows.len()),
+                rows,
+            },
             public_names,
             game_texts,
             requested_languages: requested.to_vec(),
@@ -151,10 +171,10 @@ impl<'query> Query<'query> {
                 .filter(|language| sources.entry(*language).is_some())
                 .collect(),
             localization_notes: texts.notes().to_vec(),
-            source_inventory,
             coverage,
-            dependency_coverage: (),
-        }))
+            dependencies: (),
+        };
+        finish(batch, &origins.uses)
     }
 
     pub(super) fn project_scope<'source, P: Projector>(
@@ -355,9 +375,11 @@ pub(super) fn project_owner<'source, P: Projector>(
     cancel: Option<&CancelToken>,
 ) -> Result<Vec<P::Row<'source>>, CatalogError> {
     checkpoint(cancel)?;
-    let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+    let admission = RecordObservation::project(projection.original(), &owner.record)?;
     let read = P::read(forge, &owner.tree, projection, &admission, options, cancel)?;
-    if read.blocks_projection() {
+    if projection.origins().uses.evidence_mode() == EvidenceMode::Checked
+        && read.blocks_projection()
+    {
         coverage.incomplete_fields.push(owner.record.index());
     }
     Ok(read.value)

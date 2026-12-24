@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue};
+use p4kx_extraction::{CancelToken, DataForge, EvidenceMode, Guid, RecordTree, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -87,8 +87,10 @@ pub(crate) fn read<'source>(
         .record(tree.record_index())
         .with_cancel(cancel);
     let mut notes = Vec::new();
-    CatalogFields::observed(tree.root(), "", &context, &capture)?
-        .check_observed(&[PARAMETERS], &mut notes)?;
+    let root = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    if projection.origins().uses.evidence_mode() == EvidenceMode::Checked {
+        root.check_observed(&[PARAMETERS], &mut notes)?;
+    }
     let numbers = RefCell::new(Vec::new());
     let fields = Observed::definition(&originals, input, &capture, &numbers);
     let explosion_params = fields.inline_class(

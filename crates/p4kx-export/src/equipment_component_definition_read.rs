@@ -2,21 +2,18 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, CancelToken, DataForge, DataForgeError, EvidenceMode, EvidenceStatus, Language,
-    LocalizationNote, SourceUses, TreeBuilder,
+    Archive, CancelToken, DataForge, DataForgeError, EvidenceMode, Language, SourceUses,
+    TreeBuilder,
 };
 
-use super::{
-    ComponentDefinitionSnapshot, DefinitionValues, EquipmentDependencyCoverage, EquipmentSnapshot,
-};
+use super::super::batch::{self, Batch};
+use super::{ComponentDefinitionSnapshot, DefinitionValues, EquipmentDependencyCoverage};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection, ValueSelection};
+use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_table::CatalogTable;
-use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::catalog_v3::component_definition_sources::Definition;
 use crate::record_observation::RecordObservation;
 
@@ -29,38 +26,13 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
-struct Batch<'source, Row> {
-    table: CatalogTable<Row>,
-    public_names: Vec<CanonicalText<'source, PublicNameRef>>,
-    game_texts: Vec<CanonicalText<'source, GameTextRef>>,
-    requested_languages: Vec<Language>,
-    available_languages: Vec<Language>,
-    localization_notes: Vec<LocalizationNote>,
-    coverage: CatalogRecordCoverage,
-    dependencies: EquipmentDependencyCoverage,
-}
-
 impl Query<'_> {
     pub(super) fn read<F: Definition, T>(
         self,
         inspect: impl for<'source> FnOnce(ComponentDefinitionSnapshot<'source, F::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
         self.project::<F, T>(EvidenceMode::Checked, |batch, uses| {
-            let source_inventory = uses.finish_with(|| checkpoint(self.cancel))?;
-            checkpoint(self.cancel)?;
-            Ok(inspect(EquipmentSnapshot {
-                build: self.archive.build().cloned(),
-                availability: batch.table.availability,
-                rows: batch.table.rows,
-                public_names: batch.public_names,
-                game_texts: batch.game_texts,
-                requested_languages: batch.requested_languages,
-                available_languages: batch.available_languages,
-                localization_notes: batch.localization_notes,
-                source_inventory,
-                coverage: batch.coverage,
-                dependency_coverage: batch.dependencies,
-            }))
+            Ok(inspect(batch.checked(self.archive, uses, self.cancel)?))
         })
     }
 
@@ -69,19 +41,11 @@ impl Query<'_> {
         inspect: impl for<'source> FnOnce(DefinitionValues<'source, F::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
         self.project::<F, T>(EvidenceMode::ValuesOnly, |batch, _| {
-            checkpoint(self.cancel)?;
-            Ok(inspect(DefinitionValues {
-                build: self.archive.build().cloned(),
-                availability: batch.table.availability,
-                rows: batch.table.rows,
-                public_names: batch.public_names,
-                game_texts: batch.game_texts,
-                requested_languages: batch.requested_languages,
-                available_languages: batch.available_languages,
-                localization_notes: batch.localization_notes,
-                selection: ValueSelection::physical(batch.coverage),
-                evidence: EvidenceStatus::Unassessed,
-            }))
+            Ok(inspect(batch.values(
+                self.archive,
+                self.cancel,
+                std::convert::identity,
+            )?))
         })
     }
 
@@ -89,7 +53,7 @@ impl Query<'_> {
         &self,
         mode: EvidenceMode,
         finish: impl for<'source> FnOnce(
-            Batch<'source, F::Row<'source>>,
+            Batch<'source, F::Row<'source>, EquipmentDependencyCoverage>,
             &SourceUses,
         ) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
@@ -102,11 +66,7 @@ impl Query<'_> {
         let selected_languages = if has_owner { requested_languages } else { &[] };
         let localized = self.entry.localization(self.archive, selected_languages)?;
         let sources = localized.sources();
-        let origins = if mode == EvidenceMode::ValuesOnly {
-            CatalogOrigins::for_text_values(self.archive, self.entry.entry(), sources)?
-        } else {
-            self.entry.with_texts(self.archive, sources)?
-        };
+        let origins = batch::origins(mode, self.archive, self.entry, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
         let texts = localized.parse()?;
         let registry = CatalogTextRegistry::default();
@@ -169,7 +129,7 @@ impl Query<'_> {
             if !source_types.contains(&source_type) {
                 return Ok(());
             }
-            let admission = RecordObservation::capture(projection.original(), record)?;
+            let admission = RecordObservation::project(projection.original(), record)?;
             match trees.build(record) {
                 Ok(tree) => {
                     let read = F::project(&tree, projection, &admission, self.cancel)?;

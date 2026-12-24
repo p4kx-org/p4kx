@@ -4,8 +4,8 @@
 use std::mem::size_of;
 
 use p4kx_extraction::{
-    InputScope, Record, SourceInventory, SourceLocation, SourceUseDescription, SourceUseRole,
-    SourceValue,
+    EvidenceMode, InputScope, Record, SourceInventory, SourceLocation, SourceUseDescription,
+    SourceUseRole, SourceUses, SourceValue,
 };
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
@@ -69,6 +69,73 @@ fn captured_and_accounting_subjects_share_their_keys_without_sharing_authority()
         );
         Ok(())
     })
+}
+
+#[test]
+fn values_only_binds_the_input_without_header_evidence() -> TestResult {
+    let uses = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&bytes(), uses, |input| {
+        let record = input.forge().record(0).ok_or("physical owner")?;
+        let subject = RecordSubject::project(input, &record)?;
+        subject.check_input(input)?;
+        subject.clone().merge(subject.clone())?;
+        let key = subject.key().ok_or("physical key")?;
+        assert_eq!(key.index(), record.index(), "physical index");
+        assert_eq!(key.guid(), record.guid(), "physical GUID");
+        let texts = input.origins().health_texts();
+        for text in [record.record_path()?, record.type_name()?] {
+            assert!(!texts.contains_text_for_test(text)?, "no header capture");
+        }
+        let sources = &input.origins().uses;
+        assert!(
+            matches!(
+                subject.retain_diagnostic(sources),
+                Err(CatalogError::Accounting(
+                    ExportAccountingError::UnboundHealthSubject
+                ))
+            ),
+            "no diagnostic authority"
+        );
+        let other = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+        test_support::with_field_sources(&bytes(), other, |foreign| {
+            assert!(
+                subject.check_input(foreign).is_err(),
+                "distinct inventories"
+            );
+            assert!(
+                RecordSubject::project(foreign, &record).is_err(),
+                "foreign Record"
+            );
+            let second = foreign.forge().record(0).ok_or("matching header")?;
+            let other = RecordSubject::project(foreign, &second)?;
+            assert!(
+                subject.clone().merge(other).is_err(),
+                "no merge across inputs"
+            );
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn unreadable_declarations_keep_attempts_without_optional_selectors() -> TestResult {
+    for mode in [EvidenceMode::Checked, EvidenceMode::ValuesOnly] {
+        let uses = SourceUses::for_field_projection(mode);
+        test_support::with_field_sources(&bytes(), uses, |input| {
+            let sources = &input.origins().uses;
+            let before = sources.registered_use_count()?;
+            let expected = mode == EvidenceMode::Checked;
+            let (structure, selector) = input.projected_struct_name(u16::MAX)?;
+            assert!(structure.is_err(), "unknown Struct");
+            assert_eq!(selector.is_some(), expected, "Struct selector");
+            let (enumeration, selector) = input.declared_enum_name(u16::MAX)?;
+            assert!(enumeration.is_err(), "unknown Enum");
+            assert_eq!(selector.is_some(), expected, "Enum selector");
+            assert_eq!(sources.registered_use_count()?, before + 2, "both attempts");
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -138,10 +205,7 @@ fn equal_headers(first: &Record<'_>, second: &Record<'_>) -> TestResult {
     Ok(())
 }
 
-fn rejected_finish(
-    receipt: &HeaderReadReceipt,
-    sources: &p4kx_extraction::SourceUses,
-) -> TestResult {
+fn rejected_finish(receipt: &HeaderReadReceipt, sources: &SourceUses) -> TestResult {
     let before = sources.freeze()?;
     assert!(
         matches!(

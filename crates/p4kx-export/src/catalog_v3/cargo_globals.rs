@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue};
+use p4kx_extraction::{CancelToken, DataForge, EvidenceMode, Guid, RecordTree, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -256,7 +256,8 @@ fn read_configuration<'source, Row>(
         admission,
         cancel,
         |source, fields, _, notes| {
-            complete = fields.retained_values_complete();
+            complete = projection.origins().uses.evidence_mode() == EvidenceMode::Checked
+                && fields.retained_values_complete();
             project(source, fields, notes)
         },
     )?;

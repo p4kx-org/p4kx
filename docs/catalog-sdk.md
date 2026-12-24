@@ -1286,6 +1286,30 @@ ledger and the final source inventory. It retains the original input and
 type checks needed to read declared components safely. Calling a checked
 method within the callback or after it still performs its usual checks.
 
+### Physical equipment values
+
+Use `parsed.values_only().with_fuel_tanks(selection, cancel, inspect)` to
+read typed equipment records. Each callback receives `equipment::EquipmentValues`
+with the Build, declaration availability, ordered rows, local texts and
+physical selection failures. The result and field origins report `unassessed`.
+
+| Equipment family | Methods |
+| --- | --- |
+| Cargo and trading | `with_cargo_loading_globals`, `with_shop_commodity_globals`, `with_facilities`, `with_cargo_grids` |
+| Durability | `with_durability`, `with_degradation`, `with_distortion`, `with_vehicle_armor`, `with_shield_generators` |
+| Storage and fuel | `with_fuel_tanks`, `with_fuel_intakes`, `with_resource_containers`, `with_inventory_containers`, `with_inventory_configurations` |
+| Weapons and devices | `with_hacking_chips`, `with_emp`, `with_explosives`, `with_missile_configurations`, `with_explosion_definitions` |
+| Resources | `with_resource_components`, `with_resource_connections`, `with_resource_network_globals`, `with_resource_network_links` |
+| Environment | `with_procedural_planet_audio`, `with_room_associations`, `with_item_room_associations` |
+| Travel | `with_quantum_drives`, `with_jump_drives`, `with_quantum_interdiction_generators` |
+
+`with_cargo_grids(record_index, cancel, inspect)` selects a single physical
+owner. It and `with_facilities` return rows of type `equipment::FacilityValueOwner`.
+Each row retains the storage inputs used to compute capacity.
+`inventory_selection` reports unreadable inventory records. An empty list
+of failures cannot certify that all capacity inputs were present. Use
+`with_facilities` with the session languages to include injury labels.
+
 ### Physical definition values
 
 Use `parsed.values_only().with_consumable_subtypes(selection, cancel, inspect)`

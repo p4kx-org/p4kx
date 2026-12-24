@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue, Value,
+    DataType, EvidenceMode, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue, Value,
 };
 
 use super::{Fact, Observed};
@@ -46,6 +46,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         &self,
         name: &str,
     ) -> Result<Option<SourceUse>, CatalogError> {
+        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(None);
+        }
         self.originals
             .field(self.owner, name)?
             .map(|(_, fact)| fact.observe(OriginalValuePart::Value, SourceUseRole::Selector))

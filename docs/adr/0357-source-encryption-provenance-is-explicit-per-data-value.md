@@ -94,7 +94,8 @@ physical proof inventories belong to the Full Catalog export.
 A caller may explicitly choose the values-only view for resolved slots,
 standalone Store slugs, the Ship index and Ship sources with or without Store
 slugs, the part index, physical equipment components and their related
-definition queries on a parsed SDK session.
+definition queries, equipment records, facilities and cargo grids on a parsed
+SDK session.
 It preserves physical selection, language and ordering. Both Ship views report
 observed cargo, unresolved branches and root failures without certifying
 storage totals. Ship source values include insurance, descriptive texts,
@@ -104,6 +105,8 @@ Component and definition reads retain typed fields and declaration availability.
 Definitions keep local texts and the discovery needed for row selection. Both
 paths skip the configuration audit and inventory receipt. The result and its
 field origins explicitly report `unassessed`.
+Facility and cargo grid rows retain the inventory inputs for capacity and
+report physical failures separately from any claim of dependency coverage.
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry

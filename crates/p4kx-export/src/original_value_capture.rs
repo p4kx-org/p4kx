@@ -51,6 +51,18 @@ impl OriginalValueFact<'_, '_, '_> {
         ))
     }
 
+    /// Retains an optional selector only for assessed projections.
+    pub(crate) fn push_selector(
+        &self,
+        part: OriginalValuePart,
+        selectors: &mut Vec<SourceUse>,
+    ) -> Result<(), CatalogError> {
+        if self.collects_evidence() {
+            selectors.push(self.observe(part, SourceUseRole::Selector)?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn observe(
         &self,
         part: OriginalValuePart,

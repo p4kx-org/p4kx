@@ -20,6 +20,16 @@ pub(crate) struct RecordObservation<'read, 'source> {
 }
 
 impl<'read, 'source> RecordObservation<'read, 'source> {
+    pub(crate) fn project(
+        input: &OriginalCatalogInput<'_, '_>,
+        record: &'read Record<'source>,
+    ) -> Result<Self, CatalogError> {
+        Ok(Self {
+            record,
+            subject: RecordSubject::project(input, record)?,
+        })
+    }
+
     pub(crate) fn capture(
         input: &OriginalCatalogInput<'_, '_>,
         record: &'read Record<'source>,
