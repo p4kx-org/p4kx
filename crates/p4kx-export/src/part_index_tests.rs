@@ -18,6 +18,39 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[path = "part_value_tests.rs"]
 mod values;
 
+#[test]
+fn values_visits_skip_observations_for_ambiguous_part_declarations() -> TestResult {
+    use crate::catalog_read::original::OriginalValueFact;
+
+    with_parts(
+        &fixture::declaration_parts(),
+        &[Language::English],
+        |parsed| {
+            let selection = ItemDefinitionSelection::RecordIndices(&[1, 3]);
+            let before = OriginalValueFact::observation_count();
+            let visit = parsed.values_only().visit_part_index::<CatalogError>(
+                selection,
+                None,
+                |_, _| Ok(()),
+            )?;
+            assert_eq!(visit.owner_count, 2, "both fallbacks");
+            assert_eq!(
+                OriginalValueFact::observation_count(),
+                before,
+                "no field observations"
+            );
+            let control =
+                parsed.visit_part_index::<CatalogError>(selection, None, |_, _| Ok(()))?;
+            assert_eq!(control.owner_count(), 2, "checked fallbacks");
+            assert!(
+                OriginalValueFact::observation_count() > before,
+                "checked fields observed"
+            );
+            Ok(())
+        },
+    )
+}
+
 fn with_parts(
     database: &DataForgeBuilder,
     languages: &[Language],

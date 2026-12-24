@@ -15,7 +15,7 @@ use crate::catalog_v3::catalog_entity_configurations;
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
-const OWNER_KINDS: &[Kind] = &[Kind::Ships, Kind::Items];
+pub(super) const OWNER_KINDS: &[Kind] = &[Kind::Ships, Kind::Items];
 
 /// Physical Ship or Item identity with its authored port and attachment declarations.
 #[derive(Debug)]
@@ -142,7 +142,7 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-struct Declarations;
+pub(super) struct Declarations;
 
 impl Projector for Declarations {
     type Row<'source> = DeclaredEquipment<'source>;

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceMode};
 
 use super::owner_visit::{self, EntityScope, OwnerInputs};
 use super::part_index_visit::PartIndex;
@@ -80,23 +80,28 @@ fn read<E: From<CatalogError>>(
 ) -> Result<(), E> {
     catalog_query_session::checkpoint(query.cancel)?;
     let Some(fields) = PartFields::read(query.forge, &owner.tree) else {
-        return query.visit_equipment_owner::<PartIndex, E>(owner, inputs, |rows| {
-            let part = PartIndexEntry::read(&rows.rows, |id| {
-                snapshot::find_public_name(&rows.public_names, id)
-            })?;
-            let name = part.name.and_then(borrow_name);
-            visit(&PartValue {
-                guid: part.guid,
-                class_name: part.class_name,
-                name: name.as_ref(),
-                item_type: part.item_type,
-                item_subtype: part.item_subtype,
-                size: part.size,
-                grade: part.grade,
-                tags: part.tags,
-                required_tags: part.required_tags,
-            })
-        });
+        return query.visit_equipment_owner::<PartIndex, E>(
+            EvidenceMode::ValuesOnly,
+            owner,
+            inputs,
+            |rows| {
+                let part = PartIndexEntry::read(&rows.rows, |id| {
+                    snapshot::find_public_name(&rows.public_names, id)
+                })?;
+                let name = part.name.and_then(borrow_name);
+                visit(&PartValue {
+                    guid: part.guid,
+                    class_name: part.class_name,
+                    name: name.as_ref(),
+                    item_type: part.item_type,
+                    item_subtype: part.item_subtype,
+                    size: part.size,
+                    grade: part.grade,
+                    tags: part.tags,
+                    required_tags: part.required_tags,
+                })
+            },
+        );
     };
     let class_name = record_fields::class_name(&owner.tree);
     let guid = owner.tree.guid();
