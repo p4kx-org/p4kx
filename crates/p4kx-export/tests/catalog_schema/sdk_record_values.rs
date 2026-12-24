@@ -12,7 +12,7 @@ use super::TestResult;
 
 use crate::sdk_marker_values as markers;
 
-fn check_selection(checked: &CatalogRecordCoverage, values: &ValueSelection) {
+pub(super) fn check_selection(checked: &CatalogRecordCoverage, values: &ValueSelection) {
     assert_eq!(
         values.unreadable_headers, checked.unreadable_headers,
         "headers"
@@ -27,7 +27,10 @@ fn check_selection(checked: &CatalogRecordCoverage, values: &ValueSelection) {
     );
 }
 
-fn check_availability(checked: DatasetAvailability, values: DatasetAvailability) -> TestResult {
+pub(super) fn check_availability(
+    checked: DatasetAvailability,
+    values: DatasetAvailability,
+) -> TestResult {
     assert_eq!(
         serde_json::to_value(values)?,
         serde_json::to_value(checked)?,

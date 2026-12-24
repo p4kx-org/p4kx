@@ -2,21 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Record, SourceInventory, TreeBuilder,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, Record,
+    SourceInventory, SourceUses, TreeBuilder,
 };
 
 use super::{
     MissionFlowConfiguration, MissionPropertyConfiguration, MissionPropertySource, OWNER_KINDS,
-    availability, read_owner,
+    OwnerRows,
 };
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::read_owner as read_record;
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_queries::unlocalized_record_query::plan;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    ParsedCatalogQueries,
+    ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_query_session;
 use crate::catalog_table::DatasetAvailability;
 use crate::guid_text::CatalogGuid;
 use crate::mission_flow_owner::FlowOwnerKind;
@@ -116,31 +118,126 @@ impl ParsedCatalogQueries<'_> {
     /// Visits selected original mission configuration owners in the parsed DataForge.
     ///
     /// # Errors
-    ///
     /// Returns query or visitor errors.
     pub fn visit_mission_properties<E: From<CatalogError>>(
         &self,
         selection: CatalogRecordSelection,
         cancel: Option<&CancelToken>,
-        visit: impl for<'source> FnMut(&MissionPropertyOwnerSnapshot<'source>) -> Result<(), E>,
+        mut visit: impl for<'source> FnMut(&MissionPropertyOwnerSnapshot<'source>) -> Result<(), E>,
     ) -> Result<MissionPropertyVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
-            visit_owners(archive, entry, forge, selection, cancel, visit)
+            visit_owners(
+                archive,
+                forge,
+                selection,
+                cancel,
+                || entry.records(archive),
+                |scoped, uses| {
+                    let snapshot = MissionPropertyOwnerSnapshot {
+                        rows: scoped.rows,
+                        flows: scoped.flows,
+                        source: scoped.source,
+                        source_inventory: uses
+                            .finish_with(|| catalog_query_session::checkpoint(cancel))?,
+                        fields_complete: scoped.complete,
+                    };
+                    catalog_query_session::checkpoint(cancel)?;
+                    visit(&snapshot)
+                },
+            )
         })
+    }
+}
+
+/// The property and flow declarations of a single physical owner.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionPropertyOwnerValues<'source> {
+    /// Property rows in declaration order.
+    pub rows: Vec<MissionPropertyConfiguration>,
+    /// Flow rows in declaration order.
+    pub flows: Vec<MissionFlowConfiguration>,
+    /// Owner identity and arena referenced by both sets of rows.
+    pub source: MissionPropertySource<'source>,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+/// Physical selection and counts for a values-only property visit.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionPropertyValueSummary {
+    /// The installed Archive Build, when available.
+    pub build: Option<Build>,
+    /// Availability of the configuration sources.
+    pub availability: DatasetAvailability,
+    /// Number of readable owners supplied.
+    pub owner_count: usize,
+    /// Number of property rows supplied.
+    pub property_count: usize,
+    /// Number of flow rows supplied.
+    pub flow_count: usize,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Visits one original property and flow owner at a time without field evidence.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change, cancellation or visitor errors.
+    pub fn visit_mission_properties<E: From<CatalogError>>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        mut visit: impl for<'source> FnMut(&MissionPropertyOwnerValues<'source>) -> Result<(), E>,
+    ) -> Result<MissionPropertyValueSummary, E> {
+        self.parsed
+            .project_fallible(cancel, |archive, entry, forge| {
+                let summary = visit_owners(
+                    archive,
+                    forge,
+                    selection,
+                    cancel,
+                    || entry.record_values(archive),
+                    |scoped, _| {
+                        catalog_query_session::checkpoint(cancel)?;
+                        visit(&MissionPropertyOwnerValues {
+                            rows: scoped.rows,
+                            flows: scoped.flows,
+                            source: scoped.source,
+                            evidence: EvidenceStatus::Unassessed,
+                        })
+                    },
+                )?;
+                Ok(MissionPropertyValueSummary {
+                    build: summary.build,
+                    availability: summary.availability,
+                    owner_count: summary.owner_count,
+                    property_count: summary.property_count,
+                    flow_count: summary.flow_count,
+                    selection: ValueSelection::physical(summary.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                })
+            })
     }
 }
 
 fn visit_owners<'source, E: From<CatalogError>>(
     archive: &Archive,
-    entry: CatalogQuerySource<'_>,
     forge: &'source DataForge<'source>,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    mut visit: impl FnMut(&MissionPropertyOwnerSnapshot<'source>) -> Result<(), E>,
+    open: impl Fn() -> Result<CatalogOrigins, CatalogError>,
+    mut visit: impl FnMut(OwnerRows<'source>, &SourceUses) -> Result<(), E>,
 ) -> Result<MissionPropertyVisitSummary, E> {
     let mut summary = MissionPropertyVisitSummary {
         build: archive.build().cloned(),
-        availability: availability(forge),
+        availability: super::availability(forge),
         owner_count: 0,
         property_count: 0,
         flow_count: 0,
@@ -149,28 +246,22 @@ fn visit_owners<'source, E: From<CatalogError>>(
     let records = select_owners(forge, selection, cancel, &mut summary.coverage)?;
     let mut trees = TreeBuilder::new();
     for OwnerHeader { family, record, .. } in records {
-        checkpoint(cancel)?;
-        let Some(owner) = read_record(&mut trees, &record, &mut summary.coverage)? else {
+        catalog_query_session::checkpoint(cancel)?;
+        let Some(owner) = plan::read_owner(&mut trees, &record, &mut summary.coverage)? else {
             continue;
         };
-        let origins = entry.records(archive)?;
+        let origins = open()?;
         let input = OriginalCatalogInput::new(forge, &origins);
-        let scoped = read_owner(&input, family, &owner.record, &owner.tree, cancel)?;
-        let snapshot = MissionPropertyOwnerSnapshot {
-            rows: scoped.rows,
-            flows: scoped.flows,
-            source: scoped.source,
-            source_inventory: origins.uses.finish_with(|| checkpoint(cancel))?,
-            fields_complete: scoped.complete,
-        };
-        if !snapshot.fields_complete {
+        let scoped = super::read_owner(&input, family, &owner.record, &owner.tree, cancel)?;
+        if input.collects_evidence() && !scoped.complete {
             summary.coverage.incomplete_fields.push(record.index());
         }
-        checkpoint(cancel)?;
-        visit(&snapshot)?;
+        let properties = scoped.rows.len();
+        let flows = scoped.flows.len();
+        visit(scoped, &origins.uses)?;
         summary.owner_count += 1;
-        summary.property_count += snapshot.rows.len();
-        summary.flow_count += snapshot.flows.len();
+        summary.property_count += properties;
+        summary.flow_count += flows;
     }
     Ok(summary)
 }

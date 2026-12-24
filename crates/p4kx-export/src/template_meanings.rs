@@ -15,7 +15,7 @@ use crate::template_action_meaning::ActionMeaning;
 use crate::template_flow_plan::{FlowPlan, FlowRole, RoleSelection};
 use crate::template_issues::{TemplateError, Unknowns};
 use crate::template_reference_index::TemplateReferences;
-use crate::template_source::{TemplateSourceValue, TemplateValueMeaning};
+use crate::template_source::{TemplateSource, TemplateSourceValue, TemplateValueMeaning};
 use crate::template_source_meaning::ConditionMeaning;
 use crate::template_source_members::TemplateMembers;
 use crate::template_source_read;
@@ -38,13 +38,7 @@ pub(crate) fn read<'fields, 'scope, 'read, 'source>(
     references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
     unknowns: Option<&Unknowns>,
     capture: &dyn FieldCapture<'source>,
-) -> Result<
-    (
-        crate::template_source::TemplateSource<'source>,
-        Option<ReadError>,
-    ),
-    CatalogError,
-> {
+) -> Result<(TemplateSource<'source>, Option<ReadError>), CatalogError> {
     let PreparedFlow { meanings, failure } = prepare(members, plan, references, unknowns, capture)?;
     Ok((meanings.emit(references)?, failure))
 }
@@ -55,6 +49,25 @@ pub(crate) fn prepare<'members, 'fields, 'scope, 'read, 'source>(
     references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
     unknowns: Option<&Unknowns>,
     capture: &dyn FieldCapture<'source>,
+) -> Result<PreparedFlow<'members, 'fields, 'scope, 'read, 'source>, CatalogError> {
+    project(members, plan, references, unknowns, Some(capture))
+}
+
+pub(crate) fn read_values<'fields, 'scope, 'read, 'source>(
+    members: &TemplateMembers<'fields, 'scope, 'read, 'source>,
+    plan: &FlowPlan<'fields, 'scope, 'read, 'source>,
+    references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
+) -> Result<TemplateSource<'source>, CatalogError> {
+    let prepared = project(members, plan, references, None, None)?;
+    prepared.meanings.emit(references)
+}
+
+fn project<'members, 'fields, 'scope, 'read, 'source>(
+    members: &'members TemplateMembers<'fields, 'scope, 'read, 'source>,
+    plan: &FlowPlan<'fields, 'scope, 'read, 'source>,
+    references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
+    unknowns: Option<&Unknowns>,
+    capture: Option<&dyn FieldCapture<'source>>,
 ) -> Result<PreparedFlow<'members, 'fields, 'scope, 'read, 'source>, CatalogError> {
     let mut meanings = BTreeMap::new();
     let mut failure = None;
@@ -81,23 +94,20 @@ fn role_meaning<'fields, 'scope, 'read, 'source>(
     references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
     role: &RoleSelection<'fields, 'scope, 'read, 'source>,
     unknowns: Option<&Unknowns>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
     failure: &mut Option<ReadError>,
 ) -> Result<TemplateValueMeaning, CatalogError> {
+    let capture = capture.filter(|_| role.required && failure.is_none());
+    let unknowns = unknowns.filter(|_| capture.is_some());
     Ok(match role.role {
         FlowRole::Trigger => TemplateValueMeaning::Trigger(Box::new(
             crate::template_trigger_read::read(members, role.fact)?,
         )),
         FlowRole::Condition => {
-            let condition = crate::template_condition_read::read(
-                members,
-                references,
-                role.fact,
-                unknowns.filter(|_| role.required && failure.is_none()),
-            )?;
+            let condition =
+                crate::template_condition_read::read(members, references, role.fact, unknowns)?;
             if matches!(condition, ConditionMeaning::Unsupported)
-                && role.required
-                && failure.is_none()
+                && let Some(capture) = capture
             {
                 *failure = Some(unknown(
                     "missionFlow condition",
@@ -108,13 +118,9 @@ fn role_meaning<'fields, 'scope, 'read, 'source>(
             TemplateValueMeaning::Condition(Box::new(condition))
         }
         FlowRole::Action => {
-            let action = crate::template_action_read::action(
-                members,
-                references,
-                role.fact,
-                unknowns.filter(|_| role.required && failure.is_none()),
-            )?;
-            if role.required && failure.is_none() {
+            let action =
+                crate::template_action_read::action(members, references, role.fact, unknowns)?;
+            if let Some(capture) = capture {
                 *failure = action_failure(members, role.fact, &action, capture)?;
             }
             TemplateValueMeaning::Action(Box::new(action))
@@ -123,7 +129,7 @@ fn role_meaning<'fields, 'scope, 'read, 'source>(
             crate::template_action_read::phase(members, references, role.fact)?,
         )),
         FlowRole::RandomActionEntry => {
-            if role.required && failure.is_none() {
+            if let Some(capture) = capture {
                 *failure = entry_failure(members, role.fact, capture)?;
             }
             TemplateValueMeaning::None
@@ -182,7 +188,7 @@ impl<'members, 'fields, 'scope, 'read, 'source>
     pub(crate) fn emit(
         self,
         references: &mut TemplateReferences<'fields, 'scope, 'read, 'source>,
-    ) -> Result<crate::template_source::TemplateSource<'source>, CatalogError> {
+    ) -> Result<TemplateSource<'source>, CatalogError> {
         let Self {
             members,
             values: mut meanings,

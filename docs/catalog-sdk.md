@@ -1797,6 +1797,28 @@ localization or contract pickup projections.
 
 ## Authored mission definitions
 
+The following methods on `parsed.values_only()` accept the same selections
+and cancellation tokens as their checked counterparts. Their callbacks
+receive values-only results.
+
+| Method | Retained data |
+| --- | --- |
+| `with_mission_types` | Physical headers, protected type names and translations |
+| `with_mission_definitions` | All five definition families, including protected Mission Item text and owner-local arenas |
+| `with_mission_properties` | Properties, flows and original arenas for the selected owner family |
+| `visit_mission_properties` | One owner's declarations and arena per call, Templates before Brokers |
+| `visit_mission_owner_definitions` | One Template or Broker with its declaration links per call |
+
+Use `game_text(reference)` on the localized results. Original arenas and
+physical references remain available for joins. Original arenas retain
+error details for unreadable values. Typed fields preserve the same value
+states as checked reads. The query result or terminal summary reports
+physical read failures and excluded development Records in `selection`.
+Each values-only result, including each visited owner, reports
+`evidence: unassessed`. Use the checked methods for field completeness or
+encryption markers. Cancellation, Archive changes and visitor errors still
+prevent a successful terminal summary.
+
 Use `mission_properties::with_mission_properties` or its decoded-Entry and session
 forms for `configurations.missionProperties` and `configurations.missionFlows`. Select
 original Contract Template or Mission Broker Entry Records by physical index, GUID

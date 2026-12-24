@@ -7,9 +7,10 @@ use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::{CatalogProjection, ProtectedKey};
 use crate::catalog_read::original::OriginalFlowFields;
-
 use crate::contract_mission_data::MissionType;
 use crate::record_observation::RecordObservation;
+
+const TYPE_NAME: &str = "LocalisedTypeName";
 
 /// Reads the mission type and the protected reference from its original name field.
 pub(crate) fn mission_type<'source>(
@@ -21,8 +22,15 @@ pub(crate) fn mission_type<'source>(
     let scope = projection
         .original()
         .record_scope(admission.record(), tree)?;
-    let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let type_name = projection.finish_protected_key(mission_type_key(&fields)?)?;
+    let key = if projection.original().collects_evidence() {
+        let fields = OriginalFlowFields::read(&scope, cancel)?;
+        mission_type_key(&fields)?
+    } else if let Some(fact) = scope.first_root_field(TYPE_NAME, cancel)? {
+        ProtectedKey::from_fact(&fact)?
+    } else {
+        ProtectedKey::absent_from_root(&scope)?
+    };
+    let type_name = projection.finish_protected_key(key)?;
     Ok(MissionType {
         source: CanonicalRecordHeader::read(tree, projection.origins())?,
         type_name,
@@ -33,5 +41,5 @@ pub(crate) fn mission_type<'source>(
 pub(crate) fn mission_type_key<'source>(
     fields: &OriginalFlowFields<'_, '_, 'source>,
 ) -> Result<ProtectedKey<'source>, CatalogError> {
-    ProtectedKey::read(fields, None, "LocalisedTypeName")
+    ProtectedKey::read(fields, None, TYPE_NAME)
 }

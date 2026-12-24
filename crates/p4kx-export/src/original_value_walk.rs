@@ -91,6 +91,29 @@ impl<'read, 'source> OriginalRecordScope<'read, 'source> {
         }
     }
 
+    /// Selects the first root declaration without retaining a field index or logical paths.
+    pub(crate) fn first_root_field<'scope>(
+        &'scope self,
+        name: &str,
+        cancel: Option<&'scope CancelToken>,
+    ) -> Result<Option<OriginalValueFact<'scope, 'read, 'source>>, CatalogError> {
+        let mut walk = OriginalValueWalk {
+            scope: self,
+            owned: OwnedValueWalk::for_index(self.tree(), cancel),
+        };
+        let mut selected = None;
+        while let Some(event) = walk.next_event()? {
+            if let OriginalValueEvent::Value(site) = event
+                && selected.is_none()
+                && site.parent_ordinal().is_none()
+                && site.field().name() == name
+            {
+                selected = Some(site.fact());
+            }
+        }
+        Ok(selected)
+    }
+
     /// Retains each index event before delivering it to a path observer when supplied.
     pub(in super::super) fn visit_index<'scope>(
         &'scope self,

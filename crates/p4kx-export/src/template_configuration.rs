@@ -5,10 +5,42 @@ use p4kx_extraction::DecimalU64;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::CatalogError;
 use crate::mission_flow_owner::MissionFlowOwnerRef;
 use crate::schema_fields::every_field_required;
 use crate::source_value_catalog::SourceValueRef;
 use crate::template_source_refs::{DeclarationBinding, SourceFieldRef};
+
+#[derive(Clone, Copy)]
+pub(crate) enum DeclarationOutput {
+    Rows,
+    Links,
+    Both,
+}
+
+impl DeclarationOutput {
+    pub(crate) const fn rows(self) -> bool {
+        matches!(self, Self::Rows | Self::Both)
+    }
+
+    pub(crate) const fn links(self) -> bool {
+        matches!(self, Self::Links | Self::Both)
+    }
+
+    /// Validates every arena coordinate, retaining the vector only for configuration rows.
+    pub(crate) fn references<T>(
+        self,
+        references: impl IntoIterator<Item = Result<T, CatalogError>>,
+    ) -> Result<Vec<T>, CatalogError> {
+        if self.rows() {
+            return references.into_iter().collect();
+        }
+        for reference in references {
+            reference?;
+        }
+        Ok(Vec::new())
+    }
+}
 
 /// One actual root Flow declaration or its genuinely absent declaration.
 #[derive(Debug, Serialize, JsonSchema)]

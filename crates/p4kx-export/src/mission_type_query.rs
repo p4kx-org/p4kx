@@ -2,22 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
 use super::unlocalized_record_query::plan::Plan;
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
+use super::values_only::{self, Batch};
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, RecordValues,
+    ValuesOnly,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::mission_data;
 use crate::record_observation::RecordObservation;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 pub use crate::contract_mission_data::MissionType;
@@ -54,9 +55,7 @@ impl<'source> MissionTypeSnapshot<'source> {
         &self,
         reference: &GameTextRef,
     ) -> Option<&CanonicalText<'source, GameTextRef>> {
-        self.game_texts
-            .iter()
-            .find(|row| row.id().value() == Some(reference))
+        values_only::game_text(&self.game_texts, reference)
     }
 }
 
@@ -119,71 +118,110 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(MissionTypeSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        project(
+            self,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, archive, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(MissionTypeSnapshot {
+                    build: archive.build().cloned(),
+                    availability: batch.table.availability,
+                    rows: batch.table.rows,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: CatalogRecordSelection,
-    requested_languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(MissionTypeSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let kind = Kind::MissionTypes;
-    let Plan { owners, coverage } = Plan::read(forge, kind, selection, cancel, None)?;
-    let languages = if owners.is_empty() {
-        &[]
-    } else {
-        requested_languages
-    };
-    let sources = TextSources::read_languages(archive, languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        rows.push(mission_data::mission_type(
-            &owner.tree,
-            &projection,
-            &admission,
+impl ValuesOnly<'_, '_> {
+    /// Supplies mission types and protected names without field origins or dependency assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_mission_types<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, MissionType<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            selection,
             cancel,
-        )?);
+            EvidenceMode::ValuesOnly,
+            |batch, archive, _| {
+                Ok(inspect(batch.values(
+                    archive,
+                    cancel,
+                    std::convert::identity,
+                )?))
+            },
+        )
     }
-    let table = MissionType::table(forge, rows);
-    let canonical = projection.finish_rows()?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(MissionTypeSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        game_texts: canonical.game_texts,
-        requested_languages: requested_languages.to_vec(),
-        available_languages: languages
-            .iter()
-            .copied()
-            .filter(|language| sources.entry(*language).is_some())
-            .collect(),
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage,
-    }))
+}
+
+fn project<T>(
+    parsed: &ParsedCatalogQueries<'_>,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    mode: EvidenceMode,
+    finish: impl FnOnce(Batch<'_, MissionType<'_>>, &Archive, &SourceUses) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    parsed.project(cancel, |archive, entry, forge| {
+        let requested_languages = parsed.languages();
+        let kind = Kind::MissionTypes;
+        let Plan { owners, coverage } = Plan::read(forge, kind, selection, cancel, None)?;
+        let languages = if owners.is_empty() {
+            &[]
+        } else {
+            requested_languages
+        };
+        catalog_query_session::checkpoint(cancel)?;
+        let localized = entry.localization(archive, languages)?;
+        let sources = localized.sources();
+        catalog_query_session::checkpoint(cancel)?;
+        let origins = values_only::origins(mode, archive, entry, sources)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let texts = localized.parse()?;
+        let registry = CatalogTextRegistry::default();
+        let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
+        let mut rows = Vec::with_capacity(owners.len());
+        for owner in owners {
+            catalog_query_session::checkpoint(cancel)?;
+            let admission = RecordObservation::project(&input, &owner.record)?;
+            rows.push(mission_data::mission_type(
+                &owner.tree,
+                &projection,
+                &admission,
+                cancel,
+            )?);
+        }
+        let table = MissionType::table(forge, rows);
+        let canonical = projection.finish_rows()?;
+        let batch = Batch {
+            table,
+            public_names: canonical.public_names,
+            game_texts: canonical.game_texts,
+            requested_languages: requested_languages.to_vec(),
+            available_languages: languages
+                .iter()
+                .copied()
+                .filter(|language| sources.entry(*language).is_some())
+                .collect(),
+            localization_notes: texts.into_notes(),
+            coverage,
+            dependencies: (),
+        };
+        finish(batch, archive, &origins.uses)
+    })
 }

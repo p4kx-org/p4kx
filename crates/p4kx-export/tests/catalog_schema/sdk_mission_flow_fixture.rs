@@ -56,6 +56,7 @@ pub(super) fn open_with_skipped_owners(
 pub(super) enum BrokerFieldFault {
     MissingTarget,
     MalformedFlag,
+    OutsideOwner,
 }
 
 pub(super) fn open_with_broker_fault(
@@ -70,6 +71,10 @@ pub(super) fn open_with_broker_fault(
     let broker = match fault {
         BrokerFieldFault::MissingTarget => broker.value("fixtureLink", TestValue::Reference(0x81)),
         BrokerFieldFault::MalformedFlag => broker.value("fixtureFlag", TestValue::Raw(vec![3])),
+        BrokerFieldFault::OutsideOwner => broker.value(
+            "missionFlow",
+            flow_with_reference("local-target", "broker-target"),
+        ),
     };
     open_database(database(3).record(broker).build())
 }
@@ -193,11 +198,15 @@ fn template(guid: u128, name: &str, flow: TestValue) -> TestRecord {
 }
 
 fn authored(target: &str) -> TestValue {
+    flow_with_reference(target, target)
+}
+
+fn flow_with_reference(target: &str, reference: &str) -> TestValue {
     let property = TestInstance::new(TARGET)
         .named(target)
         .value("missionVariableName", TestValue::text(target));
     let condition =
-        TestInstance::new(PROPERTY_IS_SET).value("property", TestValue::pointer(target));
+        TestInstance::new(PROPERTY_IS_SET).value("property", TestValue::pointer(reference));
     let trigger = TestInstance::new(TRIGGER).value("condition", TestValue::Struct(condition));
     TestValue::Struct(
         TestInstance::new(FLOW)
