@@ -251,6 +251,8 @@ pub mod weapon_procedural;
 mod weapon_recoil;
 #[path = "equipment_weapon_query_rows.rs"]
 mod weapon_rows;
+#[path = "equipment_weapon_values.rs"]
+mod weapon_values;
 #[path = "equipment_weapon_visit.rs"]
 mod weapon_visit;
 

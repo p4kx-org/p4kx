@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Filter, RecordTree};
 
+use super::weapon_rows::DependencyReport;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_query_session::checkpoint;
@@ -25,15 +26,15 @@ use crate::{CatalogError, ExportAccountingError, Kind};
 /// Canonical projectile routes and reached ammunition of one physical Item.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct ProjectileAmmoOwner<'source> {
+pub struct ProjectileAmmoOwner<'source, Report = CatalogRecordCoverage> {
     /// One outcome per authored projectile action occurrence in Catalog order.
     pub selections: Vec<WeaponProjectileAmmoSelection>,
     /// Readable selected Ammo definitions in Catalog order, deduplicated by physical index.
     pub ammo_definitions: Vec<AmmoDefinition<'source>>,
     /// One proved launcher row per distinct original countermeasure role and ammunition.
     pub countermeasure_emitters: Vec<CountermeasureEmitter>,
-    /// Body and field coverage of the admitted magazines and Ammo definitions.
-    pub dependency_coverage: CatalogRecordCoverage,
+    /// Physical selection failures for dependencies, with field coverage in checked queries.
+    pub dependency_coverage: Report,
 }
 
 pub(super) struct ProjectileInputs<'source> {
@@ -47,27 +48,29 @@ pub(super) struct ProjectileInputs<'source> {
 }
 
 impl<'source> ProjectileInputs<'source> {
-    pub(super) fn into_owner(self, forge: &DataForge<'_>) -> ProjectileAmmoOwner<'source> {
+    pub(super) fn into_owner<Report: DependencyReport>(
+        self,
+    ) -> ProjectileAmmoOwner<'source, Report> {
         ProjectileAmmoOwner {
-            selections: catalog_weapon_projectile_ammo::table(forge, self.selections).rows,
+            selections: catalog_weapon_projectile_ammo::ordered(self.selections),
             ammo_definitions: self
                 .ammunition
                 .into_iter()
                 .map(PreparedAmmoDefinition::into_definition)
                 .collect(),
             countermeasure_emitters: self.countermeasure_emitters,
-            dependency_coverage: self.coverage,
+            dependency_coverage: Report::finish(self.coverage),
         }
     }
 }
 
-pub(super) fn read<'source>(
+pub(super) fn read<'source, Report: DependencyReport>(
     forge: &'source DataForge<'source>,
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
-) -> Result<ScopedSourceRead<Vec<ProjectileAmmoOwner<'source>>>, CatalogError> {
+) -> Result<ScopedSourceRead<Vec<ProjectileAmmoOwner<'source, Report>>>, CatalogError> {
     let read = read_inputs(
         forge,
         tree,
@@ -78,7 +81,7 @@ pub(super) fn read<'source>(
     )?;
     Ok(read.map(|inputs| {
         (!inputs.selections.is_empty())
-            .then(|| inputs.into_owner(forge))
+            .then(|| inputs.into_owner())
             .into_iter()
             .collect()
     }))
@@ -102,11 +105,13 @@ pub(super) fn read_inputs<'source>(
         &mut dependencies,
         scope,
     )?;
-    routes.selection_complete &= routes
-        .value
-        .selections
-        .iter()
-        .all(|row| row.selection().origin().source_set_complete());
+    if projection.original().collects_evidence() {
+        routes.selection_complete &= routes
+            .value
+            .selections
+            .iter()
+            .all(|row| row.selection().origin().source_set_complete());
+    }
     let mut coverage = magazine_coverage(dependencies)?;
     let ammunition = reached_ammo(
         forge,
@@ -123,8 +128,10 @@ pub(super) fn read_inputs<'source>(
     )?;
     coverage.unreadable_bodies.sort_unstable();
     coverage.unreadable_bodies.dedup();
-    coverage.incomplete_fields.sort_unstable();
-    coverage.incomplete_fields.dedup();
+    if projection.original().collects_evidence() {
+        coverage.incomplete_fields.sort_unstable();
+        coverage.incomplete_fields.dedup();
+    }
     Ok(routes.map(|routes| ProjectileInputs {
         bindings: routes.bindings,
         actions: routes.actions,
@@ -212,22 +219,28 @@ pub(super) fn read_ammo<'source>(
         }
     };
     let input = projection.original();
-    let admission = RecordObservation::capture(input, &record)?;
+    let admission = RecordObservation::project(input, &record)?;
     let selection = AmmoSelection::for_reached_record(&record, filter);
-    let inspected = crate::export_field_walk::inspect_observed(
-        Some(input),
-        &tree,
-        &admission,
-        Some(Kind::AmmoDefinitions),
-        selection.role(),
-        cancel,
-    )?;
+    let inspected = input
+        .collects_evidence()
+        .then(|| {
+            crate::export_field_walk::inspect_observed(
+                Some(input),
+                &tree,
+                &admission,
+                Some(Kind::AmmoDefinitions),
+                selection.role(),
+                cancel,
+            )
+        })
+        .transpose()?;
     let (definition, notes) =
         ammo_definition::read(projection, &tree, &admission, cancel, selection)?;
-    if inspected.field_inspections.iter().any(|row| !row.complete)
-        || notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+    if let Some(inspected) = inspected
+        && (inspected.field_inspections.iter().any(|row| !row.complete)
+            || notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection()))
     {
         coverage.incomplete_fields.push(index);
     }

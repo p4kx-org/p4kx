@@ -4122,6 +4122,16 @@ body cannot be read, the route remains available and `dependency_coverage.unread
 identifies the failed physical Record. The resolution-only query skips the definition
 read. For a GUID alias, DataForge determines the physical target of the original reference.
 
+For values without field origins, call `with_weapon_magazine_resolutions`,
+`with_weapon_magazine_dependencies`, `with_projectile_ammo` or
+`with_weapon_combat_bases` on `parsed.values_only()` with the same arguments.
+The same view offers `visit_weapon_magazine_resolutions`, `visit_projectile_ammo`
+and `visit_weapon_combat_bases` in physical Item order, including empty callbacks.
+Each callback receives `EquipmentValues`. A dependency-bearing owner supplies
+`ValueSelection` in `dependency_coverage`, retaining physical body failures.
+The values and visit summaries are unassessed. Use checked queries to assess
+field completeness or establish publication eligibility.
+
 Verify the primary magazine SDK against one original own container and one
 original linked magazine without generating a Catalog. Set `P4KX_DATA_P4K_B`
 to include a second installed Build.

@@ -134,14 +134,15 @@ pub(crate) fn read_magazine_resolution<'source>(
         &mut TreeBuilder::new(),
         |weapon, observed, _| {
             let Some(observed) = observed else {
-                let failed = matches!(
-                    weapon.field(PRIMARY_MAGAZINE_FIELD),
-                    Some(Value::Error(error)) if error.dangling_guid().is_none()
-                );
+                let failed = input.collects_evidence()
+                    && matches!(
+                        weapon.field(PRIMARY_MAGAZINE_FIELD),
+                        Some(Value::Error(error)) if error.dangling_guid().is_none()
+                    );
                 return Ok::<_, CatalogError>(ScopedSourceRead::new(
                     None,
                     Vec::new(),
-                    component_selection_complete(tree) && !failed,
+                    input.collects_evidence() && component_selection_complete(tree) && !failed,
                 ));
             };
             let scope = input.record_scope(admission.record(), tree)?;
@@ -155,9 +156,10 @@ pub(crate) fn read_magazine_resolution<'source>(
                 cancel,
                 dependencies,
             )?;
-            let complete = row
-                .as_ref()
-                .is_some_and(|row| row.outcome().origin().source_set_complete());
+            let complete = input.collects_evidence()
+                && row
+                    .as_ref()
+                    .is_some_and(|row| row.outcome().origin().source_set_complete());
             let row = row.map(|row| PrimaryResolution {
                 row,
                 ammo_index: dependencies
@@ -169,7 +171,11 @@ pub(crate) fn read_magazine_resolution<'source>(
     )?;
     crate::catalog_query_session::checkpoint(cancel)?;
     Ok(result.unwrap_or_else(|| {
-        ScopedSourceRead::new(None, Vec::new(), component_selection_complete(tree))
+        ScopedSourceRead::new(
+            None,
+            Vec::new(),
+            input.collects_evidence() && component_selection_complete(tree),
+        )
     }))
 }
 
@@ -190,7 +196,8 @@ pub(crate) fn read_projectile_ammo<'source>(
     scope: ActionScope,
 ) -> Result<ScopedSourceRead<WeaponProjectileSources<'source>>, CatalogError> {
     projection.original().check_forge(forge)?;
-    let selection_complete = component_selection_complete(tree);
+    let selection_complete =
+        projection.original().collects_evidence() && component_selection_complete(tree);
     with_components(
         tree,
         projection,

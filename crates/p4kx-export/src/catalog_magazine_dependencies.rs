@@ -84,7 +84,7 @@ impl<'options, 'source> MagazineDependencies<'options, 'source> {
         let std::collections::btree_map::Entry::Vacant(row) = rows.entry((index, ordinal)) else {
             return Ok(());
         };
-        let admission = RecordObservation::capture(input, record)?;
+        let admission = RecordObservation::project(input, record)?;
         let capture = TemplateFieldCapture::new(fields, input, &admission)?;
         let numbers = RefCell::new(Vec::new());
         let observed = Observed::new(fields, input, container, &capture, &numbers);
@@ -96,18 +96,20 @@ impl<'options, 'source> MagazineDependencies<'options, 'source> {
             &mut notes,
             AmmoSelection::Dependency,
         )?;
-        let kind = Kind::Items;
-        let role = ExportSourceRole::Dependency;
-        ledger.merge(crate::export_field_walk::inspect_observed(
-            Some(input),
-            tree,
-            &admission,
-            Some(kind),
-            role,
-            cancel,
-        )?);
-        crate::source_projection_notes::record(kind, role, &admission, tree, notes, ledger)?;
-        ledger.observe(admission.source(Some(kind), role, SourceDisposition::Projected)?);
+        if input.collects_evidence() {
+            let kind = Kind::Items;
+            let role = ExportSourceRole::Dependency;
+            ledger.merge(crate::export_field_walk::inspect_observed(
+                Some(input),
+                tree,
+                &admission,
+                Some(kind),
+                role,
+                cancel,
+            )?);
+            crate::source_projection_notes::record(kind, role, &admission, tree, notes, ledger)?;
+            ledger.observe(admission.source(Some(kind), role, SourceDisposition::Projected)?);
+        }
         row.insert(MagazineDependency {
             container,
             binding,

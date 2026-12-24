@@ -76,19 +76,21 @@ impl OriginalValueFact<'_, '_, '_> {
                     return Err(ExportAccountingError::ConflictingSourceDatum.into());
                 };
                 let name = structure.name();
-                let role = if name.is_ok() {
-                    SourceUseRole::Selector
-                } else {
-                    SourceUseRole::Attempted
-                };
-                selectors.push(self.scope().dataforge().at(
-                    SourceLocation::Subresource {
-                        namespace: "dataforgeStruct".to_owned(),
-                        indices: vec![u64::from(index)],
-                        field: "name".to_owned(),
-                    },
-                    role,
-                )?);
+                if self.collects_evidence() || name.is_err() {
+                    let role = if name.is_ok() {
+                        SourceUseRole::Selector
+                    } else {
+                        SourceUseRole::Attempted
+                    };
+                    selectors.push(self.scope().dataforge().at(
+                        SourceLocation::Subresource {
+                            namespace: "dataforgeStruct".to_owned(),
+                            indices: vec![u64::from(index)],
+                            field: "name".to_owned(),
+                        },
+                        role,
+                    )?);
+                }
                 Ok(name.map_or_else(
                     |_| {
                         readable = false;

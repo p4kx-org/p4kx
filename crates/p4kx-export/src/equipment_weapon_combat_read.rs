@@ -4,8 +4,10 @@
 use p4kx_extraction::{CancelToken, DataForge, RecordTree};
 
 use super::projectile_ammo_read::{self, ProjectileAmmoOwner, ProjectileInputs};
+use super::weapon_rows::DependencyReport;
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
+use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_ammo_bindings::AmmoBinding;
 use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
@@ -16,20 +18,20 @@ use crate::record_observation::RecordObservation;
 /// Canonical combat modes and reached ammunition of one physical Item.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct WeaponCombatOwner<'source> {
+pub struct WeaponCombatOwner<'source, Report = CatalogRecordCoverage> {
     /// The original fire-action slots and their combat outcomes in Catalog order.
     pub combat_bases: Vec<WeaponCombatBase<'source>>,
-    /// The same read's projectile routes, reached Ammo and dependency coverage.
-    pub projectile_ammo: ProjectileAmmoOwner<'source>,
+    /// The same read's projectile routes, reached Ammo and dependency diagnostics.
+    pub projectile_ammo: ProjectileAmmoOwner<'source, Report>,
 }
 
-pub(super) fn read<'source>(
+pub(super) fn read<'source, Report: DependencyReport>(
     forge: &'source DataForge<'source>,
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
-) -> Result<ScopedSourceRead<Vec<WeaponCombatOwner<'source>>>, CatalogError> {
+) -> Result<ScopedSourceRead<Vec<WeaponCombatOwner<'source, Report>>>, CatalogError> {
     Ok(prepare(
         forge,
         tree,
@@ -40,7 +42,7 @@ pub(super) fn read<'source>(
     )?
     .map(|read| {
         (!read.bases.is_empty())
-            .then(|| read.into_owner(forge))
+            .then(|| read.into_owner())
             .into_iter()
             .collect()
     }))
@@ -52,10 +54,10 @@ struct PreparedCombat<'source> {
 }
 
 impl<'source> PreparedCombat<'source> {
-    fn into_owner(self, forge: &DataForge<'_>) -> WeaponCombatOwner<'source> {
+    fn into_owner<Report: DependencyReport>(self) -> WeaponCombatOwner<'source, Report> {
         WeaponCombatOwner {
             combat_bases: self.bases,
-            projectile_ammo: self.inputs.into_owner(forge),
+            projectile_ammo: self.inputs.into_owner(),
         }
     }
 }
@@ -112,7 +114,7 @@ pub(super) fn read_combined<'source>(
                 bindings: std::mem::take(&mut read.inputs.bindings),
                 actions: std::mem::take(&mut read.inputs.actions),
                 declarations: std::mem::take(&mut read.inputs.declarations),
-                combat: read.into_owner(forge),
+                combat: read.into_owner(),
             })
             .into_iter()
             .collect()
