@@ -28,6 +28,8 @@ mod resources;
 mod rows;
 #[path = "mining_definition_snapshot.rs"]
 mod snapshot;
+#[path = "mining_definition_values.rs"]
+mod values;
 
 pub use compositions::{with_mineable_compositions, with_mineable_compositions_from};
 pub use elements::{with_mineable_elements, with_mineable_elements_from};

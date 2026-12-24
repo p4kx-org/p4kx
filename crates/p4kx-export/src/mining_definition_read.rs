@@ -4,24 +4,26 @@
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, CancelToken, CanonicalReadObserver, DataForge, DataForgeEntry, Language,
+    Archive, CancelToken, CanonicalReadObserver, DataForge, DataForgeEntry, EvidenceMode, Language,
+    SourceUses,
 };
 
 use super::dependencies::Dependencies;
 use super::plan::{Owner, Plan};
 use super::rows::Projector;
 use super::snapshot::MiningDefinitionSnapshot;
+use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
+use crate::catalog_queries::values_only::{self, Batch};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
 };
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
-use crate::catalog_table::DatasetAvailability;
+use crate::catalog_table::CatalogTable;
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
-use crate::{CatalogError, Kind};
 
 pub(super) fn with_archive<P: Projector, T>(
     archive: &Archive,
@@ -91,6 +93,34 @@ impl Query<'_> {
         observers: Observers,
         inspect: impl for<'source> FnOnce(MiningDefinitionSnapshot<'source, P::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
+        self.project::<P, T>(EvidenceMode::Checked, observers, |batch, uses| {
+            let source_inventory = uses.finish_with(|| checkpoint(self.cancel))?;
+            checkpoint(self.cancel)?;
+            Ok(inspect(MiningDefinitionSnapshot {
+                build: self.archive.build().cloned(),
+                availability: batch.table.availability,
+                rows: batch.table.rows,
+                public_names: batch.public_names,
+                game_texts: batch.game_texts,
+                requested_languages: batch.requested_languages,
+                available_languages: batch.available_languages,
+                localization_notes: batch.localization_notes,
+                source_inventory,
+                coverage: batch.coverage,
+                dependency_coverage: batch.dependencies,
+            }))
+        })
+    }
+
+    pub(super) fn project<P: Projector, T>(
+        &self,
+        mode: EvidenceMode,
+        observers: Observers,
+        finish: impl for<'source> FnOnce(
+            Batch<'source, P::Row<'source>, CatalogRecordCoverage>,
+            &SourceUses,
+        ) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
         let Self {
             archive,
             entry,
@@ -98,7 +128,7 @@ impl Query<'_> {
             selection,
             requested_languages,
             cancel,
-        } = self;
+        } = *self;
         let Plan {
             owners,
             mut coverage,
@@ -110,7 +140,7 @@ impl Query<'_> {
         };
         let sources = TextSources::read_languages(archive, selected_languages)?;
         checkpoint(cancel)?;
-        let origins = entry.with_texts(archive, &sources)?;
+        let origins = values_only::origins(mode, archive, entry, &sources)?;
         let input = OriginalCatalogInput::new(forge, &origins);
         let texts = Texts::parse(&sources)?;
         let registry = CatalogTextRegistry::default();
@@ -124,12 +154,8 @@ impl Query<'_> {
             cancel,
         )?;
         let canonical_texts = projection.finish_rows()?;
-        let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-        checkpoint(cancel)?;
-        Ok(inspect(MiningDefinitionSnapshot {
-            build: archive.build().cloned(),
-            availability: availability(forge, P::KIND, rows.len()),
-            rows,
+        let batch = Batch {
+            table: CatalogTable::new(forge, &[P::KIND.records().type_name], rows),
             public_names: canonical_texts.public_names,
             game_texts: canonical_texts.game_texts,
             requested_languages: requested_languages.to_vec(),
@@ -139,10 +165,10 @@ impl Query<'_> {
                 .filter(|language| sources.entry(*language).is_some())
                 .collect(),
             localization_notes: texts.notes().to_vec(),
-            source_inventory,
             coverage,
-            dependency_coverage: dependencies.coverage,
-        }))
+            dependencies: dependencies.coverage,
+        };
+        finish(batch, &origins.uses)
     }
 }
 
@@ -153,14 +179,16 @@ fn project_owners<'source, P: Projector>(
     dependencies: &mut Dependencies,
     cancel: Option<&CancelToken>,
 ) -> Result<Vec<P::Row<'source>>, CatalogError> {
-    let mut rows = Vec::new();
+    let checked = projection.origins().uses.evidence_mode() == EvidenceMode::Checked;
+    let mut rows = Vec::with_capacity(owners.len());
     for owner in owners {
         checkpoint(cancel)?;
-        let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+        let admission = RecordObservation::project(projection.original(), &owner.record)?;
         let (row, notes) = P::read(&owner.tree, projection, &admission, dependencies, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+        if checked
+            && notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
         {
             coverage.incomplete_fields.push(owner.record.index());
         }
@@ -172,14 +200,4 @@ fn project_owners<'source, P: Projector>(
     }
     rows.sort_by_key(|(guid, index, _)| (*guid, *index));
     Ok(rows.into_iter().map(|(_, _, row)| row).collect())
-}
-
-fn availability(forge: &DataForge<'_>, kind: Kind, rows: usize) -> DatasetAvailability {
-    if rows == 0 {
-        DatasetAvailability::from_source_declarations(forge, |name| {
-            name == kind.records().type_name
-        })
-    } else {
-        DatasetAvailability::Available
-    }
 }

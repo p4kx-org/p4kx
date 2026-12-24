@@ -32,7 +32,15 @@ pub(super) fn database() -> DataForgeBuilder {
     database_with_modifiers(&[])
 }
 
+pub(super) fn unreadable_radar_database() -> DataForgeBuilder {
+    without_radar_global(&[]).record(radar_global().with_instance_index(u16::MAX))
+}
+
 fn database_with_modifiers(priorities: &[u32]) -> DataForgeBuilder {
+    without_radar_global(priorities).record(radar_global())
+}
+
+fn without_radar_global(priorities: &[u32]) -> DataForgeBuilder {
     let database = schema(DataForgeBuilder::new().version(8));
     let full = full_record(priorities);
     let states = field_states();
@@ -70,7 +78,6 @@ fn database_with_modifiers(priorities: &[u32]) -> DataForgeBuilder {
             "FixtureContact",
             "synthetic/contact",
         ),
-        radar_global(),
     ]
     .into_iter()
     .fold(database, DataForgeBuilder::record)
@@ -196,7 +203,7 @@ fn signature(base: TestInstance, priorities: Option<&[u32]>) -> TestValue {
     )
 }
 
-fn radar_global() -> TestRecord {
+pub(super) fn radar_global() -> TestRecord {
     let types = [
         "@fixture_other_one",
         "@fixture_other_two",

@@ -12,16 +12,19 @@ use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
 use super::read::{Observers, Query};
 use super::rows::{Compositions, Elements, Projector, Resources};
 use super::snapshot::MiningDefinitionSnapshot;
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+};
 use crate::catalog_query_session::CatalogQuerySource;
 
 #[path = "mining_definition_query_trace_fixture.rs"]
 mod fixture;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+type BodyReads = Vec<(u32, bool)>;
 
 #[derive(Default)]
-struct Capture(Mutex<Vec<(u32, bool)>>);
+struct Capture(Mutex<BodyReads>);
 
 impl CanonicalReadObserver for Capture {
     fn observe(
@@ -41,20 +44,24 @@ struct ResultSummary {
     rows: usize,
     coverage: CatalogRecordCoverage,
     dependencies: CatalogRecordCoverage,
-    reads: Vec<(u32, bool)>,
+    reads: BodyReads,
 }
 
-fn observe<P: Projector>(
-    database: &DataForgeBuilder,
-    selection: CatalogRecordSelection,
-    inspect: impl for<'source> FnOnce(&MiningDefinitionSnapshot<'source, P::Row<'source>>),
-) -> TestResult<ResultSummary> {
+fn open(database: &DataForgeBuilder) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("source.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
         .write_to(&path)?;
-    let archive = Archive::open(path)?;
+    Ok((folder, Archive::open(path)?))
+}
+
+fn trace<T>(
+    database: &DataForgeBuilder,
+    selection: CatalogRecordSelection,
+    run: impl FnOnce(Query<'_>, Observers) -> T,
+) -> TestResult<(T, BodyReads)> {
+    let (_folder, archive) = open(database)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let capture = Arc::new(Capture::default());
@@ -70,23 +77,141 @@ fn observe<P: Projector>(
         requested_languages: &[],
         cancel: None,
     };
-    let (rows, coverage, dependencies) = query.run::<P, _>(observers, |snapshot| {
-        inspect(&snapshot);
-        let MiningDefinitionSnapshot {
-            rows,
-            coverage,
-            dependency_coverage,
-            ..
-        } = snapshot;
-        (rows.len(), coverage, dependency_coverage)
-    })?;
+    let result = run(query, observers);
     let reads = std::mem::take(&mut *capture.0.lock().map_err(|_| "read observer poisoned")?);
+    Ok((result, reads))
+}
+
+fn observe<P: Projector>(
+    database: &DataForgeBuilder,
+    selection: CatalogRecordSelection,
+    inspect: impl for<'source> FnOnce(&MiningDefinitionSnapshot<'source, P::Row<'source>>),
+) -> TestResult<ResultSummary> {
+    let (result, reads) = trace(database, selection, |query, observers| {
+        query.run::<P, _>(observers, |snapshot| {
+            inspect(&snapshot);
+            let MiningDefinitionSnapshot {
+                rows,
+                coverage,
+                dependency_coverage,
+                ..
+            } = snapshot;
+            (rows.len(), coverage, dependency_coverage)
+        })
+    })?;
+    let (rows, coverage, dependencies) = result?;
     Ok(ResultSummary {
         rows,
         coverage,
         dependencies,
         reads,
     })
+}
+
+#[test]
+fn values_skip_the_resource_field_inventory_and_optional_element_observations() -> TestResult {
+    use crate::catalog_read::original::OriginalValueFact;
+    use crate::options::CatalogStage;
+    use crate::variants::observation::Observer;
+
+    let (_folder, archive) = open(&fixture::database(false, false))?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let observer = Observer::default();
+    let stage = CatalogStage::ExportHealth;
+    let _ = observer.phase(stage);
+    parsed
+        .values_only()
+        .with_resource_types(all, None, |values| {
+            assert_eq!(values.rows.len(), 2, "both physical resources");
+            for row in values.rows {
+                assert_eq!(
+                    row.group_guids().value().map(Vec::len),
+                    Some(1),
+                    "required groups"
+                );
+            }
+        })?;
+    let values = observer.phase(stage).ok_or("values survey")?;
+    assert_eq!(values.reads.walks, 0, "no optional field inventory");
+    parsed.with_resource_types(all, None, |checked| {
+        assert_eq!(checked.rows().len(), 2, "checked owners");
+    })?;
+    let checked = observer.phase(stage).ok_or("checked survey")?;
+    assert_eq!(checked.reads.walks, 2, "checked resource inventories");
+
+    let before = OriginalValueFact::observation_count();
+    parsed
+        .values_only()
+        .with_mineable_elements(all, None, |batch| {
+            assert_eq!(batch.rows.len(), 1, "element owner");
+        })?;
+    assert_eq!(
+        OriginalValueFact::observation_count(),
+        before,
+        "no optional element uses"
+    );
+    parsed.with_mineable_elements(all, None, |_| ())?;
+    assert!(
+        OriginalValueFact::observation_count() > before,
+        "checked field uses"
+    );
+    Ok(())
+}
+
+#[test]
+fn values_distinguish_owner_failures_from_missing_memberships() -> TestResult {
+    use p4kx_extraction::EvidenceMode;
+
+    for (broken_resources, broken_groups) in [(true, false), (false, true)] {
+        let (_folder, archive) = open(&fixture::database(broken_resources, broken_groups))?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let all = CatalogRecordSelection::All;
+        parsed
+            .values_only()
+            .with_resource_types(all, None, |values| {
+                if broken_resources {
+                    assert!(values.rows.is_empty(), "failed owners have no rows");
+                    assert_eq!(
+                        values.selection.unreadable_bodies,
+                        [0, 1],
+                        "both failed owners"
+                    );
+                } else {
+                    assert!(
+                        values.selection.unreadable_bodies.is_empty(),
+                        "readable owners"
+                    );
+                    assert_eq!(values.rows.len(), 2, "recoverable group failures");
+                    for row in values.rows {
+                        let groups = row.group_guids();
+                        assert_eq!(
+                            groups.value().map(Vec::len),
+                            Some(0),
+                            "no readable membership"
+                        );
+                        assert_eq!(
+                            groups.origin().evidence_mode(),
+                            EvidenceMode::ValuesOnly,
+                            "unknown membership"
+                        );
+                    }
+                }
+            })?;
+        parsed.with_resource_types(all, None, |checked| {
+            let expected: &[u32] = if broken_groups { &[4, 5] } else { &[] };
+            assert_eq!(
+                checked.dependency_coverage().unreadable_bodies,
+                expected,
+                "checked dependencies"
+            );
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -242,3 +367,5 @@ fn required_group_failures_are_reported_separately_from_owner_reads() -> TestRes
 
 #[path = "mining_process_query_trace.rs"]
 mod processes;
+#[path = "mining_resource_query_trace.rs"]
+mod resources;

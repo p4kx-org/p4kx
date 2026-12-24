@@ -3,14 +3,17 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{CancelToken, CanonicalReadObserver, Guid, TreeBuilder};
+use p4kx_extraction::{
+    CancelToken, CanonicalReadObserver, DataForgeError, EvidenceMode, RecordTree, TreeBuilder,
+};
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
-use crate::resource_group::{self, Groups, ResourceMemberships};
+use crate::resource_group::{self, Groups};
+use crate::resource_memberships::{self, GroupGuids, MembershipValues};
 use crate::scan_signature::{RADAR_GLOBAL_PARAMS, SignatureSlot};
 use crate::{CatalogError, Kind};
 
@@ -18,6 +21,7 @@ use crate::{CatalogError, Kind};
 #[derive(Default)]
 pub(in crate::build::catalog_queries) struct Dependencies {
     groups: Option<Groups>,
+    membership_values: Option<MembershipValues>,
     signature_slot: Option<SignatureSlot>,
     observer: Option<Arc<dyn CanonicalReadObserver>>,
     pub(in crate::build::catalog_queries) coverage: CatalogRecordCoverage,
@@ -46,6 +50,11 @@ impl Dependencies {
                     records.push(record);
                 }
             }
+            if input.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+                checkpoint(cancel)?;
+                let slot = SignatureSlot::read_values(&records, input)?;
+                return Ok(self.signature_slot.insert(slot));
+            }
             let (slot, failures, _, _) = SignatureSlot::read_captured(&records, input, cancel)?;
             self.coverage
                 .unreadable_bodies
@@ -59,11 +68,27 @@ impl Dependencies {
 
     pub(super) fn memberships(
         &mut self,
-        resource: Guid,
+        resource: &RecordTree<'_>,
         input: &OriginalCatalogInput<'_, '_>,
         cancel: Option<&CancelToken>,
-    ) -> Result<ResourceMemberships, CatalogError> {
-        Ok(self.groups(input, cancel)?.0.all_of_resource(&resource))
+    ) -> Result<GroupGuids, CatalogError> {
+        let origins = input.origins();
+        if origins.uses.evidence_mode() == EvidenceMode::ValuesOnly {
+            let memberships = if let Some(values) = &self.membership_values {
+                values
+            } else {
+                let mut values = MembershipValues::default();
+                self.survey(input, cancel, Survey::Values(&mut values))?;
+                self.membership_values.insert(values)
+            };
+            return Ok(memberships.project(resource.guid(), &origins.uses));
+        }
+        let groups = self.groups(input, cancel)?.0;
+        resource_memberships::values(
+            groups.all_of_resource(&resource.guid()),
+            origins,
+            resource.record_index(),
+        )
     }
 
     pub(in crate::build::catalog_queries) fn groups(
@@ -72,7 +97,9 @@ impl Dependencies {
         cancel: Option<&CancelToken>,
     ) -> Result<(&Groups, &CatalogRecordCoverage), CatalogError> {
         if self.groups.is_none() {
-            self.groups = Some(self.prepare(input, cancel)?);
+            let mut groups = Groups::default();
+            self.survey(input, cancel, Survey::Checked(&mut groups))?;
+            self.groups = Some(groups);
         }
         let groups = self
             .groups
@@ -81,12 +108,12 @@ impl Dependencies {
         Ok((groups, &self.coverage))
     }
 
-    fn prepare(
+    fn survey(
         &mut self,
         input: &OriginalCatalogInput<'_, '_>,
         cancel: Option<&CancelToken>,
-    ) -> Result<Groups, CatalogError> {
-        let mut groups = Groups::default();
+        mut survey: Survey<'_>,
+    ) -> Result<(), CatalogError> {
         let mut trees = TreeBuilder::new();
         trees.set_read_observer(self.observer.clone());
         for record in input.forge().records() {
@@ -94,29 +121,52 @@ impl Dependencies {
             match entity_selection::select(&record, None) {
                 Ok(Some(Selected::Entity(Kind::ResourceGroups))) => {}
                 Ok(Some(Selected::Leftover(Kind::ResourceGroups))) => {
-                    self.coverage.skipped_leftovers += 1;
+                    if matches!(survey, Survey::Checked(_)) {
+                        self.coverage.skipped_leftovers += 1;
+                    }
                     continue;
                 }
                 Ok(_) => continue,
                 Err(_) => {
-                    self.coverage.unreadable_headers.push(record.index());
-                    groups.mark_incomplete();
+                    if let Survey::Checked(groups) = &mut survey {
+                        self.coverage.unreadable_headers.push(record.index());
+                        groups.mark_incomplete();
+                    }
                     continue;
                 }
             }
-            let admission = RecordObservation::capture(input, &record)?;
-            if let Ok(tree) = trees.build(&record) {
-                input.record_scope(admission.record(), &tree)?;
-                let listing = resource_group::listing(&tree, input.origins(), cancel)?;
-                if !listing.resources_complete() {
-                    self.coverage.incomplete_fields.push(record.index());
+            let record = match survey {
+                Survey::Checked(_) => RecordObservation::capture(input, &record)?.record(),
+                Survey::Values(_) => &record,
+            };
+            let tree = match trees.build(record) {
+                Ok(tree) => tree,
+                Err(DataForgeError::ObservationStopped) => return Err(CatalogError::Cancelled),
+                Err(_) => {
+                    if let Survey::Checked(groups) = &mut survey {
+                        self.coverage.unreadable_bodies.push(record.index());
+                        groups.mark_incomplete();
+                    }
+                    continue;
                 }
-                groups.add(listing, cancel)?;
-            } else {
-                self.coverage.unreadable_bodies.push(record.index());
-                groups.mark_incomplete();
+            };
+            input.record_scope(record, &tree)?;
+            match &mut survey {
+                Survey::Values(values) => values.add(&tree, cancel)?,
+                Survey::Checked(groups) => {
+                    let listing = resource_group::listing(&tree, input.origins(), cancel)?;
+                    if !listing.resources_complete() {
+                        self.coverage.incomplete_fields.push(record.index());
+                    }
+                    groups.add(listing, cancel)?;
+                }
             }
         }
-        Ok(groups)
+        Ok(())
     }
+}
+
+enum Survey<'groups> {
+    Checked(&'groups mut Groups),
+    Values(&'groups mut MembershipValues),
 }

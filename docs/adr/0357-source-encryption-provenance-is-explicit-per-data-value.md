@@ -144,6 +144,14 @@ The choice is local to the view. Archive binding, change detection, access rules
 cancellation and protected-content policy still apply. The view cannot supply an
 origin receipt, a publication check or a replacement for a checked Catalog.
 
+The seven [mining and resource queries](../catalog-sdk.md#mining-and-resource-values)
+retain inputs that determine values. An entity's scan signature depends on the
+unique radar layout. A resource's memberships depend on the readable direct
+group lists. The values-only view skips radar field inspections, group parent
+discovery and membership source positions. An empty group list cannot prove
+absence of membership. Original numeric representations and protected text
+domains remain part of the values.
+
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries
 `state`, `value` and `containsEncryptedSource`. Consumers can use this marker directly on nested
