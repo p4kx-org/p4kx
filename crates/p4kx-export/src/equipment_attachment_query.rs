@@ -10,6 +10,12 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
+super::record_query::values!(
+    rows::Attachments,
+    super::ItemAttachmentComponent<'_>,
+    with_attachment_constraints,
+);
+
 /// Supplies selected original physical attachment constraints without localization or loadout resolution.
 /// Publish consumer-owned changes only after success and coverage checks.
 ///

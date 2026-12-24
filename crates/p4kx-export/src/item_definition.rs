@@ -211,13 +211,20 @@ fn read_components<'scope, 'read, 'source, T>(
     mut read: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<Option<T>, CatalogError>,
 ) -> Result<SourcedValue<Vec<T>>, CatalogError> {
     let Some((_, cell)) = originals.field(None, "Components")? else {
-        return Ok(originals.sources().value(
-            SourceValue::Absent,
-            &[originals.survey(None)?],
-            true,
-        ));
+        let survey = originals
+            .collects_evidence()
+            .then(|| originals.survey(None))
+            .transpose()?;
+        return Ok(originals
+            .sources()
+            .value(SourceValue::Absent, survey.as_slice(), true));
     };
-    let mut uses = vec![cell.observe(OriginalValuePart::Value, SourceUseRole::Selector)?];
+    let mut uses = Vec::new();
+    if matches!(cell.value(), Value::Error(_)) && !cell.collects_evidence() {
+        uses.push(cell.observe(OriginalValuePart::Value, SourceUseRole::Attempted)?);
+    } else {
+        cell.push_selector(OriginalValuePart::Value, &mut uses)?;
+    }
     let mut complete = true;
     let state = match cell.value() {
         Value::Array(values) => {
@@ -227,9 +234,7 @@ fn read_components<'scope, 'read, 'source, T>(
                 let fact = originals.fact(value)?;
                 match value {
                     Value::Struct(_) => {
-                        uses.push(
-                            fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
-                        );
+                        fact.push_selector(OriginalValuePart::ConcreteType, &mut uses)?;
                         if let Some(component) = read(fact)? {
                             components.push(component);
                         }
@@ -241,7 +246,7 @@ fn read_components<'scope, 'read, 'source, T>(
                         complete = false;
                     }
                     _ => {
-                        uses.push(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
+                        fact.push_selector(OriginalValuePart::Value, &mut uses)?;
                     }
                 }
             }

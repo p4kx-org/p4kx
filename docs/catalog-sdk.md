@@ -1303,12 +1303,18 @@ physical selection failures. The result and field origins report `unassessed`.
 | Equipment family | Methods |
 | --- | --- |
 | Cargo and trading | `with_cargo_loading_globals`, `with_shop_commodity_globals`, `with_facilities`, `with_cargo_grids` |
+| Items and components | `with_item_definitions`, `with_attachment_constraints`, `with_item_bounds`, `with_item_ports`, `with_interactions`, `with_ammo_definitions` |
 | Durability | `with_durability`, `with_degradation`, `with_distortion`, `with_vehicle_armor`, `with_shield_generators` |
 | Storage and fuel | `with_fuel_tanks`, `with_fuel_intakes`, `with_resource_containers`, `with_inventory_containers`, `with_inventory_configurations` |
 | Weapons and devices | `with_hacking_chips`, `with_emp`, `with_explosives`, `with_missile_configurations`, `with_explosion_definitions` |
 | Resources | `with_resource_components`, `with_resource_connections`, `with_resource_network_globals`, `with_resource_network_links` |
 | Environment | `with_procedural_planet_audio`, `with_room_associations`, `with_item_room_associations` |
 | Travel | `with_quantum_drives`, `with_jump_drives`, `with_quantum_interdiction_generators` |
+
+Use the session languages for Item definitions, port labels, interactions and
+ammunition names. Attachment constraints and bounds read no locales. The
+values-only port query returns borrowed canonical public names. Resolve a
+port label with `values.public_name(reference)`.
 
 `with_cargo_grids(record_index, cancel, inspect)` selects a single physical
 owner. It and `with_facilities` return rows of type `equipment::FacilityValueOwner`.
@@ -2969,6 +2975,13 @@ Record links retain header evidence. The query reads the admitted policy
 bodies and requested locales and reports unreadable candidates through
 `coverage`. Copy any values needed beyond the callback, and publish changes
 after the query succeeds.
+
+For a preview, `parsed.values_only().with_item_recovery(selection, cancel, inspect)`
+returns `RecordValues` with zero or one `item_recovery::ItemRecovery` row.
+The row groups `economy`, `overrides` and `policy` from the same first readable
+Record. Use `game_text(reference)` on the result for its notification texts.
+`selection` retains unreadable candidates. The fields remain `unassessed`,
+so use the checked query for publication decisions.
 
 ### Installed Item Recovery verification
 

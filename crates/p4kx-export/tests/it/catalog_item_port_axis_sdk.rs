@@ -3,16 +3,111 @@
 
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values as markers;
 use p4kx_export::CatalogPublicationMode;
+use p4kx_export::catalog_queries::equipment::EquipmentValues;
 use p4kx_export::catalog_queries::{
     AttachmentAxisOptionStatus, CatalogLanguageSelection, CatalogQuerySession,
-    CatalogRecordSelection, ItemPort, ItemPortSnapshot,
+    CatalogRecordSelection, ItemPort, ItemPortContainer, ItemPortSnapshot,
 };
-use p4kx_extraction::{Archive, DataForgeEntry, Filter, SourceInventory, SourceValueState};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, EvidenceMode, Filter, Language, SourceInventory, SourceValueState,
+};
+use p4kx_testkit::TestEntry;
 use serde_json::Value;
 
 use super::{Layout, OWNER, PORTS, TestResult, common, proof};
 use crate::canonical_header::wire::Wire;
+
+#[test]
+fn port_values_keep_axis_membership_failed_labels_and_localized_names() -> TestResult {
+    for layout in [Layout::Localized, Layout::Unreadable] {
+        let (_folder, archive) = common::open_bytes_with_entries(
+            super::database(layout).build(),
+            common::DcbOrigin::Encrypted,
+            [TestEntry::stored(
+                Language::French.global_ini_path(),
+                b"fixture_port_display=Point de fixation\n",
+            )],
+        )?;
+        let session = CatalogQuerySession::open(
+            &archive,
+            CatalogLanguageSelection::Selected(&[Language::French]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        let selection = CatalogRecordSelection::Guid(common::guid(OWNER).parse()?);
+        parsed
+            .values_only()
+            .with_item_ports(selection, None, |view| -> TestResult {
+                check_port_values(&view, layout)?;
+                parsed.with_item_ports(selection, None, |checked| -> TestResult {
+                    markers::check(&checked.rows, &view.rows)?;
+                    markers::check(&checked.public_names, &view.public_names)
+                })?
+            })??;
+    }
+    Ok(())
+}
+
+fn check_port_values(
+    view: &EquipmentValues<'_, ItemPortContainer<'_>>,
+    layout: Layout,
+) -> TestResult {
+    use AttachmentAxisOptionStatus::{Declared, Undeclared};
+    let [owner] = view.rows.as_slice() else {
+        return Err("one port container".into());
+    };
+    let [mount, future] = owner.ports().value().ok_or("port slots")?.as_slice() else {
+        return Err("both physical port slots".into());
+    };
+    let mount = mount.value().ok_or("first port")?;
+    let future = future.value().ok_or("second port")?;
+    let axis = mount.alignment_axis_option_status().ok_or("mount axis")?;
+    assert_eq!(axis.value(), Some(&Declared), "known axis label");
+    assert_eq!(
+        axis.origin().evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "unassessed axis"
+    );
+    if matches!(layout, Layout::Localized) {
+        assert_eq!(
+            future
+                .alignment_axis_option_status()
+                .and_then(|status| status.value()),
+            Some(&Undeclared),
+            "readable axis outside the declared options"
+        );
+        let reference = mount.display_name().value().ok_or("port name reference")?;
+        let name = view.public_name(reference).ok_or("selected public name")?;
+        assert_eq!(
+            name.key().value().copied(),
+            Some(super::PORT_KEY),
+            "port text key"
+        );
+        let french = name
+            .translations()
+            .value()
+            .and_then(|texts| texts.get("fr"))
+            .ok_or("French name")?;
+        assert_eq!(
+            french.source_text.value().map(std::borrow::Cow::as_ref),
+            Some("Point de fixation"),
+            "selected translation"
+        );
+    } else {
+        assert_eq!(
+            future.alignment_axis().state(),
+            SourceValueState::Unreadable,
+            "malformed enum field"
+        );
+        assert!(
+            future.alignment_axis_option_status().is_none(),
+            "no fabricated membership"
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn public_axis_status_matches_record_values_and_original_enum_membership() -> TestResult {

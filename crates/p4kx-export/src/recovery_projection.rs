@@ -52,10 +52,12 @@ pub(crate) fn read<'source>(
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
     let numbers = NumberCapture::default();
-    let context = input
+    let mut context = input
         .record_context(admission.record())?
-        .with_cancel(cancel)
-        .with_numbers(&numbers);
+        .with_cancel(cancel);
+    if input.collects_evidence() {
+        context = context.with_numbers(&numbers);
+    }
     let reader = RecoveryReader {
         context: &context,
         capture: &capture,
@@ -63,7 +65,7 @@ pub(crate) fn read<'source>(
         original: &original,
         input,
     };
-    let root = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let root = CatalogFields::for_projection(tree.root(), "", &context, &capture)?;
     let mut notes = Vec::new();
     let policy = reader.policy(&root, &mut notes)?;
     let source = CanonicalRecordHeader::read(tree, input.origins())?;
@@ -104,7 +106,7 @@ impl<'source> RecoveryReader<'_, 'source, '_> {
             });
         };
         let path = root.location(ECONOMY);
-        let fields = CatalogFields::observed(source, &path, self.context, self.capture)?;
+        let fields = CatalogFields::for_projection(source, &path, self.context, self.capture)?;
         if source.type_name() != ECONOMY_TYPE {
             fields.note_unsupported(notes)?;
             let concrete = fields.location("$type");
@@ -148,14 +150,14 @@ impl<'source> RecoveryReader<'_, 'source, '_> {
         if let Some(source) = value.value()
             && source.type_name() != expected
         {
-            let observed = CatalogFields::observed(source, path, self.context, self.capture)?;
+            let observed = CatalogFields::for_projection(source, path, self.context, self.capture)?;
             observed.note_unsupported(notes)?;
             return self
                 .context
                 .selector(&observed.location("$type"), SourceValue::Unsupported);
         }
         value.try_map(|source| {
-            let fields = CatalogFields::observed(source, path, self.context, self.capture)?;
+            let fields = CatalogFields::for_projection(source, path, self.context, self.capture)?;
             project(&fields, notes)
         })
     }

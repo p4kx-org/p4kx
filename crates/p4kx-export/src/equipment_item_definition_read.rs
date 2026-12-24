@@ -45,10 +45,12 @@ pub(crate) fn with_definition<'source, T>(
         tree, &originals, &capture, projection, &numbers, &mut notes, fields,
     )?;
     let components = row.components();
-    let selection_complete = matches!(
-        components.state(),
-        SourceValueState::Present | SourceValueState::Absent
-    ) && components.origin().source_set_complete();
+    let selection_complete = input.collects_evidence()
+        && matches!(
+            components.state(),
+            SourceValueState::Present | SourceValueState::Absent
+        )
+        && components.origin().source_set_complete();
     let projected = inspect(&row, &originals)?;
     Ok(ScopedSourceRead {
         value: (row, projected),
