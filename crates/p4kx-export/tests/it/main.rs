@@ -349,6 +349,7 @@ mod scoped_location;
 mod scoped_location_failures;
 mod scoped_location_links;
 mod scoped_location_variants;
+mod sdk_equipment_values;
 #[path = "../support/sdk_fixture_catalogs.rs"]
 mod sdk_fixture_catalogs;
 #[path = "../support/sdk_marker_values.rs"]

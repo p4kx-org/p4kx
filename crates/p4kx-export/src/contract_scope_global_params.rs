@@ -13,8 +13,6 @@ use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::catalog_item_components::source_getters;
 use crate::catalog_v3::catalog_unit_source::UnitSource;
 use crate::catalog_v3::prepared_definition::PreparedDefinition;
-use crate::export_diagnostic::ExportSourceRole;
-use crate::export_field_walk;
 use crate::record_observation::RecordObservation;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
@@ -72,19 +70,15 @@ pub(crate) fn read_selected<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<ContractScopeGlobalParams<'source>>, CatalogError> {
     let (row, notes) = prepare(tree, projection, admission, cancel)?;
-    let inspection = export_field_walk::inspect_observed(
-        Some(projection.original()),
-        tree,
-        admission,
-        Some(Kind::ContractScopes),
-        ExportSourceRole::Selected,
-        cancel,
-    )?;
-    Ok(ScopedSourceRead::new(
+    ScopedSourceRead::selected(
         row.into_definition(),
         notes,
-        inspection.field_projection_complete(0, 0),
-    ))
+        tree,
+        projection,
+        admission,
+        Kind::ContractScopes,
+        cancel,
+    )
 }
 
 impl<'source> ContractScopeGlobalParams<'source> {
