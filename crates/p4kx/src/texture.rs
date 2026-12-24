@@ -6,12 +6,13 @@ use std::path::Path;
 
 use anyhow::Result;
 use p4kx_extraction::{
-    ConversionError, CubemapLayout, DdsSourceInfo, FieldOrigins, ProvenanceMode, SourceInventory,
+    Assessment, ConversionError, CubemapLayout, DdsSourceInfo, FieldOrigins, SourceInventory,
     Texture, TextureError,
 };
 use serde::Serialize;
 
 use crate::cli::{TextureAction, TextureArgs, TextureSource};
+use crate::cli_provenance::ProvenanceArg;
 use crate::json;
 use crate::texture_image::{ImageOptions, export_image};
 use crate::texture_info_origin;
@@ -34,7 +35,7 @@ struct InfoJson<'a> {
     alpha_tail: Option<AlphaTailJson>,
     source_metadata: DdsSourceInfo,
     #[serde(flatten)]
-    origins: Option<texture_info_origin::Origins>,
+    origins: Option<Assessment<texture_info_origin::Origins>>,
 }
 
 #[derive(Serialize)]
@@ -96,10 +97,11 @@ struct MergeJson<'a> {
 }
 
 /// Runs `p4kx texture info`, `merge` or `png`.
-pub(crate) fn run(args: &TextureArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &TextureArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     match &args.action {
         TextureAction::Info(source) => with_texture(source, |texture| info(texture, as_json, mode)),
         TextureAction::Merge { source, out } => {
+            mode.checked()?;
             with_texture(source, |texture| merge(texture, out, as_json))
         }
         TextureAction::Png {
@@ -109,6 +111,7 @@ pub(crate) fn run(args: &TextureArgs, as_json: bool, mode: ProvenanceMode) -> Re
             cross,
             tone_map,
         } => {
+            mode.checked()?;
             let options = ImageOptions {
                 mip: *mip,
                 layout: if *cross {
@@ -138,21 +141,23 @@ fn with_texture(
     }
 }
 
-fn info(texture: &Texture<'_>, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn info(texture: &Texture<'_>, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let header = texture.header();
     let source_metadata = texture.source_metadata();
     let tail = texture.alpha_tail();
     let alpha_tail = tail.as_ref().map(AlphaTailJson::of);
     let origins = if as_json {
-        Some(texture_info_origin::capture(
-            texture,
-            &source_metadata,
-            tail.as_ref(),
-            alpha_tail
-                .as_ref()
-                .and_then(|tail| tail.source_metadata.as_ref()),
-            mode,
-        )?)
+        Some(mode.assess(|mode| {
+            texture_info_origin::capture(
+                texture,
+                &source_metadata,
+                tail.as_ref(),
+                alpha_tail
+                    .as_ref()
+                    .and_then(|tail| tail.source_metadata.as_ref()),
+                mode,
+            )
+        })?)
     } else {
         None
     };

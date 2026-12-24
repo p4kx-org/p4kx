@@ -10,9 +10,10 @@ use p4kx_assembly::{
     ArchiveFiles, Attachment, Entities, EntityNode, LoadoutResolver, PortDefinition, PortNode,
     PortSource, PortVisibility,
 };
-use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Assessment, DataForgeEntry, EvidenceMode, EvidenceStatus};
 
 use crate::cli::{EntityAction, EntityArgs, EntityLoadoutArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::entity_json::{Counts, LoadoutJson, NodeJson};
 use crate::entity_outfit::{self, OutfitsJson};
 use crate::entity_vehicle;
@@ -23,24 +24,33 @@ use crate::{entity_audio, entity_glb, entity_package, json};
 mod loadout_origins;
 
 /// Runs a `p4kx entity` subcommand.
-pub(crate) fn run(args: &EntityArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &EntityArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let done = |result: Result<()>| result.map(|()| ExitCode::SUCCESS);
+    if matches!(args.action, EntityAction::Package(_) | EntityAction::Glb(_)) {
+        mode.checked()?;
+    }
     match &args.action {
         EntityAction::Loadout(args) => done(loadout(args, as_json, mode)),
-        EntityAction::Audio(args) => entity_audio::run(args, as_json, mode),
+        EntityAction::Audio(args) => {
+            if args.extract.is_some() {
+                mode.checked()?;
+            }
+            entity_audio::run(args, as_json, mode)
+        }
         EntityAction::Package(args) => done(entity_package::run(args, as_json)),
         EntityAction::Glb(args) => done(entity_glb::run(args, as_json)),
     }
 }
 
 /// Prints the Loadout tree of an Entity.
-fn loadout(args: &EntityLoadoutArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn loadout(args: &EntityLoadoutArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let changes = args.changes.changes()?;
     let archive = crate::key::open(&args.archive)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let files = ArchiveFiles::new(&archive);
-    let capture = as_json.then(|| Arc::new(loadout_origins::Capture::new(&forge)));
+    let capture = (as_json && mode.evidence() == EvidenceMode::Checked)
+        .then(|| Arc::new(loadout_origins::Capture::new(&forge)));
     let mut resolver = capture
         .as_ref()
         .map_or_else(
@@ -62,7 +72,7 @@ fn loadout(args: &EntityLoadoutArgs, as_json: bool, mode: ProvenanceMode) -> Res
     let tree = applied.node();
     let counts = Counts::of(tree);
     let outfits = resolver.outfits(&entity).as_ref().map(OutfitsJson::from);
-    if let Some(capture) = &capture {
+    if as_json {
         let payload = LoadoutJson {
             archive: json::path(archive.path()),
             entry: entry.path(),
@@ -72,13 +82,31 @@ fn loadout(args: &EntityLoadoutArgs, as_json: bool, mode: ProvenanceMode) -> Res
             incompatible: crate::entity_ignored::incompatible(&applied),
             counts,
         };
-        return capture.print(payload, entry.origin_of(&forge), tree, mode);
+        let origins = match capture {
+            Some(capture) => Assessment::Checked(capture.finish(
+                entry.origin_of(&forge),
+                tree,
+                mode.checked()?,
+            )?),
+            None => Assessment::Skipped {
+                evidence: EvidenceStatus::Unassessed,
+            },
+        };
+        return Ok(json::print(&Report { payload, origins })?);
     }
     let printed = print_tree(tree, counts, outfits.as_ref());
     match printed {
         Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(error.into()),
         _ => Ok(()),
     }
+}
+
+#[derive(serde::Serialize)]
+struct Report<'a> {
+    #[serde(flatten)]
+    payload: LoadoutJson<'a>,
+    #[serde(flatten)]
+    origins: Assessment<json::QueryOrigins>,
 }
 
 fn print_tree(tree: &EntityNode, counts: Counts, outfits: Option<&OutfitsJson>) -> io::Result<()> {

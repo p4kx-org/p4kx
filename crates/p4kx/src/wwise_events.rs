@@ -7,12 +7,13 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_assembly::audio::{
-    ArchiveAudio, AudioIndex, EventMatch, SearchPage, TriggerHit, TriggerUsers, Unmatched,
+    ArchiveAudio, AudioIndex, EventMatch, SearchPage, TriggerHit, TriggerUserValues, Unmatched,
 };
-use p4kx_extraction::{DataForge, DataForgeEntry, ProvenanceMode, Record};
+use p4kx_extraction::{Assessment, DataForge, DataForgeEntry, Record};
 use serde::Serialize;
 
 use crate::cli::WwiseEventsArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::entity_audio::{IssueJson, issues_json, warn_open};
 use crate::exit::PARTIAL_FAILURE;
 use crate::json;
@@ -36,7 +37,7 @@ struct EventsJson<'a> {
     triggers: Vec<HitJson<'a>>,
     issues: Vec<IssueJson<'a>>,
     #[serde(flatten)]
-    origins: json::QueryOrigins,
+    origins: Assessment<json::QueryOrigins>,
 }
 
 #[derive(Serialize)]
@@ -86,16 +87,16 @@ struct EntityJson<'a> {
 /// The Entities that name the triggers of a page: how many, and which ones to list.
 struct Finder<'f> {
     forge: &'f DataForge<'f>,
-    found: TriggerUsers,
+    found: TriggerUserValues,
     listed: usize,
 }
 
 /// Prints the audio triggers whose names or whose events' names match a search, a page at a time.
 ///
 /// Exits with 1 when the Entities were asked for and could not be looked up.
-pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
-    let audio = ArchiveAudio::new(&archive);
+    let audio = ArchiveAudio::with_evidence(&archive, mode.evidence());
     let index = audio.index();
     let limit = usize::try_from(args.limit)?;
     let offset = usize::try_from(args.offset)?;
@@ -109,7 +110,7 @@ pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceMode) -
         .and_then(|entry| note(entry.open(), &mut failure));
     let finder = forge.as_ref().map(|forge| Finder {
         forge,
-        found: TriggerUsers::build(forge, &wanted_by(&page)),
+        found: TriggerUserValues::build(forge, &wanted_by(&page)),
         listed: usize::try_from(args.entities).unwrap_or(usize::MAX),
     });
     let unreadable = finder
@@ -140,7 +141,7 @@ pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceMode) -
                 .map(|hit| hit_json(hit, finder.as_ref()))
                 .collect(),
             issues: issues_json(index),
-            origins: origins::capture(&archive, index, page.hits(), mode)?,
+            origins: mode.assess(|mode| origins::capture(&archive, index, page.hits(), mode))?,
         })?;
         return Ok(code);
     }

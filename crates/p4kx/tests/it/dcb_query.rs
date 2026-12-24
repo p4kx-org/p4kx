@@ -290,3 +290,34 @@ fn the_documented_examples_select_records_of_a_real_archive() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn values_only_writes_a_plain_query_file() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    let out = dir.path().join("query.json");
+    let run = |extra: &[&str]| -> Result<Vec<u8>, Box<dyn Error>> {
+        std::fs::write(&out, b"preserve")?;
+        let output = p4kx_testkit::p4kx()?
+            .args(["dcb", "query"])
+            .arg(&archive)
+            .arg("from Item select mass, size")
+            .args(["--format", "json", "--out"])
+            .arg(&out)
+            .args(extra)
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        Ok(std::fs::read(&out)?)
+    };
+    let checked = run(&[])?;
+    assert!(
+        !checked.is_empty() && checked != b"preserve",
+        "expected query output"
+    );
+    assert_eq!(
+        checked,
+        run(&["--provenance", "values-only"])?,
+        "query bytes"
+    );
+    Ok(())
+}

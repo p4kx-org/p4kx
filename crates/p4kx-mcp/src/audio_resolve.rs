@@ -33,7 +33,7 @@ pub(crate) fn resolve(
     params: &TriggerParams,
     page: Page,
 ) -> Result<TriggerSoundsResult, ToolError> {
-    let index = opened.audio_index();
+    let index = opened.audio_index(page.evidence);
     let audio = opened.audio(&index);
     let index = audio.index();
     let choice = language_choice(

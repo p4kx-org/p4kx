@@ -8,7 +8,7 @@ header evidence for ordinary ZIP members inside Containers.
 
 ## Request-local evidence
 
-MCP clients can explicitly request values without optional field attribution or
+SDK, CLI and MCP clients can request values without optional field attribution or
 dependency checks on an individual read. The default remains checked. The
 shared SDK policy uses `EvidenceMode` and a separate skipped result in
 `Assessment`. A skipped assessment records `unassessed`. It cannot establish

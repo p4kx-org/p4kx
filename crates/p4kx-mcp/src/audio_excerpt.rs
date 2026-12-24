@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use p4kx_assembly::audio::AudioIndex;
 use p4kx_extraction::AudioError;
 use p4kx_extraction::EvidenceMode;
 
@@ -76,6 +77,7 @@ struct Ask {
 /// Decodes the WEM `params` names and returns an excerpt of it as a WAV.
 pub(crate) fn excerpt(
     opened: &Opened,
+    index: &AudioIndex,
     params: &ExcerptParams,
 ) -> Result<(ExcerptResult, Vec<u8>), ToolError> {
     let ask = Ask {
@@ -84,7 +86,7 @@ pub(crate) fn excerpt(
         requested: seconds("duration_seconds", params.duration_seconds, DEFAULT_EXCERPT)?,
         id_from_path: params.wem_id.is_none(),
     };
-    let (id, places) = candidates(opened, params.wem_id, params.path.as_deref())?;
+    let (id, places) = candidates(opened, index, params.wem_id, params.path.as_deref())?;
     let mut prefetched = false;
     let mut failure: Option<ToolError> = None;
     for place in &places {

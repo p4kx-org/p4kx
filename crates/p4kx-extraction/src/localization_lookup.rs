@@ -61,6 +61,28 @@ impl<'entry> LocalizationLookupIndex<'entry> {
         &self.texts
     }
 
+    /// Resolves a key without assessing its source or completeness.
+    ///
+    /// # Errors
+    /// Both requested languages must be loaded.
+    pub fn lookup_values<'read>(
+        &'read self,
+        key: &'read str,
+        language: Language,
+        fallback: Option<Language>,
+    ) -> Result<LocalizationValues<'read>, LocalizationLookupError> {
+        self.entry(language)?;
+        if let Some(other) = fallback {
+            self.entry(other)?;
+        }
+        Ok(LocalizationValues {
+            key,
+            language,
+            fallback,
+            lookup: self.texts.lookup(key, language, fallback),
+        })
+    }
+
     /// Resolves one key with encryption markers for every consulted input.
     ///
     /// # Errors
@@ -168,8 +190,41 @@ pub struct ObservedLocalization<'read> {
     pub inventory: SourceInventory,
 }
 
+/// A localized value without a source or completeness assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct LocalizationValues<'read> {
+    key: &'read str,
+    language: Language,
+    fallback: Option<Language>,
+    /// Original lookup result with stored line breaks.
+    pub lookup: Lookup<'read>,
+}
+
 impl Serialize for ObservedLocalization<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        LocalizationValues {
+            key: self.key,
+            language: self.language,
+            fallback: self.fallback,
+            lookup: self.lookup,
+        }
+        .write(serializer, Some(self))
+    }
+}
+
+impl Serialize for LocalizationValues<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.write(serializer, None)
+    }
+}
+
+impl LocalizationValues<'_> {
+    fn write<S: Serializer>(
+        &self,
+        serializer: S,
+        observed: Option<&ObservedLocalization<'_>>,
+    ) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         struct Output<'a> {
             key: &'a str,
@@ -178,8 +233,10 @@ impl Serialize for ObservedLocalization<'_> {
             status: &'static str,
             text_language: Option<&'static str>,
             text: Option<std::borrow::Cow<'a, str>>,
-            #[serde(rename = "fieldOrigins")]
-            field_origins: &'a FieldOrigins,
+            #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+            field_origins: Option<&'a FieldOrigins>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            evidence: Option<crate::EvidenceStatus>,
             #[serde(skip_serializing_if = "Option::is_none")]
             provenance: Option<&'a SourceInventory>,
         }
@@ -196,9 +253,13 @@ impl Serialize for ObservedLocalization<'_> {
             status,
             text_language: self.lookup.language().map(Language::code),
             text: self.lookup.text().map(decode_line_breaks),
-            field_origins: &self.field_origins,
-            provenance: (self.inventory.provenance_mode() == ProvenanceMode::Full)
-                .then_some(&self.inventory),
+            field_origins: observed.map(|value| &value.field_origins),
+            evidence: observed
+                .is_none()
+                .then_some(crate::EvidenceStatus::Unassessed),
+            provenance: observed
+                .map(|value| &value.inventory)
+                .filter(|inventory| inventory.provenance_mode() == ProvenanceMode::Full),
         }
         .serialize(serializer)
     }

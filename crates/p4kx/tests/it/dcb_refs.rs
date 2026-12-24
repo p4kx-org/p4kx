@@ -349,3 +349,19 @@ fn the_real_archive_has_plausible_counts_and_incoming_references_of_a_ship() -> 
     );
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_reference_views() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    for selection in [
+        &["libs/makers/aegis", "--incoming"][..],
+        &["libs/ships/alpha", "--outgoing"],
+        &["--unresolved"],
+        &["--files"],
+        &["libs/planets/terra", "--files"],
+    ] {
+        crate::values_only::compare(&archive, &["dcb", "refs"], selection)?;
+    }
+    Ok(())
+}

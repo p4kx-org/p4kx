@@ -12,6 +12,7 @@ use p4kx_extraction::{
 use serde::Serialize;
 
 use super::origins::{CountEvidence, HeaderField, Origins};
+use crate::dcb_refs::Edges;
 use crate::json;
 
 #[derive(Serialize)]
@@ -23,15 +24,47 @@ struct EdgeJson<'source> {
 }
 
 #[derive(Serialize)]
-struct FilesJson<'source> {
+struct FilesJson<T> {
     archive: String,
     file_count: usize,
     edge_count: usize,
-    edges: Vec<EdgeJson<'source>>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
+    edges: T,
+    #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+    field_origins: Option<FieldOrigins>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<SourceInventory>,
+}
+
+pub(super) fn values(
+    out: &mut impl Write,
+    archive: String,
+    graph: &Edges<'_>,
+) -> std::io::Result<()> {
+    #[derive(Serialize)]
+    struct Edge<'a> {
+        from: &'a str,
+        to: &'a str,
+    }
+
+    struct Rows<'a>(&'a [(&'a str, &'a str)]);
+
+    impl Serialize for Rows<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_seq(self.0.iter().map(|&(from, to)| Edge { from, to }))
+        }
+    }
+
+    super::line(
+        out,
+        &json::Unassessed::new(FilesJson {
+            archive,
+            file_count: graph.files,
+            edge_count: graph.edges.len(),
+            edges: Rows(&graph.edges),
+            field_origins: None,
+            provenance: None,
+        }),
+    )
 }
 
 pub(super) fn write(
@@ -68,7 +101,7 @@ pub(super) fn write(
             file_count: graph.paths().len(),
             edge_count: edges.len(),
             edges,
-            field_origins: fields,
+            field_origins: Some(fields),
             provenance: origins.inventory()?,
         },
     )?)

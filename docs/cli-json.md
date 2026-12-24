@@ -29,6 +29,35 @@ Sections that show source references and inventories describe the Full represent
 The `catalog ship-facilities`, `catalog item-storage`, `catalog board-candidates`
 and `catalog spawn-loadout-presets` queries accept only the marker profile.
 
+### Values-only queries
+
+Use `--provenance values-only` before or after a command to skip optional
+field attribution and source completeness checks for this invocation.
+For example, `p4kx --provenance values-only --json entity loadout Data.p4k AEGS_Avenger_Titan`
+returns the selected loadout. `p4kx loc get Data.p4k title --json --provenance values-only`
+uses the same language selection as the default lookup.
+
+An opted-out JSON report includes `"evidence":"unassessed"` instead of origin
+maps, inventories and nested source-only fields. A value's absence, an unresolved
+reference or a failed read is still meaningful. No conclusion about source encryption
+or dependency completeness follows from the missing evidence. Actual verification
+counts and coverage status describe checks that still ran. The Archive directory's
+`encrypted` flag remains metadata about that Entry. Text and raw streams retain their
+existing layout. Keep the requested mode with any stored result.
+
+| Behaviour with `values-only` | Commands |
+|---|---|
+| Return selected values and keep read failures | `list`, `search`, `info`, `grep`, `verify`, `coverage`, `dcb info`, `dcb refs`, `dcb fields`, `dcb tags`, `socpak list`, `socpak verify` |
+| Return selected values from game or standalone inputs | `loc languages`, `loc get`, `entity loadout`, `entity audio` without extraction, `prefab list`, `prefab dump`, `model info`, `chunks list`, `texture info`, `ui assets`, `ui screens`, `ui bindings`, `ui style`, `audio info`, `bnk list`, `bnk objects`, `wwise resolve`, `wwise events`, `chf diff` |
+| Keep plain streams or text when no receipt is requested | `dcb query` including ordinary output files, `cryxml` stdout, `loc export` stdout, `actionmap export` stdout, `compare` text without a report |
+| No optional game-field evidence | `check-update`, `channels`, `channels add`, `channels remove`, `key set`, `key show`, `key remove`, `armour bodies`, `media schema` |
+| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `catalog board-candidates`, `catalog item-storage`, `catalog part-index`, `catalog ship-facilities`, `catalog spawn-loadout-presets`, `actionmap settings`, `compare` JSON and reports |
+| Require a checked profile for publication or conversion | `extract`, `convert`, `dcb export`, `media export`, `ships`, `socpak extract`, `entity glb`, `entity package`, `entity audio` with extraction, `interior glb`, `interior package`, `interior source`, `character package`, `character source`, `armour glb`, `model glb`, `chf glb`, `chf to-json`, `chf from-json`, `chunks dump`, `texture merge`, `texture png`, `ui extract`, `ui render`, `ui hologram`, `audio wav`, `audio ogg`, `bnk extract`, `wwise extract` |
+
+Explicit receipts, companion files and checked-only operations reject the option
+with exit code 2 before publication. Key requirements, input binding, output protection,
+failure diagnostics and cancellation still apply. The mode cannot authorize redistribution.
+
 The raw `dcb query` formats preserve the selected columns and row format. Request a
 query origin sidecar or reference stream with the corresponding `--origin-*` option.
 File conversions and asset exports with bound receipts publish the receipts described

@@ -6,7 +6,9 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::Result;
-use p4kx_extraction::{FieldOrigins, ProvenanceMode, SourceInventory, SourceUseRole};
+use p4kx_extraction::{
+    DataForge, FieldOrigins, ProvenanceMode, ReferenceIndex, SourceInventory, SourceUseRole,
+};
 use serde::Serialize;
 
 use crate::dcb_refs::{self, Info, Link, Listing, Mode};
@@ -48,19 +50,19 @@ struct LinkJson<'a> {
     location: &'a str,
     field: &'a str,
     indices: &'a [u32],
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
+    #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+    field_origins: Option<FieldOrigins>,
 }
 
 impl<'a> LinkJson<'a> {
-    fn read(link: &'a Link<'_, '_>, origins: &Origins<'_, '_>) -> Result<Self> {
+    fn read(link: &'a Link<'_, '_>, origins: Option<&Origins<'_, '_>>) -> Result<Self> {
         Ok(Self {
             record: link.record.as_ref().map(InfoJson::from),
             guid: link.guid.as_deref(),
             location: &link.location,
             field: &link.field,
             indices: &link.indices,
-            field_origins: origins.link(link)?,
+            field_origins: origins.map(|input| input.link(link)).transpose()?,
         })
     }
 }
@@ -73,27 +75,45 @@ struct ListingJson<'a> {
     references: Vec<LinkJson<'a>>,
     unresolved_count: usize,
     unresolved: Vec<LinkJson<'a>>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
+    #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+    field_origins: Option<FieldOrigins>,
 }
 
 impl<'a> ListingJson<'a> {
     fn read(
         listing: &'a Listing<'_, '_>,
-        origins: &Origins<'_, '_>,
+        origins: Option<&Origins<'_, '_>>,
         whole_scan: Option<&CountEvidence>,
     ) -> Result<Self> {
-        let counts = listing_counts(listing, origins, whole_scan)?;
+        let (record_count, field_origins) = if let Some(input) = origins {
+            let counts = listing_counts(listing, input, whole_scan)?;
+            (counts.records, Some(counts.fields))
+        } else {
+            (
+                referenced_records(listing)
+                    .map(|row| row.guid.as_str())
+                    .collect::<HashSet<_>>()
+                    .len(),
+                None,
+            )
+        };
         Ok(Self {
             record: InfoJson::from(&listing.target),
             reference_count: listing.references.len(),
-            record_count: counts.records,
+            record_count,
             references: links(&listing.references, origins)?,
             unresolved_count: listing.unresolved.len(),
             unresolved: links(&listing.unresolved, origins)?,
-            field_origins: counts.fields,
+            field_origins,
         })
     }
+}
+
+fn referenced_records<'a, 'f>(listing: &'a Listing<'_, 'f>) -> impl Iterator<Item = &'a Info<'f>> {
+    listing
+        .references
+        .iter()
+        .filter_map(|link| link.record.as_ref())
 }
 
 struct ListingCounts {
@@ -123,11 +143,7 @@ fn listing_counts(
     retain_links(&mut references, &listing.references, origins)?;
     references.field(origins, &mut fields, "/reference_count")?;
     let mut records = HashSet::new();
-    for record in listing
-        .references
-        .iter()
-        .filter_map(|link| link.record.as_ref())
-    {
+    for record in referenced_records(listing) {
         records.insert(record.guid.as_str());
         references.add(origins.header(
             record.original().index,
@@ -155,7 +171,10 @@ fn retain_links(
     Ok(())
 }
 
-fn links<'a>(items: &'a [Link<'_, '_>], origins: &Origins<'_, '_>) -> Result<Vec<LinkJson<'a>>> {
+fn links<'a>(
+    items: &'a [Link<'_, '_>],
+    origins: Option<&Origins<'_, '_>>,
+) -> Result<Vec<LinkJson<'a>>> {
     items
         .iter()
         .map(|link| LinkJson::read(link, origins))
@@ -171,6 +190,38 @@ struct ListingsJson<'a> {
     provenance: Option<SourceInventory>,
 }
 
+pub(crate) fn values(
+    out: &mut impl Write,
+    archive: &Path,
+    forge: &DataForge<'_>,
+    index: &ReferenceIndex,
+    targets: &[u32],
+    mode: Mode,
+) -> Result<()> {
+    let archive = json::path(archive);
+    match mode {
+        Mode::Incoming | Mode::Outgoing => {
+            let rows = dcb_refs::listings(forge, index, targets, mode);
+            listings(out, archive, mode, &rows, None)?;
+        }
+        Mode::Files => files::values(out, archive, &dcb_refs::edges(forge, index, targets))?,
+        Mode::Unresolved => {
+            let items = dcb_refs::unresolved(forge, index);
+            line(
+                out,
+                &json::Unassessed::new(UnresolvedJson {
+                    archive,
+                    count: items.len(),
+                    unresolved: links(&items, None)?,
+                    field_origins: None,
+                    provenance: None,
+                }),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Writes the selected Reference JSON view with its original field evidence.
 pub(crate) fn write(
     out: &mut impl Write,
@@ -184,7 +235,7 @@ pub(crate) fn write(
         match mode {
             Mode::Incoming | Mode::Outgoing => {
                 let rows = dcb_refs::listings(index.forge(), index.index(), targets, mode);
-                listings(out, input.path(), mode, &rows, origins)
+                listings(out, json::path(input.path()), mode, &rows, Some(origins))
             }
             Mode::Files => files::write(out, input.path(), targets, origins),
             Mode::Unresolved => {
@@ -197,13 +248,13 @@ pub(crate) fn write(
 
 fn listings(
     out: &mut impl Write,
-    archive: &Path,
+    archive: String,
     mode: Mode,
     listings: &[Listing<'_, '_>],
-    origins: &Origins<'_, '_>,
+    origins: Option<&Origins<'_, '_>>,
 ) -> Result<()> {
     let (direction, scan) = if mode == Mode::Incoming {
-        ("incoming", Some(origins.whole_scan()?))
+        ("incoming", origins.map(Origins::whole_scan).transpose()?)
     } else {
         ("outgoing", None)
     };
@@ -211,15 +262,18 @@ fn listings(
         .iter()
         .map(|listing| ListingJson::read(listing, origins, scan.as_ref()))
         .collect::<Result<Vec<_>>>()?;
-    Ok(line(
-        out,
-        &ListingsJson {
-            archive: json::path(archive),
-            direction,
-            records,
-            provenance: origins.inventory()?,
-        },
-    )?)
+    let report = ListingsJson {
+        archive,
+        direction,
+        records,
+        provenance: origins.map(Origins::inventory).transpose()?.flatten(),
+    };
+    if origins.is_some() {
+        line(out, &report)?;
+    } else {
+        line(out, &json::Unassessed::new(report))?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -227,8 +281,8 @@ struct UnresolvedJson<'a> {
     archive: String,
     count: usize,
     unresolved: Vec<LinkJson<'a>>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
+    #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+    field_origins: Option<FieldOrigins>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<SourceInventory>,
 }
@@ -248,8 +302,8 @@ fn unresolved(
         &UnresolvedJson {
             archive: json::path(archive),
             count: items.len(),
-            unresolved: links(items, origins)?,
-            field_origins,
+            unresolved: links(items, Some(origins))?,
+            field_origins: Some(field_origins),
             provenance: origins.inventory()?,
         },
     )?)

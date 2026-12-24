@@ -8,8 +8,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use p4kx_export::{
     ActionMapCounts, ActionMapFormat, ActionMapLabels, ActionMapProfile, ClientProfileSettings,
-    ClientProfileWriteOutcome, action_map_summary_origins, read_client_profile_settings,
-    write_action_maps, write_action_maps_with_origins, write_client_profile_settings_with_origins,
+    ClientProfileWriteOutcome, action_map_summary_origins, read_action_maps,
+    read_client_profile_settings, write_action_maps, write_action_maps_with_origins,
+    write_client_profile_settings_with_origins,
 };
 use p4kx_extraction::{
     Archive, ArchiveWriteProtection, CancelToken, FieldOrigins, LocalizationSet,
@@ -18,6 +19,7 @@ use p4kx_extraction::{
 use serde::Serialize;
 
 use crate::cli_actionmap::{ActionMapAction, ActionMapArgs, ActionMapExportArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::file_receipt::{FileReceipt, StdoutReceipt};
 use crate::json;
 use crate::loc::{LanguageNotInArchive, print_notes};
@@ -44,13 +46,16 @@ struct JsonReport<'a> {
 }
 
 /// Runs `p4kx actionmap`.
-pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     match &args.action {
         ActionMapAction::Export(args) => {
+            if args.out.is_some() || args.origin_stderr || args.origin_out.is_some() {
+                mode.checked()?;
+            }
             export(args, as_json)?;
             Ok(ExitCode::from(crate::exit::SUCCESS))
         }
-        ActionMapAction::Settings(args) => settings(&args.archive, mode),
+        ActionMapAction::Settings(args) => settings(&args.archive, mode.checked()?),
     }
 }
 
@@ -84,18 +89,18 @@ fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     crate::guard::ensure_writable_if(args.out.as_deref())?;
     crate::guard::ensure_writable_if(args.origin_out.as_deref())?;
+    let raw = args.out.is_none() && args.origin_out.is_none() && !args.origin_stderr;
+    if raw {
+        let maps = read_action_maps(&archive)?;
+        let set = LocalizationSet::read(&archive, &[args.language])?;
+        let labels = action_labels(args, &set)?;
+        let mut out = BufWriter::new(io::stdout().lock());
+        write_action_maps(&maps, labels.texts(), args.language, format, &mut out)?;
+        return Ok(out.flush()?);
+    }
     let profile = ActionMapProfile::read(&archive)?;
     let set = LocalizationSet::read(&archive, &[args.language])?;
-    let entry = set.entry(args.language).ok_or(LanguageNotInArchive {
-        language: args.language,
-    })?;
-    let labels = ActionMapLabels::new(entry).map_err(|source| {
-        p4kx_extraction::LocalizationLoadError::Index {
-            path: entry.path().to_owned(),
-            source,
-        }
-    })?;
-    print_notes(&set.notes(labels.texts()));
+    let labels = action_labels(args, &set)?;
     let Some(path) = &args.out else {
         return stdout(args, archive.path(), format, &profile, &labels);
     };
@@ -125,6 +130,23 @@ fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {
     )
 }
 
+fn action_labels<'set>(
+    args: &ActionMapExportArgs,
+    set: &'set LocalizationSet,
+) -> Result<ActionMapLabels<'set>> {
+    let entry = set.entry(args.language).ok_or(LanguageNotInArchive {
+        language: args.language,
+    })?;
+    let labels = ActionMapLabels::new(entry).map_err(|source| {
+        p4kx_extraction::LocalizationLoadError::Index {
+            path: entry.path().to_owned(),
+            source,
+        }
+    })?;
+    print_notes(&set.notes(labels.texts()));
+    Ok(labels)
+}
+
 fn stdout(
     args: &ActionMapExportArgs,
     archive: &Path,
@@ -132,17 +154,7 @@ fn stdout(
     profile: &ActionMapProfile,
     labels: &ActionMapLabels<'_>,
 ) -> Result<()> {
-    let mut out = BufWriter::new(io::stdout().lock());
-    if args.origin_out.is_none() && !args.origin_stderr {
-        write_action_maps(
-            profile.maps(),
-            labels.texts(),
-            args.language,
-            format,
-            &mut out,
-        )?;
-        return Ok(out.flush()?);
-    }
+    let out = BufWriter::new(io::stdout().lock());
     let cancel = CancelToken::new();
     let protection = args
         .origin_out

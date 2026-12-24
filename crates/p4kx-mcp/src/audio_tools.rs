@@ -267,7 +267,7 @@ impl Server {
     ) -> Result<Noted<WemInfoResult>, String> {
         self.run(move |state| {
             let opened = state.archive(params.archive.as_deref())?;
-            opened.audio_index();
+            let index = opened.audio_index(params.evidence);
             let listing = (
                 "get_wem_info",
                 opened.version(),
@@ -281,7 +281,7 @@ impl Server {
                 params.evidence,
             )?;
             let _permit = state.model().hold()?;
-            audio_wem::info(&opened, &params, page)
+            audio_wem::info(&opened, &index, &params, page)
         })
         .await
     }
@@ -309,9 +309,9 @@ impl Server {
         let done = self
             .run(move |state| {
                 let opened = state.archive(params.archive.as_deref())?;
-                opened.audio_index();
+                let index = opened.audio_index(params.evidence);
                 let _permit = state.model().hold()?;
-                audio_excerpt::excerpt(&opened, &params)
+                audio_excerpt::excerpt(&opened, &index, &params)
             })
             .await?;
         let (value, wav) = done.value;

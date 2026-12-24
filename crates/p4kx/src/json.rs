@@ -11,6 +11,23 @@ use serde::Serialize;
 mod query_origins;
 pub(crate) use query_origins::QueryOrigins;
 
+/// A query payload whose optional field origins were skipped.
+#[derive(Serialize)]
+pub(crate) struct Unassessed<T> {
+    #[serde(flatten)]
+    data: T,
+    evidence: p4kx_extraction::EvidenceStatus,
+}
+
+impl<T> Unassessed<T> {
+    pub(crate) const fn new(data: T) -> Self {
+        Self {
+            data,
+            evidence: p4kx_extraction::EvidenceStatus::Unassessed,
+        }
+    }
+}
+
 /// Writes `value` as one line of compact JSON to stdout.
 pub(crate) fn print(value: &impl Serialize) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());

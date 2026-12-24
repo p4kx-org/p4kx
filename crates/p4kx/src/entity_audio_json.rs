@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use anyhow::Result;
-use p4kx_extraction::ProvenanceMode;
+use p4kx_extraction::Assessment;
 use serde::Serialize;
 
 use crate::cli::EntityAudioArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::json;
 use crate::wwise_extract::{self, ExportJson, SoundExport};
 use crate::wwise_json::LanguageJson;
@@ -26,7 +27,7 @@ struct AudioJson<'a> {
     extraction: Option<ExportJson>,
     issues: Vec<IssueJson<'a>>,
     #[serde(flatten)]
-    evidence: json::QueryOrigins,
+    evidence: Assessment<json::QueryOrigins>,
 }
 
 pub(super) fn print(
@@ -35,9 +36,15 @@ pub(super) fn print(
     counts: Counts,
     args: &EntityAudioArgs,
     exported: Option<&SoundExport>,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
 ) -> Result<()> {
-    let evidence = origins::capture(input, exported.map(|export| (export, &args.export)), mode)?;
+    let evidence = mode.assess(|checked| {
+        origins::capture(
+            input,
+            exported.map(|export| (export, &args.export)),
+            checked,
+        )
+    })?;
     json::print(&AudioJson {
         archive: json::path(input.archive.path()),
         entry,

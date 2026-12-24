@@ -29,7 +29,10 @@ The first argument of nearly every command is the path of a `Data.p4k` Archive, 
 
 Read-only JSON reports use `--provenance markers-only` by default. Pass `--provenance full`
 for the detailed evidence, including source-use references, when the report supports it.
-[CLI JSON provenance](cli-json.md#provenance-on-queries)
+Pass `--provenance values-only` for an explicitly unassessed read. This skips optional
+source evidence. Incompatible operations return exit code 2 before publication.
+See the [command matrix](cli-json.md#values-only-queries) and
+[CLI JSON provenance](cli-json.md#provenance-on-queries).
 
 - `p4kx check-update` makes one anonymous request for the latest GitHub Release. It prints the
   compatible package link for the running application, or the Release page if the distribution

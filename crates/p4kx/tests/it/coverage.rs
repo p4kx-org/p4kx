@@ -358,3 +358,10 @@ fn entry_index(report: &Value, contributor: &Value) -> Result<u64, Box<dyn Error
 fn text_at<'value>(value: &'value Value, pointer: &str) -> Option<&'value str> {
     value.pointer(pointer).and_then(Value::as_str)
 }
+
+#[test]
+fn values_only_preserves_coverage_failures() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["coverage"], &[])
+}

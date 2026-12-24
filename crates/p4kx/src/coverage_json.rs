@@ -5,8 +5,8 @@ use std::io;
 use std::path::Path;
 
 use p4kx_extraction::{
-    ComponentCoverage, EntryCoverage, FieldOrigins, ObjectCoverage, ObservedCoverage,
-    ProvenanceMode, SampleExport, SourceInventory, TypeCoverage,
+    ComponentCoverage, CoverageReport, EntryCoverage, EvidenceStatus, FieldOrigins, ObjectCoverage,
+    ObservedCoverage, ProvenanceMode, SampleExport, SourceInventory, TypeCoverage,
 };
 use serde::Serialize;
 
@@ -19,8 +19,10 @@ struct Document<'a> {
     components: Vec<ComponentJson<'a>>,
     starmap_types: Vec<ObjectJson<'a>>,
     entries: Vec<EntryJson<'a>>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: &'a FieldOrigins,
+    #[serde(rename = "fieldOrigins", skip_serializing_if = "Option::is_none")]
+    field_origins: Option<&'a FieldOrigins>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<&'a SourceInventory>,
 }
@@ -149,8 +151,11 @@ impl<'a> From<&'a EntryCoverage> for EntryJson<'a> {
 }
 
 /// Prints the report as one line of JSON.
-pub(crate) fn print(archive: &Path, observed: &ObservedCoverage) -> io::Result<()> {
-    let report = observed.report();
+pub(crate) fn print(
+    archive: &Path,
+    report: &CoverageReport,
+    observed: Option<&ObservedCoverage>,
+) -> io::Result<()> {
     crate::json::print(&Document {
         archive: crate::json::path(archive),
         complete: report.is_complete(),
@@ -159,8 +164,10 @@ pub(crate) fn print(archive: &Path, observed: &ObservedCoverage) -> io::Result<(
         components: report.components.iter().map(ComponentJson::from).collect(),
         starmap_types: report.objects.iter().map(ObjectJson::from).collect(),
         entries: report.entries.iter().map(EntryJson::from).collect(),
-        field_origins: observed.fields(),
-        provenance: (observed.inventory().provenance_mode() == ProvenanceMode::Full)
-            .then_some(observed.inventory()),
+        field_origins: observed.map(ObservedCoverage::fields),
+        evidence: observed.is_none().then_some(EvidenceStatus::Unassessed),
+        provenance: observed
+            .map(ObservedCoverage::inventory)
+            .filter(|inventory| inventory.provenance_mode() == ProvenanceMode::Full),
     })
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_assembly::audio::AudioIndex;
 use p4kx_extraction::{EntryOrigin, EvidenceMode, SourceInput};
 
 use crate::archives::Opened;
@@ -19,10 +20,11 @@ mod origins;
 /// Describes the first complete WEM and returns one page of its known locations.
 pub(crate) fn info(
     opened: &Opened,
+    index: &AudioIndex,
     params: &WemParams,
     page: Page,
 ) -> Result<WemInfoResult, ToolError> {
-    let (id, places) = candidates(opened, params.wem_id, params.path.as_deref())?;
+    let (id, places) = candidates(opened, index, params.wem_id, params.path.as_deref())?;
     let total = places.len();
     page.check(total)?;
     let selection = select(opened, id, &places, page.evidence)?;

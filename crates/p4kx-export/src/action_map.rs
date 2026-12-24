@@ -7,7 +7,7 @@ use p4kx_extraction::cryxml::CryXmlError;
 use p4kx_extraction::{Archive, ArchiveError};
 use thiserror::Error;
 
-use crate::action_map_profile::ActionMapProfile;
+use crate::action_map_profile;
 
 /// The path of the default profile that holds the action maps.
 pub const ACTION_MAP_PROFILE_PATH: &str = "Data\\Libs\\Config\\defaultProfile.xml";
@@ -131,7 +131,8 @@ pub enum ActionMapError {
 ///
 /// Returns [`ActionMapError`] when the profile is missing, too large, unreadable or not XML.
 pub fn read_action_maps(archive: &Archive) -> Result<ActionMaps, ActionMapError> {
-    Ok(ActionMapProfile::read(archive)?.into_maps())
+    let (_, bytes) = action_map_profile::profile_bytes(archive)?;
+    parse_action_maps(&bytes)
 }
 
 /// Parses the action maps of the profile `bytes`, text XML or `CryXml`.
@@ -144,5 +145,5 @@ pub fn read_action_maps(archive: &Archive) -> Result<ActionMaps, ActionMapError>
 ///
 /// Returns [`ActionMapError::Xml`] or [`ActionMapError::Text`] when `bytes` are no XML.
 pub fn parse_action_maps(bytes: &[u8]) -> Result<ActionMaps, ActionMapError> {
-    Ok(ActionMapProfile::parse(bytes)?.into_maps())
+    action_map_profile::parse_values(bytes)
 }
