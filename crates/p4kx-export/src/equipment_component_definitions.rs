@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForgeEntry, EvidenceStatus, Language, LocalizationNote,
-};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::{EquipmentDependencyCoverage, EquipmentSnapshot};
 use crate::CatalogError;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ValueSelection,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::catalog_v3::component_definition_sources::{
     ArmorMacros, ConsumableSubtypes, ConsumableTypes, GlobalJumpConfigurations,
     JumpDriveFlightTuning, JumpTunnelForces, MiningLaserGlobals, SharedRadarParams,
@@ -33,32 +29,7 @@ pub use crate::catalog_v3::component_definition_sources::JumpDriveDefinition;
 mod read;
 use read::Query;
 
-/// Selected physical definitions and their local texts without source assessment.
-#[derive(Debug)]
-#[must_use]
-#[non_exhaustive]
-pub struct DefinitionValues<'source, Row> {
-    /// Build of the Archive.
-    pub build: Option<Build>,
-    /// Presence of the definition family in the schema.
-    pub availability: DatasetAvailability,
-    /// Matching definitions in physical selection order.
-    pub rows: Vec<Row>,
-    /// Public names reached by the selected definitions.
-    pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
-    /// Game texts reached by the selected definitions.
-    pub game_texts: Vec<CanonicalText<'source, GameTextRef>>,
-    /// Requested languages for a localized family.
-    pub requested_languages: Vec<Language>,
-    /// Selected languages with available files.
-    pub available_languages: Vec<Language>,
-    /// Problems encountered reading the selected translations.
-    pub localization_notes: Vec<LocalizationNote>,
-    /// Physical selection failures, independent of dependency coverage.
-    pub selection: ValueSelection,
-    /// Source and dependency checks skipped for this query.
-    pub evidence: EvidenceStatus,
-}
+pub use super::EquipmentValues as DefinitionValues;
 
 /// Selected definition Records, canonical source cells and discovery coverage.
 pub type ComponentDefinitionSnapshot<'source, Row> =

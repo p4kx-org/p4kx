@@ -10,7 +10,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ResourceFloat32,
 };
-use p4kx_extraction::DataForgeEntry;
+use p4kx_extraction::{DataForgeEntry, EvidenceMode};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -159,5 +159,44 @@ fn verify<Row: Serialize>(
         &observed, expected,
         "canonical {dataset} values and encryption markers"
     );
+    Ok(())
+}
+
+#[test]
+fn owned_values_keep_physical_selection_for_duplicate_guids() -> TestResult {
+    let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let selected = CatalogRecordSelection::RecordIndex(0);
+    values.with_degradation(selected, None, |result| -> TestResult {
+        let [row] = result.rows.as_slice() else {
+            return Err("one degradation component".into());
+        };
+        let flag = row.stop_degrading_if_destroyed();
+        assert_eq!(flag.value(), Some(&true), "authored flag");
+        assert_eq!(
+            flag.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "unassessed flag"
+        );
+        assert_eq!(
+            row.owner().component_ordinal().value(),
+            Some(&2),
+            "authored ordinal"
+        );
+        Ok(())
+    })??;
+    values.with_distortion(selected, None, |result| {
+        assert!(
+            result.rows.is_empty(),
+            "same GUID on a different physical owner"
+        );
+        assert!(
+            matches!(result.availability, DatasetAvailability::Available),
+            "declared family"
+        );
+    })?;
     Ok(())
 }

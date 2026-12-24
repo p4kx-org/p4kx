@@ -6,8 +6,11 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, cargo_grid_facility_da
 
 use super::super::owner_groups::OWNER_GROUP_SIZE;
 use super::{Family, Query};
-use crate::catalog_queries::{CatalogRecordSelection, equipment};
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, equipment,
+};
 use crate::catalog_query_session::CatalogQuerySource;
+use crate::catalog_read::original::OriginalValueFact;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -36,6 +39,36 @@ fn archive(directory: &std::path::Path) -> Result<Archive, Box<dyn std::error::E
         .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
         .write_to(&path)?;
     Ok(Archive::open(path)?)
+}
+
+#[test]
+fn values_only_skips_optional_observations_on_a_readable_grid() -> TestResult {
+    const GRID: u32 = 1;
+    let directory = tempfile::tempdir()?;
+    let archive = archive(directory.path())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let before = OriginalValueFact::observation_count();
+    parsed
+        .values_only()
+        .with_cargo_grids(GRID, None, |values| {
+            assert_eq!(values.rows.len(), 1, "selected physical grid");
+            assert!(
+                values.rows[0].inventory_container.is_some(),
+                "resolved capacity input"
+            );
+        })?;
+    let after = OriginalValueFact::observation_count();
+    assert_eq!(after, before, "no optional field observations");
+    parsed.with_cargo_grids(GRID, None, |snapshot| {
+        assert_eq!(snapshot.rows().len(), 1, "checked grid");
+    })?;
+    assert!(
+        OriginalValueFact::observation_count() > after,
+        "checked observations"
+    );
+    Ok(())
 }
 
 #[test]

@@ -5,12 +5,34 @@ macro_rules! unlocalized {
     ($projector:ty, $row:ident, $(#[$doc:meta])+ $snapshot:ident, $with:ident, $from:ident) => {
         $(#[$doc])+
         pub type $snapshot<'source> = super::EquipmentSnapshot<'source, $row<'source>>;
+        super::record_query::unlocalized!(@values $projector, $row<'_>, $with);
         super::record_query::unlocalized!(@functions $projector, $snapshot, $with, $from);
     };
     (owned $projector:ty, $row:ident, $(#[$doc:meta])+ $snapshot:ident, $with:ident, $from:ident) => {
         $(#[$doc])+
         pub type $snapshot<'source> = super::EquipmentSnapshot<'source, $row>;
+        super::record_query::unlocalized!(@values $projector, $row, $with);
         super::record_query::unlocalized!(@functions $projector, $snapshot, $with, $from);
+    };
+    (@values $projector:ty, $row:ty, $with:ident) => {
+        impl crate::catalog_queries::ValuesOnly<'_, '_> {
+            /// Supplies typed equipment values without field or dependency assessments.
+            ///
+            /// # Errors
+            /// Returns input, Archive-change or cancellation errors.
+            pub fn $with<T>(
+                &self,
+                selection: crate::catalog_queries::CatalogRecordSelection,
+                cancel: Option<&p4kx_extraction::CancelToken>,
+                inspect: impl FnOnce(super::EquipmentValues<'_, $row>) -> T,
+            ) -> Result<T, crate::CatalogError> {
+                super::batch::project::<$projector, T>(
+                    self, selection, cancel, |batch, archive| {
+                        Ok(inspect(batch.values(archive, cancel, std::convert::identity)?))
+                    },
+                )
+            }
+        }
     };
     (@functions $projector:ty, $snapshot:ident, $with:ident, $from:ident) => {
 

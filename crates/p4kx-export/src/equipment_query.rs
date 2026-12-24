@@ -148,6 +148,10 @@ pub use loadout_query::{
     visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
 
+#[path = "equipment_query_batch.rs"]
+mod batch;
+pub use batch::EquipmentValues;
+
 #[path = "equipment_ammo_query.rs"]
 mod ammo;
 #[path = "equipment_attachment_query.rs"]
@@ -292,8 +296,8 @@ pub use definition_visit::{
 };
 pub use definitions::{with_item_definitions, with_item_definitions_from};
 pub use facilities::{
-    FacilityKind, FacilityOwner, FacilitySnapshot, MedBedInjuryNames, MedBedSurgeryNames,
-    with_facilities, with_facilities_from,
+    FacilityKind, FacilityOwner, FacilitySnapshot, FacilityValueOwner, MedBedInjuryNames,
+    MedBedSurgeryNames, with_facilities, with_facilities_from,
 };
 pub use inventory::{
     InventoryConfigurationSnapshot, InventoryContainerSnapshot, with_inventory_configurations,

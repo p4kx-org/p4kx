@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, RecordTree};
+use p4kx_extraction::{CancelToken, DataForge, DataForgeError, EvidenceMode, RecordTree};
 
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::CatalogRecordCoverage;
@@ -96,12 +96,13 @@ fn read_container<'source>(
             return Ok(None);
         }
     };
-    let admission = RecordObservation::capture(input, &record)?;
+    let admission = RecordObservation::project(input, &record)?;
     let (container, notes) =
         inventory_container_definition::read(&tree, projection, &admission, cancel)?;
-    if notes
-        .iter()
-        .any(|note| note.description().issue.blocks_projection())
+    if input.origins().uses.evidence_mode() == EvidenceMode::Checked
+        && notes
+            .iter()
+            .any(|note| note.description().issue.blocks_projection())
     {
         coverage.incomplete_fields.push(index);
     }

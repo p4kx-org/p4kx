@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, RecordTree};
+use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree};
 
 use super::super::ItemComponentRows;
 use super::{
@@ -235,7 +235,8 @@ fn read<'source, Row>(
         cancel,
         selected,
         |result, originals, _, _| {
-            let complete = component_selection_complete(tree)
+            let complete = projection.origins().uses.evidence_mode() == EvidenceMode::Checked
+                && component_selection_complete(tree)
                 && retained_components_complete(tree, originals, family)?;
             Ok(ScopedSourceRead::new(
                 selected_rows(result.rows),

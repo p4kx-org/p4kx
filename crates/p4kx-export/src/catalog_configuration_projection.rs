@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use p4kx_extraction::{CancelToken, RecordTree, Value};
+use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree, Value};
 
 use super::super::{ConfigurationKind, EntityConfigurationRows};
 use super::scope::{ConfigurationOwner, Scope};
@@ -106,7 +106,8 @@ fn project_scope<'source>(
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let requested = requested.for_record(tree, admission)?;
-    let mut selection_complete = requested.selection_complete(tree, input, cancel)?;
+    let checked = input.origins().uses.evidence_mode() == EvidenceMode::Checked;
+    let mut selection_complete = checked && requested.selection_complete(tree, input, cancel)?;
     let mut rows = EntityConfigurationRows::default();
     let mut notes = Vec::new();
     let Some((authored_components, components)) = selected_components(tree, input, requested)
@@ -124,7 +125,11 @@ fn project_scope<'source>(
         .record(tree.record_index())
         .with_cancel(cancel);
     let numbers = RefCell::new(Vec::new());
-    let inspection = requested.inspection();
+    let inspection = if checked {
+        requested.inspection()
+    } else {
+        None
+    };
     let mut spans = Vec::new();
     for (component, configuration) in components {
         originals.check_cancel()?;

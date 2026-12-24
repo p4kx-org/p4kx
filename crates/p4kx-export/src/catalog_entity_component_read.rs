@@ -159,7 +159,7 @@ fn read_in<'source, Row>(
             }
             Ok(true) => {}
         }
-        let admission = RecordObservation::capture(input, record)?;
+        let admission = RecordObservation::project(input, record)?;
         match trees.build(record) {
             Ok(tree) => {
                 let inspections = read.ledger.field_inspections.len();

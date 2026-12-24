@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::model::Transform;
-use p4kx_extraction::{DataType, SourceUse, SourceUseRole, SourceValue, Value};
+use p4kx_extraction::{DataType, EvidenceMode, SourceUse, SourceUseRole, SourceValue, Value};
 
 use super::{Fact, Observed};
 use crate::CatalogError;
@@ -39,18 +39,24 @@ type Decoded<T> = Result<T, RoomTransformUnavailable>;
 pub(in crate::catalog_v3) struct RoomOffset {
     pub(in crate::catalog_v3) transform: Decoded<Transform>,
     pub(in crate::catalog_v3) inputs: Vec<SourceUse>,
+    pub(in crate::catalog_v3) bone_input: SourceUse,
 }
 
 impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
-    pub(in crate::catalog_v3) fn room_offset(&self) -> Result<RoomOffset, CatalogError> {
+    pub(in crate::catalog_v3) fn room_offset(&self) -> Result<Option<RoomOffset>, CatalogError> {
+        if self.originals.sources().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(None);
+        }
         let mut inputs = vec![self.kind()?];
         let transform = self.read_room_offset(&mut inputs)?;
-        Ok(RoomOffset { transform, inputs })
-    }
-
-    pub(in crate::catalog_v3) fn room_bone_input(&self) -> Result<SourceUse, CatalogError> {
-        self.selector_use("boneName")?
-            .map_or_else(|| self.originals.survey(self.owner), Ok)
+        let bone_input = self
+            .selector_use("boneName")?
+            .map_or_else(|| self.originals.survey(self.owner), Ok)?;
+        Ok(Some(RoomOffset {
+            transform,
+            inputs,
+            bone_input,
+        }))
     }
 
     fn read_room_offset(
