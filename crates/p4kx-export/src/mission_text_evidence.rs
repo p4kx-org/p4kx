@@ -29,7 +29,7 @@ struct TextOrigin {
 pub(crate) struct MissionKey<'source> {
     pub(crate) text: &'source str,
     origin: Arc<TextOrigin>,
-    location: SourceLocation,
+    location: Option<SourceLocation>,
 }
 
 pub(crate) struct SelectedKey {
@@ -38,23 +38,40 @@ pub(crate) struct SelectedKey {
 }
 
 impl MissionKey<'_> {
-    pub(crate) fn retain(&self, origins: &CatalogOrigins) -> Result<SelectedKey, CatalogError> {
-        let selector = self.selector(origins)?;
-        Ok(SelectedKey {
+    pub(crate) fn retain(
+        &self,
+        origins: &CatalogOrigins,
+    ) -> Result<Option<SelectedKey>, CatalogError> {
+        self.origin.check(origins)?;
+        let Some(location) = &self.location else {
+            return Ok(None);
+        };
+        Ok(Some(SelectedKey {
+            selector: self
+                .origin
+                .dataforge
+                .at(location.clone(), SourceUseRole::Selector)?,
             payload: self
                 .origin
                 .dataforge
-                .at(self.location.clone(), SourceUseRole::Payload)?,
-            selector,
-        })
+                .at(location.clone(), SourceUseRole::Payload)?,
+        }))
     }
 
-    pub(crate) fn selector(&self, origins: &CatalogOrigins) -> Result<SourceUse, CatalogError> {
+    pub(crate) fn selector(
+        &self,
+        origins: &CatalogOrigins,
+    ) -> Result<Option<SourceUse>, CatalogError> {
         self.origin.check(origins)?;
         Ok(self
-            .origin
-            .dataforge
-            .at(self.location.clone(), SourceUseRole::Selector)?)
+            .location
+            .as_ref()
+            .map(|location| {
+                self.origin
+                    .dataforge
+                    .at(location.clone(), SourceUseRole::Selector)
+            })
+            .transpose()?)
     }
 }
 
@@ -249,6 +266,9 @@ impl<'fields, 'scope, 'read, 'source> Fields<'fields, 'scope, 'read, 'source> {
             self.record(value, OriginalValuePart::Value, decisions)?;
         } else {
             self.check(decisions)?;
+            if !self.fields.collects_evidence() {
+                return Ok(None);
+            }
             decisions.push(
                 self.fields.survey_location(parent)?,
                 SourceUseRole::Selector,
@@ -291,8 +311,10 @@ impl<'fields, 'scope, 'read, 'source> Fields<'fields, 'scope, 'read, 'source> {
         self.fields.span(value)?;
         let role = if matches!(value.value(), Value::Error(_)) {
             SourceUseRole::Attempted
-        } else {
+        } else if value.collects_evidence() {
             SourceUseRole::Selector
+        } else {
+            return Ok(());
         };
         decisions.push(value.location(part), role)
     }
@@ -306,7 +328,9 @@ impl<'fields, 'scope, 'read, 'source> Fields<'fields, 'scope, 'read, 'source> {
             mission_layers::key_value(fact.value()).map(|text| MissionKey {
                 text,
                 origin: Arc::clone(&self.origin),
-                location: fact.location(OriginalValuePart::Value),
+                location: fact
+                    .collects_evidence()
+                    .then(|| fact.location(OriginalValuePart::Value)),
             }),
         )
     }

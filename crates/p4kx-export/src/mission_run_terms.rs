@@ -4,6 +4,7 @@
 use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value};
 
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
+use crate::mission_facts::choice;
 use crate::record_fields::{integer_value, number_value};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -24,11 +25,14 @@ impl RunTerms {
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let mut uses = Vec::new();
         let block = if let Some((_, results)) = fields.field(Some(owner), "contractResults")? {
-            consult(&mut uses, results)?;
-            fields
-                .first_struct_observed(results, |value| consult(&mut uses, fields.fact(value)?))?
+            choice::consult(&mut uses, results)?;
+            fields.first_struct_observed(results, |value| {
+                choice::consult(&mut uses, fields.fact(value)?)
+            })?
         } else {
-            retain(&mut uses, fields.survey(Some(owner))?)?;
+            if fields.collects_evidence() {
+                choice::retain(&mut uses, fields.survey(Some(owner))?)?;
+            }
             None
         };
         let prefix = uses.len();
@@ -63,14 +67,16 @@ fn term<'scope, 'read, 'source, T>(
     if let Some(block) = block {
         if let Some((_, fact)) = fields.field(Some(block), name)? {
             if let Some((value, role)) = decode(fact.value()) {
-                retain(uses, fact.observe(OriginalValuePart::Value, role)?)?;
+                if fact.collects_evidence() {
+                    choice::retain(uses, fact.observe(OriginalValuePart::Value, role)?)?;
+                }
                 return Ok(fields
                     .sources()
                     .value(SourceValue::Present(value), uses, true));
             }
-            consult(uses, fact)?;
-        } else {
-            retain(uses, fields.survey(Some(block))?)?;
+            choice::consult(uses, fact)?;
+        } else if fields.collects_evidence() {
+            choice::retain(uses, fields.survey(Some(block))?)?;
         }
     }
     let complete = !uses
@@ -82,23 +88,4 @@ fn term<'scope, 'read, 'source, T>(
         SourceValue::Unreadable
     };
     Ok(fields.sources().value(value, uses, complete))
-}
-
-fn consult(
-    uses: &mut Vec<SourceUse>,
-    fact: &OriginalValueFact<'_, '_, '_>,
-) -> Result<(), CatalogError> {
-    let role = if matches!(fact.value(), Value::Error(_)) {
-        SourceUseRole::Attempted
-    } else {
-        SourceUseRole::Selector
-    };
-    retain(uses, fact.observe(OriginalValuePart::Value, role)?)
-}
-
-fn retain(uses: &mut Vec<SourceUse>, source: SourceUse) -> Result<(), CatalogError> {
-    uses.try_reserve(1)
-        .map_err(CatalogError::SourceUseAllocation)?;
-    uses.push(source);
-    Ok(())
 }

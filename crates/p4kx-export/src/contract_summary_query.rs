@@ -208,7 +208,10 @@ pub struct ContractSummaries<'source> {
 }
 
 impl<'source> ContractSummaries<'source> {
-    pub(super) fn from_query(query: QueryOutput<'source>) -> Self {
+    pub(super) fn from_query(
+        query: QueryOutput<'source>,
+        source_inventory: SourceInventory,
+    ) -> Self {
         Self {
             build: query.build,
             availability: query.availability,
@@ -222,7 +225,7 @@ impl<'source> ContractSummaries<'source> {
             requested_languages: query.requested_languages,
             available_languages: query.available_languages,
             localization_notes: query.localization_notes,
-            source_inventory: query.source_inventory,
+            source_inventory,
             coverage: query.projected.coverage,
         }
     }
@@ -382,8 +385,8 @@ impl ParsedCatalogQueries<'_> {
             selection,
             retention: read::Retention::Summaries,
         };
-        request.project(self, cancel, |query| {
-            inspect(ContractSummaries::from_query(query))
+        request.project(self, cancel, |query, inventory| {
+            inspect(ContractSummaries::from_query(query, inventory))
         })
     }
 }

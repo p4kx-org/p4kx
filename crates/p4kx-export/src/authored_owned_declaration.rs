@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, SourceUse, SourceUseRole, SourceValue, SourceValueState, SourcedValue, Value,
-    ValueError,
+    DataType, SourceUseRole, SourceValue, SourceValueState, SourcedValue, Value,
 };
 
 use super::{Fact, Observed};
+use crate::build::original_input::ProjectedTarget;
 use crate::catalog_number_capture::CapturedNumber;
 use crate::catalog_read::original::{OriginalDatum, OriginalValuePart};
 use crate::catalog_v3::authored_fields::AuthoredRestriction;
@@ -19,8 +19,6 @@ use crate::{CatalogError, ExportAccountingError};
 mod enumeration;
 #[path = "authored_owned_family.rs"]
 mod family;
-
-type ProjectedTarget<'input> = (Result<&'input str, ValueError>, Option<[SourceUse; 5]>);
 
 #[derive(Clone, Copy)]
 enum ClassShape {
@@ -145,7 +143,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             let state = self.failure(name, fact.value(), shape.description(), notes)?;
             return self.bind_storage(fact, state);
         }
-        let declared = self.projected_target(fact)?;
+        let declared = fact.projected_target(self.input)?;
         let target = target.or_else(|| declared.0.as_ref().ok().copied());
         self.read_declared_value(fact, target.as_slice(), declared, notes, |notes| {
             let (part, state) = read(fact, target.as_slice(), notes)?;
@@ -311,27 +309,11 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             &mut Vec<FieldError>,
         ) -> Result<(OriginalValuePart, SourceValue<T>), CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let declared = self.projected_target(fact)?;
+        let declared = fact.projected_target(self.input)?;
         self.read_declared_value(fact, expected, declared, notes, |notes| {
             let (part, state) = read(notes)?;
             fact.bind(part, state, SourceUseRole::Selector, true)
         })
-    }
-
-    fn projected_target(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-    ) -> Result<ProjectedTarget<'_>, CatalogError> {
-        fact.check_input(self.input)?;
-        let (target, observed) = self
-            .input
-            .projected_struct_name(fact.field().storage().target())?;
-        Ok((
-            target,
-            observed
-                .map(|used| fact.declaration_selectors(used))
-                .transpose()?,
-        ))
     }
 
     fn read_declared_value<T>(

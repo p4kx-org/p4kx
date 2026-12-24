@@ -120,10 +120,12 @@ impl<'source> Plan<'source> {
                 let relevant = survey.relates_to(wanted);
                 self.grants.merge(survey.grants.scope_only())?;
                 if relevant {
-                    self.coverage
-                        .dependencies
-                        .related_generators
-                        .push(record.index());
+                    if input.collects_evidence() {
+                        self.coverage
+                            .dependencies
+                            .related_generators
+                            .push(record.index());
+                    }
                     self.generators.insert(record.index(), tree);
                 }
             }
@@ -138,10 +140,12 @@ impl<'source> Plan<'source> {
         trees: &mut TreeBuilder<'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<Option<(RecordTree<'source>, Survey)>, CatalogError> {
-        self.coverage
-            .dependencies
-            .surveyed_generators
-            .push(record.index());
+        if input.collects_evidence() {
+            self.coverage
+                .dependencies
+                .surveyed_generators
+                .push(record.index());
+        }
         let result = trees
             .build(record)
             .map_err(|error| -> ReadError { Box::new(error) })

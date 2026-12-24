@@ -105,11 +105,13 @@ impl Standing {
                 "additionalPrerequisites",
             )?;
         }
-        origins::add(
-            origins,
-            "/standingRequirements",
-            requirements.membership.origin(fields.sources()),
-        )?;
+        if fields.collects_evidence() {
+            origins::add(
+                origins,
+                "/standingRequirements",
+                requirements.membership.origin(fields.sources()),
+            )?;
+        }
         Ok(requirements.rows)
     }
 }
@@ -135,22 +137,26 @@ impl Requirements {
             fields.check_cancel()?;
             self.membership.consult(fields.fact(slot)?)?;
             let Value::Struct(row) = slot else { continue };
-            self.membership.retain(fields.observe_type(row)?)?;
+            if fields.collects_evidence() {
+                self.membership.retain(fields.observe_type(row)?)?;
+            }
             if row.type_name() != REPUTATION {
                 continue;
             }
-            let prefix = format!("/standingRequirements/{}", self.rows.len());
-            origins::add(
-                origins,
-                &format!("{prefix}/level"),
-                self.membership.origin(fields.sources()),
-            )?;
-            for (key, name) in REQUIREMENT_FIELDS {
+            if fields.collects_evidence() {
+                let prefix = format!("/standingRequirements/{}", self.rows.len());
                 origins::add(
                     origins,
-                    &format!("{prefix}/{key}"),
-                    self.membership.scalar(fields, row, name)?,
+                    &format!("{prefix}/level"),
+                    self.membership.origin(fields.sources()),
                 )?;
+                for (key, name) in REQUIREMENT_FIELDS {
+                    origins::add(
+                        origins,
+                        &format!("{prefix}/{key}"),
+                        self.membership.scalar(fields, row, name)?,
+                    )?;
+                }
             }
             self.rows.push(StandingRequirement {
                 level,

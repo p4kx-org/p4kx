@@ -80,15 +80,19 @@ fn field<'scope, 'read, 'source>(
         &OriginalValueFact<'scope, 'read, 'source>,
     ) -> Result<SourceValueRef, CatalogError>,
 ) -> Result<DeclarationBinding, CatalogError> {
-    Ok(match fields.field(Some(parent), name)? {
-        Some((ordinal, _)) => DeclarationBinding::Present {
-            field: SourceFieldRef::Field {
-                parent: value_ref(parent)?,
-                field_index: DecimalU64::new(ordinal),
-            },
-        },
-        None => DeclarationBinding::Absent {
-            origin: fields.absent(Some(parent))?,
+    let Some((ordinal, _)) = fields.field(Some(parent), name)? else {
+        let origin = if fields.collects_evidence() {
+            fields.absent(Some(parent))?
+        } else {
+            fields.span(parent)?;
+            fields.sources().origin(&[], false)
+        };
+        return Ok(DeclarationBinding::Absent { origin });
+    };
+    Ok(DeclarationBinding::Present {
+        field: SourceFieldRef::Field {
+            parent: value_ref(parent)?,
+            field_index: DecimalU64::new(ordinal),
         },
     })
 }
@@ -126,9 +130,11 @@ pub(crate) fn dataset_conditions<'scope, 'read, 'source>(
                 SourceUseRole::Selector,
                 true,
             )?;
-            kind.contribute(
-                fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?,
-            );
+            if fact.collects_evidence() {
+                kind.contribute(
+                    fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?,
+                );
+            }
             Ok(TemplateDatasetCondition {
                 source: value_ref(fact)?,
                 kind: kind.into_cell(fields.sources()),
@@ -175,5 +181,93 @@ impl TemplateSpecificItems {
     #[must_use]
     pub fn candidates(&self) -> &[SourceValueRef] {
         &self.candidates
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::{EvidenceMode, SourceUses};
+    use p4kx_testkit::{
+        DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue,
+    };
+
+    use super::{
+        DeclarationBinding, LocationConditionKind, OriginalFlowFields, OriginalValueFact,
+        TemplateMissionItemSelection,
+    };
+    use crate::build::original_input::test_support::{self, TestResult};
+    use crate::mission_generator;
+
+    fn fixture() -> Vec<u8> {
+        const ITEM: &str = "MissionPropertyValue_MissionItem";
+        const CONDITION: &str = "DataSetMatchCondition_SpecificItemsDef";
+        let item = TestInstance::new(ITEM).value(
+            "matchConditions",
+            TestValue::Struct(TestInstance::new(CONDITION)),
+        );
+        DataForgeBuilder::new()
+            .version(8)
+            .structure(TestStruct::new(CONDITION).field("enabled", TestType::Bool))
+            .structure(TestStruct::new(ITEM).field(
+                "matchConditions",
+                TestType::StrongPointer(CONDITION.to_owned()),
+            ))
+            .structure(
+                TestStruct::new("Owner").field("item", TestType::StrongPointer(ITEM.to_owned())),
+            )
+            .record(
+                TestRecord::new(1, "Owner", "Owner.Item", "item.xml")
+                    .value("item", TestValue::Struct(item)),
+            )
+            .build()
+    }
+
+    #[test]
+    fn contract_values_keep_item_conditions_without_optional_observations() -> TestResult {
+        let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+        test_support::with_field_sources(&fixture(), sources, |input| {
+            let record = input.forge().record(0).ok_or("item owner")?;
+            let tree = record.tree()?;
+            let scope = input.record_scope(&record, &tree)?;
+            let fields = OriginalFlowFields::read(&scope, None)?;
+            let (_, item) = fields.field(None, "item")?.ok_or("mission item")?;
+            let observed = OriginalValueFact::observation_count();
+            let uses = fields.sources().registered_use_count()?;
+            let selection = TemplateMissionItemSelection::read(&fields, item, |fact| {
+                Ok(mission_generator::value_ref(fact))
+            })?;
+            let DeclarationBinding::Absent { origin } = selection.min_items_to_find() else {
+                return Err("missing item count".into());
+            };
+            assert_eq!(
+                origin.evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "unassessed absence"
+            );
+            let conditions = super::dataset_conditions(&fields, item, true, |fact| {
+                Ok(mission_generator::value_ref(fact))
+            })?;
+            let [condition] = conditions.as_slice() else {
+                return Err("one matching condition".into());
+            };
+            assert!(
+                matches!(
+                    condition.kind().value(),
+                    Some(Some(LocationConditionKind::SpecificItems))
+                ),
+                "specific item condition"
+            );
+            assert_eq!(
+                OriginalValueFact::observation_count(),
+                observed,
+                "no conversion selectors"
+            );
+            assert_eq!(
+                fields.sources().registered_use_count()?,
+                uses,
+                "no absence selectors"
+            );
+            Ok(())
+        })
     }
 }

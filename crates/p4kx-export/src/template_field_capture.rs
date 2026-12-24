@@ -89,7 +89,7 @@ impl<'source> FieldCapture<'source> for TemplateFieldCapture<'_, '_, '_, 'source
         if !std::ptr::eq(fact.field(), declaration) {
             return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
         }
-        let (target, selectors) = fact.observe_declared_target(self.input)?;
+        let (target, selectors) = fact.projected_target(self.input)?;
         if target == Ok(expected) {
             return Ok(());
         }
@@ -101,7 +101,10 @@ impl<'source> FieldCapture<'source> for TemplateFieldCapture<'_, '_, '_, 'source
             fact,
             &ancestors,
             &violation.field_text(),
-            FieldFailureKind::NominalDeclaration(&selectors),
+            selectors.as_ref().map_or(
+                FieldFailureKind::Unsupported,
+                FieldFailureKind::NominalDeclaration,
+            ),
         )?;
         Err(Box::new(violation.into_error().with_body(body)))
     }

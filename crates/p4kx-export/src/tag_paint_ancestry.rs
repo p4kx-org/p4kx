@@ -27,8 +27,8 @@ struct SelectedTag<'capture> {
 }
 
 impl CapturedTags<'_, '_> {
-    pub(crate) fn paint_source_uses(&self) -> &SourceUses {
-        &self.paths.uses
+    pub(crate) const fn paint_source_uses(&self) -> &SourceUses {
+        &self.input.origins().uses
     }
 
     /// Materializes the selected positive tag segments from their original retained uses.
@@ -45,7 +45,7 @@ impl CapturedTags<'_, '_> {
         for tag in selected.into_values() {
             tag.append_to(&mut uses, &mut complete);
         }
-        Ok(self.paths.uses.origin(&uses, complete))
+        Ok(self.receipts()?.uses.origin(&uses, complete))
     }
 
     fn select_ancestry<'capture>(
@@ -56,7 +56,7 @@ impl CapturedTags<'_, '_> {
         let offered = ancestry.offered();
         let required = ancestry.required();
         for endpoint in [offered, required] {
-            if self.paths.tree.at(endpoint.position()) != Some(endpoint) {
+            if self.tree().at(endpoint.position()) != Some(endpoint) {
                 return Err(SourceEvidenceError::ForeignEvidence.into());
             }
         }
@@ -65,7 +65,7 @@ impl CapturedTags<'_, '_> {
         }
         for tag in ancestry.tags() {
             let node = self
-                .paths
+                .receipts()?
                 .get(tag.position())
                 .filter(|node| {
                     Some(node.record_index) == tag.record_index() && node.guid == tag.guid()

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use p4kx_extraction::Guid;
 use serde::Serialize;
 
-use super::{ContractSummaries, ContractSummary};
+use super::{ContractSummaries, ContractSummary, ContractSummaryValues};
 use crate::catalog_queries::equipment::mission_boards::{BoardDetails, MissionBoard};
 use crate::guid_text::CatalogGuid;
 
@@ -136,8 +136,22 @@ impl<'source> ContractSummaries<'source> {
     /// Groups rows by their declared board availability and explicit handler faction.
     #[must_use]
     pub fn board_index(&self) -> ContractBoardIndex<'_, 'source> {
-        let mut index = ContractBoardIndex::default();
-        for row in &self.rows {
+        ContractBoardIndex::for_rows(&self.rows)
+    }
+}
+
+impl<'source> ContractSummaryValues<'source> {
+    /// Groups rows by their declared board availability and explicit handler faction.
+    #[must_use]
+    pub fn board_index(&self) -> ContractBoardIndex<'_, 'source> {
+        ContractBoardIndex::for_rows(&self.rows)
+    }
+}
+
+impl<'read, 'source> ContractBoardIndex<'read, 'source> {
+    fn for_rows(rows: &'read [ContractSummary<'source>]) -> Self {
+        let mut index = Self::default();
+        for row in rows {
             index.0.insert(row, row);
         }
         index

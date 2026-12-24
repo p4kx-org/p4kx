@@ -29,6 +29,9 @@ impl<'source> OriginalReferenceObservation<'_, '_, '_, 'source> {
     }
 
     fn finish_tag_path(&self, mut lookup: TagPathLookup) -> Result<TagPathLookup, CatalogError> {
+        if !self.caller().collects_evidence() {
+            return Ok(lookup);
+        }
         let (meaning, datum) = match &mut lookup {
             TagPathLookup::Ready { meaning, value } => (*meaning, value),
             TagPathLookup::Unavailable { value } => (TagPathMeaning::Path, value),
@@ -73,6 +76,12 @@ impl OriginalValueFact<'_, '_, '_> {
         let Some(guid) = self.dangling_guid(SourceUseRole::Selector)? else {
             return Ok(None);
         };
+        if !self.collects_evidence() {
+            return Ok(Some(TagPathLookup::Ready {
+                meaning: TagPathMeaning::Unresolved,
+                value: TagDatum::local(SourceValue::Absent, Vec::new(), true),
+            }));
+        }
         let (inputs, complete) = guid.contributions();
         let mut inputs = inputs.to_vec();
         inputs.push(self.observe(

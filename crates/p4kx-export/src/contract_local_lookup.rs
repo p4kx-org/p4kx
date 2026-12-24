@@ -13,13 +13,7 @@ impl<'source> ContractSnapshot<'source> {
         &self,
         row: &ContractEntry<'_>,
     ) -> Option<&LocalContractGeneratorConfiguration<'source>> {
-        let source = &row.base.source;
-        find(
-            &self.local_generators,
-            source.record_index(),
-            row.base.handler_index,
-            source.handler().value_index(),
-        )
+        details(&self.local_generators, row)
     }
 }
 
@@ -45,7 +39,20 @@ impl<'source> BoardCandidateSnapshot<'_, 'source> {
     }
 }
 
-fn summary<'read, 'source>(
+pub(super) fn details<'read, 'source>(
+    configurations: &'read [LocalContractGeneratorConfiguration<'source>],
+    row: &ContractEntry<'_>,
+) -> Option<&'read LocalContractGeneratorConfiguration<'source>> {
+    let source = &row.base.source;
+    find(
+        configurations,
+        source.record_index(),
+        row.base.handler_index,
+        source.handler().value_index(),
+    )
+}
+
+pub(super) fn summary<'read, 'source>(
     configurations: &'read [LocalContractGeneratorConfiguration<'source>],
     row: &ContractSummary<'_>,
 ) -> Option<&'read LocalContractGeneratorConfiguration<'source>> {

@@ -8,7 +8,7 @@ use crate::catalog_read::original::OriginalFlowFields;
 use crate::contract_facts::{
     LayeredFacts, MissingTemplateDefaults, MissingTemplateFields, MissingTemplateTarget, Stated,
 };
-use crate::mission_index::MissionIndex;
+use crate::mission_index::{MissionIndex, TemplateSelection};
 use crate::record_read::ReadError;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -199,7 +199,7 @@ impl<'source> TemplateDefaults<'_, 'source> {
             evidence.retain(source)?;
         }
         selected
-            .map(|(value, payload)| Selected::template(value, payload))
+            .map(|selected| Selected::template(selected.value, selected.payload))
             .transpose()
             .map_err(Into::into)
     }
@@ -209,7 +209,7 @@ impl<'source> TemplateDefaults<'_, 'source> {
         guid: Guid,
         field: TemplateField,
         consulted: &mut Vec<SourceUse>,
-    ) -> Result<Option<(bool, SourceUse)>, ReadError> {
+    ) -> Result<Option<TemplateSelection>, ReadError> {
         let Some(template) = self.index.lookup_template(guid)? else {
             for failure in self.index.failed_templates(guid) {
                 failure.retain_attempted(self.origins, consulted)?;

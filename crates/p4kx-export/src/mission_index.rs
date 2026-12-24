@@ -41,7 +41,7 @@ mod template_facts;
 #[path = "mission_index_read/template_read.rs"]
 mod template_read;
 
-pub(crate) use self::template_facts::TemplateFacts;
+pub(crate) use self::template_facts::{TemplateFacts, TemplateSelection};
 use self::template_read::{FailedTemplate, TemplateReadSource};
 
 /// A `MissionBrokerEntry` Record: what a contract without a template states about itself.

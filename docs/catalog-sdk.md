@@ -1339,6 +1339,30 @@ Both paths discover compatible derived turret modifiers through incoming
 references. This discovery controls which definitions appear in the result.
 An empty selection alone cannot establish that a target is absent.
 
+### Contract values
+
+Use the following methods on `parsed.values_only()` to read contracts without
+assessing their source origins or dependency coverage.
+
+| Method | Selection | Callback argument |
+| --- | --- | --- |
+| `with_contracts` | Physical Generator owners | `ContractValues` |
+| `with_contract` | One logical `ContractKey` | `ContractValues` |
+| `with_contract_summaries` | Physical Generator owners | `ContractSummaryValues` |
+| `with_contract_summary` | One logical `ContractKey` | `ContractSummaryValues` |
+| `with_contract_summaries_and_ship_spawns` | Physical Generator owners | `ContractSummaryValuesWithShipSpawns` |
+
+Pass the selection, cancellation token and callback as for the checked query.
+Physical queries still resolve global winners. A losing owner supplies no rows
+or encounter links. The combined view pairs each summary with its ordered links
+through `rows()` and exposes only the referenced pools through `ship_spawns()`.
+
+The details or summaries carry `evidence` set to `Unassessed`. Their
+`selection` retains observed failures, shadowed candidates and diagnostics.
+Nested sourced values preserve their value states and serialize with
+`"evidence": "unassessed"`. Relative field-origin maps are empty. Use the
+checked methods on `parsed` when you need origin markers or coverage.
+
 ### Ship index values
 
 Use `parsed.values_only().with_ship_index(selection, cancel, inspect)` to

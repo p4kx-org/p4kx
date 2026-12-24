@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use p4kx_extraction::{
     EvidenceMode, ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
+    Value,
 };
 
 use super::{OriginalDatum, OriginalValueFact, OriginalValuePart};
@@ -24,6 +25,21 @@ impl OriginalValueFact<'_, '_, '_> {
 
     pub(crate) fn collects_evidence(&self) -> bool {
         self.scope().sources().evidence_mode() == EvidenceMode::Checked
+    }
+
+    /// Records a selected value or a mandatory failed read.
+    pub(crate) fn observe_selection(
+        &self,
+        retain: impl FnOnce(SourceUse) -> Result<(), CatalogError>,
+    ) -> Result<(), CatalogError> {
+        let role = if matches!(self.value(), Value::Error(_)) {
+            SourceUseRole::Attempted
+        } else if self.collects_evidence() {
+            SourceUseRole::Selector
+        } else {
+            return Ok(());
+        };
+        retain(self.observe(OriginalValuePart::Value, role)?)
     }
 
     /// Binds a retained fact to the original input used at this exact visit.

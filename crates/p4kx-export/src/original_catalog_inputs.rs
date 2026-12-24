@@ -3,6 +3,8 @@
 
 //! The opened Catalog input and its checked original Record/read frames.
 
+use p4kx_extraction::{SourceUse, ValueError};
+
 #[path = "original_catalog_input.rs"]
 mod input;
 #[path = "original_record_inventory.rs"]
@@ -16,6 +18,8 @@ pub(crate) use inventory::{
     record_inventory,
 };
 pub(crate) use scope::OriginalRecordScope;
+
+pub(crate) type ProjectedTarget<'input> = (Result<&'input str, ValueError>, Option<[SourceUse; 5]>);
 
 #[cfg(test)]
 #[path = "original_capture_test_support.rs"]

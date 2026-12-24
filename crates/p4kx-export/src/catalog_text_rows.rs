@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use p4kx_extraction::SourceValue;
 
 use super::{
-    CatalogProjection, Domain, FinishedTexts, KindTextSummary, Lookup, Pending, RegistryState,
-    identifier,
+    CatalogProjection, Domain, FinishedTexts, KindTextSummary, Pending, PendingLookup,
+    RegistryState, identifier,
 };
 use crate::CatalogError;
 use crate::catalog_text_contract::{
@@ -82,10 +82,10 @@ impl<'source> CatalogProjection<'_, 'source> {
         let uses = &self.origins().uses;
         let mut all_uses = row.selectors.clone();
         let mut translations = BTreeMap::new();
-        let looked_up = row.lookup.map_or_else(
-            || !p4kx_extraction::is_placeholder_key(row.key),
-            Lookup::was_projected,
-        );
+        let looked_up = match row.lookup {
+            PendingLookup::Checked(lookup) => lookup.was_projected(),
+            PendingLookup::Unassessed { looked_up } => looked_up,
+        };
         for language in CATALOG_LANGUAGES {
             let Some(input) = self.origins().locale(language) else {
                 continue;

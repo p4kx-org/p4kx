@@ -22,7 +22,7 @@ pub(crate) struct RewardRead {
     subject: RecordSubject,
     headers: RewardHeaders,
     value: SourceValue<i64>,
-    origin: (SourceScope, SourceLocation, SourceUseRole),
+    origin: Option<(SourceScope, SourceLocation, SourceUseRole)>,
 }
 
 enum RewardHeaders {
@@ -71,11 +71,13 @@ impl RewardRead {
                 subject: admission.subject().clone(),
                 headers: RewardHeaders::selected(admission)?,
                 value: SourceValue::Absent,
-                origin: (
-                    scope.dataforge().clone(),
-                    scope.root_declaration_location(),
-                    SourceUseRole::Selector,
-                ),
+                origin: input.collects_evidence().then(|| {
+                    (
+                        scope.dataforge().clone(),
+                        scope.root_declaration_location(),
+                        SourceUseRole::Selector,
+                    )
+                }),
             });
         };
         let mut walk = scope.walk(cancel);
@@ -102,10 +104,14 @@ impl RewardRead {
                 subject: admission.subject().clone(),
                 headers: RewardHeaders::selected(admission)?,
                 value,
-                origin: (
-                    scope.dataforge().clone(),
-                    fact.location(OriginalValuePart::Value),
-                    role,
+                origin: (input.collects_evidence() || role == SourceUseRole::Attempted).then(
+                    || {
+                        (
+                            scope.dataforge().clone(),
+                            fact.location(OriginalValuePart::Value),
+                            role,
+                        )
+                    },
                 ),
             });
         }
@@ -129,14 +135,14 @@ impl RewardRead {
             subject: admission.subject().clone(),
             headers: RewardHeaders::selected(admission)?,
             value: SourceValue::Unreadable,
-            origin: (
+            origin: Some((
                 context.dataforge().clone(),
                 SourceLocation::DataForge {
                     record_index: admission.record().index(),
                     field: String::new(),
                 },
                 SourceUseRole::Attempted,
-            ),
+            )),
         })
     }
 
@@ -160,11 +166,11 @@ impl RewardRead {
             subject: admission.subject().clone(),
             headers,
             value: SourceValue::Unreadable,
-            origin: (
+            origin: Some((
                 context.dataforge().clone(),
                 failed.location(record.index()),
                 SourceUseRole::Attempted,
-            ),
+            )),
         })
     }
 
@@ -195,11 +201,15 @@ impl RewardRead {
         if key.index() != record.index() || key.guid() != record.guid() {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let selector = reference
-            .caller()
-            .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
-        let mut uses = vec![selector];
-        self.retain_inputs(key.index(), &mut uses)?;
+        let mut uses = Vec::new();
+        if input.collects_evidence() {
+            uses.push(
+                reference
+                    .caller()
+                    .observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
+            );
+        }
+        self.retain_inputs(input, key.index(), &mut uses)?;
         let complete = !matches!(self.value, SourceValue::Unreadable);
         let value =
             OriginalDatum::observed(self.value.clone(), uses, complete).map(ResourceInt64::new)?;
@@ -221,12 +231,14 @@ impl RewardRead {
         if key.guid() != guid || key.index() != record_index {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        self.retain_headers(
-            record_index,
-            &[RecordHeaderField::Guid, RecordHeaderField::RecordIndex],
-            uses,
-        )?;
-        self.retain_inputs(record_index, uses)?;
+        if input.collects_evidence() {
+            self.retain_headers(
+                record_index,
+                &[RecordHeaderField::Guid, RecordHeaderField::RecordIndex],
+                uses,
+            )?;
+        }
+        self.retain_inputs(input, record_index, uses)?;
         Ok(self.value.clone())
     }
 
@@ -236,25 +248,30 @@ impl RewardRead {
         fields: &[RecordHeaderField],
         uses: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
+        let (scope, _, _) = self
+            .origin
+            .as_ref()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         uses.try_reserve(fields.len())
             .map_err(CatalogError::SourceUseAllocation)?;
         for field in fields {
-            uses.push(
-                self.origin
-                    .0
-                    .at(field.location(record_index), SourceUseRole::Selector)?,
-            );
+            uses.push(scope.at(field.location(record_index), SourceUseRole::Selector)?);
         }
         Ok(())
     }
 
     fn retain_inputs(
         &self,
+        input: &OriginalCatalogInput<'_, '_>,
         record_index: u32,
         uses: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
-        self.retain_headers(record_index, self.headers.fields(), uses)?;
-        let (scope, location, role) = &self.origin;
+        if input.collects_evidence() {
+            self.retain_headers(record_index, self.headers.fields(), uses)?;
+        }
+        let Some((scope, location, role)) = &self.origin else {
+            return Ok(());
+        };
         uses.try_reserve(1 + usize::from(*role == SourceUseRole::Payload))
             .map_err(CatalogError::SourceUseAllocation)?;
         uses.push(scope.at(location.clone(), *role)?);

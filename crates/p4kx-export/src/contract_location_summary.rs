@@ -179,7 +179,7 @@ impl super::BoardCandidateSnapshot<'_, '_> {
     }
 }
 
-fn find<'read, 'source>(
+pub(super) fn find<'read, 'source>(
     sets: &'read [ContractLocationSet<'source>],
     guid: CatalogGuid,
 ) -> Option<&'read ContractLocationSet<'source>> {
@@ -189,7 +189,7 @@ fn find<'read, 'source>(
     sets.get(index)
 }
 
-fn resolve<'read>(
+pub(super) fn resolve<'read>(
     sets: &'read [ContractLocationSet<'read>],
     row: &ContractSummary<'_>,
     variable: &str,

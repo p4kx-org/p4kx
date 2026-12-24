@@ -7,6 +7,7 @@ use std::error::Error;
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, CancelToken};
 use serde_json::Value;
@@ -68,15 +69,33 @@ fn compact_encounters_follow_final_contract_and_subcontract_rows() -> TestResult
             "ordered options and groups"
         );
         assert_eq!(view.rows().len(), links.len(), "one link slice per summary");
-        for ((_, actual), expected) in view.rows().zip(links) {
+        for ((_, actual), expected) in view.rows().zip(&links) {
             assert_eq!(
-                serde_json::to_value(actual)?,
+                &serde_json::to_value(actual)?,
                 expected,
                 "winning layer and link order"
             );
         }
         Ok(())
     })??;
+    let values = parsed.values_only();
+    values.with_contract_summaries_and_ship_spawns(all, None, |view| -> TestResult {
+        assert_eq!(serde_json::to_value(view.ship_spawns())?, pools);
+        assert_eq!(view.rows().len(), links.len());
+        for ((row, actual), expected) in view.rows().zip(links) {
+            assert_eq!(
+                row.guid.origin().evidence_mode(),
+                p4kx_extraction::EvidenceMode::ValuesOnly
+            );
+            assert_eq!(serde_json::to_value(actual)?, expected);
+        }
+        Ok(())
+    })??;
+    check_missing_and_cancelled(&parsed)
+}
+
+fn check_missing_and_cancelled(parsed: &ParsedCatalogQueries<'_>) -> TestResult {
+    let all = CatalogRecordSelection::All;
     let absent = CatalogRecordSelection::RecordIndex(u32::MAX);
     parsed.with_contract_summaries_and_ship_spawns(absent, None, |view| {
         assert_eq!(view.rows().len(), 0, "no replacement owner");
@@ -87,8 +106,22 @@ fn compact_encounters_follow_final_contract_and_subcontract_rows() -> TestResult
     let mut called = false;
     let result =
         parsed.with_contract_summaries_and_ship_spawns(all, Some(&cancel), |_| called = true);
-    assert!(matches!(result, Err(CatalogError::Cancelled)));
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)),
+        "checked cancellation"
+    );
     assert!(!called, "cancelled queries cannot deliver a snapshot");
+    let result = parsed
+        .values_only()
+        .with_contract_summaries_and_ship_spawns(all, Some(&cancel), |_| called = true);
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)),
+        "values-only cancellation"
+    );
+    assert!(
+        !called,
+        "a cancelled values-only query cannot supply a view"
+    );
     Ok(())
 }
 
@@ -111,6 +144,18 @@ fn a_shadowed_physical_candidate_cannot_publish_encounters() -> TestResult {
         })?
         .ok_or("competing Ship encounter generators")?;
     let root = CatalogRecordSelection::RecordIndex(loser);
+    parsed
+        .values_only()
+        .with_contract_summaries_and_ship_spawns(root, None, |view| -> TestResult {
+            let [shadowed] = view.summaries().selection.shadowed_candidates.as_slice() else {
+                return Err("one losing physical owner in the unassessed query".into());
+            };
+            assert_eq!(shadowed.selected_record_index, loser);
+            assert_eq!(shadowed.winner_record_index, winner);
+            assert_eq!(view.rows().len(), 0);
+            assert_eq!(view.ship_spawns().len(), 0);
+            Ok(())
+        })??;
     parsed.with_contracts(root, None, |details| {
         assert!(
             !details.ship_spawns.is_empty(),

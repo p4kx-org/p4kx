@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use p4kx_extraction::{
@@ -50,7 +51,8 @@ impl CapturedTagTree {
 pub(crate) struct CapturedTags<'context, 'source> {
     input: &'context OriginalCatalogInput<'context, 'source>,
     tree: CapturedTagTree,
-    paths: Arc<PathReceipts>,
+    paths: Option<Arc<PathReceipts>>,
+    unreadable: BTreeSet<usize>,
     absence: Vec<SourceUse>,
     negative_complete: bool,
 }
@@ -91,29 +93,51 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
         input: &'context OriginalCatalogInput<'context, 'source>,
         tree: TagTree,
         capture: PathCapture,
+        unreadable: BTreeSet<usize>,
         inventory_complete: bool,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         let tree = Arc::new(tree);
-        let paths = capture.finish(Arc::clone(&tree), &input.origins().uses, cancel)?;
+        let paths = input
+            .collects_evidence()
+            .then(|| capture.finish(Arc::clone(&tree), &input.origins().uses, cancel))
+            .transpose()?;
         let negative_complete = inventory_complete
             && tree.issues().unclassified() == 0
             && tree.issues().unreadable() == 0;
-        let inventory = input.origins().dataforge.at(
-            SourceLocation::Subresource {
-                namespace: "dataforgeTagInventory".to_owned(),
-                indices: Vec::new(),
-                field: "$records".to_owned(),
-            },
-            SourceUseRole::Selector,
-        )?;
+        let mut absence = Vec::new();
+        if input.collects_evidence() {
+            absence.push(input.origins().dataforge.at(
+                SourceLocation::Subresource {
+                    namespace: "dataforgeTagInventory".to_owned(),
+                    indices: Vec::new(),
+                    field: "$records".to_owned(),
+                },
+                SourceUseRole::Selector,
+            )?);
+        }
         Ok(Self {
             input,
             tree: CapturedTagTree { tree },
             paths,
-            absence: vec![inventory],
+            unreadable,
+            absence,
             negative_complete,
         })
+    }
+
+    fn receipts(&self) -> Result<&Arc<PathReceipts>, CatalogError> {
+        self.paths
+            .as_ref()
+            .ok_or_else(|| ExportAccountingError::ConflictingTagTrace.into())
+    }
+
+    #[cfg(test)]
+    pub(super) fn evidence_counts(&self) -> (usize, usize) {
+        (
+            self.paths.as_ref().map_or(0, |paths| paths.len()),
+            self.absence.len(),
+        )
     }
 
     pub(crate) fn tree(&self) -> &TagTree {
@@ -128,7 +152,7 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
         &self,
         cancel: Option<&CancelToken>,
     ) -> Result<Vec<TagPath>, CatalogError> {
-        TagPath::rows(&self.paths, cancel, None)
+        TagPath::rows(self.receipts()?, cancel, None)
     }
 
     pub(crate) fn matching_paths(
@@ -136,20 +160,17 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
         cancel: Option<&CancelToken>,
         include: impl Fn(Guid, u32) -> bool,
     ) -> Result<Vec<TagPath>, CatalogError> {
-        TagPath::rows(&self.paths, cancel, Some(&include))
+        TagPath::rows(self.receipts()?, cancel, Some(&include))
     }
 
     pub(crate) fn paint_scope(&self) -> Result<p4kx_extraction::FieldOrigin, CatalogError> {
         let mut uses = self.absence.clone();
-        self.paths
-            .append_path_union(0..self.paths.len(), &mut uses)?;
+        let paths = self.receipts()?;
+        paths.append_path_union(0..paths.len(), &mut uses)?;
         let complete = self.negative_complete
-            && (0..self.paths.len()).all(|position| {
-                self.paths
-                    .get(position)
-                    .is_some_and(|node| node.path_complete)
-            });
-        Ok(self.paths.uses.origin(&uses, complete))
+            && (0..paths.len())
+                .all(|position| paths.get(position).is_some_and(|node| node.path_complete));
+        Ok(paths.uses.origin(&uses, complete))
     }
 
     pub(crate) fn lookup(
@@ -180,8 +201,17 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
                 meaning: TagPathMeaning::GuidFallback,
             });
         };
-        let node = self
-            .paths
+        let Some(paths) = &self.paths else {
+            return Ok(TagPathLookup::Ready {
+                value: TagDatum::local(
+                    SourceValue::Present(OriginalTagPath::selected(tree, tag.position())?),
+                    Vec::new(),
+                    !self.unreadable.contains(&tag.position()),
+                ),
+                meaning: TagPathMeaning::Path,
+            });
+        };
+        let node = paths
             .get(tag.position())
             .ok_or(ExportAccountingError::ConflictingTagTrace)?;
         if node.guid != tag.guid() {
@@ -190,7 +220,7 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
         Ok(TagPathLookup::Ready {
             value: TagDatum::selected(
                 OriginalTagPath::selected(tree, tag.position())?,
-                &self.paths,
+                paths,
                 tag.position(),
                 node.path_complete,
             ),

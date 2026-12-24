@@ -3,9 +3,9 @@
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractKey,
-    ContractSnapshot, ContractSummaries,
+    ContractSnapshot, ContractSummaries, ContractValues,
 };
-use p4kx_extraction::{Archive, DataForgeEntry, Language};
+use p4kx_extraction::{Archive, DataForgeEntry, EvidenceMode, Language};
 use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry};
 use serde_json::Value;
 
@@ -71,7 +71,58 @@ fn retained_outside_aliases_publish_all_property_and_npc_texts() -> TestResult {
     parsed.with_contract(key, None, |snapshot| {
         verify(&snapshot, &catalog, *outside, *selected)
     })??;
+    parsed.values_only().with_contract(key, None, |snapshot| {
+        verify_values(&snapshot, *outside, *selected)
+    })??;
     parsed.with_contract_summary(key, None, |summary| verify_summary(&summary, *outside))?;
+    Ok(())
+}
+
+fn verify_values(snapshot: &ContractValues<'_>, outside: u32, selected: u32) -> TestResult {
+    let [row] = snapshot.rows.as_slice() else {
+        return Err("the selected alias's distinct logical contract".into());
+    };
+    assert_eq!(
+        row.base.source.record_index(),
+        selected,
+        "the selected owner"
+    );
+    assert!(
+        snapshot
+            .dependency_generators
+            .iter()
+            .any(|source| { source.header().record_index().value() == Some(&outside) }),
+        "the outside alias remains available for the published properties"
+    );
+    assert_eq!(
+        snapshot.game_texts.len(),
+        fixture::TEXTS.len(),
+        "the protected text table contains exactly the requested keys"
+    );
+    for (key, expected) in fixture::TEXTS {
+        let text = snapshot
+            .game_texts
+            .iter()
+            .find(|text| text.key().value().and_then(|key| key.strip_prefix('@')) == Some(key))
+            .ok_or("the retained protected key")?;
+        let english = text
+            .translations()
+            .value()
+            .and_then(|languages| languages.get("en"))
+            .ok_or("the requested encrypted locale")?;
+        for form in [&english.source_text, &english.display_text] {
+            assert_eq!(
+                form.value().map(AsRef::as_ref),
+                Some(expected),
+                "translation for {key}"
+            );
+            assert_eq!(
+                form.origin().evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "the translated value has no source assessment"
+            );
+        }
+    }
     Ok(())
 }
 

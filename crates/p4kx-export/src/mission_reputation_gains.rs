@@ -30,8 +30,9 @@ pub(crate) fn gains<'source>(
 ) -> Result<SourcedValue<Vec<ReputationGain<'source>>>, ReadError> {
     let reader = Reader { fields };
     let mut path = Vec::new();
-    let results =
-        mission_results::selected_result_fact(fields, parent, sub, |used| retain(&mut path, used))?;
+    let results = mission_results::selected_result_fact(fields, parent, sub, |used| {
+        choice::retain(&mut path, used)
+    })?;
     let mut membership = Vec::new();
     choice::extend(&mut membership, &path)?;
     let mut gains = Vec::new();
@@ -67,25 +68,27 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         candidate: Fact<'fields, 'scope, 'read, 'source>,
         uses: &mut Vec<SourceUse>,
     ) -> Result<Option<Fact<'fields, 'scope, 'read, 'source>>, CatalogError> {
-        consult(uses, candidate)?;
+        choice::consult(uses, candidate)?;
         let Value::Struct(result) = candidate.value() else {
             return Ok(None);
         };
-        retain(
-            uses,
-            candidate.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
-        )?;
+        if candidate.collects_evidence() {
+            choice::retain(
+                uses,
+                candidate.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
+            )?;
+        }
         if result.type_name() != LEGACY_REPUTATION
             || !self
                 .fields
-                .first_mission_outcome(candidate, |used| retain(uses, used))?
+                .first_mission_outcome(candidate, |used| choice::retain(uses, used))?
         {
             return Ok(None);
         }
         self.fields.observe_field_selection(
             candidate,
             "contractResultReputationAmounts",
-            &mut |used| retain(uses, used),
+            &mut |used| choice::retain(uses, used),
         )
     }
 
@@ -99,7 +102,7 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         for value in items_value(amounts.value()) {
             let entry = self.fields.fact(value)?;
             let mut branch = Vec::new();
-            consult(&mut branch, entry)?;
+            choice::consult(&mut branch, entry)?;
             choice::extend(membership, &branch)?;
             if matches!(entry.value(), Value::Struct(_)) {
                 choice::extend(&mut branch, path)?;
@@ -174,7 +177,7 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
     > {
         let Some(fact) = self
             .fields
-            .observe_field_declaration(entry, name, &mut |used| retain(uses, used))?
+            .observe_field_declaration(entry, name, &mut |used| choice::retain(uses, used))?
         else {
             return Ok(ReferenceRead::Missing(MissingReference::Absent));
         };
@@ -185,7 +188,7 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
             choice::extend(uses, guid.contributions().0)?;
             return Ok(ReferenceRead::Missing(MissingReference::Invalid));
         }
-        consult(uses, fact)?;
+        choice::consult(uses, fact)?;
         let state = match fact.value() {
             Value::Null => MissingReference::Null,
             Value::Error(_) => MissingReference::Unreadable,
@@ -247,23 +250,4 @@ fn selection_complete(uses: &[SourceUse]) -> bool {
     !uses
         .iter()
         .any(|used| used.role() == SourceUseRole::Attempted)
-}
-
-fn consult(
-    uses: &mut Vec<SourceUse>,
-    fact: &OriginalValueFact<'_, '_, '_>,
-) -> Result<(), CatalogError> {
-    let role = if matches!(fact.value(), Value::Error(_)) {
-        SourceUseRole::Attempted
-    } else {
-        SourceUseRole::Selector
-    };
-    retain(uses, fact.observe(OriginalValuePart::Value, role)?)
-}
-
-fn retain(uses: &mut Vec<SourceUse>, source: SourceUse) -> Result<(), CatalogError> {
-    uses.try_reserve(1)
-        .map_err(CatalogError::SourceUseAllocation)?;
-    uses.push(source);
-    Ok(())
 }

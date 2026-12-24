@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractSnapshot, with_contract_summaries,
-    with_contracts,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractEntry,
+    with_contract_summaries, with_contracts,
 };
 use p4kx_extraction::DataForge;
 
@@ -99,39 +99,54 @@ fn contract_sdk_nominal_reward_group_keeps_last_usable_amount_and_actual_failed_
         "the unreferenced body is also genuinely unreadable"
     );
     let (_folder, archive) = commodity_v3_fixture::open_bytes(bytes, DcbOrigin::Plain)?;
-    with_contracts(
-        &archive,
-        CatalogRecordSelection::RecordIndex(0),
-        CatalogLanguageSelection::Selected(&[]),
-        None,
-        |snapshot| {
-            assert_eq!(
-                snapshot.coverage.dependencies.forward_records,
-                [1, 2, 3],
-                "all and only the demanded nominal Reward candidates are prepared in physical order"
-            );
-            let [actual] = snapshot.coverage.dependencies.forward_failures.as_slice() else {
-                return Err("one actual nominal candidate body failure".into());
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let root = CatalogRecordSelection::RecordIndex(0);
+    parsed.with_contracts(root, None, |snapshot| {
+        assert_eq!(
+            snapshot.coverage.dependencies.forward_records,
+            [1, 2, 3],
+            "all and only the demanded nominal Reward candidates are prepared in physical order"
+        );
+        let [actual] = snapshot.coverage.dependencies.forward_failures.as_slice() else {
+            return Err("one actual nominal candidate body failure".into());
+        };
+        assert_eq!(
+            actual.record().index(),
+            3,
+            "the real failed duplicate remains identified"
+        );
+        assert_eq!(
+            actual.canonical_error(),
+            Some(&failure),
+            "coverage preserves the original body error"
+        );
+        verify_reward_amount(&snapshot.rows)
+    })??;
+    parsed
+        .values_only()
+        .with_contracts(root, None, |snapshot| -> TestResult {
+            let [actual] = snapshot.selection.forward_failures.as_slice() else {
+                return Err("one actual nominal candidate body failure without evidence".into());
             };
             assert_eq!(
                 actual.record().index(),
                 3,
-                "the real failed duplicate remains identified"
+                "the failed duplicate survives selection"
             );
             assert_eq!(
                 actual.canonical_error(),
                 Some(&failure),
-                "coverage preserves the original body error"
+                "the same body error survives"
             );
-            verify_reward_amount(&snapshot)?;
-            Ok::<_, Box<dyn std::error::Error>>(())
-        },
-    )??;
+            verify_reward_amount(&snapshot.rows)
+        })??;
     Ok(())
 }
 
-fn verify_reward_amount(snapshot: &ContractSnapshot<'_>) -> TestResult {
-    let [row] = snapshot.rows.as_slice() else {
+fn verify_reward_amount(rows: &[ContractEntry<'_>]) -> TestResult {
+    let [row] = rows else {
         return Err("one admitted contract row".into());
     };
     let [gain] = row

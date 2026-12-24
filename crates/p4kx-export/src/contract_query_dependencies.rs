@@ -124,14 +124,13 @@ impl<'source> Dependencies<'source> {
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let is_place = matches!(&candidate, Candidate::Place(_));
         if !self.records.contains_key(&position) {
-            coverage.dependencies.forward_records.push(position);
+            if input.original.collects_evidence() {
+                coverage.dependencies.forward_records.push(position);
+            }
             let admission = match candidate {
                 Candidate::Mission(admission) | Candidate::Place(admission) => admission,
             };
-            let tree = match admission {
-                Ok(()) => self.trees.build(&record),
-                Err(error) => Err(error),
-            };
+            let tree = admission.and_then(|()| self.trees.build(&record));
             if let Err(error) = &tree {
                 coverage
                     .dependencies

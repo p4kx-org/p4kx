@@ -76,11 +76,17 @@ impl Survey {
         let context = input.record_context(&record)?;
         let rows = source_rows(tree, &fields, &context, &mut self.grants, &mut self.keys)?;
         self.property_sets = property_sets(tree, &fields)?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
-        let links = target
-            .map(|_| MissionPropertySetLinks::new(tree))
-            .transpose()?;
+        let links =
+            if input.collects_evidence() || target.is_some_and(|key| self.keys.contains(&key)) {
+                let admission = RecordObservation::capture(input, &record)?;
+                let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
+                target
+                    .map(|_| MissionPropertySetLinks::new(tree))
+                    .transpose()?
+                    .map(|links| (links, capture))
+            } else {
+                None
+            };
         for row in rows {
             if target.is_some_and(|target| target != row.key) {
                 continue;
@@ -92,10 +98,10 @@ impl Survey {
                 row.sub,
                 &mut dependencies.required_tags,
             );
-            if let Some(links) = &links {
+            if let Some((links, capture)) = &links {
                 dependencies.property_sets.extend(
                     links
-                        .row(row.handler, row.contract, row.sub, &capture)?
+                        .row(row.handler, row.contract, row.sub, capture)?
                         .into_iter()
                         .map(|guid| guid.0),
                 );
