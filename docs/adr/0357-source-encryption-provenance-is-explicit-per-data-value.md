@@ -194,6 +194,15 @@ Owner visits report observed issues and root failures, including owners with
 no row. Neither those outcomes nor the terminal counts certify dependencies.
 The checked view keeps its source observations and coverage checks.
 
+Values-only resource topology uses the resolved physical attachment and
+the resolver's docking decision to place vehicle boundaries. Named and weak
+endpoints still need the declaring port inventory. They skip origin unions
+and dependency certification. Even an unoccupied node carries the explicit
+unassessed status. The harvestable placement join verifies each selected
+member before parsing it and skips combining encryption markers. Starmap
+definitions and navigation targets retain field diagnostics, physical GUID
+aliases and direct type links. Their unassessed rows cannot issue a receipt.
+
 The part index can use the full decoder to resolve
 ambiguous declarations. The view omits optional field attribution and
 dependency assessment from its contract. Its distinct result types carry

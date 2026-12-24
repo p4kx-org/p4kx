@@ -4,14 +4,17 @@
 use std::collections::HashMap;
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Guid, SourceValueState, SourcedValue,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceMode, EvidenceStatus, Guid,
+    SourceValueState, SourcedValue,
 };
+use serde::Serialize;
 
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogQuerySource, CatalogRecordSelection,
-    ParsedCatalogQueries, Query, StarmapDefinitionFamily, StarmapDefinitionRows,
-    StarmapDefinitionSelection, StarmapDefinitionSnapshot, VisibilityFields, checkpoint,
+    DefinitionBatch, ParsedCatalogQueries, Query, StarmapDefinitionFamily, StarmapDefinitionRows,
+    StarmapDefinitionSelection, VisibilityFields, checkpoint,
 };
+use crate::catalog_queries::ValuesOnly;
 use crate::catalog_record_reference::CatalogRecordReference;
 use crate::catalog_v3::{
     starmap_object_definition, starmap_preset_definition, starmap_type_definition,
@@ -19,7 +22,8 @@ use crate::catalog_v3::{
 use crate::{CatalogError, ExportAccountingError};
 
 /// Authored navigation settings of one object or preset.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct NavigationSettings {
     /// Physical definition path.
@@ -33,7 +37,8 @@ pub struct NavigationSettings {
 }
 
 /// Authored map type settings, independent of the placement's visibility.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct NavigationType {
     /// Physical type path.
@@ -45,7 +50,8 @@ pub struct NavigationType {
 }
 
 /// Classification of one physical candidate, including records outside the projection.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum NavigationData {
     /// Authored object in catalog scope.
@@ -74,7 +80,8 @@ impl NavigationData {
 }
 
 /// One physical candidate for a requested GUID or its direct object type.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct NavigationRecord {
     /// Physical DataForge ordinal, including duplicate GUIDs.
@@ -83,7 +90,12 @@ pub struct NavigationRecord {
     pub incomplete_fields: bool,
     /// Typed settings or the reason they are unavailable.
     pub data: NavigationData,
+    /// Explicit unassessed status on values-only candidates, including unreadable ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
+
+type Candidates = HashMap<Guid, Vec<NavigationRecord>>;
 
 /// Requested targets and their immediate type links from one Archive.
 #[derive(Debug)]
@@ -91,12 +103,32 @@ pub struct NavigationRecord {
 pub struct NavigationTargets {
     /// Archive Build when installed.
     pub build: Option<Build>,
-    rows: HashMap<Guid, Vec<NavigationRecord>>,
+    rows: Candidates,
 }
 
 impl NavigationTargets {
     /// Returns all physical matches in record order.
     /// An empty slice denotes an absent GUID. `None` means it was never queried.
+    #[must_use]
+    pub fn candidates(&self, guid: Guid) -> Option<&[NavigationRecord]> {
+        self.rows.get(&guid).map(Vec::as_slice)
+    }
+}
+
+/// Selected physical navigation candidates without optional assessments.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct NavigationTargetValues {
+    /// Archive Build when installed.
+    pub build: Option<Build>,
+    /// Field origins and dependency coverage are unassessed even for absent targets.
+    pub evidence: EvidenceStatus,
+    rows: Candidates,
+}
+
+impl NavigationTargetValues {
+    /// Returns physical matches in source order, or `None` for an unqueried GUID.
     #[must_use]
     pub fn candidates(&self, guid: Guid) -> Option<&[NavigationRecord]> {
         self.rows.get(&guid).map(Vec::as_slice)
@@ -161,26 +193,14 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<NavigationTargets, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            let mut rows = targets.iter().map(|&id| (id, Vec::new())).collect();
-            read_pass(archive, entry, forge, &mut rows, cancel)?;
-            let mut types = rows
-                .values()
-                .flatten()
-                .filter_map(|record| {
-                    record
-                        .data
-                        .settings()?
-                        .object_type
-                        .value()?
-                        .guid()
-                        .value()
-                        .copied()
-                })
-                .filter(|guid| !rows.contains_key(guid))
-                .map(|guid| (guid, Vec::new()))
-                .collect();
-            read_pass(archive, entry, forge, &mut types, cancel)?;
-            rows.extend(types);
+            let rows = read(
+                archive,
+                entry,
+                forge,
+                targets,
+                EvidenceMode::Checked,
+                cancel,
+            )?;
             Ok(NavigationTargets {
                 build: archive.build().cloned(),
                 rows,
@@ -189,11 +209,71 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Reads selected navigation targets and direct type links without optional assessments.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn read_navigation_targets(
+        &self,
+        targets: &[Guid],
+        cancel: Option<&CancelToken>,
+    ) -> Result<NavigationTargetValues, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let rows = read(
+                archive,
+                entry,
+                forge,
+                targets,
+                EvidenceMode::ValuesOnly,
+                cancel,
+            )?;
+            Ok(NavigationTargetValues {
+                build: archive.build().cloned(),
+                rows,
+                evidence: EvidenceStatus::Unassessed,
+            })
+        })
+    }
+}
+
+fn read(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &DataForge<'_>,
+    targets: &[Guid],
+    mode: EvidenceMode,
+    cancel: Option<&CancelToken>,
+) -> Result<Candidates, CatalogError> {
+    let mut rows = targets.iter().map(|&id| (id, Vec::new())).collect();
+    read_pass(archive, entry, forge, &mut rows, mode, cancel)?;
+    let mut types = rows
+        .values()
+        .flatten()
+        .filter_map(|record| {
+            record
+                .data
+                .settings()?
+                .object_type
+                .value()?
+                .guid()
+                .value()
+                .copied()
+        })
+        .filter(|guid| !rows.contains_key(guid))
+        .map(|guid| (guid, Vec::new()))
+        .collect();
+    read_pass(archive, entry, forge, &mut types, mode, cancel)?;
+    rows.extend(types);
+    Ok(rows)
+}
+
 fn read_pass(
     archive: &Archive,
     entry: CatalogQuerySource<'_>,
     forge: &DataForge<'_>,
-    rows: &mut HashMap<Guid, Vec<NavigationRecord>>,
+    rows: &mut Candidates,
+    mode: EvidenceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
     if rows.is_empty() {
@@ -205,6 +285,7 @@ fn read_pass(
             continue;
         };
         let record_index = record.index();
+        let evidence = (mode == EvidenceMode::ValuesOnly).then_some(EvidenceStatus::Unassessed);
         let family = match record.type_name() {
             Ok(starmap_object_definition::SOURCE_TYPE) => StarmapDefinitionFamily::Objects,
             Ok(starmap_preset_definition::SOURCE_TYPE) => StarmapDefinitionFamily::Presets,
@@ -219,6 +300,7 @@ fn read_pass(
                     record_index,
                     incomplete_fields: false,
                     data,
+                    evidence,
                 });
                 continue;
             }
@@ -232,16 +314,21 @@ fn read_pass(
             requested_languages: &[],
             cancel,
         };
-        candidates.push(query.read(archive, entry, forge, |snapshot| {
-            candidate(snapshot, record_index)
-        })??);
+        candidates.push(query.read(archive, entry, forge, mode, |batch, uses| {
+            if mode == EvidenceMode::Checked {
+                uses.finish_with(|| checkpoint(cancel))?;
+            }
+            checkpoint(cancel)?;
+            candidate(batch, record_index, evidence)
+        })?);
     }
     Ok(())
 }
 
 fn candidate(
-    snapshot: StarmapDefinitionSnapshot<'_>,
+    snapshot: DefinitionBatch<'_>,
     record_index: u32,
+    evidence: Option<EvidenceStatus>,
 ) -> Result<NavigationRecord, CatalogError> {
     let coverage = snapshot.coverage;
     let missing = if coverage.unreadable_headers.contains(&record_index)
@@ -293,5 +380,6 @@ fn candidate(
         record_index,
         incomplete_fields: coverage.incomplete_fields.contains(&record_index),
         data,
+        evidence,
     })
 }

@@ -6,7 +6,7 @@
 use p4kx_assembly::{SocArchiveMember, SocCaptureError, SocMemberError};
 use p4kx_extraction::cryxml::{SourceDocument, SourceElement, SourceReadError, SourceReadOptions};
 use p4kx_extraction::model::SocContainerDescriptorError;
-use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, SourceEncryption};
+use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, EntryOrigin, SourceEncryption};
 use thiserror::Error;
 
 use crate::CatalogError;
@@ -65,6 +65,15 @@ pub(super) fn payload(
     entry: &Entry,
     cancel: Option<&CancelToken>,
 ) -> Result<(SourceEncryption, Vec<u8>), AssetReadError> {
+    let (origin, bytes) = verified_payload(archive, entry, cancel)?;
+    Ok((origin.encryption(), bytes))
+}
+
+pub(super) fn verified_payload(
+    archive: &Archive,
+    entry: &Entry,
+    cancel: Option<&CancelToken>,
+) -> Result<(EntryOrigin, Vec<u8>), AssetReadError> {
     catalog_query_session::checkpoint(cancel)?;
     if entry.uncompressed_size() > crate::starmap_read::MAX_XML_LEN {
         return Err(AssetReadError::Limit(entry.path().to_owned()));
@@ -85,7 +94,7 @@ pub(super) fn payload(
         path: entry.path().to_owned(),
         source,
     })?;
-    Ok((origin.encryption(), bytes))
+    Ok((origin, bytes))
 }
 
 pub(super) fn children<'doc>(

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, SourceInventory};
+use p4kx_assembly::LoadoutError;
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceStatus, SourceInventory,
+};
 
 use super::super::loadout_query::{AlignmentDependencyState, Loadout, LoadoutDependencyCoverage};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, ParsedCatalogQueries,
+    ValuesOnly,
 };
 use crate::catalog_v3::resource_network_placements::ResourceNetworkPlacementTables;
 
@@ -73,6 +77,47 @@ pub struct ResourceTopologyPlacementSnapshot {
     pub declaration_dependencies: Vec<ResourceTopologyDependency>,
     /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
+}
+
+/// Scoped resource placements with physical read outcomes and unassessed origins.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct ResourceTopologyPlacementValues {
+    /// Archive Build, when known.
+    pub build: Option<Build>,
+    /// Requested physical Ship Record.
+    pub ship_record_index: u32,
+    /// Outcome of the selected root.
+    pub root_state: ResourceTopologyRootState,
+    /// Root Loadout with its resolved ports and observed issues.
+    pub loadout: Option<Loadout>,
+    /// Failure resolving an admitted Ship, if any.
+    pub resolution_error: Option<LoadoutError>,
+    /// Canonical nodes, network links and room bindings.
+    pub placements: ResourceNetworkPlacementTables,
+    /// Selection diagnostics for this physical root.
+    pub selection: CatalogRecordCoverage,
+    /// Failed declaration reads and observed field issues, in physical order.
+    pub declaration_failures: Vec<ResourceTopologyDependency>,
+    /// Field origins and dependency coverage are unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads the selected Ship's resource topology without optional assessments.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn read_resource_topology_placements(
+        &self,
+        ship_record_index: u32,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ResourceTopologyPlacementValues, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            read::values(archive, entry, forge, ship_record_index, cancel)
+        })
+    }
 }
 
 /// Reads canonical resource topology placements for one physical Ship Record.

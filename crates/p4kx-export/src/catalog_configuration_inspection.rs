@@ -37,20 +37,20 @@ impl Scope {
         }
     }
 
-    pub(in super::super) fn append_inspection_spans<'scope, 'read, 'source>(
+    pub(in super::super) fn visit_inspection_spans<'scope, 'read, 'source>(
         self,
         originals: &OriginalFlowFields<'scope, 'read, 'source>,
         component: &OriginalValueFact<'scope, 'read, 'source>,
-        spans: &mut Vec<Range<usize>>,
+        mut visit: impl FnMut(Range<usize>) -> Result<(), CatalogError>,
     ) -> Result<(), CatalogError> {
         if let Some(members) = self.inspected_members() {
             for name in members {
                 if let Some((_, field)) = originals.field(Some(component), name)? {
-                    spans.push(originals.span(field)?);
+                    visit(originals.span(field)?)?;
                 }
             }
         } else {
-            spans.push(originals.span(component)?);
+            visit(originals.span(component)?)?;
         }
         Ok(())
     }

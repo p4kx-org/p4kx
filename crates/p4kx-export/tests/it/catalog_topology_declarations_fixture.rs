@@ -28,35 +28,38 @@ pub(super) fn database_with_link_endpoint(
     extension: TestValue,
     endpoint: TestValue,
 ) -> DataForgeBuilder {
-    schema()
-        .record(
-            TestRecord::new(
-                0x1166,
-                ENTITY,
-                "EntityClassDefinition.FixtureTopology",
-                "libs/foundry/records/entities/spaceships/fixture_topology_sdk.xml",
-            )
-            .value(
-                "Components",
-                TestValue::Array(vec![ports(endpoint), vehicle()]),
-            ),
+    ship_database(TestValue::Array(vec![
+        ports(endpoint, TestValue::text("Fixture link")),
+        vehicle(),
+    ]))
+    .record(
+        TestRecord::new(
+            0x1167,
+            ENTITY,
+            "EntityClassDefinition.FixtureRoomItem",
+            "libs/foundry/records/entities/scitem/fixture_room_sdk.xml",
         )
-        .record(
-            TestRecord::new(
-                0x1167,
-                ENTITY,
-                "EntityClassDefinition.FixtureRoomItem",
-                "libs/foundry/records/entities/scitem/fixture_room_sdk.xml",
-            )
-            .value(
-                "Components",
-                slots(
-                    TestInstance::new(ITEM_ROOM)
-                        .value("objectContainer", TestValue::text(ITEM_FILE))
-                        .value("fixtureExtension", extension),
-                ),
+        .value(
+            "Components",
+            slots(
+                TestInstance::new(ITEM_ROOM)
+                    .value("objectContainer", TestValue::text(ITEM_FILE))
+                    .value("fixtureExtension", extension),
             ),
+        ),
+    )
+}
+
+pub(super) fn ship_database(components: TestValue) -> DataForgeBuilder {
+    schema().record(
+        TestRecord::new(
+            0x1166,
+            ENTITY,
+            "EntityClassDefinition.FixtureTopology",
+            "libs/foundry/records/entities/spaceships/fixture_topology_sdk.xml",
         )
+        .value("Components", components),
+    )
 }
 
 fn schema() -> DataForgeBuilder {
@@ -80,7 +83,8 @@ fn schema() -> DataForgeBuilder {
         .structure(
             TestStruct::new(HARDPOINT)
                 .field("port1", TestType::String)
-                .field("port2", TestType::String),
+                .field("port2", TestType::String)
+                .field("fixtureExtension", TestType::String),
         )
         .structure(
             TestStruct::new(RESOURCE_LINK)
@@ -107,7 +111,7 @@ fn schema() -> DataForgeBuilder {
         )
 }
 
-fn ports(endpoint: TestValue) -> TestValue {
+pub(super) fn ports(endpoint: TestValue, extension: TestValue) -> TestValue {
     TestValue::Struct(
         TestInstance::new(PORT_CONTAINER)
             .value(
@@ -124,7 +128,8 @@ fn ports(endpoint: TestValue) -> TestValue {
                 slots(
                     TestInstance::new(HARDPOINT)
                         .value("port1", TestValue::text("mount"))
-                        .value("port2", endpoint),
+                        .value("port2", endpoint)
+                        .value("fixtureExtension", extension),
                 ),
             )
             .value(
@@ -138,7 +143,7 @@ fn ports(endpoint: TestValue) -> TestValue {
     )
 }
 
-fn vehicle() -> TestValue {
+pub(super) fn vehicle() -> TestValue {
     TestValue::Struct(
         TestInstance::new(VEHICLE)
             .value("vehicleDefinition", bad_string())

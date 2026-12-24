@@ -3,10 +3,13 @@
 
 //! Scoped joins from harvestable child placements to authored configuration Records.
 
-use p4kx_extraction::{Archive, CancelToken, SourceEncryption};
+use std::collections::BTreeMap;
+
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus, SourceEncryption};
+use serde::Serialize;
 
 use crate::catalog_queries::{
-    AssetReadError, CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
+    AssetReadError, CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries, ValuesOnly,
 };
 
 #[path = "harvest_placement_read.rs"]
@@ -15,25 +18,44 @@ mod read;
 /// Physical declarations and owner candidates from one selected container.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct HarvestPlacements {
+pub struct HarvestPlacements<Marker = SourceEncryption> {
     /// Outer SOCPAK index in the root Archive.
     pub entry_index: usize,
     /// Physical descriptor index within that SOCPAK.
     pub descriptor_index: usize,
     /// Encryption marker for the descriptor.
-    pub descriptor_encryption: SourceEncryption,
+    pub descriptor_encryption: Marker,
     /// Encryption marker for the configuration Record directory.
-    pub data_forge_encryption: SourceEncryption,
+    pub data_forge_encryption: Marker,
     /// Harvestable Child declarations in descriptor order.
-    pub placements: Vec<HarvestPlacement>,
+    pub placements: Vec<HarvestPlacement<Marker>>,
     /// Candidate entities keyed by physical member index, including unattached harvest declarations.
-    pub entities: std::collections::BTreeMap<usize, HarvestEntity>,
+    pub entities: BTreeMap<usize, HarvestEntity<Marker>>,
+}
+
+/// Physical declarations and owner candidates without encryption or dependency assessments.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[must_use]
+#[non_exhaustive]
+pub struct HarvestPlacementValues {
+    /// Outer SOCPAK index in the root Archive.
+    pub entry_index: usize,
+    /// Physical descriptor index within that SOCPAK.
+    pub descriptor_index: usize,
+    /// Harvestable children in descriptor order with unassessed links.
+    pub placements: Vec<HarvestPlacement<EvidenceStatus>>,
+    /// Candidate entity documents by physical member index.
+    pub entities: BTreeMap<usize, HarvestEntity<EvidenceStatus>>,
+    /// The descriptor and DataForge contributions remain unassessed.
+    pub evidence: EvidenceStatus,
 }
 
 /// Original placement values preserve missing, empty and repeated attributes.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct HarvestPlacement {
+pub struct HarvestPlacement<Marker = SourceEncryption> {
     /// `ChildObjectContainers` and `Child` ordinals in the descriptor.
     pub ordinal: (usize, usize),
     /// Original Child guid values.
@@ -48,16 +70,19 @@ pub struct HarvestPlacement {
     pub containers: Vec<HarvestContainer>,
     /// Matching physical `EntXML` members by owner GUID in this container.
     pub entity_indices: Vec<usize>,
-    /// Combined encryption of the descriptor and matching entity documents.
-    pub entity_indices_encryption: SourceEncryption,
+    /// Combined encryption of the descriptor and matching entities, or unassessed.
+    #[serde(skip)]
+    pub entity_indices_encryption: Marker,
     /// Result of checking uniqueness, target agreement and Record type.
     pub link: HarvestPlacementLink,
-    /// Encryption of the contributions used up to the first unresolved step or resolution.
-    pub link_encryption: SourceEncryption,
+    /// Encryption through the first unresolved step or resolution, or unassessed.
+    #[serde(rename = "evidence")]
+    pub link_encryption: Marker,
 }
 
 /// One original child path and all matching physical root Entries.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct HarvestContainer {
     /// Exact original path.
@@ -67,11 +92,13 @@ pub struct HarvestContainer {
 }
 
 /// One physical entity document and its direct component paths.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct HarvestEntity {
-    /// Encryption marker for the entity document.
-    pub encryption: SourceEncryption,
+pub struct HarvestEntity<Marker = SourceEncryption> {
+    /// Entity document encryption or unassessed status.
+    #[serde(rename = "evidence")]
+    pub encryption: Marker,
     /// Original `EntityCryGUID` values.
     pub owner_guids: Vec<String>,
     /// Original Entity Pos values in the entity's own frame.
@@ -81,23 +108,26 @@ pub struct HarvestEntity {
     /// Declared objectContainer paths and their physical candidates.
     pub containers: Vec<HarvestContainer>,
     /// Direct harvestable multiConfigRef declarations in source order.
-    pub configs: Vec<HarvestConfigReference>,
+    pub configs: Vec<HarvestConfigReference<Marker>>,
 }
 
 /// One literal configuration selector and every matching Record.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct HarvestConfigReference {
+pub struct HarvestConfigReference<Marker = SourceEncryption> {
     /// Original multiConfigRef.
     pub guid: String,
     /// Matching Records in physical order, including unexpected types.
     pub records: Vec<HarvestConfigCandidate>,
-    /// Encryption of the entity and, for a valid selector, the searched DataForge directory.
-    pub records_encryption: SourceEncryption,
+    /// Encryption of the entity and searched Record directory, or unassessed.
+    #[serde(rename = "evidence")]
+    pub records_encryption: Marker,
 }
 
 /// One Record candidate for use with the selective loot reader.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct HarvestConfigCandidate {
     /// Original DataForge Record index.
@@ -107,7 +137,12 @@ pub struct HarvestConfigCandidate {
 }
 
 /// First unresolved step of the scoped join, or the unique configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 #[non_exhaustive]
 pub enum HarvestPlacementLink {
     /// Missing, malformed or zero owner GUID.
@@ -185,6 +220,35 @@ impl ParsedCatalogQueries<'_> {
                 forge,
                 cancel,
             )
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Joins harvestable children to their physical containers, entities and Records.
+    ///
+    /// # Errors
+    /// Returns selection, Archive, DataForge, XML or cancellation errors.
+    pub fn read_harvest_placements(
+        &self,
+        entry_index: usize,
+        cancel: Option<&CancelToken>,
+    ) -> Result<HarvestPlacementValues, AssetReadError> {
+        self.parsed.project_fallible(cancel, |archive, _, forge| {
+            let result = read::placements(
+                archive,
+                entry_index,
+                EvidenceStatus::Unassessed,
+                forge,
+                cancel,
+            )?;
+            Ok(HarvestPlacementValues {
+                entry_index: result.entry_index,
+                descriptor_index: result.descriptor_index,
+                placements: result.placements,
+                entities: result.entities,
+                evidence: EvidenceStatus::Unassessed,
+            })
         })
     }
 }

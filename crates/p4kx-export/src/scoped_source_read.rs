@@ -49,11 +49,13 @@ impl<T> ScopedSourceRead<T> {
     }
 
     pub(crate) fn blocks_projection(&self) -> bool {
-        !self.selection_complete
-            || self
-                .notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
+        !self.selection_complete || self.has_blocking_notes()
+    }
+
+    pub(crate) fn has_blocking_notes(&self) -> bool {
+        self.notes
+            .iter()
+            .any(|note| note.description().issue.blocks_projection())
     }
 
     pub(crate) fn map<U>(self, convert: impl FnOnce(T) -> U) -> ScopedSourceRead<U> {
