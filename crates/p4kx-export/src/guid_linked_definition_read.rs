@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, ProvenanceMode};
 
 use super::lazy_loose_records::LazyLooseRecords;
-use super::loose_definitions::{self, LooseDefinitionSnapshot};
+use super::loose_definitions::{self, LooseDefinitionSnapshot, LooseDefinitionValues};
 use super::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
@@ -105,20 +105,52 @@ impl<Row> GuidLinkedDefinitionRead<Row> {
                         capture.source_uses().clone(),
                     )?;
                     let original = OriginalCatalogInput::new(forge, &origins);
-                    (self.project)(
-                        archive,
-                        capture,
-                        ledger,
-                        options,
-                        selection,
-                        &mut |guid, selector, expected| {
-                            loose_record_link::resolve_guid(
-                                guid, selector, &original, expected, None, cancel,
-                            )
-                        },
-                    )
+                    self.project_parsed(archive, &original, capture, ledger, options, selection)
                 },
             )
         })
+    }
+
+    pub(super) fn read_values(
+        &self,
+        parsed: &ParsedCatalogQueries<'_>,
+        selection: Selection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+        loose_definitions::read_values(
+            parsed,
+            cancel,
+            |archive, original, capture, ledger, options| {
+                self.project_parsed(archive, original, capture, ledger, options, selection)
+            },
+        )
+    }
+
+    fn project_parsed(
+        &self,
+        archive: &Archive,
+        original: &OriginalCatalogInput<'_, '_>,
+        capture: &EntryCapture<'_>,
+        ledger: &mut ExportLedger,
+        options: &CatalogOptions<'_>,
+        selection: Selection<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError> {
+        (self.project)(
+            archive,
+            capture,
+            ledger,
+            options,
+            selection,
+            &mut |guid, selector, expected| {
+                loose_record_link::resolve_guid(
+                    guid,
+                    selector,
+                    original,
+                    expected,
+                    None,
+                    options.cancel,
+                )
+            },
+        )
     }
 }

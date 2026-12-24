@@ -226,6 +226,14 @@ reads and visits keep physical admission, observed failures and demand for
 tag ancestry. They skip contributor binding and inventory finalization.
 The same session can continue to issue checked reads.
 
+The [planet and creature values](../catalog-sdk.md#planet-and-creature-values)
+view retains checksum verification, duplicate JSON members, physical owner
+selection and the candidate reads that determine link outcomes. It skips
+optional token and directory attribution and omits the coverage report.
+Observed owner failures, including failed GUID candidates, remain distinct
+from readable rows with field diagnostics. The same parsed session can still
+return a checked snapshot.
+
 The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries
 `state`, `value` and `containsEncryptedSource`. Consumers can use this marker directly on nested

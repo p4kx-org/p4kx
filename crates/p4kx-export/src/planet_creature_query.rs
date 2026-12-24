@@ -6,7 +6,10 @@
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
-use super::{CatalogQuerySession, LooseDefinitionSnapshot, ParsedCatalogQueries};
+use super::{
+    CatalogQuerySession, LooseDefinitionSnapshot, LooseDefinitionValues, ParsedCatalogQueries,
+    ValuesOnly,
+};
 pub use crate::catalog_read::catalog_json_number::CatalogJsonNumber;
 pub use crate::catalog_read::loose_archive_path::LooseArchivePathState;
 pub use crate::catalog_read::loose_definition::{DefinitionIssue, LooseDefinitionSelection};
@@ -60,6 +63,20 @@ impl CatalogQuerySession<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<CreatureSnapshot, CatalogError> {
         self.parsed(cancel)?.read_creatures(selection, cancel)
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads selected creatures without assessing field origins or selection completeness.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_creatures(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<PlanetCreature>, CatalogError> {
+        QUERY.read_values(self.parsed, selection, cancel)
     }
 }
 

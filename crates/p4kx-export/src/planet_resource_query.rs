@@ -4,15 +4,15 @@
 //! Selective access to original loose planet resource definitions.
 
 use std::cell::OnceCell;
-use std::time::UNIX_EPOCH;
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, CancelToken, DataForge, DataForgeEntry, ProvenanceMode, SourcedValue,
+    Archive, ArchiveWatch, CancelToken, DataForgeEntry, ProvenanceMode, SourcedValue,
 };
 
 use super::lazy_loose_records::LazyLooseRecords;
-use super::loose_definitions::{self, LooseDefinitionSnapshot};
-use super::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
+use super::loose_definitions::{self, LooseDefinitionSnapshot, LooseDefinitionValues};
+use super::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries, ValuesOnly};
+use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_query_session::checkpoint;
@@ -29,11 +29,8 @@ use crate::catalog_v3::catalog_definitions::planet_resource;
 pub use crate::catalog_v3::catalog_definitions::planet_resource::{
     PlanetPaletteReference, PlanetResource,
 };
-use crate::export_archive_health;
 pub use crate::export_entry_counts::ExportEntryCounts;
-use crate::export_ledger::ExportLedger;
 pub use crate::guid_text::CatalogGuid;
-use crate::{CatalogError, CatalogOptions};
 
 /// Selected planet resources with their canonical rows, encryption markers and coverage.
 pub type PlanetResourceSnapshot = LooseDefinitionSnapshot<PlanetResource>;
@@ -75,16 +72,7 @@ fn read_archive_resources(
         let loaded = OnceCell::new();
         let records = LazyLooseRecords::new(archive, capture.source_uses(), cancel, &loaded);
         read(archive, capture, selection, cancel, |path, authored| {
-            records.with_input(|original| {
-                planet_resource::resolve_tint_record(
-                    path,
-                    authored,
-                    original.forge(),
-                    original,
-                    None,
-                    cancel,
-                )
-            })
+            records.with_input(|original| resolve_tint(path, authored, original, cancel))
         })
     });
     watch.check()?;
@@ -126,6 +114,42 @@ impl CatalogQuerySession<'_> {
     }
 }
 
+fn resolve_tint(
+    path: &SourcedValue<String>,
+    authored: &str,
+    original: &OriginalCatalogInput<'_, '_>,
+    cancel: Option<&CancelToken>,
+) -> Result<LooseRecordLink, CatalogError> {
+    planet_resource::resolve_tint_record(path, authored, original.forge(), original, None, cancel)
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads selected planet resources without assessing field origins or selection completeness.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_planet_resources(
+        &self,
+        selection: PlanetResourceSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<PlanetResource>, CatalogError> {
+        loose_definitions::read_values(
+            self.parsed,
+            cancel,
+            |archive, original, capture, ledger, options| {
+                planet_resource::read_selected(
+                    archive,
+                    capture,
+                    ledger,
+                    options,
+                    selection,
+                    |path, authored| resolve_tint(path, authored, original, cancel),
+                )
+            },
+        )
+    }
+}
+
 impl ParsedCatalogQueries<'_> {
     /// Reads selected original planet resources using this parsed DataForge when needed.
     ///
@@ -136,7 +160,7 @@ impl ParsedCatalogQueries<'_> {
         selection: PlanetResourceSelection<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<PlanetResourceSnapshot, CatalogError> {
-        self.project(cancel, |archive, entry, forge: &DataForge<'_>| {
+        self.project(cancel, |archive, entry, forge| {
             let origins = CatalogOrigins::for_archive_records_with_provenance_mode(
                 archive,
                 entry.entry(),
@@ -145,7 +169,7 @@ impl ParsedCatalogQueries<'_> {
             let original = OriginalCatalogInput::new(forge, &origins);
             let capture = EntryCapture::for_input(&original);
             read(archive, &capture, selection, cancel, |path, authored| {
-                planet_resource::resolve_tint_record(path, authored, forge, &original, None, cancel)
+                resolve_tint(path, authored, &original, cancel)
             })
         })
     }
@@ -158,21 +182,9 @@ fn read(
     cancel: Option<&CancelToken>,
     palette_record: impl FnMut(&SourcedValue<String>, &str) -> Result<LooseRecordLink, CatalogError>,
 ) -> Result<PlanetResourceSnapshot, CatalogError> {
-    let inventory_problem = export_archive_health::inventory(archive);
-    let mut ledger = ExportLedger {
-        archive_inventory_problem: inventory_problem,
-        ..ExportLedger::default()
-    };
-    let mut options = CatalogOptions::new(UNIX_EPOCH);
-    options.cancel = cancel;
-    let table = planet_resource::read_selected(
-        archive,
-        capture,
-        &mut ledger,
-        &options,
-        selection,
-        palette_record,
-    )?;
+    let (table, ledger) = loose_definitions::project(archive, cancel, |ledger, options| {
+        planet_resource::read_selected(archive, capture, ledger, options, selection, palette_record)
+    })?;
     loose_definitions::finish(
         archive,
         capture,

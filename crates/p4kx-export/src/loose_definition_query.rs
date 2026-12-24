@@ -3,18 +3,52 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::ProvenanceMode;
+use p4kx_extraction::{
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceStatus, FieldOrigin, ProvenanceMode,
+    SourceInventory,
+};
 
-use p4kx_extraction::{Archive, ArchiveWatch, Build, CancelToken, FieldOrigin, SourceInventory};
-
+use super::ParsedCatalogQueries;
+use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::loose_definition::Selection;
 use crate::catalog_read::original::{EntryCapture, EntryReceipt, with_entry_capture_mode};
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::export_archive_health;
 use crate::export_entry_counts::ExportEntryCounts;
-use crate::export_ledger::ExportLedger;
-use crate::{CatalogError, CatalogOptions, Kind, export_health_entries};
+use crate::export_ledger::{ExportAccountingError, ExportLedger};
+use crate::{CatalogError, CatalogOptions, ExportDiagnosticCode, Kind, export_health_entries};
+
+#[cfg(test)]
+#[path = "loose_definition_values_tests.rs"]
+mod tests;
+
+/// A physical definition that could not be read, selected or projected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LooseDefinitionFailure {
+    /// Physical Archive Entry index, including undecidable GUID candidates.
+    pub entry_index: u32,
+    /// The observed failure of this document.
+    pub code: ExportDiagnosticCode,
+}
+
+/// Selected original loose definitions without a source or coverage assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct LooseDefinitionValues<Row> {
+    /// The Build identified by the Archive, when available.
+    pub build: Option<Build>,
+    /// Availability of eligible physical Entries within the selection.
+    pub availability: DatasetAvailability,
+    /// Selected rows in physical Archive directory order, including duplicate GUIDs.
+    pub rows: Vec<Row>,
+    /// Observed failures in owner documents, including GUID selection candidates.
+    pub failed_entries: Vec<LooseDefinitionFailure>,
+    /// Field origins and selection completeness were skipped.
+    pub evidence: EvidenceStatus,
+}
 
 /// Selected loose definitions with their canonical rows and physical source evidence.
 #[derive(Debug)]
@@ -46,6 +80,70 @@ impl<Row> LooseDefinitionSnapshot<Row> {
     }
 }
 
+pub(super) fn read_values<Row>(
+    parsed: &ParsedCatalogQueries<'_>,
+    cancel: Option<&CancelToken>,
+    read_rows: impl FnOnce(
+        &Archive,
+        &OriginalCatalogInput<'_, '_>,
+        &EntryCapture<'_>,
+        &mut ExportLedger,
+        &CatalogOptions<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError>,
+) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+    parsed.project(cancel, |archive, entry, forge| {
+        let origins = entry.record_values(archive)?;
+        let original = OriginalCatalogInput::new(forge, &origins);
+        let capture = EntryCapture::for_input(&original);
+        let (table, ledger) = project(archive, cancel, |ledger, options| {
+            read_rows(archive, &original, &capture, ledger, options)
+        })?;
+        // Each physical owner contributes at most one failure, in directory order.
+        let mut failed_entries = Vec::with_capacity(ledger.entries.len());
+        for entry in ledger.entries {
+            if !entry.disposition.failed() {
+                continue;
+            }
+            let index = entry
+                .entry_index
+                .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+            failed_entries.push(LooseDefinitionFailure {
+                entry_index: u32::try_from(index)
+                    .map_err(|_| ExportAccountingError::CounterOverflow)?,
+                code: entry
+                    .diagnosis
+                    .code
+                    .ok_or(ExportAccountingError::UnobservedFailure)?,
+            });
+        }
+        Ok(LooseDefinitionValues {
+            build: archive.build().cloned(),
+            availability: table.availability,
+            rows: table.rows,
+            failed_entries,
+            evidence: EvidenceStatus::Unassessed,
+        })
+    })
+}
+
+pub(super) fn project<Row>(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    read_rows: impl FnOnce(
+        &mut ExportLedger,
+        &CatalogOptions<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError>,
+) -> Result<(CatalogTable<Row>, ExportLedger), CatalogError> {
+    let mut ledger = ExportLedger {
+        archive_inventory_problem: export_archive_health::inventory(archive),
+        ..ExportLedger::default()
+    };
+    let mut options = CatalogOptions::new(UNIX_EPOCH);
+    options.cancel = cancel;
+    let table = read_rows(&mut ledger, &options)?;
+    Ok((table, ledger))
+}
+
 pub(super) fn read_with_provenance_mode<Row>(
     archive: &Archive,
     selection: Selection<'_>,
@@ -62,13 +160,9 @@ pub(super) fn read_with_provenance_mode<Row>(
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
     let snapshot = with_entry_capture_mode(archive, provenance_mode, |capture| {
-        let mut ledger = ExportLedger {
-            archive_inventory_problem: export_archive_health::inventory(archive),
-            ..ExportLedger::default()
-        };
-        let mut options = CatalogOptions::new(UNIX_EPOCH);
-        options.cancel = cancel;
-        let table = read_rows(capture, &mut ledger, &options)?;
+        let (table, ledger) = project(archive, cancel, |ledger, options| {
+            read_rows(capture, ledger, options)
+        })?;
         finish(archive, capture, selection, cancel, kind, table, ledger)
     });
     watch.check()?;

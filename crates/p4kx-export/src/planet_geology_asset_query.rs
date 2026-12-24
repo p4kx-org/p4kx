@@ -4,7 +4,10 @@
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
-use super::{CatalogQuerySession, LooseDefinitionSnapshot, ParsedCatalogQueries};
+use super::{
+    CatalogQuerySession, LooseDefinitionSnapshot, LooseDefinitionValues, ParsedCatalogQueries,
+    ValuesOnly,
+};
 use crate::catalog_read::loose_definition::LooseDefinitionSelection;
 pub use crate::catalog_read::loose_record_link::{LooseRecordCandidate, LooseRecordLink};
 use crate::catalog_v3::catalog_definitions::planet_geology_asset;
@@ -60,6 +63,20 @@ impl CatalogQuerySession<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<GeologyAssetSnapshot, CatalogError> {
         self.parsed(cancel)?.read_geology_assets(selection, cancel)
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads selected geology assets without assessing field origins or selection completeness.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_geology_assets(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<PlanetGeologyAsset>, CatalogError> {
+        QUERY.read_values(self.parsed, selection, cancel)
     }
 }
 

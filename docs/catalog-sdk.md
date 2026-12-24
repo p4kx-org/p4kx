@@ -354,6 +354,23 @@ The Full Catalog keeps the original field contributors for both datasets.
 Texture sets resolve texture paths from Archive directory metadata. Neither query
 opens DataForge, localization or texture payloads.
 
+## Planet and creature values
+
+Use `parsed.values_only()` with `read_climate_assets`, `read_geology_assets`,
+`read_creatures` or `read_planet_resources` to skip optional source attribution
+and the assessment of selection completeness. Each method accepts the same
+selection and cancellation token as its checked counterpart.
+
+`LooseDefinitionValues<Row>` keeps the Build, availability, physical row order,
+duplicate identities, field states and resolved candidates. Each sourced field
+and the result carry `evidence: "unassessed"`. The SDK still verifies document
+checksums and reads the target definitions and Record headers needed for links.
+`failed_entries` identifies unreadable or malformed owner documents by physical
+Entry index and diagnostic code, including undecidable GUID candidates.
+
+Use the regular parsed methods when you need encryption markers or proof of
+absence. An empty failure list alone cannot establish complete selection.
+
 ## Original planet resource definitions
 
 Use `catalog_queries::planet_resources::read_planet_resources` for the typed rows under

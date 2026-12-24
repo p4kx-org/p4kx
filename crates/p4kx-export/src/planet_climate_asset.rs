@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{Archive, Guid, SourcedValue};
+use p4kx_extraction::{Archive, EvidenceMode, Guid, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -91,7 +91,9 @@ impl PlanetClimateAsset {
                 .and_then(terrain_guid_link::link_issue)
             {
                 let issue = DefinitionIssue { field, code };
-                issue.record(ledger, Kind::ClimateAssets);
+                if capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+                    issue.record(ledger, Kind::ClimateAssets);
+                }
                 parsed_entry_json::push(&mut self.issues, issue)?;
             }
         }
