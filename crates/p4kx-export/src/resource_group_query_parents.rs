@@ -9,11 +9,13 @@ use p4kx_extraction::{CancelToken, CanonicalReadObserver, Record, RecordTree, Tr
 use super::request::Query;
 use super::snapshot::ResourceGroupParentSnapshot;
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_queries::unlocalized_record_query::plan::Plan;
+use crate::catalog_queries::values_only::Batch;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_table::CatalogTable;
-use crate::catalog_v3::resource_group_catalog;
+use crate::catalog_v3::resource_group_catalog::{self, ResourceGroupParent};
 use crate::entity_selection::{self, Selected};
 use crate::guid_text::CatalogGuid;
 use crate::resource_group::{ParentSource, Parents};
@@ -62,6 +64,25 @@ impl Query<'_> {
         observers: Observers,
         inspect: impl FnOnce(ResourceGroupParentSnapshot) -> T,
     ) -> Result<T, CatalogError> {
+        let origins = self.entry.records(self.archive)?;
+        let batch = self.project_parents(&origins, observers)?;
+        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
+        checkpoint(self.cancel)?;
+        Ok(inspect(ResourceGroupParentSnapshot {
+            build: self.archive.build().cloned(),
+            availability: batch.table.availability,
+            rows: batch.table.rows,
+            source_inventory,
+            coverage: batch.coverage,
+            dependency_coverage: batch.dependencies,
+        }))
+    }
+
+    pub(super) fn project_parents(
+        &self,
+        origins: &CatalogOrigins,
+        observers: Observers,
+    ) -> Result<Batch<'static, ResourceGroupParent, CatalogRecordCoverage>, CatalogError> {
         let plan = Plan::read(
             self.forge,
             Kind::ResourceGroups,
@@ -69,8 +90,7 @@ impl Query<'_> {
             self.cancel,
             observers.owners,
         )?;
-        let origins = self.entry.records(self.archive)?;
-        let input = OriginalCatalogInput::new(self.forge, &origins);
+        let input = OriginalCatalogInput::new(self.forge, origins);
         let survey = if plan.owners.is_empty() {
             Survey::default()
         } else {
@@ -80,8 +100,12 @@ impl Query<'_> {
         for owner in plan.owners {
             checkpoint(self.cancel)?;
             let guid = CatalogGuid(owner.record.guid());
-            let choice = survey.index.choice(&guid.0, self.cancel)?;
-            let row = resource_group_catalog::parent(&origins, owner.record.index(), guid, choice)?;
+            let choice = if input.collects_evidence() {
+                survey.index.choice(&guid.0, self.cancel)?
+            } else {
+                survey.index.value_choice(&guid.0)?
+            };
+            let row = resource_group_catalog::parent(origins, owner.record.index(), guid, choice)?;
             rows.push((guid.text(), owner.record.index(), row));
         }
         rows.sort_by_key(|(guid, physical, _)| (*guid, *physical));
@@ -90,16 +114,7 @@ impl Query<'_> {
             &[Kind::ResourceGroups.records().type_name],
             rows.into_iter().map(|(_, _, row)| row).collect(),
         );
-        let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
-        checkpoint(self.cancel)?;
-        Ok(inspect(ResourceGroupParentSnapshot {
-            build: self.archive.build().cloned(),
-            availability: table.availability,
-            rows: table.rows,
-            source_inventory,
-            coverage: plan.coverage,
-            dependency_coverage: survey.coverage,
-        }))
+        Ok(Batch::unlocalized(table, plan.coverage, survey.coverage))
     }
 }
 
@@ -153,7 +168,7 @@ impl Survey {
     ) -> Result<(), CatalogError> {
         input.record_scope(record, tree)?;
         let (source, children) = ParentSource::read(tree, input.origins(), cancel)?;
-        if !source.is_complete() {
+        if input.collects_evidence() && !source.is_complete() {
             self.coverage.incomplete_fields.push(record.index());
         }
         self.index.add(source, children, cancel)

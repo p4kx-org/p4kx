@@ -13,6 +13,38 @@ use crate::health_origin_assertions as proof;
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::sdk_fixture_languages::NO_LANGUAGES;
+use crate::sdk_marker_values as markers;
+
+#[test]
+fn group_values_keep_unreadable_headers_and_later_parent_choices() -> TestResult {
+    let (_folder, archive) =
+        common::open_bytes(fixture::unreadable_first_path()?, DcbOrigin::Plain)?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    parsed
+        .values_only()
+        .with_resource_groups(all, None, |values| {
+            assert_eq!(
+                values.selection.unreadable_headers,
+                [0],
+                "direct group failure"
+            );
+        })?;
+    parsed
+        .values_only()
+        .with_resource_group_parents(all, None, |values| -> TestResult {
+            assert_eq!(
+                values.selection.unreadable_headers,
+                [0],
+                "physical child failure"
+            );
+            parsed.with_resource_group_parents(all, None, |checked| {
+                markers::check(checked.rows(), &values.rows)
+            })?
+        })??;
+    Ok(())
+}
 
 #[test]
 fn parent_prefix_knowledge_distinguishes_earlier_and_later_field_failures() -> TestResult {

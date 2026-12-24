@@ -4,6 +4,7 @@
 use p4kx_extraction::{CancelToken, Guid, RecordTree};
 
 use crate::CatalogError;
+use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::CatalogFields;
@@ -62,17 +63,11 @@ pub(crate) fn read_definition<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<ResourceGroupDefinitionRead<'source>, CatalogError> {
     let input = projection.original();
-    let scope = input.record_scope(admission.record(), tree)?;
-    let original = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let context = projection
-        .origins()
-        .record(tree.record_index())
-        .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
     let mut notes = Vec::new();
-    let definition = definition(tree, projection, &fields, &mut notes)?;
-    if tree.guid() == Guid::default() {
+    let definition = with_fields(tree, input, admission, cancel, |fields| {
+        definition(tree, projection, fields, &mut notes)
+    })?;
+    if input.collects_evidence() && tree.guid() == Guid::default() {
         notes.push(
             FieldError::Malformed {
                 source_type: tree.type_name().to_owned(),
@@ -90,6 +85,32 @@ pub(crate) fn read_definition<'source>(
         value: definition,
         notes,
     })
+}
+
+pub(crate) fn with_fields<'source, T>(
+    tree: &RecordTree<'source>,
+    input: &OriginalCatalogInput<'_, '_>,
+    admission: &RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+    read: impl FnOnce(&CatalogFields<'_, 'source, '_>) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    let scope = input.record_scope(admission.record(), tree)?;
+    let context = input
+        .origins()
+        .record(tree.record_index())
+        .with_cancel(cancel);
+    if !input.collects_evidence() {
+        admission.subject().check_input(input)?;
+        return read(&CatalogFields::new(scope.tree().root(), "", &context));
+    }
+    let original = OriginalFlowFields::read(&scope, cancel)?;
+    let capture = TemplateFieldCapture::new(&original, input, admission)?;
+    read(&CatalogFields::observed(
+        tree.root(),
+        "",
+        &context,
+        &capture,
+    )?)
 }
 
 fn definition<'source>(

@@ -43,7 +43,9 @@ impl Links {
                     .or_default();
                 member.decision.append(&resource.admission)?;
                 member.decision.append(&evidence)?;
-                member.values.keep(resource.guid_source.clone())?;
+                if let Some(source) = &resource.guid_source {
+                    member.values.keep(source.clone())?;
+                }
             }
         }
         Ok(Self {

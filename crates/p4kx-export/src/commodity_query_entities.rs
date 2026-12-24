@@ -27,6 +27,7 @@ pub(super) struct Selection<'source> {
     pub(super) rows: Vec<Commodity<'source>>,
     pub(super) presence: CommodityPresence,
     pub(super) dependency_coverage: CatalogRecordCoverage,
+    pub(super) projection_failures: Vec<u32>,
     pub(super) representation_complete: bool,
 }
 
@@ -43,6 +44,7 @@ impl<'source> Selection<'source> {
             rows: Vec::new(),
             presence: CommodityPresence::new(),
             dependency_coverage: CatalogRecordCoverage::default(),
+            projection_failures: Vec::new(),
             representation_complete: plan.representation_complete,
         };
         let mut trees = TreeBuilder::new();
@@ -78,7 +80,11 @@ impl<'source> Selection<'source> {
         };
         let Ok(selected) = commodity_resource::first(&tree) else {
             self.representation_complete = false;
-            coverage.incomplete_fields.push(record.index());
+            if projection.original().collects_evidence() {
+                coverage.incomplete_fields.push(record.index());
+            } else {
+                self.projection_failures.push(record.index());
+            }
             return Ok(());
         };
         let empty = Groups::default();
@@ -90,13 +96,15 @@ impl<'source> Selection<'source> {
         let resource = self.linked_resource(&selected, trees, projection)?;
         let mut read =
             commodity::commodity(&tree, projection, resource.as_ref(), membership, &selected)?;
-        retain_notes(record.index(), &read.notes, coverage);
-        if let Some(resource) = resource {
-            retain_notes(
-                resource.record_index(),
-                &read.resource_notes,
-                &mut self.dependency_coverage,
-            );
+        if projection.original().collects_evidence() {
+            retain_notes(record.index(), &read.notes, coverage);
+            if let Some(resource) = resource {
+                retain_notes(
+                    resource.record_index(),
+                    &read.resource_notes,
+                    &mut self.dependency_coverage,
+                );
+            }
         }
         self.presence
             .observe_entity(&mut read.value, has_crafter(&tree));
@@ -173,18 +181,19 @@ impl<'source> Selection<'source> {
                 .push(tree.record_index());
             return Ok(());
         };
+        let target = selected.link.as_ref().map(|link| link.reference.guid.0);
+        if !projection.original().collects_evidence() {
+            self.presence
+                .observe_source(target, Vec::new(), Vec::new(), false, has_crafter(tree));
+            return Ok(());
+        }
         let origins = projection.origins();
         let links = commodity_source::link_inputs(tree, &selected, origins)?;
         let (inputs, complete) = commodity_authoring_read::crafter_evidence(tree, origins)?;
         let (inputs, complete) =
             commodity::representation_headers(tree, inputs, complete, origins)?;
-        self.presence.observe_source(
-            selected.link.as_ref().map(|link| link.reference.guid.0),
-            links,
-            inputs,
-            complete,
-            has_crafter(tree),
-        );
+        self.presence
+            .observe_source(target, links, inputs, complete, has_crafter(tree));
         Ok(())
     }
 }

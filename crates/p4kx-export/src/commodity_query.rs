@@ -7,6 +7,8 @@
 mod read;
 #[path = "commodity_query_snapshot.rs"]
 mod snapshot;
+#[path = "commodity_query_values.rs"]
+mod values;
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
@@ -20,6 +22,7 @@ pub use crate::commodity_authoring_contract::{
 };
 pub use crate::commodity_contract::{CommodityDefinition, CommodityPresentation};
 pub use snapshot::CommoditySnapshot;
+pub use values::CommodityValues;
 
 /// Supplies selected Commodity definitions and presentations from this Archive.
 ///

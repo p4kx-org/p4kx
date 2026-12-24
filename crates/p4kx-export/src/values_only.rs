@@ -92,6 +92,23 @@ pub(super) struct Batch<'source, Row, Dependencies = ()> {
 }
 
 impl<'source, Row, Dependencies> Batch<'source, Row, Dependencies> {
+    pub(super) const fn unlocalized(
+        table: CatalogTable<Row>,
+        coverage: CatalogRecordCoverage,
+        dependencies: Dependencies,
+    ) -> Self {
+        Self {
+            table,
+            public_names: Vec::new(),
+            game_texts: Vec::new(),
+            requested_languages: Vec::new(),
+            available_languages: Vec::new(),
+            localization_notes: Vec::new(),
+            coverage,
+            dependencies,
+        }
+    }
+
     pub(super) fn values<Output>(
         self,
         archive: &Archive,

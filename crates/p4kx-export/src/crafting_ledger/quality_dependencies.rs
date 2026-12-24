@@ -102,10 +102,12 @@ impl<'source> Survey<'source> {
             checkpoint(cancel)?;
             let (selected, inventory) = observe_selection(input, &record, None)?;
             let complete = inventory.complete;
-            self.assembly.add(Step {
-                inventory,
-                input: None,
-            })?;
+            if input.collects_evidence() || !complete {
+                self.assembly.add(Step {
+                    inventory,
+                    input: None,
+                })?;
+            }
             match selected {
                 Ok(Some(candidate)) if candidate.action == Action::Quantization => {
                     self.quantizer(&record, input, candidate, requested, cancel)?;
@@ -143,10 +145,12 @@ impl<'source> Survey<'source> {
                 .assembly
                 .add(failed_quality(input, record, Some(candidate.action))?);
         };
-        let admission = RecordObservation::capture(input, record)?;
+        let admission = RecordObservation::project(input, record)?;
         let eligibility =
             scan::inverse_candidate(&tree, &admission, input, candidate.role, cancel)?;
-        if !eligibility.admission.complete || !eligibility.evidence.complete {
+        if input.collects_evidence()
+            && (!eligibility.admission.complete || !eligibility.evidence.complete)
+        {
             coverage.incomplete_fields.push(record.index());
         }
         self.selected_eligible |=
@@ -189,9 +193,10 @@ impl<'source> Survey<'source> {
         input: &OriginalCatalogInput<'_, 'source>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        let admission = RecordObservation::capture(input, record)?;
+        let admission = RecordObservation::project(input, record)?;
         let scanned = scan::resources(tree, input, &admission, cancel)?;
-        if let Input::Resource(resource) = &scanned
+        if input.collects_evidence()
+            && let Input::Resource(resource) = &scanned
             && !resource.inventory.complete
         {
             self.coverage.incomplete_fields.push(record.index());

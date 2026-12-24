@@ -115,6 +115,12 @@ unreadable attempts without constructing diagnostic examples.
 Facility and cargo grid rows retain the inventory inputs for capacity and
 report physical failures separately from any claim of dependency coverage.
 
+Resource group definitions, parent choices, commodities, quality distributions,
+quantizations and inverse memberships support the values-only view. Physical
+selection failures remain visible. Parent selection, resource fallback and
+quantizer eligibility still use the original ordering and candidate rules.
+The view skips evidence for these decisions and cannot certify missing links.
+
 The values-only view supports Entity tags, Tag definitions, root arrays and
 canonical tag paths. Authored references retain their original order and
 physical targets. The path query builds the full graph to resolve winners,

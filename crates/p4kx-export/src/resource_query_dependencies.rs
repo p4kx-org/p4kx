@@ -98,7 +98,12 @@ impl Dependencies {
     ) -> Result<(&Groups, &CatalogRecordCoverage), CatalogError> {
         if self.groups.is_none() {
             let mut groups = Groups::default();
-            self.survey(input, cancel, Survey::Checked(&mut groups))?;
+            let survey = if input.collects_evidence() {
+                Survey::Checked(&mut groups)
+            } else {
+                Survey::FirstMemberships(&mut groups)
+            };
+            self.survey(input, cancel, survey)?;
             self.groups = Some(groups);
         }
         let groups = self
@@ -137,7 +142,7 @@ impl Dependencies {
             }
             let record = match survey {
                 Survey::Checked(_) => RecordObservation::capture(input, &record)?.record(),
-                Survey::Values(_) => &record,
+                Survey::Values(_) | Survey::FirstMemberships(_) => &record,
             };
             let tree = match trees.build(record) {
                 Ok(tree) => tree,
@@ -153,6 +158,9 @@ impl Dependencies {
             input.record_scope(record, &tree)?;
             match &mut survey {
                 Survey::Values(values) => values.add(&tree, cancel)?,
+                Survey::FirstMemberships(groups) => {
+                    groups.add_first_memberships(&tree, input.origins(), cancel)?;
+                }
                 Survey::Checked(groups) => {
                     let listing = resource_group::listing(&tree, input.origins(), cancel)?;
                     if !listing.resources_complete() {
@@ -168,5 +176,6 @@ impl Dependencies {
 
 enum Survey<'groups> {
     Checked(&'groups mut Groups),
+    FirstMemberships(&'groups mut Groups),
     Values(&'groups mut MembershipValues),
 }

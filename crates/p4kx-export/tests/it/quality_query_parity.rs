@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
-use p4kx_extraction::DataForgeEntry;
+use p4kx_extraction::{DataForgeEntry, EvidenceStatus};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -21,6 +21,7 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::quality_v3_support as support;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values as markers;
 
 #[test]
 fn selected_quality_definitions_match_canonical_wire_through_all_typed_getters() -> TestResult {
@@ -49,10 +50,29 @@ fn selected_quality_definitions_match_canonical_wire_through_all_typed_getters()
             None,
         )?;
         let parsed = session.parsed(None)?;
-        parsed.with_quality_distributions(CatalogRecordSelection::All, None, |snapshot| {
+        let all = CatalogRecordSelection::All;
+        parsed.with_quality_distributions(all, None, |snapshot| {
+            parsed
+                .values_only()
+                .with_quality_distributions(all, None, |values| {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "distribution evidence"
+                    );
+                    markers::check(snapshot.rows(), &values.rows)
+                })??;
             distributions(&snapshot, &catalog, marker)
         })??;
-        parsed.with_quality_quantizations(CatalogRecordSelection::All, None, |snapshot| {
+        parsed.with_quality_quantizations(all, None, |snapshot| {
+            parsed
+                .values_only()
+                .with_quality_quantizations(all, None, |values| {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "quantizer evidence"
+                    );
+                    markers::check(snapshot.rows(), &values.rows)
+                })??;
             quantizations(&snapshot, &catalog, marker)
         })??;
     }

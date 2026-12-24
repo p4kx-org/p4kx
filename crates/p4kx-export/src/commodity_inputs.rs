@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    SourceLocation, SourceUse, SourceUseRole, SourceValue, SourceValueState, SourcedValue,
+    EvidenceMode, SourceLocation, SourceUse, SourceUseRole, SourceValue, SourceValueState,
+    SourcedValue,
 };
 
 use crate::CatalogError;
@@ -32,6 +33,9 @@ impl<'context> CommodityInputs<'context> {
         field: &str,
         role: SourceUseRole,
     ) -> Result<(), CatalogError> {
+        if !self.retain(role) {
+            return Ok(());
+        }
         self.uses.push(self.origins.dataforge.at(
             SourceLocation::DataForge {
                 record_index,
@@ -48,6 +52,9 @@ impl<'context> CommodityInputs<'context> {
         field: RecordHeaderField,
         role: SourceUseRole,
     ) -> Result<(), CatalogError> {
+        if !self.retain(role) {
+            return Ok(());
+        }
         self.uses.push(
             self.origins
                 .record(record_index)
@@ -62,9 +69,17 @@ impl<'context> CommodityInputs<'context> {
         input: RecordHeaderInput,
         role: SourceUseRole,
     ) -> Result<(), CatalogError> {
+        if !self.retain(role) {
+            return Ok(());
+        }
         self.origins
             .record(record_index)
             .append_header_input(input, role, &mut self.uses)
+    }
+
+    fn retain(&self, role: SourceUseRole) -> bool {
+        role == SourceUseRole::Attempted
+            || self.origins.uses.evidence_mode() == EvidenceMode::Checked
     }
 
     pub(crate) fn field<T>(

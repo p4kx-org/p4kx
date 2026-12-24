@@ -20,7 +20,7 @@ pub(crate) struct ResourceLinks {
     pub(crate) targets: BTreeMap<Guid, Evidence>,
     pub(crate) inventory: Evidence,
     pub(crate) admission: Evidence,
-    pub(crate) guid_source: SourceUse,
+    pub(crate) guid_source: Option<SourceUse>,
 }
 
 pub(crate) fn read<'source>(
@@ -66,7 +66,10 @@ pub(crate) fn read<'source>(
         targets,
         inventory,
         admission,
-        guid_source: context.observe_header(RecordHeaderField::Guid, SourceUseRole::Payload)?,
+        guid_source: input
+            .collects_evidence()
+            .then(|| context.observe_header(RecordHeaderField::Guid, SourceUseRole::Payload))
+            .transpose()?,
     })
 }
 

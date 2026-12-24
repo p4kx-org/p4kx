@@ -3,17 +3,21 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{CancelToken, Record, TreeBuilder};
+use p4kx_extraction::{
+    CancelToken, Record, RecordTree, SharedFieldOrigin, SourceValue, SourcedValue, TreeBuilder,
+};
 
 use super::entities::{self, Selection};
 use crate::CatalogError;
 use crate::blueprint_backfill_source::BlueprintResources;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_queries::mining_definitions::dependencies::Dependencies;
 use crate::catalog_query_session;
 use crate::commodity;
 use crate::commodity_backfill;
+use crate::commodity_contract::CommoditySelection;
 use crate::crafting::ledger::CommodityDependencies;
 
 pub(super) fn append<'source>(
@@ -28,7 +32,7 @@ pub(super) fn append<'source>(
     if !records.is_empty() {
         let wanted: HashSet<_> = records.iter().map(Record::guid).collect();
         let sources = CommodityDependencies::read(selection.forge, projection, &wanted, cancel)?;
-        super::append_coverage(&mut selection.dependency_coverage, sources.coverage);
+        let checked = projection.original().collects_evidence();
         let admitted: HashSet<_> = sources
             .blueprints
             .iter()
@@ -53,23 +57,46 @@ pub(super) fn append<'source>(
                 else {
                     continue;
                 };
-                let choice = commodity_backfill::for_resource(
-                    &tree,
-                    &presence,
-                    &sources.blueprints,
-                    &sources.quality,
-                    origins,
-                )?;
+                let choice = admitted_fallback(&tree, &presence, &sources, origins)?;
                 let row = commodity::resource_commodity(&tree, projection, membership, choice)?;
-                entities::retain_notes(record.index(), &row.resource_notes, coverage);
+                if checked {
+                    entities::retain_notes(record.index(), &row.resource_notes, coverage);
+                }
                 selection.rows.push(row.value);
             }
         }
+        if checked {
+            super::append_coverage(&mut selection.dependency_coverage, sources.coverage);
+        }
     }
     let mut dependency_coverage = std::mem::take(&mut selection.dependency_coverage);
-    super::append_coverage(
-        &mut dependency_coverage,
-        std::mem::take(&mut groups.coverage),
-    );
+    if projection.original().collects_evidence() {
+        super::append_coverage(
+            &mut dependency_coverage,
+            std::mem::take(&mut groups.coverage),
+        );
+    }
     Ok(dependency_coverage)
+}
+
+fn admitted_fallback(
+    tree: &RecordTree<'_>,
+    presence: &SharedFieldOrigin,
+    sources: &CommodityDependencies,
+    origins: &CatalogOrigins,
+) -> Result<SourcedValue<CommoditySelection>, CatalogError> {
+    if origins.uses.evidence_mode() == p4kx_extraction::EvidenceMode::ValuesOnly {
+        return Ok(origins.uses.value(
+            SourceValue::Present(CommoditySelection::ResourceFallback),
+            &[],
+            false,
+        ));
+    }
+    commodity_backfill::for_resource(
+        tree,
+        presence,
+        &sources.blueprints,
+        &sources.quality,
+        origins,
+    )
 }

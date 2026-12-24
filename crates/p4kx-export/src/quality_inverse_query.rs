@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use std::convert;
+
+use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeEntry};
 
 use super::{CatalogRecordCoverage, CatalogRecordSelection, QualityDefinitionSnapshot};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_queries::values_only::Batch;
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries, RecordValues, ValuesOnly,
+};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_table::CatalogTable;
 use crate::crafting::ledger::QualityDependencies;
@@ -88,21 +94,54 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
             let origins = entry.records(archive)?;
-            let input = OriginalCatalogInput::new(forge, &origins);
-            let result = QualityDependencies::read(forge, &input, selection, cancel)?;
-            let table = CatalogTable::new(forge, &[QUANTIZATIONS.type_name], result.rows);
+            let batch = project(forge, &origins, selection, cancel)?;
             let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
             checkpoint(cancel)?;
             Ok(inspect(QuantizationResourceSnapshot {
                 projection: QualityDefinitionSnapshot {
                     build: archive.build().cloned(),
-                    availability: table.availability,
-                    rows: table.rows,
+                    availability: batch.table.availability,
+                    rows: batch.table.rows,
                     source_inventory,
-                    coverage: result.coverage,
+                    coverage: batch.coverage,
                 },
-                dependency_coverage: result.dependency_coverage,
+                dependency_coverage: batch.dependencies,
             }))
         })
     }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies the first eligible quantizer's observed resource memberships without proving absence.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_quality_quantization_resources<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, QualityQuantizationResources>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let batch = project(forge, &origins, selection, cancel)?;
+            Ok(inspect(batch.values(archive, cancel, convert::identity)?))
+        })
+    }
+}
+
+fn project(
+    forge: &DataForge<'_>,
+    origins: &CatalogOrigins,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+) -> Result<Batch<'static, QualityQuantizationResources, CatalogRecordCoverage>, CatalogError> {
+    let input = OriginalCatalogInput::new(forge, origins);
+    let result = QualityDependencies::read(forge, &input, selection, cancel)?;
+    let table = CatalogTable::new(forge, &[QUANTIZATIONS.type_name], result.rows);
+    Ok(Batch::unlocalized(
+        table,
+        result.coverage,
+        result.dependency_coverage,
+    ))
 }
