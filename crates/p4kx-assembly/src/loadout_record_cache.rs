@@ -47,6 +47,17 @@ impl<'source> LoadoutRecordCache<'source> {
         }
     }
 
+    /// Reports whether seeding is open and both limits have spare capacity.
+    /// A regular read can free space after an exact fit.
+    #[must_use]
+    pub fn has_seed_capacity(&mut self) -> bool {
+        !self.seed_saturated
+            && self
+                .entries
+                .get_mut()
+                .is_ok_and(|entries| entries.spare_payload_bytes().is_some())
+    }
+
     /// Reports whether an already decoded original tree was retained without eviction.
     /// Seeding stops once an eligible tree would exceed the cache limits.
     #[must_use]
@@ -194,6 +205,9 @@ mod profile;
 #[cfg(feature = "verification")]
 pub use profile::LoadoutReadCounts;
 
+#[cfg(test)]
+#[path = "loadout_record_seed_tests.rs"]
+mod seed_tests;
 #[cfg(test)]
 #[path = "loadout_record_cache_tests.rs"]
 mod tests;

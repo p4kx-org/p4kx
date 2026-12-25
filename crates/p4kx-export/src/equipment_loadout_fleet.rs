@@ -103,12 +103,7 @@ fn visit_fleet<E: From<CatalogError>>(
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         ..
-    } = scope::read_visit(
-        query.forge,
-        LoadoutOwnerSelection::Ships,
-        query.cancel,
-        drop,
-    )?;
+    } = scope::read_visit(query.forge, LoadoutOwnerSelection::Ships, query.cancel)?;
     if wanted.is_empty() {
         return Ok(coverage);
     }
