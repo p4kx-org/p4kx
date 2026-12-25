@@ -12,12 +12,12 @@ use p4kx_foundation::ByteReader;
 
 use crate::archive_metadata::ArchiveMetadata;
 use crate::directory_v2_trailer::{RECORD_LEN, TRAILER_LEN, Trailer};
-use crate::entry::stated_sha256;
+use crate::entry::{EntryCrc, stated_sha256};
 use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog, decode_path};
 use crate::metadata_range::MetadataRange;
 use crate::source::Source;
-use crate::{Checksum, Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata};
+use crate::{Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata};
 
 const RECORDS_PER_BLOCK: usize = 8192;
 const RECORD_SIGNATURE_LEN: usize = 128;
@@ -218,7 +218,7 @@ fn parse_record(
         path: read_name(names, name_offset, offset, index, log)?,
         compressed_size,
         uncompressed_size,
-        checksum: Checksum::Crc32c(crc32c),
+        checksum: EntryCrc::Crc32c(crc32c),
         sha256,
         sha256_checked: false,
         data_offset,
@@ -251,7 +251,7 @@ fn read_name(
     record_offset: u64,
     index: usize,
     log: &mut IssueLog,
-) -> Result<String, FormatError> {
+) -> Result<Box<str>, FormatError> {
     let name = usize::try_from(name_offset)
         .ok()
         .and_then(|start| names.get(start..))
@@ -266,8 +266,8 @@ fn read_name(
     }
     let path = decode_path(name, index, log);
     Ok(if path.contains('/') {
-        path.replace('/', "\\")
+        path.replace('/', "\\").into_boxed_str()
     } else {
-        path.into_owned()
+        path.into()
     })
 }

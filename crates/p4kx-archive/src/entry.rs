@@ -12,14 +12,21 @@ pub(crate) enum DataStart {
     Direct(u64),
 }
 
+/// The directory CRC of decoded data, independent of the stored-byte digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EntryCrc {
+    Crc32c(u32),
+    Crc32(u32),
+}
+
 /// One file inside an Archive, as described by the central directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub(crate) metadata: EntryMetadata,
-    pub(crate) path: String,
+    pub(crate) path: Box<str>,
     pub(crate) compressed_size: u64,
     pub(crate) uncompressed_size: u64,
-    pub(crate) checksum: Checksum,
+    pub(crate) checksum: EntryCrc,
     pub(crate) sha256: Option<[u8; 32]>,
     pub(crate) sha256_checked: bool,
     pub(crate) data_offset: u64,
@@ -87,7 +94,10 @@ impl Entry {
     /// Returns the checksum of the Entry's data after decryption and decompression.
     #[must_use]
     pub const fn checksum(&self) -> Checksum {
-        self.checksum
+        match self.checksum {
+            EntryCrc::Crc32c(value) => Checksum::Crc32c(value),
+            EntryCrc::Crc32(value) => Checksum::Crc32(value),
+        }
     }
 
     /// Returns the CRC-32C (Castagnoli) checksum of the Entry's data after decryption and
@@ -96,8 +106,8 @@ impl Entry {
     #[must_use]
     pub const fn crc32c(&self) -> Option<u32> {
         match self.checksum {
-            Checksum::Crc32c(value) => Some(value),
-            Checksum::Crc32(_) | Checksum::Sha256(_) => None,
+            EntryCrc::Crc32c(value) => Some(value),
+            EntryCrc::Crc32(_) => None,
         }
     }
 
@@ -126,6 +136,15 @@ impl Entry {
     #[must_use]
     pub const fn is_encrypted(&self) -> bool {
         self.encrypted
+    }
+}
+
+/// Interprets the directory CRC words as plain ZIP CRC-32.
+pub(crate) fn use_zip_crc(entries: &mut [Entry]) {
+    for entry in entries {
+        if let EntryCrc::Crc32c(value) = entry.checksum {
+            entry.checksum = EntryCrc::Crc32(value);
+        }
     }
 }
 

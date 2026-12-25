@@ -10,6 +10,17 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn directory_entries_fit_the_inline_memory_budget() {
+    const MAX_ENTRY_BYTES: usize = 200;
+    let bytes = size_of::<Entry>();
+    assert!(
+        bytes <= MAX_ENTRY_BYTES,
+        "each directory record retains {bytes} bytes before path and extra allocations"
+    );
+}
+
 #[test]
 fn lists_every_entry_with_path_sizes_method_and_encryption() -> TestResult {
     let dir = tempfile::tempdir()?;
