@@ -240,6 +240,11 @@ fn assert_interpreted_failure(numbers: Numbers) -> TestResult {
     let bytes = database(numbers).build();
     let forge = DataForge::open(&bytes)?;
     let crafting = p4kx_export::read_crafting(&forge, None, None)?;
+    let values = p4kx_export::read_crafting_values_only(&forge, None, None)?;
+    assert_eq!(
+        values.data, crafting,
+        "invalid quality values retain their failures"
+    );
     assert!(
         crafting.quality_distributions.is_empty(),
         "the current interpreted API keeps its finite f32 contract"

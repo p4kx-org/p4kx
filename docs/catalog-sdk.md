@@ -3798,6 +3798,19 @@ The callback of `parsed.values_only().with_dismantle_processes(selection, cancel
 receives `RecordValues` with original time units, converted seconds and physical selection
 failures. Field origins and dependency coverage are unassessed.
 
+## Interpreted crafting values
+
+For a standalone DataForge, call
+`p4kx_export::read_crafting_values_only(&forge, filter, cancel)` to read the
+same interpreted crafting data as `read_crafting` without the optional field
+walk, source diagnostics or dependency assessment. `CraftingValues.data`
+keeps the selected tiers, pool and reward relationships, quality data,
+failures and warnings. Its enclosing result carries `unassessed`.
+
+For individual canonical datasets, use the corresponding method on
+`parsed.values_only()`. The standalone read does not issue a Catalog
+receipt or prove that the selected dependencies are complete.
+
 ## Original crafting-global configuration
 
 `catalog_queries::crafting::with_global_params` and `with_global_params_from` return borrowed

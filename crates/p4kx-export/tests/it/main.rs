@@ -147,6 +147,7 @@ mod crafting_dismantle_origins;
 mod crafting_fixture;
 mod crafting_research;
 mod crafting_research_fixture;
+mod crafting_values;
 mod equipment;
 mod equipment_declared_visit;
 mod export_complete_loot_filters;

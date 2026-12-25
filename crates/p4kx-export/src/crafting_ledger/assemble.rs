@@ -5,29 +5,24 @@ use std::collections::HashMap;
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
-use crate::catalog_v3::gameplay_property_catalog::GameplayPropertyRows;
-use crate::quality_catalog::{Assembly, QualityRows};
+use crate::quality_catalog::Assembly;
 use p4kx_extraction::{CancelToken, Guid};
 
 use crate::crafting::Crafting;
-use crate::export_ledger::ExportLedger;
 
 use super::ReadCrafting;
 use super::projection::Piece;
 use super::read::Tracked;
 
 fn insert<'f>(
-    data: &mut Crafting<'f>,
-    blueprints: &mut Vec<crate::blueprint_catalog_read::PreparedBlueprint<'f>>,
+    result: &mut ReadCrafting<'f>,
     links: &mut HashMap<Guid, Vec<Guid>>,
-    pools: &mut Vec<
-        crate::catalog_v3::industry_modules::blueprint_pool_definition::PreparedBlueprintPool<'f>,
-    >,
     piece: Piece<'f>,
 ) {
+    let data = &mut result.data;
     match piece {
         Piece::Blueprint(value) => data.blueprints.push(value),
-        Piece::CanonicalBlueprint(value) => blueprints.push(*value),
+        Piece::CanonicalBlueprint(value) => result.blueprints.push(*value),
         Piece::Property(value) => data.properties.push(value),
         Piece::Distribution(value) => data.quality_distributions.push(value),
         Piece::Quantization(value) => data.quality_quantizations.push(value),
@@ -36,7 +31,7 @@ fn insert<'f>(
             prepared,
             interpreted,
         } => {
-            pools.push(*prepared);
+            result.pools.push(*prepared);
             data.pools.push(interpreted);
         }
         Piece::Dismantle(value) => data.dismantle.push(value),
@@ -61,6 +56,7 @@ fn insert<'f>(
         }
         Piece::Skipped => data.skipped_blueprints = data.skipped_blueprints.saturating_add(1),
         Piece::Failed(value) => data.failures.push(value.into_interpreted()),
+        Piece::ValueFailure(value) => data.failures.push(value),
     }
 }
 
@@ -82,60 +78,56 @@ fn quantizations(data: &mut Crafting<'_>, mut links: HashMap<Guid, Vec<Guid>>) {
         .sum();
 }
 
-pub(super) fn assemble<'f>(
-    tracked: Vec<Tracked<'f>>,
-    origins: Option<&CatalogOrigins>,
-    cancel: Option<&CancelToken>,
-) -> Result<ReadCrafting<'f>, CatalogError> {
-    let mut data = Crafting::default();
-    let mut blueprints = Vec::new();
-    let mut pools = Vec::new();
-    let mut blueprint_rules = crate::blueprint_rule_inputs::BlueprintRules::default();
-    let mut globals = Vec::new();
-    let mut dismantle = Vec::new();
-    let mut catalog_failures = Vec::new();
-    let mut ledger = ExportLedger::default();
-    let mut links = HashMap::new();
-    let mut quality = Assembly::default();
-    let mut gameplay = GameplayPropertyRows::default();
-    for tracked in tracked {
-        ledger.merge(tracked.ledger);
-        blueprint_rules.merge(tracked.blueprint_rules);
-        globals.extend(tracked.global);
-        dismantle.extend(tracked.dismantle.map(|process| *process));
-        quality.add(tracked.quality)?;
-        gameplay.add(tracked.gameplay);
-        if let Some(piece) = tracked.piece {
-            match piece {
-                Piece::Failed(failure) if origins.is_some() => catalog_failures.push(failure),
-                piece => insert(&mut data, &mut blueprints, &mut links, &mut pools, piece),
-            }
-        }
-    }
+fn order(data: &mut Crafting<'_>, links: HashMap<Guid, Vec<Guid>>) {
     data.blueprints.sort_by_key(|item| item.guid);
     data.properties.sort_by_key(|item| item.guid);
     data.quality_distributions.sort_by_key(|item| item.guid);
     data.quality_quantizations.sort_by_key(|item| item.guid);
     data.dismantle.sort_by_key(|item| item.guid);
     data.pools.sort_by_key(|item| item.guid);
-    quantizations(&mut data, links);
-    gameplay.order();
-    let quality = match origins {
-        Some(origins) => quality.finish(origins, cancel)?,
-        None => QualityRows::default(),
-    };
-    Ok(ReadCrafting {
-        data,
-        blueprints,
-        blueprint_rules,
-        globals,
-        dismantle,
-        pools,
-        reward_declarations: Vec::new(),
-        reward_numbers: Vec::new(),
-        catalog_failures,
-        ledger,
-        gameplay,
-        quality,
-    })
+    quantizations(data, links);
+}
+
+pub(super) fn values(pieces: Vec<Piece<'_>>) -> ReadCrafting<'_> {
+    let mut result = ReadCrafting::default();
+    let mut links = HashMap::new();
+    for piece in pieces {
+        insert(&mut result, &mut links, piece);
+    }
+    order(&mut result.data, links);
+    result
+}
+
+pub(super) fn assemble<'f>(
+    tracked: Vec<Tracked<'f>>,
+    origins: Option<&CatalogOrigins>,
+    cancel: Option<&CancelToken>,
+) -> Result<ReadCrafting<'f>, CatalogError> {
+    let mut result = ReadCrafting::default();
+    let mut links = HashMap::new();
+    let mut quality = Assembly::default();
+    for tracked in tracked {
+        result.ledger.merge(tracked.ledger);
+        result.blueprint_rules.merge(tracked.blueprint_rules);
+        result.globals.extend(tracked.global);
+        result
+            .dismantle
+            .extend(tracked.dismantle.map(|process| *process));
+        quality.add(tracked.quality)?;
+        result.gameplay.add(tracked.gameplay);
+        if let Some(piece) = tracked.piece {
+            match piece {
+                Piece::Failed(failure) if origins.is_some() => {
+                    result.catalog_failures.push(failure);
+                }
+                piece => insert(&mut result, &mut links, piece),
+            }
+        }
+    }
+    order(&mut result.data, links);
+    result.gameplay.order();
+    if let Some(origins) = origins {
+        result.quality = quality.finish(origins, cancel)?;
+    }
+    Ok(result)
 }
