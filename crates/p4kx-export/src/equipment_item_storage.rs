@@ -3,19 +3,24 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeEntry, Guid, RecordTree};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, Guid, RecordTree,
+};
 use serde::Serialize;
 
 use super::owner_visit::EntityScope;
 use super::rows::{Family, Projector, ReadOptions};
-use super::{EquipmentVisitSummary, InventoryContainerDefinition, ItemDefinitionSelection};
+use super::{
+    EquipmentValueSummary, EquipmentVisitSummary, InventoryContainerDefinition,
+    ItemDefinitionSelection,
+};
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::tags::TagDeclarationFamily;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
@@ -73,7 +78,7 @@ pub struct ItemStorageSummary {
     pub version: u32,
     /// Archive Build identity when available.
     #[serde(serialize_with = "crate::catalog_queries::query_build::serialize")]
-    pub build: Option<p4kx_extraction::Build>,
+    pub build: Option<Build>,
     /// Physical item selection and row counts.
     pub items: EquipmentVisitSummary,
     /// Availability of the shared container definition table.
@@ -153,33 +158,20 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<ItemStorageSummary, E> {
         let (records, indices) = selection.parts();
         self.with_inventory_containers(CatalogRecordSelection::All, cancel, |containers| {
-            let mut by_key = HashMap::new();
-            for container in containers.rows() {
-                checkpoint(cancel)?;
-                if let Some(id) = key(container.source()) {
-                    by_key.insert(id, container);
-                }
-            }
+            let by_key = container_index(containers.rows(), cancel)?;
             self.with_tag_declarations(
                 TagDeclarationFamily::All,
                 CatalogRecordSelection::All,
                 cancel,
                 |tags| {
-                    let graph = tags::Graph::new(&tags, cancel)?;
+                    let graph =
+                        tags::Graph::new(tags.definitions.as_ref(), tags.roots.as_ref(), cancel)?;
                     let items = self.visit_equipment_owners::<StorageRows, E>(
                         records,
                         EntityScope::Items(indices),
                         cancel,
                         |_, snapshot| {
-                            for item in snapshot.rows() {
-                                let containers = linked_containers(item, &by_key);
-                                visit(&ItemStorageRow {
-                                    item,
-                                    containers,
-                                    hierarchy: graph.ancestors(&item.tags, cancel)?,
-                                })?;
-                            }
-                            Ok(())
+                            visit_rows(snapshot.rows(), &by_key, &graph, cancel, &mut visit)
                         },
                     )?;
                     Ok(ItemStorageSummary {
@@ -199,9 +191,113 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
+/// Selection and observed links for a values-only storage visit.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[must_use]
+#[non_exhaustive]
+pub struct ItemStorageValueSummary {
+    /// Archive Build identity when available.
+    #[serde(serialize_with = "crate::catalog_queries::query_build::serialize")]
+    pub build: Option<Build>,
+    /// Physical Item selection and row counts.
+    pub items: EquipmentValueSummary,
+    /// Availability of the shared container definitions.
+    pub container_availability: DatasetAvailability,
+    /// Selection diagnostics for the shared container definitions.
+    pub containers: ValueSelection,
+    /// Selection diagnostics for Tag declarations and root arrays.
+    pub tags: ValueSelection,
+    /// Availability of Tag definitions.
+    pub tag_availability: DatasetAvailability,
+    /// Availability of Tag database roots.
+    pub root_availability: DatasetAvailability,
+    /// Original child or root references with no matching physical Tag.
+    pub unresolved_tag_edges: usize,
+    /// Field origins and dependency coverage remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Visits selected storage components with physical container and Tag links.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change, cancellation or visitor errors.
+    pub fn visit_item_storage<E: From<CatalogError>>(
+        &self,
+        selection: ItemDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+        mut visit: impl FnMut(&ItemStorageRow<'_, '_, '_, '_>) -> Result<(), E>,
+    ) -> Result<ItemStorageValueSummary, E> {
+        let (records, indices) = selection.parts();
+        self.with_inventory_containers(CatalogRecordSelection::All, cancel, |containers| {
+            let by_key = container_index(&containers.rows, cancel)?;
+            self.with_tag_declarations(
+                TagDeclarationFamily::All,
+                CatalogRecordSelection::All,
+                cancel,
+                |tags| {
+                    let graph =
+                        tags::Graph::new(tags.definitions.as_ref(), tags.roots.as_ref(), cancel)?;
+                    let items = self.visit_equipment_values::<StorageRows, E>(
+                        records,
+                        EntityScope::Items(indices),
+                        cancel,
+                        |_, owner| visit_rows(&owner.rows, &by_key, &graph, cancel, &mut visit),
+                    )?;
+                    Ok(ItemStorageValueSummary {
+                        build: containers.build,
+                        items,
+                        container_availability: containers.availability,
+                        containers: containers.selection,
+                        tags: tags.selection,
+                        tag_availability: graph.tag_availability,
+                        root_availability: graph.root_availability,
+                        unresolved_tag_edges: graph.unresolved,
+                        evidence: EvidenceStatus::Unassessed,
+                    })
+                },
+            )?
+        })?
+    }
+}
+
+type Containers<'row, 'source> = HashMap<Key, &'row InventoryContainerDefinition<'source>>;
+
+fn container_index<'row, 'source>(
+    rows: &'row [InventoryContainerDefinition<'source>],
+    cancel: Option<&CancelToken>,
+) -> Result<Containers<'row, 'source>, CatalogError> {
+    let mut by_key = HashMap::with_capacity(rows.len());
+    for container in rows {
+        checkpoint(cancel)?;
+        if let Some(id) = key(container.source()) {
+            by_key.insert(id, container);
+        }
+    }
+    Ok(by_key)
+}
+
+fn visit_rows<E: From<CatalogError>>(
+    rows: &[StorageItem<'_>],
+    by_key: &Containers<'_, '_>,
+    graph: &tags::Graph<'_, '_>,
+    cancel: Option<&CancelToken>,
+    visit: &mut impl FnMut(&ItemStorageRow<'_, '_, '_, '_>) -> Result<(), E>,
+) -> Result<(), E> {
+    for item in rows {
+        visit(&ItemStorageRow {
+            item,
+            containers: linked_containers(item, by_key),
+            hierarchy: graph.ancestors(&item.tags, cancel)?,
+        })?;
+    }
+    Ok(())
+}
+
 fn linked_containers<'row, 'source>(
     item: &StorageItem<'_>,
-    by_key: &HashMap<Key, &'row InventoryContainerDefinition<'source>>,
+    by_key: &Containers<'row, 'source>,
 ) -> Vec<Option<&'row InventoryContainerDefinition<'source>>> {
     item.components
         .value()

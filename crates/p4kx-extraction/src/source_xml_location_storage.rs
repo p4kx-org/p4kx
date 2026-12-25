@@ -4,6 +4,7 @@
 use std::sync::OnceLock;
 
 use super::{SourceLocation, Subresource};
+use crate::source_use::PhysicalXmlSite;
 
 const COMMON_FIELDS: &[&str] = &[
     "$name",
@@ -72,18 +73,28 @@ impl Field {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct XmlSite {
-    indices: Indices,
-    field: Field,
-    namespace: Namespace,
+enum XmlSite {
+    Physical(PhysicalXmlSite),
+    Logical {
+        indices: Indices,
+        field: Field,
+        namespace: Namespace,
+    },
 }
 
 impl XmlSite {
     fn subresource(&self) -> Subresource<'_> {
-        Subresource {
-            namespace: self.namespace.as_str(),
-            indices: self.indices.as_slice(),
-            field: self.field.as_str(),
+        match self {
+            Self::Physical(site) => site.subresource(),
+            Self::Logical {
+                indices,
+                field,
+                namespace,
+            } => Subresource {
+                namespace: namespace.as_str(),
+                indices: indices.as_slice(),
+                field: field.as_str(),
+            },
         }
     }
 }
@@ -105,7 +116,15 @@ impl StoredXmlSite {
         else {
             return Err(location);
         };
-        let Some((kind, positions)) = coordinates(&namespace, &indices, &field) else {
+        let site = if let Some(physical) = PhysicalXmlSite::new(&namespace, &indices, &field) {
+            XmlSite::Physical(physical)
+        } else if let Some((kind, positions)) = coordinates(&namespace, &indices, &field) {
+            XmlSite::Logical {
+                indices: positions,
+                field: Field::new(field),
+                namespace: kind,
+            }
+        } else {
             return Err(SourceLocation::Subresource {
                 namespace,
                 indices,
@@ -113,11 +132,7 @@ impl StoredXmlSite {
             });
         };
         Ok(Self {
-            site: XmlSite {
-                indices: positions,
-                field: Field::new(field),
-                namespace: kind,
-            },
+            site,
             original: OnceLock::new(),
         })
     }
@@ -134,6 +149,14 @@ impl StoredXmlSite {
     #[cfg(test)]
     pub(super) fn is_materialized(&self) -> bool {
         self.original.get().is_some()
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn is_inline_physical(&self) -> bool {
+        matches!(self.site, XmlSite::Physical(_))
+            && !std::mem::needs_drop::<PhysicalXmlSite>()
+            && !self.is_materialized()
     }
 }
 

@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use p4kx_extraction::{Guid, SourceUse, SourceUseRole, Value};
+use p4kx_extraction::{CancelToken, Guid, SourceUse, SourceUseRole, Value};
 
+use crate::catalog_query_session;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
 use crate::commodity_inputs::CommodityInputs;
 use crate::crafting_tier::InterpretedTier;
@@ -79,14 +80,22 @@ impl BlueprintResources {
 
 pub(super) fn read(
     tiers: &[InterpretedTier<'_, '_>],
-    fields: &OriginalFlowFields<'_, '_, '_>,
+    record_index: u32,
+    fields: Option<&OriginalFlowFields<'_, '_, '_>>,
+    cancel: Option<&CancelToken>,
 ) -> Result<BlueprintResources, CatalogError> {
-    let mut resources = BlueprintResources::new(fields.record_index());
+    let fields = fields.filter(|fields| fields.collects_evidence());
+    let mut resources = BlueprintResources::new(record_index);
     for tier in tiers {
         for (cost, original) in tier.tier.costs().iter().zip(&tier.costs) {
+            catalog_query_session::checkpoint(cancel)?;
             if let Cost::Resource(cost) = cost
                 && let Some(guid) = cost.resource
             {
+                let Some(fields) = fields else {
+                    resources.leaves.entry(guid).or_default();
+                    continue;
+                };
                 let parent = fields.fact(original)?;
                 let (_, leaf) = fields
                     .field(Some(parent), "resource")?

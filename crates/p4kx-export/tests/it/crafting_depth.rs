@@ -18,6 +18,11 @@ fn thirty_two_nested_selections_are_kept() -> TestResult {
     let bytes = fixture::nested_database(32).build();
     let forge = DataForge::open(&bytes)?;
     let crafting = read_crafting(&forge, None, None)?;
+    let values = p4kx_export::read_crafting_values_only(&forge, None, None)?;
+    assert_eq!(
+        values.data, crafting,
+        "nested selections and the terminal cost retain their indices"
+    );
     assert!(crafting.failures.is_empty(), "{:?}", crafting.failures);
     assert!(
         crafting

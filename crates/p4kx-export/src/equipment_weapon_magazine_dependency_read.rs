@@ -4,6 +4,7 @@
 use p4kx_extraction::{CancelToken, DataForge, Filter, RecordTree};
 
 use super::projectile_ammo_read;
+use super::weapon_rows::DependencyReport;
 use super::{AmmoBinding, AmmoContainer, WeaponMagazineOutcome, WeaponMagazineResolution};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::CatalogRecordCoverage;
@@ -27,25 +28,25 @@ pub struct LinkedMagazineSources<'source> {
 /// The observed primary resolution and out-of-selection magazine rows of one weapon.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct WeaponMagazineDependencyOwner<'source> {
+pub struct WeaponMagazineDependencyOwner<'source, Report = CatalogRecordCoverage> {
     /// The original weapon owner and observed primary magazine route.
     pub resolution: WeaponMagazineResolution,
     /// Admitted out-of-selection container and binding pairs in physical slot order.
     pub dependencies: Vec<LinkedMagazineSources<'source>>,
     /// The readable primary definition, including targets outside independent admission.
     pub primary_ammo_definition: Option<AmmoDefinition<'source>>,
-    /// Body and field completeness of the reached magazine and primary definition.
-    pub dependency_coverage: CatalogRecordCoverage,
+    /// Physical selection failures for dependencies, with field coverage in checked queries.
+    pub dependency_coverage: Report,
 }
 
-pub(super) fn read<'source>(
+pub(super) fn read<'source, Report: DependencyReport>(
     forge: &'source DataForge<'source>,
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
     filter: Option<&Filter>,
-) -> Result<ScopedSourceRead<Vec<WeaponMagazineDependencyOwner<'source>>>, CatalogError> {
+) -> Result<ScopedSourceRead<Vec<WeaponMagazineDependencyOwner<'source, Report>>>, CatalogError> {
     let retained = MagazineDependencies::new(filter);
     let mut read = catalog_item_components::read_magazine_resolution(
         forge,
@@ -64,8 +65,9 @@ pub(super) fn read<'source>(
         })
         .collect();
     let mut coverage = projectile_ammo_read::magazine_coverage(ledger)?;
+    let checked = projection.original().collects_evidence();
     if let Some(primary) = &read.value {
-        observe_outcome(&primary.row, &mut coverage);
+        observe_outcome(&primary.row, &mut coverage, checked);
     }
     let primary_ammo_definition = match read.value.as_ref().and_then(|primary| primary.ammo_index) {
         Some(index) => projectile_ammo_read::read_ammo(
@@ -79,24 +81,30 @@ pub(super) fn read<'source>(
         .map(PreparedAmmoDefinition::into_definition),
         None => None,
     };
-    coverage.incomplete_fields.sort_unstable();
-    coverage.incomplete_fields.dedup();
-    read.selection_complete &=
-        coverage.unreadable_bodies.is_empty() && coverage.incomplete_fields.is_empty();
+    if checked {
+        coverage.incomplete_fields.sort_unstable();
+        coverage.incomplete_fields.dedup();
+        read.selection_complete &=
+            coverage.unreadable_bodies.is_empty() && coverage.incomplete_fields.is_empty();
+    }
     Ok(read.map(|route| {
         route
             .map(|primary| WeaponMagazineDependencyOwner {
                 resolution: primary.row,
                 dependencies,
                 primary_ammo_definition,
-                dependency_coverage: coverage,
+                dependency_coverage: Report::finish(coverage),
             })
             .into_iter()
             .collect()
     }))
 }
 
-fn observe_outcome(row: &WeaponMagazineResolution, coverage: &mut CatalogRecordCoverage) {
+fn observe_outcome(
+    row: &WeaponMagazineResolution,
+    coverage: &mut CatalogRecordCoverage,
+    checked: bool,
+) {
     if let Some(outcome) = row.outcome().value() {
         match outcome {
             WeaponMagazineOutcome::LinkedTargetUnreadable {
@@ -109,7 +117,7 @@ fn observe_outcome(row: &WeaponMagazineResolution, coverage: &mut CatalogRecordC
             }
             WeaponMagazineOutcome::LinkedContainerUndetermined {
                 magazine_record_index,
-            } => {
+            } if checked => {
                 coverage
                     .incomplete_fields
                     .extend(magazine_record_index.value().copied());

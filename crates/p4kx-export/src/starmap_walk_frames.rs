@@ -45,7 +45,7 @@ impl<'a> ChildCursor<'a> {
     }
 }
 
-impl<'a> System<'a> {
+impl<'a> System<'a, '_> {
     /// Composes each authored route while detecting cycles on the active physical ancestry.
     pub(super) fn walk(&mut self, root: usize) -> Result<(), CatalogError> {
         let mut stack = vec![Frame::Enter {

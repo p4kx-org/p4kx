@@ -120,7 +120,9 @@ pub(crate) fn calculated_on_success<'source>(
             }
             continue;
         };
-        path.retain(fields.observe_type(result)?)?;
+        if fields.collects_evidence() {
+            path.retain(fields.observe_type(result)?)?;
+        }
         if result.type_name() != "ContractResult_CalculatedReward" {
             continue;
         }

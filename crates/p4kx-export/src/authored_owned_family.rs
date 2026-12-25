@@ -6,6 +6,7 @@ use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value}
 use super::{Fact, Observed};
 use crate::CatalogError;
 use crate::catalog_read::original::{OriginalDatum, OriginalValuePart};
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::source_fields::FieldError;
 
 #[derive(Clone, Copy)]
@@ -88,7 +89,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         notes: &mut Vec<FieldError>,
         decode: impl FnMut(Self, &mut Vec<FieldError>) -> Result<T, CatalogError>,
     ) -> Result<SourcedValue<Vec<SourcedValue<T>>>, CatalogError> {
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = fact.projected_target(self.input)?;
         let expected = declared.0.as_ref().ok().copied();
         self.read_declared_value(fact, expected.as_slice(), declared, notes, |notes| {
             self.family_array(name, fact, notes, decode)
@@ -108,9 +109,10 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             PointerShape::Array.expectation(),
             notes,
             |index, element, notes| {
-                let path = format!("{name}[{index}]");
-                let mut cell = self.family_value(&path, element, notes, &mut decode)?;
-                cell.contribute(self.kind()?);
+                let mut cell = self.family_value((name, index), element, notes, &mut decode)?;
+                if element.collects_evidence() {
+                    cell.contribute(self.kind()?);
+                }
                 Ok(cell.into_cell(self.originals.sources()))
             },
         )?;
@@ -143,16 +145,16 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             let state = self.failure(name, fact.value(), shape.expectation(), notes)?;
             return self.bind_storage(fact, state);
         }
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = fact.projected_target(self.input)?;
         let expected = target.or_else(|| declared.0.as_ref().ok().copied());
         self.read_declared_value(fact, expected.as_slice(), declared, notes, |notes| {
             read(fact, notes)
         })
     }
 
-    fn family_value<T>(
+    fn family_value<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &'reader Fact<'scope, 'read, 'source>,
         notes: &mut Vec<FieldError>,
         decode: impl FnOnce(Self, &mut Vec<FieldError>) -> Result<T, CatalogError>,

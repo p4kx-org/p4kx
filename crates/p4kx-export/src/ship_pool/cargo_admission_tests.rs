@@ -38,14 +38,12 @@ fn cargo_admission_retains_only_the_original_checks_that_ran() -> TestResult {
     ship_pool_test_input::with_input(&database(), entries(), |archive, files, forge, input| {
         let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
         let record = forge.record(SHIP).ok_or("physical cargo Ship")?;
-        let plain = pool
-            .read(&record, &record.tree()?)
-            .map_err(|failure| failure.reason)?;
+        let plain = pool.read_base(&record).map_err(|failure| failure.reason)?;
         let observed = read_catalog_index(&pool, input, SHIP)?;
         let observed_base = observed
             .read
             .map_err(|failure| failure.reason().to_owned())?;
-        assert_eq!(plain.base.cargo, observed_base.base.cargo);
+        assert_eq!(plain.cargo, observed_base.base.cargo, "same admitted cargo");
         let cargo = observed
             .aggregates
             .ok_or("resolved cargo projection")?

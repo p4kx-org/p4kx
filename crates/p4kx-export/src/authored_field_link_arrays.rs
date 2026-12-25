@@ -87,8 +87,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         let state = self.array_elements(fact, name, array, notes, |index, fact, notes| {
             let mut selectors = Vec::new();
             let decoded = decode(fact, self.originals.sources(), &mut selectors)?;
-            let (part, state) =
-                self.link_state(&format!("{name}[{index}]"), fact, decoded, element, notes)?;
+            let (part, state) = self.link_state((name, index), fact, decoded, element, notes)?;
             self.bind_link(fact, part, state, selectors)
         })?;
         self.bind_link(fact, OriginalValuePart::Value, state, selectors)

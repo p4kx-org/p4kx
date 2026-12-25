@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::io::{self, Write};
+use std::slice;
 
 use p4kx_extraction::{
     DataForgeError, DataForgeLoadError, FieldOriginsError, FieldPathError, SourceEvidenceError,
@@ -120,7 +121,7 @@ impl BuiltShipBase {
     /// Returns an error if a source reference cannot be resolved or writing fails.
     pub fn write_ndjson(&self, out: &mut impl Write) -> Result<(), ShipBaseError> {
         for (ship, evidence) in self.rows_with_evidence() {
-            let provenance = Some(self.source_inventory.select_uses(evidence.references())?);
+            let provenance = Some(self.provenance_for(slice::from_ref(evidence))?);
             serde_json::to_writer(
                 &mut *out,
                 &Row {

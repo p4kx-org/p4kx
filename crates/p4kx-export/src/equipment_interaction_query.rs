@@ -41,6 +41,12 @@ pub use visit::{InteractionVisitSummary, visit_interactions, visit_interactions_
 pub type InteractionSnapshot<'source> =
     super::EquipmentSnapshot<'source, InteractionConfiguration<'source>>;
 
+super::record_query::values!(
+    Interactions,
+    InteractionConfiguration<'_>,
+    with_interactions,
+);
+
 /// Reads authored interactions by physical Entity Record, GUID or complete family.
 ///
 /// # Errors
@@ -118,7 +124,7 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-struct Interactions;
+pub(super) struct Interactions;
 
 impl Projector for Interactions {
     type Row<'source> = InteractionConfiguration<'source>;

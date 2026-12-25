@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::export_diagnostic::ExportSourceRole;
-use crate::export_ledger::{DerivedFailure, ExportLedger};
+use crate::build::original_input::OriginalCatalogInput;
+use crate::export_ledger::ExportLedger;
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
@@ -14,25 +14,18 @@ pub(crate) struct BrokerProjectionFailure<'source> {
 
 impl<'source> BrokerProjectionFailure<'source> {
     pub(crate) fn read(
+        input: &OriginalCatalogInput<'_, '_>,
         admission: &RecordObservation<'_, 'source>,
         error: &(dyn std::error::Error + 'static),
     ) -> Result<Self, CatalogError> {
-        let diagnosis = crate::export_source_failure::diagnosis(error);
         let mut ledger = ExportLedger::default();
-        for kind in [
-            Kind::MissionBrokerEntries,
-            Kind::ContractShipSpawns,
-            Kind::ContractNpcSpawns,
-            Kind::ContractEntitySpawns,
-            Kind::ContractLocationQueries,
-        ] {
-            ledger.derived_failure(DerivedFailure::of_subject(
-                admission.subject().clone(),
-                kind,
+        if input.collects_evidence() {
+            crate::template_derived_failures::observe(
+                &mut ledger,
+                admission,
                 Kind::MissionBrokerEntries,
-                ExportSourceRole::DerivedInput,
-                diagnosis.clone(),
-            )?);
+                error,
+            )?;
         }
         Ok(Self {
             ledger,

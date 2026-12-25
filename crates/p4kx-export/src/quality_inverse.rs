@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use p4kx_extraction::{CancelToken, SourceValue, SourcedValue};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceValue, SourcedValue};
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
@@ -100,11 +100,13 @@ fn emit(
     };
     let own = own_eligibility(quantizer)?;
     let eligible = eligible(quantizer);
-    let selected = Arc::new(if eligible {
-        prefix(quantizer, candidates, origins, cancel)?
-    } else {
-        own.copy()?
-    });
+    let selected = Arc::new(
+        if eligible && origins.uses.evidence_mode() == EvidenceMode::Checked {
+            prefix(quantizer, candidates, origins, cancel)?
+        } else {
+            own.copy()?
+        },
+    );
     let mut aggregate = selected.copy()?;
     if let Some(all) = all {
         aggregate.append(all)?;

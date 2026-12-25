@@ -5,19 +5,20 @@ use p4kx_extraction::{
     Archive, Build, CancelToken, DataForge, Record, RecordTree, SourceInventory,
 };
 
+use super::read;
 use crate::CatalogError;
 use crate::Kind;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::Plan;
+use crate::catalog_queries::values_only::Batch;
 use crate::catalog_queries::{
     CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    ParsedCatalogQueries, RecordValues, ValuesOnly,
 };
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_table::CatalogTable;
 use crate::contract_loot_legacy::{LegacyLootArchetype, LegacyLootTable};
 use crate::guid_text::CatalogGuid;
-use crate::loot_legacy::{legacy_archetype, legacy_table};
+use crate::loot_legacy;
 
 /// Scoped original legacy loot rows, physical inputs and coverage.
 #[derive(Debug)]
@@ -83,11 +84,7 @@ impl ParsedCatalogQueries<'_> {
                 forge,
                 cancel,
             };
-            query
-                .run(Kind::LegacyLootTables, selection, legacy_table, |row| {
-                    row.original.incomplete_fields
-                })
-                .map(inspect)
+            query.run(selection, &tables()).map(inspect)
         })
     }
 
@@ -108,14 +105,51 @@ impl ParsedCatalogQueries<'_> {
                 forge,
                 cancel,
             };
-            query
-                .run(
-                    Kind::LegacyLootArchetypes,
-                    selection,
-                    legacy_archetype,
-                    |row| row.original.incomplete_fields,
-                )
-                .map(inspect)
+            query.run(selection, &archetypes()).map(inspect)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies legacy Loot tables and their original physical declarations.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn with_legacy_loot_tables<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, LegacyLootTable<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let query = Query {
+                archive,
+                entry,
+                forge,
+                cancel,
+            };
+            query.values(selection, &tables()).map(inspect)
+        })
+    }
+
+    /// Supplies legacy Loot archetypes and their primary and secondary groups.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn with_legacy_loot_archetypes<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, LegacyLootArchetype<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let query = Query {
+                archive,
+                entry,
+                forge,
+                cancel,
+            };
+            query.values(selection, &archetypes()).map(inspect)
         })
     }
 }
@@ -134,41 +168,98 @@ type Project<'source, Row> = fn(
     Option<&CancelToken>,
 ) -> Result<Row, CatalogError>;
 
+struct LegacyFamily<'source, Row> {
+    kind: Kind,
+    project: Project<'source, Row>,
+    incomplete: fn(&Row) -> bool,
+}
+
+fn tables<'source>() -> LegacyFamily<'source, LegacyLootTable<'source>> {
+    LegacyFamily {
+        kind: Kind::LegacyLootTables,
+        project: loot_legacy::legacy_table,
+        incomplete: |row| row.original.incomplete_fields,
+    }
+}
+
+fn archetypes<'source>() -> LegacyFamily<'source, LegacyLootArchetype<'source>> {
+    LegacyFamily {
+        kind: Kind::LegacyLootArchetypes,
+        project: loot_legacy::legacy_archetype,
+        incomplete: |row| row.original.incomplete_fields,
+    }
+}
+
 impl<'source> Query<'_, 'source> {
     fn run<Row>(
         &self,
-        kind: Kind,
         selection: CatalogRecordSelection,
-        project: Project<'source, Row>,
-        incomplete: impl Fn(&Row) -> bool,
+        family: &LegacyFamily<'source, Row>,
     ) -> Result<LegacyLootSnapshot<Row>, CatalogError> {
-        let mut plan = Plan::read(self.forge, kind, selection, self.cancel, None)?;
         let origins = self.entry.records(self.archive)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
-        let mut rows = Vec::new();
-        for owner in plan.owners {
-            checkpoint(self.cancel)?;
-            let value = project(&owner.record, &owner.tree, &input, self.cancel)?;
-            let index = owner.record.index();
-            if incomplete(&value) {
-                plan.coverage.incomplete_fields.push(index);
-            }
-            rows.push(((CatalogGuid(owner.record.guid()).text(), index), value));
-        }
-        rows.sort_by_key(|(key, _)| *key);
-        let table = CatalogTable::new(
-            self.forge,
-            &[kind.records().type_name],
-            rows.into_iter().map(|(_, row)| row).collect(),
-        );
+        let batch = self.project(selection, family, &input)?;
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
         Ok(LegacyLootSnapshot {
             build: self.archive.build().cloned(),
-            availability: table.availability,
-            rows: table.rows,
+            availability: batch.table.availability,
+            rows: batch.table.rows,
             source_inventory,
-            coverage: plan.coverage,
+            coverage: batch.coverage,
+        })
+    }
+
+    fn values<Row>(
+        &self,
+        selection: CatalogRecordSelection,
+        family: &LegacyFamily<'source, Row>,
+    ) -> Result<RecordValues<'source, Row>, CatalogError> {
+        let origins = self.entry.record_values(self.archive)?;
+        let input = OriginalCatalogInput::new(self.forge, &origins);
+        self.project(selection, family, &input)?.values(
+            self.archive,
+            self.cancel,
+            std::convert::identity,
+        )
+    }
+
+    fn project<Row>(
+        &self,
+        selection: CatalogRecordSelection,
+        family: &LegacyFamily<'source, Row>,
+        input: &OriginalCatalogInput<'_, 'source>,
+    ) -> Result<Batch<'source, Row>, CatalogError> {
+        let mut rows = Vec::new();
+        let coverage = read::visit(
+            self.forge,
+            family.kind,
+            selection,
+            self.cancel,
+            |owner, coverage| {
+                let value = (family.project)(&owner.record, &owner.tree, input, self.cancel)?;
+                let index = owner.record.index();
+                if input.collects_evidence() && (family.incomplete)(&value) {
+                    coverage.incomplete_fields.push(index);
+                }
+                rows.push(((CatalogGuid(owner.record.guid()).text(), index), value));
+                Ok(())
+            },
+        )?;
+        rows.sort_unstable_by_key(|(key, _)| *key);
+        Ok(Batch {
+            table: CatalogTable::new(
+                self.forge,
+                &[family.kind.records().type_name],
+                rows.into_iter().map(|(_, row)| row).collect(),
+            ),
+            public_names: Vec::new(),
+            game_texts: Vec::new(),
+            requested_languages: Vec::new(),
+            available_languages: Vec::new(),
+            localization_notes: Vec::new(),
+            coverage,
+            dependencies: (),
         })
     }
 }

@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 
 use super::{Case, DcbOrigin, TestResult, WEAPON, WEAPON_ALIAS, common, fixture};
 
+#[path = "catalog_weapon_source_values.rs"]
+mod values;
+
 fn database() -> p4kx_testkit::DataForgeBuilder {
     fixture::build(Case::Unique).record(
         TestRecord::new(
@@ -37,7 +40,6 @@ fn a_weapon_visit_matches_exact_physical_rows_and_their_original_inventories() -
         let point = with_weapon_sources(&archive, index, None, |snapshot| payload(&snapshot))?;
         expected.push((index, point));
     }
-
     let mut all = Vec::new();
     let summary = visit_weapon_sources(
         &archive,

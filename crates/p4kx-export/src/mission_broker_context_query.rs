@@ -4,28 +4,21 @@
 //! Scoped original mission Broker owners and their canonical contextual projections.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
     SourceInventory,
 };
 
-use super::mission_definitions::read_owners;
-use super::unlocalized_record_query::plan::{Owner, Plan};
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::broker_canonical_read::{self, BrokerEmission, CanonicalBroker, Sources};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
+use super::mission_context::{self, Inputs, Read};
+use super::unlocalized_record_query::plan::Owner;
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, MissionContextValues,
+    ValuesOnly,
 };
-use crate::catalog_table::{CatalogTable, DatasetAvailability};
+use crate::broker_canonical_read::{self, BrokerEmission, Sources};
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
+use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
-use crate::export_diagnostic::ExportSourceRole;
 use crate::mission_index::BrokerRewardReads;
-use crate::record_observation::RecordObservation;
-use crate::spawn_pools::SpawnPools;
-use crate::template_issues::Unknowns;
-use crate::template_tag_cache::{DeferredTemplateTags, TemplateTagInput};
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
 pub use super::{EntitySpawnPool, LocationQuery, PublishedNpcPool, ShipSpawnPool};
@@ -76,19 +69,38 @@ pub struct MissionBrokerContextSnapshot<'source> {
     pub tag_failures: Vec<CatalogReadFailure<'source>>,
 }
 
+/// Selected Broker context values with unassessed origins and dependencies.
+pub type MissionBrokerContextValues<'source> =
+    MissionContextValues<'source, BrokerProjection<'source>, BrokerDefinition<'source>>;
+
 impl<'source> MissionBrokerContextSnapshot<'source> {
     /// Resolves the physical Broker owner and its original source arena.
     #[must_use]
     pub fn owner(&self, reference: &MissionFlowOwnerRef) -> Option<&BrokerDefinition<'source>> {
-        let MissionFlowOwnerRef::MissionBrokerEntry(reference) = reference else {
-            return None;
-        };
-        self.owners.iter().find(|owner| {
-            owner.input_ref() == reference.input_ref()
-                && owner.header().record_index().value() == Some(&reference.record_index())
-                && owner.header().guid().value() == Some(&reference.record_guid().get())
-        })
+        owner(&self.owners, reference)
     }
+}
+
+impl<'source> MissionBrokerContextValues<'source> {
+    /// Resolves the physical Broker owner and its original source arena.
+    #[must_use]
+    pub fn owner(&self, reference: &MissionFlowOwnerRef) -> Option<&BrokerDefinition<'source>> {
+        owner(&self.owners, reference)
+    }
+}
+
+fn owner<'read, 'source>(
+    owners: &'read [BrokerDefinition<'source>],
+    reference: &MissionFlowOwnerRef,
+) -> Option<&'read BrokerDefinition<'source>> {
+    let MissionFlowOwnerRef::MissionBrokerEntry(reference) = reference else {
+        return None;
+    };
+    owners.iter().find(|owner| {
+        owner.input_ref() == reference.input_ref()
+            && owner.header().record_index().value() == Some(&reference.record_index())
+            && owner.header().guid().value() == Some(&reference.record_guid().get())
+    })
 }
 
 /// Supplies canonical Broker context and original owners for one physical selection.
@@ -149,158 +161,117 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(MissionBrokerContextSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        mission_context::project(
+            self,
+            Kind::MissionBrokerEntries,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |inputs| {
+                let BrokerRead {
+                    context,
+                    reward_failures,
+                    incomplete_reward_fields,
+                } = read(inputs)?;
+                let source_inventory = context.uses.finish_with(|| checkpoint(cancel))?;
+                checkpoint(cancel)?;
+                Ok(inspect(MissionBrokerContextSnapshot {
+                    build: context.build,
+                    availability: context.table.availability,
+                    rows: context.table.rows,
+                    owners: context.owners,
+                    ship_spawns: context.pools.ships,
+                    npc_spawns: context.pools.npcs,
+                    entity_spawns: context.pools.entities,
+                    location_queries: context.pools.locations,
+                    game_texts: context.game_texts,
+                    available_languages: context.available_languages,
+                    localization_notes: context.localization_notes,
+                    source_inventory,
+                    coverage: context.coverage,
+                    contextual_failures: context.contextual_failures,
+                    reward_failures,
+                    incomplete_reward_fields,
+                    tag_ancestry_surveyed: context.tag_ancestry_surveyed,
+                    tag_failures: context.tag_failures,
+                }))
+            },
+        )
     }
 }
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: CatalogRecordSelection,
-    languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(MissionBrokerContextSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let kind = Kind::MissionBrokerEntries;
-    let Plan { owners, coverage } = read_owners(forge, kind, selection, cancel)?;
-    let languages = if owners.is_empty() { &[] } else { languages };
-    let text_sources = TextSources::read_languages(archive, languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &text_sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&text_sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
-    let tags = DeferredTemplateTags::new(forge, &input, cancel);
-    let read = Selected::read(
-        owners,
-        coverage,
-        &projection,
-        TemplateTagInput::OnDemand(&tags),
-        cancel,
-    )?;
-    let table = CatalogTable::new(forge, &[kind.records().type_name], read.rows);
-    let pools = read.pools.publish(&projection, cancel)?;
-    let text_rows = projection.finish_rows()?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    let available_languages = languages
-        .iter()
-        .copied()
-        .filter(|language| text_sources.entry(*language).is_some())
-        .collect();
-    checkpoint(cancel)?;
-    Ok(inspect(MissionBrokerContextSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        owners: read.owners,
-        ship_spawns: pools.ships,
-        npc_spawns: pools.npcs,
-        entity_spawns: pools.entities,
-        location_queries: pools.locations,
-        game_texts: text_rows.game_texts,
-        available_languages,
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage: read.coverage,
-        contextual_failures: read.failures,
-        reward_failures: read.reward_failures,
-        incomplete_reward_fields: read.incomplete_reward_fields,
-        tag_ancestry_surveyed: tags.was_read(),
-        tag_failures: tags.into_failures(),
-    }))
+impl ValuesOnly<'_, '_> {
+    /// Supplies Broker contexts and original owners without source or completeness assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_mission_broker_context<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(MissionBrokerContextValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        mission_context::project(
+            self.parsed,
+            Kind::MissionBrokerEntries,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |inputs| {
+                let BrokerRead {
+                    context,
+                    reward_failures,
+                    ..
+                } = read(inputs)?;
+                Ok(inspect(context.values(reward_failures)))
+            },
+        )
+    }
 }
 
-#[derive(Default)]
-struct Selected<'source> {
-    rows: Vec<BrokerProjection<'source>>,
-    owners: Vec<BrokerDefinition<'source>>,
-    pools: SpawnPools<'source>,
-    failures: Vec<CatalogReadFailure<'source>>,
-    coverage: CatalogRecordCoverage,
+struct BrokerRead<'source> {
+    context: Read<'source, BrokerProjection<'source>, BrokerDefinition<'source>>,
     reward_failures: Vec<CatalogReadFailure<'source>>,
     incomplete_reward_fields: Vec<u32>,
 }
 
-impl<'source> Selected<'source> {
-    fn read(
-        owners: Vec<Owner<'source>>,
-        coverage: CatalogRecordCoverage,
-        projection: &CatalogProjection<'_, 'source>,
-        tags: TemplateTagInput<'_, 'source>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let mut selected = Self {
-            coverage,
-            ..Self::default()
-        };
-        let mut rewards = BrokerRewardReads::new();
-        let unknowns = Unknowns::default();
+fn read<'source>(inputs: Inputs<'source>) -> Result<BrokerRead<'source>, CatalogError> {
+    let cancel = inputs.cancel;
+    let mut rewards = BrokerRewardReads::new();
+    let context = inputs.read(|selected, projection, tags, Owner { record, tree }| {
         let input = projection.original();
-        for Owner { record, tree } in owners {
-            checkpoint(cancel)?;
-            let admission = RecordObservation::capture(input, &record)?;
-            let original = crate::export_field_walk::inspect_observed(
-                Some(input),
-                &tree,
-                &admission,
-                Some(Kind::MissionBrokerEntries),
-                ExportSourceRole::Selected,
-                cancel,
-            )?;
-            let mut lookup =
-                |reference: &crate::catalog_read::original::OriginalReferenceObservation<
-                    '_,
-                    '_,
-                    '_,
-                    'source,
-                >| { rewards.retain(input, reference, cancel) };
-            let mut context = Sources {
-                projection,
-                tags,
-                rewards: &mut lookup,
-                unknowns: &unknowns,
-            };
-            let piece = broker_canonical_read::read(&mut context, &record, &tree, cancel)?;
-            let complete = selected.append(piece);
-            if !original.field_projection_complete(0, 0) || !complete {
-                selected.coverage.incomplete_fields.push(record.index());
-            }
-        }
-        (selected.reward_failures, selected.incomplete_reward_fields) = rewards.finish();
-        Ok(selected)
-    }
-
-    fn append(&mut self, piece: CanonicalBroker<'source>) -> bool {
-        self.owners.push(piece.definition);
+        let mut lookup =
+            |reference: &crate::catalog_read::original::OriginalReferenceObservation<
+                '_,
+                '_,
+                '_,
+                'source,
+            >| { rewards.retain(input, reference, cancel) };
+        let mut context = Sources {
+            projection,
+            tags,
+            rewards: &mut lookup,
+            unknowns: &selected.unknowns,
+        };
+        let piece = broker_canonical_read::read(&mut context, &record, &tree, cancel)?;
+        selected.owners.push(piece.definition);
         match piece.projection {
             Ok(BrokerEmission {
                 projection,
                 pools,
                 ledger,
                 failures,
-            }) => {
-                let complete = ledger.field_projection_complete(0, 0) && failures.is_empty();
-                self.rows.push(projection);
-                self.pools.merge(pools);
-                self.failures.extend(failures);
-                complete
-            }
+            }) => Ok(selected.append(input, projection, pools, &ledger, failures)),
             Err(failure) => {
-                self.failures.push(failure.failure);
-                false
+                selected.failures.push(failure.failure);
+                Ok(input.collects_evidence())
             }
         }
-    }
+    })?;
+    let (reward_failures, incomplete_reward_fields) = rewards.finish();
+    Ok(BrokerRead {
+        context,
+        reward_failures,
+        incomplete_reward_fields,
+    })
 }

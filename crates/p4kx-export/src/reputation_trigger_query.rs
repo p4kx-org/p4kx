@@ -4,15 +4,14 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
 use super::unlocalized_record_query::plan::Plan;
+use super::unlocalized_record_query::record_family;
+use super::values_only::Batch;
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_query_session::CatalogQuerySession;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::reputation_faction_definition;
 use crate::guid_text::CatalogGuid;
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_v3::reputation_trigger_configuration::ReputationTriggerConfiguration;
@@ -84,65 +83,31 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies original faction-owned triggers from this parsed DataForge.
-    ///
-    /// # Errors
-    /// Returns the errors of [`with_reputation_triggers`].
-    pub fn with_reputation_triggers<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(ReputationTriggerSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(
+    with_reputation_triggers,
+    ReputationTriggerSnapshot,
+    ReputationTriggerConfiguration,
+    project
+);
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ReputationTriggerSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let Plan {
-        mut owners,
-        mut coverage,
-    } = Plan::read(forge, Kind::FactionReputations, selection, cancel, None)?;
-    owners.sort_by_cached_key(|owner| {
+) -> Result<Batch<'source, ReputationTriggerConfiguration<'source>>, CatalogError> {
+    let mut plan = Plan::read(forge, Kind::FactionReputations, selection, cancel, None)?;
+    plan.owners.sort_by_cached_key(|owner| {
         (
             CatalogGuid(owner.record.guid()).text(),
             owner.record.index(),
         )
     });
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) =
-            ReputationTriggerConfiguration::project(&owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
-    let table = reputation_faction_definition::trigger_table(forge, rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(ReputationTriggerSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        coverage,
-        source_inventory,
-    }))
+    plan.project(
+        forge,
+        origins,
+        cancel,
+        ReputationTriggerConfiguration::project,
+        reputation_faction_definition::trigger_table,
+    )
 }

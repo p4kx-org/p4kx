@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue, Value};
+use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue};
 
 use crate::CatalogError;
-use crate::blueprint_field_source::BlueprintField;
+use crate::blueprint_field_source::{self, BlueprintField};
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::OriginalValuePart;
 
@@ -25,7 +25,6 @@ impl<T> BlueprintChoice<T> {
 pub(super) fn reference(
     field: &BlueprintField<'_, '_, '_, '_>,
 ) -> Result<BlueprintChoice<crate::guid_text::CatalogGuid>, CatalogError> {
-    use crate::blueprint_field_source::normalize;
     let (state, used, complete) = match field.fact() {
         Some(fact) => {
             let resolved = if field.is_blocked() {
@@ -33,26 +32,24 @@ pub(super) fn reference(
             } else {
                 crate::record_fields::record_reference(fact.value())
             };
-            let state = normalize(fact.value(), resolved);
-            let complete = !matches!(fact.value(), Value::Error(_));
-            let role = if !complete {
-                SourceUseRole::Attempted
-            } else if resolved.is_some() {
+            let state = blueprint_field_source::normalize(fact.value(), resolved);
+            let role = if resolved.is_some() {
                 SourceUseRole::Payload
             } else {
                 SourceUseRole::Selector
             };
-            (
-                state,
-                fact.observe(OriginalValuePart::Value, role)?,
-                complete,
-            )
+            fact.bind(OriginalValuePart::Value, state, role, true)?
+                .into_parts()
         }
-        None => (SourceValue::Absent, field.absence_input()?, true),
+        None => (
+            SourceValue::Absent,
+            field.absence_input()?.into_iter().collect(),
+            true,
+        ),
     };
     Ok(BlueprintChoice {
         state,
-        used: vec![used],
+        used,
         complete,
     })
 }

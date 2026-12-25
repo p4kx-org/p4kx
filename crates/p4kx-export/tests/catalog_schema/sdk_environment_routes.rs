@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::equipment::water::ThrusterWater;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
 };
-use p4kx_extraction::{Archive, SourceValueState};
+use p4kx_extraction::{Archive, EvidenceMode, SourceValueState};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
@@ -204,12 +205,38 @@ fn incorrect_cutoff_type_does_not_replace_the_value_with_a_default() -> TestResu
     let (_dir, archive) = with_cutoff(TestType::UInt32, TestValue::UInt32(65))?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    session.with_thruster_water_effects(CatalogRecordSelection::All, None, |snapshot| {
-        assert_eq!(snapshot.rows().len(), 1);
-        let row = &snapshot.rows()[0];
-        assert_eq!(row.cutoff_speed.state(), SourceValueState::Invalid);
-        assert!(row.cutoff_speed.value().is_none());
-        assert_eq!(row.source.owner.component_ordinal().value(), Some(&2));
-    })?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::All;
+    parsed
+        .values_only()
+        .with_thruster_water_effects(selection, None, |values| {
+            check_invalid_cutoff(&values.rows, EvidenceMode::ValuesOnly)
+        })??;
+    session.with_thruster_water_effects(selection, None, |snapshot| {
+        check_invalid_cutoff(snapshot.rows(), EvidenceMode::Checked)
+    })??;
+    Ok(())
+}
+
+fn check_invalid_cutoff(rows: &[ThrusterWater<'_>], mode: EvidenceMode) -> TestResult<()> {
+    let [row] = rows else {
+        return Err("one physical thruster water effect".into());
+    };
+    assert_eq!(
+        row.cutoff_speed.state(),
+        SourceValueState::Invalid,
+        "bad cutoff"
+    );
+    assert!(row.cutoff_speed.value().is_none(), "no invented default");
+    assert_eq!(
+        row.cutoff_speed.origin().evidence_mode(),
+        mode,
+        "request-local evidence"
+    );
+    assert_eq!(
+        row.source.owner.component_ordinal().value(),
+        Some(&2),
+        "static array position"
+    );
     Ok(())
 }

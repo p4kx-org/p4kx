@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use p4kx_extraction::{CancelToken, RecordTree, SourceValueState, SourcedValue};
+use p4kx_extraction::{CancelToken, EvidenceMode, RecordTree, SourceValueState, SourcedValue};
 
 use super::super::super::Observed;
 use super::super::selection::SelectedSource;
@@ -24,7 +24,9 @@ pub(crate) enum DefinitionMembership {
 
 impl DefinitionMembership {
     pub(crate) fn of(original: &SourcedValue<&str>) -> Self {
-        if !original.origin().source_set_complete() {
+        if original.origin().evidence_mode() == EvidenceMode::Checked
+            && !original.origin().source_set_complete()
+        {
             return Self::Unavailable;
         }
         match original.state() {

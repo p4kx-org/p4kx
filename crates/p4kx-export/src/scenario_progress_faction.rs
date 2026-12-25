@@ -100,17 +100,19 @@ impl<'read, 'source> FactionReader<'read, 'source> {
         &mut self,
         record: &Record<'read>,
     ) -> Result<SourcedValue<CatalogRecordReference>, CatalogError> {
-        let admission = RecordObservation::capture(self.input, record)?;
+        let admission = RecordObservation::project(self.input, record)?;
         let tree = match self.trees.build(record) {
             Ok(tree) => tree,
             Err(error) => {
-                let source = admission.source(
-                    Some(Kind::ContractScenarios),
-                    ROLE,
-                    SourceDisposition::ReadFailed,
-                )?;
-                self.ledger
-                    .observe(source.diagnosed(crate::export_source_failure::diagnosis(&error)));
+                if self.input.collects_evidence() {
+                    let source = admission.source(
+                        Some(Kind::ContractScenarios),
+                        ROLE,
+                        SourceDisposition::ReadFailed,
+                    )?;
+                    self.ledger
+                        .observe(source.diagnosed(crate::export_source_failure::diagnosis(&error)));
+                }
                 let origins = self.input.origins();
                 let attempt = origins.dataforge.at(
                     crate::playability_projection::attempted_body(record.index()),
@@ -121,19 +123,21 @@ impl<'read, 'source> FactionReader<'read, 'source> {
                     .value(SourceValue::Unreadable, &[attempt], false));
             }
         };
-        self.ledger.merge(export_field_walk::inspect_record_field(
-            self.input,
-            &tree,
-            &admission,
-            Kind::ContractScenarios,
-            REPUTATION,
-            self.cancel,
-        )?);
-        self.ledger.observe(admission.source(
-            Some(Kind::ContractScenarios),
-            ROLE,
-            SourceDisposition::Projected,
-        )?);
+        if self.input.collects_evidence() {
+            self.ledger.merge(export_field_walk::inspect_record_field(
+                self.input,
+                &tree,
+                &admission,
+                Kind::ContractScenarios,
+                REPUTATION,
+                self.cancel,
+            )?);
+            self.ledger.observe(admission.source(
+                Some(Kind::ContractScenarios),
+                ROLE,
+                SourceDisposition::Projected,
+            )?);
+        }
         let scope = self.input.record_scope(record, &tree)?;
         let originals = OriginalFlowFields::read(&scope, self.cancel)?;
         let capture = TemplateFieldCapture::new(&originals, self.input, &admission)?;
@@ -141,14 +145,16 @@ impl<'read, 'source> FactionReader<'read, 'source> {
         let observed = Observed::definition(&originals, self.input, &capture, &numbers);
         let mut notes = Vec::new();
         let reputation = observed.record_link(REPUTATION, &mut notes)?;
-        crate::source_projection_notes::record(
-            Kind::ContractScenarios,
-            ROLE,
-            &admission,
-            &tree,
-            notes,
-            &mut self.ledger,
-        )?;
+        if self.input.collects_evidence() {
+            crate::source_projection_notes::record(
+                Kind::ContractScenarios,
+                ROLE,
+                &admission,
+                &tree,
+                notes,
+                &mut self.ledger,
+            )?;
+        }
         Ok(reputation.map(|reference| SourceRecordReference::into_catalog(*reference)))
     }
 }

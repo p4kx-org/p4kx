@@ -40,7 +40,7 @@ pub(super) fn controllers(
     Ok(())
 }
 
-fn controller_values(controller: &FlightController<'_>) -> TestResult<()> {
+pub(super) fn controller_values(controller: &FlightController<'_>) -> TestResult<()> {
     assert_eq!(
         controller.interactions.disable_esp.state(),
         SourceValueState::Null,

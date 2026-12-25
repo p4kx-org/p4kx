@@ -14,6 +14,8 @@ use crate::health_origin_assertions as proof;
 
 #[path = "catalog_ship_aggregate_fixture.rs"]
 mod fixture;
+#[path = "catalog_ship_variant_integrity.rs"]
+mod variant_integrity;
 use fixture::Case;
 
 #[test]

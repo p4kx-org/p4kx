@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use p4kx_extraction::{
-    FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceUses, SourceValueState, SourcedValue,
+    FieldOrigin, FieldOrigins, FieldPath, FieldPathPool, SourceUseRef, SourceUses,
+    SourceValueState, SourcedValue,
 };
 use serde::Serialize;
 
-use super::{ShipBase, ShipBaseError, ShipCargoSource, VehicleKind, cargo_evidence};
+use super::{CargoByUse, ShipBase, ShipBaseError, ShipCargoSource, VehicleKind, cargo_evidence};
 use crate::canonical_record_header::CanonicalRecordHeader;
 
 use crate::loadout::ledger::{LoadoutPlacementOrigins, ShipAggregateValues};
@@ -32,6 +33,7 @@ pub struct ShipBaseEvidence {
     vehicle_kind_state: SourceValueState,
     running_gear_state: SourceValueState,
     playability: SourcedValue<Playability>,
+    cargo_by_use: CargoByUse,
     field_origins: FieldOrigins,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     field_read_attempts: BTreeMap<FieldPath, Vec<SourceUseRef>>,
@@ -97,6 +99,7 @@ impl ShipBaseEvidence {
             vehicle_kind_state: kind.state(),
             running_gear_state: values.vehicle.running_gear.state(),
             playability,
+            cargo_by_use: values.cargo.by_use().clone(),
             field_origins,
             field_read_attempts: BTreeMap::new(),
         })
@@ -160,6 +163,10 @@ impl ShipBaseEvidence {
         Ok(())
     }
 
+    pub(crate) fn compact_paths(&mut self, pool: &mut FieldPathPool) {
+        pool.compact(&mut self.field_origins);
+    }
+
     /// Returns the original physical position within the originating Build.
     #[must_use]
     pub const fn record_index(&self) -> u32 {
@@ -176,6 +183,12 @@ impl ShipBaseEvidence {
     #[must_use]
     pub const fn running_gear_state(&self) -> SourceValueState {
         self.running_gear_state
+    }
+
+    /// Borrows the cargo capacities by storage role.
+    #[must_use]
+    pub const fn cargo_by_use(&self) -> &CargoByUse {
+        &self.cargo_by_use
     }
 
     /// Borrows the canonical sourced playability decision.
@@ -196,13 +209,16 @@ impl ShipBaseEvidence {
         &self.field_read_attempts
     }
 
-    pub(super) fn references(&self) -> impl Iterator<Item = &SourceUseRef> {
+    pub(super) fn origins(&self) -> impl Iterator<Item = &FieldOrigin> {
         self.field_origins
             .iter()
             .map(|(_, origin)| origin)
             .chain(std::iter::once(self.playability.origin()))
-            .flat_map(FieldOrigin::source_uses_refs)
-            .chain(self.field_read_attempts.values().flatten())
+            .chain(self.cargo_by_use.origins())
+    }
+
+    pub(super) fn attempts(&self) -> impl Iterator<Item = &SourceUseRef> {
+        self.field_read_attempts.values().flatten()
     }
 }
 

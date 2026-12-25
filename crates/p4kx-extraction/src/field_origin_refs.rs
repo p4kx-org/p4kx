@@ -12,6 +12,7 @@ use super::{FieldOrigin, OriginFacts, SharedFieldOrigin};
 
 #[derive(Debug)]
 pub(super) enum OriginRefs {
+    Unassessed,
     Single(SourceUseRef),
     Flat(Box<[SourceUseRef]>),
     Basis(Arc<[SourceUseRef]>),
@@ -45,6 +46,7 @@ impl OriginRefs {
 
     pub(super) fn as_slice(&self) -> &[SourceUseRef] {
         match self {
+            Self::Unassessed => &[],
             Self::Single(reference) => from_ref(reference),
             Self::Flat(refs) => refs,
             Self::Basis(refs) => refs,
@@ -67,7 +69,11 @@ impl OriginRefs {
 
 impl PartialEq for OriginRefs {
     fn eq(&self, other: &Self) -> bool {
-        self.iter().eq(other.iter())
+        match (self, other) {
+            (Self::Unassessed, Self::Unassessed) => true,
+            (Self::Unassessed, _) | (_, Self::Unassessed) => false,
+            _ => self.iter().eq(other.iter()),
+        }
     }
 }
 
@@ -132,23 +138,50 @@ impl<'a> Iterator for RefIter<'a> {
 impl ExactSizeIterator for RefIter<'_> {}
 
 impl FieldOrigin {
+    pub(crate) fn selection_refs<'fields>(
+        origins: impl IntoIterator<Item = &'fields Self>,
+    ) -> impl Iterator<Item = &'fields SourceUseRef> {
+        let mut last_basis = None;
+        origins.into_iter().flat_map(move |origin| {
+            let (basis, additions) = match &origin.fields.source_uses_refs {
+                OriginRefs::Basis(basis) => (basis, [].as_slice()),
+                OriginRefs::Shared(refs) => (&refs.basis, refs.additions.as_ref()),
+                refs => return refs.iter(),
+            };
+            // Only the same immutable allocation proves that every reference was checked.
+            if last_basis
+                .replace(basis)
+                .is_some_and(|last| Arc::ptr_eq(last, basis))
+            {
+                RefIter::new(&[], additions)
+            } else {
+                RefIter::new(basis, additions)
+            }
+        })
+    }
+
     pub(crate) fn with_shared<'a>(
         shared: &SharedFieldOrigin,
         uses: impl IntoIterator<Item = &'a SourceUse>,
         complete: bool,
     ) -> Self {
+        let Some(basis) = &shared.assessed else {
+            return Self::unassessed(&shared.identity);
+        };
         let facts = OriginFacts::measure(
             uses.into_iter().map(SourceUse::description),
             complete,
-            shared.mode,
+            basis.mode,
         );
         Self::from_shared_facts(shared, facts)
     }
 
     pub(super) fn from_shared_facts(shared: &SharedFieldOrigin, facts: OriginFacts) -> Self {
+        let Some(basis) = &shared.assessed else {
+            return Self::unassessed(&shared.identity);
+        };
         Self {
-            identity: Some(Arc::clone(&shared.identity)),
-            fields: shared.fields_with(facts),
+            fields: basis.fields_with(&shared.identity, facts),
         }
     }
 }

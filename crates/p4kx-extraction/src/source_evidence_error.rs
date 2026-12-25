@@ -23,6 +23,9 @@ pub enum SourceEvidenceError {
     /// An owner unwound while mutating the protected evidence.
     #[error("source evidence was interrupted during mutation")]
     PoisonedEvidence,
+    /// Unassessed field projections cannot issue evidence inventories.
+    #[error("unassessed fields cannot certify a source inventory")]
+    UnassessedInventory,
     /// The registry has finished and released its indexing state.
     #[error("source evidence registry is sealed")]
     SealedInventory,

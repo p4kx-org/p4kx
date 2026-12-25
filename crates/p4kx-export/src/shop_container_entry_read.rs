@@ -10,6 +10,23 @@ use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::shop_entry_read;
 
+pub(super) fn open_container(
+    archive: &Archive,
+    socpak: &Entry,
+    capture: &EntryCapture<'_>,
+    ledger: &mut ExportLedger,
+) -> Result<Option<Archive>, CatalogError> {
+    let source = EntrySource::outer(capture, archive, socpak)?.dependency();
+    source.receipt().attempted_payload()?;
+    let Ok(container) = archive.open_container(socpak) else {
+        ledger.incomplete_inventory(crate::Kind::Shops);
+        source.record(ledger, crate::Kind::Shops, SourceDisposition::ReadFailed);
+        return Ok(None);
+    };
+    source.record(ledger, crate::Kind::Shops, SourceDisposition::Projected);
+    Ok(Some(container))
+}
+
 pub(super) fn read(
     container: &Archive,
     entry: &Entry,

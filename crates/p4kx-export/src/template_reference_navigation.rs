@@ -22,16 +22,14 @@ impl<'fields, 'scope, 'read, 'source> TemplateReferences<'fields, 'scope, 'read,
             result.kind = TargetSelectionKind::Instance { owner, field: None };
             return Ok(result);
         };
-        result
-            .selectors
-            .push((declaration, OriginalValuePart::Value));
+        result.retain_selector(declaration, OriginalValuePart::Value);
         result.retained_root = Some(declaration);
         let selected = match declaration.value() {
             Value::Struct(_) => Some(declaration),
             Value::Array(_) => {
                 let mut first = None;
                 for value in self.fields.elements(declaration)? {
-                    result.selectors.push((value, OriginalValuePart::Value));
+                    result.retain_selector(value, OriginalValuePart::Value);
                     if matches!(value.value(), Value::Struct(_)) {
                         first = Some(value);
                         break;
@@ -72,9 +70,7 @@ impl<'fields, 'scope, 'read, 'source> TemplateReferences<'fields, 'scope, 'read,
         let mut value = owner;
         while let Some(parent) = self.parent(value)? {
             if matches!(parent.edge(), OriginalValueEdge::Field { .. }) {
-                result
-                    .selectors
-                    .push((parent, OriginalValuePart::FieldName));
+                result.retain_selector(parent, OriginalValuePart::FieldName);
                 if parent.field().name() == through && matches!(parent.value(), Value::Array(_)) {
                     let Some(owner) = self.parent(parent)? else {
                         break;
@@ -113,5 +109,17 @@ impl<'fields, 'scope, 'read, 'source> TemplateReferences<'fields, 'scope, 'read,
                     .ok_or_else(|| ExportAccountingError::ConflictingSourceDatum.into())
             })
             .transpose()
+    }
+}
+
+impl<'fields, 'scope, 'read, 'source> TargetSelection<'fields, 'scope, 'read, 'source> {
+    fn retain_selector(
+        &mut self,
+        fact: &'fields OriginalValueFact<'scope, 'read, 'source>,
+        part: OriginalValuePart,
+    ) {
+        if fact.collects_evidence() || matches!(fact.value(), Value::Error(_)) {
+            self.selectors.push((fact, part));
+        }
     }
 }

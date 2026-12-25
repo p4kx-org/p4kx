@@ -36,13 +36,24 @@ pub(super) fn read() -> TestResult<Route> {
     let (_directory, archive) = open(&fixture::database(), SourceStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
-    CatalogQuerySession::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_medical_item_tier_configs(CatalogRecordSelection::All, None, |snapshot| {
+    )?;
+    session.with_medical_item_tier_configs(CatalogRecordSelection::All, None, |snapshot| {
+        session
+            .parsed(None)?
+            .values_only()
+            .with_medical_item_tier_configs(CatalogRecordSelection::All, None, |values| {
+                super::record_values::records(
+                    &snapshot.rows,
+                    snapshot.availability,
+                    &snapshot.coverage,
+                    &values,
+                )
+            })??;
         verify_catalog(&snapshot, &catalog)?;
         Route::queried_rows(MEDICAL_ITEM_TIER_CONFIGS, &snapshot.rows, None)
     })?

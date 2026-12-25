@@ -71,11 +71,13 @@ pub(crate) fn property_orders<'f>(
                 .include(&capture.selector(property, "value")?);
             order.evidence.selection.include(&capture.kind(value)?);
             order.evidence.selection.include(&selector);
-            order.evidence.add("/source", Inputs::default())?;
-            order.evidence.add(
-                "/variableName",
-                capture.payload(property, "missionVariableName")?,
-            )?;
+            if capture.collects_evidence() {
+                order.evidence.add("/source", Inputs::default())?;
+                order.evidence.add(
+                    "/variableName",
+                    capture.payload(property, "missionVariableName")?,
+                )?;
+            }
             layer.orders.push(order);
         } else if let Some(variable) = variable {
             layer.other_names.push(variable);
@@ -136,9 +138,11 @@ pub(crate) fn objective_orders<'f>(
         membership.include(&branch);
     }
     order.membership = membership;
-    order.evidence.add("/source", order.membership.clone())?;
-    order
-        .evidence
-        .add("/variableName", order.membership.clone())?;
+    if capture.collects_evidence() {
+        order.evidence.add("/source", order.membership.clone())?;
+        order
+            .evidence
+            .add("/variableName", order.membership.clone())?;
+    }
     Ok(order)
 }

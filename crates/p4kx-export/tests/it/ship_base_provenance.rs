@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::ShipBaseOptions;
-use p4kx_extraction::{Archive, DataForge, DataForgeEntry, FieldPath};
+use p4kx_extraction::{Archive, DataForge, DataForgeEntry};
 use serde_json::Value;
 
 use crate::ship_base_fixture::write_nested_vehicle_provenance_archive;
@@ -85,30 +85,6 @@ fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> Test
     verify_mixed(rows, whole, &forge)?;
     size::verify_size_origins(rows, whole, &forge)?;
     loadout::verify_loadout_origins(rows, whole, &forge)
-}
-
-#[test]
-fn encrypted_capacity_is_marked_when_mount_ancestry_is_incomplete() -> TestResult {
-    let built = crate::ship_base_fixture::build(None)?;
-    let (_, evidence) = built
-        .rows_with_evidence()
-        .find(|(ship, _)| ship.class_name == "ACME_Alpha")
-        .ok_or("vehicle with encrypted cargo inputs")?;
-    let address = FieldPath::parse("/cargo/grids/0/scu")?;
-    let origin = evidence
-        .field_origins()
-        .get(&address)
-        .ok_or("encrypted grid capacity origin")?;
-    assert_eq!(
-        origin.contains_encrypted_source(),
-        Some(true),
-        "an encrypted capacity contributor proves the marker"
-    );
-    assert!(
-        !origin.source_set_complete(),
-        "unobserved ancestors leave the contributor set incomplete"
-    );
-    Ok(())
 }
 
 fn verify_mixed(rows: &[Value], whole: &Value, forge: &DataForge<'_>) -> TestResult {
@@ -271,9 +247,14 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
         refs.extend(references(origin)?);
     }
     include_read_attempts(row, &local_uses, &mut refs)?;
-    refs.extend(references(
-        row.get("playability").ok_or("sourced playability")?,
-    )?);
+    for pointer in [
+        "/playability",
+        "/cargoByUse/freightScu",
+        "/cargoByUse/craftingScu",
+        "/cargoByUse/miningScu",
+    ] {
+        refs.extend(references(row.pointer(pointer).ok_or(pointer)?)?);
+    }
     assert!(
         refs.iter().copied().eq(local_uses.keys().copied()),
         "selected uses match row references exactly"

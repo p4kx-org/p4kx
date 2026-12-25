@@ -70,9 +70,43 @@ this order. Entry receipts identify any individual physical occurrences returned
 `SourceUses::shared_origin` captures the original contributors common to several values.
 `value_with_shared_origin` adds each value's own contributors from the same inventory.
 Each value still serializes its complete sorted, deduplicated `sourceUsesRefs` array
-and the marker derived from that union. The normal writer streams the shared and local
-references together. Calling `FieldOrigin::source_uses_refs` materializes a contiguous
-slice for that value.
+and the marker derived from that union. For a single pass, prefer
+`FieldOrigin::iter_source_use_refs` over `FieldOrigin::source_uses_refs`. The iterator
+streams shared and local references in wire order without materializing a contiguous
+slice for each value. Requesting slices for every field retains each expanded array
+as long as its shared origin remains alive.
+
+Standalone ship exports use `SourceInventory::select_field_uses` for the whole JSON
+document or for each NDJSON row. Within one selection the reader can reuse checks
+for the same immutable group of contributors. It checks every local addition and
+read attempt, even if a different inventory supplied an identifier with equal text.
+To inspect a fleet with bounded temporary storage, iterate each field's references
+and call `visit_uses` on the selection. Release the input Archive and DataForge
+Entry before retaining expanded lists if the inputs are no longer needed.
+
+`SourceInventory::select_uses` checks the references and retains the distinct uses
+and their physical ancestry. On both `SourceInventory` and `SourceInventorySelection`,
+`use_count` counts rows without restoring them. Use `visit_uses` to process packed
+rows one at a time in identifier order. Each borrow lasts for one callback, and
+the first error stops the visit. Use `iter_uses` when you need longer-lived borrows.
+Creating the iterator, checking its length or counting the remaining rows restores
+no rows. Reading a packed row caches its page for the lifetime of the inventory or
+selection. Repeated and concurrent traversals borrow the same descriptions.
+A full traversal caches every packed row. A selection keeps one verified handle
+per distinct packed observation. Its cached pages own the coordinates inline,
+so reading a page can allocate coordinate text even when the caller inspects only
+identifiers. The streaming visitor leaves these pages unallocated.
+
+On a full inventory, `nth` skips complete packed pages without restoring them.
+If the requested live row falls between two packed rows in the same page,
+reaching it can cache that page. On a selection, `nth` restores a page only
+when the requested row is packed.
+
+For existing field origins, call `SourceUses::shared_origin_with_origins` once for
+the contributors common to the group. Call `origin_with_shared_origins` for each
+field with that basis, its local origins and its local completeness. Both steps
+check the inventory identity. An incomplete basis or local input makes the
+result incomplete. Values-only captures remain unassessed.
 
 `SourceUses::freeze` preserves the original sorted wire descriptions. Runtime owner
 tokens and handles are not serialized or restored by a metadata reader.
@@ -248,6 +282,15 @@ encrypted contributions dominate; false requires a complete contributor set of k
 plain inputs; other unproved cases remain null. A complete empty contributor set is
 valid for a literal tool value. Origin descriptions do not change payload state,
 game-text protection, key health or selection completeness.
+
+Rust callers retaining many records can create one `FieldPathPool::default()`
+per projection and pass each completed map to `pool.compact(&mut fields)`.
+The checked standalone ship builder does this across reader batches. Equal
+pointers share storage while each row keeps its own origins. Dropping the pool
+releases its index and leaves the maps usable. Compaction preserves iteration
+order, exact lookup and serialized output. Repeated compaction has no effect.
+Inserting a new path into a compacted map can move later entries in the row.
+Reader limits still charge every field and its full path.
 
 The owning schemas and metadata reader enforce the same correlations. References
 are distinct nonempty strings. False requires a complete set; a complete empty set

@@ -287,6 +287,8 @@ fn contract_summaries_keep_locations_while_omitting_ship_spawn_tables() -> TestR
     Ok(())
 }
 
+#[path = "contract_ship_summaries.rs"]
+mod ship_summaries;
 #[path = "contract_summary_terms.rs"]
 mod terms;
 

@@ -6,14 +6,13 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
 use super::unlocalized_record_query::plan::Plan;
+use super::unlocalized_record_query::record_family;
+use super::values_only::Batch;
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_query_session::CatalogQuerySession;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::medical::medical_tier_config;
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_v3::catalog_capacity::ResourceCapacity;
@@ -89,59 +88,28 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies selected medical definitions from the parsed DataForge.
-    ///
-    /// # Errors
-    /// Returns the errors of [`with_medical_item_tier_configs`].
-    pub fn with_medical_item_tier_configs<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(MedicalItemTierSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(
+    with_medical_item_tier_configs,
+    MedicalItemTierSnapshot,
+    MedicalItemTierConfig,
+    project
+);
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(MedicalItemTierSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, Kind::MedicalItemTierConfigs, selection, cancel, None)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) = medical_tier_config::read(&owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
-    medical_tier_config::order(&mut rows);
-    let table = medical_tier_config::table(forge, rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(MedicalItemTierSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        source_inventory,
-        coverage,
-    }))
+) -> Result<Batch<'source, MedicalItemTierConfig<'source>>, CatalogError> {
+    let plan = Plan::read(forge, Kind::MedicalItemTierConfigs, selection, cancel, None)?;
+    plan.project(
+        forge,
+        origins,
+        cancel,
+        medical_tier_config::read,
+        |forge, mut rows| {
+            medical_tier_config::order(&mut rows);
+            medical_tier_config::table(forge, rows)
+        },
+    )
 }

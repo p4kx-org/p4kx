@@ -22,6 +22,7 @@ const FOREIGN_PATH: &str = "libs/foundry/records/unrelated/sdk/category_alias.xm
 #[derive(Clone, Copy)]
 enum Candidate {
     UnclassifiedCategory,
+    UnclassifiedWithLeftover,
     ProvenForeign,
 }
 
@@ -39,6 +40,39 @@ fn unreadable_same_guid_foreign_header_does_not_poison_category_knowledge() -> T
         verify_candidate(Candidate::ProvenForeign, origin)?;
     }
     Ok(())
+}
+
+#[test]
+fn unclassified_alias_takes_precedence_over_a_missing_category_target() -> TestResult {
+    let (bytes, physical) = malformed_header(Candidate::UnclassifiedWithLeftover)?;
+    let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Plain)?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?);
+    parsed.with_blueprints(selection, None, |checked| -> TestResult {
+        let [presentation] = checked.presentations() else {
+            return Err("one selected Blueprint".into());
+        };
+        assert!(
+            presentation.category().value().is_some(),
+            "uncertain category remains present"
+        );
+        parsed
+            .values_only()
+            .with_blueprints(selection, None, |values| {
+                let categories = &values.dependencies.categories;
+                assert_eq!(
+                    categories.unreadable_headers,
+                    [physical],
+                    "unclassified alias"
+                );
+                assert_eq!(
+                    categories.skipped_leftovers, 1,
+                    "skipped alias of the same GUID"
+                );
+                crate::sdk_marker_values::check(checked.presentations(), &values.presentations)
+            })?
+    })?
 }
 
 fn verify_candidate(candidate: Candidate, origin: DcbOrigin) -> TestResult {
@@ -72,11 +106,25 @@ fn verify_candidate(candidate: Candidate, origin: DcbOrigin) -> TestResult {
         "Incomplete plain knowledge cannot establish a wholly plain source set"
     );
     project_full_value(&mut cell)?;
-    CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_blueprints(
-        CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
-        None,
-        |snapshot| verify_selected(&snapshot, &cell, physical, complete),
-    )??;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?);
+    parsed.with_blueprints(selection, None, |snapshot| -> TestResult {
+        verify_selected(&snapshot, &cell, physical, complete)?;
+        parsed
+            .values_only()
+            .with_blueprints(selection, None, |values| {
+                assert_eq!(
+                    values.dependencies.categories.unreadable_headers,
+                    snapshot
+                        .dependency_coverage()
+                        .categories()
+                        .unreadable_headers,
+                    "invalid candidates retain their physical positions"
+                );
+                crate::sdk_marker_values::check(snapshot.presentations(), &values.presentations)
+            })?
+    })??;
     Ok(())
 }
 
@@ -158,7 +206,7 @@ fn canonical_category(archive: &Archive) -> TestResult<Value> {
 
 fn malformed_header(candidate: Candidate) -> TestResult<(Vec<u8>, u32)> {
     let path = match candidate {
-        Candidate::UnclassifiedCategory => {
+        Candidate::UnclassifiedCategory | Candidate::UnclassifiedWithLeftover => {
             "libs/foundry/records/crafting/blueprintcategories/sdk/unclassified_alias.xml"
         }
         Candidate::ProvenForeign => FOREIGN_PATH,
@@ -171,6 +219,16 @@ fn malformed_header(candidate: Candidate) -> TestResult<(Vec<u8>, u32)> {
             "SdkUnclassifiedCategoryAlias.Original",
             path,
         ));
+    let database = if matches!(candidate, Candidate::UnclassifiedWithLeftover) {
+        database.record(TestRecord::new(
+            fixture::CATEGORY,
+            "BlueprintCategoryRecord",
+            "BlueprintCategoryRecord.Dev",
+            "libs/foundry/records/crafting/blueprintcategories/sdk/dev_alias.xml",
+        ))
+    } else {
+        database
+    };
     let mut bytes = database.build();
     let physical = {
         let forge = DataForge::open(&bytes)?;

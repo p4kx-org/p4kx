@@ -26,7 +26,7 @@ mod record_owner;
 
 pub(in crate::build::catalog_queries) use batches::BatchedOwners;
 pub(in crate::build::catalog_queries) use record_owner::{
-    OrderedOwnerPlan, read_owner, rule_allows,
+    LocalizedOwners, OrderedOwnerPlan, read_owner, rule_allows,
 };
 
 use entity_candidates::entity_candidates;
@@ -72,15 +72,6 @@ impl<'source> Plan<'source> {
         )
     }
 
-    pub(in crate::build::catalog_queries) fn read_crafters(
-        forge: &'source DataForge<'source>,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let admits = crafter_admission(forge, cancel)?;
-        Self::read_with(forge, selection, cancel, None, admits)
-    }
-
     pub(in crate::build::catalog_queries) fn visit_items<'selection, E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         component_types: Option<&[&str]>,
@@ -100,11 +91,7 @@ impl<'source> Plan<'source> {
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         Self::read_with(forge, selection, cancel, None, |record, _, coverage| {
-            let Ok(name) = record.type_name() else {
-                coverage.unreadable_headers.push(record.index());
-                return Ok(false);
-            };
-            Ok(name == source_type)
+            Ok(has_type(record, source_type, coverage))
         })
     }
 
@@ -146,7 +133,7 @@ impl<'source> Plan<'source> {
         Ok(Self { owners, coverage })
     }
 
-    fn visit_with<'selection, E: From<CatalogError>>(
+    pub(in crate::build::catalog_queries) fn visit_with<'selection, E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         selection: impl Into<RecordVisit<'selection>>,
         cancel: Option<&CancelToken>,
@@ -176,6 +163,18 @@ impl<'source> Plan<'source> {
             })?;
         Ok(coverage)
     }
+}
+
+pub(in crate::build::catalog_queries) fn has_type(
+    record: &Record<'_>,
+    source_type: &str,
+    coverage: &mut CatalogRecordCoverage,
+) -> bool {
+    let Ok(name) = record.type_name() else {
+        coverage.unreadable_headers.push(record.index());
+        return false;
+    };
+    name == source_type
 }
 
 fn item_selection<'source>(

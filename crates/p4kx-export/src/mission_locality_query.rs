@@ -6,14 +6,13 @@
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
 use super::unlocalized_record_query::plan::Plan;
+use super::unlocalized_record_query::record_family;
+use super::values_only::Batch;
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_query_session::CatalogQuerySession;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::mission_locality_definition;
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, Kind};
 
 pub use mission_locality_definition::MissionLocalityDefinition;
@@ -86,59 +85,25 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies selected mission localities from the parsed DataForge.
-    ///
-    /// # Errors
-    /// Returns the errors of [`with_mission_localities`].
-    pub fn with_mission_localities<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(MissionLocalitySnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(
+    with_mission_localities,
+    MissionLocalitySnapshot,
+    MissionLocalityDefinition,
+    project
+);
 
-fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+fn project<'source>(
+    forge: &'source DataForge<'source>,
+    origins: &CatalogOrigins,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(MissionLocalitySnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, Kind::MissionLocalities, selection, cancel, None)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) =
-            mission_locality_definition::read(&owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
-    let table = mission_locality_definition::table(forge, rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(MissionLocalitySnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        source_inventory,
-        coverage,
-    }))
+) -> Result<Batch<'source, MissionLocalityDefinition<'source>>, CatalogError> {
+    let plan = Plan::read(forge, Kind::MissionLocalities, selection, cancel, None)?;
+    plan.project(
+        forge,
+        origins,
+        cancel,
+        mission_locality_definition::read,
+        mission_locality_definition::table,
+    )
 }

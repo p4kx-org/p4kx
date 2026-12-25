@@ -42,6 +42,12 @@ impl ParsedCatalogQueries<'_> {
 /// Selected original ammunition definitions and their source and text context.
 pub type AmmoDefinitionSnapshot<'source> = EquipmentSnapshot<'source, AmmoDefinition<'source>>;
 
+record_query::values!(
+    weapon_rows::AmmoDefinitions,
+    AmmoDefinition<'_>,
+    with_ammo_definitions,
+);
+
 /// Supplies independently admitted original Ammo definitions in canonical order.
 /// Publish consumer changes after outer success and the required coverage checks.
 ///

@@ -19,6 +19,9 @@ use crate::commodity_v3_fixture::{self as fixture, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
+#[path = "equipment_declared_values.rs"]
+mod owner_values;
+
 const LANGUAGES: CatalogLanguageSelection<'static> = CatalogLanguageSelection::Selected(&[]);
 const ENTITY: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";

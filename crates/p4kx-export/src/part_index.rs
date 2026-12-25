@@ -3,25 +3,30 @@
 
 //! Per-Record Item identities, fit labels and localized public names.
 
-use p4kx_extraction::{Guid, Language};
+use p4kx_extraction::{EvidenceStatus, Guid, Language};
 
 use super::{CanonicalText, PublicNameRef, ResourceNumber};
 use crate::catalog_v3::catalog_item_components::item_definition::part_index_read::PartIndexRow;
 use crate::{CatalogError, ExportAccountingError};
+
+#[path = "part_values.rs"]
+mod values;
+
+pub use values::{PartNameValue, PartTextValue, PartValue, PartValueSummary};
 
 /// A borrowed part identity and the first physical attachment's fit fields.
 /// Missing fields are absent even when a later attachment supplies them.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct PartIndexEntry<'read> {
+pub struct PartIndexEntry<'read, Name = CanonicalText<'read, PublicNameRef>> {
     /// Original Item GUID, shared by physical aliases.
     #[serde(serialize_with = "crate::guid_text::serialize_guid")]
     pub guid: Guid,
     /// Entity class label without its Record type prefix.
     pub class_name: Option<&'read str>,
     /// Public attachment name, or the first purchase name for an Item without an attachment.
-    pub name: Option<&'read CanonicalText<'read, PublicNameRef>>,
+    pub name: Option<&'read Name>,
     /// Original attachment type label.
     pub item_type: Option<&'read str>,
     /// Original attachment subtype label.
@@ -34,6 +39,9 @@ pub struct PartIndexEntry<'read> {
     pub tags: Option<&'read str>,
     /// Authored tags required of the receiving port.
     pub required_tags: Option<&'read str>,
+    /// Present when the visitor skipped field and translation assessments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 impl<'read> PartIndexEntry<'read> {
@@ -65,6 +73,7 @@ impl<'read> PartIndexEntry<'read> {
             grade: fields.and_then(|value| value.grade.value()),
             tags: fields.and_then(|value| value.tags.value().copied()),
             required_tags: fields.and_then(|value| value.required_tags.value().copied()),
+            evidence: None,
         })
     }
 

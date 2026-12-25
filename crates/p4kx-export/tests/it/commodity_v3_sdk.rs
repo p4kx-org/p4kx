@@ -4,16 +4,161 @@
 use std::collections::BTreeSet;
 
 use p4kx_export::build_catalog;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{CancelToken, EvidenceStatus};
+use p4kx_testkit::{DataForgeBuilder, TestStruct, TestType, TestValue};
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as fixture, TestResult};
+use crate::commodity_v3_fixture_records;
+use crate::commodity_v3_origin_limit_fixture;
+use crate::sdk_marker_values as markers;
+
+#[test]
+fn commodity_values_keep_fallbacks_presentations_and_selected_texts() -> TestResult {
+    let (_folder, archive) = fixture::open(&fixture::database(), fixture::DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    for selection in [
+        CatalogRecordSelection::All,
+        CatalogRecordSelection::Guid(fixture::guid(fixture::RESOURCE_FALLBACK).parse()?),
+        CatalogRecordSelection::RecordIndex(u32::try_from(fixture::ALPHA_INDEX)?),
+        CatalogRecordSelection::Guid(fixture::guid(fixture::RESOURCE).parse()?),
+    ] {
+        parsed
+            .values_only()
+            .with_commodities(selection, None, |values| -> TestResult {
+                assert!(
+                    values.projection_failures.is_empty(),
+                    "healthy resource links"
+                );
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "commodity evidence"
+                );
+                parsed.with_commodities(selection, None, |snapshot| -> TestResult {
+                    assert_eq!(
+                        values.available_languages, snapshot.available_languages,
+                        "consulted locales"
+                    );
+                    markers::check(&snapshot.definitions, &values.definitions)?;
+                    markers::check(&snapshot.presentations, &values.presentations)?;
+                    markers::check(&snapshot.public_names, &values.public_names)?;
+                    markers::check(&snapshot.game_texts, &values.game_texts)
+                })?
+            })??;
+    }
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut called = false;
+    let result =
+        parsed
+            .values_only()
+            .with_commodities(CatalogRecordSelection::All, Some(&cancel), |_| {
+                called = true;
+            });
+    assert!(
+        matches!(result, Err(p4kx_export::CatalogError::Cancelled)),
+        "commodity cancellation"
+    );
+    assert!(!called, "cancellation precedes the callback");
+    Ok(())
+}
+
+#[test]
+fn commodity_values_report_omitted_entities_separately_from_failed_reads() -> TestResult {
+    let database = DataForgeBuilder::new()
+        .version(8)
+        .structure(
+            TestStruct::new("EntityClassDefinition")
+                .array("Components", TestType::Int32)
+                .array("StaticEntityClassData", TestType::Int32),
+        )
+        .record(commodity_v3_fixture_records::entity(
+            fixture::ALPHA,
+            "Valid",
+            vec![],
+            vec![],
+        ))
+        .record(commodity_v3_fixture_records::entity(
+            fixture::BETA,
+            "Malformed",
+            vec![TestValue::Int32(1)],
+            vec![],
+        ));
+    let (_folder, archive) = fixture::open(&database, fixture::DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    parsed
+        .values_only()
+        .with_commodities(all, None, |values| -> TestResult {
+            assert_eq!(
+                values.projection_failures,
+                [1],
+                "the omitted physical owner"
+            );
+            assert!(
+                values.selection.unreadable_headers.is_empty(),
+                "both headers decoded"
+            );
+            assert!(
+                values.selection.unreadable_bodies.is_empty(),
+                "both bodies decoded"
+            );
+            assert_eq!(values.definitions.len(), 1, "the usable owner remains");
+            parsed.with_commodities(all, None, |checked| -> TestResult {
+                assert_eq!(
+                    checked.coverage.incomplete_fields,
+                    [1],
+                    "checked field coverage"
+                );
+                markers::check(&checked.definitions, &values.definitions)?;
+                markers::check(&checked.presentations, &values.presentations)
+            })?
+        })??;
+    Ok(())
+}
+
+#[test]
+fn commodity_values_keep_blueprint_costs_as_a_fallback_source() -> TestResult {
+    let database = commodity_v3_origin_limit_fixture::crafted_database();
+    let (_folder, archive) = fixture::open(&database, fixture::DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let selection =
+        CatalogRecordSelection::Guid(fixture::guid(fixture::RESOURCE_FALLBACK).parse()?);
+    parsed
+        .values_only()
+        .with_commodities(selection, None, |values| -> TestResult {
+            let [fallback] = values.definitions.as_slice() else {
+                return Err("expected one resource admitted by the Blueprint cost".into());
+            };
+            assert_eq!(
+                fallback.resource_fallback().value(),
+                Some(&true),
+                "resource fallback"
+            );
+            assert!(
+                values.projection_failures.is_empty(),
+                "the Blueprint cost was readable"
+            );
+            parsed.with_commodities(selection, None, |checked| -> TestResult {
+                markers::check(&checked.definitions, &values.definitions)?;
+                markers::check(&checked.presentations, &values.presentations)
+            })?
+        })??;
+    Ok(())
+}
 
 #[test]
 fn sdk_commodities_match_the_selected_catalog_rows_and_their_original_sources() -> TestResult {
     use crate::health_origin_assertions as proof;
-    use p4kx_export::catalog_queries::{
-        CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-    };
 
     let (_folder, archive) = fixture::open(&fixture::database(), fixture::DcbOrigin::Encrypted)?;
     let built = build_catalog(&archive, fixture::options().with_full_provenance())?;
@@ -199,9 +344,6 @@ fn collect_commodity_refs<'row>(value: &'row Value, output: &mut BTreeSet<&'row 
 
 #[test]
 fn commodity_sdk_guid_selection_keeps_physical_aliases_and_point_reads_stay_local() -> TestResult {
-    use p4kx_export::catalog_queries::{
-        CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-    };
     use p4kx_testkit::TestRecord;
 
     let database = fixture::database().record(TestRecord::new(

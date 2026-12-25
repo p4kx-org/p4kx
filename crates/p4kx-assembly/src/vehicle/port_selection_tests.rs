@@ -278,6 +278,35 @@ fn site_encryption(site: &VehicleXmlSite) -> Option<SourceEncryption> {
         .map(p4kx_extraction::EntryOrigin::encryption)
 }
 
+#[test]
+fn unobserved_subtypes_keep_absent_and_empty_declarations() -> TestResult {
+    const XML: &[u8] = br#"<Vehicle><Parts>
+        <Part name="example" class="ItemPort"><ItemPort><Types>
+            <Type type="WeaponGun"/><Type type="WeaponGun" subtypes=""/>
+        </Types></ItemPort></Part>
+    </Parts></Vehicle>"#;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(format!("Data/{BASE_PATH}"), XML))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let vehicle =
+        VehicleImplementation::read(&ArchiveFiles::new(&archive), "Base", BASE_PATH, None)?;
+    let port = vehicle.item_port("example").ok_or("ItemPort")?;
+    let [absent, empty] = port.item_types() else {
+        return Err("two Type declarations".into());
+    };
+    assert_eq!(absent.declared_subtypes(), None, "absent attribute");
+    assert_eq!(
+        empty.declared_subtypes(),
+        Some([].as_slice()),
+        "authored empty list"
+    );
+    assert_eq!(absent, empty, "equal effective constraints");
+    Ok(())
+}
+
 fn archive() -> TestResult<(tempfile::TempDir, Archive)> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("Data.p4k");

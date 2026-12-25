@@ -197,6 +197,25 @@ fn a_proved_route_retains_an_unreadable_ammo_dependency() -> TestResult {
     super::super::resolution::break_instance(&mut bytes, secondary)?;
     let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Plain)?;
     let entry = DataForgeEntry::read(&archive)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    session
+        .parsed(None)?
+        .values_only()
+        .with_projectile_ammo(weapon, None, |view| {
+            let owner = &view.rows[0];
+            assert_eq!(
+                owner.dependency_coverage.unreadable_bodies,
+                [secondary],
+                "failed Ammo body"
+            );
+            assert_eq!(owner.ammo_definitions.len(), 1, "remaining readable Ammo");
+            assert_eq!(owner.selections.len(), 2, "both authored launcher roles");
+        })?;
     with_projectile_ammo_from(&archive, &entry, weapon, None, |snapshot| -> TestResult {
         let [owner] = snapshot.rows() else {
             return Err("one selected physical weapon Item".into());

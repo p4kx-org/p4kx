@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use p4kx_extraction::{
-    Guid, PhysicalSourceRef, SharedFieldOrigin, SourceEvidenceError, SourceUseRef, SourceUseRole,
-    SourceUses, SourceValue, SourcedValue, StructValue, Value,
+    Guid, PhysicalSourceRef, SharedFieldOrigin, SourceEvidenceError, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue, StructValue, Value,
 };
 
 use crate::catalog_origins::CatalogOrigins;
@@ -16,7 +16,7 @@ use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
 
 use super::grant_read;
-use super::read::{Evidence, Fact, Lookup, Reader};
+use super::read::{Evidence, Fact, Lookup, LookupKey, Reader};
 
 pub(crate) const INTRO_CONTRACTS: &str = "introContracts";
 
@@ -97,8 +97,10 @@ impl Grants {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let mut evidence = Evidence::default();
-        for header in [RecordHeaderField::FileName, RecordHeaderField::SourceType] {
-            evidence.retain(context.observe_header(header, SourceUseRole::Selector)?)?;
+        if fields.collects_evidence() {
+            for header in [RecordHeaderField::FileName, RecordHeaderField::SourceType] {
+                evidence.retain(context.observe_header(header, SourceUseRole::Selector)?)?;
+            }
         }
         let _generators = Reader::new(fields).field(None, "generators", &mut evidence)?;
         self.scope.extend(&evidence)?;
@@ -291,18 +293,15 @@ pub(super) struct Resolver {
     uses: SourceUses,
     scope: SharedFieldOrigin,
     matches: HashMap<Guid, ById>,
-    resolved: HashMap<SourceUseRef, GrantList>,
+    resolved: HashMap<LookupKey, GrantList>,
 }
 
 impl Resolver {
     pub(super) fn grants(&mut self, lookup: &Lookup) -> Result<GrantList, CatalogError> {
-        if !self.uses.is_same_inventory(&lookup.sources)
-            || lookup.caller.description().source() != &self.source
-        {
+        if !self.uses.is_same_inventory(&lookup.sources) || lookup.source != self.source {
             return Err(SourceEvidenceError::ForeignEvidence.into());
         }
-        let key = lookup.caller.reference();
-        if let Some(resolved) = self.resolved.get(key) {
+        if let Some(resolved) = self.resolved.get(&lookup.key) {
             return Ok(resolved.clone());
         }
         let mut values = Vec::new();
@@ -324,7 +323,7 @@ impl Resolver {
         self.resolved
             .try_reserve(1)
             .map_err(CatalogError::SourceUseAllocation)?;
-        self.resolved.insert(key.clone(), resolved.clone());
+        self.resolved.insert(lookup.key.clone(), resolved.clone());
         Ok(resolved)
     }
 }

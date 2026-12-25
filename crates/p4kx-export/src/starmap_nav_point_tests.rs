@@ -65,6 +65,39 @@ fn linked_fixture(folder: &std::path::Path) -> (p4kx_extraction::Archive, String
 }
 
 #[test]
+fn placement_values_skip_optional_entry_observations_across_external_routes() {
+    use crate::catalog_queries::ArchiveValuesOnly;
+    use crate::catalog_queries::starmap::ContainerPlacementSelection;
+    use crate::catalog_read::original::EntryCapture;
+
+    let dir = tempfile::tempdir().expect("directory");
+    let (archive, _, target) = linked_fixture(dir.path());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("one worker for the observation counter");
+    pool.install(|| {
+        let before = EntryCapture::optional_observation_count();
+        let view = ArchiveValuesOnly::new(&archive);
+        let inventory = view.read_container_system_roots(None).expect("roots");
+        let entry = inventory.roots[0].selected_entry().expect("one root");
+        let selection = ContainerPlacementSelection::SystemRoot(entry.entry_index());
+        let containers = view
+            .read_container_placements(selection, Limits::new(), None)
+            .expect("external container");
+        assert_eq!(containers.container_instances.len(), 2);
+        let placements = view
+            .read_location_instances(selection, Limits::new(), None)
+            .expect("location placements");
+        assert_eq!(placements.location_instances.len(), 3);
+        assert_target(&placements.location_instances[0], &target, None);
+        assert_eq!(EntryCapture::optional_observation_count(), before);
+        assert_marker_query(&archive, &target);
+        assert!(EntryCapture::optional_observation_count() > before);
+    });
+}
+
+#[test]
 fn keyed_companions_keep_routes_and_exact_sources() {
     let dir = tempfile::tempdir().expect("directory");
     let (archive, id, target) = linked_fixture(dir.path());
@@ -124,7 +157,15 @@ fn assert_marker_query(archive: &p4kx_extraction::Archive, target: &str) {
         None,
     )
     .expect("marker placements");
-    let point = snapshot.location_instances[0]
+    assert_target(&snapshot.location_instances[0], target, Some(true));
+}
+
+fn assert_target(
+    location: &crate::catalog_queries::starmap::LocationInstance,
+    target: &str,
+    encrypted: Option<bool>,
+) {
+    let point = location
         .declaration()
         .navigation()
         .and_then(|link| link.matched())
@@ -138,8 +179,8 @@ fn assert_marker_query(archive: &p4kx_extraction::Archive, target: &str) {
             .star_map_record_guid
             .origin()
             .contains_encrypted_source(),
-        Some(true),
-        "encrypted outer container marker"
+        encrypted,
+        "outer container marker"
     );
 }
 

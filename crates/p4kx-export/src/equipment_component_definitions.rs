@@ -29,6 +29,8 @@ pub use crate::catalog_v3::component_definition_sources::JumpDriveDefinition;
 mod read;
 use read::Query;
 
+pub use super::EquipmentValues as DefinitionValues;
+
 /// Selected definition Records, canonical source cells and discovery coverage.
 pub type ComponentDefinitionSnapshot<'source, Row> =
     EquipmentSnapshot<'source, Row, EquipmentDependencyCoverage>;
@@ -88,6 +90,29 @@ macro_rules! definition_query {
                 inspect: impl FnOnce($snapshot<'_>) -> T,
             ) -> Result<T, CatalogError> {
                 self.parsed(cancel)?.$with(selection, cancel, inspect)
+            }
+        }
+
+        impl $crate::catalog_queries::ValuesOnly<'_, '_> {
+            /// Supplies typed definition values without field or dependency assessments.
+            /// Missing targets do not certify absence.
+            ///
+            /// # Errors
+            /// Returns input, Archive-change or cancellation errors.
+            pub fn $with<T>(
+                &self,
+                selection: CatalogRecordSelection,
+                cancel: Option<&CancelToken>,
+                inspect: impl FnOnce(
+                    $crate::catalog_queries::equipment::component_definitions::DefinitionValues<
+                        '_, $row<'_>,
+                    >,
+                ) -> T,
+            ) -> Result<T, CatalogError> {
+                self.parsed.project(cancel, |archive, entry, forge| {
+                    Query { archive, entry, forge, selection, languages: self.parsed.languages(), cancel }
+                        .values::<$family, T>(inspect)
+                })
             }
         }
 

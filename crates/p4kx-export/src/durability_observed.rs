@@ -7,7 +7,8 @@ use std::cell::RefCell;
 mod component_slots;
 
 use p4kx_extraction::{
-    DataType, DecimalU64, SourceUse, SourceUseRole, SourceValue, SourcedValue, StructValue, Value,
+    DataType, DecimalU64, EvidenceMode, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+    StructValue, Value,
 };
 
 use crate::build::original_input::OriginalCatalogInput;
@@ -15,7 +16,8 @@ use crate::catalog_number_capture::{AuthoredNumberOwner, CapturedNumber};
 use crate::catalog_read::original::{
     OriginalDatum, OriginalFlowFields, OriginalValueFact, OriginalValuePart,
 };
-use crate::source_fields::{FieldCapture, FieldError, FieldViolation};
+use crate::source_fields::{FieldCapture, FieldError};
+use crate::source_value_catalog::ArenaPool;
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "authored_alignment.rs"]
@@ -29,6 +31,9 @@ mod float_fields;
 mod harvest_provider_fields;
 #[path = "authored_field_links.rs"]
 mod links;
+#[path = "authored_field_notes.rs"]
+mod notes;
+pub(in crate::catalog_v3) use notes::DiagnosticField;
 #[path = "authored_number_fields.rs"]
 mod number_fields;
 #[path = "authored_owned_fields.rs"]
@@ -74,6 +79,7 @@ pub(super) struct Observed<'reader, 'scope, 'read, 'source> {
     capture: &'reader dyn FieldCapture<'source>,
     numbers: &'reader RefCell<Vec<CapturedNumber>>,
     number_owner: AuthoredNumberOwner,
+    arenas: Option<&'reader ArenaPool<'source>>,
 }
 
 impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> {
@@ -91,6 +97,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             capture,
             numbers,
             number_owner: AuthoredNumberOwner::ItemComponent,
+            arenas: None,
         }
     }
 
@@ -107,7 +114,13 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             capture,
             numbers,
             number_owner: AuthoredNumberOwner::Definition,
+            arenas: None,
         }
+    }
+
+    #[must_use]
+    pub(super) const fn with_arenas(self, arenas: Option<&'reader ArenaPool<'source>>) -> Self {
+        Self { arenas, ..self }
     }
 
     pub(super) const fn at_owner(self, owner: &'reader Fact<'scope, 'read, 'source>) -> Self {
@@ -241,11 +254,8 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
     }
 
     pub(super) fn source_type_value(&self) -> Result<SourcedValue<&'source str>, CatalogError> {
-        Ok(self.originals.sources().value(
-            SourceValue::Present(self.source_type()?),
-            &[self.kind()?],
-            true,
-        ))
+        let value = SourceValue::Present(self.source_type()?);
+        self.project_value(value, || Ok([self.kind()?]))
     }
 
     fn scalar<T>(
@@ -273,44 +283,6 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         self.bind_field(fact, OriginalValuePart::Value, state, role)
     }
 
-    fn unsupported<T>(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        source: &StructValue<'source>,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<SourceValue<T>, CatalogError> {
-        notes.push(self.variant_note(fact, source, |source_type, field| {
-            FieldError::Unsupported { source_type, field }
-        })?);
-        Ok(SourceValue::Unsupported)
-    }
-
-    pub(super) fn note_retained_variant(
-        &self,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<(), CatalogError> {
-        let owner = self
-            .owner
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        notes.push(
-            self.variant_note(owner, self.structure()?, |source_type, field| {
-                FieldError::RetainedVariant { source_type, field }
-            })?,
-        );
-        Ok(())
-    }
-
-    fn variant_note(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        source: &StructValue<'source>,
-        note: impl FnOnce(String, String) -> FieldError,
-    ) -> Result<FieldError, CatalogError> {
-        let path = self.originals.logical_path(fact)?;
-        let body = self.capture.unsupported_type(source, &path)?;
-        Ok(note(source.type_name().to_owned(), path).with_body(body))
-    }
-
     pub(in crate::catalog_v3) fn structure(
         &self,
     ) -> Result<&'read StructValue<'source>, CatalogError> {
@@ -323,33 +295,22 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         Ok(source)
     }
 
-    fn failure<T>(
-        &self,
-        name: &str,
-        value: &Value<'source>,
-        expected: &'static str,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<SourceValue<T>, CatalogError> {
-        let path = self.owner.map_or_else(
-            || Ok(String::new()),
-            |owner| self.originals.logical_path(owner),
-        )?;
-        let violation = FieldViolation::invalid(self.structure()?, &path, name, value, expected);
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
-        Ok(if matches!(value, Value::Error(_)) {
-            SourceValue::Unreadable
-        } else {
-            SourceValue::Invalid
+    fn absent<T>(&self) -> Result<SourcedValue<T>, CatalogError> {
+        self.project_value(SourceValue::Absent, || {
+            Ok([self.kind()?, self.originals.survey(self.owner)?])
         })
     }
 
-    fn absent<T>(&self) -> Result<SourcedValue<T>, CatalogError> {
-        Ok(self.originals.sources().value(
-            SourceValue::Absent,
-            &[self.kind()?, self.originals.survey(self.owner)?],
-            true,
-        ))
+    fn project_value<T, const N: usize>(
+        &self,
+        value: SourceValue<T>,
+        observe: impl FnOnce() -> Result<[SourceUse; N], CatalogError>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        let sources = self.originals.sources();
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(sources.value(value, &[], false));
+        }
+        Ok(sources.value(value, &observe()?, true))
     }
 
     fn bind_field<T>(
@@ -372,8 +333,10 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         role: SourceUseRole,
     ) -> Result<OriginalDatum<T>, CatalogError> {
         let mut cell = fact.bind(part, state, role, true)?;
-        cell.contribute(self.kind()?);
-        cell.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        if fact.collects_evidence() {
+            cell.contribute(self.kind()?);
+            cell.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        }
         Ok(cell)
     }
 

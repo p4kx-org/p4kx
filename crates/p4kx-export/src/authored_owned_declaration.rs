@@ -2,16 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, SourceUse, SourceUseRole, SourceValue, SourceValueState, SourcedValue, Value,
-    ValueError,
+    DataType, SourceUseRole, SourceValue, SourceValueState, SourcedValue, Value,
 };
 
 use super::{Fact, Observed};
+use crate::build::original_input::ProjectedTarget;
 use crate::catalog_number_capture::CapturedNumber;
 use crate::catalog_read::original::{OriginalDatum, OriginalValuePart};
 use crate::catalog_v3::authored_fields::AuthoredRestriction;
 use crate::resource_number::ResourceNumber;
-use crate::source_fields::{FieldError, FieldViolation};
+use crate::source_fields::FieldError;
 use crate::source_value_catalog::{self, SourceArenaOutput};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -143,7 +143,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             let state = self.failure(name, fact.value(), shape.description(), notes)?;
             return self.bind_storage(fact, state);
         }
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = fact.projected_target(self.input)?;
         let target = target.or_else(|| declared.0.as_ref().ok().copied());
         self.read_declared_value(fact, target.as_slice(), declared, notes, |notes| {
             let (part, state) = read(fact, target.as_slice(), notes)?;
@@ -187,9 +187,16 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                 consumed.push(member.ordinal());
             }
         }
-        source_value_catalog::read_members(self.originals, self.owner, &consumed, |original| {
-            self.retain_raw_number(original)
-        })
+        let mut arena = source_value_catalog::read_members(
+            self.originals,
+            self.owner,
+            &consumed,
+            |original| self.retain_raw_number(original),
+        )?;
+        if let Some(pool) = self.arenas {
+            pool.share(self.originals.sources(), &mut arena)?;
+        }
+        Ok(arena)
     }
 
     /// Retains one exact authored member without narrowing its storage or payload type.
@@ -309,7 +316,7 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             &mut Vec<FieldError>,
         ) -> Result<(OriginalValuePart, SourceValue<T>), CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let declared = fact.observe_declared_target(self.input)?;
+        let declared = fact.projected_target(self.input)?;
         self.read_declared_value(fact, expected, declared, notes, |notes| {
             let (part, state) = read(notes)?;
             fact.bind(part, state, SourceUseRole::Selector, true)
@@ -320,27 +327,29 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
         &self,
         fact: &Fact<'scope, 'read, 'source>,
         expected: &[&str],
-        (declared, [field, data_type, is_array, target, declaration]): (
-            Result<&str, ValueError>,
-            [SourceUse; 5],
-        ),
+        (declared, selectors): ProjectedTarget<'_>,
         notes: &mut Vec<FieldError>,
         read: impl FnOnce(&mut Vec<FieldError>) -> Result<OriginalDatum<T>, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let selectors = [
-            self.kind()?,
-            field,
-            data_type,
-            is_array,
-            target,
-            declaration,
-        ];
+        let selectors = match selectors {
+            Some([field, data_type, is_array, target, declaration]) => Some([
+                self.kind()?,
+                field,
+                data_type,
+                is_array,
+                target,
+                declaration,
+            ]),
+            None => None,
+        };
         let sources = self.originals.sources();
         match declared {
             Ok(name) if expected.contains(&name) => {
                 let mut value = read(notes)?;
-                for selector in selectors {
-                    value.contribute(selector);
+                if let Some(selectors) = selectors {
+                    for selector in selectors {
+                        value.contribute(selector);
+                    }
                 }
                 Ok(value.into_cell(sources))
             }
@@ -352,25 +361,8 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
                 } else {
                     SourceValue::Unreadable
                 };
-                Ok(sources.value(state, &selectors, error.is_none()))
+                Ok(sources.value(state, selectors.as_slice().as_flattened(), error.is_none()))
             }
         }
-    }
-
-    fn rejected_declaration(
-        &self,
-        fact: &Fact<'scope, 'read, 'source>,
-        error: Option<ValueError>,
-        notes: &mut Vec<FieldError>,
-    ) -> Result<(), CatalogError> {
-        let path = self.owner.map_or_else(
-            || Ok(String::new()),
-            |owner| self.originals.logical_path(owner),
-        )?;
-        let violation =
-            FieldViolation::rejected_declaration(self.structure()?, &path, fact.field(), error);
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
-        Ok(())
     }
 }

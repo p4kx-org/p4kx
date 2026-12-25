@@ -10,11 +10,14 @@ use super::playability_rules::{self, Evidence};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
-use crate::selection::observe_exosuit_control;
+use crate::selection;
 use crate::{CatalogError, Playability, VehicleKind};
 
 pub(crate) enum OwnerProof {
     Exosuit(SourcedValue<()>),
+    Unassessed {
+        readable: bool,
+    },
     Vehicle {
         predicates: FieldOrigin,
         links: FieldOrigin,
@@ -30,49 +33,34 @@ impl OwnerProof {
         vehicle: Option<&Value<'_>>,
         crew: Option<&Value<'_>>,
     ) -> Result<Self, CatalogError> {
-        if let Some(exosuit) = observe_exosuit_control(original, record, fields)? {
+        if let Some(exosuit) = selection::observe_exosuit_control(original, record, fields)? {
             return Ok(Self::Exosuit(exosuit));
         }
         let mut predicates = Cells::new(fields);
-        let context = original.record_context(record)?;
-        context.append_header_input(
-            RecordHeaderInput::NormalizedPath,
-            SourceUseRole::Selector,
-            &mut predicates.uses,
-        )?;
-        context.append_header_input(
-            RecordHeaderInput::Field(RecordHeaderField::MetadataTag),
-            SourceUseRole::Selector,
-            &mut predicates.uses,
-        )?;
+        if original.collects_evidence() {
+            let context = original.record_context(record)?;
+            context.append_header_input(
+                RecordHeaderInput::NormalizedPath,
+                SourceUseRole::Selector,
+                &mut predicates.uses,
+            )?;
+            context.append_header_input(
+                RecordHeaderInput::Field(RecordHeaderField::MetadataTag),
+                SourceUseRole::Selector,
+                &mut predicates.uses,
+            )?;
+        }
         predicates.inclusion()?;
         if playability_rules::spacecraft(record.record_path().map_err(CatalogError::DataForge)?) {
             predicates.hull(vehicle)?;
         }
 
         let mut links = Cells::new(fields);
-        let mut targets = Vec::new();
-        links.array_prefix("Components", crew)?;
-        if let Some(owner) = crew {
-            let owner = fields.fact(owner)?;
-            if let Some((_, link)) = fields.field(Some(owner), "crewManifest")? {
-                links.reference(link, &mut targets, true)?;
-            } else {
-                links.uses.push(fields.survey(Some(owner))?);
-            }
-        }
-        if let Some((_, tags)) = fields.field(None, "tags")? {
-            match tags.value() {
-                Value::Array(slots) => {
-                    links.observe(tags, SourceUseRole::Selector)?;
-                    for slot in slots {
-                        links.reference(fields.fact(slot)?, &mut targets, false)?;
-                    }
-                }
-                _ => links.value(tags, |value| matches!(value, Value::Null))?,
-            }
-        } else {
-            links.uses.push(fields.survey(None)?);
+        let mut targets = links.targets(crew)?;
+        if !original.collects_evidence() {
+            return Ok(Self::Unassessed {
+                readable: predicates.complete && links.complete,
+            });
         }
         targets.sort_unstable();
         targets.dedup();
@@ -86,7 +74,7 @@ impl OwnerProof {
     pub(crate) fn exosuit_kind(&self) -> Option<SourcedValue<VehicleKind>> {
         match self {
             Self::Exosuit(proof) => Some(proof.map_ref(|()| VehicleKind::Exosuit)),
-            Self::Vehicle { .. } => None,
+            Self::Vehicle { .. } | Self::Unassessed { .. } => None,
         }
     }
 
@@ -99,6 +87,15 @@ impl OwnerProof {
     ) -> Result<SourcedValue<Playability>, CatalogError> {
         let (predicates, links, targets) = match self {
             Self::Exosuit(proof) => return Ok(proof.map_ref(|()| Playability::Player)),
+            Self::Unassessed { readable } => {
+                let state = if *readable && evidence.rank_readable() {
+                    playability_rules::ship(tree, vehicle, evidence)
+                        .map_or(SourceValue::Absent, SourceValue::Present)
+                } else {
+                    SourceValue::Unreadable
+                };
+                return Ok(input.origins().uses.value(state, &[], false));
+            }
             Self::Vehicle {
                 predicates,
                 links,
@@ -149,8 +146,10 @@ impl<'fields, 'scope, 'read, 'source> Cells<'fields, 'scope, 'read, 'source> {
         fact: &OriginalValueFact<'scope, 'read, 'source>,
         role: SourceUseRole,
     ) -> Result<(), CatalogError> {
-        self.uses
-            .push(fact.observe(OriginalValuePart::Value, role)?);
+        if self.fields.collects_evidence() || role == SourceUseRole::Attempted {
+            self.uses
+                .push(fact.observe(OriginalValuePart::Value, role)?);
+        }
         Ok(())
     }
 
@@ -176,9 +175,46 @@ impl<'fields, 'scope, 'read, 'source> Cells<'fields, 'scope, 'read, 'source> {
         if let Some((_, fact)) = self.fields.field(owner, name)? {
             self.value(fact, recognized)
         } else {
-            self.uses.push(self.fields.survey(owner)?);
+            self.survey(owner)?;
             Ok(())
         }
+    }
+
+    fn survey(
+        &mut self,
+        owner: Option<&OriginalValueFact<'scope, 'read, 'source>>,
+    ) -> Result<(), CatalogError> {
+        if self.fields.collects_evidence() {
+            self.uses.push(self.fields.survey(owner)?);
+        }
+        Ok(())
+    }
+
+    fn targets(&mut self, crew: Option<&Value<'_>>) -> Result<Vec<Guid>, CatalogError> {
+        let mut targets = Vec::new();
+        self.array_prefix("Components", crew)?;
+        if let Some(owner) = crew {
+            let owner = self.fields.fact(owner)?;
+            if let Some((_, link)) = self.fields.field(Some(owner), "crewManifest")? {
+                self.reference(link, &mut targets, true)?;
+            } else {
+                self.survey(Some(owner))?;
+            }
+        }
+        if let Some((_, tags)) = self.fields.field(None, "tags")? {
+            match tags.value() {
+                Value::Array(slots) => {
+                    self.observe(tags, SourceUseRole::Selector)?;
+                    for slot in slots {
+                        self.reference(self.fields.fact(slot)?, &mut targets, false)?;
+                    }
+                }
+                _ => self.value(tags, |value| matches!(value, Value::Null))?,
+            }
+        } else {
+            self.survey(None)?;
+        }
+        Ok(targets)
     }
 
     fn array_prefix(
@@ -229,7 +265,7 @@ impl<'fields, 'scope, 'read, 'source> Cells<'fields, 'scope, 'read, 'source> {
             matches!(value, Value::Null) || crate::record_fields::number_value(value).is_some()
         })?;
         let Some((_, options)) = self.fields.field(Some(owner), "aiEngineeringOptions")? else {
-            self.uses.push(self.fields.survey(Some(owner))?);
+            self.survey(Some(owner))?;
             return Ok(());
         };
         self.value(options, |value| {
@@ -252,11 +288,14 @@ impl<'fields, 'scope, 'read, 'source> Cells<'fields, 'scope, 'read, 'source> {
         if let Value::Reference(reference) = fact.value()
             && (!root_only || reference.location().is_none())
         {
-            let original = fact.reference_observation()?.guid_selector()?;
-            let (uses, complete) = original.contributions();
-            self.uses.extend_from_slice(uses);
-            self.complete &= complete;
-            targets.push(reference.guid());
+            let admitted = fact.reference_observation()?;
+            if self.fields.collects_evidence() {
+                let original = admitted.guid_selector()?;
+                let (uses, complete) = original.contributions();
+                self.uses.extend_from_slice(uses);
+                self.complete &= complete;
+                targets.push(reference.guid());
+            }
             return Ok(());
         }
         if let Value::Error(error) = fact.value()
@@ -265,10 +304,12 @@ impl<'fields, 'scope, 'read, 'source> Cells<'fields, 'scope, 'read, 'source> {
             let original = fact
                 .dangling_guid(SourceUseRole::Selector)?
                 .ok_or(crate::ExportAccountingError::ConflictingSourceDatum)?;
-            let (uses, complete) = original.contributions();
-            self.uses.extend_from_slice(uses);
-            self.complete &= complete;
-            targets.push(guid);
+            if self.fields.collects_evidence() {
+                let (uses, complete) = original.contributions();
+                self.uses.extend_from_slice(uses);
+                self.complete &= complete;
+                targets.push(guid);
+            }
             return Ok(());
         }
         self.value(fact, |value| matches!(value, Value::Null))

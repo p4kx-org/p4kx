@@ -12,11 +12,12 @@ use super::cargo_container::{ContainerInput, MeasuredCapacity, OperandRole};
 use super::cargo_geometry_origin::{GeometryOperands, GeometryOrigin};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
+use crate::catalog_v3::inventory_container_definition;
 use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(super) fn read<'source>(
-    input: &OriginalCatalogInput<'_, '_>,
+    input: &OriginalCatalogInput<'_, 'source>,
     record: &Record<'source>,
     tree: &RecordTree<'source>,
     cancel: Option<&CancelToken>,
@@ -52,6 +53,7 @@ pub(super) fn read<'source>(
         return Err(error);
     }
     let source = CapacitySource {
+        storage: Some(storage_selection(input, record, tree, &fields)?),
         record_index: context.header_selector(
             RecordHeaderField::RecordIndex,
             SourceValue::Present(record.index()),
@@ -67,9 +69,70 @@ pub(super) fn read<'source>(
 
 #[derive(Debug)]
 pub(super) struct CapacitySource {
+    pub(super) storage: Option<StorageSelection>,
     pub(super) record_index: SourcedValue<u32>,
     pub(super) origin: FieldOrigin,
     pub(super) standalone: Option<Arc<CapacityEvidence>>,
+}
+
+impl CapacitySource {
+    pub(super) fn storage_policy<'a>(
+        &'a self,
+        operands: &mut Vec<&'a FieldOrigin>,
+    ) -> Option<&'a SourcedValue<bool>> {
+        operands.push(self.record_index.origin());
+        let selection = self.storage.as_ref()?;
+        operands.push(&selection.identity);
+        selection.ordinary.as_ref()
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct StorageSelection {
+    pub(super) identity: FieldOrigin,
+    pub(super) ordinary: Option<SourcedValue<bool>>,
+}
+
+fn storage_selection<'source>(
+    input: &OriginalCatalogInput<'_, 'source>,
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+) -> Result<StorageSelection, CatalogError> {
+    let context = input.record_context(record)?;
+    let mut selectors = vec![
+        context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
+        context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
+    ];
+    let ordinary = ordinary_policy(input, record, tree, fields, |other| {
+        selectors.push(
+            input
+                .record_context(&other)?
+                .observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
+        );
+        Ok(())
+    })?;
+    Ok(StorageSelection {
+        identity: fields.sources().origin(&selectors, true),
+        ordinary,
+    })
+}
+
+pub(super) fn ordinary_policy<'source>(
+    input: &OriginalCatalogInput<'_, 'source>,
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    duplicate: impl FnOnce(Record<'_>) -> Result<(), CatalogError>,
+) -> Result<Option<SourcedValue<bool>>, CatalogError> {
+    if let Some(other) = input.forge().records_by_guid(record.guid()).nth(1) {
+        duplicate(other)?;
+        return Ok(None);
+    }
+    if tree.type_name() != inventory_container_definition::SOURCE_TYPE {
+        return Ok(None);
+    }
+    inventory_container_definition::storage_policy(input, record, fields).map(Some)
 }
 
 #[derive(Debug)]

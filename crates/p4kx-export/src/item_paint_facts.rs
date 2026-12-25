@@ -61,13 +61,16 @@ impl<'source> ItemPaintFacts<'source> {
 }
 
 pub(super) fn read_cell<T>(value: &SourcedValue<T>) -> bool {
-    value.origin().source_set_complete()
-        && matches!(
-            value.state(),
-            SourceValueState::Present | SourceValueState::Absent | SourceValueState::Null
-        )
+    value.origin().source_set_complete() && readable(value)
 }
 
-fn words(value: Option<&str>) -> Vec<&str> {
+pub(super) const fn readable<T>(value: &SourcedValue<T>) -> bool {
+    matches!(
+        value.state(),
+        SourceValueState::Present | SourceValueState::Absent | SourceValueState::Null
+    )
+}
+
+pub(super) fn words(value: Option<&str>) -> Vec<&str> {
     value.map_or_default(|tags| tags.split_whitespace().collect())
 }

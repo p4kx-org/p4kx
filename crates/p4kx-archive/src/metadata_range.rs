@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroU32;
+
 use crate::format_error::FormatError;
 
 /// A checked half-open range relative to its immediately owning Archive source.
@@ -8,6 +10,24 @@ use crate::format_error::FormatError;
 pub struct MetadataRange {
     offset: u64,
     len: u64,
+}
+
+/// The checked ZIP directory record and any matching local flag word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ZipRecordCoordinates {
+    offset: u64,
+    len: NonZeroU32,
+    pub(crate) local_flags: Option<NonZeroU32>,
+}
+
+impl ZipRecordCoordinates {
+    #[must_use]
+    pub(crate) const fn record_range(self) -> MetadataRange {
+        MetadataRange {
+            offset: self.offset,
+            len: self.len.get() as u64,
+        }
+    }
 }
 
 impl MetadataRange {
@@ -31,6 +51,19 @@ impl MetadataRange {
             ));
         }
         Ok(Self { offset, len })
+    }
+
+    pub(crate) fn zip_coordinates(self) -> Result<ZipRecordCoordinates, FormatError> {
+        // A ZIP record has a fixed header and three u16-sized variable fields.
+        let len = u32::try_from(self.len)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| FormatError::corrupt(self.offset, "invalid ZIP record length"))?;
+        Ok(ZipRecordCoordinates {
+            offset: self.offset,
+            len,
+            local_flags: None,
+        })
     }
 
     /// Returns the owning-source offset, without a backing-file coordinate conversion.

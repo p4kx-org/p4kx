@@ -4,7 +4,7 @@
 use std::convert::Infallible;
 use std::error::Error;
 
-use p4kx_extraction::{Archive, CancelToken, SourceEncryption, TextureMemberKeys};
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus, SourceEncryption, TextureMemberKeys};
 use p4kx_testkit::{
     self, ArchiveBuilder, DataForgeBuilder, TestContainer, TestEntry, TestRecord, TestStruct,
 };
@@ -12,10 +12,14 @@ use p4kx_testkit::{
 use crate::CatalogError;
 use crate::catalog_queries::loot::{self, HarvestPlacementLink};
 use crate::catalog_queries::particle_libraries::{self, ParticleLibrarySelection};
-use crate::catalog_queries::{AssetReadError, terrain};
+use crate::catalog_queries::{ArchiveValuesOnly, AssetReadError, terrain};
 
 #[path = "harvest_placement_marker_tests.rs"]
 mod harvest_markers;
+#[path = "harvest_placement_values_tests.rs"]
+mod harvest_values;
+#[path = "material_surface_read_tests.rs"]
+mod material_surfaces;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -39,6 +43,21 @@ fn material_slots_keep_original_positions_and_distinct_empty_values() -> TestRes
         result.encryption,
         SourceEncryption::Encrypted,
         "document marker"
+    );
+    let view = ArchiveValuesOnly::new(&archive);
+    let values = view.read_material_surfaces(0, None)?;
+    assert_eq!(values.materials, result.materials, "ordered declarations");
+    assert_eq!(values.entry_index, result.entry_index, "physical index");
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "material evidence"
+    );
+    assert!(
+        matches!(
+            view.read_material_surfaces(1, None),
+            Err(AssetReadError::Entry(1))
+        ),
+        "invalid material Entry"
     );
     let [root, proxy, visible] = result.materials.as_slice() else {
         return Err("expected three declarations".into());

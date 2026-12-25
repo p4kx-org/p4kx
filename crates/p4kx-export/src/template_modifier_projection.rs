@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRole, SourceValue, SourcedValue, Value};
+use p4kx_extraction::{SourcedValue, Value};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::catalog_read::original::OriginalValuePart;
 use crate::record_read::ReadError;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldCapture;
@@ -77,15 +76,7 @@ fn read_selected<'fields, 'scope, 'read, 'source>(
         } else {
             recognized(modifier)?;
         }
-        let mut interpreted = modifier.bind(
-            OriginalValuePart::ConcreteType,
-            SourceValue::Present(kind),
-            SourceUseRole::Selector,
-            true,
-        )?;
-        interpreted.contribute(
-            modifier.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?,
-        );
+        let interpreted = modifier.type_meaning(kind)?;
         let kiosk_terms = if matches!(kind, Some(TemplateModifierKind::ShipKioskFilter))
             && let Some(filter) = fields.selected_struct(modifier, "kioskFilterType")?
             && let Some((_, terms)) = fields.field(Some(filter), "terms")?
@@ -100,7 +91,7 @@ fn read_selected<'fields, 'scope, 'read, 'source>(
         };
         rows.push(TemplateModifierProjection {
             source: members.value_ref(modifier)?,
-            kind: interpreted.into_cell(fields.sources()),
+            kind: interpreted,
             kiosk_terms,
         });
     }

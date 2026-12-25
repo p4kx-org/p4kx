@@ -1,22 +1,78 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use super::read::Lookup;
+use super::read::{self, Evidence, Lookup, LookupKey, Reader};
 use super::test_fixture as fixture;
 use super::{Grants, Requirements};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::build::original_input::test_support::{self, TestResult};
-use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
 use crate::guid_text::CatalogGuid;
 use crate::mission_generator::entries as mission_generator_entries;
 use crate::record_fields::identity;
-use p4kx_extraction::{Guid, Record, SourceInventory, SourceLocation, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, Guid, Record, SourceEvidenceError, SourceInventory, SourceLocation, SourceUses,
+    SourcedValue, Value,
+};
 
 #[derive(Default)]
 struct Survey {
     lookup: Option<Lookup>,
     candidates: Vec<(u32, String, Option<Guid>)>,
     skipped: usize,
+}
+
+#[test]
+fn positive_intro_lookup_skips_selectors_and_rejects_foreign_inventories() -> TestResult {
+    let bytes = fixture::database(false, false);
+    let sources = || SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&bytes, sources(), |input| {
+        let record = input.forge().record(1).ok_or("the selected owner")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let fields = OriginalFlowFields::read(&scope, None)?;
+        let fact = fields
+            .facts()
+            .iter()
+            .find(|fact| matches!(fact.value(), Value::Reference(_)))
+            .ok_or("the authored intro prerequisite")?;
+        let before = OriginalValueFact::observation_count();
+        let tag = read::tag(fact, &mut Evidence::default())?.ok_or("a positive intro tag")?;
+        let lookup = tag.lookup(&Reader::new(&fields))?;
+        assert_eq!(
+            lookup.key,
+            LookupKey::Tag(lookup.guid),
+            "the grant table can reuse results for one tag"
+        );
+        assert_eq!(
+            OriginalValueFact::observation_count(),
+            before,
+            "positive intro references need no optional selectors"
+        );
+        let mut grants = Grants::new(input.origins());
+        let outside = input.forge().record(2).ok_or("the outside grant owner")?;
+        survey_record(&outside, input, &mut grants, &mut Survey::default())?;
+        let mut resolver = grants.resolver();
+        let result = resolver.grants(&lookup)?;
+        assert_eq!(
+            result.value().map(Vec::len),
+            Some(1),
+            "the admitted tag resolves its outside grant"
+        );
+        test_support::with_field_sources(&bytes, sources(), |other| {
+            let mut foreign = Grants::new(other.origins()).resolver();
+            assert!(
+                matches!(
+                    foreign.grants(&lookup),
+                    Err(crate::CatalogError::SourceEvidence(
+                        SourceEvidenceError::ForeignEvidence
+                    ))
+                ),
+                "the tag alone cannot authorize a different inventory"
+            );
+            Ok(())
+        })
+    })
 }
 
 #[test]

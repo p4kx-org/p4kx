@@ -88,6 +88,33 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
     ) -> Result<LoadoutVisitSummary, E> {
+        self.visit_with_survey(selection, window, NonZeroUsize::MIN, cancel, visit)
+    }
+
+    /// Surveys Item declarations in parallel before resolving owners in parallel.
+    /// Both stages respect the requested window. Admission uses at most eight workers.
+    /// This can compete with concurrent readers and increase total CPU time.
+    ///
+    /// # Errors
+    /// Returns the errors of [`visit_loadout_owners_parallel`].
+    pub fn visit_loadout_owners_with_parallel_survey<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
+        self.visit_with_survey(selection, window, window, cancel, visit)
+    }
+
+    fn visit_with_survey<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        survey_window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
             visit_owners(
                 &Query {
@@ -98,6 +125,7 @@ impl ParsedCatalogQueries<'_> {
                 },
                 selection,
                 window,
+                survey_window,
                 visit,
             )
         })
@@ -115,22 +143,56 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
     query: &Query<'_>,
     inputs: &ResolverInputs<'_>,
     texts: &Texts<'_>,
-    mut ordered: impl Iterator<Item = Wanted>,
+    ordered: impl Iterator<Item = Wanted>,
     window: NonZeroUsize,
     summary: &mut LoadoutVisitSummary,
     delivery: Delivery<'_, impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>>,
 ) -> Result<(), E> {
     let visit = delivery.visit;
-    #[cfg(feature = "verification")]
-    let mut report = delivery.report;
+    ordered_windows(
+        query,
+        #[cfg(feature = "verification")]
+        inputs,
+        ordered,
+        window,
+        |want| {
+            let mut coverage = CatalogRecordCoverage::default();
+            let owner = read_owner(query, inputs, texts, want, &mut coverage)?;
+            Ok((owner, coverage))
+        },
+        |_, (owner, coverage)| {
+            merge_coverage(&mut summary.coverage, coverage);
+            summary.deliver(&owner, visit)
+        },
+        #[cfg(feature = "verification")]
+        delivery.report,
+    )
+}
+
+pub(in super::super) fn ordered_windows<T: Send, E: From<CatalogError>>(
+    query: &Query<'_>,
+    #[cfg(feature = "verification")] inputs: &ResolverInputs<'_>,
+    mut ordered: impl Iterator<Item = Wanted>,
+    window: NonZeroUsize,
+    read: impl Fn(Wanted) -> Result<T, CatalogError> + Sync,
+    mut deliver: impl FnMut(Wanted, T) -> Result<(), E>,
+    #[cfg(feature = "verification")] mut report: Option<
+        &mut dyn FnMut(super::super::profile::LoadoutWindow),
+    >,
+) -> Result<(), E> {
+    let read = |want| {
+        checkpoint(query.cancel)?;
+        read(want)
+    };
+    let mut deliver = |want, row| {
+        checkpoint(query.cancel)?;
+        deliver(want, row)
+    };
     if window == NonZeroUsize::MIN || rayon::current_num_threads() == 1 {
         for want in ordered {
-            checkpoint(query.cancel)?;
             #[cfg(feature = "verification")]
             let start = inputs.timings.start();
-            let snapshot = read_owner(query, inputs, texts, want, &mut summary.coverage)?;
-            checkpoint(query.cancel)?;
-            summary.deliver(&snapshot, visit)?;
+            deliver(want, read(want)?)?;
             #[cfg(feature = "verification")]
             inputs
                 .timings
@@ -151,22 +213,15 @@ pub(in super::super) fn deliver<E: From<CatalogError>>(
         let start = inputs.timings.start();
         batch
             .par_iter()
-            .map(|&want| {
-                checkpoint(query.cancel)?;
-                let mut coverage = CatalogRecordCoverage::default();
-                let owner = read_owner(query, inputs, texts, want, &mut coverage)?;
-                Ok::<_, CatalogError>((owner, coverage))
-            })
+            .copied()
+            .map(&read)
             .collect_into_vec(&mut results);
         #[expect(
             clippy::iter_with_drain,
-            reason = "Each window reuses the result allocation"
+            reason = "The next window reuses the result allocation"
         )]
-        for result in results.drain(..) {
-            let (owner, coverage) = result?;
-            checkpoint(query.cancel)?;
-            merge_coverage(&mut summary.coverage, coverage);
-            summary.deliver(&owner, visit)?;
+        for (&want, result) in batch.iter().zip(results.drain(..)) {
+            deliver(want, result?)?;
         }
         #[cfg(feature = "verification")]
         inputs

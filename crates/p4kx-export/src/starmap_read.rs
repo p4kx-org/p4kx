@@ -36,7 +36,7 @@ pub(crate) enum DescriptorPayload {
 }
 
 pub(crate) struct DescriptorSurveyRead<'survey> {
-    pub(crate) inputs: &'survey mut DescriptorInputs,
+    pub(crate) inputs: Option<&'survey mut DescriptorInputs>,
     pub(crate) cancel: Option<&'survey CancelToken>,
 }
 
@@ -89,8 +89,8 @@ pub(crate) fn main_xml_with_survey(
     let container = match container_read::open(archive, socpak) {
         Ok(container) => container,
         Err(error) => {
-            if let Some(survey) = survey {
-                survey.inputs.payload = Some(DescriptorPayload::Attempted(attempt));
+            if let Some(inputs) = survey.and_then(|request| request.inputs) {
+                inputs.payload = Some(DescriptorPayload::Attempted(attempt));
             }
             source.record(ledger, Kind::StarmapObjects, SourceDisposition::ReadFailed);
             return Ok(Err(format!("cannot be opened as a container: {error:#}")));
@@ -111,8 +111,11 @@ fn read_main(
     mut survey: Option<DescriptorSurveyRead<'_>>,
 ) -> Result<Result<MainXml, String>, CatalogError> {
     let selected = selected_xml(&container, socpak);
-    if let Some(survey) = &mut survey {
-        survey.inputs.directory =
+    if let Some(inputs) = survey
+        .as_mut()
+        .and_then(|request| request.inputs.as_deref_mut())
+    {
+        inputs.directory =
             container_read::observe_container_directory(&container, capture.source_uses())?;
     }
     let (xml, fallback) = match selected {
@@ -181,7 +184,10 @@ fn read_descriptor(
         survey.cancel,
     )?;
     if let Err(EntryReadError::Open(_) | EntryReadError::Read(_)) = &read {
-        survey.inputs.payload = Some(DescriptorPayload::Attempted(receipt.payload_attempt()?));
+        let attempt = receipt.payload_attempt()?;
+        if let Some(inputs) = survey.inputs {
+            inputs.payload = Some(DescriptorPayload::Attempted(attempt));
+        }
     }
     Ok(read)
 }

@@ -37,12 +37,20 @@ pub(crate) struct EntityLink {
     pub(crate) malformed_config: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Projection {
+    #[default]
+    Document,
+    SelectedLink,
+}
+
 /// An entity link paired privately to its selected original attributes.
 pub(crate) struct CapturedEntityLink {
     value: EntityLink,
     selected: Option<AuthoredEntryPath>,
     selected_config: Option<AuthoredEntryPath>,
     has_container_attribute: bool,
+    repeated_attribute: bool,
     survey: Option<SourceUse>,
     original: Option<documents::CapturedDocument>,
     original_complete: bool,
@@ -80,6 +88,9 @@ impl CapturedEntityLink {
             .as_ref()
             .ok_or(ExportAccountingError::UnboundHealthSubject)?
             .retain_in(capture)?;
+        if capture.source_uses().evidence_mode() == p4kx_extraction::EvidenceMode::ValuesOnly {
+            return Ok(capture.source_uses().origin(&[], false));
+        }
         let (_, mut inputs, complete) = original.into_parts();
         inputs.push(self.placement_survey()?.clone());
         Ok(capture
@@ -92,7 +103,12 @@ impl CapturedEntityLink {
 #[cfg(test)]
 pub(crate) fn read(bytes: &[u8]) -> Result<EntityLink, XmlError> {
     let document = Document::parse(bytes)?;
-    let result = link_below(document.root(), || Ok(()), |_, _| Ok::<_, Infallible>(None));
+    let result = link_below(
+        document.root(),
+        Projection::Document,
+        || Ok(()),
+        |_, _| Ok::<_, Infallible>(None),
+    );
     Ok(match result {
         Ok(link) => link.value,
         Err(never) => match never {},
@@ -105,12 +121,13 @@ pub(crate) fn read_original(
     capture: &EntryCapture<'_>,
     cancel: Option<&CancelToken>,
     census: Option<&mut Vec<SourceUse>>,
+    projection: Projection,
 ) -> Result<Result<CapturedEntityLink, XmlError>, CatalogError> {
     let document = match EntryXml::parse(read, capture)? {
         Ok(document) => document,
         Err(error) => return Ok(Err(error)),
     };
-    let link = read_document(&document, cancel)?;
+    let link = read_document(&document, cancel, projection)?;
     if let Some(census) = census
         && link.original_complete()
     {
@@ -126,9 +143,11 @@ pub(crate) fn read_original(
 fn read_document(
     document: &EntryXml<'_, '_, '_>,
     cancel: Option<&CancelToken>,
+    projection: Projection,
 ) -> Result<CapturedEntityLink, CatalogError> {
     let mut link = link_below(
         document.root(),
+        projection,
         || checkpoint(cancel),
         |node, ordinal| document.attribute_at(node, ordinal),
     )?;
@@ -137,10 +156,15 @@ fn read_document(
     {
         return Err(ExportAccountingError::UnboundHealthSubject.into());
     }
-    if link.has_container_attribute {
+    if link.has_container_attribute
+        && (projection == Projection::Document || link.repeated_attribute)
+    {
         link.original = documents::capture(document, cancel)?;
     }
-    if link.value.config.is_some() {
+    if link.value.config.is_some()
+        && document.capture().source_uses().evidence_mode()
+            == p4kx_extraction::EvidenceMode::Checked
+    {
         link.survey = Some(document.document_source()?);
     }
     link.original_complete = !document.is_lossy();
@@ -158,6 +182,7 @@ fn container_attribute<'document>(node: impl Node<'document>) -> Option<(usize, 
 
 fn link_below<'document, N: Node<'document>, E>(
     root: N,
+    projection: Projection,
     mut checkpoint: impl FnMut() -> Result<(), E>,
     mut capture_attribute: impl FnMut(N, usize) -> Result<Option<AuthoredEntryPath>, E>,
 ) -> Result<CapturedEntityLink, E> {
@@ -166,6 +191,7 @@ fn link_below<'document, N: Node<'document>, E>(
         selected: None,
         selected_config: None,
         has_container_attribute: false,
+        repeated_attribute: false,
         survey: None,
         original: None,
         original_complete: true,
@@ -175,6 +201,13 @@ fn link_below<'document, N: Node<'document>, E>(
         checkpoint()?;
         if let Some((ordinal, path)) = container_attribute(node) {
             link.has_container_attribute = true;
+            if projection == Projection::SelectedLink {
+                // Multiple aliases on a single node need the full attribute-order check.
+                link.repeated_attribute |= node
+                    .attributes()
+                    .skip(ordinal + 1)
+                    .any(|(name, _)| name.eq_ignore_ascii_case(CONTAINER_ATTRIBUTE));
+            }
             if !path.is_empty() {
                 match link.value.container.as_deref() {
                     None => {
@@ -241,6 +274,7 @@ mod tests {
         let mut visited = 0;
         let result = link_below(
             document.root(),
+            Projection::SelectedLink,
             || checkpoint(Some(&cancel)),
             |_, _| {
                 visited += 1;

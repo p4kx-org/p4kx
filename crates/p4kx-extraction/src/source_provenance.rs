@@ -15,6 +15,8 @@ mod default_material_receipt;
 mod entity_material_effects;
 #[path = "entry_directory_origins.rs"]
 mod entry_directory_origins;
+#[path = "evidence_mode.rs"]
+mod evidence;
 #[path = "glb_mesh_origins.rs"]
 mod glb_mesh_origins;
 #[path = "glb_primitive_origins.rs"]
@@ -41,12 +43,14 @@ mod sourced_value_seed;
 mod xml_render_origins;
 
 pub use self::canvas_bindings::{
-    BindingDeclarations, CanvasBindings, CanvasBindingsError, CanvasFields, StyleBindings,
-    StyleFields, style_record_index,
+    BindingDeclarations, BindingValues, CanvasBindings, CanvasBindingsError, CanvasFields,
+    StyleBindings, StyleFields, style_record_index,
 };
 pub use self::entity_material_effects::{
-    EntityMaterialEffects, EntityMaterialEffectsComponent, EntityMaterialEffectsError,
+    EntityMaterialEffectValues, EntityMaterialEffects, EntityMaterialEffectsComponent,
+    EntityMaterialEffectsError,
 };
+pub use self::evidence::{Assessment, EvidenceMode, EvidenceStatus};
 pub use self::mode::ProvenanceMode;
 pub use self::observed_tag_tree::{ObservedTagTree, TagPathOrigins};
 pub use self::origin_applicability::OriginApplicability;
@@ -55,15 +59,15 @@ pub use self::record_json_location::RecordJsonLocation;
 pub use self::sourced_value_seed::SourcedValueSeed;
 pub use self::xml_render_origins::{XmlRenderOrigin, XmlRenderOrigins};
 pub use crate::animation_sources::{
-    AnimationFlagRun, ArchiveAnimationAdmission, ArchiveAnimationRead, ArchiveClipEvidence,
-    ArchiveModelAnimationSummary, ArchiveModelAnimations, ArchivePositionedAnimation,
-    PositionedUnreadAnimation,
+    AnimationFlagRun, ArchiveAnimationAdmission, ArchiveAnimationRead, ArchiveAnimationValues,
+    ArchiveClipEvidence, ArchiveModelAnimationSummary, ArchiveModelAnimations,
+    ArchivePositionedAnimation, PositionedUnreadAnimation,
 };
 pub use crate::chunk_source::{ChunkDumpMode, ChunkDumpPayload, PreparedChunk};
 pub use crate::cryxml_field_uses::CryXmlFieldUses;
 pub use crate::field_origin::{FieldOrigin, SharedFieldOrigin};
 pub use crate::field_origin_seed::FieldOriginSeed;
-pub use crate::field_origins::{FieldOrigins, FieldOriginsError};
+pub use crate::field_origins::{FieldOrigins, FieldOriginsError, FieldPathPool};
 pub use crate::field_origins_seed::FieldOriginsSeed;
 pub use crate::field_path::{FieldPath, FieldPathError};
 pub use crate::field_path_seed::FieldPathSeed;

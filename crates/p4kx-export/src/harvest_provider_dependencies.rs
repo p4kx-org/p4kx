@@ -75,14 +75,38 @@ pub struct HarvestMiningParams {
     pub global_params: RecordLink,
 }
 
+impl HarvestMiningParams {
+    fn has_failed_link(&self) -> bool {
+        [&self.composition, &self.global_params]
+            .into_iter()
+            .any(|link| {
+                matches!(
+                    link.state(),
+                    SourceValueState::Unreadable
+                        | SourceValueState::Invalid
+                        | SourceValueState::Unsupported
+                )
+            })
+    }
+}
+
 /// Intrinsic entity bodies admitted within a single projection input.
 #[derive(Default)]
 pub(crate) struct ProviderDependencies {
     mineables: Mutex<HashMap<u32, Arc<SourcedValue<HarvestMiningParams>>>>,
     unreadable: Mutex<BTreeSet<String>>,
+    omit_warnings: bool,
 }
 
 impl ProviderDependencies {
+    #[must_use]
+    pub(crate) fn for_rows() -> Self {
+        Self {
+            omit_warnings: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn unreadable_count(&self) -> Result<usize, CatalogError> {
         Ok(export_evidence_lock::lock(&self.unreadable)?.len())
     }
@@ -96,8 +120,10 @@ impl ProviderDependencies {
         )
     }
 
-    fn unreadable(&self, source: String) -> Result<(), CatalogError> {
-        export_evidence_lock::lock(&self.unreadable)?.insert(source);
+    fn unreadable(&self, source: impl FnOnce() -> String) -> Result<(), CatalogError> {
+        if !self.omit_warnings {
+            export_evidence_lock::lock(&self.unreadable)?.insert(source());
+        }
         Ok(())
     }
     pub(super) fn select<'source>(
@@ -120,9 +146,9 @@ impl ProviderDependencies {
         if entity_record_index.state() == SourceValueState::Unreadable
             && let Some(&index) = preset_record_index.value()
         {
-            self.unreadable(format!(
-                "HarvestablePreset Record {index} cannot resolve its entity"
-            ))?;
+            self.unreadable(|| {
+                format!("HarvestablePreset Record {index} cannot resolve its entity")
+            })?;
         }
         let entity = self.entity(forge, input, &entity_record_index, cancel)?;
         Ok((
@@ -169,7 +195,10 @@ impl ProviderDependencies {
         Ok(source.value_with_origins(
             SourceValue::Present(HarvestEntity {
                 record_index: selected.clone(),
-                guid: bind(source, &guid, &route)?,
+                guid: source.value_with_origins(
+                    SourceValue::Present(record.guid()),
+                    &[selected.origin(), guid.origin()],
+                )?,
                 mining_params,
             }),
             &route,
@@ -196,7 +225,7 @@ impl ProviderDependencies {
             .record(index)
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let found = if let Ok(tree) = TreeBuilder::new().build(&record) {
-            let admission = RecordObservation::capture(input, &record)?;
+            let admission = RecordObservation::project(input, &record)?;
             let (observed, details) = PreparedDefinition::read_original(
                 &tree,
                 input,
@@ -212,14 +241,24 @@ impl ProviderDependencies {
                     })
                 },
             )?;
-            if !details.is_empty() {
-                self.unreadable(format!(
-                    "entity Record {index} has unreadable mining parameter fields"
-                ))?;
+            let parameters = observed.into_definition();
+            let failed = if self.omit_warnings {
+                false
+            } else if input.collects_field_diagnostics() {
+                !details.is_empty()
+            } else {
+                parameters
+                    .value()
+                    .is_some_and(HarvestMiningParams::has_failed_link)
+            };
+            if failed {
+                self.unreadable(|| {
+                    format!("entity Record {index} has unreadable mining parameter fields")
+                })?;
             }
-            observed.into_definition()
+            parameters
         } else {
-            self.unreadable(format!("entity Record {index} cannot be read"))?;
+            self.unreadable(|| format!("entity Record {index} cannot be read"))?;
             input
                 .origins()
                 .uses
@@ -260,6 +299,12 @@ fn preset_name<'source>(
             )
         },
     );
+    if !input.collects_evidence() {
+        if !complete {
+            context.observe_header(RecordHeaderField::RecordName, name_role)?;
+        }
+        return Ok(source.value_with_origins(state, &[selected.origin()])?);
+    }
     let fields = [
         context.observe_header(RecordHeaderField::RecordName, name_role)?,
         context.observe_header(RecordHeaderField::SourceType, SourceUseRole::Selector)?,
@@ -271,21 +316,20 @@ fn preset_name<'source>(
 fn bind<T: Clone>(
     source: &SourceUses,
     value: &SourcedValue<T>,
-    parents: &[&FieldOrigin],
+    parents: &[&FieldOrigin; 2],
 ) -> Result<SourcedValue<T>, CatalogError> {
     let state = match value.value() {
         Some(value) => SourceValue::Present(value.clone()),
         None => missing(value.state())?,
     };
-    let mut origins = parents.to_vec();
-    origins.push(value.origin());
-    Ok(source.value_with_origins(state, &origins)?)
+    let [route, component] = *parents;
+    Ok(source.value_with_origins(state, &[route, component, value.origin()])?)
 }
 
 fn bind_link(
     source: &SourceUses,
     value: &RecordLink,
-    parents: &[&FieldOrigin],
+    parents: &[&FieldOrigin; 2],
 ) -> Result<RecordLink, CatalogError> {
     let state = match value.value() {
         Some(link) => SourceValue::Present(Box::new(CatalogRecordReference {
@@ -297,7 +341,6 @@ fn bind_link(
         })),
         None => missing(value.state())?,
     };
-    let mut origins = parents.to_vec();
-    origins.push(value.origin());
-    Ok(source.value_with_origins(state, &origins)?)
+    let [route, component] = *parents;
+    Ok(source.value_with_origins(state, &[route, component, value.origin()])?)
 }

@@ -19,6 +19,9 @@ use crate::sdk_fixture_catalogs::assert_marker_inventory;
 #[path = "equipment_item_query_owner_groups.rs"]
 mod owner_groups;
 
+#[path = "equipment_definition_visit_values.rs"]
+mod owner_values;
+
 #[test]
 fn item_definition_query_getters_match_complete_canonical_cells_for_all_origin_states() -> TestResult
 {

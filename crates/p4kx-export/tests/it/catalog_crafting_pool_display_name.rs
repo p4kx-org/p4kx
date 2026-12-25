@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::crafting::{self, BlueprintPoolDefinition};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_extraction::{Archive, Language, LocalizationSet};
+use p4kx_extraction::{Archive, EvidenceStatus, Language, LocalizationSet};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
@@ -15,9 +15,10 @@ use serde_json::Value;
 
 use super::{TestResult, canonical, visit_definition, wire_row};
 use crate::canonical_header::wire::Wire;
-use crate::commodity_v3_fixture::text_row;
+use crate::commodity_v3_fixture::{self as common, DcbOrigin, text_row};
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values;
 
 const POOL_TYPE: &str = "BlueprintPoolRecord";
 const DISPLAY_KEY: &str = "@pool_display";
@@ -198,4 +199,66 @@ fn localized_pool_snapshot_matches_the_marker_text_table() -> TestResult {
         },
     )??;
     Ok(())
+}
+
+#[test]
+fn localized_pool_values_do_not_mix_locale_policies() -> TestResult {
+    let (_folder, archive) = named_pool_archive()?;
+    let languages = CatalogLanguageSelection::Selected(&[Language::English]);
+    let session = CatalogQuerySession::open(&archive, languages, None)?;
+    let all = CatalogRecordSelection::All;
+    session.with_localized_queries(None, |parsed| -> TestResult {
+        parsed.with_localized_blueprint_pools(all, None, |checked| -> TestResult {
+            parsed.values_only().with_localized_blueprint_pools(
+                all,
+                None,
+                |values| -> TestResult {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "localized status"
+                    );
+                    sdk_marker_values::check(checked.rows(), &values.rows)?;
+                    sdk_marker_values::check(checked.game_texts(), &values.game_texts)?;
+                    let [row] = values.rows.as_slice() else {
+                        return Err("one localized pool".into());
+                    };
+                    let name = row
+                        .blueprint_pool_display_name()
+                        .value()
+                        .ok_or("protected key")?;
+                    assert!(values.game_text(name).is_some(), "pool name resolves");
+                    Ok(())
+                },
+            )?
+        })??;
+        parsed.with_blueprint_pools(all, None, |checked| -> TestResult {
+            parsed
+                .values_only()
+                .with_blueprint_pools(all, None, |values| {
+                    sdk_marker_values::check(checked.game_texts(), &values.game_texts)
+                })?
+        })?
+    })?;
+    Ok(())
+}
+
+#[test]
+fn values_retain_alias_weights_and_number_tokens() -> TestResult {
+    let (_folder, archive) = common::open(&super::database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let all = CatalogRecordSelection::All;
+    let parsed = session.parsed(None)?;
+    parsed.with_blueprint_pools(all, None, |checked| -> TestResult {
+        parsed
+            .values_only()
+            .with_blueprint_pools(all, None, |values| -> TestResult {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "pool status"
+                );
+                sdk_marker_values::check(checked.rows(), &values.rows)?;
+                sdk_marker_values::check(checked.weights(), &values.weights)
+            })?
+    })?
 }

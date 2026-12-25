@@ -6,6 +6,7 @@ use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value}
 use super::{Fact, Observed};
 use crate::CatalogError;
 use crate::catalog_read::original::OriginalValuePart;
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::source_fields::FieldError;
 
 #[derive(Clone, Copy)]
@@ -93,7 +94,7 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
                 "a nullable Enum array",
                 notes,
                 |index, element, notes| {
-                    let state = self.enum_state(&format!("{name}[{index}]"), element, notes)?;
+                    let state = self.enum_state((name, index), element, notes)?;
                     let role = enum_role(&state);
                     self.bind_field(element, OriginalValuePart::Value, state, role)
                 },
@@ -127,7 +128,12 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         self.read_declared_value(
             fact,
             expected.as_slice(),
-            (declared, fact.declaration_selectors(declaration)?),
+            (
+                declared,
+                declaration
+                    .map(|used| fact.declaration_selectors(used))
+                    .transpose()?,
+            ),
             notes,
             |notes| {
                 let state = read(notes)?;
@@ -140,9 +146,9 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         )
     }
 
-    fn enum_state(
+    fn enum_state<'name>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &Fact<'scope, 'read, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<SourceValue<&'source str>, CatalogError> {

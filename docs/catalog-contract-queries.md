@@ -60,7 +60,25 @@ free functions from `catalog_queries::contract_locations`.
   selections. Distinct query GUIDs can recur across owners. Commit staged
   consumer output only after success, including the final Archive check.
 
-On the two measured Builds the batch read every owner in under three seconds.
+On a parsed view, `parsed.values_only().with_contract_location_queries` and
+`parsed.values_only().visit_contract_location_queries` use the same selectors
+and owner admission rules. The single-owner callback receives an owned
+`ContractLocationValues`. A batch callback borrows one at a time and the
+visit returns `ContractLocationValueSummary` with the same delivery totals in
+`counts`. Its `evidence` is `unassessed` even for an empty batch.
+Each `ContractLocationValueOccurrence`
+pairs the original `value_ordinal` with the plain `query_guid` of its row.
+Repeated occurrences keep their distinct ordinals.
+
+Check `selection` for unreadable headers or bodies and `failures` for
+property or tag errors. An owner that requests a cached tag survey receives
+the same survey failures as the first requester. Each result reports
+`evidence` as `unassessed`. The query omits field attribution, the source
+inventory and dependency assessment. Empty diagnostics cannot establish
+complete dependencies or unencrypted inputs. Use the checked methods when
+you need those assessments.
+
+On the two measured Builds the checked batch read every owner in under three seconds.
 See the [paired timings and memory bounds](catalog-sdk-comparisons.md#batch-and-individual-mission-location-reads).
 A session that detects an Archive change stops delivering snapshots even if the
 original Build file is restored. Open a new session and retry before publishing.

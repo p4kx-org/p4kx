@@ -3,6 +3,10 @@
 
 //! Selects loadout roots and prepares resolver inputs in catalog order.
 
+use std::num::NonZeroUsize;
+
+use p4kx_assembly::LoadoutRecordCache;
+
 use super::read::{Query, ResolverInputs};
 use super::{LoadoutOwnerSelection, LoadoutVisitSummary, scope};
 use crate::CatalogError;
@@ -10,9 +14,36 @@ use crate::catalog_queries::CatalogRecordSelection;
 use crate::loadout::{Wanted, resolution};
 use crate::texts::{TextSources, Texts};
 
+pub(super) const fn seed_trees(selection: LoadoutOwnerSelection<'_>) -> bool {
+    matches!(
+        selection,
+        LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
+            | LoadoutOwnerSelection::RecordIndices(_)
+    )
+}
+
+pub(super) fn value_scope<'source>(
+    query: &Query<'source>,
+    selection: LoadoutOwnerSelection<'_>,
+    survey: NonZeroUsize,
+) -> Result<(scope::VisitScope, LoadoutRecordCache<'source>), CatalogError> {
+    let mut records = ResolverInputs::visit_record_cache(query.forge);
+    let mut scope = scope::admit(
+        query.forge,
+        selection,
+        query.cancel,
+        survey,
+        seed_trees(selection).then_some(&mut records),
+    )?
+    .selected;
+    scope::finish_coverage(&mut scope.owners.coverage);
+    Ok((scope, records))
+}
+
 pub(super) fn with_ordered_roots<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
     deliver: impl FnOnce(
         &ResolverInputs<'_>,
         &Texts<'_>,
@@ -23,6 +54,7 @@ pub(super) fn with_ordered_roots<E: From<CatalogError>>(
     with_profiled_roots(
         query,
         selection,
+        window,
         #[cfg(feature = "verification")]
         None,
         deliver,
@@ -32,6 +64,7 @@ pub(super) fn with_ordered_roots<E: From<CatalogError>>(
 pub(super) fn with_profiled_roots<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
     #[cfg(feature = "verification")] mode: Option<super::profile::SeedMode>,
     deliver: impl FnOnce(
         &ResolverInputs<'_>,
@@ -45,22 +78,23 @@ pub(super) fn with_profiled_roots<E: From<CatalogError>>(
     if mode.is_some() {
         let _initial = records.take_read_counts();
     }
-    let mut has_seeds = false;
-    let seed_item_trees = matches!(
-        selection,
-        LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
-            | LoadoutOwnerSelection::RecordIndices(_)
-    );
+    let seed_item_trees = seed_trees(selection);
     #[cfg(feature = "verification")]
     let seed_item_trees = seed_item_trees && mode != Some(super::profile::SeedMode::Disabled);
+    let scope::Admission {
+        selected,
+        has_seeds,
+    } = scope::admit(
+        query.forge,
+        selection,
+        query.cancel,
+        window,
+        seed_item_trees.then_some(&mut records),
+    )?;
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         missing_record_indices,
-    } = scope::read_visit(query.forge, selection, query.cancel, |tree| {
-        if seed_item_trees {
-            has_seeds |= records.try_seed(tree);
-        }
-    })?;
+    } = selected;
     let mut summary = LoadoutVisitSummary {
         coverage,
         missing_record_indices,

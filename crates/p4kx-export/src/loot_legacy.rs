@@ -137,9 +137,10 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
         if !matches!(array.value(), Value::Array(_)) {
             return self.cell(array, |_| Ok(None));
         }
-        let mut selectors = vec![Fields::selection_use(array)?];
+        let mut selectors = Vec::new();
+        Fields::select(array, &mut selectors)?;
         for slot in self.facts.elements(array)? {
-            selectors.push(Fields::selection_use(slot)?);
+            Fields::select(slot, &mut selectors)?;
             if matches!(slot.value(), Value::Struct(fields) if fields.type_name() == STACK_SIZE) {
                 self.inspect_selector(slot, "min", &mut selectors)?;
                 self.inspect_selector(slot, "max", &mut selectors)?;
@@ -178,7 +179,7 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
         let mut rows = Vec::new();
         let mut selectors = Vec::new();
         for slot in self.facts.elements(array)? {
-            selectors.push(Fields::selection_use(slot)?);
+            Fields::select(slot, &mut selectors)?;
             if matches!(slot.value(), Value::Struct(fields) if fields.type_name() == SPAWN_WITH) {
                 rows.push(self.bind(slot, SourceValue::Present(self.spawn_with(slot)?))?);
             }

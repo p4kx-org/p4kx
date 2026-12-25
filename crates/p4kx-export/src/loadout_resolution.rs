@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use p4kx_assembly::{ArchiveFiles, Entities, LoadoutRecordReader, LoadoutResolver};
-use p4kx_extraction::{CancelToken, DataForge, SourceUses};
+use p4kx_assembly::{ArchiveFiles, Entities, EntityNode, LoadoutRecordReader, LoadoutResolver};
+use p4kx_extraction::{CancelToken, DataForge, SourceUses, SourceValue};
 
 use super::alignment::AlignmentLookup;
-use super::issue_reporting::LoadoutIssueReporting;
+use super::issue_reporting::{LoadoutIssueReporting, ReportableLoadoutIssues};
+use super::ledger::root_index::RootValues;
 use super::ledger::{Capture, CompleteInspections, ResolverRejections};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_rows::spool::checkpoint;
@@ -15,6 +16,7 @@ use crate::catalog_v3::catalog_item_alignment::ItemAlignmentRows;
 use crate::contract_loadout::{EntityKind, Loadout, LoadoutPort};
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::{self, CatalogGuid};
+use crate::loadout_owner_value::LoadoutOwnerValue;
 use crate::loadout_port::PortReader;
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
@@ -282,7 +284,41 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
             return Ok(None);
         }
     };
-    Ok(Some(Loadout {
+    Ok(Some(resolved_row(
+        want,
+        &node,
+        root,
+        ports,
+        issues,
+        reportable_issues,
+    )))
+}
+
+pub(crate) fn value_row(
+    want: Wanted,
+    node: &EntityNode,
+    sources: &SourceUses,
+    ports: Vec<LoadoutPort>,
+    issues: Vec<&'static str>,
+) -> Loadout {
+    let identity = || sources.value(SourceValue::Present(()), &[], false);
+    let root = RootValues {
+        index: sources.value(SourceValue::Present(want.record_index), &[], false),
+        guid: LoadoutOwnerValue::new(want.guid, identity()),
+        kind: LoadoutOwnerValue::new(want.kind, identity()),
+    };
+    resolved_row(want, node, root, ports, issues, None)
+}
+
+fn resolved_row(
+    want: Wanted,
+    node: &EntityNode,
+    root: RootValues,
+    ports: Vec<LoadoutPort>,
+    issues: Vec<&'static str>,
+    reportable_issues: Option<ReportableLoadoutIssues>,
+) -> Loadout {
+    Loadout {
         root_record_index: want.record_index,
         source_record_index: root.index,
         port_inventory_complete: node.issues().is_empty(),
@@ -297,5 +333,5 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         entity_kind: root.kind,
         issues,
         ports,
-    }))
+    }
 }

@@ -76,8 +76,6 @@ pub struct RoomAssociation<'source> {
     pub(super) file_use: Option<SourceUse>,
     #[serde(skip)]
     pub(super) room_offset: RoomOffset,
-    #[serde(skip)]
-    pub(super) bone_input: SourceUse,
     pub(super) resource_network_itemport_name: SourcedValue<&'source str>,
     pub(super) bone_name: SourcedValue<&'source str>,
     file_name: SourcedValue<&'source str>,
@@ -133,7 +131,6 @@ impl<'source> RoomAssociation<'source> {
             port_use: source.selector_use("resourceNetworkItemportName")?,
             file_use: source.selector_use("fileName")?,
             room_offset: source.room_offset()?,
-            bone_input: source.room_bone_input()?,
             resource_network_itemport_name,
             bone_name,
             file_name,

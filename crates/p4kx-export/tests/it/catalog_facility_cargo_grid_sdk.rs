@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{
     CapacityStatus, CargoGridOwner, CargoGridSnapshot, with_cargo_grids, with_cargo_grids_from,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
-use p4kx_extraction::{DataForgeEntry, SourceValueState};
+use p4kx_extraction::{DataForgeEntry, EvidenceMode, EvidenceStatus, SourceValueState};
 use p4kx_testkit::{
     TestCargoGridLayout, TestRecord, cargo_grid_facility_database, cargo_grid_facility_database_for,
 };
@@ -199,4 +200,97 @@ fn only_grid<'rows>(
     row.cargo_grid_fields()
         .and_then(|grid| grid.capacity())
         .ok_or_else(|| "finalized original Cargo Grid capacity".into())
+}
+
+#[test]
+fn grid_values_keep_the_reached_inventory_failure_separate_from_the_owner() -> TestResult {
+    let database = cargo_grid_facility_database_for(TestCargoGridLayout::UnreadableStorage);
+    let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    parsed
+        .values_only()
+        .with_cargo_grids(GRID, None, |values| -> TestResult {
+            assert!(
+                matches!(values.evidence, EvidenceStatus::Unassessed),
+                "explicit opt-in"
+            );
+            assert!(
+                values.selection.unreadable_bodies.is_empty(),
+                "readable physical owner"
+            );
+            let [owner] = values.rows.as_slice() else {
+                return Err("one grid owner".into());
+            };
+            assert_eq!(
+                owner.inventory_selection.unreadable_bodies,
+                [CONTAINER],
+                "physical inventory failure"
+            );
+            assert!(owner.inventory_container.is_none(), "unreadable inventory");
+            let [row] = owner.facilities.as_slice() else {
+                return Err("one grid".into());
+            };
+            let capacity = row
+                .cargo_grid_fields()
+                .and_then(|grid| grid.capacity())
+                .ok_or("capacity")?;
+            assert!(
+                matches!(capacity.status(), CapacityStatus::ContainerUnavailable),
+                "unavailable target"
+            );
+            assert_eq!(
+                capacity.scu().state(),
+                SourceValueState::Unreadable,
+                "no invented capacity"
+            );
+            assert_eq!(
+                capacity.scu().origin().evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "unassessed amount"
+            );
+            Ok(())
+        })?
+}
+
+#[test]
+fn facility_values_keep_the_same_grid_capacity_and_inventory_as_checked() -> TestResult {
+    let (_folder, archive) = common::open(&cargo_grid_facility_database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::RecordIndex(GRID);
+    parsed
+        .values_only()
+        .with_facilities(selection, None, |values| -> TestResult {
+            let [owner] = values.rows.as_slice() else {
+                return Err("one physical owner".into());
+            };
+            assert!(owner.inventory_container.is_some(), "resolved inventory");
+            let [row] = owner.facilities.as_slice() else {
+                return Err("one grid".into());
+            };
+            let amount = row
+                .cargo_grid_fields()
+                .and_then(|grid| grid.capacity())
+                .ok_or("capacity")?
+                .scu();
+            assert_eq!(
+                amount.origin().evidence_mode(),
+                EvidenceMode::ValuesOnly,
+                "unassessed amount"
+            );
+            parsed.with_cargo_grids(GRID, None, |checked| -> TestResult {
+                let original = only_grid(only_owner(&checked)?)?.scu();
+                assert!(original.value().is_some(), "verified inventory");
+                assert_eq!(original.value(), amount.value(), "same SCU");
+                assert_eq!(
+                    original.origin().contains_encrypted_source(),
+                    Some(true),
+                    "checked inside opt-in"
+                );
+                Ok(())
+            })?
+        })?
 }

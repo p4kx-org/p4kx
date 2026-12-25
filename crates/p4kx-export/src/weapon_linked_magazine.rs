@@ -110,21 +110,8 @@ impl<'source> LinkedMagazine<'source> {
             return Err(SourceEvidenceError::ForeignEvidence.into());
         }
         if let Some(second) = candidates.next() {
-            let input = reader.projection.original();
-            let mut evidence = SelectionEvidence::default();
-            for candidate in [candidate, second].into_iter().chain(candidates) {
-                fields.check_cancel()?;
-                let context = input.record_context(&candidate)?;
-                evidence
-                    .add(context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?);
-                evidence.add(
-                    context
-                        .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?,
-                );
-            }
-            return Ok(Self::AmbiguousReference(
-                evidence.into_origin(fields.sources()),
-            ));
+            let matches = [candidate, second].into_iter().chain(candidates);
+            return reader.ambiguous_reference(fields, matches);
         }
         if let Some(observed) = linked {
             reader.read_admitted(record, observed.tree, ledger)
@@ -136,6 +123,54 @@ impl<'source> LinkedMagazine<'source> {
 }
 
 impl<'source> LinkedAmmunitionReader<'_, 'source> {
+    fn ambiguous_reference(
+        &self,
+        fields: &OriginalFlowFields<'_, '_, 'source>,
+        candidates: impl Iterator<Item = Record<'source>>,
+    ) -> Result<LinkedMagazine<'source>, CatalogError> {
+        let input = self.projection.original();
+        let mut evidence = SelectionEvidence::default();
+        if input.collects_evidence() {
+            for candidate in candidates {
+                fields.check_cancel()?;
+                let context = input.record_context(&candidate)?;
+                for header in [RecordHeaderField::Guid, RecordHeaderField::RecordIndex] {
+                    evidence.add(context.observe_header(header, SourceUseRole::Selector)?);
+                }
+            }
+        }
+        Ok(LinkedMagazine::AmbiguousReference(
+            evidence.into_origin(fields.sources()),
+        ))
+    }
+
+    fn unreadable(
+        &self,
+        admission: &RecordObservation<'_, 'source>,
+        error: &DataForgeError,
+        ledger: &mut ExportLedger,
+    ) -> Result<LinkedMagazine<'source>, CatalogError> {
+        let input = self.projection.original();
+        let context = input
+            .record_context(admission.record())?
+            .with_cancel(self.cancel);
+        let mut evidence = SelectionEvidence::default();
+        evidence.attempt(context.observe("", SourceUseRole::Attempted)?);
+        let failure = admission.source(
+            Some(Kind::Items),
+            ExportSourceRole::Dependency,
+            SourceDisposition::ReadFailed,
+        )?;
+        ledger.observe(if input.collects_evidence() {
+            failure.diagnosed(crate::export_source_failure::diagnosis(error))
+        } else {
+            failure
+        });
+        Ok(LinkedMagazine::Unreadable(
+            evidence.into_origin(context.sources()),
+        ))
+    }
+
     fn read_admitted(
         &self,
         record: Record<'source>,
@@ -143,41 +178,27 @@ impl<'source> LinkedAmmunitionReader<'_, 'source> {
         ledger: &mut ExportLedger,
     ) -> Result<LinkedMagazine<'source>, CatalogError> {
         let input = self.projection.original();
-        let admission = RecordObservation::capture(input, &record)?;
-        let context = input.record_context(&record)?.with_cancel(self.cancel);
+        let admission = RecordObservation::project(input, &record)?;
         let tree = match read {
             Err(DataForgeError::ObservationStopped) => return Err(CatalogError::Cancelled),
-            Err(error) => {
-                let mut evidence = SelectionEvidence::default();
-                evidence.attempt(context.observe("", SourceUseRole::Attempted)?);
-                ledger.observe(
-                    admission
-                        .source(
-                            Some(Kind::Items),
-                            ExportSourceRole::Dependency,
-                            SourceDisposition::ReadFailed,
-                        )?
-                        .diagnosed(crate::export_source_failure::diagnosis(error)),
-                );
-                return Ok(LinkedMagazine::Unreadable(
-                    evidence.into_origin(context.sources()),
-                ));
-            }
+            Err(error) => return self.unreadable(&admission, error, ledger),
             Ok(tree) => tree,
         };
-        ledger.observe(admission.source(
-            Some(Kind::Items),
-            ExportSourceRole::Dependency,
-            SourceDisposition::Projected,
-        )?);
-        ledger.merge(crate::export_field_walk::inspect_observed(
-            Some(input),
-            tree,
-            &admission,
-            Some(Kind::Items),
-            ExportSourceRole::Dependency,
-            self.cancel,
-        )?);
+        if input.collects_evidence() {
+            ledger.observe(admission.source(
+                Some(Kind::Items),
+                ExportSourceRole::Dependency,
+                SourceDisposition::Projected,
+            )?);
+            ledger.merge(crate::export_field_walk::inspect_observed(
+                Some(input),
+                tree,
+                &admission,
+                Some(Kind::Items),
+                ExportSourceRole::Dependency,
+                self.cancel,
+            )?);
+        }
         let scope = input.record_scope(&record, tree)?;
         let fields = OriginalFlowFields::read(&scope, self.cancel)?;
         let inventory = route::linked_container(&fields, input)?;
@@ -220,12 +241,14 @@ impl<'source> LinkedAmmunitionReader<'_, 'source> {
         let Value::Struct(body) = container.value() else {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
+        let declaration = fields
+            .collects_evidence()
+            .then(|| fields.survey(Some(container)))
+            .transpose()?;
         let linked = LinkedSlots {
             slots,
             evidence: survey,
-            declarations: fields
-                .sources()
-                .origin(&[fields.survey(Some(container))?], true),
+            declarations: fields.sources().origin(declaration.as_slice(), true),
             unique_primary: route::at_most_one_declaration(
                 body,
                 ProjectileAmmoRole::Primary.field_name(),
@@ -235,14 +258,16 @@ impl<'source> LinkedAmmunitionReader<'_, 'source> {
                 ProjectileAmmoRole::Secondary.field_name(),
             ),
         };
-        crate::source_projection_notes::record(
-            Kind::Items,
-            ExportSourceRole::Dependency,
-            admission,
-            tree,
-            notes,
-            ledger,
-        )?;
+        if input.collects_evidence() {
+            crate::source_projection_notes::record(
+                Kind::Items,
+                ExportSourceRole::Dependency,
+                admission,
+                tree,
+                notes,
+                ledger,
+            )?;
+        }
         Ok(LinkedMagazine::Unique(Box::new(linked)))
     }
 }

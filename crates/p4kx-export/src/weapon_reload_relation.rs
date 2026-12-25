@@ -11,7 +11,7 @@ use crate::catalog_v3::catalog_item_components::item_definition::WeaponAttachmen
 use crate::schema_fields::{compact_string_enum, every_field_required};
 
 use super::document::OptionRow;
-use super::graph::{BranchLink, attribute};
+use super::graph::BranchLink;
 use super::scope::{DatabaseScopes, Declaration};
 
 /// How the original fragment selector and target option declarations relate.
@@ -219,6 +219,7 @@ pub(super) struct CandidateInput<'a, 'source> {
 impl CandidateInput<'_, '_> {
     pub(super) fn project(
         self,
+        tags: &SourcedValue<String>,
         sources: &SourceUses,
     ) -> Result<Option<WeaponPlayerAnimationCandidate>, CatalogError> {
         let fragments = self
@@ -235,13 +236,7 @@ impl CandidateInput<'_, '_> {
         if fragments.is_empty() {
             return Ok(None);
         }
-        let tags = attribute(
-            &self.option.attributes,
-            "Tags",
-            &self.option.position,
-            sources,
-        )?;
-        let evidence = self.match_tags(&tags);
+        let evidence = self.match_tags(tags);
         if evidence.is_empty() {
             return Ok(None);
         }

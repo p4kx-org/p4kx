@@ -2,14 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory, TAG_TYPE,
-    TagTreeIssues,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, SourceInventory,
+    SourceUses, TAG_TYPE, TagTree, TagTreeIssues,
 };
 
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordFailure, CatalogRecordSelection,
+    CatalogLanguageSelection, CatalogRecordFailure, CatalogRecordSelection, ValuesOnly,
 };
 use crate::catalog_query_session::{
     CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
@@ -17,7 +17,7 @@ use crate::catalog_query_session::{
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_v3::tag_catalog;
 
-pub use crate::catalog_v3::tag_catalog::{TagPath, TagPathParentHeader, TagPathRow};
+pub use crate::catalog_v3::tag_catalog::{TagPath, TagPathParentHeader, TagPathRow, TagPathValue};
 
 /// Selected canonical tag paths and the observed original graph dependency coverage.
 #[derive(Debug)]
@@ -151,4 +151,86 @@ fn project<T>(
         graph_read_failures: failures,
         source_inventory,
     }))
+}
+
+/// Selected tag paths and physical graph outcomes without a completeness assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct TagPathValues<'source> {
+    /// The installed Archive Build, when known.
+    pub build: Option<Build>,
+    /// Availability of the Tag family independently of selection.
+    pub availability: DatasetAvailability,
+    /// Matching winners in depth-first order.
+    pub rows: Vec<TagPathValue<'source>>,
+    /// Read and topology outcomes for the entire graph.
+    pub graph_issues: TagTreeIssues,
+    /// Unreadable candidate headers and bodies, including those outside selection.
+    pub graph_read_failures: Vec<CatalogRecordFailure<'source>>,
+    /// Source and dependency checks skipped for this query.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies selected paths without retaining source lineage or assessing dependencies.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_tag_paths<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(TagPathValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let captured = tag_catalog::read_context(forge, &input, cancel)?;
+            let tree = captured.context.tree();
+            let paths = path_values(tree, &origins.uses, selection, cancel)?;
+            let table = CatalogTable::new(forge, &[TAG_TYPE], paths);
+            checkpoint(cancel)?;
+            Ok(inspect(TagPathValues {
+                build: archive.build().cloned(),
+                availability: table.availability,
+                rows: table.rows,
+                graph_issues: tree.issues(),
+                graph_read_failures: captured.failures,
+                evidence: EvidenceStatus::Unassessed,
+            }))
+        })
+    }
+}
+
+fn path_values<'tree>(
+    tree: &'tree TagTree,
+    uses: &'tree SourceUses,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+) -> Result<Vec<TagPathValue<'tree>>, CatalogError> {
+    let capacity = match selection {
+        CatalogRecordSelection::All => tree.len(),
+        CatalogRecordSelection::Guid(guid) => {
+            let Some(tag) = tree.get(guid) else {
+                return Ok(Vec::new());
+            };
+            return Ok(vec![TagPathValue::try_new(tag, uses)?]);
+        }
+        CatalogRecordSelection::RecordIndex(_) => 1,
+    };
+    let mut rows = Vec::with_capacity(capacity);
+    for tag in tree.iter() {
+        checkpoint(cancel)?;
+        if let CatalogRecordSelection::RecordIndex(index) = selection
+            && tag.record_index() != Some(index)
+        {
+            continue;
+        }
+        rows.push(TagPathValue::try_new(tag, uses)?);
+        if matches!(selection, CatalogRecordSelection::RecordIndex(_)) {
+            break;
+        }
+    }
+    Ok(rows)
 }

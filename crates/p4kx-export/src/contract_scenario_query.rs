@@ -5,8 +5,9 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
+use super::unlocalized_record_query;
 use super::unlocalized_record_query::plan::Plan;
-use super::{CatalogRecordCoverage, CatalogRecordSelection};
+use super::{CatalogRecordCoverage, CatalogRecordSelection, OwnedRecordValues, ValuesOnly};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::{
     CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
@@ -165,4 +166,33 @@ fn selected<T>(
         coverage,
         source_inventory,
     }))
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies scenario progressions without origin or completeness assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_contract_scenarios<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(OwnedRecordValues<ContractScenario<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            unlocalized_record_query::read_values(
+                archive,
+                entry,
+                forge,
+                Kind::ContractScenarios,
+                selection,
+                cancel,
+                |tree, input, admission| {
+                    let read = scenario_progress::read(tree, input, admission, cancel)?;
+                    Ok(read.scenario.into_definition())
+                },
+            )
+            .map(inspect)
+        })
+    }
 }

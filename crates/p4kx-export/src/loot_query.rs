@@ -29,7 +29,8 @@ pub use crate::contract_loot_legacy::{
 mod harvest_placements;
 pub use harvest_placements::{
     HarvestConfigCandidate, HarvestConfigReference, HarvestContainer, HarvestEntity,
-    HarvestPlacement, HarvestPlacementLink, HarvestPlacements, read_harvest_placements,
+    HarvestPlacement, HarvestPlacementLink, HarvestPlacementValues, HarvestPlacements,
+    read_harvest_placements,
 };
 
 #[path = "legacy_loot_query.rs"]
@@ -41,6 +42,13 @@ mod read;
 
 #[path = "loot_document_query.rs"]
 mod documents;
+
+#[path = "loot_values.rs"]
+mod values;
+pub use values::{
+    LootContainerListValues, LootContainerValues, LootDefinitionValues, LootDocumentValues,
+    LootEntryFailure, LootProjection, LootReadIssues,
+};
 
 #[path = "loot_container_list_query.rs"]
 mod list;

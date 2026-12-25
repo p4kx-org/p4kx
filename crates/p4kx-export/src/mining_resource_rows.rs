@@ -85,7 +85,7 @@ fn read_position<'source>(
         coverage.unreadable_resource_types += 1;
         return Ok(None);
     };
-    let admission = RecordObservation::capture(input, &record)?;
+    let admission = RecordObservation::project(input, &record)?;
     let (value, notes) =
         resource_read::read_name_and_refinement(&tree, projection, &admission, cancel)?;
     coverage.unreadable_mining_fields += notes.len();

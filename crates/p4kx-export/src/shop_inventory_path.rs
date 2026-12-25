@@ -1,13 +1,45 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourceUse;
+use p4kx_extraction::{EvidenceMode, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::entry_source::EntrySource;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(super) const FOLDER: &str = "data\\scripts\\shopinventories\\";
+
+/// Chooses which declaration occurrences are public values in this query.
+#[derive(Clone, Copy)]
+pub(crate) enum DeclarationRead<'read, 'input> {
+    Lookup(&'read EntryCapture<'input>),
+    Candidates(&'read EntryCapture<'input>),
+}
+
+impl<'read, 'input> From<&'read EntryCapture<'input>> for DeclarationRead<'read, 'input> {
+    fn from(capture: &'read EntryCapture<'input>) -> Self {
+        match capture.source_uses().evidence_mode() {
+            EvidenceMode::Checked => Self::Candidates(capture),
+            EvidenceMode::ValuesOnly => Self::Lookup(capture),
+        }
+    }
+}
+
+impl<'read, 'input> DeclarationRead<'read, 'input> {
+    pub(crate) const fn capture(self) -> &'read EntryCapture<'input> {
+        match self {
+            Self::Lookup(capture) | Self::Candidates(capture) => capture,
+        }
+    }
+
+    pub(crate) const fn retains_candidates(self) -> bool {
+        matches!(self, Self::Candidates(_))
+    }
+
+    pub(crate) fn collects_evidence(self) -> bool {
+        self.capture().source_uses().evidence_mode() == EvidenceMode::Checked
+    }
+}
 
 /// A normalized inventory name with the original selections that produced its requested path.
 #[derive(Debug, Clone)]
@@ -27,11 +59,11 @@ pub(crate) struct InventoryDeclaration {
 
 impl InventoryStem {
     pub(crate) fn captured(
-        capture: &EntryCapture<'_>,
+        read: DeclarationRead<'_, '_>,
         token: &AuthoredEntryPath,
         value: String,
     ) -> Result<Self, CatalogError> {
-        Self::with_selector(capture, token, value, None)
+        Self::with_selector(read, token, value, None)
     }
 
     pub(super) fn corrected(
@@ -40,26 +72,35 @@ impl InventoryStem {
         value: String,
         target: SourceUse,
     ) -> Result<Self, CatalogError> {
-        Self::with_selector(capture, original, value, Some(target))
+        Self::with_selector(
+            DeclarationRead::Candidates(capture),
+            original,
+            value,
+            Some(target),
+        )
     }
 
     fn with_selector(
-        capture: &EntryCapture<'_>,
+        read: DeclarationRead<'_, '_>,
         original: &AuthoredEntryPath,
         value: String,
         directory_selector: Option<SourceUse>,
     ) -> Result<Self, CatalogError> {
-        let path =
-            AuthoredEntryPath::derived(capture, &[original], &format!("{FOLDER}{value}.json"))?;
-        let stem = AuthoredEntryPath::derived(capture, &[original], &value)?;
+        let capture = read.capture();
+        let path = original.derive_for_projection(capture, &format!("{FOLDER}{value}.json"))?;
+        let declarations = if read.retains_candidates() {
+            vec![InventoryDeclaration {
+                original: original.clone(),
+                stem: original.derive_for_projection(capture, &value)?,
+                directory_selector,
+            }]
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             value,
             source: Some(Box::new(EntrySource::authored_missing(path))),
-            declarations: vec![InventoryDeclaration {
-                original: original.clone(),
-                stem,
-                directory_selector,
-            }],
+            declarations,
         })
     }
 

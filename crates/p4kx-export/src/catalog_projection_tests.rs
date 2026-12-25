@@ -2,15 +2,167 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::borrow::Cow;
+use std::path::Path;
 
-use p4kx_extraction::{Language, SourceUseRole};
-use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, Language, ProvenanceMode, SourceCoordinateOmission,
+    SourceEvidenceError, SourceUseRole,
+};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
+};
 
 use super::{CatalogProjection, CatalogTextRegistry, Domain, FinishedTexts, Lookup, TextOwner};
-use crate::Kind;
 use crate::build::original_input::test_support::{self, TestResult};
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_v3::catalog_text_forms;
-use crate::texts::TextProjection;
+use crate::texts::{TextProjection, TextSources};
+use crate::{CatalogError, Kind};
+
+const SAMPLE: &str = "@sample";
+
+fn registration_archive(path: &Path) -> TestResult<Archive> {
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", two_occurrences(SAMPLE)))
+        .entry(TestEntry::stored(
+            Language::English.global_ini_path(),
+            b"sample=Ready\r\n",
+        ))
+        .write_to(path)?;
+    Ok(Archive::open(path)?)
+}
+
+fn assert_pending(projection: &CatalogProjection<'_, '_>, expected: usize) -> TestResult {
+    let counts = crate::export_evidence_lock::lock(&projection.registry.state)?
+        .pending
+        .get(&(Domain::GameText, SAMPLE))
+        .map(|row| (row.payloads.len(), row.selectors.len()))
+        .ok_or("pending protected text")?;
+    assert_eq!(
+        counts,
+        (expected, expected),
+        "retained authored contributions"
+    );
+    Ok(())
+}
+
+#[test]
+fn repeated_direct_and_staged_markers_share_storage_and_count_each_lookup() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = registration_archive(&folder.path().join("registrations.p4k"))?;
+    let sources = TextSources::read(&archive)?;
+    for (mode, retained) in [(ProvenanceMode::MarkersOnly, 1), (ProvenanceMode::Full, 3)] {
+        test_support::with_archive_projection_in_mode(
+            &archive,
+            &sources,
+            mode,
+            |_, projection| -> TestResult {
+                register(projection, SAMPLE, "ordinary")?;
+                register(projection, SAMPLE, "mission")?;
+                let staged = CatalogTextRegistry::default();
+                let transaction = projection.with_text_registry(&staged);
+                register(&transaction, SAMPLE, "ordinary")?;
+                projection.commit_text_registrations(&transaction)?;
+                assert_pending(projection, retained)?;
+                let finished = projection.finish()?;
+                let english = finished
+                    .kind_coverage
+                    .iter()
+                    .find(|row| row.language == Language::English)
+                    .ok_or("English coverage")?;
+                assert_eq!(
+                    english.resolved, 3,
+                    "direct and staged lookups count independently"
+                );
+                let [row] = finished.texts.game_texts.as_slice() else {
+                    return Err("one canonical text".into());
+                };
+                let expected = if mode == ProvenanceMode::Full { 2 } else { 0 };
+                assert_eq!(
+                    row.id().origin().source_uses_refs().len(),
+                    expected,
+                    "distinct payloads"
+                );
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn marker_registration_preserves_incomplete_uses_and_distinct_owners() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = registration_archive(&folder.path().join("mixed.p4k"))?;
+    let sources = TextSources::read(&archive)?;
+    test_support::with_archive_projection_in_mode(
+        &archive,
+        &sources,
+        ProvenanceMode::MarkersOnly,
+        |_, projection| {
+            register(projection, SAMPLE, "ordinary")?;
+            register_mission_lookup(projection, SAMPLE)?;
+            assert_pending(projection, 2)?;
+            let origins = projection.origins();
+            let source = origins.record(0);
+            projection.for_kind(Kind::Items).register_uses(
+                Domain::GameText,
+                SAMPLE,
+                source.observe("mission", SourceUseRole::Payload)?,
+                origins.dataforge.at_opaque(
+                    SourceUseRole::Selector,
+                    SourceCoordinateOmission::Unavailable,
+                )?,
+            )?;
+            assert_pending(projection, 3)?;
+            let rows = projection.finish_rows()?.game_texts;
+            let row = rows.first().ok_or("canonical text")?;
+            assert!(
+                !row.translations().origin().source_set_complete(),
+                "opaque selector remains incomplete"
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn duplicate_keys_cannot_mask_foreign_or_invalid_selectors() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = registration_archive(&folder.path().join("selectors.p4k"))?;
+    let sources = TextSources::read(&archive)?;
+    let mode = ProvenanceMode::MarkersOnly;
+    let entry = DataForgeEntry::read(&archive)?;
+    let foreign = CatalogOrigins::new_with_provenance_mode(&archive, &entry, &sources, mode)?;
+    test_support::with_archive_projection_in_mode(&archive, &sources, mode, |_, projection| {
+        let source = projection.origins().record(0);
+        for selector in [
+            foreign
+                .record(0)
+                .observe("mission", SourceUseRole::Selector)?,
+            source.observe("mission", SourceUseRole::Payload)?,
+        ] {
+            register(projection, SAMPLE, "ordinary")?;
+            projection.for_kind(Kind::Items).register_uses(
+                Domain::GameText,
+                SAMPLE,
+                source.observe("mission", SourceUseRole::Payload)?,
+                selector,
+            )?;
+            assert_pending(projection, 2)?;
+            assert!(
+                matches!(
+                    projection.finish_rows(),
+                    Err(CatalogError::SourceEvidence(
+                        SourceEvidenceError::ForeignEvidence
+                    ))
+                ),
+                "every selector must be valid in the locale inventory"
+            );
+        }
+        Ok(())
+    })
+}
 
 #[test]
 fn placeholder_first_admission_preserves_lookup_proof_and_independent_counts() -> TestResult {

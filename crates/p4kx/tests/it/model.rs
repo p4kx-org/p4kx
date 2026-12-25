@@ -291,3 +291,10 @@ fn the_output_may_not_be_the_open_archive() -> TestResult {
     assert_eq!(fs::read(&archive)?, before, "the Archive is untouched");
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_model_info() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["model", "info"], &[MODEL_ENTRY])
+}

@@ -109,7 +109,7 @@ only `false`. Apply game-text and media restrictions independently.
 | --- | --- |
 | `placements.starmapPlacements` → `position`, `system`, `placedUnderGuid`, `entityName`, `planetRadius` | The terrain radius also reads the selected external descriptor’s exposed entities. Physical Record selection and the container path to the placed object, including embedded XML. A plain outer Entry does not settle a child ZIP member with no supported encryption declaration. Lossy XML can also leave the selection incomplete. |
 | `shops` → `kind`, `brand`, `starmapObjectGuid` | The classification uses the Registry ID and matching container observations. The location join uses the selected name and Record evidence. Embedded entries and incomplete selectors can leave the marker unknown even for an unencrypted Registry. |
-| `projections.shipBaseFacts` → `cargo.mounts[].position`, `cargo.scu`, `cargo.gridsWithIssue`, `cargo.freight` | A position depends on the selected Loadout path. Totals also depend on membership and the inputs used for the aggregate. Incomplete selection evidence can leave a marker unknown even when each reported capacity is unencrypted. `scuComplete` concerns the amount. |
+| `projections.shipBaseFacts` → `cargo.mounts[].position`, `cargo.scu`, `cargo.gridsWithIssue`, `cargo.freight`, `cargo.crafting`, `cargo.mining` | A position depends on the selected Loadout path. Totals also depend on membership and the inputs used for the aggregate. Incomplete selection evidence can leave a marker unknown even when each reported capacity is unencrypted. `scuComplete` concerns the amount. |
 | `items` → `defaultMountEditability` | Each counted mount contributes its selection and effective flags. An entry without an observed port definition can contribute to `absentFlags` without establishing the origin of the flag state. |
 | `ships` → `vehicleKind` | A path-based classification can survive an unavailable vehicle implementation. Inspect the field's `missingSource` for the failed lookup. |
 
@@ -230,7 +230,7 @@ to report its canonical coverage for these Loadouts.
 | `thrusters` | Physical thruster components with `thrusterType`, `thrustCapacity` and `thrustCapacityNew`. |
 | `turretHealth` | Only the component identity and `allowVehiclePilot`. A null pointer, an absent field and a present `false` remain distinct. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
-| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, heat, spin, weapon regeneration, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, heat, spin, sequence mode and each entry's `delay`, `unit`, `repetitions` and child links, weapon regeneration, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
 
 ### Loadout inputs
 
@@ -251,6 +251,16 @@ On `ships[].radarProperties.value.crossSectionParams.value`, inspect `type`.
 Only `manual` carries a `crossSection` cell with sourced `x`, `y`, `z`. The
 `sdf`, `base` and `actor` variants carry no manual vector. The same selection
 is available on full Ship rows. A missing contact has its own outer state.
+
+For `actionNodes[].kind.type = sequence`, each populated slot in
+`kind.value.sequenceEntries.value[]` retains its timing alongside
+`weaponAction` and `actionSourceValueOrdinal`. Read `delay` as a sourced
+binary32 quantity, `unit` as the original enum string and `repetitions`
+as a signed 32-bit integer cell. All three cells participate in completeness
+checks for `configurations.weaponActions` even when the child pointer is null.
+Older exports can omit the entire timing group. Some retain only the
+local `weaponAction` link without `actionSourceValueOrdinal`. See the
+[sequence estimate](catalog-combat-quality.md#fire-sequences-in-formula-version-3).
 
 On a weapon component, `weaponRegenConsumerParams` holds `initialRegenPerSec`,
 `maxRegenPerSec`, `requestedRegenPerSec`, `maxAmmoLoad`, `requestedAmmoLoad`,
@@ -402,17 +412,16 @@ exports can omit the pair.
 | `projections.jumpConnections` | Empty in format version 1. A completed survey reports `absent`. An incomplete survey can report `unavailable` with the same diagnostic as the endpoints. |
 | `projections.missionTitles` | Title and description per contract, with English and German text closure. |
 | `projections.resourceGroupParents` | Parent per group. |
-| `projections.shipBaseFacts` | Ship GUID, cargo SCU, `scuComplete`, counts of grids with issues, unresolved Loadout state, capacity per mount and separate freight totals. |
+| `projections.shipBaseFacts` | Ship GUID, cargo SCU, `scuComplete`, counts of grids with issues, unresolved Loadout state, capacity and purpose per mount, and separate freight, crafting and mining totals. |
 | `projections.weaponCombatBases` | Owner and mode, formula version, damage, fire rate, projectiles, nominal flight distance and alpha/fire-rate/nominal-DPS units. |
 | `projections.weaponProjectileAmmoSelections` | Record indexes for ammo and magazine, selector role and the originating weapon occurrence. |
 
 Mission boards, scope labels, armor, attachment constraints and designer shop
 inventory are lower priority in the workbook. They remain within the selection.
-The canonical ship cargo total includes both ordinary and mining grids. Resolve
-freight capacity through CargoGrid placement and configuration links, counting
-each mounted occurrence and checking its stated `miningOnly` flag. Missing flags
-or capacities leave freight coverage incomplete. Keep each canonical Cargo
-total's original meaning.
+For route planning, read `cargo.freight.scu` only when `cargo.freight.complete`
+is true. The installed total includes dedicated crafting and mining grids.
+Every mount needs a known role. An identified crafting mount can supply its
+own capacity without a separate CargoGrid placement.
 
 Starmap placements describe bound Starmap Object Records in the relevant system's
 container frame. Read the supported 4.11 container sources to discover those
@@ -663,10 +672,26 @@ The grid's `dimensions` come from the grid configuration. Its
 `interiorDimensions`, `minPermittedItemSize` and `maxPermittedItemSize` come
 from the inventory container where known.
 
-A separate `cargo.freight` result excludes grids whose observed
-`miningOnly` flag is true. It reports an incomplete value when an occurrence
-lacks a unique physical configuration, matching capacity or known mining flag.
-`freight.complete` must be true before using `freight.scu`. An incomplete result carries a null amount. The original cargo total and its marker describe all canonical mounts. Facility
+Each mount carries a sourced `purpose`. The three totals count each occurrence once.
+
+| Cargo field | Capacity in `scu` | `autoLoadEligible` by role |
+| --- | --- | --- |
+| `freight` | Ordinary freight | true |
+| `crafting` | Workbench and fabricator storage | false |
+| `mining` | Mining-only storage | false |
+
+A 12 SCU hold with a 2 SCU bench has 12 SCU of freight, 2 SCU of crafting
+storage and 14 SCU installed. A terminal may impose further restrictions.
+Each role exposes `observedScu` for display when all reached mounts
+could be classified. It can be a lower bound. Only use `scu` when `complete`
+is true. A workbench or fabricator can have an identified mount and inventory
+without a separate CargoGrid placement. In that case the canonical mount's
+crafting purpose and capacity determine its contribution. Freight and mining
+still require a matching placement. An ambiguous placement, an unresolved
+classification, an unknown mining flag or a mismatched capacity leaves all
+three amounts null. A present placement must agree with the mount for every
+role.
+The original `cargo.scu` and its marker describe all canonical mounts. Facility
 placements can also describe typed configurations outside canonical Cargo mount
 admission. Consumers should use the canonical mount's port ordinals to join its
 placement and configuration for freight.

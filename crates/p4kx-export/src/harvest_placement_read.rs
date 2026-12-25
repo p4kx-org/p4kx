@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use p4kx_extraction::cryxml::SourceElement;
 use p4kx_extraction::model::SocContainerDescriptor;
-use p4kx_extraction::{Archive, CancelToken, DataForge, Entry, Guid, SourceEncryption};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForge, Entry, EntryOrigin, EvidenceStatus, Guid, SourceEncryption,
+};
 
 use super::{
     HarvestConfigCandidate, HarvestConfigReference, HarvestContainer, HarvestEntity,
@@ -18,33 +20,76 @@ use crate::{CatalogError, Kind, loot_container_source, loot_entxml, starmap_inde
 
 const HARVEST_CLASS: &str = "HarvestableStreamableObjectContainer";
 
-struct EntityMatches {
-    indices: Vec<usize>,
-    encryption: SourceEncryption,
+pub(super) trait Marker: Sized {
+    fn document(origin: &EntryOrigin) -> Self;
+    fn identity() -> Self;
+    fn retained(&self) -> Self;
+    fn joined(&self, other: &Self) -> Self;
 }
 
-impl Default for EntityMatches {
+impl Marker for SourceEncryption {
+    fn document(origin: &EntryOrigin) -> Self {
+        origin.encryption()
+    }
+
+    fn identity() -> Self {
+        Self::Unencrypted
+    }
+
+    fn retained(&self) -> Self {
+        *self
+    }
+
+    fn joined(&self, other: &Self) -> Self {
+        self.combine(*other)
+    }
+}
+
+impl Marker for EvidenceStatus {
+    fn document(_: &EntryOrigin) -> Self {
+        Self::Unassessed
+    }
+
+    fn identity() -> Self {
+        Self::Unassessed
+    }
+
+    fn retained(&self) -> Self {
+        Self::Unassessed
+    }
+
+    fn joined(&self, _: &Self) -> Self {
+        Self::Unassessed
+    }
+}
+
+struct EntityMatches<M> {
+    indices: Vec<usize>,
+    encryption: M,
+}
+
+impl<M: Marker> Default for EntityMatches<M> {
     fn default() -> Self {
         Self {
             indices: Vec::new(),
-            encryption: SourceEncryption::Unencrypted,
+            encryption: M::identity(),
         }
     }
 }
 
-pub(super) fn placements(
+pub(super) fn placements<M: Marker>(
     archive: &Archive,
     entry_index: usize,
-    data_forge_encryption: SourceEncryption,
+    data_forge_encryption: M,
     forge: &DataForge<'_>,
     cancel: Option<&CancelToken>,
-) -> Result<HarvestPlacements, AssetReadError> {
+) -> Result<HarvestPlacements<M>, AssetReadError> {
     let outer = asset_query::selected(archive, entry_index, "socpak")?;
     let container = archive.open_container(outer)?;
     let descriptor_entry = descriptor_entry(&container, outer)?;
     let descriptor_index = descriptor_entry.index();
-    let (descriptor_encryption, bytes) =
-        asset_query::payload(&container, descriptor_entry, cancel)?;
+    let (origin, bytes) = asset_query::verified_payload(&container, descriptor_entry, cancel)?;
+    let descriptor_encryption = M::document(&origin);
     let descriptor = SocContainerDescriptor::parse(&bytes)?;
     let index = starmap_index::Index::new(archive);
     let mut owners = HashMap::<Guid, usize>::new();
@@ -72,16 +117,16 @@ pub(super) fn placements(
             rotations: asset_query::values(element, "rot"),
             containers: containers(element, "name", &index),
             entity_indices: Vec::new(),
-            entity_indices_encryption: descriptor_encryption,
+            entity_indices_encryption: descriptor_encryption.retained(),
             link: HarvestPlacementLink::InvalidOwner,
-            link_encryption: descriptor_encryption,
+            link_encryption: descriptor_encryption.retained(),
         });
     }
     let entities = entities(
         &container,
         &index,
         forge,
-        data_forge_encryption,
+        &data_forge_encryption,
         &mut matches,
         cancel,
     )?;
@@ -97,10 +142,10 @@ pub(super) fn placements(
     Ok(result)
 }
 
-fn match_owners(
-    result: &mut HarvestPlacements,
+fn match_owners<M: Marker>(
+    result: &mut HarvestPlacements<M>,
     owners: &HashMap<Guid, usize>,
-    matches: &HashMap<Guid, EntityMatches>,
+    matches: &HashMap<Guid, EntityMatches<M>>,
     cancel: Option<&CancelToken>,
 ) -> Result<(), AssetReadError> {
     for placement in &mut result.placements {
@@ -109,7 +154,7 @@ fn match_owners(
             if let Some(rows) = matches.get(&id) {
                 placement.entity_indices.extend_from_slice(&rows.indices);
                 placement.entity_indices_encryption =
-                    placement.entity_indices_encryption.combine(rows.encryption);
+                    placement.entity_indices_encryption.joined(&rows.encryption);
             }
         }
         placement.entity_indices.sort_unstable();
@@ -118,7 +163,7 @@ fn match_owners(
             placement,
             owners,
             &result.entities,
-            result.descriptor_encryption,
+            result.descriptor_encryption.retained(),
         );
     }
     Ok(())
@@ -150,21 +195,22 @@ fn is_harvestable(element: SourceElement<'_>) -> bool {
         })
 }
 
-fn entities(
+fn entities<M: Marker>(
     container: &Archive,
     index: &starmap_index::Index<'_>,
     forge: &DataForge<'_>,
-    data_forge_encryption: SourceEncryption,
-    matches: &mut HashMap<Guid, EntityMatches>,
+    data_forge_encryption: &M,
+    matches: &mut HashMap<Guid, EntityMatches<M>>,
     cancel: Option<&CancelToken>,
-) -> Result<BTreeMap<usize, HarvestEntity>, AssetReadError> {
+) -> Result<BTreeMap<usize, HarvestEntity<M>>, AssetReadError> {
     let mut entities = BTreeMap::new();
     for entry in container
         .entries()
         .iter()
         .filter(|entry| loot_container_source::is_entity_file(entry.path()))
     {
-        let (encryption, bytes) = asset_query::payload(container, entry, cancel)?;
+        let (origin, bytes) = asset_query::verified_payload(container, entry, cancel)?;
+        let encryption = M::document(&origin);
         let document = asset_query::document(entry, &bytes, "Entity")?;
         let root = document.root();
         let owner_guids = asset_query::values(root, "EntityCryGUID");
@@ -172,7 +218,7 @@ fn entities(
         for id in owner_guids.iter().filter_map(|s| guid(s)) {
             if let Some(rows) = matches.get_mut(&id) {
                 rows.indices.push(entry.index());
-                rows.encryption = rows.encryption.combine(encryption);
+                rows.encryption = rows.encryption.joined(&encryption);
                 retain = true;
             }
         }
@@ -199,7 +245,7 @@ fn entities(
                         entity.configs.push(config(
                             forge,
                             value,
-                            encryption,
+                            &entity.encryption,
                             data_forge_encryption,
                             cancel,
                         )?);
@@ -238,17 +284,17 @@ fn guid(value: &str) -> Option<Guid> {
     literal.parse().ok().filter(|id| *id != Guid::default())
 }
 
-fn config(
+fn config<M: Marker>(
     forge: &DataForge<'_>,
     value: String,
-    entity_encryption: SourceEncryption,
-    data_forge_encryption: SourceEncryption,
+    entity_encryption: &M,
+    data_forge_encryption: &M,
     cancel: Option<&CancelToken>,
-) -> Result<HarvestConfigReference, AssetReadError> {
+) -> Result<HarvestConfigReference<M>, AssetReadError> {
     let mut records = Vec::new();
-    let mut records_encryption = entity_encryption;
+    let mut records_encryption = entity_encryption.retained();
     if let Some(id) = guid(&value) {
-        records_encryption = records_encryption.combine(data_forge_encryption);
+        records_encryption = records_encryption.joined(data_forge_encryption);
         for record in forge.records_by_guid(id) {
             catalog_query_session::checkpoint(cancel)?;
             records.push(HarvestConfigCandidate {
@@ -281,12 +327,12 @@ const fn target(containers: &[HarvestContainer]) -> Result<usize, HarvestPlaceme
     }
 }
 
-fn resolve(
-    placement: &HarvestPlacement,
+fn resolve<M: Marker>(
+    placement: &HarvestPlacement<M>,
     owners: &HashMap<Guid, usize>,
-    entities: &BTreeMap<usize, HarvestEntity>,
-    descriptor_encryption: SourceEncryption,
-) -> (HarvestPlacementLink, SourceEncryption) {
+    entities: &BTreeMap<usize, HarvestEntity<M>>,
+    descriptor_encryption: M,
+) -> (HarvestPlacementLink, M) {
     use HarvestPlacementLink as Link;
     let owner = match placement.owner_guids.as_slice() {
         [] => return (Link::InvalidOwner, descriptor_encryption),
@@ -299,7 +345,7 @@ fn resolve(
     if owners.get(&owner) != Some(&1) {
         return (Link::AmbiguousOwner, descriptor_encryption);
     }
-    let matched = placement.entity_indices_encryption;
+    let matched = placement.entity_indices_encryption.retained();
     let entity = match placement.entity_indices.as_slice() {
         [] => return (Link::MissingEntity, matched),
         [entry] => match entities.get(entry) {
@@ -319,10 +365,10 @@ fn resolve(
     resolve_config(&entity.configs, matched)
 }
 
-fn resolve_config(
-    configs: &[HarvestConfigReference],
-    matched: SourceEncryption,
-) -> (HarvestPlacementLink, SourceEncryption) {
+fn resolve_config<M: Marker>(
+    configs: &[HarvestConfigReference<M>],
+    matched: M,
+) -> (HarvestPlacementLink, M) {
     use HarvestPlacementLink as Link;
     let config = match configs {
         [] => return (Link::MissingConfig, matched),
@@ -345,5 +391,5 @@ fn resolve_config(
         [_] => Link::WrongRecordType,
         _ => Link::AmbiguousConfig,
     };
-    (link, matched.combine(config.records_encryption))
+    (link, matched.joined(&config.records_encryption))
 }

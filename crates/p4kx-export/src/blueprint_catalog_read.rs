@@ -4,6 +4,7 @@
 use p4kx_extraction::{CancelToken, RecordTree, SourcedValue};
 
 use crate::CatalogError;
+use crate::blueprint_backfill_source::{self, BlueprintResources};
 use crate::blueprint_choice_inputs::{self, BlueprintChoice};
 use crate::blueprint_definition::{BlueprintDefinition, PhysicalBlueprintRef};
 use crate::blueprint_field_source::BlueprintField;
@@ -32,7 +33,7 @@ pub(crate) struct PreparedBlueprint<'source> {
     pub(crate) produced_item: BlueprintChoice<CatalogGuid>,
     pub(crate) missing_produced_item_target: Option<SourcedValue<CatalogGuid>>,
     pub(crate) name: SourcedValue<GameTextRef>,
-    pub(crate) resources: crate::blueprint_backfill_source::BlueprintResources,
+    pub(crate) resources: BlueprintResources,
 }
 
 pub(crate) struct BlueprintRead<'source> {
@@ -51,16 +52,19 @@ pub(crate) fn read<'source>(
     let scope = input.record_scope(admission.record(), tree)?;
     let numbers = NumberCapture::default();
     let indexed = crate::source_value_catalog::read_indexed_arena(&scope, cancel, |site| {
-        numbers.retain_blueprint(site);
+        if input.collects_evidence() {
+            numbers.retain_blueprint(site);
+        }
     })?;
     let fields = &indexed.facts;
     let capture = TemplateFieldCapture::new(fields, input, admission)?;
     let source = crafting_records::blueprint_source(tree);
     let mut unknown = Vec::new();
     let interpreted = crate::crafting_tier::tiers(source, tree, &mut unknown, cancel)?;
+    let index = tree.record_index();
     let owner = PhysicalBlueprintRef {
         input_ref: fields.input_ref().clone(),
-        record_index: tree.record_index(),
+        record_index: index,
     };
     let mut notes = Vec::new();
     let tiers = interpreted
@@ -76,17 +80,17 @@ pub(crate) fn read<'source>(
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let resources = crate::blueprint_backfill_source::read(&interpreted, fields)?;
+    let resources = blueprint_backfill_source::read(&interpreted, index, Some(fields), cancel)?;
     let first_tier = crate::blueprint_ingredient_read::first_ref(interpreted.first(), fields)?;
     let ingredients = crate::blueprint_ingredient_read::read(interpreted.first(), fields)?;
     let authored = authored(fields, tree, projection)?;
     Ok(BlueprintRead {
         value: PreparedBlueprint {
-            record_index: tree.record_index(),
+            record_index: index,
             definition: BlueprintDefinition {
                 physical_guid: CatalogGuid(tree.guid()),
                 physical_path: tree.record_path(),
-                physical_index: tree.record_index(),
+                physical_index: index,
                 input_ref: owner.input_ref,
                 header: CanonicalRecordHeader::read(tree, projection.origins())?,
                 source: indexed.source,

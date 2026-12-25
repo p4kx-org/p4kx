@@ -144,13 +144,14 @@ fn compare(
 ) -> TestResult<Route> {
     let entry = DataForgeEntry::read(archive)?;
     let catalogs = FixtureCatalogs::build(archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
-    CatalogQuerySession::from_entry(
+    let session = CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_reputation(selection, None, |snapshot| {
+    )?;
+    session.with_reputation(selection, None, |snapshot| {
+        super::record_values::reputation(&session, selection, &snapshot)?;
         assert_marker_inventory(&snapshot.source_inventory);
         inspect(snapshot, &catalogs)
     })?

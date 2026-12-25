@@ -4,29 +4,30 @@
 //! Scoped reads of original Template and Broker property and flow declarations.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Record, RecordTree, SourceInventory,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceStatus, Record, RecordTree,
+    SourceInventory,
 };
 
-use super::mission_definitions::read_owners;
-use super::unlocalized_record_query::plan::{Owner, Plan};
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
+use super::mission_definitions;
+use super::unlocalized_record_query::plan::Owner;
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
+};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_table::DatasetAvailability;
-use crate::catalog_template_modules::template_prepared_owner::PreparedOwner;
+use crate::catalog_template_modules::template_prepared_owner::{PreparedOwner, SelectedOwner};
 use crate::mission_flow_owner::FlowOwnerKind;
-use crate::record_observation::RecordObservation;
-use crate::template_field_capture::TemplateFieldCapture;
+use crate::template_configuration::DeclarationOutput;
 
 #[path = "mission_property_visit.rs"]
 mod visit;
 pub use visit::{
-    MissionPropertyOwnerSnapshot, MissionPropertyVisitSummary, visit_mission_properties,
-    visit_mission_properties_from,
+    MissionPropertyOwnerSnapshot, MissionPropertyOwnerValues, MissionPropertyValueSummary,
+    MissionPropertyVisitSummary, visit_mission_properties, visit_mission_properties_from,
 };
 
 const OWNER_KINDS: [FlowOwnerKind; 2] = [
@@ -175,45 +176,107 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(MissionPropertySnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            Ok(inspect(read(archive, entry, forge, selection, cancel)?))
+            let origins = entry.records(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let batch = read(&input, selection, cancel)?;
+            let snapshot = MissionPropertySnapshot {
+                build: archive.build().cloned(),
+                availability: availability(forge),
+                rows: batch.rows,
+                flows: batch.flows,
+                sources: batch.sources,
+                source_inventory: origins
+                    .uses
+                    .finish_with(|| catalog_query_session::checkpoint(cancel))?,
+                coverage: batch.coverage,
+            };
+            Ok(inspect(snapshot))
         })
     }
 }
 
+/// Authored property and flow declarations with their owner-local source arenas.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionPropertyValues<'source> {
+    /// The installed Archive Build, when available.
+    pub build: Option<Build>,
+    /// Availability of the configuration sources.
+    pub availability: DatasetAvailability,
+    /// Properties in owner GUID and declaration order.
+    pub rows: Vec<MissionPropertyConfiguration>,
+    /// Flows in owner GUID and declaration order.
+    pub flows: Vec<MissionFlowConfiguration>,
+    /// Original source arenas in the same owner order.
+    pub sources: Vec<MissionPropertySource<'source>>,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies mission declarations and their original arenas without field evidence.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_mission_properties<T>(
+        &self,
+        selection: MissionPropertySelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(MissionPropertyValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let batch = read(&input, selection, cancel)?;
+            let values = MissionPropertyValues {
+                build: archive.build().cloned(),
+                availability: availability(forge),
+                rows: batch.rows,
+                flows: batch.flows,
+                sources: batch.sources,
+                selection: ValueSelection::physical(batch.coverage),
+                evidence: EvidenceStatus::Unassessed,
+            };
+            catalog_query_session::checkpoint(cancel)?;
+            Ok(inspect(values))
+        })
+    }
+}
+
+struct PropertyBatch<'source> {
+    rows: Vec<MissionPropertyConfiguration>,
+    flows: Vec<MissionFlowConfiguration>,
+    sources: Vec<MissionPropertySource<'source>>,
+    coverage: CatalogRecordCoverage,
+}
+
 fn read<'source>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &'source DataForge<'source>,
+    input: &OriginalCatalogInput<'source, 'source>,
     selection: MissionPropertySelection,
     cancel: Option<&CancelToken>,
-) -> Result<MissionPropertySnapshot<'source>, CatalogError> {
+) -> Result<PropertyBatch<'source>, CatalogError> {
+    let forge = input.forge();
     let family = selection.family.kind();
-    let Plan {
-        owners,
-        mut coverage,
-    } = read_owners(forge, family.catalog_kind(), selection.records, cancel)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut sources = Vec::with_capacity(owners.len());
+    let plan =
+        mission_definitions::owner_plan(forge, family.catalog_kind(), selection.records, cancel)?;
     let mut rows = Vec::new();
     let mut flows = Vec::new();
-    for Owner { record, tree } in owners {
-        checkpoint(cancel)?;
-        let scoped = read_owner(&input, family, &record, &tree, cancel)?;
-        if !scoped.complete {
+    let (sources, coverage) = plan.project(cancel, |Owner { record, tree }, coverage| {
+        let scoped = read_owner(input, family, &record, &tree, cancel)?;
+        if input.collects_evidence() && !scoped.complete {
             coverage.incomplete_fields.push(record.index());
         }
         rows.extend(scoped.rows);
         flows.extend(scoped.flows);
-        sources.push(scoped.source);
-    }
-    Ok(MissionPropertySnapshot {
-        build: archive.build().cloned(),
-        availability: availability(forge),
+        Ok(scoped.source)
+    })?;
+    Ok(PropertyBatch {
         rows,
         flows,
         sources,
-        source_inventory: origins.uses.finish_with(|| checkpoint(cancel))?,
         coverage,
     })
 }
@@ -242,19 +305,25 @@ fn read_owner<'source>(
 ) -> Result<OwnerRows<'source>, CatalogError> {
     let scope = input.record_scope(record, tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let admission = RecordObservation::capture(input, record)?;
-    let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
-    let PreparedOwner {
-        plan,
-        members,
-        mut references,
-    } = PreparedOwner::read(&fields, &capture, family)?;
-    let (rows, _) =
-        crate::template_property_configuration_read::read(&members, &plan.objectives, family)?;
-    let (flows, _) = crate::template_flow_configuration_read::read(&members, &plan, family)?;
-    let (arena, failure) =
-        crate::template_meanings::read(&members, &plan.flow, references.get_mut(), None, &capture)?;
-    let complete = failure.is_none() && members.retained_source_complete();
+    let SelectedOwner {
+        declarations: (rows, flows),
+        source: arena,
+        complete,
+    } = PreparedOwner::project(&fields, family, |prepared| {
+        let (rows, _) = crate::template_property_configuration_read::project(
+            &prepared.members,
+            &prepared.plan.objectives,
+            family,
+            DeclarationOutput::Rows,
+        )?;
+        let (flows, _) = crate::template_flow_configuration_read::project(
+            &prepared.members,
+            &prepared.plan,
+            family,
+            DeclarationOutput::Rows,
+        )?;
+        Ok((rows, flows))
+    })?;
     Ok(OwnerRows {
         rows,
         flows,

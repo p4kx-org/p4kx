@@ -5,7 +5,7 @@ use std::error::Error;
 
 use p4kx_extraction::{
     Archive, DataForge, DataForgeEntry, DataForgeOrigin, InputScope, Language, ProvenanceMode,
-    SourceInput,
+    SourceInput, SourceUses,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
@@ -17,11 +17,33 @@ use crate::texts::TextSources;
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
+pub(crate) fn corrupt_filename(bytes: &mut [u8], index: u32) -> TestResult {
+    let forge = DataForge::open(bytes)?;
+    forge.record(index).ok_or("the selected Record")?;
+    let table = forge.record_table_span().ok_or("the Record table")?;
+    let width = (table.end - table.start) / u64::try_from(forge.record_count())?;
+    let start = usize::try_from(table.start + u64::from(index) * width)?;
+    let offset = start + size_of::<u32>();
+    bytes
+        .get_mut(offset..offset + size_of::<u32>())
+        .ok_or("the original filename offset")?
+        .copy_from_slice(&u32::MAX.to_le_bytes());
+    Ok(())
+}
+
 pub(crate) fn with_input(
     bytes: &[u8],
     check: impl FnOnce(&DataForge<'_>, &OriginalCatalogInput<'_, '_>) -> TestResult,
 ) -> TestResult {
-    with_sources(bytes, &[], |forge, input, _| check(forge, input))
+    with_sources(bytes, &[], None, |forge, input, _| check(forge, input))
+}
+
+pub(crate) fn with_field_sources(
+    bytes: &[u8],
+    uses: SourceUses,
+    check: impl FnOnce(&OriginalCatalogInput<'_, '_>) -> TestResult,
+) -> TestResult {
+    with_sources(bytes, &[], Some(uses), |_, input, _| check(input))
 }
 
 pub(crate) fn with_projection(
@@ -42,7 +64,7 @@ pub(crate) fn with_localized_projection(
         &CatalogProjection<'context, 'source>,
     ) -> TestResult,
 ) -> TestResult {
-    with_sources(bytes, languages, |forge, input, sources| {
+    with_sources(bytes, languages, None, |forge, input, sources| {
         let texts = crate::texts::Texts::parse(sources)?;
         let text_registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, input, &text_registry);
@@ -50,9 +72,10 @@ pub(crate) fn with_localized_projection(
     })
 }
 
-fn with_sources(
+pub(crate) fn with_sources(
     bytes: &[u8],
     languages: &[(Language, &[u8])],
+    uses: Option<SourceUses>,
     check: impl for<'context> FnOnce(
         &'context DataForge<'context>,
         &'context OriginalCatalogInput<'context, 'context>,
@@ -70,7 +93,10 @@ fn with_sources(
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let texts = TextSources::read(&archive)?;
-    let origins = CatalogOrigins::new(&archive, &entry, &texts)?;
+    let origins = match uses {
+        Some(uses) => CatalogOrigins::for_archive_records_with_uses(&archive, &entry, uses)?,
+        None => CatalogOrigins::new(&archive, &entry, &texts)?,
+    };
     let input = OriginalCatalogInput::new(&forge, &origins);
     check(&forge, &input, &texts)
 }
@@ -151,6 +177,22 @@ pub(crate) fn with_archive_input(
     with_archive_input_with_mode(archive, ProvenanceMode::Full, check)
 }
 
+pub(crate) fn with_archive_values(
+    archive: &Archive,
+    check: impl FnOnce(&OriginalCatalogInput<'_, '_>) -> Result<(), CatalogError>,
+) -> Result<(), CatalogError> {
+    use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session
+        .parsed(None)?
+        .project(None, |archive, source, forge| {
+            let origins = source.record_values(archive)?;
+            check(&OriginalCatalogInput::new(forge, &origins))
+        })
+}
+
 pub(crate) fn with_archive_input_with_mode(
     archive: &Archive,
     mode: ProvenanceMode,
@@ -172,9 +214,21 @@ pub(crate) fn with_archive_projection<E: From<CatalogError>>(
         &CatalogProjection<'context, 'source>,
     ) -> Result<(), E>,
 ) -> Result<(), E> {
+    with_archive_projection_in_mode(archive, sources, ProvenanceMode::Full, inspect)
+}
+
+pub(crate) fn with_archive_projection_in_mode<E: From<CatalogError>>(
+    archive: &Archive,
+    sources: &TextSources,
+    mode: ProvenanceMode,
+    inspect: impl for<'source, 'context> FnOnce(
+        &'source DataForge<'source>,
+        &CatalogProjection<'context, 'source>,
+    ) -> Result<(), E>,
+) -> Result<(), E> {
     let entry = DataForgeEntry::read(archive).map_err(CatalogError::Load)?;
     let forge = entry.open().map_err(CatalogError::DataForge)?;
-    let origins = CatalogOrigins::new(archive, &entry, sources)?;
+    let origins = CatalogOrigins::new_with_provenance_mode(archive, &entry, sources, mode)?;
     let input = OriginalCatalogInput::new(&forge, &origins);
     let texts = crate::texts::Texts::parse(sources)?;
     let registry = CatalogTextRegistry::default();

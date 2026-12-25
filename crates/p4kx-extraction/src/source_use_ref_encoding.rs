@@ -3,15 +3,21 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::mem;
 
 use sha2::{Digest, Sha256};
 
 use crate::source_inventory::PhysicalSourceRef;
 use crate::source_use::{
-    InputScope, LocationView, SourceLocation, SourceUseRef, SourceUseRole, Subresource,
+    InputScope, LocationView, PhysicalXmlSite, SourceLocation, SourceUseRef, SourceUseRole,
+    Subresource,
 };
+use crate::use_key::UseKey;
 
 pub(crate) const RECORD_PATH_TEXT_RANGES: &str = "dataforgeRecordPathTextRanges";
+
+// A long, caller-supplied field must not size the registry for its entire lifetime.
+const MAX_RETAINED_KEY_BYTES: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoordinateEncoding {
@@ -22,16 +28,26 @@ pub(crate) enum CoordinateEncoding {
 pub(crate) enum UseReferences {
     Full,
     CompactOrdinals(CompactUseRefs),
-    CompactCoordinates(CoordinateEncoding),
+    CompactCoordinates {
+        encoding: CoordinateEncoding,
+        scratch: String,
+    },
 }
 
 #[derive(Default)]
 pub(crate) struct CompactUseRefs {
-    aliases: HashMap<SourceUseRef, SourceUseRef>,
+    aliases: HashMap<Box<str>, SourceUseRef>,
     batch: Option<u64>,
 }
 
 impl UseReferences {
+    pub(crate) const fn coordinates(encoding: CoordinateEncoding) -> Self {
+        Self::CompactCoordinates {
+            encoding,
+            scratch: String::new(),
+        }
+    }
+
     pub(crate) fn ordinal() -> Self {
         Self::CompactOrdinals(CompactUseRefs::default())
     }
@@ -41,6 +57,11 @@ impl UseReferences {
             batch: Some(0),
             ..CompactUseRefs::default()
         })
+    }
+
+    #[must_use]
+    pub(crate) const fn is_batched(&self) -> bool {
+        matches!(self, Self::CompactOrdinals(compact) if compact.batch.is_some())
     }
 
     pub(crate) fn advance_batch(&mut self) -> std::io::Result<()> {
@@ -59,61 +80,73 @@ impl UseReferences {
         Ok(())
     }
 
-    pub(crate) fn reference(
+    #[must_use]
+    pub(crate) fn key(
         &mut self,
         source: &PhysicalSourceRef,
         scope: InputScope,
         role: SourceUseRole,
         location: LocationView<'_>,
-    ) -> (SourceUseRef, Option<usize>) {
-        if let Self::CompactCoordinates(encoding) = self {
-            return (encode_with(*encoding, source, scope, role, location), None);
+    ) -> UseKey<'_> {
+        if let Self::CompactCoordinates { encoding, scratch } = self {
+            return encode_with(scratch, *encoding, source, scope, role, location);
         }
         let source = source.as_str();
         let location = location.key();
-        let id = SourceUseRef::registered(format!(
+        let text = format!(
             "u{}:{source}:{}:{}:{location}",
             source.len(),
             scope.key(),
             role.key()
-        ));
+        );
         let Self::CompactOrdinals(compact) = self else {
-            let location_start = id.as_str().len() - location.len();
-            return (id, Some(location_start));
+            let location_start = text.len() - location.len();
+            return UseKey::Full {
+                text,
+                location_start,
+            };
         };
+        if let Some(id) = compact.aliases.get(text.as_str()) {
+            return UseKey::Ordinal(id.clone());
+        }
         let ordinal = compact.aliases.len();
-        let batch = compact.batch;
-        let id = compact
-            .aliases
-            .entry(id)
-            .or_insert_with(|| {
-                SourceUseRef::registered(batch.map_or_else(
-                    || format!("u{ordinal}"),
-                    |batch| format!("u{batch}.{ordinal}"),
-                ))
-            })
-            .clone();
-        (id, None)
+        let id = SourceUseRef::registered(compact.batch.map_or_else(
+            || format!("u{ordinal}"),
+            |batch| format!("u{batch}.{ordinal}"),
+        ));
+        compact.aliases.insert(text.into_boxed_str(), id.clone());
+        UseKey::Ordinal(id)
     }
 }
 
 #[cfg(test)]
+#[must_use]
 pub(crate) fn encode(
     source: &PhysicalSourceRef,
     scope: InputScope,
     role: SourceUseRole,
     location: LocationView<'_>,
 ) -> SourceUseRef {
-    encode_with(CoordinateEncoding::Standard, source, scope, role, location)
+    encode_with(
+        &mut String::new(),
+        CoordinateEncoding::Standard,
+        source,
+        scope,
+        role,
+        location,
+    )
+    .into_registered()
 }
 
-pub(crate) fn encode_with(
+#[must_use]
+fn encode_with<'scratch>(
+    key: &'scratch mut String,
     encoding: CoordinateEncoding,
     source: &PhysicalSourceRef,
     scope: InputScope,
     role: SourceUseRole,
     location: LocationView<'_>,
-) -> SourceUseRef {
+) -> UseKey<'scratch> {
     let scope = match scope {
         InputScope::Payload => 'p',
         InputScope::ArchiveDirectoryMetadata => 'd',
@@ -128,17 +161,23 @@ pub(crate) fn encode_with(
     };
 
     // Lengths count UTF-8 bytes. Numeric tokens end at a fixed separator.
-    let mut key = String::from("c");
-    append_counted(&mut key, source.as_str());
-    let _written = write!(key, "{scope}{role}");
+    key.clear();
+    key.push('c');
+    append_counted(key, source.as_str());
+    key.push(scope);
+    key.push(role);
     match location {
-        LocationView::Original(original) => append_location(&mut key, original, encoding),
+        LocationView::Original(original) => append_location(key, original, encoding),
         LocationView::DataForgeField(site) => {
-            append_dataforge(&mut key, site.record_index, site.field);
+            append_dataforge(key, site.record_index, site.field);
         }
-        LocationView::Subresource(site) => append_subresource(&mut key, &site, encoding),
+        LocationView::Subresource(site) => append_subresource(key, &site, encoding),
     }
-    SourceUseRef::registered(key)
+    if key.capacity() > MAX_RETAINED_KEY_BYTES {
+        UseKey::Owned(mem::take(key))
+    } else {
+        UseKey::Borrowed(key)
+    }
 }
 
 fn append_dataforge(key: &mut String, record_index: u32, field: &str) {
@@ -286,29 +325,11 @@ fn append_physical_xml_location(
     indices: &[u64],
     field: &str,
 ) -> bool {
-    let namespace_tag = match (namespace, indices) {
-        ("cryxmlNode", [node]) if u32::try_from(*node).is_ok() => 'n',
-        ("cryxmlAttribute", [node, attribute])
-            if u32::try_from(*node).is_ok() && u32::try_from(*attribute).is_ok() =>
-        {
-            'a'
-        }
-        ("textXmlElement", [start, end]) if start < end => 'e',
-        ("textXmlAttribute", [start, end]) if start < end => 't',
-        _ => return false,
-    };
-    let field_tag = match field {
-        "$attributes" => 'a',
-        "$children" => 'c',
-        "$name" => 'n',
-        "$node" => 'o',
-        "name" => 'i',
-        "skipPart" => 's',
-        _ => return false,
+    let Some(site) = PhysicalXmlSite::new(namespace, indices, field) else {
+        return false;
     };
     key.push('y');
-    key.push(namespace_tag);
-    key.push(field_tag);
+    key.extend(site.tags());
     append_coordinates(key, indices);
     true
 }

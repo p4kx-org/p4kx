@@ -29,7 +29,10 @@ The first argument of nearly every command is the path of a `Data.p4k` Archive, 
 
 Read-only JSON reports use `--provenance markers-only` by default. Pass `--provenance full`
 for the detailed evidence, including source-use references, when the report supports it.
-[CLI JSON provenance](cli-json.md#provenance-on-queries)
+Pass `--provenance values-only` for an explicitly unassessed read. This skips optional
+source evidence. Incompatible operations return exit code 2 before publication.
+See the [command matrix](cli-json.md#values-only-queries) and
+[CLI JSON provenance](cli-json.md#provenance-on-queries).
 
 - `p4kx check-update` makes one anonymous request for the latest GitHub Release. It prints the
   compatible package link for the running application, or the Release page if the distribution
@@ -470,9 +473,9 @@ for the detailed evidence, including source-use references, when the report supp
   through `--origin-stderr` or `--origin-out <file>`. See [localisation origins](source-origin.md#localisation-tables).
   `--fallback en` is the usual choice; there is no default. `--json` gives the shapes in [docs/cli-json.md](cli-json.md).
 - `p4kx actionmap settings <archive>` reports the authored general and VR client profile
-  attribute files with ordered XML and encryption markers. Add `--provenance full` for exact
-  source references. See
-  [client profile settings](client-profile-settings.md).
+  attribute files with ordered XML and encryption markers by default. Add `--provenance full`
+  for exact source references or `--provenance values-only` for unassessed values.
+  Both options retain read failures. See [client profile settings](client-profile-settings.md).
 - `p4kx actionmap export <archive> [--format json|csv|csv-strict] [--csv-raw] [--language <language>]
   [--out <file>]` writes the action maps of `Data\Libs\Config\defaultProfile.xml`: every action with the
   localised label of its key and its default bindings for the keyboard, mouse, gamepad and
@@ -577,22 +580,27 @@ for the detailed evidence, including source-use references, when the report supp
   `p4kx catalog schema --provenance full` for the standalone schema.
 - `p4kx catalog ship-facilities <archive> --record-index N [--json]`
   lists mounted and interior placements for one physical Ship Record, including
-  unresolved dependencies and room findings. See the [response fields](cli-json.md#ship-facilities).
+  unresolved dependencies and room findings. Use `--provenance values-only` for
+  unassessed occurrences and read failures. See the [response fields](cli-json.md#ship-facilities).
 - `p4kx catalog item-storage <archive> [--record-index N | --guid GUID] [--json]`
   streams item storage, mass, linked container definitions and Tag ancestry into a
-  staged JSON response. See the [response fields](cli-json.md#item-storage).
+  staged JSON response. Use `--provenance values-only` to skip field and
+  dependency assessments. See the [response fields](cli-json.md#item-storage).
 - `p4kx catalog part-index <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   streams physical Item identities, fit fields and public names into a staged JSON response.
-  Repeat `--language` for several languages. [Check coverage and exit status](cli-json.md#part-index).
+  Repeat `--language` for several languages. Use `--provenance values-only` for an unassessed index.
+  [Check coverage and exit status](cli-json.md#part-index).
 - `p4kx catalog board-candidates <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   lists original mission boards, shared contract summaries and static candidate
   links. The selector restricts board providers. Repeat `--language` to choose
-  locales. The default reads all available languages. Output uses markers only.
+  locales. The default requests all supported languages. Use `--provenance values-only`
+  for unassessed board and summary rows.
   See the [response fields](cli-json.md#board-candidates).
 - `p4kx catalog spawn-loadout-presets <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
   lists Arena Commander spawn rules and authored loadout layers, including ordered
-  item slots. Repeat `--language` to choose locales. The default reads all available
-  languages. Output uses markers only. See the [response fields](cli-json.md#spawn-loadout-presets).
+  item slots. Repeat `--language` to choose locales. The default requests all supported
+  languages. Use `--provenance values-only` for unassessed mode and layer rows.
+  See the [response fields](cli-json.md#spawn-loadout-presets).
 - `p4kx catalog basetool <archive> --out <file.json.zst> [--exported-at <seconds>]`
   writes the fixed Basetool selection as `p4kx-basetool-catalog` format v1. It retains
   English and German text references and per-value encryption markers. The export requires
@@ -990,6 +998,23 @@ What the tools return is the content of the Star Citizen Archive. The AI client 
 third parties, for example the cloud model provider behind the client. Game texts and media must
 not be redistributed. You remain responsible for complying with the Star Citizen EULA and Terms of
 Service.
+
+Every tool accepts the optional argument `evidence`. Omitting it or choosing
+`"checked"` keeps the standard result with field origins. For a local
+inspection, use `"evidence": "valuesOnly"`, for example
+`{"folder":"Data","limit":10,"evidence":"valuesOnly"}` with `list_entries`.
+For game data, `structuredContent` then includes `"evidence":"unassessed"`
+and omits the optional field origins and provenance inventory. Soundbank
+objects also omit the `source_fields` and `node_fields` evidence trees.
+`list_channels` accepts both choices and always reports
+`originApplicability: "notApplicable"`.
+
+Choose the same mode for every page. Changing it requires starting at the first
+page because the evidence affects how many rows fit. Each new call defaults to
+checked, including retries. Use checked results to assess sources before
+publication. A successful values-only call makes no claim about source
+encryption or complete dependencies. File errors, result limits and content
+restrictions still apply.
 
 A tool that reads an Archive of a test Channel (`PTU`, `EPTU`, `HOTFIX`, `TECH-PREVIEW`) adds
 the test-build notice of [ADR-0038](adr/0038-test-build-archives-carry-a-notice.md) to its

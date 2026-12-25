@@ -107,15 +107,10 @@ fn target(
     family: &str,
     inherited: &[&FieldOrigin],
 ) -> Result<SourcedValue<u32>, CatalogError> {
-    let mut origins = Vec::with_capacity(inherited.len() + 3);
-    origins.extend_from_slice(inherited);
-    origins.push(authored.origin());
+    const FALLBACK_ORIGINS: usize = 3;
+    const TARGET_ORIGINS: usize = 3;
     let state = match authored.value() {
         Some(reference) => {
-            origins.extend([
-                reference.target_record_index.origin(),
-                reference.target_type.origin(),
-            ]);
             if let Some(&index) = reference.target_record_index.value() {
                 let record = forge
                     .record(index)
@@ -140,7 +135,26 @@ fn target(
         }
         None => missing(authored.state())?,
     };
-    Ok(sources.value_with_origins(state, &origins)?)
+    let direct: &[_] = match authored.value() {
+        Some(reference) => &[
+            authored.origin(),
+            reference.target_record_index.origin(),
+            reference.target_type.origin(),
+        ],
+        None => &[authored.origin()],
+    };
+    if inherited.is_empty() {
+        return Ok(sources.value_with_origins(state, direct)?);
+    }
+    let mut slots = [authored.origin(); FALLBACK_ORIGINS + TARGET_ORIGINS];
+    let origins = slots
+        .get_mut(..inherited.len() + direct.len())
+        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let contributors = inherited.iter().chain(direct);
+    for (slot, &origin) in origins.iter_mut().zip(contributors) {
+        *slot = origin;
+    }
+    Ok(sources.value_with_origins(state, origins)?)
 }
 
 type Fallback = (
@@ -158,23 +172,30 @@ fn fallback<'source>(
 ) -> Result<Fallback, CatalogError> {
     let sources = &input.origins().uses;
     let incomplete = sources.origin(&[], false);
-    let mut origins = vec![authored_override.origin(), preset_record_index.origin()];
-    if matches!(
+    let direct = [authored_override.origin(), preset_record_index.origin()];
+    let failed = [
+        authored_override.origin(),
+        preset_record_index.origin(),
+        &incomplete,
+    ];
+    let origins = if matches!(
         authored_override.state(),
         SourceValueState::Invalid | SourceValueState::Unreadable | SourceValueState::Unsupported
     ) {
-        origins.push(&incomplete);
-    }
+        failed.as_slice()
+    } else {
+        direct.as_slice()
+    };
     let Some(&index) = preset_record_index.value() else {
         return Ok((
             None,
-            sources.value_with_origins(missing(preset_record_index.state())?, &origins)?,
-            sources.value_with_origins(missing(preset_record_index.state())?, &origins)?,
+            sources.value_with_origins(missing(preset_record_index.state())?, origins)?,
+            sources.value_with_origins(missing(preset_record_index.state())?, origins)?,
         ));
     };
     let selection = sources.value_with_origins(
         SourceValue::Present(EntitySelection::PresetFallback),
-        &origins,
+        origins,
     )?;
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(CatalogError::Cancelled);
@@ -183,20 +204,19 @@ fn fallback<'source>(
         .record(index)
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
     let Ok(tree) = TreeBuilder::new().build(&record) else {
-        origins.push(&incomplete);
         return Ok((
             None,
-            sources.value_with_origins(SourceValue::Unreadable, &origins)?,
+            sources.value_with_origins(SourceValue::Unreadable, &failed)?,
             selection,
         ));
     };
-    let admission = RecordObservation::capture(input, &record)?;
+    let admission = RecordObservation::project(input, &record)?;
     let (prepared, _) =
         PreparedDefinition::read_original(&tree, input, &admission, cancel, |_, fields, notes| {
             link(&fields, "entityClass", notes)
         })?;
     let actual = prepared.into_definition();
-    let selected = target(forge, sources, &actual, "EntityClassDefinition", &origins)?;
+    let selected = target(forge, sources, &actual, "EntityClassDefinition", origins)?;
     Ok((Some(actual), selected, selection))
 }
 

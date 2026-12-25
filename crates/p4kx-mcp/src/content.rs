@@ -4,8 +4,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use p4kx_extraction::{
-    Archive, Entry, EntryReadError, MIN_TEXT_LEN, TextEncoding, find_entry, read_bytes,
-    read_text_observed,
+    Archive, Assessment, Entry, EntryReadError, EvidenceMode, EvidenceStatus, MIN_TEXT_LEN,
+    TextEncoding, find_entry, read_bytes, read_text, read_text_observed,
 };
 
 use crate::content_origin::BytesFieldOrigins;
@@ -54,19 +54,33 @@ pub(crate) fn text<G>(
     path: &str,
     offset: u64,
     requested: Option<u32>,
+    evidence: EvidenceMode,
     whole: impl FnOnce() -> G,
 ) -> Result<TextResult, ToolError> {
     let length = Length::new(requested, DEFAULT_TEXT_LEN, MIN_TEXT_LEN, MAX_TEXT_LEN);
     let entry = entry(archive, path)?;
-    let observed = read_text_observed(archive, entry, offset, length.value, whole)
-        .map_err(|error| failed(entry, error))?;
-    let (field_origins, provenance) =
-        TextFieldOrigins::capture(archive, entry, &observed).map_err(ToolError::EntryEvidence)?;
-    let range = observed.page;
+    let (range, origins) = match evidence {
+        EvidenceMode::Checked => {
+            let observed = read_text_observed(archive, entry, offset, length.value, whole)
+                .map_err(|error| failed(entry, error))?;
+            let origins = TextFieldOrigins::capture(archive, entry, &observed)
+                .map_err(ToolError::EntryEvidence)?;
+            (observed.page, Assessment::Checked(origins.into()))
+        }
+        EvidenceMode::ValuesOnly => {
+            let page = read_text(archive, entry, offset, length.value, whole)
+                .map_err(|error| failed(entry, error))?;
+            (
+                page,
+                Assessment::Skipped {
+                    evidence: EvidenceStatus::Unassessed,
+                },
+            )
+        }
+    };
     let next_offset = range.next_offset();
     Ok(TextResult {
-        field_origins,
-        provenance,
+        origins,
         archive: archive.path().display().to_string(),
         path: entry.path().to_owned(),
         encoding: encoding_name(range.encoding),
@@ -87,14 +101,17 @@ pub(crate) fn bytes(
     path: &str,
     offset: u64,
     requested: Option<u32>,
+    evidence: EvidenceMode,
 ) -> Result<BytesResult, ToolError> {
     let length = Length::new(requested, DEFAULT_BYTES_LEN, 1, MAX_BYTES_LEN);
     let entry = entry(archive, path)?;
     let range =
         read_bytes(archive, entry, offset, length.value).map_err(|error| failed(entry, error))?;
     let next_offset = range.next_offset();
-    let (field_origins, provenance) =
-        BytesFieldOrigins::capture(archive, entry, &range).map_err(ToolError::EntryEvidence)?;
+    let origins = evidence
+        .assess(|| BytesFieldOrigins::capture(archive, entry, &range))
+        .map_err(ToolError::EntryEvidence)?
+        .map(Into::into);
     Ok(BytesResult {
         archive: archive.path().display().to_string(),
         path: entry.path().to_owned(),
@@ -107,8 +124,7 @@ pub(crate) fn bytes(
         next_offset,
         clamped: length.clamped,
         max_bytes: length.value,
-        field_origins,
-        provenance,
+        origins,
     })
 }
 

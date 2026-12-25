@@ -85,6 +85,31 @@ impl ResourceGroupChoice<'_> {
     }
 }
 impl Groups {
+    /// Retains only the earliest physical group for each resource in a commodity read.
+    pub(crate) fn add_first_memberships(
+        &mut self,
+        tree: &RecordTree<'_>,
+        origins: &CatalogOrigins,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(), CatalogError> {
+        if resources_role(tree) == SourceUseRole::Attempted {
+            let _attempt = origins
+                .record(tree.record_index())
+                .observe("resources", SourceUseRole::Attempted)?;
+            return Ok(());
+        }
+        let group = CatalogGuid(tree.guid());
+        visit_resources(tree, cancel, |member| {
+            if let Some((_, resource)) = member {
+                self.insert_first(resource, group);
+            }
+        })
+    }
+
+    fn insert_first(&mut self, resource: Guid, group: CatalogGuid) {
+        self.by_resource.entry(resource).or_insert(group);
+    }
+
     pub(crate) fn add(
         &mut self,
         listing: Listing,
@@ -102,7 +127,7 @@ impl Groups {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(CatalogError::Cancelled);
             }
-            self.by_resource.entry(resource).or_insert(group);
+            self.insert_first(resource, group);
             let memberships = self.all_by_resource.entry(resource).or_default();
             let source = MembershipSource {
                 record_index: listing.record_index,
@@ -201,7 +226,12 @@ pub(crate) fn listing(
     origins: &CatalogOrigins,
     cancel: Option<&CancelToken>,
 ) -> Result<Listing, CatalogError> {
-    let (resources, complete) = listed(tree, "resources", cancel)?;
+    let mut resources = Vec::new();
+    let mut complete = true;
+    visit_resources(tree, cancel, |member| match member {
+        Some(member) => resources.push(member),
+        None => complete = false,
+    })?;
     let (parent_source, children) = ParentSource::read(tree, origins, cancel)?;
     Ok(Listing {
         group: tree.guid(),
@@ -209,38 +239,44 @@ pub(crate) fn listing(
         resources,
         children,
         parent_source,
-        resources_role: if matches!(tree.field("resources"), Some(Value::Error(_))) {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        },
+        resources_role: resources_role(tree),
         complete,
     })
 }
 
-fn listed(
+fn resources_role(tree: &RecordTree<'_>) -> SourceUseRole {
+    if matches!(tree.field("resources"), Some(Value::Error(_))) {
+        SourceUseRole::Attempted
+    } else {
+        SourceUseRole::Selector
+    }
+}
+
+/// Visits resolved resource positions, signaling malformed declarations with `None`.
+pub(crate) fn visit_resources(
     tree: &RecordTree<'_>,
-    field: &str,
     cancel: Option<&CancelToken>,
-) -> Result<(Vec<(usize, Guid)>, bool), CatalogError> {
-    let values = match tree.root().field(field) {
-        None | Some(Value::Null) => return Ok((Vec::new(), true)),
+    mut visit: impl FnMut(Option<(usize, Guid)>),
+) -> Result<(), CatalogError> {
+    let values = match tree.root().field("resources") {
+        None | Some(Value::Null) => return Ok(()),
         Some(Value::Array(values)) => values,
-        _ => return Ok((Vec::new(), false)),
+        _ => {
+            visit(None);
+            return Ok(());
+        }
     };
-    let mut complete = true;
-    let mut listed = Vec::new();
     for (position, value) in values.iter().enumerate() {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }
         match value {
             Value::Reference(entry) if entry.location().is_none() => {
-                listed.push((position, entry.guid()));
+                visit(Some((position, entry.guid())));
             }
             Value::Null => {}
-            _ => complete = false,
+            _ => visit(None),
         }
     }
-    Ok((listed, complete))
+    Ok(())
 }

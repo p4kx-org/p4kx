@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession
 use p4kx_export::mining_locations::{
     CompositionPart, DefinitionStatus, HarvestableElement, HarvestableOccurrenceRoute,
     MineableComposition, MineableElement, MiningLocationOptions, MiningLocationSnapshot,
-    ResourceNumber,
+    MiningLocationValues, ResourceNumber,
 };
 use p4kx_extraction::{Archive, Guid, Language, SourceInventory, SourcedValue};
 use serde_json::json;
@@ -15,6 +15,7 @@ use serde_json::json;
 use super::origins;
 use crate::commodity_v3_fixture::{TestResult, guid};
 use crate::harvest_fixture as fixture;
+use crate::sdk_marker_values;
 
 #[test]
 fn consumer_mining_joins_original_rows_and_refuses_unresolved_membership() -> TestResult {
@@ -36,9 +37,11 @@ fn check_mining_refresh(
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
     )?;
-    let snapshot = session
-        .parsed(None)?
-        .read_mining_locations(MiningLocationOptions::new(Language::English, None))?;
+    let parsed = session.parsed(None)?;
+    let options = MiningLocationOptions::new(Language::English, None);
+    let values = parsed.values_only().read_mining_locations(options)?;
+    let snapshot = parsed.read_mining_locations(options)?;
+    check_mining_values(&snapshot, &values)?;
     let composition = check_join(&snapshot)?;
     let material = check_members(&snapshot, composition, expected_encryption)?;
     origins::verify_mining(&archive, composition)?;
@@ -360,4 +363,32 @@ fn publish_resolved_members(
     }
     *published = pending;
     Ok(())
+}
+
+fn check_mining_values(
+    checked: &MiningLocationSnapshot,
+    values: &MiningLocationValues,
+) -> TestResult {
+    sdk_marker_values::check(
+        &[(
+            &checked.mineable_elements,
+            &checked.mineable_compositions,
+            &checked.harvestable_provider_presets,
+            &checked.harvestable_locations,
+            &checked.resource_types,
+            &checked.public_names,
+        )],
+        &[(
+            &values.mineable_elements,
+            &values.mineable_compositions,
+            &values.harvestable_provider_presets,
+            values
+                .harvestable_locations
+                .iter()
+                .map(|row| &row.location)
+                .collect::<Vec<_>>(),
+            &values.resource_types,
+            &values.public_names,
+        )],
+    )
 }

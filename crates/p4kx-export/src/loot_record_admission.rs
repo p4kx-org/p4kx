@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use p4kx_extraction::{
-    CancelToken, DataForge, DataForgeHeaderField, FieldOrigin, SourceLocation, SourceUse,
-    SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
+    CancelToken, DataForge, DataForgeHeaderField, EvidenceMode, FieldOrigin, SourceLocation,
+    SourceUse, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
 };
 
 use crate::catalog_origins::CatalogOrigins;
@@ -25,7 +25,7 @@ pub(crate) struct Admission {
 pub(crate) struct RecordPaths {
     pub(crate) status: LootDocumentAdmission,
     pub(crate) record: Option<SourcedValue<u32>>,
-    first_unreadable: Option<u32>,
+    pub(crate) first_unreadable: Option<u32>,
 }
 
 pub(crate) fn scan(
@@ -40,17 +40,19 @@ pub(crate) fn scan(
         match record.record_path() {
             Ok(path) if PlacementScope::admits_loot_path(path, filter) => {
                 let mut uses = Vec::new();
-                let original = origins.record(record.index());
-                original.append_header_input(
-                    RecordHeaderInput::NormalizedPath,
-                    SourceUseRole::Selector,
-                    &mut uses,
-                )?;
-                original.append_header_input(
-                    RecordHeaderInput::Field(RecordHeaderField::RecordIndex),
-                    SourceUseRole::Payload,
-                    &mut uses,
-                )?;
+                if origins.uses.evidence_mode() == EvidenceMode::Checked {
+                    let original = origins.record(record.index());
+                    original.append_header_input(
+                        RecordHeaderInput::NormalizedPath,
+                        SourceUseRole::Selector,
+                        &mut uses,
+                    )?;
+                    original.append_header_input(
+                        RecordHeaderInput::Field(RecordHeaderField::RecordIndex),
+                        SourceUseRole::Payload,
+                        &mut uses,
+                    )?;
+                }
                 return Ok(RecordPaths {
                     status: LootDocumentAdmission::Selected,
                     record: Some(origins.uses.value(

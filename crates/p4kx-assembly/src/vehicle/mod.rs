@@ -41,7 +41,7 @@ pub(crate) use item_port::{
 };
 pub use item_port::{PortVisibility, VehicleItemPort, VehicleItemType};
 pub use light_ports::{VehicleLightAttachment, VehicleLightPort};
-pub(crate) use locate::{load, load_observed};
+pub(crate) use locate::{ReadScope, load, load_observed};
 pub use number_diagnostic::{VehicleNumberDiagnostic, VehicleNumberUse};
 pub use origin::ValueOrigin;
 pub use patch::ModificationReport;
@@ -52,7 +52,9 @@ pub use running_gear::{
 };
 pub use structure_evidence::VehicleStructureEvidence;
 pub use threshold::{VehicleThresholdKind, VehicleThresholdUse};
-pub use totals::{OriginTally, PartThreshold, PartialValue, UnreadableValue, VehicleTotals};
+pub use totals::{
+    OriginTally, PartThreshold, PartialValue, UnreadableValue, VehicleSums, VehicleTotals,
+};
 pub use totals::{VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric};
 pub use xml_evidence::{VehicleAttributeEvidence, VehicleXmlSite};
 
@@ -220,6 +222,7 @@ pub struct VehicleImplementation {
     pub(crate) patch_path: Option<String>,
     pub(crate) modification: Option<String>,
     pub(crate) report: Option<ModificationReport>,
+    modification_failed: bool,
     pub(crate) elems: Vec<ElemOverride>,
     pub(crate) name: String,
     pub(crate) parts: Vec<VehiclePart>,
@@ -276,6 +279,13 @@ impl VehicleImplementation {
     #[must_use]
     pub fn modification(&self) -> Option<&str> {
         self.modification.as_deref()
+    }
+
+    /// A patch read, patch application or element override failed.
+    /// A missing optional patch alone does not set this flag.
+    #[must_use]
+    pub const fn modification_failed(&self) -> bool {
+        self.modification_failed
     }
 
     /// Returns what applying the Modification did, or `None` when the Entity selects none.

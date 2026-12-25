@@ -7,13 +7,62 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
 };
+use p4kx_extraction::EvidenceStatus;
 use serde_json::Value;
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult, options};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::{loot_fixture, starmap_fixture};
+use crate::{loot_fixture, sdk_marker_values, starmap_fixture};
+
+#[test]
+fn values_preserve_definitions_and_weighted_views_of_physical_owners() -> TestResult {
+    let source = loot_fixture::database_with_loot_aliases().build();
+    let fixture = loot_fixture::source_fixture(&source, Input::Encrypted)?;
+    let session = CatalogQuerySession::from_entry(
+        &fixture.archive,
+        &fixture.entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let guid = starmap_fixture::guid_text(loot_fixture::TABLE).parse()?;
+    for (family, selection) in [
+        (
+            LootDefinitionKind::Table,
+            CatalogRecordSelection::Guid(guid),
+        ),
+        (LootDefinitionKind::Table, CatalogRecordSelection::All),
+        (LootDefinitionKind::Archetype, CatalogRecordSelection::All),
+    ] {
+        parsed.values_only().with_loot_definitions(
+            family,
+            selection,
+            None,
+            |values| -> TestResult {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "explicit evidence state"
+                );
+                parsed.with_loot_definitions(family, selection, None, |checked| -> TestResult {
+                    assert!(!checked.rows.is_empty(), "selected physical owners");
+                    assert_eq!(
+                        values.selection.skipped_leftovers, checked.coverage.skipped_leftovers,
+                        "admission policy"
+                    );
+                    sdk_marker_values::check(&checked.rows, &values.rows)?;
+                    let tables: Vec<_> = values.tables.iter().map(|row| &row.value).collect();
+                    sdk_marker_values::check(&checked.tables, &tables)?;
+                    let archetypes: Vec<_> =
+                        values.archetypes.iter().map(|row| &row.value).collect();
+                    sdk_marker_values::check(&checked.archetypes, &archetypes)
+                })?
+            },
+        )??;
+    }
+    Ok(())
+}
 
 #[test]
 fn loot_sdk_queries_physical_owners_and_their_same_catalog_views() -> TestResult {

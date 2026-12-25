@@ -4,22 +4,20 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, CancelToken, Guid, SourceUse, SourcedValue};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, Guid, SourceUse, SourcedValue};
 
-use crate::catalog_queries::starmap::{ContainerPlacementEvent, ContainerPlacementRowCounts};
+use crate::catalog_queries::starmap::ContainerPlacementRowCounts;
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
 use crate::catalog_rows::spool::RowSpoolWriter;
 use crate::container_read::SocLookup;
 use crate::harvest_locations::HarvestSurvey;
 use crate::starmap_containers::Limits;
-#[cfg(test)]
 use crate::starmap_containers::instance::ContainerInstance;
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_containers::jump_endpoint::JumpEndpoint;
 use crate::starmap_containers::location_instance::LocationInstance;
 use crate::starmap_containers::proof::{PlacementProof, PlacementStep};
 use crate::starmap_containers::terrain::Radius;
-#[cfg(test)]
 use crate::starmap_containers::unresolved::UnresolvedContainerLink;
 use crate::starmap_index::Index;
 use crate::starmap_parse::{Body, Child};
@@ -132,7 +130,7 @@ impl WalkPath {
     };
 
     fn child(&self, child: &Child, pose: Option<AuthoredPose>, transform: Transform) -> Self {
-        let route = child.origins.as_ref().map(|origins| {
+        let route = child.origins().map(|origins| {
             Arc::new(PlacementStep {
                 preceding: self.route.clone(),
                 via: self.via.clone(),
@@ -155,7 +153,7 @@ impl WalkPath {
     fn external(&self, via: &AuthoredEntryPath) -> Self {
         Self {
             external: self.external + 1,
-            via: Some(via.clone()),
+            via: self.route.as_ref().map(|_| via.clone()),
             ..self.clone()
         }
     }
@@ -186,8 +184,10 @@ impl ObjectSelection<'_> {
     }
 }
 
-pub(crate) type ContainerPlacementSink<'writer> =
-    dyn FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError> + 'writer;
+pub(crate) trait ContainerPlacementSink {
+    fn instance(&mut self, row: &ContainerInstance) -> Result<(), CatalogError>;
+    fn unresolved(&mut self, row: &UnresolvedContainerLink) -> Result<(), CatalogError>;
+}
 
 pub(crate) enum PlacementRows<'writer> {
     Spool {
@@ -199,7 +199,7 @@ pub(crate) enum PlacementRows<'writer> {
     Typed,
     Harvest(&'writer HarvestSurvey<'writer>),
     Selected(&'writer mut SelectedPlacementRows),
-    ContainerVisitor(&'writer mut ContainerPlacementSink<'writer>),
+    ContainerVisitor(&'writer mut dyn ContainerPlacementSink),
     LocationVisitor(&'writer mut dyn FnMut(&LocationInstance) -> Result<(), CatalogError>),
     OpenedContainers,
     Object(ObjectSelection<'writer>),
@@ -239,7 +239,7 @@ impl PlacementRows<'_> {
 }
 
 /// The walk through one star system, over containers that are already parsed.
-pub(crate) struct System<'a> {
+pub(crate) struct System<'a, 'writer> {
     archive: &'a Archive,
     index: &'a Index<'a>,
     bodies: &'a HashMap<usize, Body>,
@@ -253,14 +253,14 @@ pub(crate) struct System<'a> {
     capture: &'a EntryCapture<'a>,
     endpoints: Option<&'a JumpEndpointRecords>,
     read: SystemRead,
-    rows: PlacementRows<'a>,
+    rows: PlacementRows<'writer>,
     limits: Limits,
     budget: Option<usize>,
     open: HashSet<usize>,
     seen: [usize; 3],
 }
 
-impl System<'_> {
+impl System<'_, '_> {
     /// Counts a Child, or a limit, that left objects without a position, and reports it.
     fn skipped(&mut self, line: &str) {
         self.read.malformed += 1;
@@ -349,26 +349,47 @@ impl System<'_> {
         if !self.rows.records_object(record) {
             return Ok(());
         }
-        let last = path
-            .route
-            .as_ref()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         self.seen[1] = self.seen[1]
             .checked_add(1)
             .ok_or(ExportAccountingError::CounterOverflow)?;
+        let mode = self.capture.source_uses().evidence_mode();
+        let values = mode == EvidenceMode::ValuesOnly;
+        let radius = if values
+            && matches!(
+                self.rows,
+                PlacementRows::Harvest(_) | PlacementRows::ShopNames(_)
+            ) {
+            Radius::ABSENT
+        } else {
+            Radius::resolve(child, self.archive, self.index, self.bodies, mode)?
+        };
+        let proof = if values
+            && self.endpoints.is_none()
+            && matches!(
+                self.rows,
+                PlacementRows::Object(ObjectSelection::Records(_))
+            ) {
+            None
+        } else {
+            let last = path
+                .route
+                .as_ref()
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            Some(PlacementProof {
+                root: Arc::clone(&self.root),
+                last: Arc::clone(last),
+                radius: radius.proof,
+            })
+        };
         self.read.placed.push((
             record,
             Placement {
                 system: Arc::clone(&self.name),
                 position: path.transform.position,
-                entity_name: child.entity_name().to_owned(),
+                entity_name: child.shared_entity_name().cloned().unwrap_or_default(),
                 placed_under: under,
-                proof: PlacementProof {
-                    root: Arc::clone(&self.root),
-                    last: Arc::clone(last),
-                    radius: Radius::resolve(child, self.archive, self.index, self.bodies)?
-                        .map(Arc::new),
-                },
+                planet_radius: radius.value,
+                proof,
             },
         ));
         Ok(())

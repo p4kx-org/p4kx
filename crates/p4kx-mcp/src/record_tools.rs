@@ -49,7 +49,8 @@ impl Server {
             let selector = Selector::new(params.guid, params.path)?;
             let opened = state.forge(params.archive.as_deref())?;
             let listing = ("get_record", opened.version(), &selector);
-            let page = Page::new(&listing, params.cursor.as_deref(), None)?;
+            let page =
+                Page::with_evidence(&listing, params.cursor.as_deref(), None, params.evidence)?;
             opened.with_dataforge_origin(move |forge, archive, origin| {
                 records::get(forge, &archive, origin, &selector, page)
             })
@@ -91,7 +92,12 @@ impl Server {
                 &params.path,
                 &params.type_name,
             );
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             opened.with_dataforge_origin(move |forge, archive, origin| {
                 let filters = (params.path.as_deref(), params.type_name.as_deref());
                 record_search::search(forge, &archive, origin, filters, page)
@@ -125,7 +131,12 @@ impl Server {
             }
             let opened = state.forge(params.archive.as_deref())?;
             let listing = ("list_structs", opened.version(), &params.name);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             opened.with_dataforge_origin(move |forge, archive, origin| {
                 definitions::structs(forge, archive, origin, params.name.as_deref(), page)
             })
@@ -157,7 +168,12 @@ impl Server {
             }
             let opened = state.forge(params.archive.as_deref())?;
             let listing = ("list_enums", opened.version(), &params.name);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             opened.with_dataforge_origin(move |forge, archive, origin| {
                 definitions::enums(forge, archive, origin, params.name.as_deref(), page)
             })

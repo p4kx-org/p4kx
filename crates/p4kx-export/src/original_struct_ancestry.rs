@@ -23,8 +23,11 @@ impl OriginalValueFact<'_, '_, '_> {
         if storage.data_type() != DataType::StrongPointer {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let (_, declaration) = self.observe_declared_target(input)?;
-        selectors.extend(declaration);
+        self.check_input(input)?;
+        let (_, declaration) = input.projected_struct_name(storage.target())?;
+        if let Some(declaration) = declaration {
+            selectors.extend(self.declaration_selectors(declaration)?);
+        }
         self.descends_from_any(&[u32::from(storage.target())], selectors, check_cancel)
     }
 
@@ -73,19 +76,21 @@ impl OriginalValueFact<'_, '_, '_> {
                     return Err(ExportAccountingError::ConflictingSourceDatum.into());
                 };
                 let name = structure.name();
-                let role = if name.is_ok() {
-                    SourceUseRole::Selector
-                } else {
-                    SourceUseRole::Attempted
-                };
-                selectors.push(self.scope().dataforge().at(
-                    SourceLocation::Subresource {
-                        namespace: "dataforgeStruct".to_owned(),
-                        indices: vec![u64::from(index)],
-                        field: "name".to_owned(),
-                    },
-                    role,
-                )?);
+                if self.collects_evidence() || name.is_err() {
+                    let role = if name.is_ok() {
+                        SourceUseRole::Selector
+                    } else {
+                        SourceUseRole::Attempted
+                    };
+                    selectors.push(self.scope().dataforge().at(
+                        SourceLocation::Subresource {
+                            namespace: "dataforgeStruct".to_owned(),
+                            indices: vec![u64::from(index)],
+                            field: "name".to_owned(),
+                        },
+                        role,
+                    )?);
+                }
                 Ok(name.map_or_else(
                     |_| {
                         readable = false;
@@ -136,14 +141,16 @@ impl OriginalValueFact<'_, '_, '_> {
                     struct_index: start,
                 }));
             }
-            selectors.push(scope.at(
-                SourceLocation::Subresource {
-                    namespace: "dataforgeStructDeclaration".to_owned(),
-                    indices: vec![u64::from(index)],
-                    field: "parent".to_owned(),
-                },
-                SourceUseRole::Selector,
-            )?);
+            if self.collects_evidence() {
+                selectors.push(scope.at(
+                    SourceLocation::Subresource {
+                        namespace: "dataforgeStructDeclaration".to_owned(),
+                        indices: vec![u64::from(index)],
+                        field: "parent".to_owned(),
+                    },
+                    SourceUseRole::Selector,
+                )?);
+            }
             let Some(parent) = current.parent() else {
                 return Ok(false);
             };

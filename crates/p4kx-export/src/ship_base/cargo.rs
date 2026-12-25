@@ -22,6 +22,10 @@ mod cargo_capacity_origin;
 pub(super) mod cargo_geometry_origin;
 #[path = "cargo_observed.rs"]
 mod cargo_observed;
+#[path = "cargo_values.rs"]
+mod cargo_values;
+pub(crate) use cargo_values::GridValues;
+pub use cargo_values::{ShipCargoMountValue, ShipCargoValues};
 
 use cargo_capacity_origin::CapacitySource;
 pub(crate) use cargo_observed::Observation;
@@ -43,15 +47,15 @@ enum ContainerReadError {
     Missing,
     Unreadable {
         error: DataForgeError,
-        origin: Option<CapacitySource>,
+        origin: Option<Box<CapacitySource>>,
     },
 }
 
 impl ContainerReadError {
-    const fn origin(&self) -> Option<&CapacitySource> {
+    fn origin(&self) -> Option<&CapacitySource> {
         match self {
             Self::Missing => None,
-            Self::Unreadable { origin, .. } => origin.as_ref(),
+            Self::Unreadable { origin, .. } => origin.as_deref(),
         }
     }
 
@@ -127,15 +131,15 @@ impl<'f> CargoReader<'f> {
             }
         }
         let with_issue = grids.iter().filter(|grid| grid.scu.is_none()).count();
-        let known = grids.is_empty() || grids.len() > with_issue;
-        let scu = grids.iter().filter_map(|grid| grid.scu).sum::<f64>();
+        let sum = grids.iter().filter_map(|grid| grid.scu).sum::<f64>();
+        let scu = installed_scu(grids.len(), with_issue, sum);
         let mut visited = 0;
-        let cells = known.then(|| total_cells(&grids, &mut visited)).flatten();
+        let cells = scu.and_then(|_| total_cells(&grids, &mut visited));
         if let Some(loadout) = observed {
             loadout.observation.note_cell_fold(visited);
         }
         Cargo {
-            scu: known.then(|| round_capacity(scu)),
+            scu,
             cells,
             grids_with_issue: with_issue,
             grids,
@@ -203,7 +207,8 @@ impl<'f> CargoReader<'f> {
                 .map_err(|error| ContainerReadError::Unreadable {
                     error,
                     origin: capture
-                        .and_then(|capture| cargo_observed::unreadable(capture, &record)),
+                        .and_then(|capture| cargo_observed::unreadable(capture, &record))
+                        .map(Box::new),
                 })?;
             let observed =
                 capture.and_then(|capture| cargo_observed::capacity(capture, &record, &tree));
@@ -225,23 +230,35 @@ impl<'f> CargoReader<'f> {
     }
 }
 
+fn installed_scu(grids: usize, issues: usize, sum: f64) -> Option<f64> {
+    (grids == 0 || grids > issues).then(|| round_capacity(sum))
+}
+
+impl MeasuredCapacity<'_> {
+    fn scu(&self) -> Option<f64> {
+        match self {
+            Self::Open { scu, .. } | Self::Closed { scu, .. } => Some(round_capacity(*scu)),
+            Self::Unavailable(_) => None,
+        }
+    }
+}
+
 fn fill(grid: &mut CargoGrid, container: &Container<'_>) {
     let field = |path| Source {
         kind: SourceKind::Record,
         file: container.record_path.to_owned(),
         field: path,
     };
+    grid.scu = container.capacity.scu();
     match &container.capacity {
-        MeasuredCapacity::Open { dimensions, scu } => {
+        MeasuredCapacity::Open { dimensions, .. } => {
             grid.shape = Some("open");
             grid.dimensions = Some(*dimensions);
-            grid.scu = Some(round_capacity(*scu));
             grid.cells = cells(*dimensions);
             grid.source = Some(field("interiorDimensions".to_owned()));
         }
-        MeasuredCapacity::Closed { scu, unit } => {
+        MeasuredCapacity::Closed { unit, .. } => {
             grid.shape = Some("closed");
-            grid.scu = Some(round_capacity(*scu));
             grid.source = Some(field(format!(
                 "inventoryType/capacity/{}/{}",
                 unit.source_type(),

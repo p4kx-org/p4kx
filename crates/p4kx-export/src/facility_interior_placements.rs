@@ -200,15 +200,20 @@ impl<'room> StreamRoute<'room> {
         stream: &OriginalDatum<PhysicalEntryRef>,
         name: SourcedValue<String>,
     ) -> Result<Self, CatalogError> {
-        let (mut uses, mut complete) = declaration.name.selector_inputs()?;
-        uses.push(declaration.selection.clone());
-        uses.extend_from_slice(&context.route.selectors);
-        complete &= context.route.complete;
-        for datum in [context.descriptor, stream] {
-            let (contributors, known) = datum.contributions();
-            uses.extend_from_slice(contributors);
-            complete &= known;
-        }
+        let (uses, complete) = if let Some(selected) = &declaration.selection {
+            let (mut uses, mut complete) = declaration.name.selector_inputs()?;
+            uses.push(selected.clone());
+            uses.extend_from_slice(&context.route.selectors);
+            complete &= context.route.complete;
+            for datum in [context.descriptor, stream] {
+                let (contributors, known) = datum.contributions();
+                uses.extend_from_slice(contributors);
+                complete &= known;
+            }
+            (uses, complete)
+        } else {
+            (Vec::new(), false)
+        };
         Ok(Self {
             name,
             ordinal: context.route.ordinal,
@@ -237,13 +242,17 @@ impl<'room> StreamRoute<'room> {
     ) -> Result<InteriorFacilityPlacement, CatalogError> {
         let sources = &project.origins.uses;
         let mut route = self.uses.clone();
-        route.extend([fields.selection, fields.class_selection.clone()]);
-        let target = project.origins.record(index);
-        let uses = [
-            fields.class_selection,
-            target.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
-            target.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?,
-        ];
+        let uses = if let Some([node, class]) = fields.selectors {
+            route.extend([node, class.clone()]);
+            let target = project.origins.record(index);
+            Some([
+                class,
+                target.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
+                target.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?,
+            ])
+        } else {
+            None
+        };
         let position = InteriorSocPosition {
             container_occurrence_ordinal: self.ordinal,
             container: self.container.clone(),
@@ -261,7 +270,11 @@ impl<'room> StreamRoute<'room> {
                 self.complete && fields.complete,
             ),
             stream_name: self.name.clone(),
-            class_record_index: sources.value(SourceValue::Present(index), &uses, fields.complete),
+            class_record_index: sources.value(
+                SourceValue::Present(index),
+                uses.as_slice().as_flattened(),
+                fields.complete,
+            ),
             root_room_transform: self
                 .root_transform
                 .map(|root| root.for_entity(sources, &fields.local_transform)),

@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::ProvenanceMode;
 use crate::source_inventory::SourceEncryptionState;
-use crate::source_use::{OriginUseId, SourceUseDescription, SourceUseRef, SourceUseRole};
+use crate::source_use::{SourceUseDescription, SourceUseRef, SourceUseRole};
 
-use super::{FieldOrigin, SharedFieldOrigin};
+use super::{FieldOrigin, OriginPool, SharedFieldOrigin};
 
 pub(super) struct OriginFacts {
     pub(super) contains_encrypted_source: Option<bool>,
@@ -31,17 +31,17 @@ impl OriginFacts {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct OriginContribution<'a> {
-    pub(crate) id: OriginUseId<'a>,
+pub(crate) struct OriginContribution<'source> {
+    pub(crate) id: &'source SourceUseRef,
     pub(crate) role: SourceUseRole,
     pub(crate) encryption: SourceEncryptionState,
     pub(crate) opaque: bool,
 }
 
-impl<'a> From<&'a SourceUseDescription> for OriginContribution<'a> {
-    fn from(description: &'a SourceUseDescription) -> Self {
+impl<'source> From<&'source SourceUseDescription> for OriginContribution<'source> {
+    fn from(description: &'source SourceUseDescription) -> Self {
         Self {
-            id: OriginUseId::Description(description.id()),
+            id: description.id(),
             role: description.role(),
             encryption: description.effective_encryption(),
             opaque: description.is_opaque(),
@@ -84,7 +84,7 @@ impl OriginAccumulator {
         if contribution.role.contributes() {
             self.include_source(contribution.encryption, contribution.opaque);
             if self.mode == ProvenanceMode::Full {
-                self.references.push(contribution.id.retain());
+                self.references.push(contribution.id.clone());
             }
         }
     }
@@ -99,11 +99,11 @@ impl OriginAccumulator {
         self.encryption = self.encryption.combine(encryption);
     }
 
-    pub(crate) fn finish(self, identity: Arc<()>) -> FieldOrigin {
+    pub(crate) fn finish(self, identity: &OriginPool) -> FieldOrigin {
         FieldOrigin::from_facts(identity, self.into_facts())
     }
 
-    pub(crate) fn finish_shared(self, identity: Arc<()>) -> SharedFieldOrigin {
+    pub(crate) fn finish_shared(self, identity: Arc<OriginPool>) -> SharedFieldOrigin {
         SharedFieldOrigin::from_facts(identity, self.into_facts())
     }
 

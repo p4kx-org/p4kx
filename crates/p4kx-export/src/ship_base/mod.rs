@@ -10,6 +10,11 @@
 
 mod cargo;
 mod cargo_admission;
+mod cargo_by_use;
+mod cargo_policy;
+pub(crate) use cargo_by_use::CargoTotals;
+pub use cargo_by_use::{CargoByUse, CargoPurpose};
+pub(crate) use cargo_policy::mining_flag;
 mod cargo_evidence;
 mod evidence;
 mod loadout_evidence;
@@ -18,6 +23,7 @@ mod measurement_evidence;
 mod model;
 mod read;
 mod select;
+mod ship_base_values;
 mod threshold_evidence;
 mod write;
 
@@ -25,18 +31,18 @@ use std::time::SystemTime;
 
 use p4kx_channels::PublicPatches;
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, DataForgeLoadError, Filter, Record, SourceInventory,
+    Archive, CancelToken, DataForgeEntry, DataForgeLoadError, Filter, SourceInventory,
     SourceInventorySelection,
 };
 use serde_json::Value;
 
 use crate::ArchiveKeyUse;
 use crate::build::source;
-use crate::guid_text::CatalogGuid;
 use crate::{CatalogFailure, CatalogProgress};
 
-pub(crate) use cargo::Observation as ShipCargoObservation;
+pub(crate) use cargo::{GridValues, Observation as ShipCargoObservation};
 pub use cargo::{ShipCargoMountSource, ShipCargoSource};
+pub use cargo::{ShipCargoMountValue, ShipCargoValues};
 pub use evidence::ShipBaseEvidence;
 pub(crate) use evidence::{ShipSize, SizeSourceOrigins};
 pub(crate) use loadout_evidence::StandaloneLoadoutCapture;
@@ -53,7 +59,8 @@ pub use model::{
 pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
-pub(crate) use read::{VehicleKindPath, VehicleReadParts};
+pub(crate) use read::{PhysicalMeasurements, VehicleKindPath, VehicleReadParts};
+pub use ship_base_values::{ShipBaseValue, ShipBaseValues};
 pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 
@@ -134,8 +141,16 @@ impl BuiltShipBase {
     /// # Errors
     /// Returns an error if an emitted source reference cannot be verified.
     pub fn provenance(&self) -> Result<SourceInventorySelection<'_>, ShipBaseError> {
-        let references = self.evidence.iter().flat_map(ShipBaseEvidence::references);
-        Ok(self.source_inventory.select_uses(references)?)
+        self.provenance_for(&self.evidence)
+    }
+
+    fn provenance_for(
+        &self,
+        rows: &[ShipBaseEvidence],
+    ) -> Result<SourceInventorySelection<'_>, ShipBaseError> {
+        let origins = rows.iter().flat_map(ShipBaseEvidence::origins);
+        let attempts = rows.iter().flat_map(ShipBaseEvidence::attempts);
+        Ok(self.source_inventory.select_field_uses(origins, attempts)?)
     }
 
     /// Returns the ships that could not be read; they are left out.
@@ -200,16 +215,13 @@ pub fn build_ship_base_from(
     options: &ShipBaseOptions<'_>,
 ) -> Result<BuiltShipBase, ShipBaseError> {
     let forge = entry.open().map_err(ShipBaseError::DataForge)?;
-    let records: Vec<Record<'_>> = forge.records().collect();
-    let selection = select::ships(&records, options);
+    let mut selection = select::ships(&forge, options);
     let observed =
         crate::build::standalone_ships::read(archive, entry, &forge, &selection.ships, options)?;
     let mut rows = observed.rows;
-    rows.sort_by_key(|(ship, _)| CatalogGuid(ship.guid).text());
+    selection.failures.extend(observed.failures);
+    selection.order(&mut rows, |(ship, _)| ship);
     let (ships, evidence) = rows.into_iter().unzip();
-    let mut failures = selection.failures;
-    failures.extend(observed.failures);
-    failures.sort_by(|a, b| a.record_path.cmp(&b.record_path).then(a.guid.cmp(&b.guid)));
     let archive_key = ArchiveKeyUse::of(archive);
     let source = serde_json::to_value(source(
         archive,
@@ -221,7 +233,7 @@ pub fn build_ship_base_from(
         ships,
         evidence,
         source_inventory: observed.provenance,
-        failures,
+        failures: selection.failures,
         skipped: selection.skipped,
         source,
         archive_key,

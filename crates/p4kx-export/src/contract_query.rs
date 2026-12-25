@@ -2,30 +2,30 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
+    SourceInventory, SourceUses,
 };
 
 use super::{CatalogLanguageSelection, CatalogRecordSelection};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
-use crate::texts::{TextSources, Texts};
 
 #[path = "contract_board_query.rs"]
 mod board_query;
 pub use board_query::{
-    BoardCandidateSnapshot, CandidateBoard, CandidateCoverage, CandidateFailure,
-    CandidateLocalizationNote, with_board_candidates, with_board_candidates_from,
+    BoardCandidateSnapshot, BoardCandidateValues, CandidateBoard, CandidateCoverage,
+    CandidateFailure, CandidateLocalizationNote, with_board_candidates, with_board_candidates_from,
 };
 
 #[path = "contract_board_index.rs"]
 mod board_index;
+#[path = "contract_summaries_with_ship_spawns.rs"]
+mod contract_summaries_with_ship_spawns;
 #[path = "contract_query_coverage.rs"]
 mod coverage;
 #[path = "contract_query_dependencies.rs"]
@@ -55,9 +55,17 @@ mod rows;
 mod summary;
 #[path = "contract_query_survey.rs"]
 mod survey;
+#[path = "contract_query_values.rs"]
+mod values;
+
+pub use values::{
+    ContractSummaryValues, ContractSummaryValuesWithShipSpawns, ContractValueSelection,
+    ContractValues,
+};
 
 pub use crate::mission_intros::CompletionRequirement;
 pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
+pub use contract_summaries_with_ship_spawns::ContractSummariesWithShipSpawns;
 pub use key::{ContractKey, with_contract, with_contract_from};
 pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};
 pub use summary::{
@@ -197,41 +205,23 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ContractSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                plan::Lookup::Owners(selection),
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        self.details(plan::Lookup::Owners(selection), cancel, inspect)
     }
-}
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: plan::Lookup,
-    languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ContractSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    read_parsed(
-        archive,
-        entry,
-        forge,
-        QueryRequest {
+    fn details<T>(
+        &self,
+        selection: plan::Lookup,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ContractSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        let request = QueryRequest {
             selection,
             retention: read::Retention::Details,
-        },
-        languages,
-        cancel,
-        |query| inspect(query.into_full()),
-    )
+        };
+        request.project(self, cancel, |query, inventory| {
+            inspect(query.into_full(inventory))
+        })
+    }
 }
 
 struct QueryOutput<'source> {
@@ -243,7 +233,6 @@ struct QueryOutput<'source> {
     requested_languages: Vec<Language>,
     available_languages: Vec<Language>,
     localization_notes: Vec<LocalizationNote>,
-    source_inventory: SourceInventory,
 }
 
 #[derive(Clone, Copy)]
@@ -252,59 +241,77 @@ struct QueryRequest {
     retention: read::Retention,
 }
 
-fn read_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    request: QueryRequest,
-    languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(QueryOutput<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let QueryRequest {
-        selection,
-        retention,
-    } = request;
-    let mut origins = entry.records(archive)?;
-    let plan = plan::Plan::read(
-        forge,
-        &OriginalCatalogInput::new(forge, &origins),
-        selection,
-        cancel,
-    )?;
-    let requested = if plan.has_rows { languages } else { &[] };
-    let sources = TextSources::read_languages(archive, requested)?;
-    checkpoint(cancel)?;
-    origins.attach_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry);
-    let projected = read::read(forge, &projection, plan, retention, cancel)?;
-    let text_rows = projection.finish_rows()?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(QueryOutput {
-        build: archive.build().cloned(),
-        availability: DatasetAvailability::from_source_declarations(forge, |name| {
-            name == "ContractGenerator"
-        }),
-        projected,
-        public_names: text_rows.public_names,
-        game_texts: text_rows.game_texts,
-        requested_languages: languages.to_vec(),
-        available_languages: requested
-            .iter()
-            .copied()
-            .filter(|language| sources.entry(*language).is_some())
-            .collect(),
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-    }))
+impl QueryRequest {
+    fn project<T>(
+        self,
+        parsed: &ParsedCatalogQueries<'_>,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(QueryOutput<'_>, SourceInventory) -> T,
+    ) -> Result<T, CatalogError> {
+        self.read(parsed, EvidenceMode::Checked, cancel, |query, uses| {
+            let inventory = uses.finish_with(|| checkpoint(cancel))?;
+            checkpoint(cancel)?;
+            Ok(inspect(query, inventory))
+        })
+    }
+
+    fn read<T>(
+        self,
+        parsed: &ParsedCatalogQueries<'_>,
+        mode: EvidenceMode,
+        cancel: Option<&CancelToken>,
+        finish: impl FnOnce(QueryOutput<'_>, &SourceUses) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
+        parsed.project(cancel, |archive, entry, forge| {
+            let mut origins = match mode {
+                EvidenceMode::Checked => entry.records(archive)?,
+                EvidenceMode::ValuesOnly => CatalogOrigins::for_archive_records_with_uses(
+                    archive,
+                    entry.entry(),
+                    SourceUses::for_field_projection(mode),
+                )?,
+            };
+            let plan = plan::Plan::read(
+                forge,
+                &OriginalCatalogInput::new(forge, &origins),
+                self.selection,
+                cancel,
+            )?;
+            let languages = parsed.languages();
+            let requested = if plan.has_rows { languages } else { &[] };
+            let localized = entry.localization(archive, requested)?;
+            let sources = localized.sources();
+            checkpoint(cancel)?;
+            origins.attach_texts(archive, sources)?;
+            let input = OriginalCatalogInput::new(forge, &origins).with_field_diagnostics();
+            let texts = localized.parse()?;
+            let registry = CatalogTextRegistry::default();
+            let projection = CatalogProjection::new(&texts, &input, &registry);
+            let projected = read::read(forge, &projection, plan, self.retention, cancel)?;
+            let text_rows = projection.finish_rows()?;
+            let output = QueryOutput {
+                build: archive.build().cloned(),
+                availability: DatasetAvailability::from_source_declarations(forge, |name| {
+                    name == "ContractGenerator"
+                }),
+                projected,
+                public_names: text_rows.public_names,
+                game_texts: text_rows.game_texts,
+                requested_languages: languages.to_vec(),
+                available_languages: requested
+                    .iter()
+                    .copied()
+                    .filter(|language| sources.entry(*language).is_some())
+                    .collect(),
+                localization_notes: texts.notes().to_vec(),
+            };
+            finish(output, &origins.uses)
+        })
+    }
 }
 
 impl<'source> QueryOutput<'source> {
-    fn into_full(self) -> ContractSnapshot<'source> {
+    fn into_full(self, source_inventory: SourceInventory) -> ContractSnapshot<'source> {
         ContractSnapshot {
             build: self.build,
             availability: self.availability,
@@ -323,7 +330,7 @@ impl<'source> QueryOutput<'source> {
             requested_languages: self.requested_languages,
             available_languages: self.available_languages,
             localization_notes: self.localization_notes,
-            source_inventory: self.source_inventory,
+            source_inventory,
             coverage: self.projected.coverage,
         }
     }

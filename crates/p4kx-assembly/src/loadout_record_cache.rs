@@ -47,6 +47,17 @@ impl<'source> LoadoutRecordCache<'source> {
         }
     }
 
+    /// Reports whether seeding is open and both limits have spare capacity.
+    /// A regular read can free space after an exact fit.
+    #[must_use]
+    pub fn has_seed_capacity(&mut self) -> bool {
+        !self.seed_saturated
+            && self
+                .entries
+                .get_mut()
+                .is_ok_and(|entries| entries.spare_payload_bytes().is_some())
+    }
+
     /// Reports whether an already decoded original tree was retained without eviction.
     /// Seeding stops once an eligible tree would exceed the cache limits.
     #[must_use]
@@ -107,7 +118,18 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         let Some(original) = self.forge.record(index) else {
             return Ok(None);
         };
-        let tree = Arc::new(original.tree()?);
+        Ok(Some(self.cache_built(Arc::new(original.tree()?), drop)))
+    }
+}
+
+impl<'source> LoadoutRecordCache<'source> {
+    fn cache_built(
+        &self,
+        tree: Arc<RecordTree<'source>>,
+        release: impl FnOnce(Arc<RecordTree<'source>>),
+    ) -> Arc<RecordTree<'source>> {
+        let index = tree.record_index();
+        let mut first_evicted = None;
         #[cfg(feature = "verification")]
         let mut counted = false;
         if let Some(bytes) = retained_bytes(&tree)
@@ -119,11 +141,14 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
                     profile.built(index, true);
                     profile.concurrent();
                 }
-                return Ok(Some(Arc::clone(tree)));
+                return Arc::clone(tree);
             }
             #[cfg(feature = "verification")]
             let before = entries.len();
-            let inserted = entries.insert(index, bytes, Arc::clone(&tree));
+            let inserted =
+                entries.insert_with_first_eviction(index, bytes, Arc::clone(&tree), |old| {
+                    first_evicted = Some(old);
+                });
             #[cfg(feature = "verification")]
             if inserted && let Some(profile) = self.profile.get() {
                 profile.built(index, true);
@@ -133,11 +158,14 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
             #[cfg(not(feature = "verification"))]
             let _ = inserted;
         }
+        if let Some(old) = first_evicted {
+            release(old);
+        }
         #[cfg(feature = "verification")]
         if !counted && let Some(profile) = self.profile.get() {
             profile.built(index, false);
         }
-        Ok(Some(tree))
+        tree
     }
 }
 
@@ -177,6 +205,9 @@ mod profile;
 #[cfg(feature = "verification")]
 pub use profile::LoadoutReadCounts;
 
+#[cfg(test)]
+#[path = "loadout_record_seed_tests.rs"]
+mod seed_tests;
 #[cfg(test)]
 #[path = "loadout_record_cache_tests.rs"]
 mod tests;

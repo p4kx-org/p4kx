@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use p4kx_extraction::{
-    Archive, CancelToken, FieldOrigin, Guid, InputScope, PhysicalSourceRef, SourceEncryptionState,
-    SourceInventory, SourceLocation, SourceUseDescription, SourceUseRole, SourceValue,
+    Archive, CancelToken, EvidenceMode, FieldOrigin, Guid, InputScope, PhysicalSourceRef,
+    SourceEncryptionState, SourceInventory, SourceLocation, SourceUseDescription, SourceUseRole,
+    SourceValue,
 };
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 
@@ -85,7 +86,13 @@ fn check_empty_directory(archive: &Archive) -> TestResult {
             &Index::new(archive),
             &[0, 1],
             None,
-            (None, DescriptorScope::Harvest { read_presets: true }),
+            (
+                None,
+                DescriptorScope::Harvest {
+                    read_presets: true,
+                    evidence: EvidenceMode::Checked,
+                },
+            ),
             capture,
         )?;
         let Some(Body::Parsed { soc_lookup, .. }) = descriptors.bodies.get(&0) else {

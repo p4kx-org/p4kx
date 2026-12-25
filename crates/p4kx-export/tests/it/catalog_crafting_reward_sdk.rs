@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceNumber,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceValueState};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, EvidenceStatus, SourceValueState};
 use serde_json::Value;
 
 use crate::canonical_header::{originals, wire::Wire};
@@ -16,6 +16,7 @@ use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values;
 
 #[path = "../../src/blueprint_reward_query_fixture.rs"]
 mod fixture;
@@ -259,6 +260,55 @@ fn verify_normal(snapshot: &BlueprintRewardSnapshot<'_>, catalog: &Value) -> Tes
             })
             .ok_or("physical occurrence")?;
         visit(row, Wire::new(expected, snapshot.source_inventory()))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn reward_values_preserve_inverse_target_matches_and_failed_source_reads() -> TestResult {
+    let (_folder, archive) = common::open(&fixture::database(true), DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    for selection in [
+        BlueprintRewardSelection::SourceOwners(CatalogRecordSelection::All),
+        BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(fixture::ALIAS)),
+        BlueprintRewardSelection::SourceOwners(CatalogRecordSelection::RecordIndex(
+            fixture::SOURCE,
+        )),
+        BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(u32::MAX)),
+    ] {
+        parsed.with_blueprint_reward_sources(selection, None, |checked| -> TestResult {
+            parsed
+                .values_only()
+                .with_blueprint_reward_sources(selection, None, |values| {
+                    assert!(
+                        matches!(values.evidence, EvidenceStatus::Unassessed),
+                        "reward status"
+                    );
+                    assert_eq!(
+                        values.source_records_read,
+                        checked.source_records_read(),
+                        "source attempts"
+                    );
+                    assert_eq!(
+                        values.pool_records_read,
+                        checked.pool_records_read(),
+                        "pool attempts"
+                    );
+                    assert_eq!(
+                        values.source_selection.unreadable_bodies,
+                        checked.source_coverage().unreadable_bodies,
+                        "failed source reads"
+                    );
+                    assert_eq!(
+                        values.pool_selection.unreadable_bodies,
+                        checked.pool_coverage().unreadable_bodies,
+                        "failed pool reads"
+                    );
+                    sdk_marker_values::check(checked.rows(), &values.rows)
+                })?
+        })??;
     }
     Ok(())
 }

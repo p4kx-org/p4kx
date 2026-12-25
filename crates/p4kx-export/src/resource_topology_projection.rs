@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{CancelToken, DataForge, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    CancelToken, DataForge, EvidenceMode, EvidenceStatus, SourceUses, SourceValue, SourcedValue,
+};
 
 use super::catalog_entity_configurations::{EntityConfigurationRows, ResourceComponent};
 use super::catalog_item_alignment::ScopedTopologyAlignment;
@@ -144,6 +146,7 @@ where
                 vehicle_boundary: None,
                 resource_components: root_resources,
                 fuse_evidence: FuseEvidence::Unestablished,
+                evidence: node_status(sources),
             });
         }
         let mut stack = vec![Context {
@@ -208,6 +211,7 @@ where
                     vehicle_boundary: boundary(port, index, sources)?,
                     resource_components,
                     fuse_evidence: FuseEvidence::Unestablished,
+                    evidence: node_status(sources),
                 });
             }
         }
@@ -277,11 +281,24 @@ fn port_ordinals(cell: &SourcedValue<NetworkEndpoint>) -> impl Iterator<Item = u
         .flat_map(NetworkEndpoint::port_ordinals)
 }
 
+fn node_status(sources: &SourceUses) -> Option<EvidenceStatus> {
+    (sources.evidence_mode() == EvidenceMode::ValuesOnly).then_some(EvidenceStatus::Unassessed)
+}
+
 fn boundary(
     port: &impl JoinPort,
     index: &TopologyIndex<'_, '_>,
     sources: &SourceUses,
 ) -> Result<Option<SourcedValue<bool>>, CatalogError> {
+    if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(port.alignment().attachment().map(|_| {
+            sources.value(
+                SourceValue::Present(port.state().docked_vehicle),
+                &[],
+                false,
+            )
+        }));
+    }
     let Some(attachment) = port.alignment().attachment_proof() else {
         return Ok(None);
     };

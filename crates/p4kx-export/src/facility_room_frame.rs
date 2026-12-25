@@ -82,7 +82,8 @@ impl<'source> RoomFrame<'source> {
             Self::Attached => return Err(RoomTransformUnavailable::Unsupported),
             Self::Vehicle { room, helper } => (room, helper),
         };
-        inputs.push(room.bone_input.clone());
+        let offset = &room.room_offset;
+        inputs.extend(offset.bone_input.iter().cloned());
         match room.bone_name.state() {
             SourceValueState::Absent => {}
             SourceValueState::Present
@@ -97,9 +98,9 @@ impl<'source> RoomFrame<'source> {
                 if !helper.uses_offset() {
                     return Ok(helper.transform());
                 }
-                inputs.extend_from_slice(&room.room_offset.inputs);
+                inputs.extend_from_slice(&offset.inputs);
                 return helper
-                    .place_offset(room.room_offset.transform?)
+                    .place_offset(offset.transform?)
                     .finite()
                     .ok_or(RoomTransformUnavailable::Invalid);
             }
@@ -108,8 +109,8 @@ impl<'source> RoomFrame<'source> {
             SourceValueState::Null => return Err(RoomTransformUnavailable::Null),
             _ => return Err(RoomTransformUnavailable::Invalid),
         }
-        inputs.extend_from_slice(&room.room_offset.inputs);
-        room.room_offset.transform
+        inputs.extend_from_slice(&offset.inputs);
+        offset.transform
     }
 }
 

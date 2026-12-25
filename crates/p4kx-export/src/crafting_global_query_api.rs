@@ -3,10 +3,11 @@
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
-use super::{CraftingGlobalSnapshot, read};
+use super::{CraftingGlobalConfiguration, CraftingGlobalSnapshot, read};
 use crate::CatalogError;
+use crate::catalog_queries::unlocalized_record_query::record_family;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 
 /// Supplies original crafting-global Records without localization or Blueprint dependencies.
@@ -61,19 +62,9 @@ impl CatalogQuerySession<'_> {
     }
 }
 
-impl ParsedCatalogQueries<'_> {
-    /// Supplies selected crafting globals while reusing this parsed original DataForge.
-    ///
-    /// # Errors
-    /// Returns query, source-evidence, Archive-change or cancellation errors.
-    pub fn with_crafting_global_params<T>(
-        &self,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(CraftingGlobalSnapshot<'_>) -> T,
-    ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            read::with_parsed(archive, entry, forge, selection, cancel, inspect)
-        })
-    }
-}
+record_family!(
+    with_crafting_global_params,
+    CraftingGlobalSnapshot,
+    CraftingGlobalConfiguration,
+    read::project
+);

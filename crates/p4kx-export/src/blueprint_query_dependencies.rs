@@ -62,7 +62,7 @@ impl Dependencies {
                     continue;
                 }
             }
-            let admission = RecordObservation::capture(input, &record)?;
+            let admission = RecordObservation::project(input, &record)?;
             if let Ok(tree) = trees.build(&record) {
                 result.merge(BlueprintRules::read_globals(
                     &tree, &admission, input, cancel,
@@ -122,7 +122,7 @@ fn read_processes(
                 continue;
             }
         }
-        let admission = RecordObservation::capture(input, &record)?;
+        let admission = RecordObservation::project(input, &record)?;
         let Ok(tree) = trees.build(&record) else {
             coverage.unreadable_bodies.push(record.index());
             result.rules.process_unavailable = true;

@@ -19,7 +19,8 @@ pub use snapshot::CraftingGlobalSnapshot;
 #[path = "crafter_station_query.rs"]
 mod stations;
 pub use crate::catalog_queries::equipment::{
-    CrafterHost, CrafterHostSnapshot, read_crafter_hosts, read_crafter_hosts_from,
+    CrafterHost, CrafterHostSnapshot, CrafterHostValues, read_crafter_hosts,
+    read_crafter_hosts_from,
 };
 pub(in crate::build::catalog_queries) use stations::read_station;
 pub use stations::{
@@ -48,7 +49,7 @@ pub use crate::catalog_v3::industry_modules::blueprint_pool_definition::{
 };
 pub use crate::catalog_v3::industry_modules::blueprint_reward_source::BlueprintRewardSource;
 pub use pool_api::{with_pools, with_pools_from};
-pub use pool_snapshot::BlueprintPoolSnapshot;
+pub use pool_snapshot::{BlueprintPoolSnapshot, BlueprintPoolValues};
 
 #[cfg(test)]
 #[path = "blueprint_pool_query_tests.rs"]
@@ -71,7 +72,9 @@ mod reward_read;
 mod reward_snapshot;
 
 pub use reward_api::{with_reward_sources, with_reward_sources_from};
-pub use reward_snapshot::{BlueprintRewardSelection, BlueprintRewardSnapshot};
+pub use reward_snapshot::{
+    BlueprintRewardSelection, BlueprintRewardSnapshot, BlueprintRewardValues,
+};
 
 #[cfg(test)]
 #[path = "blueprint_reward_query_tests.rs"]

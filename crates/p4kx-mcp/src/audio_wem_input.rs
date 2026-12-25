@@ -193,12 +193,13 @@ impl LanguageSource {
 /// one.
 pub(crate) fn candidates(
     opened: &Opened,
+    audio: &AudioIndex,
     wem_id: Option<u32>,
     path: Option<&str>,
 ) -> Result<(Option<u32>, Vec<Candidate>), ToolError> {
     match (wem_id, path) {
         (Some(id), None) => {
-            let index = opened.audio_index();
+            let index = audio;
             let places: Vec<Candidate> = index
                 .loose_wem(id)
                 .map(|place| (place, None))
@@ -207,7 +208,7 @@ pub(crate) fn candidates(
                         .embedded_wem_with_triplet_offsets(id)
                         .map(|(place, offset)| (place, Some(offset))),
                 )
-                .filter_map(|(place, offset)| indexed_candidate(&index, place, id, offset))
+                .filter_map(|(place, offset)| indexed_candidate(index, place, id, offset))
                 .collect();
             if places.is_empty() {
                 return Err(ToolError::UnknownWem(id));
@@ -227,7 +228,7 @@ pub(crate) fn candidates(
                     .then(|| name.get(..cut))
                     .flatten()
             });
-            let (language_name, language) = folder_language(&opened.audio_index(), entry.path());
+            let (language_name, language) = folder_language(audio, entry.path());
             let location = LocationShape {
                 kind: "entry",
                 path: entry.path().to_owned(),

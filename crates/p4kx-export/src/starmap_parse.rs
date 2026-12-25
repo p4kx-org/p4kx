@@ -5,12 +5,14 @@ use std::mem;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use p4kx_extraction::{Archive, CancelToken, Entry, Guid, PathKeys, SourceUse};
+use p4kx_assembly::ChildContainerPath;
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Guid, PathKeys, SourceUse};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
+use crate::location_physics::GridRead;
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_containers::jump_gate::JumpGate;
 use crate::starmap_containers::location_declaration::ChildLocation;
@@ -23,6 +25,7 @@ use crate::{CatalogError, Kind};
 #[path = "starmap_children.rs"]
 mod children;
 
+pub(crate) mod companion_inputs;
 mod descriptor_scope;
 pub(crate) use descriptor_scope::DescriptorScope;
 
@@ -68,11 +71,17 @@ pub(crate) struct Child {
     pub(crate) record: Option<Guid>,
     /// The path of the external container the Child names.
     pub(crate) external: Option<AuthoredEntryPath>,
+    lossless_selector: bool,
     pub(crate) unresolved_external: Option<Arc<UnresolvedChild>>,
     pub(crate) deferred_external: Option<Box<crate::starmap_containers::unresolved::DeferredChild>>,
-    pub(crate) origins: Option<Arc<ChildOrigins>>,
+    details: ChildDetails,
     pub(crate) location: Option<Arc<ChildLocation>>,
     pub(crate) below: Level,
+}
+
+enum ChildDetails {
+    Route(Option<Arc<ChildOrigins>>),
+    Object(Option<Arc<str>>),
 }
 
 impl Child {
@@ -82,16 +91,37 @@ impl Child {
         path: &AuthoredEntryPath,
         candidates: &[usize],
     ) -> bool {
+        if self.lossless_selector {
+            return candidates.is_empty()
+                && archive.root_directory_entry_count().is_some()
+                && crate::export_archive_health::inventory(archive).is_none()
+                && self
+                    .external
+                    .as_ref()
+                    .is_some_and(|selector| selector.as_str() == path.as_str())
+                && ChildContainerPath::new(path.as_str()).is_some();
+        }
         self.unresolved_external
             .as_ref()
             .is_some_and(|declaration| declaration.proves_missing_target(archive, path, candidates))
     }
 
+    pub(crate) const fn origins(&self) -> Option<&Arc<ChildOrigins>> {
+        match &self.details {
+            ChildDetails::Route(origins) => origins.as_ref(),
+            ChildDetails::Object(_) => None,
+        }
+    }
+
+    pub(crate) fn shared_entity_name(&self) -> Option<&Arc<str>> {
+        match &self.details {
+            ChildDetails::Route(origins) => origins.as_deref().and_then(ChildOrigins::entity_name),
+            ChildDetails::Object(name) => name.as_ref(),
+        }
+    }
+
     pub(crate) fn entity_name(&self) -> &str {
-        self.origins
-            .as_deref()
-            .and_then(ChildOrigins::entity_name)
-            .unwrap_or_default()
+        self.shared_entity_name().map_or("", AsRef::as_ref)
     }
 }
 
@@ -178,8 +208,11 @@ fn parse(
     bounds: &Bounds<'_>,
     capture: &EntryCapture<'_>,
 ) -> Result<DescriptorRead, CatalogError> {
-    let mut ledger = ExportLedger::default();
-    let mut observations = DescriptorObservations::new(bounds.scope.captures_loot_survey());
+    let mut ledger = ExportLedger::for_entry_reads(bounds.scope.entry_evidence());
+    let mut observations = DescriptorObservations::new(
+        bounds.scope.captures_loot_survey()
+            && capture.source_uses().evidence_mode() == EvidenceMode::Checked,
+    );
     let body = parse_body(
         archive,
         index,
@@ -209,19 +242,14 @@ fn parse_body(
         ledger.incomplete_inventory(Kind::StarmapObjects);
         return Ok(Body::Unreadable("no such entry".to_owned()));
     };
-    let opened = match &mut observations.survey {
-        Some(inputs) => starmap_read::main_xml_with_survey(
-            archive,
-            socpak,
-            capture,
-            ledger,
-            Some(DescriptorSurveyRead {
-                inputs,
-                cancel: bounds.cancel,
-            }),
-        ),
-        None => starmap_read::main_xml(archive, socpak, capture, ledger),
-    }?;
+    let request = bounds
+        .scope
+        .captures_loot_survey()
+        .then_some(DescriptorSurveyRead {
+            inputs: observations.survey.as_mut(),
+            cancel: bounds.cancel,
+        });
+    let opened = starmap_read::main_xml_with_survey(archive, socpak, capture, ledger, request)?;
     let main = match opened {
         Ok(main) => main,
         Err(reason) => {
@@ -280,15 +308,12 @@ fn parse_descriptor(
     observations.name_inputs_complete = observed_name_inputs && !loss.projection;
     observations.observe_payload(&main.bytes, survey_document)?;
     let grid_failed = bounds.scope.reads_location_physics()
-        && matches!(
-            file.location_physics,
-            crate::location_physics::GridRead::Unavailable
-        );
+        && matches!(file.location_physics, GridRead::Unavailable);
     record_projection(ledger, main.source, &loss, grid_failed);
     let soc_lookup = match bounds.scope {
-        DescriptorScope::Harvest { read_presets: true } => {
-            SocLookup::for_descriptor(socpak, &main.container)
-        }
+        DescriptorScope::Harvest {
+            read_presets: true, ..
+        } => SocLookup::for_descriptor(socpak, &main.container),
         _ => SocLookup::Open,
     };
     Ok(Body::Parsed {

@@ -30,24 +30,8 @@ pub(super) fn read<'source>(
     modification: SourcedValue<bool>,
     notes: &mut Vec<FieldError>,
 ) -> Result<(ShipAggregateOperands, Vec<FieldError>), CatalogError> {
-    let physics = SelectedSource::read(
-        fields.originals,
-        "Components",
-        "SEntityPhysicsControllerParams",
-    )?;
     let mut physics_notes = Vec::new();
-    let operand = if let Some(value) = physics.value {
-        physics_mass(
-            fields.at_owner(fields.originals.fact(value)?),
-            &mut physics_notes,
-        )?
-    } else {
-        let value = physics.missing(fields.originals.sources());
-        PhysicsOperand {
-            selector: value.origin().clone(),
-            value,
-        }
-    };
+    let (physics, operand) = physics_operand(fields, &mut physics_notes)?;
     let uses = fields.originals.sources();
     let prefix = uses.origin(&physics.prefix.uses, physics.prefix.complete);
     Ok((
@@ -62,6 +46,32 @@ pub(super) fn read<'source>(
         },
         physics_notes,
     ))
+}
+
+pub(super) fn physics_value(fields: Observed<'_, '_, '_, '_>) -> Result<Option<f32>, CatalogError> {
+    let (_, operand) = physics_operand(fields, &mut Vec::new())?;
+    Ok(operand.value.value().copied())
+}
+
+fn physics_operand<'read, 'source>(
+    fields: Observed<'_, '_, 'read, 'source>,
+    notes: &mut Vec<FieldError>,
+) -> Result<(SelectedSource<'read, 'source>, PhysicsOperand), CatalogError> {
+    let physics = SelectedSource::read(
+        fields.originals,
+        "Components",
+        "SEntityPhysicsControllerParams",
+    )?;
+    let operand = if let Some(value) = physics.value {
+        physics_mass(fields.at_owner(fields.originals.fact(value)?), notes)?
+    } else {
+        let value = physics.missing(fields.originals.sources());
+        PhysicsOperand {
+            selector: value.origin().clone(),
+            value,
+        }
+    };
+    Ok((physics, operand))
 }
 
 pub(super) fn modification<'source>(

@@ -7,13 +7,11 @@ use super::contract::{ResourceGroupKey, ResourceGroupMembers};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::CatalogFields;
-use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_record_reference::CatalogRecordReference;
 use crate::guid_text::CatalogGuid;
 use crate::record_header_field::RecordHeaderField;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::FieldError;
-use crate::template_field_capture::TemplateFieldCapture;
 
 /// Freezes both original membership arrays before the selected group map is constructed.
 pub(crate) fn read<'source>(
@@ -22,17 +20,20 @@ pub(crate) fn read<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<(ResourceGroupMembers, Vec<FieldError>), CatalogError> {
-    let scope = input.record_scope(admission.record(), tree)?;
-    let original = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let context = input
-        .origins()
-        .record(tree.record_index())
-        .with_cancel(cancel);
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    crate::resource_group_read::with_fields(tree, input, admission, cancel, |fields| {
+        members(tree, fields, cancel)
+    })
+}
+
+fn members(
+    tree: &RecordTree<'_>,
+    fields: &CatalogFields<'_, '_, '_>,
+    cancel: Option<&CancelToken>,
+) -> Result<(ResourceGroupMembers, Vec<FieldError>), CatalogError> {
+    let context = fields.context();
     let mut notes = Vec::new();
-    let groups = references(&fields, "groups", &mut notes, cancel)?;
-    let resources = references(&fields, "resources", &mut notes, cancel)?;
+    let groups = references(fields, "groups", &mut notes, cancel)?;
+    let resources = references(fields, "resources", &mut notes, cancel)?;
     Ok((
         ResourceGroupMembers {
             physical: ResourceGroupKey {

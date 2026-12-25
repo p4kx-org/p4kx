@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::Assessment;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -117,7 +118,7 @@ pub(crate) struct TriggerSearchResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 /// The Record of an Entity.
@@ -173,7 +174,7 @@ pub(crate) struct EntitySoundsResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 /// The languages localised sounds were resolved in.
@@ -319,5 +320,5 @@ pub(crate) struct TriggerSoundsResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }

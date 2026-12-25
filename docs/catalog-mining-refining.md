@@ -92,6 +92,12 @@ row count. Examine owner/body/field coverage, dependency coverage and sourced st
 accepting a cache update. Publish only after the outer query succeeds, including its final
 Archive-change and cancellation checks.
 
+For previews, call `parsed.values_only().with_mining_global_params` or
+`parsed.values_only().with_refining_processes` with the same arguments.
+The [values callback](catalog-sdk.md#mining-and-resource-values) retains each
+row's field arena and its typed states. It reports physical selection failures
+and leaves field origins and dependency coverage unassessed.
+
 ## Migration from the legacy rows
 
 Old headers become sourced header cells. Old refining name key/en/de routes resolve through the

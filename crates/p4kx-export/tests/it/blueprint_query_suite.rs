@@ -14,3 +14,6 @@ mod blueprint_query_parity;
 
 #[path = "blueprint_query_category_knowledge.rs"]
 mod category_knowledge;
+
+#[path = "blueprint_query_values.rs"]
+mod values;

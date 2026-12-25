@@ -195,6 +195,7 @@ mod ui_render_bitmaps;
 mod ui_screen_texts;
 mod ui_service;
 mod ui_svg;
+mod use_key;
 mod verified_entry_payload;
 mod verify;
 mod watch;
@@ -252,7 +253,7 @@ pub use folder_source::{
 pub use loaded_dataforge::{DataForgeStopped, LoadedDataForge};
 pub use localization::{
     LocalizationEntry, LocalizationLoadError, LocalizationLookupError, LocalizationLookupIndex,
-    LocalizationNote, LocalizationScope, LocalizationSet, ObservedLocalization,
+    LocalizationNote, LocalizationScope, LocalizationSet, LocalizationValues, ObservedLocalization,
 };
 pub use material_source_info::*;
 pub use model_api::*;

@@ -131,13 +131,16 @@ pub(crate) fn contractor<'source>(
     let mut selected = select_layers(layers, origins, |layer| &layer.contractor)?;
     let value = match selected.key {
         Some(key) => {
-            selected
-                .decisions
-                .try_reserve(1)
-                .map_err(CatalogError::SourceUseAllocation)?;
-            let (reference, payload) =
-                projection.mission_key(key, |_, evidence| Ok(evidence.payload.clone()))?;
-            selected.decisions.push(payload);
+            let (reference, payload) = projection.mission_key(key, |_, evidence| {
+                Ok(evidence.map(|used| used.payload.clone()))
+            })?;
+            if let Some(payload) = payload {
+                selected
+                    .decisions
+                    .try_reserve(1)
+                    .map_err(CatalogError::SourceUseAllocation)?;
+                selected.decisions.push(payload);
+            }
             SourceValue::Present(reference)
         }
         None if selected.unreadable => SourceValue::Unreadable,

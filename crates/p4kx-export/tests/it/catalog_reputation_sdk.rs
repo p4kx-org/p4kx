@@ -173,8 +173,7 @@ fn check_scope_links(
         .ok_or("physical high standing target")?)
 }
 
-#[test]
-fn out_of_family_reputation_lookup_does_not_open_a_locked_locale() -> TestResult {
+fn locked_locale() -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("Data.p4k");
     ArchiveBuilder::new()
@@ -188,6 +187,61 @@ fn out_of_family_reputation_lookup_does_not_open_a_locked_locale() -> TestResult
         )
         .write_to(&path)?;
     let archive = Archive::open(path)?;
+    Ok((folder, archive))
+}
+
+#[test]
+fn values_only_preserves_locked_locale_selection_and_cancellation() -> TestResult {
+    let (_folder, archive) = locked_locale()?;
+    let language = CatalogLanguageSelection::Selected(&[Language::English]);
+    let mut request = ReputationSelection::default();
+    request.standings = Some(CatalogRecordSelection::RecordIndex(1));
+    let session = CatalogQuerySession::open(&archive, language, None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    values.with_reputation(request, None, |result| {
+        assert!(
+            result.standings.is_some_and(|rows| rows.rows.is_empty()),
+            "unrelated record"
+        );
+        assert_eq!(
+            result.requested_languages,
+            [Language::English],
+            "requested English"
+        );
+        assert!(
+            result.available_languages.is_empty(),
+            "locale left unopened"
+        );
+    })?;
+    assert_eq!(
+        archive.key_demand().snapshot().unread(),
+        0,
+        "locked locale untouched"
+    );
+    let cancel = CancelToken::default();
+    cancel.cancel();
+    request.standings = Some(CatalogRecordSelection::RecordIndex(0));
+    assert!(
+        matches!(
+            values.with_reputation(request, Some(&cancel), |_| panic!("cancelled visit")),
+            Err(CatalogError::Cancelled)
+        ),
+        "cancelled before locale lookup"
+    );
+    assert!(
+        matches!(
+            values.with_reputation(request, None, |_| ()),
+            Err(CatalogError::LoadTexts(_))
+        ),
+        "selected standing requires the locked locale"
+    );
+    Ok(())
+}
+
+#[test]
+fn out_of_family_reputation_lookup_does_not_open_a_locked_locale() -> TestResult {
+    let (_folder, archive) = locked_locale()?;
     let entry = DataForgeEntry::read(&archive)?;
     let language = CatalogLanguageSelection::Selected(&[Language::English]);
     let mut request = ReputationSelection::default();

@@ -3,18 +3,18 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{AnimationChoice, AnimationSet, ArchiveAnimationRead, ConversionError};
+use p4kx_extraction::{
+    AnimationChoice, AnimationSet, ConversionError, EvidenceMode, EvidenceStatus, SourceLocation,
+};
 
-use super::clip_files;
-use super::database::{Clips, DatabaseProblem, NameSelector, clips};
+use super::database::{self, Clips, DatabaseProblem, NameSelector};
 use super::owner::{
     self, CdfModel, CreatureAnimationSourceReport, OwnerInputs, ParameterRoute, SelectionInputs,
 };
-use crate::cdf::{self, MAX_CDF_BYTES, is_character_definition};
-use crate::creature_rig::{is_skinned, skeleton_of};
-use crate::gear_clip::{
-    ChrParams, MAX_CHRPARAMS_BYTES, MAX_PARAM_SOURCES, params_path, read_params,
-};
+use super::{clip_files, files};
+use crate::cdf::{self, MAX_CDF_BYTES};
+use crate::creature_rig;
+use crate::gear_clip::{self, ChrParams, MAX_CHRPARAMS_BYTES, MAX_PARAM_SOURCES};
 use crate::{ArchiveModels, Assembly, EntityNode, Issue, IssueKind, ModelFailure};
 
 /// The clips of a creature Entity, read from the Archive, and what kept some from being read.
@@ -29,6 +29,36 @@ pub struct CreatureClips {
     /// What could not be found or read, as [`IssueKind::AnimationsUnavailable`] of the root Entity,
     /// whose [`Issue::path`] is empty.
     pub issues: Vec<Issue>,
+}
+
+/// Creature animations and read failures without a source or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct CreatureClipValues {
+    /// Preview clips, source file names and unread rows in normal selection order.
+    /// Use [`creature_animations`] for export because these values carry no source report.
+    pub set: AnimationSet,
+    /// Problems finding or reading animation inputs for the root Entity.
+    pub issues: Vec<Issue>,
+    /// Source and dependency assessment status, including empty selections.
+    pub evidence: EvidenceStatus,
+}
+
+/// Reads the creature's selected clips without recording physical sources or field locations.
+///
+/// # Errors
+/// Returns the same animation read errors as [`creature_animations`].
+pub fn creature_animation_values(
+    models: &ArchiveModels<'_>,
+    assembly: &Assembly,
+    node: &EntityNode,
+) -> Result<CreatureClipValues, ConversionError> {
+    let clips = read(models, assembly, node, EvidenceMode::ValuesOnly)?;
+    Ok(CreatureClipValues {
+        set: clips.set,
+        issues: clips.issues,
+        evidence: EvidenceStatus::Unassessed,
+    })
 }
 
 /// Reads the clips the animation database of the creature `node` names, from the folders and the
@@ -46,6 +76,15 @@ pub fn creature_animations(
     assembly: &Assembly,
     node: &EntityNode,
 ) -> Result<CreatureClips, ConversionError> {
+    read(models, assembly, node, EvidenceMode::Checked)
+}
+
+fn read(
+    models: &ArchiveModels<'_>,
+    assembly: &Assembly,
+    node: &EntityNode,
+    mode: EvidenceMode,
+) -> Result<CreatureClips, ConversionError> {
     let (Some(database), Some(geometry)) = (
         node.animation_database.as_ref(),
         assembly.root().and_then(|root| root.geometry()),
@@ -55,39 +94,43 @@ pub fn creature_animations(
     let skinned = assembly.parts.iter().any(|part| {
         part.model
             .as_deref()
-            .is_some_and(|model| is_skinned(model, assembly.lod))
+            .is_some_and(|model| creature_rig::is_skinned(model, assembly.lod))
     });
-    if !skinned || skeleton_of(&assembly.parts, &assembly.issues, assembly.lod).is_none() {
+    if !skinned
+        || creature_rig::skeleton_of(&assembly.parts, &assembly.issues, assembly.lod).is_none()
+    {
         return Ok(CreatureClips::default());
     }
     let mut reasons = Vec::new();
     let database_path = database.authored().trim();
-    let gathered = gather(models, (geometry, database_path), &mut reasons)?;
-    let sources = gathered
-        .parameters
-        .as_ref()
-        .map(|parameters| {
-            owner::report(
-                &OwnerInputs {
-                    forge: node
-                        .forge_origin
-                        .as_deref()
-                        .filter(|origin| origin.matches_archive(models.archive)),
-                    database,
-                    geometry,
-                    geometry_field: geometry_field(assembly, node),
-                    parameters,
-                },
-                &SelectionInputs {
-                    names: &gathered.selectors,
-                    clips: &gathered.clips,
-                    complete: gathered.selection_complete,
-                },
-            )
-        })
-        .transpose()?;
-    let set = gathered.clips.into_set();
-    let issues = reasons
+    let mut result = CreatureClips::default();
+    match parameters(models, geometry, mode) {
+        Ok((params, route)) => {
+            let folders: Vec<&str> = params.folders.iter().map(String::as_str).collect();
+            let selection = select(models, database_path, &params, &folders, mode, &mut reasons);
+            let searched = selection.is_some();
+            let owner = route.as_ref().map(|parameters| OwnerInputs {
+                forge: node
+                    .forge_origin
+                    .as_deref()
+                    .filter(|origin| origin.matches_archive(models.archive)),
+                database,
+                geometry,
+                geometry_field: geometry_field(assembly, node),
+                parameters,
+            });
+            result = selection
+                .unwrap_or_default()
+                .resolve(models, &folders, owner.as_ref())?;
+            if searched && result.set.animations.is_empty() {
+                reasons.push(format!(
+                    "no clip of the animation database {database_path} is in the animation folders of the skeleton"
+                ));
+            }
+        }
+        Err(reason) => reasons.push(reason),
+    }
+    result.issues = reasons
         .into_iter()
         .map(|reason| Issue {
             path: String::new(),
@@ -95,17 +138,10 @@ pub fn creature_animations(
             kind: IssueKind::AnimationsUnavailable { reason },
         })
         .collect();
-    Ok(CreatureClips {
-        set,
-        sources,
-        issues,
-    })
+    Ok(result)
 }
 
-fn geometry_field(
-    assembly: &Assembly,
-    node: &EntityNode,
-) -> Option<p4kx_extraction::SourceLocation> {
+fn geometry_field(assembly: &Assembly, node: &EntityNode) -> Option<SourceLocation> {
     let root = assembly.root()?;
     let record_index = root.entity_record_index()?;
     if node.record_index() != Some(record_index)
@@ -117,74 +153,95 @@ fn geometry_field(
     root.geometry_selectors.model_field()
 }
 
-/// Reads the clips of `database`, a path below `Data`, for the root geometry `geometry`, and adds
-/// to `reasons` what kept some from being read; an empty set when nothing can be read at all.
 #[derive(Default)]
-struct Gathered {
-    clips: ArchiveAnimationRead,
+struct Selection {
+    names: Vec<String>,
+    extra: Vec<String>,
     selectors: Vec<NameSelector>,
-    parameters: Option<ParameterRoute>,
-    selection_complete: bool,
+    complete: bool,
 }
 
-fn gather(
+impl Selection {
+    fn resolve(
+        self,
+        models: &ArchiveModels<'_>,
+        folders: &[&str],
+        owner: Option<&OwnerInputs<'_>>,
+    ) -> Result<CreatureClips, ConversionError> {
+        let Self {
+            names,
+            extra,
+            selectors,
+            complete,
+        } = self;
+        let (set, sources) = if let Some(owner) = owner {
+            let clips = read_named(names, |choice| {
+                models.animations_with_clip_evidence(folders, choice, &extra)
+            })?;
+            let report = owner::report(
+                owner,
+                &SelectionInputs {
+                    names: &selectors,
+                    clips: &clips,
+                    complete: complete && clips.set().unread.is_empty(),
+                },
+            )?;
+            (clips.into_set(), Some(report))
+        } else {
+            let set = read_named(names, |choice| {
+                models.animation_values(folders, choice, &extra)
+            })?;
+            (set, None)
+        };
+        Ok(CreatureClips {
+            set,
+            sources,
+            issues: Vec::new(),
+        })
+    }
+}
+
+fn select(
     models: &ArchiveModels<'_>,
-    (geometry, database): (&str, &str),
+    database: &str,
+    params: &ChrParams,
+    folders: &[&str],
+    mode: EvidenceMode,
     reasons: &mut Vec<String>,
-) -> Result<Gathered, ConversionError> {
-    let (params, parameters) = match parameters(models, geometry) {
-        Ok(params) => params,
-        Err(reason) => {
-            reasons.push(reason);
-            return Ok(Gathered::default());
-        }
-    };
-    let mut gathered = Gathered {
-        parameters: Some(parameters),
-        ..Gathered::default()
-    };
+) -> Option<Selection> {
     if params.folders.is_empty() {
         reasons.push("the parameter file of the skeleton names no animation folder".to_owned());
-        return Ok(gathered);
+        return None;
     }
     if params.capped {
         reasons.push(format!(
             "the parameter file of the skeleton lists more than {MAX_PARAM_SOURCES} animation folders or track databases, the others are left out"
         ));
     }
-    let Some((
+    let (
         Clips {
             mut names,
             selectors,
             ..
         },
         database_complete,
-    )) = database_names(models, database, reasons)
-    else {
-        return Ok(gathered);
-    };
+    ) = database_names(models, database, mode, reasons)?;
     let extra: Vec<String> = params
         .databases
         .iter()
         .filter_map(|path| models.entry_of(path))
         .collect();
-    let folders: Vec<&str> = params.folders.iter().map(String::as_str).collect();
-    let files = clip_files::below(models, &folders);
+    let files = clip_files::below(models, folders);
     if !files.has_database && extra.is_empty() {
         names.retain(|name| files.stems.contains(&name.to_ascii_lowercase()));
     }
-    gathered.clips = read_named(models, &folders, names, &extra)?;
-    gathered.selectors = selectors;
-    gathered.selection_complete = database_complete
-        && !params.capped
-        && extra.len() == params.databases.len()
-        && gathered.clips.set().unread.is_empty();
-    if gathered.clips.set().animations.is_empty() {
-        reasons.push(format!(
-            "no clip of the animation database {database} is in the animation folders of the skeleton"
-        ));
-    }
-    Ok(gathered)
+    let complete = database_complete && !params.capped && extra.len() == params.databases.len();
+    Some(Selection {
+        names,
+        extra,
+        selectors,
+        complete,
+    })
 }
 
 /// Returns the clip names of `database`, adding to `reasons` what it could not read or had to drop;
@@ -192,12 +249,15 @@ fn gather(
 fn database_names(
     models: &ArchiveModels<'_>,
     database: &str,
+    mode: EvidenceMode,
     reasons: &mut Vec<String>,
 ) -> Option<(Clips, bool)> {
-    match clips(models, database) {
+    match database::clips(models, mode, database) {
         Ok(mut read) => {
-            let complete =
-                read.unread.is_empty() && read.truncated.is_empty() && !read.unpositioned_selectors;
+            let complete = mode == EvidenceMode::Checked
+                && read.unread.is_empty()
+                && read.truncated.is_empty()
+                && !read.unpositioned_selectors;
             reasons.extend(std::mem::take(&mut read.unread).into_iter().map(|(file, reason)| {
                 format!(
                     "the animation database {file}, nested in {database}, cannot be read: {reason}"
@@ -226,29 +286,39 @@ fn database_names(
 fn parameters(
     models: &ArchiveModels<'_>,
     geometry: &str,
-) -> Result<(ChrParams, ParameterRoute), String> {
-    let (skeleton, cdf) = if is_character_definition(geometry) {
-        let (origin, bytes) = models.observed_file(geometry, MAX_CDF_BYTES);
+    mode: EvidenceMode,
+) -> Result<(ChrParams, Option<ParameterRoute>), String> {
+    let (skeleton, cdf) = if cdf::is_character_definition(geometry) {
+        let (origin, bytes) = files::read(models, geometry, MAX_CDF_BYTES, mode);
         let bytes =
             bytes.map_err(|failure| format!("the character definition {geometry}: {failure}"))?;
-        let (skeleton, position) = cdf::read_skeleton_with_position(&bytes)
-            .map_err(|reason| format!("the character definition {geometry}: {reason}"))?;
+        let (skeleton, cdf) = match mode {
+            EvidenceMode::Checked => {
+                cdf::read_skeleton_with_position(&bytes).map(|(skeleton, field)| {
+                    (
+                        skeleton,
+                        Some(CdfModel {
+                            input: origin,
+                            field,
+                        }),
+                    )
+                })
+            }
+            EvidenceMode::ValuesOnly => {
+                cdf::read(&bytes).map(|character| (character.skeleton, None))
+            }
+        }
+        .map_err(|reason| format!("the character definition {geometry}: {reason}"))?;
         let skeleton = skeleton
             .ok_or_else(|| format!("the character definition {geometry} names no skeleton"))?;
-        (
-            skeleton,
-            Some(CdfModel {
-                input: origin,
-                field: position,
-            }),
-        )
+        (skeleton, cdf)
     } else {
         (geometry.to_owned(), None)
     };
-    let path = params_path(&skeleton);
-    let (params, bytes) = models.observed_file(&path, MAX_CHRPARAMS_BYTES);
+    let path = gear_clip::params_path(&skeleton);
+    let (params, bytes) = files::read(models, &path, MAX_CHRPARAMS_BYTES, mode);
     let (parsed, length) = match bytes {
-        Ok(bytes) => read_params(&bytes)
+        Ok(bytes) => gear_clip::read_params(&bytes)
             .map(|parsed| (parsed, bytes.len() as u64))
             .map_err(|reason| format!("the parameter file {path} cannot be read: {reason}")),
         Err(ModelFailure::Missing) => {
@@ -258,36 +328,34 @@ fn parameters(
     }?;
     Ok((
         parsed,
-        ParameterRoute {
+        (mode == EvidenceMode::Checked).then(|| ParameterRoute {
             skeleton,
             cdf,
             params: params.map(|input| (input, length)),
-        },
+        }),
     ))
 }
-/// Reads the clips `names` below `folders` and the Entries `extra`. A name no clip has is left
-/// out; names that only a database can lack cost a second read.
-fn read_named(
-    models: &ArchiveModels<'_>,
-    folders: &[&str],
+
+/// Retries once without unresolved database names such as blend spaces.
+fn read_named<T: Default>(
     names: Vec<String>,
-    extra: &[String],
-) -> Result<ArchiveAnimationRead, ConversionError> {
+    read: impl Fn(&AnimationChoice) -> Result<T, ConversionError>,
+) -> Result<T, ConversionError> {
     if names.is_empty() {
-        return Ok(ArchiveAnimationRead::default());
+        return Ok(T::default());
     }
     let choice = AnimationChoice::Named(names);
-    match models.animations_with_clip_evidence(folders, &choice, extra) {
+    match read(&choice) {
         Err(ConversionError::UnknownAnimations { names: missing }) => {
             let AnimationChoice::Named(mut present) = choice else {
-                return Ok(ArchiveAnimationRead::default());
+                return Ok(T::default());
             };
             let missing: HashSet<&str> = missing.iter().map(String::as_str).collect();
             present.retain(|name| !missing.contains(name.as_str()));
             if present.is_empty() {
-                return Ok(ArchiveAnimationRead::default());
+                return Ok(T::default());
             }
-            models.animations_with_clip_evidence(folders, &AnimationChoice::Named(present), extra)
+            read(&AnimationChoice::Named(present))
         }
         other => other,
     }

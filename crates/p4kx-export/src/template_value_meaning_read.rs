@@ -3,9 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use p4kx_extraction::{SourceUseRole, SourceValue, SourcedValue, Value};
+use p4kx_extraction::Value;
 
-use crate::catalog_read::original::{OriginalValueFact, OriginalValuePart};
+use crate::catalog_read::original::OriginalValueFact;
 use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::record_read::ReadError;
 use crate::scoped_location_kind::ScopedLocationFilterKind;
@@ -97,7 +97,7 @@ pub(crate) fn one<'scope, 'read, 'source>(
     Ok(CheckedValue {
         row: TemplateValueMeaning {
             source: members.value_ref(fact)?,
-            kind: kind_cell(members, fact, kind)?,
+            kind: fact.type_meaning(kind)?,
             status,
             conditions: conditions(members, fact, kind)?,
             mission_item: matches!(kind, Some(PropertyValueKind::MissionItem))
@@ -119,21 +119,6 @@ const fn status(code: Option<ExportDiagnosticCode>) -> TemplateValueStatus {
         Some(ExportDiagnosticCode::UnreadableSource) => TemplateValueStatus::Unreadable,
         _ => TemplateValueStatus::Malformed,
     }
-}
-
-fn kind_cell<T>(
-    members: &TemplateMembers<'_, '_, '_, '_>,
-    fact: &OriginalValueFact<'_, '_, '_>,
-    value: T,
-) -> Result<SourcedValue<T>, CatalogError> {
-    let mut value = fact.bind(
-        OriginalValuePart::ConcreteType,
-        SourceValue::Present(value),
-        SourceUseRole::Selector,
-        true,
-    )?;
-    value.contribute(fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?);
-    Ok(value.into_cell(members.fields().sources()))
 }
 
 fn conditions<'scope, 'read, 'source>(
@@ -176,11 +161,7 @@ fn scoped<'scope, 'read, 'source>(
         {
             rows.push(TemplateScopedFilter {
                 source: members.value_ref(fact)?,
-                kind: kind_cell(
-                    members,
-                    fact,
-                    ScopedLocationFilterKind::read(source.type_name()),
-                )?,
+                kind: fact.type_meaning(ScopedLocationFilterKind::read(source.type_name()))?,
             });
         }
     }

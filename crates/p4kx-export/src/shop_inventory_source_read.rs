@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DecimalU64, SourceUseRole, SourceUses, SourceValue};
+use p4kx_extraction::{
+    CancelToken, DecimalU64, EvidenceMode, SourceUseRole, SourceUses, SourceValue,
+};
 
 use crate::catalog_read::parsed_entry_json::{ParsedEntryJson, SourceNodeValue, SourceString};
 pub(super) use crate::catalog_read::parsed_entry_json::{check_cancel, push};
+use crate::shop_inventory_fields::ShopInventoryFields;
 use crate::shop_inventory_source::{JsonMember, JsonString, JsonValue, ShopInventorySource};
-use crate::{CatalogError, ExportAccountingError};
+use crate::{CatalogError, ExportAccountingError, shop_registry};
 
 #[derive(Clone, Copy)]
 enum TextDomain {
@@ -30,6 +33,69 @@ impl SourceString<'_> {
     }
 }
 
+impl ShopInventoryFields {
+    pub(super) fn public_strings(
+        &self,
+        parsed: &ParsedEntryJson<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Vec<usize>, CatalogError> {
+        let mut result = Vec::new();
+        admit_public(parsed, self.shop_id.value(), is_shop_id, &mut result)?;
+        let collection = self
+            .collection
+            .value()
+            .and_then(|collection| collection.inventory.value());
+        for lines in [self.inventory.value(), collection].into_iter().flatten() {
+            for line in lines {
+                check_cancel(cancel)?;
+                let Some(id) = line.value().and_then(|line| line.id.value()) else {
+                    continue;
+                };
+                let Some(alternatives) = id.alternatives.value() else {
+                    continue;
+                };
+                for alternative in alternatives {
+                    check_cancel(cancel)?;
+                    admit_public(
+                        parsed,
+                        alternative.value(),
+                        shop_registry::is_guid,
+                        &mut result,
+                    )?;
+                }
+            }
+        }
+        result.sort_unstable();
+        result.dedup();
+        Ok(result)
+    }
+}
+
+fn admit_public(
+    parsed: &ParsedEntryJson<'_>,
+    reference: Option<&DecimalU64>,
+    valid: impl FnOnce(&str) -> bool,
+    result: &mut Vec<usize>,
+) -> Result<(), CatalogError> {
+    let Some(reference) = reference else {
+        return Ok(());
+    };
+    let position = index(*reference)?;
+    let SourceNodeValue::String(value) = &parsed.node(position)?.value else {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    };
+    if value.text().is_some_and(valid) {
+        push(result, position)?;
+    }
+    Ok(())
+}
+
+fn is_shop_id(value: &str) -> bool {
+    value
+        .split(',')
+        .all(|part| shop_registry::is_guid(part.trim()))
+}
+
 impl ParsedEntryJson<'_> {
     pub(super) fn into_wire(
         self,
@@ -50,7 +116,10 @@ impl ParsedEntryJson<'_> {
                 TextDomain::Unclassified
             };
             let value = node.value.into_wire(sources, domain)?;
-            values.push(sources.value(value, std::slice::from_ref(&node.payload), true));
+            if sources.evidence_mode() == EvidenceMode::Checked && node.payload.is_none() {
+                return Err(ExportAccountingError::UnboundHealthSubject.into());
+            }
+            values.push(sources.value(value, node.payload.as_slice(), node.payload.is_some()));
         }
         Ok(ShopInventorySource {
             root: address(self.root)?,
@@ -79,12 +148,14 @@ impl SourceNodeValue<'_> {
             },
             Self::Object(members) => JsonValue::Object {
                 members: convert(members, |member| {
-                    let used = member.name_token.observe(SourceUseRole::Payload)?;
+                    let used = (sources.evidence_mode() == EvidenceMode::Checked)
+                        .then(|| member.name_token.observe(SourceUseRole::Payload))
+                        .transpose()?;
                     Ok(JsonMember {
                         name: sources.value(
                             SourceValue::Present(member.name.into_wire(TextDomain::Technical)),
-                            &[used],
-                            true,
+                            used.as_slice(),
+                            used.is_some(),
                         ),
                         value: address(member.value)?,
                     })

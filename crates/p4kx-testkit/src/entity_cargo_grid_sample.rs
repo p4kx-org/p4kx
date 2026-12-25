@@ -43,6 +43,10 @@ pub enum TestCargoGridLayout {
     MissingStorage,
     /// A grid with two storage components pointing to distinct containers.
     DuplicateStorage,
+    /// Two physical container Records share the selected GUID.
+    AmbiguousContainer,
+    /// An unrelated Record type exposes matching capacity fields.
+    WrongContainerType,
     /// A grid whose resolved storage holds the unspecialized inventory type.
     UnsupportedStorage,
     /// A grid whose inventory Record header references an unreadable instance.
@@ -75,7 +79,11 @@ pub fn cargo_grid_facility_database_for(layout: TestCargoGridLayout) -> DataForg
     if !matches!(layout, TestCargoGridLayout::InventoryOnly { .. }) {
         database = database.structure(grid_definition());
     }
-    let database = storage_schema(database)
+    let mut database = storage_schema(database);
+    if layout == TestCargoGridLayout::WrongContainerType {
+        database = database.structure(TestStruct::new("OtherStorage").parent("InventoryContainer"));
+    }
+    let database = database
         .record(ship())
         .record(grid(layout))
         .record(storage(layout))
@@ -85,9 +93,17 @@ pub fn cargo_grid_facility_database_for(layout: TestCargoGridLayout) -> DataForg
             "CommodityDamageConfiguration.Fixture",
             "libs/foundry/records/commoditydamageconfiguration/fixture.xml",
         ));
-    if layout == TestCargoGridLayout::DuplicateStorage {
+    if matches!(
+        layout,
+        TestCargoGridLayout::DuplicateStorage | TestCargoGridLayout::AmbiguousContainer
+    ) {
+        let guid = if layout == TestCargoGridLayout::AmbiguousContainer {
+            STORAGE
+        } else {
+            SECOND_STORAGE
+        };
         return database.record(open_container_record(
-            SECOND_STORAGE,
+            guid,
             "FixtureCompetingCargoStorage",
             [CELL_METRES, CELL_METRES * 2.0, CELL_METRES * 2.0],
         ));
@@ -166,6 +182,9 @@ fn storage(layout: TestCargoGridLayout) -> TestRecord {
         "FixtureCargoStorage",
         [CELL_METRES, CELL_METRES, CELL_METRES * 2.0],
     );
+    if layout == TestCargoGridLayout::WrongContainerType {
+        "OtherStorage".clone_into(&mut record.type_name);
+    }
     if let TestCargoGridLayout::InventoryOnly {
         always_open,
         exclude_cargo,

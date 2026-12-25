@@ -18,9 +18,10 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_item_components::definition_read;
 use crate::catalog_v3::catalog_item_components::item_definition::DefinitionFields;
 use crate::record_observation::RecordObservation;
-use crate::texts::Texts;
 use crate::variant_use_sets::VariantSourceUseSets;
 use crate::{CatalogError, ExportAccountingError, Kind, item, item_variant_survey};
+
+super::record_query::values!(Items, Item<'_>, with_items);
 
 /// Supplies selected physical Items with variants from the unfiltered Item candidate scope.
 /// Fleet-derived mount counts require a vehicle survey and can have the unreadable state.
@@ -146,10 +147,10 @@ impl ParsedCatalogQueries<'_> {
             let mut groups = query.owner_groups(Family::Items, None, None)?;
             let mut owners = Vec::new();
             groups.fill(&mut owners, cancel)?;
-            let sources = query.text_sources(Family::Items, !owners.is_empty(), &[])?;
-            let origins = entry.with_texts(archive, &sources)?;
+            let localized = query.localization(Family::Items, !owners.is_empty(), &[])?;
+            let origins = entry.with_texts(archive, localized.sources())?;
             let input = OriginalCatalogInput::new(forge, &origins);
-            let texts = Texts::parse(&sources)?;
+            let texts = localized.parse()?;
             let registry = CatalogTextRegistry::default();
             let projection =
                 CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Items);
@@ -225,7 +226,8 @@ impl Projector for Items {
             |definition, originals| item::item(tree, definition, originals, projection),
         )?;
         let (_, (item, _)) = read.value;
-        let complete = item.source.source_set_complete();
+        let complete =
+            projection.original().collects_evidence() && item.source.source_set_complete();
         Ok(ScopedSourceRead::new(vec![item], Vec::new(), complete))
     }
 
@@ -238,6 +240,9 @@ impl Projector for Items {
         item_variant_survey::project(input, rows, cancel)?;
         if let Some(mut mounts) = verified_empty_mounts(input, !rows.is_empty(), cancel)? {
             item::attach_default_mounts(rows, &mut mounts, &input.origins().uses, cancel)?;
+        }
+        if !input.collects_evidence() {
+            return Ok(());
         }
         for row in rows.iter() {
             checkpoint(cancel)?;

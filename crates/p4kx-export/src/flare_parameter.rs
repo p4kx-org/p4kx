@@ -156,12 +156,11 @@ fn field(
         }
         (Some(raw), None) => typed_field(xml, role, raw, kind, resolver)?,
         (Some(first), Some(second)) => {
-            let origins: Vec<_> = [first, second]
+            let origins = [first, second]
                 .into_iter()
                 .chain(occurrences)
-                .map(SourcedValue::origin)
-                .collect();
-            let raw = sources.value_with_origins(SourceValue::Invalid, &origins)?;
+                .map(SourcedValue::origin);
+            let raw = xml.invalid_declaration(origins)?;
             typed_field(xml, role, &raw, kind, resolver)?
         }
     };

@@ -8,9 +8,9 @@ use crate::assembly_support::{Fixture, TestResult, fixture};
 
 use p4kx_assembly::{
     ArchiveModels, Assembly, AssemblyOptions, CreatureClips, IssueKind, LoadoutResolver,
-    creature_animations,
+    creature_animation_values, creature_animations,
 };
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{Archive, DataForgeEntry, EvidenceStatus};
 use p4kx_gltf::GlbOptions;
 use p4kx_testkit::{
     CREATURE, CREATURE_ANIMATED, CREATURE_ANIMATION_DATABASE_LOST, CREATURE_ANIMATION_NESTED_LOST,
@@ -29,6 +29,46 @@ fn open() -> Result<(Fixture, Archive), Box<dyn std::error::Error>> {
     let fixture = fixture(creature_entries())?;
     let archive = Archive::open(&fixture.path)?;
     Ok((fixture, archive))
+}
+
+#[test]
+fn values_preserve_clips_and_failures_without_affecting_checked_reads() -> TestResult {
+    let (_fixture, archive) = open()?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let mut resolver = LoadoutResolver::new(&forge).with_forge_entry(&entry);
+    let models = ArchiveModels::new(&archive);
+    for class in [
+        CREATURE_ANIMATED,
+        CREATURE_ANIMATION_NESTED_LOST,
+        CREATURE_ANIMATION_DATABASE_LOST,
+        CREATURE_ANIMATION_PARAMS_LOST,
+        CREATURE,
+    ] {
+        let record = resolver.entities().find(class)?;
+        let tree = resolver.resolve(&record)?;
+        let assembly = Assembly::build(&tree, &models, &AssemblyOptions::default())?;
+        let values = creature_animation_values(&models, &assembly, &tree)?;
+        let checked = creature_animations(&models, &assembly, &tree)?;
+        assert!(
+            matches!(values.evidence, EvidenceStatus::Unassessed),
+            "{class}"
+        );
+        assert_eq!(
+            values.set, checked.set,
+            "selected and unread clips of {class}"
+        );
+        assert_eq!(values.issues, checked.issues, "input problems of {class}");
+        if class == CREATURE_ANIMATED {
+            let report = checked.sources.ok_or("checked clip inventory")?;
+            assert_eq!(
+                report.clips.len(),
+                3,
+                "the checked read retains physical clips"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Builds `class`, reads its clips and writes the GLB with them.

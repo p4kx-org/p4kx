@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Field, SourceLocation, SourceUse, SourceUseRole, Value, ValueError};
+use p4kx_extraction::{Field, SourceLocation, SourceUse, SourceUseRole, Value};
 
 use super::super::tokens::{OriginalValueEdge, OriginalValuePart};
 use super::OriginalValueSite;
+use crate::build::original_input::ProjectedTarget;
 use crate::catalog_read::original::OriginalRecordScope;
 
 /// One retained occurrence minted only by its own admitted live value site.
@@ -77,15 +78,19 @@ impl<'scope, 'read, 'source> OriginalValueFact<'scope, 'read, 'source> {
         Ok(())
     }
 
-    /// Observes the exact nominal Struct target and its original declaration selectors.
-    pub(crate) fn observe_declared_target<'input>(
+    /// Validates the original nominal target and keeps its selectors for checked projections.
+    pub(crate) fn projected_target<'input>(
         &self,
         input: &'input crate::build::original_input::OriginalCatalogInput<'_, '_>,
-    ) -> Result<(Result<&'input str, ValueError>, [SourceUse; 5]), crate::CatalogError> {
+    ) -> Result<ProjectedTarget<'input>, crate::CatalogError> {
         self.check_input(input)?;
-        let (target, declaration) =
-            input.declared_struct_name(self.field().storage().target(), SourceUseRole::Selector)?;
-        Ok((target, self.declaration_selectors(declaration)?))
+        let (target, observed) = input.projected_struct_name(self.field().storage().target())?;
+        Ok((
+            target,
+            observed
+                .map(|used| self.declaration_selectors(used))
+                .transpose()?,
+        ))
     }
 
     pub(crate) fn declaration_selectors(

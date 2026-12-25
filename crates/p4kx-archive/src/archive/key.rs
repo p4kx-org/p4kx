@@ -152,7 +152,7 @@ impl Archive {
             self.key.want();
             return Err(ArchiveError::KeyRequired {
                 path: self.location.clone(),
-                entry: entry.path.clone(),
+                entry: entry.path().to_owned(),
             });
         };
         match outcome {

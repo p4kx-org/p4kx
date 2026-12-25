@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::cell::OnceCell;
 use std::io::Read;
 
 use p4kx_extraction::cryxml::{
-    self, SourceAttributePosition, SourceDocument, SourceElement, SourceElementPosition,
-    SourceReadError, SourceReadOptions,
+    self, SourceAttribute, SourceAttributePosition, SourceDocument, SourceElement,
+    SourceElementPosition, SourceReadError, SourceReadOptions,
 };
-use p4kx_extraction::{Archive, EntryOrigin, find_entry};
+use p4kx_extraction::{Archive, Entry, EntryOrigin, find_entry};
 
 use crate::action_map::{
     ACTION_MAP_PROFILE_PATH, Action, ActionMap, ActionMapError, ActionMaps, Binding, Device,
@@ -29,42 +30,13 @@ impl ActionMapProfile {
     /// # Errors
     /// Returns an error if the profile is missing, exceeds the input limit or cannot be read.
     pub fn read(archive: &Archive) -> Result<Self, ActionMapError> {
-        let entry = find_entry(archive, ACTION_MAP_PROFILE_PATH).ok_or(ActionMapError::NotFound)?;
-        let size = entry.uncompressed_size();
-        if size > MAX_PROFILE_LEN {
-            return Err(ActionMapError::TooLarge { size });
-        }
-        let mut bytes = Vec::new();
-        archive
-            .open_entry(entry)
-            .map_err(ActionMapError::Open)?
-            .take(MAX_PROFILE_LEN)
-            .read_to_end(&mut bytes)
-            .map_err(ActionMapError::Read)?;
-        let mut profile = Self::parse(&bytes)?;
-        profile.origin = archive.entry_origin(entry);
-        Ok(profile)
-    }
-
-    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, ActionMapError> {
-        let options =
-            SourceReadOptions::default().with_open_text_depth_limit(cryxml::MAX_TEXT_DEPTH);
-        let document = SourceDocument::parse(bytes, options).map_err(|error| match error {
-            SourceReadError::CryXml(error) => ActionMapError::Xml(error),
-            other => ActionMapError::Text(other.to_string()),
-        })?;
+        let (entry, bytes) = profile_bytes(archive)?;
+        let document = parse_document(&bytes)?;
         let root = document.root();
-        let mut maps = Vec::new();
-        let mut sites = Vec::new();
-        for map in named(root, "actionmap") {
-            if let Some((parsed, evidence)) = read_map(map, bytes) {
-                maps.push(parsed);
-                sites.push(evidence);
-            }
-        }
+        let (maps, sites) = collect_maps(root, Some(&bytes));
         Ok(Self {
-            maps: ActionMaps { maps },
-            origin: None,
+            maps,
+            origin: archive.entry_origin(entry),
             root: root.position(),
             sites,
         })
@@ -75,10 +47,47 @@ impl ActionMapProfile {
     pub const fn maps(&self) -> &ActionMaps {
         &self.maps
     }
+}
 
-    pub(crate) fn into_maps(self) -> ActionMaps {
-        self.maps
+pub(crate) fn profile_bytes(archive: &Archive) -> Result<(&Entry, Vec<u8>), ActionMapError> {
+    let entry = find_entry(archive, ACTION_MAP_PROFILE_PATH).ok_or(ActionMapError::NotFound)?;
+    let size = entry.uncompressed_size();
+    if size > MAX_PROFILE_LEN {
+        return Err(ActionMapError::TooLarge { size });
     }
+    let mut bytes = Vec::new();
+    archive
+        .open_entry(entry)
+        .map_err(ActionMapError::Open)?
+        .take(MAX_PROFILE_LEN)
+        .read_to_end(&mut bytes)
+        .map_err(ActionMapError::Read)?;
+    Ok((entry, bytes))
+}
+
+fn parse_document(bytes: &[u8]) -> Result<SourceDocument<'_>, ActionMapError> {
+    let options = SourceReadOptions::default().with_open_text_depth_limit(cryxml::MAX_TEXT_DEPTH);
+    SourceDocument::parse(bytes, options).map_err(|error| match error {
+        SourceReadError::CryXml(error) => ActionMapError::Xml(error),
+        other => ActionMapError::Text(other.to_string()),
+    })
+}
+
+pub(crate) fn parse_values(bytes: &[u8]) -> Result<ActionMaps, ActionMapError> {
+    let document = parse_document(bytes)?;
+    Ok(collect_maps(document.root(), None).0)
+}
+
+fn collect_maps(root: SourceElement<'_>, evidence: Option<&[u8]>) -> (ActionMaps, Vec<MapSites>) {
+    let mut maps = Vec::new();
+    let mut sites = Vec::new();
+    for map in named(root, "actionmap") {
+        if let Some((parsed, source)) = read_map(map, evidence) {
+            maps.push(parsed);
+            sites.extend(source);
+        }
+    }
+    (ActionMaps { maps }, sites)
 }
 
 #[derive(Debug)]
@@ -121,7 +130,8 @@ pub(crate) struct AttributeSite {
 
 struct Attribute<'xml> {
     value: &'xml str,
-    site: AttributeSite,
+    source: SourceAttribute<'xml>,
+    converted: OnceCell<bool>,
 }
 
 fn named<'xml>(
@@ -132,72 +142,92 @@ fn named<'xml>(
         .filter(move |child| child.name().eq_ignore_ascii_case(name))
 }
 
-fn text<'xml>(node: SourceElement<'xml>, name: &str, bytes: &[u8]) -> Option<Attribute<'xml>> {
-    let mut attribute = authored_text(node, name, bytes)?;
+fn text<'xml>(node: SourceElement<'xml>, name: &str) -> Option<Attribute<'xml>> {
+    let mut attribute = authored_text(node, name)?;
     let value = attribute.value.trim();
     if value.is_empty() {
         return None;
     }
-    attribute.site.converted |= value != attribute.value;
     attribute.value = value;
     Some(attribute)
 }
 
-fn authored_text<'xml>(
-    node: SourceElement<'xml>,
-    name: &str,
-    bytes: &[u8],
-) -> Option<Attribute<'xml>> {
+fn authored_text<'xml>(node: SourceElement<'xml>, name: &str) -> Option<Attribute<'xml>> {
     let attribute = node
         .attributes()
         .find(|attribute| attribute.name().eq_ignore_ascii_case(name))?;
-    let normalized = match attribute.position() {
-        SourceAttributePosition::Text(range) => bytes
-            .get(range.clone())
-            .and_then(|raw| std::str::from_utf8(raw).ok())
-            .and_then(|raw| raw.split_once('='))
-            .map(|(_, raw)| raw.trim_start())
-            .and_then(|raw| raw.get(1..raw.len().saturating_sub(1)))
-            .is_some_and(|raw| raw != attribute.value()),
-        SourceAttributePosition::CryXml { .. } => true,
-        _ => false,
-    };
     Some(Attribute {
         value: attribute.value(),
-        site: AttributeSite {
-            position: attribute.position().clone(),
-            converted: normalized,
-        },
+        source: attribute,
+        converted: OnceCell::new(),
     })
 }
 
-fn read_map(node: SourceElement<'_>, bytes: &[u8]) -> Option<(ActionMap, MapSites)> {
-    let name = text(node, "name", bytes)?;
-    let label = text(node, "UILabel", bytes).or_else(|| text(node, "UILable", bytes));
-    let (actions, action_sites) = named(node, "action")
-        .filter_map(|action| read_action(action, bytes))
-        .unzip();
+impl Attribute<'_> {
+    fn site(&self, bytes: &[u8]) -> AttributeSite {
+        AttributeSite {
+            position: self.source.position().clone(),
+            converted: *self.converted.get_or_init(|| self.was_converted(bytes)),
+        }
+    }
+
+    fn was_converted(&self, bytes: &[u8]) -> bool {
+        let attribute = &self.source;
+        if self.value.len() != attribute.value().len() {
+            return true;
+        }
+        match attribute.position() {
+            SourceAttributePosition::Text(range) => bytes
+                .get(range.clone())
+                .and_then(|raw| std::str::from_utf8(raw).ok())
+                .and_then(|raw| raw.split_once('='))
+                .map(|(_, raw)| raw.trim_start())
+                .and_then(|raw| raw.get(1..raw.len().saturating_sub(1)))
+                .is_some_and(|raw| raw != attribute.value()),
+            SourceAttributePosition::CryXml { .. } => true,
+            _ => false,
+        }
+    }
+}
+
+fn read_map(
+    node: SourceElement<'_>,
+    evidence: Option<&[u8]>,
+) -> Option<(ActionMap, Option<MapSites>)> {
+    let name = text(node, "name")?;
+    let label = text(node, "UILabel").or_else(|| text(node, "UILable"));
+    let mut actions = Vec::new();
+    let mut action_sites = Vec::new();
+    for action in named(node, "action") {
+        if let Some((parsed, source)) = read_action(action, evidence) {
+            actions.push(parsed);
+            action_sites.extend(source);
+        }
+    }
     Some((
         ActionMap {
             name: name.value.to_owned(),
             label_key: label.as_ref().map(|attribute| attribute.value.to_owned()),
             actions,
         },
-        MapSites {
+        evidence.map(|bytes| MapSites {
             node: node.position(),
-            name: name.site,
-            label: label.map(|attribute| attribute.site),
+            name: name.site(bytes),
+            label: label.map(|attribute| attribute.site(bytes)),
             actions: action_sites,
-        },
+        }),
     ))
 }
 
-fn read_action(node: SourceElement<'_>, bytes: &[u8]) -> Option<(Action, ActionSites)> {
-    let name = text(node, "name", bytes)?;
-    let mode = text(node, "activationMode", bytes);
-    let label = text(node, "UILabel", bytes);
-    let description = authored_text(node, "UIDescription", bytes);
-    let (bindings, binding_sites) = read_bindings(node, mode.as_ref(), bytes);
+fn read_action(
+    node: SourceElement<'_>,
+    evidence: Option<&[u8]>,
+) -> Option<(Action, Option<ActionSites>)> {
+    let name = text(node, "name")?;
+    let mode = text(node, "activationMode");
+    let label = text(node, "UILabel");
+    let description = authored_text(node, "UIDescription");
+    let (bindings, binding_sites) = read_bindings(node, mode.as_ref(), evidence);
     Some((
         Action {
             name: name.value.to_owned(),
@@ -208,63 +238,57 @@ fn read_action(node: SourceElement<'_>, bytes: &[u8]) -> Option<(Action, ActionS
             activation_mode: mode.as_ref().map(|attribute| attribute.value.to_owned()),
             bindings,
         },
-        ActionSites {
+        evidence.map(|bytes| ActionSites {
             node: node.position(),
-            name: name.site,
-            label: label.map(|attribute| attribute.site),
-            ui_description: description.map(|attribute| attribute.site),
-            mode: mode.map(|attribute| attribute.site),
+            name: name.site(bytes),
+            label: label.map(|attribute| attribute.site(bytes)),
+            ui_description: description.map(|attribute| attribute.site(bytes)),
+            mode: mode.map(|attribute| attribute.site(bytes)),
             bindings: binding_sites,
-        },
+        }),
     ))
 }
 
 fn read_bindings(
     node: SourceElement<'_>,
     mode: Option<&Attribute<'_>>,
-    bytes: &[u8],
+    evidence: Option<&[u8]>,
 ) -> (Vec<Binding>, Vec<BindingSites>) {
     let (mut bindings, mut binding_sites) = (Vec::new(), Vec::new());
     for device in Device::ALL {
-        let mut push =
-            |input: Attribute<'_>, device_site, mode: Option<&Attribute<'_>>, inherited| {
-                let binding = Binding {
-                    device,
-                    input: input.value.to_owned(),
-                    activation_mode: mode.map(|mode| mode.value.to_owned()),
-                };
-                if !bindings.contains(&binding) {
-                    bindings.push(binding);
-                    binding_sites.push(BindingSites {
-                        input: input.site,
-                        device: device_site,
-                        mode: mode.map(|mode| mode.site.clone()),
-                        inherited,
-                    });
-                }
+        let mut push = |input: Attribute<'_>,
+                        element: Option<SourceElement<'_>>,
+                        mode: Option<&Attribute<'_>>,
+                        inherited| {
+            let binding = Binding {
+                device,
+                input: input.value.to_owned(),
+                activation_mode: mode.map(|mode| mode.value.to_owned()),
             };
-        if let Some(input) = text(node, device.name(), bytes) {
-            push(input, DeviceSite::Attribute, mode, false);
+            if !bindings.contains(&binding) {
+                bindings.push(binding);
+                binding_sites.extend(evidence.map(|bytes| BindingSites {
+                    input: input.site(bytes),
+                    device: element.map_or(DeviceSite::Attribute, |item| {
+                        DeviceSite::Element(item.position())
+                    }),
+                    mode: mode.map(|mode| mode.site(bytes)),
+                    inherited,
+                }));
+            }
+        };
+        if let Some(input) = text(node, device.name()) {
+            push(input, None, mode, false);
         }
         for element in named(node, device.name()) {
-            let override_mode = text(element, "activationMode", bytes);
+            let override_mode = text(element, "activationMode");
             let chosen_mode = override_mode.as_ref().or(mode);
-            if let Some(input) = text(element, "input", bytes) {
-                push(
-                    input,
-                    DeviceSite::Element(element.position()),
-                    chosen_mode,
-                    override_mode.is_none(),
-                );
+            if let Some(input) = text(element, "input") {
+                push(input, Some(element), chosen_mode, override_mode.is_none());
             }
             for data in named(element, "inputdata") {
-                if let Some(input) = text(data, "input", bytes) {
-                    push(
-                        input,
-                        DeviceSite::Element(element.position()),
-                        chosen_mode,
-                        override_mode.is_none(),
-                    );
+                if let Some(input) = text(data, "input") {
+                    push(input, Some(element), chosen_mode, override_mode.is_none());
                 }
             }
         }

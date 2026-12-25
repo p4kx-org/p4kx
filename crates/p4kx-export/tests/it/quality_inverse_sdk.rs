@@ -6,6 +6,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
 };
+use p4kx_extraction::EvidenceStatus;
 use p4kx_testkit::DataForgeBuilder;
 use serde_json::Value;
 
@@ -15,6 +16,7 @@ use crate::quality_v3_fixture_schema as schema;
 use crate::quality_v3_fixture_values as values;
 use crate::quality_v3_support as support;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_marker_values as markers;
 
 #[test]
 fn inverse_sdk_matches_same_guid_aliases_and_original_member_evidence() -> TestResult {
@@ -106,6 +108,20 @@ fn compare(
     selection: CatalogRecordSelection,
 ) -> TestResult<Vec<(u32, usize)>> {
     parsed.with_quality_quantization_resources(selection, None, |snapshot| {
+        parsed
+            .values_only()
+            .with_quality_quantization_resources(selection, None, |values| {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "inverse evidence"
+                );
+                assert_eq!(
+                    values.selection.skipped_leftovers,
+                    snapshot.projection.coverage().skipped_leftovers,
+                    "excluded aliases"
+                );
+                markers::check(snapshot.projection.rows(), &values.rows)
+            })??;
         compare_rows(catalog, &snapshot)
     })?
 }

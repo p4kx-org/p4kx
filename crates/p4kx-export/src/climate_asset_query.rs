@@ -7,7 +7,9 @@ use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
 use super::loose_definitions::LooseDefinitionSnapshot;
-use super::{CatalogQuerySession, ParsedCatalogQueries};
+use super::{
+    ArchiveValuesOnly, CatalogQuerySession, LooseDefinitionValues, ParsedCatalogQueries, ValuesOnly,
+};
 use crate::catalog_query_session::checkpoint;
 pub use crate::catalog_read::catalog_json_number::CatalogJsonNumber;
 pub use crate::catalog_read::loose_archive_path::LooseArchivePathState;
@@ -77,6 +79,34 @@ impl CatalogQuerySession<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<ClimateAssetSnapshot, CatalogError> {
         self.parsed(cancel)?.read_climate_assets(selection, cancel)
+    }
+}
+
+impl ArchiveValuesOnly<'_> {
+    /// Reads climate values, opening DataForge only for selected sub-assets with Record links.
+    ///
+    /// # Errors
+    /// Returns DataForge, Archive-change, source-accounting or cancellation errors.
+    pub fn read_climate_assets(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<PlanetClimateAsset>, CatalogError> {
+        QUERY.read_archive_values(self.archive, selection, cancel)
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads selected climate assets without assessing field origins or selection completeness.
+    ///
+    /// # Errors
+    /// Returns Archive-change, source-accounting or cancellation errors.
+    pub fn read_climate_assets(
+        &self,
+        selection: LooseDefinitionSelection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<PlanetClimateAsset>, CatalogError> {
+        QUERY.read_values(self.parsed, selection, cancel)
     }
 }
 

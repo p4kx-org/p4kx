@@ -9,7 +9,7 @@ use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog};
 use crate::local_header_match::{LOCAL_HEADER_LEN, LocalStart};
 use crate::source::Source;
-use crate::{Checksum, Entry, EntryIssue, ObservedRecoveryDataOutsideFile};
+use crate::{Entry, EntryIssue, ObservedRecoveryDataOutsideFile, entry};
 
 #[cfg(test)]
 mod tests;
@@ -72,11 +72,7 @@ impl Scan {
             return None;
         }
         if !p4k_checksums {
-            for entry in &mut entries {
-                if let Some(value) = entry.crc32c() {
-                    entry.checksum = Checksum::Crc32(value);
-                }
-            }
+            entry::use_zip_crc(&mut entries);
         }
         if cut {
             log.record_first(EntryIssue::RecoveryLimit);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::{Assessment, EvidenceMode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,9 @@ use crate::forge_shapes::ForgeFieldOrigins;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoadoutParams {
+    /// Defaults to checked. With valuesOnly the response cannot attest completeness or encryption.
+    #[serde(default)]
+    pub(crate) evidence: EvidenceMode,
     /// A Channel name such as `LIVE`, or the absolute path of a `.p4k` file; omit it for the
     /// Archive the server was started with.
     pub(crate) archive: Option<String>,
@@ -45,7 +49,7 @@ pub(crate) struct LoadoutResult<Ports = Vec<PortShape>, Header = LoadoutHeader> 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<String>,
     #[serde(flatten)]
-    pub(crate) origins: ForgeFieldOrigins,
+    pub(crate) origins: Assessment<ForgeFieldOrigins>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

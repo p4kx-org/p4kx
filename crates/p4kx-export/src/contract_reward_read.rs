@@ -25,11 +25,12 @@ pub(crate) fn fixed_rewards<'source>(
         .owner_of(contract)?
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
     let mut path = Vec::new();
-    let block =
-        fields.observe_struct_selection(owner, RESULT_BLOCK, |used| retain(&mut path, used))?;
+    let block = fields
+        .observe_struct_selection(owner, RESULT_BLOCK, |used| choice::retain(&mut path, used))?;
     let results = match block {
-        Some(block) => fields
-            .observe_field_selection(block, RESULT_BLOCK, &mut |used| retain(&mut path, used))?,
+        Some(block) => fields.observe_field_selection(block, RESULT_BLOCK, &mut |used| {
+            choice::retain(&mut path, used)
+        })?,
         None => None,
     };
     let mut membership = Vec::new();
@@ -65,23 +66,27 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
         candidate: Fact<'fields, 'scope, 'read, 'source>,
         uses: &mut Vec<SourceUse>,
     ) -> Result<Option<Fact<'fields, 'scope, 'read, 'source>>, CatalogError> {
-        consult(uses, candidate)?;
+        choice::consult(uses, candidate)?;
         let Value::Struct(result) = candidate.value() else {
             return Ok(None);
         };
-        retain(
-            uses,
-            candidate.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
-        )?;
+        if candidate.collects_evidence() {
+            choice::retain(
+                uses,
+                candidate.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
+            )?;
+        }
         if result.type_name() != REWARD_RESULT
             || !self
                 .fields
-                .first_mission_outcome(candidate, |used| retain(uses, used))?
+                .first_mission_outcome(candidate, |used| choice::retain(uses, used))?
         {
             return Ok(None);
         }
         self.fields
-            .observe_struct_selection(candidate, "contractReward", |used| retain(uses, used))
+            .observe_struct_selection(candidate, "contractReward", |used| {
+                choice::retain(uses, used)
+            })
     }
 
     fn payout(
@@ -115,28 +120,30 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
     ) -> Result<SourcedValue<T>, CatalogError> {
         let Some(fact) = self
             .fields
-            .observe_field_declaration(owner, name, &mut |used| retain(uses, used))?
+            .observe_field_declaration(owner, name, &mut |used| choice::retain(uses, used))?
         else {
             return Ok(self.bind(SourceValue::Absent, uses));
         };
         let state = match fact.value() {
             Value::Error(_) => {
-                consult(uses, fact)?;
+                choice::consult(uses, fact)?;
                 SourceValue::Unreadable
             }
             Value::Null => {
-                consult(uses, fact)?;
+                choice::consult(uses, fact)?;
                 SourceValue::Null
             }
             value => {
                 if let Some(value) = decode(value) {
-                    retain(
-                        uses,
-                        fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?,
-                    )?;
+                    if fact.collects_evidence() {
+                        choice::retain(
+                            uses,
+                            fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?,
+                        )?;
+                    }
                     SourceValue::Present(value)
                 } else {
-                    consult(uses, fact)?;
+                    choice::consult(uses, fact)?;
                     SourceValue::Invalid
                 }
             }
@@ -154,23 +161,4 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
 
 fn exact_integer(value: &Value<'_>) -> Option<ResourceInt64> {
     record_fields::integer_value(value).map(ResourceInt64::new)
-}
-
-fn consult(
-    uses: &mut Vec<SourceUse>,
-    fact: &OriginalValueFact<'_, '_, '_>,
-) -> Result<(), CatalogError> {
-    let role = if matches!(fact.value(), Value::Error(_)) {
-        SourceUseRole::Attempted
-    } else {
-        SourceUseRole::Selector
-    };
-    retain(uses, fact.observe(OriginalValuePart::Value, role)?)
-}
-
-fn retain(uses: &mut Vec<SourceUse>, source: SourceUse) -> Result<(), CatalogError> {
-    uses.try_reserve(1)
-        .map_err(CatalogError::SourceUseAllocation)?;
-    uses.push(source);
-    Ok(())
 }

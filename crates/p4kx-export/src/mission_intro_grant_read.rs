@@ -72,7 +72,10 @@ fn completion<'fields, 'scope, 'read, 'source>(
     let Value::Struct(structure) = result.value() else {
         return Ok(None);
     };
-    evidence.retain(result.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?)?;
+    if result.collects_evidence() {
+        evidence
+            .retain(result.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?)?;
+    }
     if structure.type_name() != COMPLETION_TAGS
         || !reader.first_mission_outcome(result, evidence)?
     {
@@ -107,10 +110,12 @@ fn record_matches<'fields, 'scope, 'read, 'source>(
         grants.survey(&evidence)?;
         if let Some(tag) = tag {
             evidence.extend(branch)?;
-            evidence.retain(
-                id.fact
-                    .observe(OriginalValuePart::Value, SourceUseRole::Payload)?,
-            )?;
+            if id.fact.collects_evidence() {
+                evidence.retain(
+                    id.fact
+                        .observe(OriginalValuePart::Value, SourceUseRole::Payload)?,
+                )?;
+            }
             grants.add(tag.guid, id.value, evidence)?;
         }
     }

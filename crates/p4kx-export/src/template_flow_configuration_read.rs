@@ -3,9 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use crate::catalog_read::original::OriginalValueEdge;
+use p4kx_extraction::DecimalU64;
+
+use crate::catalog_read::original::{OriginalValueEdge, OriginalValueFact};
 use crate::mission_flow_owner::{FlowOwnerKind, MissionFlowOwnerRef};
-use crate::template_configuration::{FlowSelection, MissionFlowConfiguration, MissionFlowRef};
+use crate::template_configuration::{
+    DeclarationOutput, FlowSelection, MissionFlowConfiguration, MissionFlowRef,
+};
 use crate::template_meaning_plan::SelectedTemplateField;
 use crate::template_plan::TemplatePlan;
 use crate::template_source_members::TemplateMembers;
@@ -17,21 +21,26 @@ pub(crate) fn read<'scope, 'read, 'source>(
     plan: &TemplatePlan<'_, 'scope, 'read, 'source>,
     owner_kind: FlowOwnerKind,
 ) -> Result<(Vec<MissionFlowConfiguration>, Vec<MissionFlowRef>), CatalogError> {
+    let output = if members.fields().collects_evidence() {
+        DeclarationOutput::Both
+    } else {
+        DeclarationOutput::Links
+    };
+    project(members, plan, owner_kind, output)
+}
+
+pub(crate) fn project<'scope, 'read, 'source>(
+    members: &TemplateMembers<'_, 'scope, 'read, 'source>,
+    plan: &TemplatePlan<'_, 'scope, 'read, 'source>,
+    owner_kind: FlowOwnerKind,
+    output: DeclarationOutput,
+) -> Result<(Vec<MissionFlowConfiguration>, Vec<MissionFlowRef>), CatalogError> {
     let owner = MissionFlowOwnerRef::read(members.fields(), owner_kind)?;
-    let mut rows = Vec::new();
-    let mut links = Vec::new();
+    let capacity = plan.flow.declarations.len();
+    let mut rows = Vec::with_capacity(if output.rows() { capacity } else { 0 });
+    let mut links = Vec::with_capacity(if output.links() { capacity } else { 0 });
     for (index, declaration) in plan.flow.declarations.iter().enumerate() {
-        let declaration_index = declaration
-            .declaration
-            .map(|fact| match fact.edge() {
-                OriginalValueEdge::Field { ordinal } => {
-                    Ok(p4kx_extraction::DecimalU64::new(ordinal))
-                }
-                OriginalValueEdge::Element { .. } => {
-                    Err(ExportAccountingError::ConflictingSourceDatum)
-                }
-            })
-            .transpose()?;
+        let declaration_index = declaration.declaration.map(field_index).transpose()?;
         let binding = match declaration.declaration {
             Some(fact) => DeclarationBinding::Present {
                 field: members.field_ref(fact)?,
@@ -48,30 +57,48 @@ pub(crate) fn read<'scope, 'read, 'source>(
             (0, _, None) => FlowSelection::NoStruct,
             _ => FlowSelection::ShadowedDeclaration,
         };
-        rows.push(MissionFlowConfiguration {
-            owner: owner.clone(),
-            declaration_index,
-            declaration: binding,
-            selection,
-            triggers: declaration
+        let triggers = output.references(
+            declaration
                 .triggers
                 .iter()
-                .map(|fact| members.value_ref(fact))
-                .collect::<Result<_, _>>()?,
-            referenced_fields: referenced(members, declaration.declaration, &plan.flow_targets)?,
-        });
-        links.push(MissionFlowRef {
-            owner: owner.clone(),
-            declaration_index,
-        });
+                .map(|fact| members.value_ref(fact)),
+        )?;
+        let referenced_fields =
+            referenced(members, declaration.declaration, &plan.flow_targets, output)?;
+        if output.rows() {
+            rows.push(MissionFlowConfiguration {
+                owner: owner.clone(),
+                declaration_index,
+                declaration: binding,
+                selection,
+                triggers,
+                referenced_fields,
+            });
+        }
+        if output.links() {
+            links.push(MissionFlowRef {
+                owner: owner.clone(),
+                declaration_index,
+            });
+        }
     }
     Ok((rows, links))
 }
 
+const fn field_index(
+    fact: &OriginalValueFact<'_, '_, '_>,
+) -> Result<DecimalU64, ExportAccountingError> {
+    match fact.edge() {
+        OriginalValueEdge::Field { ordinal } => Ok(DecimalU64::new(ordinal)),
+        OriginalValueEdge::Element { .. } => Err(ExportAccountingError::ConflictingSourceDatum),
+    }
+}
+
 fn referenced<'scope, 'read, 'source>(
     members: &TemplateMembers<'_, 'scope, 'read, 'source>,
-    declaration: Option<&crate::catalog_read::original::OriginalValueFact<'scope, 'read, 'source>>,
+    declaration: Option<&OriginalValueFact<'scope, 'read, 'source>>,
     targets: &[SelectedTemplateField<'_, 'scope, 'read, 'source>],
+    output: DeclarationOutput,
 ) -> Result<Vec<SourceFieldRef>, CatalogError> {
     let Some(declaration) = declaration else {
         return Ok(Vec::new());
@@ -88,8 +115,5 @@ fn referenced<'scope, 'read, 'source>(
             selected.insert((target.owner, ordinal), target.field);
         }
     }
-    selected
-        .into_values()
-        .map(|fact| members.field_ref(fact))
-        .collect()
+    output.references(selected.into_values().map(|fact| members.field_ref(fact)))
 }

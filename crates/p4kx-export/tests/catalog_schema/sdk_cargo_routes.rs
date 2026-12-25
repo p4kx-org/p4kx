@@ -50,6 +50,18 @@ pub(super) fn read_manifests() -> TestResult<Route> {
         None,
     )?;
     session.with_cargo_manifests(CatalogRecordSelection::All, None, |snapshot| {
+        session.parsed(None)?.values_only().with_cargo_manifests(
+            CatalogRecordSelection::All,
+            None,
+            |values| {
+                super::record_values::records(
+                    &snapshot.rows,
+                    snapshot.availability,
+                    &snapshot.coverage,
+                    &values,
+                )
+            },
+        )??;
         verify_parity(&snapshot, &catalog)?;
         Route::queried_rows(CARGO_MANIFESTS, &snapshot.rows, None)
     })?

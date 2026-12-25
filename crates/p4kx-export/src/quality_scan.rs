@@ -29,7 +29,7 @@ pub(crate) fn distribution<'f>(
     let scope = input.record_scope(admission.record(), tree)?;
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let found = read::distribution(tree, origins, cancel, &capture)?;
+    let found = read::distribution(tree, origins, cancel, Some(&capture))?;
     crate::source_projection_notes::record(
         Kind::QualityDistributions,
         role,
@@ -58,7 +58,7 @@ pub(crate) fn quantization<'f>(
     let scope = input.record_scope(admission.record(), tree)?;
     let original = OriginalFlowFields::read(&scope, cancel)?;
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let found = read::quantization(tree, origins, cancel, &capture)?;
+    let found = read::quantization(tree, origins, cancel, Some(&capture))?;
     crate::source_projection_notes::record(
         Kind::QualityQuantizations,
         role,

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use p4kx_extraction::cryxml::tag_definition::{Member, Section, TagDefinition};
 use p4kx_extraction::{
-    Archive, CancelToken, SourceLocation, SourceValue, SourcedValue, archive_animation_path,
+    Archive, CancelToken, EvidenceMode, SourceLocation, SourceValue, SourcedValue,
+    archive_animation_path,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -21,7 +22,7 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::schema_fields::{compact_string_enum, every_field_required};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
-use super::document::Database;
+use super::document::{Database, OptionDetail};
 
 /// Status of a reached original Mannequin document.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
@@ -76,6 +77,7 @@ impl AssetLink {
 pub(super) struct Assets<'archive, 'capture, 'input> {
     archive: &'archive Archive,
     capture: &'capture EntryCapture<'input>,
+    option_detail: OptionDetail,
     cancel: Option<&'archive CancelToken>,
     resolver: Resolver<'archive, 'capture, 'input>,
     reads: BTreeMap<PhysicalEntryRef, SourcedValue<AssetState>>,
@@ -89,11 +91,13 @@ impl<'archive, 'capture, 'input> Assets<'archive, 'capture, 'input> {
     pub(super) fn new(
         archive: &'archive Archive,
         capture: &'capture EntryCapture<'input>,
+        option_detail: OptionDetail,
         cancel: Option<&'archive CancelToken>,
     ) -> Self {
         Self {
             archive,
             capture,
+            option_detail,
             cancel,
             resolver: Resolver::new(archive, capture, cancel),
             reads: BTreeMap::new(),
@@ -115,23 +119,24 @@ impl<'archive, 'capture, 'input> Assets<'archive, 'capture, 'input> {
             [only] => only.value().cloned(),
             _ => None,
         };
-        let mut origins = vec![lookup.state.origin()];
         let read = source
             .as_ref()
             .map(|target| self.read(target))
             .transpose()?;
-        if let Some(read) = &read {
-            origins.push(read.origin());
-        }
         let state = read
             .as_ref()
             .and_then(SourcedValue::value)
             .copied()
             .unwrap_or(AssetState::Unresolved);
+        let selector = lookup.state.origin();
+        let origins: &[_] = match &read {
+            Some(read) => &[selector, read.origin()],
+            None => &[selector],
+        };
         let state = self
             .capture
             .source_uses()
-            .value_with_origins(SourceValue::Present(state), &origins)?;
+            .value_with_origins(SourceValue::Present(state), origins)?;
         Ok(AssetLink {
             path: lookup,
             state,
@@ -181,7 +186,11 @@ impl<'archive, 'capture, 'input> Assets<'archive, 'capture, 'input> {
         let state = source
             .receipt()
             .payload_read_result(SourceValue::Present(state), disposition.read_succeeded())?;
-        source.record(&mut self.ledger, Kind::Items, disposition);
+        if disposition.failed()
+            || self.capture.source_uses().evidence_mode() == EvidenceMode::Checked
+        {
+            source.record(&mut self.ledger, Kind::Items, disposition);
+        }
         self.reads.insert(target.clone(), state.clone());
         Ok(state)
     }
@@ -191,7 +200,7 @@ impl<'archive, 'capture, 'input> Assets<'archive, 'capture, 'input> {
         target: &PhysicalEntryRef,
         xml: &EntrySourceXml<'_>,
     ) -> Result<AssetState, CatalogError> {
-        if let Some(document) = Database::read(xml, self.cancel)? {
+        if let Some(document) = Database::read(xml, self.option_detail, self.cancel)? {
             self.databases.insert(target.clone(), document);
         } else if let Some(document) = Definition::read(xml, self.cancel)? {
             self.definitions.insert(target.clone(), document);

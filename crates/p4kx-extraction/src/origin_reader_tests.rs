@@ -6,8 +6,8 @@ use serde_json::json;
 
 use crate::{
     FieldOrigin, FieldOriginSeed, FieldOrigins, FieldOriginsSeed, FieldPath, FieldPathSeed,
-    InputScope, OriginReaderLimits, SourceInput, SourceLocation, SourceUseRole, SourceUses,
-    SourceValue,
+    InputScope, OriginReaderLimits, SourceEvidenceError, SourceInput, SourceLocation,
+    SourceUseRole, SourceUses, SourceValue, SourcedValueSeed,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -27,6 +27,36 @@ fn read_origin(
     limits: OriginReaderLimits,
 ) -> Result<FieldOrigin, serde_json::Error> {
     FieldOriginSeed::new(limits).deserialize(value)
+}
+
+#[test]
+fn unassessed_fields_preserve_values_outside_the_checked_wire_contract() -> TestResult {
+    let uses = SourceUses::for_field_projection(crate::EvidenceMode::ValuesOnly);
+    let value = uses.value(SourceValue::Present(0), &[], true);
+    let wire = serde_json::to_value(value)?;
+    assert_eq!(
+        wire,
+        json!({"state":"present", "value":0, "evidence":"unassessed"})
+    );
+    assert!(
+        SourcedValueSeed::<i32>::new(reader_limits())
+            .deserialize(wire)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn checked_origins_reject_mixed_status_but_accept_additive_fields() -> TestResult {
+    let mut origin = json!({
+        "containsEncryptedSource": false, "sourceUsesRefs": [],
+        "sourceSetComplete": true, "extension": 7
+    });
+    let checked = read_origin(origin.clone(), reader_limits())?;
+    assert_eq!(checked.contains_encrypted_source(), Some(false));
+    origin["evidence"] = json!("unassessed");
+    assert!(read_origin(origin, reader_limits()).is_err());
+    Ok(())
 }
 
 #[test]
@@ -117,6 +147,45 @@ fn reader_path_and_reference_bounds_apply_only_to_each_explicit_policy() -> Test
         decoded.source_uses_refs()[0].as_str(),
         "four",
         "the exact reference-byte boundary is retained"
+    );
+    Ok(())
+}
+
+#[test]
+fn decoded_references_charge_owned_text_without_granting_registration() -> TestResult {
+    let sources = SourceUses::with_compact_use_refs();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let attempt = scope.at(
+        SourceLocation::Metadata {
+            field: "description".to_owned(),
+        },
+        SourceUseRole::Attempted,
+    )?;
+    let id = attempt.reference();
+    let wire = json!({
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [id],
+        "sourceSetComplete": false
+    });
+    let mut limits = OriginReaderLimits {
+        metadata_bytes: size_of::<FieldOrigin>() + size_of::<String>() + id.as_str().len(),
+        ..reader_limits()
+    };
+    let decoded = read_origin(wire.clone(), limits)?;
+    assert_eq!(
+        decoded.source_uses_refs(),
+        std::slice::from_ref(id),
+        "the exact metadata budget admits all UTF-8 bytes"
+    );
+    assert_eq!(
+        sources.verify_attempted_uses(decoded.source_uses_refs()),
+        Err(SourceEvidenceError::ForeignEvidence),
+        "the original capture rejects the decoded allocation"
+    );
+    limits.metadata_bytes -= 1;
+    assert!(
+        read_origin(wire, limits).is_err(),
+        "one byte below the logical reference charge must fail"
     );
     Ok(())
 }

@@ -31,6 +31,11 @@ impl<'f> ShipReader<'f> {
 }
 
 impl<'f> ShipReader<'f> {
+    pub(crate) fn with_stop(mut self, stop: &'f (dyn Fn() -> bool + Sync)) -> Self {
+        self.resolver = self.resolver.with_stop(stop);
+        self
+    }
+
     pub(crate) fn retiring_single_use_fleet_vehicles(mut self) -> Self {
         self.resolver = self.resolver.retiring_single_use_fleet_vehicles();
         self

@@ -32,8 +32,15 @@ pub use crate::catalog_v3::facility_loadout_placements::{
     InteriorFindingKind, InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
     SocAttribute,
 };
+pub use read_scope::FacilityPlacementScope;
 use read_scope::{Scope, selected};
+
+#[path = "facility_value_read.rs"]
+mod value_read;
+#[path = "facility_values.rs"]
+mod values;
 pub use sources::InteriorCoverageDependency;
+pub use values::{FacilityInteriorCoverageValues, FacilityPlacementValues, FacilityValueSummary};
 pub use visit::{
     FacilityInteriorPlacementVisitSummary, visit_facility_interior_placements,
     visit_facility_interior_placements_from,

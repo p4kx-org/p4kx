@@ -3,19 +3,20 @@
 
 use p4kx_extraction::{CancelToken, DataForge, Record};
 
-use super::{CatalogRecordCoverage, CatalogRecordSelection, OrderedOwnerPlan, rule_allows};
+use super::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
-use crate::catalog_query_session::checkpoint;
+use crate::catalog_queries::unlocalized_record_query::plan::{
+    self as record_plan, OrderedOwnerPlan, Owner,
+};
+use crate::catalog_query_session;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_template_modules::mission_owner_definition::{self, MissionOwnerDefinition};
-use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::mission_flow_owner::FlowOwnerKind;
 use crate::record_read::{self, RecordAdmission};
 use crate::{CatalogError, Kind};
 
-pub(super) fn plan<'source>(
+pub(in crate::build::catalog_queries) fn plan<'source>(
     forge: &'source DataForge<'source>,
     kind: Kind,
     selection: CatalogRecordSelection,
@@ -26,19 +27,6 @@ pub(super) fn plan<'source>(
     })
 }
 
-pub(in crate::build::catalog_queries) fn read_owners<'source>(
-    forge: &'source DataForge<'source>,
-    kind: Kind,
-    selection: CatalogRecordSelection,
-    cancel: Option<&CancelToken>,
-) -> Result<Plan<'source>, CatalogError> {
-    let mut plan = Plan::read_with(forge, selection, cancel, None, |record, _, coverage| {
-        Ok(admits(record, kind, selection, coverage))
-    })?;
-    sort_by_guid(&mut plan.owners, |owner| CatalogGuid(owner.record.guid()));
-    Ok(plan)
-}
-
 pub(in crate::build::catalog_queries) fn admits(
     record: &Record<'_>,
     kind: Kind,
@@ -46,7 +34,7 @@ pub(in crate::build::catalog_queries) fn admits(
     coverage: &mut CatalogRecordCoverage,
 ) -> bool {
     if matches!(selection, CatalogRecordSelection::RecordIndex(_)) {
-        return rule_allows(record, kind.records(), coverage);
+        return record_plan::rule_allows(record, kind.records(), coverage);
     }
     match record_read::classify(record, kind) {
         Ok(RecordAdmission::Selected) => true,
@@ -71,10 +59,12 @@ pub(super) fn read<'source, Row: From<MissionOwnerDefinition<'source>>>(
 ) -> Result<(CatalogTable<Row>, CatalogRecordCoverage), CatalogError> {
     let (rows, coverage) = plan.project(cancel, |owner, coverage| {
         let read = read_owner(input, owner, coverage, family, cancel)?;
-        input
-            .origins()
-            .uses
-            .compact_record_uses(|| checkpoint(cancel))?;
+        if input.collects_evidence() {
+            input
+                .origins()
+                .uses
+                .compact_record_uses(|| catalog_query_session::checkpoint(cancel))?;
+        }
         Ok(Row::from(read.value))
     })?;
     let original = family.catalog_kind().records().type_name;
@@ -89,7 +79,7 @@ pub(super) fn read_owner<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<MissionOwnerDefinition<'source>>, CatalogError> {
     let read = mission_owner_definition::read_selected(input, &record, &tree, family, cancel)?;
-    if !read.selection_complete {
+    if input.collects_evidence() && !read.selection_complete {
         coverage.incomplete_fields.push(record.index());
     }
     Ok(read)

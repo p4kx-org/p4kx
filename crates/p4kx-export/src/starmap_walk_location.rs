@@ -4,14 +4,13 @@
 use std::sync::Arc;
 
 use super::{PlacementRows, PlacementTable, System, WalkPath};
-use crate::catalog_queries::starmap::ContainerPlacementEvent;
 use crate::starmap_containers::instance::{ContainerFile, ContainerOccurrence};
 use crate::starmap_containers::location_instance::LocationOccurrence;
 use crate::starmap_parse::Child;
 use crate::starmap_xml::AuthoredPose;
 use crate::{CatalogError, ExportAccountingError};
 
-impl System<'_> {
+impl System<'_, '_> {
     pub(super) fn record_instance(
         &mut self,
         path: &WalkPath,
@@ -57,7 +56,7 @@ impl System<'_> {
             }
             PlacementRows::ContainerVisitor(visit) => {
                 self.read.visited_container_rows.record_instance()?;
-                visit(ContainerPlacementEvent::Instance(&row))
+                visit.instance(&row)
             }
             PlacementRows::Harvest(_)
             | PlacementRows::LocationVisitor(_)

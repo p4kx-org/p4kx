@@ -48,6 +48,20 @@ pub(super) fn open(
     english_encrypted: bool,
     german_encrypted: bool,
 ) -> TestResult<(tempfile::TempDir, Archive)> {
+    open_locales(layout, origin, english_encrypted, german_encrypted, false)
+}
+
+pub(super) fn aliases_with_notes() -> TestResult<(tempfile::TempDir, Archive)> {
+    open_locales(Layout::Aliases, DcbOrigin::Plain, true, false, true)
+}
+
+fn open_locales(
+    layout: Layout,
+    origin: DcbOrigin,
+    english_encrypted: bool,
+    german_encrypted: bool,
+    malformed: bool,
+) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("item-source.p4k");
     let dcb = TestEntry::stored("Data/Game2.dcb", database(layout).build());
@@ -56,13 +70,14 @@ pub(super) fn open(
         DcbOrigin::Encrypted => dcb.encrypted(),
         DcbOrigin::Unknown => dcb.encrypted().with_encryption_field(7),
     };
+    let diagnostic = if malformed { "invalid\n" } else { "" };
     let english = TestEntry::stored(
         Language::English.global_ini_path(),
-        b"first=Class: Military\nsecond=Class: Stealth\nname=Fixture name\nshop=Fixture shop\n",
+        format!("first=Class: Military\nsecond=Class: Stealth\nname=Fixture name\nshop=Fixture shop\n{diagnostic}").into_bytes(),
     );
     let german = TestEntry::stored(
         Language::German.global_ini_path(),
-        b"first=Class: Civilian\nsecond=Class: Competition\nname=Fixture Name\n",
+        format!("first=Class: Civilian\nsecond=Class: Competition\nname=Fixture Name\n{diagnostic}{diagnostic}").into_bytes(),
     );
     ArchiveBuilder::new()
         .entry(dcb)

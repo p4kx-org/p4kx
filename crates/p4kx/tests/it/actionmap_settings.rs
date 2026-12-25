@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use p4kx_extraction::EvidenceMode;
 use p4kx_testkit::TestEntry;
 use serde_json::{Value, json};
 
@@ -17,14 +18,16 @@ fn settings_cli_publishes_json_for_complete_and_partial_profiles() -> TestResult
     const VALID: &str = "<Attributes><Attr name='fixture_setting' value='001.50'/></Attributes>";
 
     let directory = tempfile::tempdir()?;
-    for (bytes, code, expected) in [(VALID, 0, "read"), ("not XML", 1, "malformed")] {
-        let path = archive(
-            directory.path(),
-            vec![
-                TestEntry::stored(GENERAL, bytes),
-                TestEntry::stored(VR, VALID).encrypted(),
-            ],
-        )?;
+    let general = || TestEntry::stored(GENERAL, VALID);
+    for (mut entries, code, expected) in [
+        (vec![general()], 0, "read"),
+        (vec![], 0, "missing"),
+        (vec![general(), general()], 1, "ambiguous"),
+        (vec![general().with_crc32c(0)], 1, "unreadable"),
+        (vec![TestEntry::stored(GENERAL, "not XML")], 1, "malformed"),
+    ] {
+        entries.push(TestEntry::stored(VR, VALID).encrypted());
+        let path = archive(directory.path(), entries)?;
         let markers = read(&path, &[], code)?;
         assert_eq!(
             markers,
@@ -57,12 +60,36 @@ fn settings_cli_publishes_json_for_complete_and_partial_profiles() -> TestResult
             "the encrypted value references this report's inventory"
         );
         full.as_object_mut().ok_or("report")?.remove("provenance");
-        retain_settings(&mut full);
+        project_settings(&mut full, EvidenceMode::Checked);
         assert_eq!(
             markers, full,
-            "both profiles preserve all document values and markers"
+            "both checked profiles preserve all document values and markers"
         );
+
+        check_unassessed_report(&path, markers, code, expected)?;
     }
+    Ok(())
+}
+
+fn check_unassessed_report(
+    path: &Path,
+    mut markers: Value,
+    code: i32,
+    expected: &str,
+) -> TestResult {
+    let mut values = read(path, &["--provenance", "values-only"], code)?;
+    let report = values.as_object_mut().ok_or("values report")?;
+    assert_eq!(
+        report.remove("evidence"),
+        Some(json!("unassessed")),
+        "the report identifies the skipped assessment for {expected}"
+    );
+    assert!(!report.contains_key("coverage"), "no coverage claim");
+    project_settings(&mut markers, EvidenceMode::ValuesOnly);
+    assert_eq!(
+        values, markers,
+        "only source assessments change for {expected}"
+    );
     Ok(())
 }
 
@@ -85,16 +112,26 @@ fn read(path: &Path, options: &[&str], code: i32) -> Result<Value, Box<dyn Error
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-fn retain_settings(value: &mut Value) {
+fn project_settings(value: &mut Value, mode: EvidenceMode) {
     match value {
         Value::Object(fields) => {
             if fields.contains_key("containsEncryptedSource") {
                 fields.remove("sourceUsesRefs");
                 fields.remove("sourceSetComplete");
+                if mode == EvidenceMode::ValuesOnly {
+                    fields.remove("containsEncryptedSource");
+                    fields.insert("evidence".into(), json!("unassessed"));
+                }
             }
-            fields.values_mut().for_each(retain_settings);
+            for field in fields.values_mut() {
+                project_settings(field, mode);
+            }
         }
-        Value::Array(values) => values.iter_mut().for_each(retain_settings),
+        Value::Array(values) => {
+            for item in values {
+                project_settings(item, mode);
+            }
+        }
         _ => {}
     }
 }

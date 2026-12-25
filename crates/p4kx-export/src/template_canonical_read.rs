@@ -46,7 +46,7 @@ pub(crate) fn read<'source>(
     let input = projection.original();
     let scope = input.record_scope(record, tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let admission = RecordObservation::capture(input, record)?;
+    let admission = RecordObservation::project(input, record)?;
     let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
     let owner = FlowOwnerKind::ContractTemplate;
     let PreparedOwner {

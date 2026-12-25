@@ -4,10 +4,12 @@
 use p4kx_extraction::cryxml::{SourceAttribute, SourceElement};
 use p4kx_extraction::{SourceLocation, SourceUseRole};
 
+use super::super::AuthoredEntryPath;
 use super::super::entry_selection_input::{EntrySelectionUse, SelectionSource};
-use super::super::{AuthoredEntryPath, EntryCapture};
 use super::{EntrySocEntity, ordinal};
 use crate::CatalogError;
+use crate::shop_inventory_name;
+use crate::shop_inventory_path::DeclarationRead;
 
 const SHOP: &str = "EntityComponentShop";
 const INVENTORY: &str = "offlineInventory";
@@ -27,9 +29,10 @@ pub(crate) enum ShopDeclarations<'source> {
 impl<'source> EntrySocEntity<'source> {
     pub(crate) fn shop_declarations(
         &self,
-        capture: &EntryCapture<'_>,
+        declarations: DeclarationRead<'_, '_>,
     ) -> Result<ShopDeclarations<'source>, CatalogError> {
-        self.origin.check_frame(&capture.frame())?;
+        self.origin
+            .check_frame(declarations.capture().frame_handle())?;
         let entity = self.entity.element();
         let mut components = components(entity).peekable();
         if components.peek().is_none() {
@@ -48,10 +51,14 @@ impl<'source> EntrySocEntity<'source> {
         }
         let sites = Sites {
             owner: self,
-            capture,
+            declarations,
             chunk: ordinal(self.index)?,
         };
-        let initial_selectors = [sites.attribute(&guid)?, sites.node(entity)?];
+        let initial_selectors = if self.origin.collects_evidence() {
+            vec![sites.attribute(&guid)?, sites.node(entity)?]
+        } else {
+            Vec::new()
+        };
         let mut markers = Vec::new();
         let mut values = Vec::new();
         let mut supported = Vec::new();
@@ -60,7 +67,7 @@ impl<'source> EntrySocEntity<'source> {
             supported.push(component.position());
             let (marker, unknown) =
                 sites.component(wrapper, component, &initial_selectors, &mut values)?;
-            markers.push(marker);
+            markers.extend(marker);
             unsupported |= unknown;
         }
         unsupported |= descendants(entity)
@@ -77,7 +84,7 @@ impl<'source> EntrySocEntity<'source> {
 
 struct Sites<'entity, 'source, 'capture, 'archive> {
     owner: &'entity EntrySocEntity<'source>,
-    capture: &'capture EntryCapture<'archive>,
+    declarations: DeclarationRead<'capture, 'archive>,
     chunk: u32,
 }
 
@@ -88,19 +95,29 @@ impl Sites<'_, '_, '_, '_> {
         component: SourceElement<'_>,
         initial_selectors: &[SourceLocation],
         values: &mut Vec<AuthoredEntryPath>,
-    ) -> Result<(AuthoredEntryPath, bool), CatalogError> {
+    ) -> Result<(Option<AuthoredEntryPath>, bool), CatalogError> {
         let mut selectors = initial_selectors.to_vec();
-        if let Some(wrapper) = wrapper {
-            selectors.push(self.node(wrapper)?);
-        }
-        let location = self.node(component)?;
-        let marker = self.retain(component.name(), location.clone(), &selectors)?;
-        selectors.push(location);
+        let checked = self.owner.origin.collects_evidence();
+        let marker = if checked {
+            if let Some(wrapper) = wrapper {
+                selectors.push(self.node(wrapper)?);
+            }
+            let location = self.node(component)?;
+            let marker = self.retain(component.name(), location.clone(), &selectors)?;
+            selectors.push(location);
+            Some(marker)
+        } else if self.declarations.retains_candidates() {
+            Some(self.text(component.name())?)
+        } else {
+            None
+        };
         let mut unsupported = self.values(component, &selectors, values)?;
         for child in component.elements() {
             if named(child, PARAMETERS) {
                 let mut parameter_selectors = selectors.clone();
-                parameter_selectors.push(self.node(child)?);
+                if checked {
+                    parameter_selectors.push(self.node(child)?);
+                }
                 unsupported |= self.values(child, &parameter_selectors, values)?;
                 unsupported |= child.elements().any(contains_inventory);
             } else {
@@ -125,10 +142,21 @@ impl Sites<'_, '_, '_, '_> {
                 unsupported = true;
                 continue;
             }
-            let location = self.attribute(&attribute)?;
-            let mut field_selectors = selectors.to_vec();
-            field_selectors.push(location.clone());
-            output.push(self.retain(attribute.value(), location, &field_selectors)?);
+            if !self.declarations.retains_candidates() && attribute.value().trim().is_empty() {
+                continue;
+            }
+            let value = attribute.value();
+            let path = if self.owner.origin.collects_evidence() {
+                let location = self.attribute(&attribute)?;
+                let mut field_selectors = selectors.to_vec();
+                field_selectors.push(location.clone());
+                self.retain(value, location, &field_selectors)?
+            } else if shop_inventory_name::is_repair_candidate(attribute.name(), value) {
+                self.retain(value, self.attribute(&attribute)?, &[])?
+            } else {
+                self.text(value)?
+            };
+            output.push(path);
         }
         Ok(unsupported)
     }
@@ -154,7 +182,11 @@ impl Sites<'_, '_, '_, '_> {
                 .cloned()
                 .map(|location| input(location, SourceUseRole::Selector)),
         );
-        AuthoredEntryPath::captured(self.capture, value, uses)
+        AuthoredEntryPath::captured(self.declarations.capture(), value, uses)
+    }
+
+    fn text(&self, value: &str) -> Result<AuthoredEntryPath, CatalogError> {
+        AuthoredEntryPath::captured(self.declarations.capture(), value, Vec::new())
     }
 
     fn node(&self, node: SourceElement<'_>) -> Result<SourceLocation, CatalogError> {

@@ -105,14 +105,14 @@ fn condition<'source>(
             BASE | ENTITY_CLASS | ENTITY_TAG | ITEM_TYPE
         )
     {
-        let fields = CatalogFields::observed(source, path, reader.context, reader.capture)?;
+        let fields = CatalogFields::for_projection(source, path, reader.context, reader.capture)?;
         fields.note_unsupported(notes)?;
         return reader
             .context
             .selector(&fields.location("$type"), SourceValue::Unsupported);
     }
     selected.try_map(|source| {
-        let fields = CatalogFields::observed(source, path, reader.context, reader.capture)?;
+        let fields = CatalogFields::for_projection(source, path, reader.context, reader.capture)?;
         let payload = condition_payload(reader, &fields, notes)?;
         Ok(RecoveryCondition {
             source_type: fields.source_type()?,

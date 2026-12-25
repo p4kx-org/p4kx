@@ -39,8 +39,14 @@ pub(crate) fn read<'source>(
     let mut notes = Vec::new();
     let source = CanonicalRecordHeader::read(tree, input.origins())?;
     let configuration = CraftingGlobalConfiguration::project(source, fields, &mut notes)?;
-    let rules = BlueprintRules::read_globals_fields(tree, &originals)?;
-    let complete = crate::source_value_catalog::retained_values_complete(&originals);
+    let (rules, complete) = if input.collects_evidence() {
+        (
+            BlueprintRules::read_globals_fields(tree, &originals)?,
+            crate::source_value_catalog::retained_values_complete(&originals),
+        )
+    } else {
+        (BlueprintRules::default(), false)
+    };
     Ok(CraftingGlobalRead {
         prepared: PreparedCraftingGlobal {
             configuration,

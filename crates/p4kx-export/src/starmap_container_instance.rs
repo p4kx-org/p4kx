@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUse, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::proof::{ChildNames, PlacementStep, container_route_uses};
+use super::proof::{ChildNames, PlacementStep, RouteInputs};
 use super::terrain::Terrain;
 use crate::catalog_read::original::{
     AuthoredEntryPath, EntryCapture, EntryXml, PhysicalEntryRef, XmlNodeSource,
 };
 use crate::schema_fields::every_field_required;
 use crate::starmap::millimetres;
+use crate::starmap_parse::DescriptorScope;
 use crate::starmap_transform::Transform;
 use crate::starmap_xml::AuthoredPose;
 use crate::{CatalogError, HealthText};
@@ -21,7 +22,7 @@ pub(crate) struct ContainerFile {
     reference: SourcedValue<PhysicalEntryRef>,
     path: SourcedValue<HealthText>,
     root: XmlNodeSource,
-    pub(crate) terrain: Terrain,
+    pub(crate) terrain: Option<Terrain>,
     pub(crate) location_physics: crate::location_physics::GridRead,
 }
 
@@ -37,6 +38,7 @@ impl ContainerFile {
     pub(crate) fn from_xml(
         xml: &EntryXml<'_, '_, '_>,
         capture: &EntryCapture<'_>,
+        scope: DescriptorScope,
     ) -> Result<Self, CatalogError> {
         let receipt = xml.containing_entry()?;
         let sources = capture.source_uses();
@@ -44,7 +46,10 @@ impl ContainerFile {
             reference: receipt.physical_reference(capture)?.into_cell(sources),
             path: receipt.physical_path()?.into_cell(sources),
             root: xml.node_source(xml.root())?,
-            terrain: Terrain::read(xml)?,
+            terrain: (scope.placement_evidence() == EvidenceMode::Checked
+                || matches!(scope, DescriptorScope::ObjectValues))
+            .then(|| Terrain::read(xml, scope.placement_evidence()))
+            .transpose()?,
             location_physics: crate::location_physics::GridRead::Unavailable,
         })
     }
@@ -173,34 +178,29 @@ impl ContainerOccurrence<'_> {
         capture: &EntryCapture<'_>,
     ) -> Result<ContainerInstance, CatalogError> {
         let sources = capture.source_uses();
-        let (inputs, complete) = self.selection(file)?;
-        let shared = sources.shared_origin(&inputs, complete);
+        let xml_root = (sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| file.root.selected())
+            .transpose()?;
+        let transform = self.route_inputs(capture, xml_root.as_ref())?;
+        let shared = sources.shared_origin(&transform.selection, transform.complete);
+        let declared_path =
+            self.declared_path(capture, &transform.selection, transform.complete)?;
+        let parent = self.parent_key();
+        let names = ChildNames::from_route(self.route, xml_root.as_slice(), sources)?;
+        let key = ContainerInstanceKey::from_route(self.root_entry, self.route);
+        let id = sources.value_with_shared_origin(
+            SourceValue::Present(key),
+            &shared,
+            xml_root.as_slice(),
+            true,
+        )?;
+        let parent_id = sources.value_with_shared_origin(state(parent), &shared, &[], true)?;
+        let declared_complete = self.declaration_complete();
         let local_pos = self.local.and_then(|pose| pose.position);
         let local_rot = self.local.and_then(|pose| pose.rotation);
-        let declared_complete = self.declaration_complete();
-        let declared_path = self.declared_path(capture, &inputs, complete)?;
-        let parent = self
-            .declared
-            .map(|_| ContainerInstanceKey::from_route(self.root_entry, self.parent_route));
-        let xml_root = file.root.selected()?;
-        let transform = self.transform_inputs(&xml_root)?;
-        let names = ChildNames::from_route(self.route, &xml_root, sources)?;
         Ok(ContainerInstance {
-            instance_id: sources.value_with_shared_origin(
-                SourceValue::Present(ContainerInstanceKey::from_route(
-                    self.root_entry,
-                    self.route,
-                )),
-                &shared,
-                &[xml_root],
-                true,
-            )?,
-            parent_instance_id: sources.value_with_shared_origin(
-                state(parent),
-                &shared,
-                &[],
-                true,
-            )?,
+            instance_id: id,
+            parent_instance_id: parent_id,
             container: file.reference.clone(),
             system: self.system.clone(),
             source_path: file.path.clone(),
@@ -209,12 +209,12 @@ impl ContainerOccurrence<'_> {
             declared_entity_name: names.entity_name,
             local_position: sources.value(
                 state(local_pos),
-                &[transform.local_position],
+                transform.local_position.as_slice(),
                 declared_complete,
             ),
             local_rotation: sources.value(
                 state(local_rot),
-                &[transform.local_rotation],
+                transform.local_rotation.as_slice(),
                 declared_complete,
             ),
             world_position: sources.value_with_shared_origin(
@@ -230,6 +230,25 @@ impl ContainerOccurrence<'_> {
                 true,
             )?,
         })
+    }
+
+    fn parent_key(&self) -> Option<ContainerInstanceKey> {
+        self.declared
+            .map(|_| ContainerInstanceKey::from_route(self.root_entry, self.parent_route))
+    }
+
+    fn route_inputs(
+        &self,
+        capture: &EntryCapture<'_>,
+        root: Option<&SourceUse>,
+    ) -> Result<RouteInputs, CatalogError> {
+        RouteInputs::observe(
+            capture.source_uses(),
+            self.root_inputs,
+            self.route,
+            self.declared,
+            root,
+        )
     }
 
     fn declaration_complete(&self) -> bool {
@@ -249,42 +268,6 @@ impl ContainerOccurrence<'_> {
         let (value, uses, known) = path.retain_in(capture)?.into_parts();
         Ok(sources.value(value, &uses, known && self.declaration_complete()))
     }
-
-    fn transform_inputs(&self, root: &SourceUse) -> Result<TransformInputs, CatalogError> {
-        let Some(last) = self.route else {
-            return Ok(TransformInputs {
-                local_position: root.clone(),
-                local_rotation: root.clone(),
-                world_position: Vec::new(),
-                world_rotation: Vec::new(),
-            });
-        };
-        Ok(TransformInputs {
-            local_position: last.position(SourceUseRole::Payload)?,
-            local_rotation: last.rotation(SourceUseRole::Payload)?,
-            world_position: last.position_uses()?,
-            world_rotation: last
-                .steps()
-                .map(|step| step.rotation(SourceUseRole::Conversion))
-                .collect::<Result<Vec<_>, _>>()?,
-        })
-    }
-
-    fn selection(&self, file: &ContainerFile) -> Result<(Vec<SourceUse>, bool), CatalogError> {
-        let (mut inputs, complete) =
-            container_route_uses(self.root_inputs, self.route, self.declared)?;
-        if self.declared.is_none() {
-            inputs.push(file.root.selected()?);
-        }
-        Ok((inputs, complete))
-    }
-}
-
-struct TransformInputs {
-    local_position: SourceUse,
-    local_rotation: SourceUse,
-    world_position: Vec<SourceUse>,
-    world_rotation: Vec<SourceUse>,
 }
 
 fn state<T>(value: Option<T>) -> SourceValue<T> {

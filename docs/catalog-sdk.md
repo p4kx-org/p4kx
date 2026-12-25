@@ -31,6 +31,50 @@ immediately before replacing the destination. A changed Build or cancellation pr
 prior file and reports any separate cleanup failure. A generic `Write` sink leaves staging
 and rollback with the caller.
 
+## Choose the evidence for a read
+
+Existing calls keep their checked defaults. Opt in on the call that needs
+values without optional field attribution or dependency coverage. The choice
+does not change other callers, including the next read on the same session.
+
+| Input | How to request values |
+| --- | --- |
+| Direct Archive readers for XML, terrain, Shops and Starmap placements | Use `catalog_queries::ArchiveValuesOnly::new(&archive)` and the corresponding method. The method reads the inputs required by that selection. |
+| Session queries, including harvest and facility placements | Choose languages when opening the [session](#reuse-an-archive-session). Use `let parsed = session.parsed(cancel)?;` and call the method on `parsed.values_only()`. |
+| Decoded DataForge Entry for a standalone `_from` query | Start with `CatalogQuerySession::from_entry` for the same Archive and Entry, then use the parsed view. An unrelated Entry is rejected. |
+| General and VR client settings | Call `read_client_profile_settings` or `read_client_profile_settings_for` on the Archive view. |
+
+For a free function that delegates to a session, use its session method name
+on the values view. The following shorter module names and their `_from`
+forms all use `CatalogLanguageSelection::Selected(&[])`. Keep the same
+selection and cancellation token. The callback receives the values type.
+
+| Function in `catalog_queries` | Method on `parsed.values_only()` |
+| --- | --- |
+| `quality::with_distributions` | `with_quality_distributions` |
+| `quality::with_quantizations` | `with_quality_quantizations` |
+| `quality::with_quantization_resources` | `with_quality_quantization_resources` |
+| `crafting::with_global_params` | `with_crafting_global_params` |
+| `crafting::with_pools` | `with_blueprint_pools` |
+| `crafting::with_reward_sources` | `with_blueprint_reward_sources` |
+
+Values results carry `unassessed`. Check the terminal result and the reported
+read failures before consuming staged rows. An empty failure list gives no
+assurance about completeness or the absence of encrypted input. A caller
+that needs either assurance must use the checked read.
+
+`catalog_language_policy` returns the supported language policy.
+`ship_store_pledges` parses the bundled snapshot. Neither examines Archive
+fields. Likewise, `read_variant_groups` uses vehicle structure, crew and tag
+data to decide group membership and ranking. These are inputs to the answer.
+None of these operations collects optional field origins.
+
+Catalog files, reduced Basetool uploads, versioned ship exports and origin
+receipts require their prescribed checks. A values result cannot supply
+those checks. See [ADR 0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md),
+the [CLI reference](cli-json.md#values-only-queries) and the
+[MCP options](commands.md#mcp-server).
+
 ## Export a reduced Basetool file
 
 `write_basetool_catalog_file` builds the fixed Basetool scope from one opened
@@ -93,9 +137,40 @@ Blueprint Category definitions in `definitions.blueprintCategories`. The result 
 eight directly sourced header fields and category selection policy as the full Catalog.
 Both Blueprint readers share the DataForge-only read path.
 
+For an import that does not require field origins or dependency assessment,
+call these methods on `parsed.values_only()`.
+
+| Method | Retained data |
+| --- | --- |
+| `read_blueprint_categories` | Owned physical category headers |
+| `read_blueprint_category_lists` | Owned headers and every original category slot |
+| `with_blueprints` | Definitions, tiers, presentation choices, unsupported ranges and translations |
+| `with_blueprint_pools` | Pool definitions, authored name keys and total weights |
+| `with_localized_blueprint_pools` | The same pool data with the selected translations |
+| `with_blueprint_reward_sources` | Physical occurrences, source and pool read counts, and selection failures |
+
+The two owned readers return `OwnedRecordValues`. The callbacks receive
+`BlueprintValues`, `crafting::BlueprintPoolValues` or `crafting::BlueprintRewardValues`.
+Results carry `EvidenceStatus::Unassessed`. Keep treating protected text as
+protected. Use the checked methods for a completeness or encryption decision.
+
+`BlueprintRewardSelection::SourceOwners` limits the source survey to the selected
+owners. An inverse `TargetPools` lookup still reads every possible source when a
+target is selected. It retains the physical target index of each match, even for
+equal GUIDs. Values-only reads skip the per-record field inspection and the
+separate pool completeness check. Failed bodies remain visible in
+`source_selection` and `pool_selection`.
+
 Use `read_gameplay_properties` or `read_gameplay_properties_from` to query
 `definitions.gameplayProperties` with the same Record selection. The query reads the authored
 name, unit format, transformation and ordered name overrides with their field states and markers.
+
+Use `parsed.values_only().read_gameplay_properties(selection, cancel)` for
+a `GameplayPropertyValues` result. It keeps the owned rows, the original
+transformation order, override slots, referenced public names and localization
+notes. Its `selection` reports physical read failures and excluded leftovers.
+The field states distinguish absent, unsupported and unreadable values.
+The result reports `EvidenceStatus::Unassessed` even when no records match.
 
 Choose `CatalogLanguageSelection::Selected` for specific localization payloads, or
 `AllAvailable` for every supported language present in the Archive. An empty selection
@@ -107,7 +182,7 @@ available list. Compare physical Record indices only within the same DataForge i
 
 ## Provenance detail
 
-All selective SDK queries use `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
+Selective SDK queries default to `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
 decoded-Entry readers, sessions and visitor callbacks. Where the API returns a
 `SourceInventory`, it reports the profile and has zero physical source and use rows.
 Sourced values serialize with `state`, `value` and `containsEncryptedSource`. Read a payload
@@ -205,6 +280,13 @@ Record order. Scope labels, resource slot tags and registry members keep the aut
 values and original positions. Resolved registry members retain target header evidence.
 Use the target family's query to inspect the reached definition.
 
+Use `parsed.values_only().with_location_vocabulary(family, selection, cancel, inspect)`
+for a preview of any of the seven families. `LocationVocabularyValues` retains
+the typed rows, including definitions with only a header, repeated members,
+null slots and dangling references. Its `selection` reports physical read
+failures and skipped Records. The result and sourced fields report
+`unassessed` even when the selection is empty.
+
 The query reads selected DataForge bodies and any required target headers. It opens
 no locale or placement payloads. Before publishing consumer-owned results, check outer
 query success and the selected coverage.
@@ -261,8 +343,14 @@ A placement alone cannot establish player access or shared storage.
 Use `with_location_entity_declarations` or `with_location_entity_declarations_from` for the
 canonical `definitions.locationEntityDeclarations` rows. This API supports All, GUID, and physical
 RecordIndex selection, with an optional ordinary Catalog path Filter. The same entry points are
-available on a query session or its parsed view. The query reads the selected physical definitions
-and requested localization payloads for delivery descriptions. An empty selection reads no locale.
+available on a query session or its parsed view. The query opens the requested localization
+payloads for delivery descriptions after it finds a readable definition. Inside
+`with_localized_queries`, checked and values-only reads reuse the selected index and report
+their own localization notes. An empty selection or one containing only unreadable definitions
+reports no available languages.
+
+Entity declarations, location inventories and vocabulary queries process one decoded owner
+tree at a time. They retain the projected rows for canonical ordering and the callback.
 
 The snapshot retains duplicate physical owners, selection coverage, protected texts and
 encryption markers. `resolve` joins a compatible resolved Reference from the same DataForge
@@ -270,10 +358,34 @@ to a returned physical definition. Consumers distinguish a dangling source Refer
 resolved target excluded by the active selection using the Reference's source status. A link does
 not cause the target's payload to be read automatically.
 
+Use `parsed.values_only().with_location_entity_declarations(selection, filter, cancel, inspect)`
+for the same physical rows and selected translations without field origins
+or a dependency assessment. The returned `RecordValues` exposes the same
+`resolve` join. Its `game_text` lookup keeps delivery descriptions in the
+protected domain. Check `selection` for unreadable headers and bodies.
+
 The `hauling_target_bindings()` accessor on a ContractGenerator definition addresses the original
 pickup and drop-off arrays through the same definition's source arena. It is available in both the
 generator query and the logical contract query. Bindings point to individual owning orders at all
 authored levels, including contract and sub-contract overrides.
+
+## Archive values for XML documents and materials
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` with the same
+selection and cancellation token as the corresponding free function.
+
+- `read_flare_libraries`, `read_radar_audio` and `read_subsumption_events`
+  return `LooseDefinitionValues<Row>`. Check `failed_entries` for documents
+  that could not be read or projected. An Event ID selects all matching
+  documents and preserves the original event arrays. The checked query
+  also assesses whether the match is unique.
+- `read_material_surfaces(entry_index, cancel)` returns `MaterialSurfaceValues`
+  with the original physical Entry index and ordered material declarations.
+  Empty names and missing attributes remain distinct. A failed read or
+  malformed document returns an error.
+
+These reads verify payloads and report `unassessed` even for empty results.
+Use the checked functions for encryption markers and coverage.
 
 ## Lens flare libraries
 
@@ -281,6 +393,21 @@ Use `catalog_queries::flares::read_flare_libraries` to read the physical rows fr
 `definitions.flareLibraries` without decoding DataForge. Select all, an Archive Entry index,
 or an exact Archive-relative path. The query reports parameter encryption markers, directory-only
 texture links, and any required library reads or projections that failed. [Lens flare contract](catalog-flare-libraries.md)
+
+## Archive values for terrain and particles
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` to read loose definitions
+without opening DataForge. Call `read_soils`, `read_soil_texture_sets`,
+`read_ecosystems`, `read_shading_classes`, `read_geology_sets` or
+`read_geology_texture_sets` with a `LooseDefinitionSelection` and an optional
+cancellation token. For `read_particle_libraries`, pass a
+`ParticleLibrarySelection` and the token.
+
+Each call returns `LooseDefinitionValues<Row>`. Both the result and sourced fields
+report `unassessed`. The reader verifies checksums, preserves physical row order and
+resolves authored links. It reports failed owners and undecidable GUID candidates
+in `failed_entries`. Use the checked free functions for encryption markers and
+selection coverage, including when a query returns no rows.
 
 ## Original ecosystems and terrain shading classes
 
@@ -329,6 +456,28 @@ The Full Catalog keeps the original field contributors for both datasets.
 
 Texture sets resolve texture paths from Archive directory metadata. Neither query
 opens DataForge, localization or texture payloads.
+
+## Planet and creature values
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` or
+`parsed.values_only()` with `read_climate_assets`, `read_geology_assets`,
+`read_creatures` or `read_planet_resources` to skip optional source attribution
+and the assessment of selection completeness. Each method accepts the same
+selection and cancellation token as its checked counterpart.
+
+The direct methods open DataForge on demand for a selected nonzero Record
+GUID or a valid tint palette Record path. Each call shares its database across
+the selected links. Use the parsed view to reuse it across calls.
+
+`LooseDefinitionValues<Row>` keeps the Build, availability, physical row order,
+duplicate identities, field states and resolved candidates. Each sourced field
+and the result carry `evidence: "unassessed"`. The SDK still verifies document
+checksums and reads the target definitions and Record headers needed for links.
+`failed_entries` identifies unreadable or malformed owner documents by physical
+Entry index and diagnostic code, including undecidable GUID candidates.
+
+Use the regular parsed methods when you need encryption markers or proof of
+absence. An empty failure list alone cannot establish complete selection.
 
 ## Original planet resource definitions
 
@@ -456,7 +605,9 @@ The inline preset has its own localized label reference, icon and ordered defaul
 items. Fields absent in the source retain their `absent` state. Use the mode's
 forced-loadout reference to find the layer and its ordered shared and team presets.
 Saved player selection and the game's resolved player loadout are runtime state.
-[CLI response](cli-json.md#spawn-loadout-presets)
+The [CLI response](cli-json.md#spawn-loadout-presets) defaults to markers.
+Version 2 uses `parsed.values_only().with_spawn_loadout_presets` and retains
+physical selection errors alongside the localized rows.
 
 ## Weather configurations
 
@@ -578,6 +729,8 @@ canonical `definitions.particleLibraries` rows by physical Entry index or across
 the family. Exact Entry selection opens only the selected eligible XML or CryXml
 payload. The typed rows retain ordered markup, typed rain occlusion and encryption
 markers. Use the returned Entry counts to check read and selection coverage.
+The [Archive values view](#archive-values-for-terrain-and-particles) keeps the
+same XML order and field states while skipping optional evidence.
 [Particle library sources](catalog-particle-libraries.md)
 
 ## Subsumption Event documents
@@ -627,6 +780,14 @@ With `--provenance full`, it uses `write_client_profile_settings_with_origins` t
 the detailed source inventory.
 [Profile document contract](client-profile-settings.md).
 
+Use the same method names on `catalog_queries::ArchiveValuesOnly::new(&archive)`
+to receive `ClientProfileValues`. Both profile slots keep their physical
+candidates, selection status and ordered XML contents. A single-profile call
+leaves the other payload unopened. The directory must still permit a safe
+selection. Ambiguous, unreadable and malformed profiles remain distinct.
+The result and its sourced fields report `unassessed` and omit the evidence
+inventory.
+
 ## Localization Entry metadata
 
 Use `catalog_queries::localization::catalog_language_policy` for the static
@@ -646,6 +807,13 @@ language absent from the Archive from a language outside the request.
 The callback receives the Build and notes with an empty source inventory. The query reads the
 Archive directory and localization Entries. A failed requested read returns an error.
 Publish caller-owned state after the outer query returns successfully.
+
+Use `ArchiveValuesOnly::new(archive).with_language_sources(selection, cancel, inspect)`
+for a request without origin or coverage assessment. The callback receives the
+same metadata and decoding notes, including malformed-line counts. Its report
+is `unassessed` even for an empty selection. It has no source inventory.
+Missing selected languages remain absent. Requested encrypted Entries still
+require a valid key.
 
 Verify the original localization Entry metadata on an installed Archive with
 P4KX_DATA_P4K and the configured testkit key. Set P4KX_DATA_P4K_B for a second input.
@@ -783,6 +951,20 @@ expose the same visitor. A standalone visit with no located shops needs no DataF
 An exhaustive Archive directory with no registry yields `Absent` in this query.
 The complete catalog producer can require the registry when exporting Starmap data.
 
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` for a standalone
+read. The visitor can deliver unlocated Shops before the first located Shop
+requires DataForge. Treat callbacks as provisional until the visit succeeds.
+
+Call `read_shop`, `read_shops` or `visit_shops` on this view or
+`parsed.values_only()` with the
+same arguments to skip field origins and dependency assessment. The batch shares one
+registry scan, opens declarations only for admitted selections and reads the last
+matching physical inventory once per requested stem. Its observations cover the
+entire batch. An empty request opens no registry and carries no availability.
+The visitor keeps canonical key order. All three expose observed failures, retain
+ambiguous and unreadable states and mark their results as unassessed. A missing row
+cannot establish absence. Use the checked methods for coverage or encryption decisions.
+
 Synthetic fixtures compare the selected Shop row and the complete ordered array
 with catalog output and exercise incomplete and ambiguous location evidence. Isolated Windows debug test processes built from
 `0dbe2469c` resolved the original registry coordinate, a complete sourced Starmap
@@ -858,11 +1040,45 @@ Session methods open a parsed view for one request. For consecutive requests,
 call `parsed` once and use that borrowed view to retain the DataForge's layout and lookup indexes.
 Other input payloads use the Archive's configured key when the query reads them.
 
+For a batch of localized reads, use `with_localized_queries` on the same session.
+It reads and indexes the selected languages before entering the callback. A missing
+language remains unavailable. An unreadable selected entry fails preparation even
+when a later query would find no rows. Prefer `parsed` for sparse requests or when
+you need lazy reads.
+
+```rust
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
+
+fn counts(session: &CatalogQuerySession<'_>) -> Result<(usize, usize), CatalogError> {
+    session.with_localized_queries(None, |parsed| {
+        let all = CatalogRecordSelection::All;
+        let makers = parsed.with_manufacturer_names(all, None, |result| result.rows.len())?;
+        let places = parsed.with_mission_location_templates(all, None, |result| result.rows.len())?;
+        Ok((makers, places))
+    })
+}
+```
+
+Contract reads, Ship sources, the part index, localized component definitions,
+manufacturers, location entity declarations, mission location templates and
+reputation can reuse the index when their language selection matches. Other
+selections read their own inputs. Each query keeps its own evidence, notes and
+counters. The scope retains the selected
+text and index until the callback returns, including during concurrent reads.
+The scope checks the Archive and its cancellation token around each query.
+Pass the token to each query as well for checkpoints during long reads.
+
 Use `read_harvestable_provider_presets` or its session method to read
 `harvestableProviderPresets` by GUID, physical Record index or dataset. The query follows the
 provider's actual preset, entity and mining component selectors. It reads no localization,
 Starmap or placement payloads. The mining locations query also returns these canonical provider
 rows and adds logical and physical placements.
+
+Use `parsed.values_only().read_harvestable_provider_presets(selection, cancel)`
+for `OwnedRecordValues` with the same override and preset fallback choices.
+Physical selection failures remain visible. Missing mining parameters retain their
+field states. This mode skips the dependency assessment and warning inventory.
 
 ## Mining resource names
 
@@ -1036,6 +1252,10 @@ repeated instances of the same source. For example, two references to a one-Chil
 three physical declarations and four instantiated visits. `Some(0)` is an explicit zero allowance;
 `None` imposes no count quota. The builder methods set each allowance independently.
 
+For mining location reads with a positive `source_children` limit, descriptors
+at the same traversal depth consume the shared allowance in physical Entry
+order. This applies to checked and values-only reads.
+
 An exhausted allowance never certifies a complete snapshot. Catalog normal publication refuses
 before the output callback and preserves the last complete generation; explicit diagnostic mode
 retains readable rows with incomplete health. The local mining snapshot reports the affected
@@ -1152,6 +1372,24 @@ uses the embedded mapping and the index's coverage. Filter for playability
 after mapping so aliases and retired identities can be checked against the
 whole Build. Use `with_ship_store_slugs` for a separate Store query.
 
+Use `row.cargo_by_use().freight_scu().value()` for ordinary freight or
+`ship.cargo().by_use().freight_scu().value()` on a Ship source. The same split
+offers `crafting_scu()` and `mining_scu()`. Neither dedicated volume is available
+for automatic loading. Check `is_complete()` on the split before planning.
+An incomplete split can show amounts for observed mounts. A missing
+value leaves the amount undecided.
+`row.cargo_scu()` retains the total of all installed grids. The source's
+`mount.purpose()` identifies each occurrence and `CargoPurpose::auto_load_eligible`
+reports eligibility by role.
+
+Choose `with_ship_sources_and_store_slugs` for Ship insurance, mass or hull
+fields alongside Store mappings. It reads all Ship sources in the session's
+languages and resolves the mapping from their physical identities. Check
+`coverage()` and `dependency_coverage()` on the source snapshot before using
+the results. Missing Ship sources can affect stale mapping reports. Apply
+playability filters after mapping and publish only after the outer call
+succeeds.
+
 Both index calls resolve the factory Loadout and follow the container and port
 dependencies needed for cargo capacity. The index skips the exporter's vehicle
 totals and measurement evidence for mass and running gear. The resolver still
@@ -1178,6 +1416,317 @@ before publishing a staged cache. A window of 32 bounds read-ahead independently
 of the thread count. The [installed refresh test](../crates/p4kx-export/tests/real_archive/real_archive_equipment_index.rs)
 shows the combined Store read, checks owner joins and compares selected values
 with the fuller SDK readers.
+
+### Slot values without dependency checks
+
+For a local preview that can tolerate missing attachments, use
+`parsed.values_only().visit_slot_owners_parallel(selection, window, cancel, visit)`.
+The view skips field origins and dependency assessment before projection. It uses
+the same physical selection, owner ordering, slot layout and bounded read-ahead.
+It leaves the session and concurrent calls unchanged.
+
+For a broad Item selection, `parsed.values_only().visit_slot_owners_with_parallel_survey`
+can also survey Item declarations in parallel. Pass the same arguments as for
+`visit_slot_owners_parallel`. The survey respects the window and uses at most
+eight workers. A window of one keeps the survey serial. Concurrent readers can
+compete for these workers. Measure the combined workload before switching.
+Both methods deliver owners on the calling thread in catalog order.
+
+`SlotValueOwner.evidence` and `SlotValueSummary.evidence` both report
+`Unassessed`, including failed roots and empty selections. The selection
+diagnostics still describe issues observed during admission.
+
+A failed root has a `resolution_error`.
+An Item with no resolved ports may have no row even when resolving the root
+succeeded. A Ship with no ports has a present empty slice. An unresolved
+attachment can still name an authored class or GUID.
+
+Use `owner.observed_issues` to flag problems the resolver saw during this
+visit. It is absent when the root failed. For a successful root it reports
+unresolved attachments, blocking loadout issues and vehicle implementation
+issues on visited entities. A docked vehicle can report an ambiguous class
+even though traversal stops there. These are counts of occurrences.
+They can describe the same dependency. An Item with no row can still have
+a read issue. Empty ports, non-blocking notes and deliberate stops at docked
+vehicles do not count as failures.
+
+`summary.owners_with_issues` counts each successfully resolved owner with
+any reported issue once. Check `summary.failed_roots` and the physical
+selection diagnostics separately. Zero reported issues does not establish
+dependency completeness. Keep a checked baseline for each Build and input
+configuration. Compare the affected physical owners when refreshing a preview.
+Use the checked visitor for any result that needs a completeness assertion.
+
+`SlotValueSummary` reports owner and row counts, selection diagnostics, missing
+requested indices and failed roots. It provides no assertion about the
+completeness of dependencies or the encryption of the inputs. Keep the default
+visitor when validating a cache for publication. Handle cancellation and Archive
+changes in either mode and discard staged output on failure.
+
+### Physical component values
+
+Use `parsed.values_only().with_thrusters(selection, cancel, inspect)` for a
+preview. The callback receives `equipment::ComponentValues` with the Build,
+declaration availability, ordered rows and physical selection diagnostics.
+Each field keeps its typed state. The result and field origins report
+`unassessed`. An empty list of unreadable bodies says nothing about missing
+fields, dependencies or encryption. Use the checked methods when a cache
+requires a completeness assessment.
+
+The following methods support the same opt-in on a parsed session.
+
+| Component family | Methods |
+| --- | --- |
+| Flight and water | `with_flight_controllers`, `with_ifcs`, `with_thrusters`, `with_water_wakes`, `with_thruster_water_effects` |
+| Equipment | `with_consumables`, `with_suit_armor`, `with_clothing`, `with_item_radars`, `with_turret_health` |
+| Mining | `with_mining_lasers`, `with_attachable_modifiers` |
+| Interfaces | `with_seat_dashboards`, `with_ui_owners`, `with_mission_boards`, `with_hackable_devices` |
+| Other configurations | `with_entity_animation_controllers`, `with_jump_point_configurations`, `with_loot_generation_components` |
+
+Both paths use the same physical Record selectors and component decoders.
+The values-only path skips the configuration field audit, the dependency
+ledger and the final source inventory. It retains the original input and
+type checks needed to read declared components safely. Calling a checked
+method within the callback or after it still performs its usual checks.
+
+### Physical equipment values
+
+Use `parsed.values_only().with_fuel_tanks(selection, cancel, inspect)` to
+read typed equipment records. Each callback receives `equipment::EquipmentValues`
+with the Build, declaration availability, ordered rows, local texts and
+physical selection failures. The result and field origins report `unassessed`.
+
+| Equipment family | Methods |
+| --- | --- |
+| Cargo and trading | `with_cargo_loading_globals`, `with_shop_commodity_globals`, `with_facilities`, `with_cargo_grids` |
+| Items and components | `with_item_definitions`, `with_attachment_constraints`, `with_item_bounds`, `with_item_ports`, `with_interactions`, `with_ammo_definitions` |
+| Durability | `with_durability`, `with_degradation`, `with_distortion`, `with_vehicle_armor`, `with_shield_generators` |
+| Storage and fuel | `with_fuel_tanks`, `with_fuel_intakes`, `with_resource_containers`, `with_inventory_containers`, `with_inventory_configurations` |
+| Weapons and devices | `with_hacking_chips`, `with_emp`, `with_explosives`, `with_missile_configurations`, `with_explosion_definitions` |
+| Resources | `with_resource_components`, `with_resource_connections`, `with_resource_network_globals`, `with_resource_network_links` |
+| Environment | `with_procedural_planet_audio`, `with_room_associations`, `with_item_room_associations` |
+| Travel | `with_quantum_drives`, `with_jump_drives`, `with_quantum_interdiction_generators` |
+
+Use the session languages for Item definitions, port labels, interactions and
+ammunition names. Attachment constraints and bounds read no locales. The
+values-only port query returns borrowed canonical public names. Resolve a
+port label with `values.public_name(reference)`.
+
+`with_cargo_grids(record_index, cancel, inspect)` selects a single physical
+owner. It and `with_facilities` return rows of type `equipment::FacilityValueOwner`.
+Each row retains the storage inputs used to compute capacity.
+`inventory_selection` reports unreadable inventory records. An empty list
+of failures cannot certify that all capacity inputs were present. Use
+`with_facilities` with the session languages to include injury labels.
+
+### Physical equipment visits without optional evidence
+
+Use `parsed.values_only()` to visit one physical owner at a time. The
+visitor receives a borrowed `equipment::EquipmentValues` for each owner.
+The following methods take the same selection and cancellation token as
+the checked visitors.
+
+| Method | Selection | Callback arguments |
+| --- | --- | --- |
+| `visit_item_definitions` | `ItemDefinitionSelection` | Physical index and definitions |
+| `visit_item_bounds` | `CatalogRecordSelection` | Physical index and bounds |
+| `visit_item_ports` | `CatalogRecordSelection` | Physical index and ports |
+| `visit_attachment_constraints` | `CatalogRecordSelection` | Physical index and attachments |
+| `visit_interactions` | `CatalogRecordSelection` | Physical index and configurations |
+| `visit_declared_equipment` | `CatalogRecordSelection` | Declarations with their Ship or Item identity |
+
+On success `equipment::EquipmentValueSummary` reports availability, owner
+and row counts, and physical read failures. Only a batch selected with
+`ItemDefinitionSelection::RecordIndices` reports missing indices. An absent
+single `RecordIndex` yields no visits and an empty list of missing indices.
+An empty snapshot counts as a visited owner. Check the returned result
+before committing staged changes. A callback error or cancellation stops
+delivery. The snapshots and summary report `unassessed`.
+
+### Physical definition values
+
+Use `parsed.values_only().with_consumable_subtypes(selection, cancel, inspect)`
+to read typed definitions and their local texts. The callback receives
+`equipment::component_definitions::DefinitionValues`. It includes physical
+selection failures, requested and available languages, localization notes,
+public names and game texts. Each result and field origin reports
+`unassessed`. Use the checked query to establish dependency coverage.
+
+| Definition family | Methods |
+| --- | --- |
+| Consumables and presets | `with_consumable_types`, `with_consumable_subtypes`, `with_spawn_loadout_presets`, `with_interaction_condition_presets` |
+| Jump travel | `with_jump_drive_flight_tuning`, `with_jump_tunnel_forces`, `with_global_jump_point_configurations` |
+| Equipment and damage | `with_damage_resistance_macros`, `with_turret_health_modifiers`, `with_mining_laser_globals`, `with_radar_system_shared_params` |
+| Game modes and weather | `with_radar_options`, `with_resource_network_parameters`, `with_electrical_behaviors` |
+| Actors | `with_actor_force_reactions`, `with_actor_movement_modifiers`, `with_actor_status_effects` |
+| Displays and styles | `with_display_view_lists`, `with_display_views`, `with_ui_styles`, `with_ui_external_colors`, `with_canvas_bindings`, `with_canvas_styles` |
+
+Both paths discover compatible derived turret modifiers through incoming
+references. This discovery controls which definitions appear in the result.
+An empty selection alone cannot establish that a target is absent.
+
+### Resource groups, commodities and quality values
+
+Call the following methods on `parsed.values_only()` with the same physical
+selection, cancellation token and callback shape as their checked counterparts.
+
+| Method | Callback result |
+| --- | --- |
+| `with_resource_groups` | `ResourceGroupValues` with matching `definitions` and `members` |
+| `with_resource_group_parents` | `RecordValues` with the first observed non-self parent for each group |
+| `with_commodities` | `commodities::CommodityValues` with matching `definitions` and `presentations` |
+| `with_quality_distributions` | `RecordValues` with distributions and location overrides |
+| `with_quality_quantizations` | `RecordValues` with authored bands |
+| `with_quality_quantization_resources` | `RecordValues` with eligibility and distinct resource GUIDs |
+
+Groups and commodities include the requested local texts. Commodity selection
+still accounts for represented resources and eligible fallbacks. Membership
+queries keep the first eligible physical winner even when another alias was
+requested. Direct quality reads skip the inverse survey.
+
+Each result reports `evidence` as `Unassessed`. Its `selection` lists unreadable
+physical headers and bodies and counts excluded leftovers. In `CommodityValues`,
+`projection_failures` lists the physical indices of selected entities omitted
+because their resource bindings could not be read. An empty relationship does
+not prove absence. Use the checked call on `parsed` for field markers and
+dependency coverage.
+
+### Contract values
+
+Use the following methods on `parsed.values_only()` to read contracts without
+assessing their source origins or dependency coverage.
+
+| Method | Selection | Callback argument |
+| --- | --- | --- |
+| `with_contracts` | Physical Generator owners | `ContractValues` |
+| `with_contract` | One logical `ContractKey` | `ContractValues` |
+| `with_contract_summaries` | Physical Generator owners | `ContractSummaryValues` |
+| `with_contract_summary` | One logical `ContractKey` | `ContractSummaryValues` |
+| `with_contract_summaries_and_ship_spawns` | Physical Generator owners | `ContractSummaryValuesWithShipSpawns` |
+| `with_board_candidates` | Physical board owners and all summaries | `BoardCandidateValues` |
+| `with_contract_scenarios` | Physical scenario owners | `OwnedRecordValues<ContractScenario>` |
+| `with_contract_template_context` | Physical Template owners | `ContractTemplateContextValues` |
+| `with_mission_broker_context` | Physical Broker owners | `MissionBrokerContextValues` |
+
+Pass the selection, cancellation token and callback as for the checked query.
+Physical queries still resolve global winners. A losing owner supplies no rows
+or encounter links. The combined view pairs each summary with its ordered links
+through `rows()` and exposes only the referenced pools through `ship_spawns()`.
+
+The details or summaries carry `evidence` set to `Unassessed`. Their
+`selection` retains observed failures, shadowed candidates and diagnostics.
+Nested sourced values preserve their value states and serialize with
+`"evidence": "unassessed"`. Relative field-origin maps are empty. Use the
+checked methods on `parsed` when you need origin markers or coverage.
+
+### Standalone Ship base values
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive).read_ship_base(&options)`
+to read the full base measurements and default Loadout. With a decoded
+DataForge Entry from the same Archive, use `read_ship_base_from(&entry, &options)`.
+Both accept the filter, cancellation token and progress callback from
+`ShipBaseOptions`. Export time and public patches apply only to publication.
+
+Each `ShipBaseValue` includes the physical Record index and the measured
+`ShipBase`. Technical file and field labels remain part of the measurement
+model. The row and its `ShipBaseValues` result carry `unassessed`. Inspect
+read failures and the skipped count separately. Use `build_ship_base` or
+`build_ship_base_from` when you need the original field evidence, a
+completeness decision or a versioned Ship file.
+
+### Ship index values
+
+Use `parsed.values_only().with_ship_index(selection, cancel, inspect)` to
+preview physical Ships. For all Ships and curated Store mappings together,
+use `parsed.values_only().with_ship_index_and_store_slugs(cancel, inspect)`.
+Both callbacks receive `ship_index::ShipIndexValues`. Match public names by
+reference and retain the physical Record index when a GUID has aliases.
+
+The preview resolves playability and the default Loadout. It skips the
+dependency ledger, mount provenance, coverage assessment and source inventory.
+The result lists failed roots separately from unreadable headers and bodies.
+There is no completeness flag. A missing playability decision is `None`.
+A measured cargo amount can be partial even with zero reported grid issues.
+`installed_scu` includes dedicated storage. Only `freight_scu` describes
+ordinary freight. Use a checked query to certify capacities for loading.
+
+### Ship source values
+
+Use `parsed.values_only().with_ship_sources(selection, cancel, inspect)`
+for insurance, crew, manufacturers, descriptive texts, vehicle measurements
+and physical cargo mounts. For the entire fleet with Store mappings use
+`parsed.values_only().with_ship_sources_and_store_slugs(cancel, inspect)`.
+Both callbacks receive `ship_source_values::ShipSourceValues`. Match
+`description` against `game_texts` and name, role and career against
+`public_names`. Keep the insurance parameter states and numeric types,
+including zero wait times. A missing value does not imply a free claim.
+
+Use `mass.kg` for kilograms and `mass.basis` for the calculation method. Match cargo mounts by
+Record index and port ordinals. Display paths can repeat. The index and
+source views both expose `cargo.has_unresolved_loadout` for problems
+detected during resolution. A false value does not establish completeness.
+Check `failed_roots` and `selection` separately. Use the checked query for
+evidence, dependency coverage or absence claims. The opt-in applies only
+to the selected call, including when a parsed session is reused.
+
+### Canonical Ship values
+
+Use `parsed.values_only().with_ships(selection, cancel, inspect)` for the
+same `ship_source_values::ShipSourceValues` with canonical variant decisions.
+Each row's `variant_of()` returns `Some` for this query. The Ship source
+queries skip the comparison and return `None` from that accessor.
+
+The comparison includes peers outside the selection. For a present target,
+use `target_record_index()` alongside `guid()` to distinguish physical
+aliases. An absent value means the Ship has no variant link. An unreadable
+value means the comparison could not decide. For example, a missing
+explicit patch excludes its owner, while a malformed patch can prevent a
+decision for other Ships with the same vehicle definition.
+
+Decisions and targets remain unassessed. Use `parsed.with_ships` for
+source evidence and dependency coverage.
+
+### Standalone Store values
+
+Use `parsed.values_only().with_ship_store_slugs(filter, cancel, inspect)`
+when you need the curated mappings and no Ship details. The query checks
+the same physical candidates and reads their bodies one at a time. It
+joins the GUID and class name to the curated mapping without evaluating
+loadouts, cargo or Ship dependency coverage. `ShipStoreSlugValues` retains
+the Build, filter, ordered rows, mapping summary and physical selection
+diagnostics. Its `evidence` field reports `Unassessed` even for an empty
+selection. Each mapping returned by a values-only query, including a join,
+reports `Some(Unassessed)` through `ShipStoreSlug::evidence()`. Mapping
+counts describe the completed identity join. An unfiltered stale mapping
+describes the identity join only.
+The absence of unreadable bodies says nothing about Ship dependencies.
+
+### Part values without field assessments
+
+Use `parsed.values_only().visit_part_index(selection, cancel, visit)` to
+read physical part identities, fit fields and public names for a preview.
+The callback receives a physical Record index and a borrowed `PartValue`.
+Every row carries `Some(Unassessed)` in `evidence`. The `PartValueSummary`
+reports `Unassessed` even when no part matches. Both retain this status in JSON.
+The first attachment wins even when it lacks a field. A purchase component
+can supply the name only when there is no attachment.
+
+`PartNameValue` retains the public identifier and locale token. Its
+`translations` map contains one entry per available requested language.
+A missing translation is `None`. A present empty string stays present.
+`PartTextValue` contains both the decoded and display forms. No fallback
+language is added.
+
+Directly declared scalar fields skip the original-field index and per-owner
+inventory. Derived pointers, ambiguous declarations and selected field errors
+can require the full decoder for that owner. The callback still receives only
+values. `PartValueSummary` reports availability, owner count, missing requested
+indices and physical selection diagnostics. These do not describe field
+completeness or encryption. Use the checked visitor before publishing results.
+Both visitors propagate cancellation and callback errors. The Archive is
+checked before and after the query. A change during the query can allow
+callbacks to run but prevents a successful summary. Discard staged rows
+on any failure.
 
 ## Declared ship and item equipment
 
@@ -1246,6 +1795,11 @@ retains the original groups, every alternative, requirements and their complete 
 Repeated labels and pointer slots keep their physical positions. Source-family availability
 and read coverage remain explicit. [Original assortment contract](catalog-loadout-assortments.md)
 
+Use `parsed.values_only().with_loadout_assortments` to skip field origins and
+completeness checks. The callback receives the ordered alternatives, including
+invalid slots, and physical selection diagnostics. Aliases retain their original
+Record indices. The result reports `EvidenceStatus::Unassessed` even when empty.
+
 ## Original tag definitions and root declarations
 
 Use `catalog_queries::tags::with_tag_declarations` or a parsed session's
@@ -1262,6 +1816,11 @@ An empty selection keeps its source family's availability. Check scoped
 coverage before treating an empty selection as established absence. The query
 reads the selected bodies and resolves target headers without building the
 convenience path tree or loading localization.
+
+Use `parsed.values_only().with_tag_declarations(family, selection, cancel, inspect)`
+for the same physical declarations and reference states without field origins.
+Each requested family retains its availability. The result records physical
+failures in `selection` and reports `unassessed` even for an empty selection.
 
 ## Canonical tag paths
 
@@ -1280,6 +1839,14 @@ path, depth, listed flag and selected parent header. Field markers reflect the s
 contributors. The Full Catalog records the underlying source uses. Graph outcome counts
 explain dangling or cut edges independently of the returned rows. Check
 `graph_inventory_complete()` before treating a missing row as an absence.
+
+Use `parsed.values_only().with_tag_paths(selection, cancel, inspect)` to
+skip path lineage and dependency assessment. The full graph still determines
+the winners. Rows borrow the graph during the callback. Their `fields()`
+method returns the typed row directly and joins the path on demand. The
+result and fields report `unassessed`. Graph issues and failed candidate
+Records remain visible even for a missing selection. Only the checked
+query can establish graph coverage.
 
 ### Installed Tag cold queries
 
@@ -1392,6 +1959,11 @@ evidence. The query uses DataForge and resolves these original headers directly.
 It releases each Entity Record tree after projecting its declarations.
 See the [Tag contract](catalog-tags.md) for the declaration shape.
 
+Use `parsed.values_only().with_entity_tags(selection, cancel, inspect)` for the
+same authored arrays and target headers without field origins. The result
+keeps physical failures and exclusions in `selection`. It reports `unassessed`
+even for an empty selection.
+
 ### Installed Entity tag SDK measurements
 
 The Windows one-worker SDK verifier uses the Entity tag reader from
@@ -1446,6 +2018,28 @@ encryption markers for the array slot and its target header. The query reads no
 localization or contract pickup projections.
 
 ## Authored mission definitions
+
+The following methods on `parsed.values_only()` accept the same selections
+and cancellation tokens as their checked counterparts. Their callbacks
+receive values-only results.
+
+| Method | Retained data |
+| --- | --- |
+| `with_mission_types` | Physical headers, protected type names and translations |
+| `with_mission_definitions` | All five definition families, including protected Mission Item text and owner-local arenas |
+| `with_mission_properties` | Properties, flows and original arenas for the selected owner family |
+| `visit_mission_properties` | One owner's declarations and arena per call, Templates before Brokers |
+| `visit_mission_owner_definitions` | One Template or Broker with its declaration links per call |
+
+Use `game_text(reference)` on the localized results. Original arenas and
+physical references remain available for joins. Original arenas retain
+error details for unreadable values. Typed fields preserve the same value
+states as checked reads. The query result or terminal summary reports
+physical read failures and excluded development Records in `selection`.
+Each values-only result, including each visited owner, reports
+`evidence: unassessed`. Use the checked methods for field completeness or
+encryption markers. Cancellation, Archive changes and visitor errors still
+prevent a successful terminal summary.
 
 Use `mission_properties::with_mission_properties` or its decoded-Entry and session
 forms for `configurations.missionProperties` and `configurations.missionFlows`. Select
@@ -1569,6 +2163,16 @@ their original states. Check selection omissions and partial reads in `coverage`
 the separate contextual and Tag failure lists. A readable owner can retain a partial
 context row in the query and in a diagnostic Catalog.
 
+For a preview, use `parsed.values_only().with_contract_template_context` or
+`parsed.values_only().with_mission_broker_context` with the same arguments.
+Both return the original arenas, `owner()` lookup, pools and localized texts.
+Each `MissionContextRow` exposes the context as `row.value`. Its serialized
+fields include `"evidence": "unassessed"` even for a Broker with no contextual fields.
+Check `selection`, `contextual_failures` and `tag_failures` for observed problems.
+Brokers also report `reward_failures`. An empty list cannot establish completeness.
+Both modes decode one owner at a time and open locales only for readable owners.
+The returned rows and arenas remain in memory for the callback.
+
 Scenario rows expose the original field arena. Module rows expose exact module type, property,
 location acquisition, spawn and variable declarations. The typed views preserve original slot
 order and reference states. References use target header evidence and leave target bodies
@@ -1609,6 +2213,13 @@ Record coverage and encryption markers. Rows sort by GUID then physical
 index. Authored arrays preserve duplicate occurrences, order and null slots.
 Read encryption markers on individual values. To trace the original body or linked Record
 header, use the corresponding cell and inventory in a Full Catalog.
+
+Use `parsed.values_only().with_npc_spawn_definitions` with the same family,
+selection, cancellation token and callback shape. The callback receives
+`npc_spawns::NpcSpawnDefinitionValues`. Its `rows` preserves the selected
+variant of `NpcSpawnDefinitionRows`, including empty lists and unresolved
+references. Its `selection` reports physical failures and excluded leftovers.
+The result reports `EvidenceStatus::Unassessed` for every family.
 
 The query reads selected bodies and the headers needed to describe their
 references. Query a referenced family separately to read its authored body.
@@ -1666,6 +2277,16 @@ The snapshot carries protected name rows for the requested locales and encryptio
 markers for the returned sourced cells. Read the callback's data into consumer-owned
 values and publish them after the query succeeds.
 
+For template values alone, call
+`parsed.values_only().with_mission_location_templates(selection, cancel, inspect)`.
+`MissionLocationTemplateValues` preserves physical aliases, tag paths, authored
+slot order and protected translations. Resolve each selected name with
+`game_text()`. Inspect `selection` for unreadable headers, unreadable bodies
+and skipped development leftovers. An empty selection leaves `tag_issues`
+unset. When the query builds the Tag graph, this field reports issues observed
+during that lookup. The result and its sourced fields report `unassessed`.
+Use the checked method for field coverage and encryption markers.
+
 The Full query completed in a separate native AMD64 Windows process for each
 installed Build. Verifier `0c6a32835428872cf8a79305602d4bcd4a9e7c92` used the
 binary SHA-256 `cf42dcf36124b543d5b654313159865249bafb5b1f49da58144adeba7f31869f`.
@@ -1698,6 +2319,13 @@ retain their original parent and possession rules. Security manifests keep proto
 hostility and variable-effect declarations. A reference records the original target
 resolution and does not cause the target body to be read.
 
+Use `parsed.values_only().with_law(family, selection, cancel, inspect)` to
+receive `law::LawValues`. Its `selection` reports physical read failures and
+excluded leftovers across the requested families. The result and every
+selected `LawValueRows` table report `EvidenceStatus::Unassessed`, including
+a requested table with no matching records. Unrequested tables remain
+`None`. Public names and protected game texts stay in separate tables.
+
 Requested locale inputs supply public names and protected descriptions, warnings and
 impounding names referenced by admitted rows. A security-manifest-only query or one
 with no admitted rows opens no locale payload. Query the corresponding target family
@@ -1705,6 +2333,22 @@ separately when you need facts from a referenced definition. The returned record
 describe authored data and do not evaluate in-game enforcement or jurisdiction inheritance.
 
 ## Reputation
+
+Use `parsed.values_only().with_reputation(selection, cancel, inspect)` to
+skip optional field origins and dependency checks for the selected families.
+`ReputationValues` keeps the selected texts, physical standing lookup and
+`rank_index()`. Each requested family has `selection` for unreadable headers,
+unreadable bodies and skipped leftovers. An unrequested family remains
+`None`. Neither selection diagnostics nor a successful rank lookup establish
+complete dependencies. The result and each selected family report
+`EvidenceStatus::Unassessed`.
+
+The same view offers `with_reputation_triggers`, `with_reputation_reward_amounts`,
+`with_mission_localities`, `with_medical_item_tier_configs` and
+`with_cargo_manifests`. Each takes the same selection and cancellation arguments
+as its checked counterpart and passes `RecordValues` to the callback. These
+five calls read no translations. Use the checked methods for source markers
+and field coverage.
 
 Use `with_reputation`, `with_reputation_from` or the parsed session's `with_reputation` to
 read `definitions.factionReputations`, `definitions.reputationScopes`,
@@ -1821,6 +2465,17 @@ manufacturer. The returned text entries preserve the original key, source and di
 in the requested languages, and per-value encryption markers. A lookup with no admitted
 manufacturer opens no localization payloads.
 
+Use `parsed.values_only().with_manufacturer_names(selection, cancel, inspect)`
+for physical identities and full public names. For the other definition
+fields and protected descriptions use
+`parsed.values_only().with_manufacturers(selection, cancel, inspect)`.
+Both return `RecordValues` to the callback. They preserve GUID aliases, physical
+selection errors and the language selection. Names and descriptions still
+use separate text tables. The result and field origins report `unassessed`.
+Use `ManufacturerName::evidence_mode` to identify the mode even when keeping
+an individual row without its name. These calls cannot establish dependency
+completeness or encryption status.
+
 ## Contract Generator sources
 
 Use `with_contract_generators`, its `_from` form or the parsed session method to read
@@ -1867,6 +2522,15 @@ occurrences within that arena. Retrieve the arena for that owner through
 `with_contract_generators` when needed. Scenario references retain their original target
 headers for independent lookup.
 
+Use `parsed.values_only().with_contract_generators` or
+`parsed.values_only().with_contract_generator_facets` to skip field origins and
+dependency checks for a single call. Both views preserve physical order, duplicate
+GUIDs and schema availability. Check `selection` for physical read failures. Definitions
+also retain the original value arena, `projection_notes` and `projection_failures`.
+The facet links resolve against the same physical Generator arena. Neither query
+opens localization files. Results report `unassessed`. Use the checked methods
+for encryption or completeness decisions.
+
 The same typed local settings are available through `local_generators` in the
 facets, detailed contract, summary and board candidate queries.
 
@@ -1888,12 +2552,42 @@ Record coverage.
 
 For authored mission locations use `with_contract_location_queries` for one
 physical owner or `visit_contract_location_queries` for several. The latter
-shares tag ancestry across the batch. See the
+shares tag ancestry across the batch. Both methods also accept the same
+selectors on `parsed.values_only()`. The callback receives
+`ContractLocationValues` with plain content GUIDs, original ordinals,
+physical selection diagnostics and observed property and tag errors. The
+visit summary reports `unassessed` even for an empty batch. See the
 [selectors and callback contract](catalog-contract-queries.md#location-queries-of-a-known-physical-owner)
 and [paired measurements](catalog-sdk-comparisons.md#batch-and-individual-mission-location-reads).
 
 See [Contract queries](catalog-contract-queries.md) for callback lifetimes, parsed-session reuse,
 global duplicate and intro semantics, complete original views and field markers.
+
+## Loot values without evidence
+
+Use `parsed.values_only()` for an explicitly unassessed read. Pass the same
+selectors, budgets, cancellation token and callbacks as for checked reads.
+The choice applies only to calls on this view. The default SDK reads and
+Catalog exports retain their evidence checks.
+
+| Method | Observations retained |
+| --- | --- |
+| `with_legacy_loot_tables`, `with_legacy_loot_archetypes` | Physical aliases, nested groups and local references |
+| `with_loot_definitions` | Original definitions, weighted views, slot presets and warnings for unreadable dependencies |
+| `read_loot_container` | Canonical row and physical occurrence when observed, requested aliases and competing ancestor identities |
+| `read_loot_containers` | Ordered rows, tag counts, unresolved parents and observed traversal failures |
+| `read_loot_documents` | Original document identities, authored paths, repaired selectors and reached containers |
+
+Weighted and slot-preset rows carry their own `evidence` marker, including
+tables without entries. In Rust, read the projection through `.value`.
+Serialized rows expose the projection fields and `evidence` together. The
+slot preset's `fieldOrigins` map stays empty on this view.
+
+Record availability describes the declared family. A row or collection with
+`evidence` set to `unassessed` provides no assurance about encryption or
+dependency coverage. Container and document reads report observed failures
+in `issues`. An empty result or an empty list of failures cannot establish
+absence or an exhaustive search. Use a checked query to make that decision.
 
 ## Older loot Record queries
 
@@ -1951,6 +2645,16 @@ The convenience rows follow the selected harvestable presets and Entities.
 `harvest_dependency_warning` carries failed dependency reads from that
 projection. Use the original definitions for authored values, reference
 dispositions and field encryption markers.
+
+For one physical SOCPAK, call
+`parsed.values_only().read_harvest_placements(entry_index, cancel)`.
+`HarvestPlacementValues` keeps the descriptor index, ordered children and
+entity documents keyed by their local member indices. Follow each child's
+`link` to distinguish a unique physical Record from ambiguous or missing
+owners, containers and configurations. The reader verifies each selected
+member and stops on malformed XML. The result and its serialized placement,
+entity and configuration rows report `unassessed`. Use the checked reader on
+`parsed` for the individual encryption markers.
 
 ### Installed query memory
 
@@ -2130,6 +2834,28 @@ and `P4KX_NEW_SDK_BUILD`. Pass its `mineableBreakablesExpected=` JSON value as
 `P4KX_MINEABLE_BREAKABLES_EXPECTED` to
 `installed_mineable_breakables_marker_cold_query` in a fresh process.
 
+## Mining location values
+
+Use `parsed.values_only().read_mining_locations(options)` for a local preview.
+The result is a `mining_locations::MiningLocationValues`. It keeps the Build,
+requested language, definitions, resource links, public names, protected text,
+Starmap placements, logical locations and physical harvest occurrences. Reached
+occurrences keep the root Entry, Child ordinals, external steps, immediate
+parent and containing Record. Preserve each occurrence even when several
+routes refer to one container. Each logical row exposes its original fields
+through `row.location` and the skipped checks through `row.evidence`. Serialized
+rows keep those fields together with `evidence: "unassessed"`.
+
+The query honors the session language selection and both traversal limits in
+`MiningLocationOptions`. Check `language_available` and `issues` for problems
+observed during the read. These include unresolved resource links and logical
+locations with a broken parent chain. A system root without a parent is valid.
+Missing external targets count as unavailable because
+the preview skips the directory proof. The result reports `unassessed` and
+cannot certify completeness or distinguish encrypted inputs. Use the ordinary
+`parsed.read_mining_locations(options)` and inspect its coverage before pruning
+a cache. Discard staged rows on cancellation or an Archive change.
+
 ## Mineable and full resource definitions
 
 Use `with_mineable_elements`, `with_mineable_compositions` and `with_resource_types` for
@@ -2138,6 +2864,30 @@ These return the complete canonical source rows and immutable nested views, with
 resolution and encryption markers. ResourceType group membership demands a separate complete group-family survey.
 Check owner and dependency coverage before publishing a consumer cache. See
 [selective mining and resource queries](catalog-mining-resource-queries.md).
+
+### Mining and resource values
+
+For a preview, call `parsed.values_only().with_resource_types(selection, cancel, inspect)`.
+The callback receives `catalog_queries::RecordValues` with typed rows, declaration
+availability, physical selection failures and local texts. Use `public_name()`
+and `game_text()` on the same result to resolve its text references.
+
+| Method on `parsed.values_only()` | Data retained |
+| --- | --- |
+| `with_mineable_elements` | Resource links and exact tuning values |
+| `with_mineable_compositions` | Ordered parts, shares and protected deposit labels |
+| `with_mineable_entities` | Physical component positions, signature slots and the selected scan value |
+| `with_mineable_breakables` | Signed piece overrides and replacement pointer states |
+| `with_resource_types` | Nested properties, cargo slots, observed group GUIDs, public names and protected descriptions |
+| `with_mining_global_params` | Mining parameters and the original field arena |
+| `with_refining_processes` | Process labels, protected texts and the original field arena |
+
+All seven methods use the same physical selectors and row order as the checked
+queries. An entity with a signature component still needs the radar layout.
+An ambiguous layout yields no scan value. A resource query reads eligible
+groups once when it first needs memberships. An empty list cannot establish
+that a resource belongs to no group. The result and field origins report
+`unassessed`. Use the checked methods for coverage and encryption markers.
 
 ## Physical Blueprint definitions, tiers and presentation
 
@@ -2280,6 +3030,15 @@ prove the fleet is empty, the field contains zero counts. Catalog production can
 this field from a surveyed vehicle scope. Check terminal coverage before committing staged
 rows.
 
+For an unassessed read, call `parsed.values_only().with_item_sources(selection, cancel, inspect)`
+or `parsed.values_only().with_items(selection, cancel, inspect)`. The callback receives
+`equipment::EquipmentValues`. Both methods keep the same physical rows, first component
+ordinals, English classification and playability states. Only `with_items` compares the
+unfiltered variant candidates and reports default mount availability. An unreadable
+competing candidate can still leave `variantOf` unreadable. Check `selection` for header
+and body failures. These calls skip optional field origins and dependency coverage.
+Use the checked methods for encryption markers and publication checks.
+
 Use `visit_items_with_default_mounts` when an Item needs the default placements from the
 whole vehicle fleet. The free function, its `_from` form, the session and the parsed view
 accept the same Item selection and visitor as their `visit_items` counterparts. Even a
@@ -2291,6 +3050,23 @@ resolution and dependency coverage. `summary.mounts` counts observed vehicles, i
 and unresolved or unbound ports. Resolved siblings still count. A zero describes only
 the surveyed scope. If no vehicle row could be observed and the original headers cannot
 prove an empty fleet, the cell stays unreadable.
+
+Use `parsed.values_only().visit_items(selection, cancel, visit)` for the
+same canonical order, variant candidates and English classification without
+field or dependency assessment. Choose `visit_items_with_default_mounts` on
+the same view to include placements, original flag text and normalized
+flags. This still surveys the whole fleet. `summary.fleet.selection` covers
+admission only. Check `summary.fleet.failed_roots` for admitted vehicles whose
+Loadouts failed to resolve and `summary.mounts` for unresolved ports or
+unbound attachments on observed vehicles.
+
+Use `parsed.values_only().visit_item_storage(selection, cancel, visit)` to
+join each physical Item to container definitions and Tag ancestors. The
+summary retains missing requested indices, unreadable headers and bodies,
+and the count of unresolved Tag edges. Derived measurements and comparisons
+expose `StorageField::evidence_mode()`. Values-only results report
+`unassessed` even when no Item matches. Use checked calls when you need
+evidence of completeness or encryption.
 
 The [fleet comparison](catalog-sdk-comparisons.md#items-with-default-mounts)
 checked the complete placement fields and markers on LIVE 13220821 and PTU 13350365.
@@ -2521,6 +3297,50 @@ Use the physical indices in the mining global and consumable subtype links with 
 below. Subtype text selection belongs to the separate definition query. Component queries
 expose read completeness through `coverage()`.
 
+## Compact Contract summaries with Ship encounters
+
+Use `ParsedCatalogQueries::with_contract_summaries_and_ship_spawns` when a
+refresh needs both the summaries and the Ship encounters. The regular
+`with_contract_summaries` call keeps its existing payload. Both read the same
+summary fields, text references, rewards, locations and coverage.
+
+```rust,ignore
+use std::collections::HashMap;
+use p4kx_export::catalog_queries::CatalogRecordSelection;
+
+let encounters = parsed.with_contract_summaries_and_ship_spawns(
+    CatalogRecordSelection::All,
+    None,
+    |view| {
+        let pools: HashMap<_, _> = view.ship_spawns().iter()
+            .map(|pool| (pool.guid.get(), pool))
+            .collect();
+        let mut counts = Vec::new();
+        for (row, links) in view.rows() {
+            let parent = row.guid.value().map(|id| id.get());
+            let child = row.sub_contract_guid.value().map(|id| id.get());
+            for link in links {
+                let groups = pools.get(&link.pool_guid.get()).map(|pool| pool.groups.len());
+                counts.push((parent, child, link.variable.clone(), groups));
+            }
+        }
+        counts
+    },
+)?;
+```
+
+Check `view.summaries().coverage` before using the results and publish only
+after the outer call succeeds. The row iterator keeps physical selection
+and canonical parent and sub-contract order, including rows with no links.
+An explicit empty override suppresses the inherited link. The pool table
+contains only referenced, available Ship pools and retains the detailed
+query's ordering. A missing pool leaves its link unresolved. In the example
+`None` distinguishes this case from a known group count.
+
+Use the link's variable, token and level in the mission context. A Ship
+encounter alone does not establish hostility. Options within a slot are
+alternatives. To inspect NPC or entity spawns use the detailed query.
+
 ## Mission boards
 
 Use `equipment::mission_boards::with_mission_boards` or its decoded-Entry and session
@@ -2558,10 +3378,24 @@ summary. The lookup uses its physical Record and handler slot. Use
 location value and `snapshot.location_set(guid)` to inspect an entire set.
 Call `snapshot.item_reward(row, link)` for the item rewards referenced by that
 summary. The shared table resolves the reward's entity reference, amount, outcome
-flags and delivery settings. The [CLI response](cli-json.md#board-candidates)
+flags and delivery settings. The default [CLI response](cli-json.md#board-candidates)
 serializes the same snapshot.
 
+For an unassessed SDK read, call
+`parsed.values_only().with_board_candidates(selection, cancel, inspect)`.
+Resolve the indices in `notice`, `career` and `unassigned_career` against
+`values.summaries.rows`. Use the lookups on `values.summaries` for linked
+records. The physical selection applies only to boards. Read `board_selection`
+and `summaries.selection` separately for observed omissions. The version 2
+CLI report exposes these under `selection.boards` and `selection.contracts`.
+
 ### Installed mission board and contract scope queries
+
+The parsed `values_only()` view accepts `with_factions`, `with_faction_identities`
+and `with_contract_scopes` with the same physical selections as checked reads.
+It keeps public names, protected text, duplicate owners and partial field states.
+Physical selection diagnostics remain available. These results carry no
+assessment of field origins or dependency completeness.
 
 The independent `location_vocabulary::with_contract_scopes` query reads
 `definitions.contractScopes` by original Record selection. On Windows AMD64,
@@ -2609,6 +3443,13 @@ Record links retain header evidence. The query reads the admitted policy
 bodies and requested locales and reports unreadable candidates through
 `coverage`. Copy any values needed beyond the callback, and publish changes
 after the query succeeds.
+
+For a preview, `parsed.values_only().with_item_recovery(selection, cancel, inspect)`
+returns `RecordValues` with zero or one `item_recovery::ItemRecovery` row.
+The row groups `economy`, `overrides` and `policy` from the same first readable
+Record. Use `game_text(reference)` on the result for its notification texts.
+`selection` retains unreadable candidates. The fields remain `unassessed`,
+so use the checked query for publication decisions.
 
 ### Installed Item Recovery verification
 
@@ -2978,6 +3819,23 @@ This query uses the selected process Records, with original referenced target
 headers where applicable. The snapshot's Record coverage distinguishes unreadable
 bodies or incomplete fields in that selection.
 
+The callback of `parsed.values_only().with_dismantle_processes(selection, cancel, inspect)`
+receives `RecordValues` with original time units, converted seconds and physical selection
+failures. Field origins and dependency coverage are unassessed.
+
+## Interpreted crafting values
+
+For a standalone DataForge, call
+`p4kx_export::read_crafting_values_only(&forge, filter, cancel)` to read the
+same interpreted crafting data as `read_crafting` without the optional field
+walk, source diagnostics or dependency assessment. `CraftingValues.data`
+keeps the selected tiers, pool and reward relationships, quality data,
+failures and warnings. Its enclosing result carries `unassessed`.
+
+For individual canonical datasets, use the corresponding method on
+`parsed.values_only()`. The standalone read does not issue a Catalog
+receipt or prove that the selected dependencies are complete.
+
 ## Original crafting-global configuration
 
 `catalog_queries::crafting::with_global_params` and `with_global_params_from` return borrowed
@@ -2985,6 +3843,10 @@ bodies or incomplete fields in that selection.
 methods are named `with_crafting_global_params`. Each uses the same original reader as
 `configurations.craftingGlobal`; no complete Catalog, Blueprint, resource body or localization
 payload is prepared. A session's unrelated language policy is ignored.
+
+Use `parsed.values_only().with_crafting_global_params(selection, cancel, inspect)` to
+receive `RecordValues` with the same default and exclusion slots and physical selection
+diagnostics. This mode skips the rule evidence and field completeness checks.
 
 `All`, `Guid` and `RecordIndex` select original physical owners. GUID selection retains every
 physical alias. Rows keep canonical textual-GUID/physical-index ordering and expose their complete
@@ -3309,6 +4171,14 @@ The query checks structures and only resolves the selected root and its reached
 configuration roles. Docked ships can be queried independently. The host keeps
 the docking occurrence and any attached resource components it uses.
 
+On `parsed.values_only()`, `read_resource_topology_placements` returns
+`ResourceTopologyPlacementValues`. Inspect `root_state`, `selection` and
+`resolution_error` to distinguish an empty Loadout from a failed read.
+`declaration_failures` lists observed errors by Record and declaration role.
+The three tables preserve physical port paths, candidate order, room bindings
+and docked vehicle boundaries. Even an unoccupied node carries an explicit
+unassessed status. Only a checked read can establish dependency coverage.
+
 On installed PTU `13340069`, the Windows AMD64 debug verifier
 `c2cd86b214ed356ca860c115365f01e86680675d` matched both independently
 selected Ship roots against their original declarations and scoped Full
@@ -3440,6 +4310,14 @@ spare capacity. Resolver reads can still evict trees and reread them. Dependency
 diagnostics include file dependencies and alignment coverage. The visit releases
 each resolved row before resolving the next owner.
 
+Item declaration inspection stays serial by default, including during parallel
+owner resolution. On a parsed session, use
+`visit_loadout_owners_with_parallel_survey(selection, window, cancel, visit)`
+to parallelize inspection as well. This opt-in caps the survey at the smaller
+of the requested window, available workers and eight builders. Measure the
+complete refresh when other queries share the same workers. A shorter survey
+can increase CPU time and delay other readers.
+
 For bulk refreshes, `visit_loadout_owners_parallel(selection, window, cancel, visit)`
 resolves a bounded group of owners on the current Rayon pool. Both session views
 and the standalone `equipment` functions (including the `_from` variant) accept
@@ -3473,6 +4351,23 @@ or `visit_loadout_owners_from`. The ordinary Catalog selection is available thro
 no ports carries its identity and succeeds without a row. An admitted owner
 with a failed resolution can supply diagnostics without a row. Docked vehicles
 retain their root occurrence and can be visited independently.
+
+On `parsed.values_only()`, `read_loadouts` returns `LoadoutValues` with
+`rows` and a `LoadoutValueSummary`. The same view offers `visit_loadouts`,
+`visit_loadout_owners`, `visit_loadout_owners_parallel` and
+`visit_loadout_owners_with_parallel_survey` with the same selections,
+ordering, bounded windows and cancellation as checked visits. Each callback
+receives a `LoadoutValueOwner`. Use `resolution_error` to distinguish a
+failed root from an admitted Item without ports. `issues()` also reports
+issues on owners without a row. The terminal summary retains physical
+`selection` diagnostics, including malformed Item declarations under
+`selection.incomplete_fields`, missing batch indices, failed root indices and
+the number of owners reporting issues.
+
+The values-only view preserves nested ports, physical configuration links,
+authored empty lists and unresolved targets. Field origins and dependency
+coverage are unassessed even on empty results. Use the checked methods
+directly on the parsed session when a consumer needs these assessments.
 
 The terminal `LoadoutVisitSummary.owners_with_incomplete_dependencies` counts
 physical owners for which `owner.dependencies.is_complete()` returned false.
@@ -3631,6 +4526,23 @@ staged until the visitor returns success if a callback error, cancellation or Ar
 must preserve the previous output. `All` selects admitted Catalog Items. `Guid` keeps every
 admitted physical occurrence of the requested GUID. `RecordIndex` addresses one owner.
 
+Use `parsed.values_only().with_weapon_sources(record_index, cancel, inspect)` or
+`parsed.values_only().visit_weapon_sources(selection, cancel, visit)` when the caller
+needs the same action slots, ammunition bindings and immediate mounted containers
+without field origins or a completeness assessment. The visitor borrows one owner's
+`EquipmentValues` at a time and returns an `EquipmentValueSummary`. It keeps physical
+order, repeated GUIDs and unreadable Record indices. A readable Item selected by exact
+index still reaches the callback when its rows are empty.
+
+Both results report `evidence` as `unassessed` and omit `defaultAttachmentsComplete`.
+Observed placement failures remain in `unplacedAttachments`. For example, an unreadable
+component pointer on the mounted magazine prevents the query from treating a readable
+container as unique. If `recover(true)` leaves the Archive directory incomplete, a
+checked query can add an anonymous `unreadable` entry for missing coverage alone. The
+values-only query omits that coverage entry and retains the observed mounts. Use a
+checked query to establish attachment coverage or inspect encryption markers. Publish
+results only after the outer query succeeds.
+
 The full visitor ran in fresh Windows AMD64 processes without opening a Normal Catalog.
 The measured verifier executable had SHA-256
 `b582efebce5f6bf1f6040e53946ea38e64dd184f1a57a1597c8f6184bbca2676`.
@@ -3707,6 +4619,16 @@ resolves to a readable definition, even if the owner has no projectile action. I
 body cannot be read, the route remains available and `dependency_coverage.unreadable_bodies`
 identifies the failed physical Record. The resolution-only query skips the definition
 read. For a GUID alias, DataForge determines the physical target of the original reference.
+
+For values without field origins, call `with_weapon_magazine_resolutions`,
+`with_weapon_magazine_dependencies`, `with_projectile_ammo` or
+`with_weapon_combat_bases` on `parsed.values_only()` with the same arguments.
+The same view offers `visit_weapon_magazine_resolutions`, `visit_projectile_ammo`
+and `visit_weapon_combat_bases` in physical Item order, including empty callbacks.
+Each callback receives `EquipmentValues`. A dependency-bearing owner supplies
+`ValueSelection` in `dependency_coverage`, retaining physical body failures.
+The values and visit summaries are unassessed. Use checked queries to assess
+field completeness or establish publication eligibility.
 
 Verify the primary magazine SDK against one original own container and one
 original linked magazine without generating a Catalog. Set `P4KX_DATA_P4K_B`
@@ -3877,6 +4799,20 @@ The graph query can read Player sources when the selected Catalog would omit the
 graph because no personal-weapon attachment was admitted. Candidate playback and
 weapon matching belong to the separate Item-scoped query.
 
+For values alone, call `with_weapon_animation_candidates`,
+`visit_weapon_animation_candidates` or `with_player_weapon_animation_sources`
+on `parsed.values_only()`. These calls retain physical Entry identities, verified
+XML reads, option coordinates and declaration matching. The graph still reports
+each link's target and read state. A tag or fragment scope's `coverage` value
+describes the declarations used for matching. All three results list failed
+physical Entry operations in `failed_entries`. Candidate results also report Item selection
+failures and the Player read state when the graph was needed.
+
+The results and their fields carry `evidence: unassessed`. Use the checked
+queries to assess encryption and coverage before drawing conclusions about
+missing data or publishing a result. A successful values-only visit cannot
+establish that every dependency was readable.
+
 ### Installed graph parity
 
 The Windows AMD64 release-build verifier at `a1c96cda4693` matched the eight
@@ -3899,6 +4835,25 @@ matched the historical Full Catalog's Player, seven arrays, values and markers.
 It took 98.31 s and peaked at 1,849,450,496 private bytes. The SDK inventory
 was empty. The private cold receipt SHA-256 was
 `ff97c5a5da7b00ef2304f13ea2475ee0b9b8bcebc326f75c05b992155b8ac5028`.
+
+## Values-only recoil and animation definitions
+
+Call the following methods on `parsed.values_only()` with the same
+`(selection, cancel, inspect)` arguments as the checked queries.
+
+- `with_weapon_recoil_definitions` reads action recoil settings.
+- `with_weapon_procedural_animations` and `with_weapon_procedural_clips` read
+  animation setups and clip fields.
+- `with_actor_procedural_recoil_configs` and `with_actor_procedural_recoil_modifiers`
+  read actor setups and modifier fields.
+
+The callback receives `equipment::ComponentValues`. Its `rows` preserve
+physical GUID aliases, setup order, field states and resolved target indices.
+A setup read leaves the linked clip or modifier body unopened. Select the
+target with `CatalogRecordSelection::RecordIndex` to read it separately.
+Check `availability` and `selection` for declaration presence and unreadable
+Records. The result and its fields report `unassessed`. Use the checked
+queries below for encryption markers and field coverage.
 
 ## Weapon recoil definitions
 
@@ -4012,6 +4967,10 @@ registered Starmap locations, their flags and explicit storage redirects.
 `owner.location_index().resolve(guid)` follows the declared links within one
 owner. Reuse the index for multiple locations. Actual freight elevator access
 and additional shared inventories require gameplay evidence.
+Use `parsed.values_only().with_location_inventories(selection, cancel, inspect)`
+for the same registration and redirect slots without a field assessment.
+The `LocationInventoryValues` result retains the requested `scope` and
+physical `selection` diagnostics. Its rows support the same `location_index()`.
 See [freight elevator messages](catalog-location-inventories.md#freight-elevator-messages)
 for reusable language lookups, the configured capacity join and transfer limits.
 
@@ -4036,7 +4995,31 @@ session's language policy. It reports family availability, selected Record cover
 and encryption markers. References can consult the original target headers.
 The only payloads read are the selected Record bodies and the requested localization. A parsed session reuses the opened DataForge across repeated selections.
 
+Use `parsed.values_only().with_starmap_definitions(selection, cancel, inspect)`
+for a `StarmapDefinitionValues` callback. It preserves all five families,
+physical aliases, language policy, local texts and observed field issues
+under `selection`. Empty selections and marker configurations skip localization.
+
+`parsed.values_only().read_navigation_targets(targets, cancel)` follows
+the requested GUIDs and their direct object types without localization.
+On `NavigationTargetValues`, `candidates(guid)` returns `None` for an unqueried
+GUID and an empty slice for a query with no observed match. Each candidate
+reports `unassessed`, including excluded, unrelated and unreadable Records.
+Both methods leave the checked view on `parsed` unchanged.
+
 ## Starmap object placement
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` with
+`read_starmap_object_placement(record_index, budget, cancel)` or
+`read_starmap_object_placements(selection, budget, cancel)` to omit
+attribution and dependency coverage. Both retain physical Record selection,
+world positions, radius states and ambiguous placements. Identical names
+can share storage across visits to the same physical Child.
+
+Check `selection` for Record failures and `traversal` for route failures.
+A failed descriptor or an exhausted route budget can change the winner,
+so the query withholds the affected traversal's rows. The evidence status
+remains `unassessed` even if the traversal encountered no failures.
 
 For several objects, call `starmap::read_starmap_object_placements` with the
 Archive, a `CatalogRecordSelection`, the traversal budget and cancellation
@@ -4067,6 +5050,18 @@ The row retains its physical identifiers, sourced states and game markers. Its s
 is empty.
 
 ## Jump endpoint inventory
+
+For an explicitly unassessed read, use
+`catalog_queries::ArchiveValuesOnly::new(&archive).read_jump_inventory(budget, cancel)`.
+`JumpInventoryValues` keeps repeated endpoint occurrences, operating
+configurations and candidate identities. Check `record_classification_failed`,
+the container and Child counts, and `failed_entries`. Repeated references to
+the same failed physical operation share one diagnostic. These observations
+cannot establish that a connection is absent.
+
+For a positive shared source Child limit, both standalone reads process each
+frontier in physical Entry order. A placement allowance applies separately to
+each system. Neither allowance changes the output order.
 
 Use `starmap::read_jump_inventory` for `placements.jumpEndpoints` and
 `projections.jumpConnections`. It keeps each physical endpoint in canonical system and
@@ -4452,6 +5447,24 @@ coverage. The Full Catalog retains the contributing input references.
 The exact `read_paint_compatibility` query stays available for single-owner
 lookup and detects ambiguous GUIDs.
 
+On `parsed.values_only()`, use `read_paint_compatibility` for one physical
+Paint or a unique GUID. Use `visit_paint_compatibility` for a Record selection
+and `visit_paint_links` for vehicle, logo or palette filters. All three retain
+the original Paint and Ship positions, Tag matching, effective XML modifications
+and ordered geometry slots. Each value carries `unassessed`. The fleet report
+lists observed failures and is absent when selection required no fleet read.
+
+An exact lookup with several matching Paint owners returns their indices
+without choosing a row. Unreadable attachment prefixes, types or Paint tags
+prevent an exact row for that owner. `failed_paint_inputs` lists the physical
+Item indices affected, including rejected owners. A visit can still return a
+provisional Paint with a readable type and its observed fits.
+
+`fleet.failed_vehicles` includes the physical Ship indices of unreadable
+`vehicleDefinition` or `modification` selectors. Record ports remain usable,
+as do base XML ports when the modification is unreadable. Use the checked
+query to establish absence, encryption status or complete compatibility.
+
 The installed release checks use `installed_paint_visitor_matches_complete_catalog`
 with a completed same-Build Normal Full Catalog and its exact
 `P4KX_PAINT_VISITOR_CATALOG_PRODUCER_REVISION`. The verifier checks every Paint
@@ -4491,6 +5504,11 @@ Faction bodies. Completion pointers, BlueprintPool targets and periodic scenario
 retain their authored structure or target headers without opening target Records for those links.
 Check selection and field coverage before interpreting an empty response.
 
+Use `parsed.values_only().with_contract_scenarios(selection, cancel, inspect)`
+for the same physical rows, tier order and reached Faction links without
+field assessment. The result retains physical failures in `selection` and
+reports `EvidenceStatus::Unassessed`.
+
 ## Facility placements from a Loadout
 
 Use `equipment::read_loadout_facility_placements`, its decoded-Entry form or the equivalent
@@ -4507,6 +5525,40 @@ its Loadout state and dependency coverage, including for empty and unreadable Lo
 Each Ship is resolved once and shared configuration dependencies are reused within that owner.
 Use the decoded-Entry form or the equivalent session and parsed-view methods to reuse
 inputs. Check terminal coverage before committing callback output.
+
+### Values-only facility reads
+
+Use `parsed.values_only()` with the same physical Ship selector and cancellation
+token as the checked reads. For a fleet visit, supply the token and a fallible
+callback. The visitor delivers one `FacilityPlacementValues` per admitted Ship
+in canonical Loadout order, including empty owners and failed resolutions.
+
+| Read | Fleet visit | Scope |
+| --- | --- | --- |
+| `read_loadout_facility_placements` | `visit_loadout_facility_placements` | Loadout ports only |
+| `read_facility_interior_placements` | `visit_facility_interior_placements` | Direct and attached rooms |
+| `read_ship_facility_placements` | `visit_ship_facility_placements` | Loadout ports followed by rooms |
+| `read_facility_interior_coverage` | — | Room declarations and findings without model helpers |
+
+Placement results expose `rows()`, `availability` and `configuration_read_failures`.
+Their `coverage` and the coverage-only result share `FacilityInteriorCoverageValues`.
+Inspect `scope`, `ship_record_index`, `root_state`, `loadout_state`, `loadout_selection`,
+`resolution_error`, `loadout_issues` and `room_read_failures` there. The room
+`rows()` retain physical occurrences and traversal findings. Both accessors borrow
+the rows to keep unassessed data separate from checked receipts. The Loadout-only
+scope leaves room rows empty because it does not open rooms. The failure lists
+retain unreadable Records and malformed component slots alongside any usable
+siblings. A recovered directory can leave `loadout_state` unreadable for an
+absent root when rooms are requested. Loadout-only reads keep it absent.
+
+`FacilityValueSummary` reports delivered counts, fleet selection, failed
+roots and owners with resolver issues. Each result carries `unassessed`
+evidence even when no rows were returned. The SDK serializes root resolution
+errors by kind. Only the checked view can establish dependency completeness
+or supply the version 1 ship facilities response. The separate version 2
+CLI report serializes `FacilityPlacementValues` with unassessed evidence.
+
+### Checking Loadout placements
 
 For complete-visit acceptance, run the ignored tests
 `installed_all_loadout_facility_placements_cold_visit` and
@@ -4570,7 +5622,7 @@ per ship. Both also have decoded-entry, session and parsed-session forms.
 Each query resolves the selected Loadout once and follows the declared rooms.
 The snapshot carries Loadout rows first, then direct and attached SOC placements.
 The ordinary Loadout query never needs this room traversal.
-Serializing the snapshot produces the [ship facilities CLI response](cli-json.md#ship-facilities).
+Serializing the snapshot produces the default [ship facilities CLI response](cli-json.md#ship-facilities).
 
 * Iterate `row.facilities()` to obtain each `(FacilityKind, ComponentOwner)`
   link. Select `Crafter`, `ControlPanel` or `TransportGatewayControlPanel` as
@@ -4748,6 +5800,16 @@ Use the decoded-Entry form or the equivalent session and parsed-view methods
 to reuse inputs. Check the final count and Ship admission coverage before
 committing staged results. Cancellation or a callback error stops the visit.
 
+Use `parsed.values_only().read_installed_configurations` for one physical Ship or
+`parsed.values_only().visit_installed_configurations` for the fleet when you need
+the links alone. Both preserve Loadout order, repeated positions and original
+component ordinals. Check `loadout_state`, `resolution_error` and `loadout_issues`.
+The lists `unreadable_configuration_headers` and `unreadable_configuration_bodies`
+identify physical Records and component families, including failed reads with
+recoverable siblings. The fleet summary carries Ship selection failures and
+failed roots. Field origins and dependency completeness remain unassessed.
+Use the checked methods when those guarantees matter.
+
 A cold query on installed PTU `13260598` matched the twelve independently
 nominated Flight rows. It completed in 14.623 s with 1,114,664,960 peak private
 bytes and 1,032,646,656 peak working-set bytes. The witness retains the original
@@ -4915,6 +5977,13 @@ Use `crafting::read_crafter_hosts` or the decoded-Entry, session or parsed-view 
 and mount projector serve both the full Catalog and this query. The query reads the selected
 ship's Loadout plus relevant resolver dependencies and attached station candidates. Each physical
 target is checked once. Repeated mounts retain distinct sourced positions in their original order.
+
+On `parsed.values_only()`, use `with_crafters(selection, cancel, inspect)` for
+`RecordValues` or `read_crafter_hosts(ship_record_index, cancel)` for
+`CrafterHostValues`. Both retain physical selection failures and report unassessed evidence.
+The host query resolves one ship, preserves the host state and groups all mount positions
+by physical station. It skips resolver coverage and field attribution. Empty results cannot
+certify that a ship has no station.
 
 A present host state with an empty row list means the selected Loadout resolved. Check
 `loadout_coverage`, `crafter_coverage` and the resolver dependencies before treating the list as

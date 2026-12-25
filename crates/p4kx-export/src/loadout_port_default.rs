@@ -3,7 +3,9 @@
 
 use std::sync::OnceLock;
 
-use p4kx_extraction::{FieldOrigin, ProvenanceMode, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, FieldOrigin, ProvenanceMode, SourceUses, SourceValue, SourcedValue,
+};
 
 use super::{LoadoutPort, LoadoutPortOrigins, PortType};
 use crate::guid_text::CatalogGuid;
@@ -21,9 +23,18 @@ struct UnobservedPortFields {
 }
 
 impl UnobservedPortFields {
-    fn with_mode(mode: ProvenanceMode) -> Self {
+    fn for_origin(origin: &FieldOrigin) -> Self {
         static MARKERS: OnceLock<UnobservedPortFields> = OnceLock::new();
         static FULL: OnceLock<UnobservedPortFields> = OnceLock::new();
+        static VALUES: OnceLock<UnobservedPortFields> = OnceLock::new();
+        if origin.evidence_mode() == EvidenceMode::ValuesOnly {
+            return VALUES
+                .get_or_init(|| {
+                    Self::from_sources(&SourceUses::for_field_projection(EvidenceMode::ValuesOnly))
+                })
+                .clone();
+        }
+        let mode = origin.provenance_mode();
         match mode {
             ProvenanceMode::MarkersOnly => MARKERS.get_or_init(|| Self::new(mode)).clone(),
             ProvenanceMode::Full => FULL.get_or_init(|| Self::new(mode)).clone(),
@@ -32,7 +43,10 @@ impl UnobservedPortFields {
     }
 
     fn new(mode: ProvenanceMode) -> Self {
-        let uses = SourceUses::with_provenance_mode(mode);
+        Self::from_sources(&SourceUses::with_provenance_mode(mode))
+    }
+
+    fn from_sources(uses: &SourceUses) -> Self {
         Self {
             size: uses.value(SourceValue::Absent, &[], false),
             words: uses.value(SourceValue::Absent, &[], false),
@@ -55,7 +69,7 @@ impl LoadoutPort {
             visibility,
             types,
             docked_vehicle,
-        } = UnobservedPortFields::with_mode(name.origin().provenance_mode());
+        } = UnobservedPortFields::for_origin(name.origin());
         Self {
             name,
             name_proof: None,

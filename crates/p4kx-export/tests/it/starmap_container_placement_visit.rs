@@ -19,6 +19,9 @@ use visit_fixture::{Captured, SECOND};
 #[path = "starmap_container_visit_fixture.rs"]
 mod visit_fixture;
 
+#[path = "starmap_placement_values.rs"]
+mod values;
+
 const INSTANCES: &str = "/placements/containerInstances/rows";
 const UNRESOLVED: &str = "/placements/unresolvedContainerLinks/rows";
 

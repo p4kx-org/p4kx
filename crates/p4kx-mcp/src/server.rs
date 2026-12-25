@@ -43,7 +43,10 @@ texture as a PNG image, mtl_summary the materials of a .mtl and entity_loadout t
 tree of an Entity. The audio tools \
 (search_audio_triggers, get_entity_sounds, resolve_audio_trigger, list_soundbank_wems, list_soundbank_objects, \
 get_wem_info, get_audio_excerpt) follow the Wwise chain from an Entity's trigger through events and soundbanks to \
-WEMs; only get_audio_excerpt returns audio, a short WAV. P4KX is an unofficial Star Citizen fan \
+WEMs; only get_audio_excerpt returns audio, a short WAV. Each tool accepts evidence: checked \
+(default) or valuesOnly. Values-only results omit optional origins and report evidence: unassessed. \
+They establish neither completeness nor encryption status. Keep the same choice across pages. \
+Channel discovery reports originApplicability: notApplicable. P4KX is an unofficial Star Citizen fan \
 project, not affiliated with the Cloud Imperium group of companies. Content these tools return \
 may be forwarded by the MCP client to third parties such as a cloud model provider; game texts \
 and media must not be redistributed.";
@@ -227,7 +230,12 @@ impl Server {
         Parameters(params): Parameters<ChannelsParams>,
     ) -> Result<Noted<ChannelsResult>, String> {
         self.run(move |state| {
-            let page = Page::new(&"list_channels", params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &"list_channels",
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let channels = state.locations.channels()?;
             Ok(ChannelsResult {
                 origin_applicability: OriginApplicability::NotApplicable,
@@ -260,7 +268,11 @@ impl Server {
     ) -> Result<Noted<ArchiveInfo>, String> {
         self.run(move |state| {
             let opened = state.archive(params.archive.as_deref())?;
-            entries::info(opened.archive(), &state.locations.public_patches())
+            entries::info(
+                opened.archive(),
+                &state.locations.public_patches(),
+                params.evidence,
+            )
         })
         .await
     }
@@ -288,7 +300,12 @@ impl Server {
             )?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("list_entries", opened.version(), folder);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let (place, inner) = opened.place(folder)?;
             entries::list(&place, inner, page)
         })
@@ -320,7 +337,12 @@ impl Server {
             .trim_end_matches(crate::container::SEPARATOR);
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("search_entries", opened.version(), filter, container);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             let place = if container.is_empty() {
                 crate::container::Place::Main(&opened)
             } else {

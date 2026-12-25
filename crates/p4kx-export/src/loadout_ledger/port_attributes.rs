@@ -320,11 +320,7 @@ pub(super) fn read_record_field<'scope, 'read, 'source, T>(
             complete: true,
         });
     };
-    let state = match fact.value() {
-        Value::Error(_) => SourceValue::Unreadable,
-        Value::Null => SourceValue::Null,
-        value => parse(value).map_or(SourceValue::Invalid, SourceValue::Present),
-    };
+    let state = port_field(fact.value(), parse);
     let (value, original, complete) = fact
         .bind(OriginalValuePart::Value, state, role, true)?
         .into_parts();
@@ -336,18 +332,29 @@ pub(super) fn read_record_field<'scope, 'read, 'source, T>(
     })
 }
 
-pub(super) const fn text<'source>(value: &Value<'source>) -> Option<&'source str> {
+pub(crate) fn port_field<T>(
+    value: &Value<'_>,
+    parse: impl FnOnce(&Value<'_>) -> Option<T>,
+) -> SourceValue<T> {
+    match value {
+        Value::Error(_) => SourceValue::Unreadable,
+        Value::Null => SourceValue::Null,
+        value => parse(value).map_or(SourceValue::Invalid, SourceValue::Present),
+    }
+}
+
+pub(crate) const fn text<'source>(value: &Value<'source>) -> Option<&'source str> {
     match value {
         Value::String(text) | Value::Locale(text) | Value::Enum(text) => Some(text),
         _ => None,
     }
 }
 
-pub(super) fn tag_words(value: &str) -> Vec<String> {
+pub(crate) fn tag_words(value: &str) -> Vec<String> {
     value.split_whitespace().map(str::to_owned).collect()
 }
 
-fn flag_words(value: &str) -> Vec<String> {
+pub(crate) fn flag_words(value: &str) -> Vec<String> {
     value
         .split_whitespace()
         .map(|word| word.trim_start_matches('$'))

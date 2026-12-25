@@ -15,6 +15,8 @@ use crate::{SourceInput, SourceScope, SourceUses, SourceValue};
 
 use super::{LocationView, RetainedLocation, StoredXmlSite};
 
+#[path = "source_physical_xml_location_tests.rs"]
+mod physical_xml_tests;
 #[path = "source_reference_subresource_tests.rs"]
 mod reference_subresource_tests;
 
@@ -327,6 +329,8 @@ fn full_xml_uses_keep_exact_ids_with_specialized_and_generic_storage() -> TestRe
     let uses = SourceUses::new();
     let scope = uses.observe(SourceInput::Unknown, InputScope::Payload)?;
     for (location, specialized) in [
+        (subresource("cryxmlAttribute", &[0, 64], "name"), true),
+        (subresource("textXmlElement", &[2, 1], "$children"), false),
         (subresource("xml", &[64], "$absent:@pos"), true),
         (subresource("xml", &[0, u64::MAX], "$text"), true),
         (subresource("xml", &[u64::MAX], "$name"), false),

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceValue, StructValue};
+use p4kx_extraction::StructValue;
 
 use crate::CatalogError;
-use crate::catalog_read::{CatalogFields, CatalogRecordContext};
+use crate::catalog_read::CatalogRecordContext;
 use crate::quality_source_read;
 use crate::resource_property_contract::{
     ResourceCraftingData, ResourceProperty, ResourcePropertyPayload, ResourceVolatility,
@@ -18,9 +18,9 @@ pub(crate) fn read<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<ResourceProperty<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let name = fields.text("name", notes)?;
     let payload = match source.type_name() {
         "ResourceTypeProperties" => {
@@ -46,10 +46,7 @@ pub(crate) fn read<'f>(
     Ok(ResourceProperty {
         source_type: fields.source_type()?,
         name,
-        payload: payload.map_or_else(
-            || fields.unsupported(notes),
-            |payload| context.selector(&format!("{path}.$type"), SourceValue::Present(payload)),
-        )?,
+        payload: resource_value_read::payload(&fields, payload, notes)?,
     })
 }
 
@@ -58,9 +55,9 @@ fn crafting<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<ResourceCraftingData<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     fields.check_observed(
         &[
             "name",

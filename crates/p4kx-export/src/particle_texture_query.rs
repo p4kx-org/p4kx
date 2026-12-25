@@ -13,7 +13,7 @@ use super::{ParticleLibrary, ParticleLibraryElement, SourcedXmlAttribute};
 pub struct ParticleTexture<'a> {
     /// Physical node with its parent index.
     pub node: &'a ParticleLibraryElement,
-    /// Attribute in source order with its original spelling and encryption marker.
+    /// Attribute in source order with its original spelling and the query's evidence status.
     pub attribute: &'a SourcedXmlAttribute,
 }
 

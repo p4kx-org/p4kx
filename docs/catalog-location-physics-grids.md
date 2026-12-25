@@ -43,5 +43,13 @@ with the admitted main descriptor is `selectorMismatch`. The
 `read` status and a sourced `present: false` prove absence within that
 exact readable descriptor.
 
-Both SDK queries return the physical identifiers, sourced states and game
-markers. Their source and use registers are empty.
+Both checked SDK queries return the physical identifiers, sourced states and
+game markers. Their source and use registers are empty.
+
+For an observed grid without field attribution, use
+`catalog_queries::ArchiveValuesOnly::new(archive).read_location_physics_descriptor(selection, cancel)`.
+Both original Entry ordinals still have to match. The result retains the
+descriptor status, the presence field and the physical voxel selections.
+Each sourced field and the result report `unassessed`. The same view returns
+distinct physical grids from `read_container_placements` and
+`visit_location_placements` without certifying table coverage.

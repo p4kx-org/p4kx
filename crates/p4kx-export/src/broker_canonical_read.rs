@@ -63,7 +63,7 @@ pub(crate) fn read<'source>(
     let input = sources.projection.original();
     let scope = input.record_scope(record, tree)?;
     let fields = OriginalFlowFields::read(&scope, cancel)?;
-    let admission = RecordObservation::capture(input, record)?;
+    let admission = RecordObservation::project(input, record)?;
     let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
     let PreparedOwner {
         plan,
@@ -81,7 +81,7 @@ pub(crate) fn read<'source>(
     let mut spawns = TemplateSpawns::new(&fields);
     let root = root_spawns(&mut spawns, &references, &tags, &environment, &context)
         .err()
-        .map(|error| failed(&admission, error))
+        .map(|error| failed(input, &admission, error))
         .transpose()?;
     let PreparedFlow { meanings, failure } = crate::template_meanings::prepare(
         &members,
@@ -93,6 +93,7 @@ pub(crate) fn read<'source>(
     let projected = match (root, failure) {
         (Some(error), _) => Err(error),
         (None, Some(error)) => Err(Box::new(BrokerProjectionFailure::read(
+            input,
             &admission,
             error.as_ref(),
         )?)),
@@ -106,7 +107,7 @@ pub(crate) fn read<'source>(
             sources.rewards,
         ) {
             Ok(projection) => Ok(projection),
-            Err(error) => Err(failed(&admission, error)?),
+            Err(error) => Err(failed(input, &admission, error)?),
         },
     };
     emit(
@@ -168,12 +169,14 @@ fn root_spawns<'fields, 'scope, 'read, 'source>(
 }
 
 fn failed<'source>(
+    input: &OriginalCatalogInput<'_, '_>,
     admission: &RecordObservation<'_, 'source>,
     error: ReadError,
 ) -> Result<Box<BrokerProjectionFailure<'source>>, CatalogError> {
     match error.downcast::<CatalogError>() {
         Ok(error) => Err(*error),
         Err(error) => Ok(Box::new(BrokerProjectionFailure::read(
+            input,
             admission,
             error.as_ref(),
         )?)),

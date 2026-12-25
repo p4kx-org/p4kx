@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::Guid;
+use p4kx_extraction::{Guid, SourceValue};
 
 use crate::starmap_containers::proof::PlacementProof;
 
@@ -12,9 +12,10 @@ use crate::starmap_containers::proof::PlacementProof;
 pub(crate) struct Placement {
     pub(crate) system: Arc<str>,
     pub(crate) position: [f64; 3],
-    pub(crate) entity_name: String,
+    pub(crate) entity_name: Arc<str>,
     pub(crate) placed_under: Option<Guid>,
-    pub(crate) proof: PlacementProof,
+    pub(crate) planet_radius: SourceValue<f64>,
+    pub(crate) proof: Option<PlacementProof>,
 }
 
 /// What reading the system containers found, besides the placements.

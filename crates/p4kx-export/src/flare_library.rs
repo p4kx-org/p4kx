@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{Archive, CancelToken, Entry, Filter};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Filter};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -96,7 +96,10 @@ pub(crate) fn visit(
     ledger: &mut ExportLedger,
     mut emit: impl FnMut(FlareLibrary) -> Result<(), CatalogError>,
 ) -> Result<DatasetAvailability, CatalogError> {
-    ledger.inventory(KIND);
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        ledger.inventory(KIND);
+    }
     let mut available = false;
     let mut unknown = export_archive_health::inventory(archive).is_some();
     let mut resolver = Resolver::new(archive, capture, selection.cancel);
@@ -129,10 +132,14 @@ pub(crate) fn visit(
             Observation::Projected(library) => {
                 emit(library)?;
                 available = true;
-                source.record(ledger, KIND, SourceDisposition::Projected);
+                if checked {
+                    source.record(ledger, KIND, SourceDisposition::Projected);
+                }
             }
             Observation::OtherRoot => {
-                source.record(ledger, KIND, SourceDisposition::SkippedAfterRead);
+                if checked {
+                    source.record(ledger, KIND, SourceDisposition::SkippedAfterRead);
+                }
             }
             Observation::Failed(disposition, code) => {
                 unknown = true;
@@ -145,13 +152,7 @@ pub(crate) fn visit(
             }
         }
     }
-    Ok(if available {
-        DatasetAvailability::Available
-    } else if unknown {
-        DatasetAvailability::Unavailable
-    } else {
-        DatasetAvailability::Absent
-    })
+    Ok(DatasetAvailability::from_observation(!unknown, available))
 }
 
 enum Observation {

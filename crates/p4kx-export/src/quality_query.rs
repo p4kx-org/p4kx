@@ -15,6 +15,8 @@ mod read;
 mod rows;
 #[path = "quality_query_snapshot.rs"]
 mod snapshot;
+#[path = "quality_query_values.rs"]
+mod values;
 
 pub use super::{CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability};
 pub use crate::canonical_record_header::CanonicalRecordHeader;

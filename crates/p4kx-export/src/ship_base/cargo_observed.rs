@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use p4kx_assembly::{EntityNode, LoadoutEntry};
 use p4kx_extraction::{
-    FieldOrigin, Record, RecordTree, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
+    FieldOrigin, Record, RecordTree, SharedFieldOrigin, SourceUseRef, SourceUseRole, SourceValue,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -22,7 +23,7 @@ use crate::catalog_v3::cargo_source;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
-use crate::ship_base::{Cargo, CargoGrid};
+use crate::ship_base::{Cargo, CargoByUse, CargoGrid};
 use crate::{CatalogError, ExportAccountingError};
 pub use cargo_mount_source::ShipCargoMountSource;
 
@@ -32,6 +33,7 @@ pub use cargo_mount_source::ShipCargoMountSource;
 #[schemars(transform = every_field_required)]
 pub struct ShipCargoSource {
     scu: SourcedValue<f64>,
+    by_use: CargoByUse,
     scu_complete: bool,
     grids_with_issue: SourcedValue<u64>,
     unresolved_loadout: bool,
@@ -43,7 +45,7 @@ pub struct ShipCargoSource {
 
 #[derive(Debug)]
 pub(in crate::ship_base) struct CargoCellInputs {
-    pub(in crate::ship_base) membership: FieldOrigin,
+    pub(in crate::ship_base) membership: SharedFieldOrigin,
     pub(in crate::ship_base) visited: usize,
     pub(in crate::ship_base) admission_attempts: Vec<SourceUseRef>,
 }
@@ -53,7 +55,13 @@ impl ShipCargoSource {
         self.cells.as_deref()
     }
 
-    /// Borrows the known SCU total and its observed positive contributors.
+    /// Borrows the disjoint freight, crafting and mining capacities.
+    #[must_use]
+    pub const fn by_use(&self) -> &CargoByUse {
+        &self.by_use
+    }
+
+    /// Borrows the installed SCU total, including dedicated storage.
     #[must_use]
     pub const fn scu(&self) -> &SourcedValue<f64> {
         &self.scu
@@ -122,14 +130,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             Ok(index) => self.root = Some(index),
             Err(error) => self.error = Some(error),
         }
-        self.unresolved_loadout = unresolved(root);
-        self.unresolved_cargo = self.unresolved_loadout;
-        for entry in entries {
-            if entry.entity().is_none_or(unresolved) {
-                self.unresolved_loadout = true;
-                self.unresolved_cargo |= entry.entity().is_some() || declared_cargo_port(entry);
-            }
-        }
+        (self.unresolved_loadout, self.unresolved_cargo) = unresolved_ports(root, entries);
     }
 
     fn root_index(
@@ -248,40 +249,44 @@ impl<'read, 'source> Observation<'read, 'source> {
         }
         let (input, _) = self.capture.cargo_context()?;
         let uses = &input.origins().uses;
-        let membership = self.root_membership(membership)?;
-        let cells = if self.capture.observes_standalone_loadout() {
-            let membership = uses
-                .origin_with_origins(std::iter::once(&membership).chain(&self.admissions), true)?;
-            Some(Box::new(CargoCellInputs {
-                membership,
-                visited: self.cells_visited,
-                admission_attempts: self.admission_attempts,
-            }))
-        } else {
-            None
-        };
-        let mut origins = vec![&membership];
-        origins.extend(&self.admissions);
-        for mount in &self.mounts {
-            origins.extend([
+        let root = self.root_membership(membership)?;
+        let membership =
+            uses.shared_origin_with_origins(std::iter::once(&root).chain(&self.admissions), true)?;
+        drop((root, self.admissions));
+        let capacities = self.mounts.iter().flat_map(|mount| {
+            [
                 mount.attachment.target_record_index().origin(),
                 mount.storage.origin(),
                 mount.inventory_record_index.origin(),
                 mount.capacity_scu.origin(),
-            ]);
-        }
-        let scu = uses.value_with_origins(
-            cargo
-                .scu
-                .map_or(SourceValue::Unreadable, SourceValue::Present),
-            &origins,
-        )?;
+            ]
+        });
         let issue_count = u64::try_from(cargo.grids_with_issue)
             .map_err(|_| ExportAccountingError::CounterOverflow)?;
+        let installed = uses.origin_with_shared_origins(&membership, capacities.clone(), true)?;
         let grids_with_issue =
-            uses.value_with_origins(SourceValue::Present(issue_count), &origins)?;
+            uses.value_with_origins(SourceValue::Present(issue_count), &[&installed])?;
+        let scu = match cargo.scu {
+            Some(amount) => grids_with_issue.map_ref(|_| amount),
+            None => {
+                uses.value_with_origins(SourceValue::Unreadable, &[grids_with_issue.origin()])?
+            }
+        };
+        let scu_complete = cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo;
+        let purposes = self.mounts.iter().map(|mount| mount.purpose().origin());
+        let split =
+            uses.origin_with_shared_origins(&membership, capacities.chain(purposes), true)?;
+        let by_use = CargoByUse::collect(uses, &split, scu_complete, &self.mounts)?;
+        let cells = self.capture.observes_standalone_loadout().then(|| {
+            Box::new(CargoCellInputs {
+                membership,
+                visited: self.cells_visited,
+                admission_attempts: self.admission_attempts,
+            })
+        });
         Ok(ShipCargoSource {
-            scu_complete: cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo,
+            scu_complete,
+            by_use,
             scu,
             grids_with_issue,
             mounts: self.mounts,
@@ -289,6 +294,18 @@ impl<'read, 'source> Observation<'read, 'source> {
             unresolved_loadout: self.unresolved_loadout,
         })
     }
+}
+
+pub(super) fn unresolved_ports(root: &EntityNode, entries: &[LoadoutEntry<'_>]) -> (bool, bool) {
+    let mut loadout = unresolved(root);
+    let mut cargo = loadout;
+    for entry in entries {
+        if entry.entity().is_none_or(unresolved) {
+            loadout = true;
+            cargo |= entry.entity().is_some() || declared_cargo_port(entry);
+        }
+    }
+    (loadout, cargo)
 }
 
 fn unresolved(node: &EntityNode) -> bool {
@@ -304,7 +321,7 @@ fn declared_cargo_port(entry: &LoadoutEntry<'_>) -> bool {
 }
 
 pub(super) fn capacity<'source>(
-    capture: &Capture<'_>,
+    capture: &Capture<'source>,
     record: &Record<'source>,
     tree: &RecordTree<'source>,
 ) -> Option<(MeasuredCapacity<'source>, CapacitySource)> {
@@ -344,6 +361,7 @@ pub(super) fn unreadable(capture: &Capture<'_>, record: &Record<'_>) -> Option<C
             None
         };
         Ok(CapacitySource {
+            storage: None,
             record_index: context.header_selector(
                 RecordHeaderField::RecordIndex,
                 SourceValue::Present(record.index()),

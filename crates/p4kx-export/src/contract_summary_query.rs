@@ -14,7 +14,7 @@ use super::{
     LocationQuery, LocationQueryLink, OfferedAt, ProjectedMissionText, QueryOutput, QueryRequest,
     ReputationGain, StandingRequirement, Stated,
 };
-use super::{plan, read, read_parsed};
+use super::{plan, read};
 use crate::CatalogError;
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
 use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries};
@@ -208,7 +208,10 @@ pub struct ContractSummaries<'source> {
 }
 
 impl<'source> ContractSummaries<'source> {
-    fn from_query(query: QueryOutput<'source>) -> Self {
+    pub(super) fn from_query(
+        query: QueryOutput<'source>,
+        source_inventory: SourceInventory,
+    ) -> Self {
         Self {
             build: query.build,
             availability: query.availability,
@@ -222,7 +225,7 @@ impl<'source> ContractSummaries<'source> {
             requested_languages: query.requested_languages,
             available_languages: query.available_languages,
             localization_notes: query.localization_notes,
-            source_inventory: query.source_inventory,
+            source_inventory,
             coverage: query.projected.coverage,
         }
     }
@@ -378,19 +381,12 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ContractSummaries<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            read_parsed(
-                archive,
-                entry,
-                forge,
-                QueryRequest {
-                    selection,
-                    retention: read::Retention::Summaries,
-                },
-                self.languages(),
-                cancel,
-                |query| inspect(ContractSummaries::from_query(query)),
-            )
+        let request = QueryRequest {
+            selection,
+            retention: read::Retention::Summaries,
+        };
+        request.project(self, cancel, |query, inventory| {
+            inspect(ContractSummaries::from_query(query, inventory))
         })
     }
 }

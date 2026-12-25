@@ -20,11 +20,9 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[path = "health_entry_xml_attribute.rs"]
 mod attribute;
-
-pub(crate) use attribute::XmlAttribute;
-
 #[path = "health_entry_xml_deferred.rs"]
 mod deferred;
+pub(crate) use attribute::XmlAttribute;
 pub(crate) use deferred::DeferredXmlNode;
 
 /// One original XML attribute occurrence.
@@ -166,6 +164,22 @@ impl<'read, 'capture, 'input> EntryXml<'read, 'capture, 'input> {
         Ok(())
     }
 
+    pub(crate) fn projected_attribute_at<'node>(
+        &self,
+        node: impl Node<'node>,
+        ordinal: usize,
+    ) -> Result<Option<AuthoredEntryPath>, CatalogError> {
+        if self.entry.collects_evidence() {
+            return self.attribute_at(node, ordinal);
+        }
+        let (node, _) = self.checked_node(node)?;
+        self.entry.check_frame(self.capture.frame_handle())?;
+        node.attributes()
+            .nth(ordinal)
+            .map(|(_, value)| AuthoredEntryPath::captured(self.capture, value, Vec::new()))
+            .transpose()
+    }
+
     pub(crate) fn attribute_at<'node>(
         &self,
         node: impl Node<'node>,
@@ -185,7 +199,7 @@ impl<'read, 'capture, 'input> EntryXml<'read, 'capture, 'input> {
         self.capture_at(location, value).map(Some)
     }
 
-    /// Returns all attribute occurrences in original order with exact source coordinates.
+    /// Returns all attribute occurrences in original order.
     pub(crate) fn sourced_attributes<'node>(
         &self,
         node: impl Node<'node>,
@@ -208,6 +222,10 @@ impl<'read, 'capture, 'input> EntryXml<'read, 'capture, 'input> {
         let sources = self.capture.source_uses();
         let complete = !self.is_lossy();
         let text = |ordinal: usize, value: &str| {
+            let value = SourceValue::Present(value.to_owned());
+            if !self.entry.collects_evidence() {
+                return Ok(sources.value(value, &[], false));
+            }
             let ordinal = u64::try_from(ordinal)
                 .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
             let usage = source.observe(
@@ -215,7 +233,7 @@ impl<'read, 'capture, 'input> EntryXml<'read, 'capture, 'input> {
                 "$text".to_owned(),
                 SourceUseRole::Payload,
             )?;
-            Ok(sources.value(SourceValue::Present(value.to_owned()), &[usage], complete))
+            Ok(sources.value(value, &[usage], complete))
         };
         match node.original() {
             Root::Cry(node) => node
@@ -285,6 +303,13 @@ pub(crate) struct XmlNodeSource {
 impl XmlNodeSource {
     pub(crate) const fn index(&self) -> u32 {
         self.index
+    }
+
+    pub(crate) fn selection(&self) -> Result<Option<SourceUse>, CatalogError> {
+        self.entry
+            .collects_evidence()
+            .then(|| self.selected())
+            .transpose()
     }
 
     pub(crate) fn selected(&self) -> Result<SourceUse, CatalogError> {

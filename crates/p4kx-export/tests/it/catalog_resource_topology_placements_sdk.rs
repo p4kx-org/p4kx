@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_assembly::LoadoutError;
 use p4kx_export::catalog_queries::equipment::resource_topology::{
     ResourceTopologyDependencyRole, ResourceTopologyPlacementSnapshot, ResourceTopologyRootState,
     read_resource_topology_placements,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus};
 use p4kx_testkit::TestEntity;
 use serde_json::Value;
 
@@ -14,6 +16,108 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::sdk_fixture_languages::NO_LANGUAGES;
+use crate::sdk_marker_values;
+
+#[test]
+fn topology_values_preserve_docking_and_contextual_endpoints() -> TestResult {
+    for source in [
+        fixture::GraphSource::Database,
+        fixture::GraphSource::Vehicle,
+    ] {
+        let (_folder, archive) = fixture::graph_archive_for(source)?;
+        let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+        let parsed = session.parsed(None)?;
+        for record in [0, 3] {
+            let values = parsed
+                .values_only()
+                .read_resource_topology_placements(record, None)?;
+            let checked = parsed.read_resource_topology_placements(record, None)?;
+            assert_eq!(values.build, checked.build, "Archive identity");
+            assert_eq!(values.root_state, checked.root_state, "root selection");
+            assert_eq!(values.ship_record_index, record, "physical index");
+            assert!(
+                matches!(values.evidence, EvidenceStatus::Unassessed),
+                "topology"
+            );
+            assert!(values.resolution_error.is_none(), "resolved root");
+            sdk_marker_values::check(checked.loadout.as_slice(), values.loadout.as_slice())?;
+            let checked = checked.placements;
+            let projected = values.placements;
+            let mut rows = serde_json::to_value(&projected)?;
+            let nodes = rows
+                .pointer_mut("/resourceNetworkNodes/rows")
+                .and_then(Value::as_array_mut)
+                .ok_or("node array")?;
+            for node in nodes {
+                let evidence = node.as_object_mut().ok_or("node")?.remove("evidence");
+                assert_eq!(
+                    evidence.as_ref().and_then(Value::as_str),
+                    Some("unassessed"),
+                    "node status"
+                );
+            }
+            if record == 0 {
+                assert!(
+                    projected
+                        .resource_network_nodes()
+                        .rows
+                        .iter()
+                        .any(|node| node
+                            .vehicle_boundary()
+                            .and_then(p4kx_extraction::SourcedValue::value)
+                            == Some(&true)),
+                    "docked Ship remains a boundary"
+                );
+            }
+            if checked.resource_network_nodes().rows.is_empty()
+                && checked.resource_network_link_bindings().rows.is_empty()
+                && checked.room_association_bindings().rows.is_empty()
+            {
+                assert_eq!(serde_json::to_value(&checked)?, rows, "empty topology");
+            } else {
+                sdk_marker_values::check(&[checked], &[rows])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn topology_values_keep_exact_selection_even_without_a_row() -> TestResult {
+    let (_folder, archive) =
+        common::open(&fixture::physical_identity_database(), DcbOrigin::Encrypted)?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    for (index, expected) in [
+        (0, ResourceTopologyRootState::NotAdmitted),
+        (u32::MAX, ResourceTopologyRootState::MissingRecord),
+    ] {
+        let result = values.read_resource_topology_placements(index, None)?;
+        assert_eq!(result.root_state, expected, "unselected root");
+        assert!(result.loadout.is_none(), "no fabricated Loadout");
+        assert!(
+            matches!(result.evidence, EvidenceStatus::Unassessed),
+            "empty result"
+        );
+    }
+    let twin = values.read_resource_topology_placements(2, None)?;
+    assert_eq!(
+        twin.loadout.ok_or("selected twin")?.record_index(),
+        2,
+        "GUID alias"
+    );
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert!(
+        matches!(
+            values.read_resource_topology_placements(2, Some(&cancel)),
+            Err(p4kx_export::CatalogError::Cancelled)
+        ),
+        "cancel before resolution"
+    );
+    Ok(())
+}
 
 #[test]
 fn scoped_topology_matches_all_three_canonical_tables_and_markers() -> TestResult {
@@ -172,16 +276,27 @@ fn scoped_topology_distinguishes_unselected_roots_and_repeated_guids() -> TestRe
 }
 
 #[test]
-fn scoped_topology_admits_a_ship_with_an_empty_complete_root() -> TestResult {
-    let database = fixture::entity_schema().record(
-        TestEntity::new(
-            0x1166_0050,
-            "FixtureEmptyTopology",
-            "libs/foundry/records/entities/spaceships/fixture_empty_topology.xml",
+fn scoped_topology_distinguishes_empty_and_unreadable_ship_roots() -> TestResult {
+    let database = fixture::entity_schema()
+        .record(
+            TestEntity::new(
+                0x1166_0050,
+                "FixtureEmptyTopology",
+                "libs/foundry/records/entities/spaceships/fixture_empty_topology.xml",
+            )
+            .vehicle("", "")
+            .record(),
         )
-        .vehicle("", "")
-        .record(),
-    );
+        .record(
+            TestEntity::new(
+                0x1166_0051,
+                "FixtureUnreadableTopology",
+                "libs/foundry/records/entities/spaceships/fixture_unreadable_topology.xml",
+            )
+            .vehicle("", "")
+            .record()
+            .with_instance_index(u16::MAX),
+        );
     let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
     let snapshot = read_resource_topology_placements(&archive, 0, None)?;
     assert_eq!(
@@ -211,6 +326,48 @@ fn scoped_topology_admits_a_ship_with_an_empty_complete_root() -> TestResult {
             .all(|source| source.state
                 == p4kx_export::catalog_queries::equipment::AlignmentDependencyState::Complete),
         "the absence of links, rooms and resources was read completely"
+    );
+    check_ship_root_values(&archive)
+}
+
+fn check_ship_root_values(archive: &Archive) -> TestResult {
+    let session = CatalogQuerySession::open(archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let empty = values.read_resource_topology_placements(0, None)?;
+    assert_eq!(
+        empty.root_state,
+        ResourceTopologyRootState::Resolved,
+        "empty Ship"
+    );
+    assert!(empty.resolution_error.is_none(), "readable root");
+    assert!(
+        empty.loadout.ok_or("empty Ship")?.ports().is_empty(),
+        "empty ports"
+    );
+    assert!(empty.declaration_failures.is_empty(), "empty declarations");
+    let broken = values.read_resource_topology_placements(1, None)?;
+    assert_eq!(
+        broken.root_state,
+        ResourceTopologyRootState::ResolutionUnavailable,
+        "admitted Ship"
+    );
+    assert!(
+        matches!(
+            broken.resolution_error,
+            Some(LoadoutError::UnreadableRecord { .. })
+        ),
+        "unreadable Ship"
+    );
+    assert_eq!(broken.selection.incomplete_fields, [1], "physical root");
+    assert!(broken.loadout.is_none(), "failed resolution has no row");
+    assert!(
+        broken.declaration_failures.is_empty(),
+        "no declarations reached"
+    );
+    assert!(
+        matches!(broken.evidence, EvidenceStatus::Unassessed),
+        "failure status"
     );
     Ok(())
 }

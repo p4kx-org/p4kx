@@ -99,8 +99,11 @@ impl<'scope, 'source, 'path> Fields<'scope, 'source, 'path> {
         Self { source, path }
     }
 
-    /// Records every additional declared field rather than silently omitting it.
-    pub(crate) fn check(&self, known: &[&str], notes: &mut Vec<FieldError>) {
+    /// Reports additional declared fields when projection diagnostics are requested.
+    pub(crate) fn check(&self, known: &[&str], notes: Option<&mut Vec<FieldError>>) {
+        let Some(notes) = notes else {
+            return;
+        };
         for field in self.source.fields() {
             if !known.contains(&field.name()) {
                 notes.push(self.unsupported(field.name()));
@@ -167,10 +170,6 @@ impl<'scope, 'source, 'path> Fields<'scope, 'source, 'path> {
             .map_err(FieldViolation::into_error)
     }
 
-    /// Reads a Record Reference with its physical target and unresolved identity.
-    pub(crate) fn reference(&self, name: &str) -> Result<Option<DefinitionReference>, FieldError> {
-        Ok(self.reference_view(name)?.map(ReferenceShape::into_owned))
-    }
     /// Describes an invalid stored value without retaining its arbitrary contents.
     pub(crate) fn invalid(
         &self,

@@ -144,7 +144,7 @@ impl Requirements {
             if !matches!(member, Value::Struct(_) | Value::Null) {
                 observed.incomplete();
             }
-            if matches!(member, Value::Struct(_)) {
+            if prerequisite.collects_evidence() && matches!(member, Value::Struct(_)) {
                 observed.retain(
                     prerequisite
                         .observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 
-use p4kx_extraction::{Archive, CancelToken, SourceUse};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, SourceUse};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 use super::{
@@ -28,15 +28,14 @@ pub(crate) struct Read {
 }
 
 impl Read {
-    fn new(scope: DescriptorScope, directory: Option<&SourceUse>) -> Self {
+    fn new(scope: DescriptorScope, directory: Option<&SourceUse>, mode: EvidenceMode) -> Self {
         Self {
-            ledger: ExportLedger::default(),
+            ledger: ExportLedger::for_entry_reads(scope.entry_evidence()),
             bodies: HashMap::new(),
             #[cfg(test)]
             parsed: 0,
             name_inputs_complete: true,
-            survey: scope
-                .captures_loot_survey()
+            survey: (scope.captures_loot_survey() && mode == EvidenceMode::Checked)
                 .then(|| DescriptorSurvey::new(directory.cloned())),
         }
     }
@@ -61,7 +60,7 @@ impl Read {
                 survey.observe(inputs);
             }
             self.bodies.insert(entry, descriptor.body);
-            self.ledger.merge(descriptor.ledger);
+            self.ledger.merge_entry_reads(descriptor.ledger);
         }
     }
 }
@@ -104,24 +103,31 @@ pub(crate) fn read_all_scoped(
         children: children.map(AtomicUsize::new),
         location_grid_paths: OnceLock::new(),
         scope,
-        directory: capture
-            .source_uses()
-            .observe_root_directory_paths(archive)?,
+        directory: match scope.placement_evidence() {
+            EvidenceMode::Checked => capture
+                .source_uses()
+                .observe_root_directory_paths(archive)?,
+            EvidenceMode::ValuesOnly => None,
+        },
     };
-    let mut observed = Read::new(scope, bounds.directory.as_ref());
+    let mut observed = Read::new(
+        scope,
+        bounds.directory.as_ref(),
+        capture.source_uses().evidence_mode(),
+    );
     let mut pending = HashSet::new();
-    let mut frontier: Vec<usize> = roots
-        .iter()
-        .copied()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let distinct_roots: HashSet<_> = roots.iter().copied().collect();
+    let mut frontier: Vec<_> = distinct_roots.into_iter().collect();
+    let ordered = matches!(
+        scope,
+        DescriptorScope::Harvest { .. }
+            | DescriptorScope::ShopNames(_)
+            | DescriptorScope::JumpInventory(_)
+            | DescriptorScope::OpenedContainers
+            | DescriptorScope::ObjectValues
+    ) && children.is_some_and(|limit| limit > 0);
     while !frontier.is_empty() && !cancel.is_some_and(CancelToken::is_cancelled) {
-        let read: Vec<_> = frontier
-            .par_iter()
-            .filter(|_| !cancel.is_some_and(CancelToken::is_cancelled))
-            .map(|&entry| parse(archive, index, entry, &bounds, capture).map(|read| (entry, read)))
-            .collect::<Result<_, _>>()?;
+        let read = parse_frontier(archive, index, &bounds, capture, &mut frontier, ordered)?;
         let external = external_sources::next_sources(
             read.iter().map(|(_, descriptor)| &descriptor.body),
             index,
@@ -144,4 +150,34 @@ pub(crate) fn read_all_scoped(
         failed_links::completed(&pending, cancel)?;
     }
     Ok(observed)
+}
+
+fn parse_frontier(
+    archive: &Archive,
+    index: &Index<'_>,
+    bounds: &Bounds<'_>,
+    capture: &EntryCapture<'_>,
+    frontier: &mut [usize],
+    ordered: bool,
+) -> Result<Vec<(usize, DescriptorRead)>, CatalogError> {
+    let active = |_: &usize| !bounds.cancel.is_some_and(CancelToken::is_cancelled);
+    let read_entry =
+        |entry| parse(archive, index, entry, bounds, capture).map(|read| (entry, read));
+    // A shared positive Child quota needs a stable winner across descriptors.
+    if ordered {
+        frontier.sort_unstable();
+        frontier
+            .iter()
+            .copied()
+            .filter(active)
+            .map(read_entry)
+            .collect()
+    } else {
+        frontier
+            .par_iter()
+            .copied()
+            .filter(active)
+            .map(read_entry)
+            .collect()
+    }
 }

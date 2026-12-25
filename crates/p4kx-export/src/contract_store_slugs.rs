@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::Guid;
+use p4kx_extraction::{EvidenceStatus, Guid};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -27,9 +27,18 @@ pub struct ShipStoreSlug<'a> {
     /// Whether the slug's ship no longer exists in the game data; the slug stays so that a
     /// pledge of it is recognised as retired.
     pub(crate) retired: bool,
+    #[schemars(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) evidence: Option<EvidenceStatus>,
 }
 
 impl ShipStoreSlug<'_> {
+    /// Returns the unassessed status when the query skipped Ship dependency checks.
+    #[must_use]
+    pub const fn evidence(&self) -> Option<&EvidenceStatus> {
+        self.evidence.as_ref()
+    }
+
     /// Returns the original curated Store slug.
     #[must_use]
     pub const fn slug(&self) -> &str {

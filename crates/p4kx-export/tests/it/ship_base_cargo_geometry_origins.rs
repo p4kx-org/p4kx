@@ -205,6 +205,67 @@ fn verify_fold_inputs(
     Ok(())
 }
 
+#[test]
+fn cargo_origins_share_selectors_and_keep_distinct_operands() -> TestResult {
+    let (_folder, archive) = common::open(&distinct_cell_folds(), DcbOrigin::Plain)?;
+    let built = build_ship_base(&archive, &ShipBaseOptions::new(UNIX_EPOCH))?;
+    let (_, evidence) = built
+        .rows_with_evidence()
+        .next()
+        .ok_or("selected ShipBase")?;
+    let field = |path: &str| -> TestResult<&FieldOrigin> {
+        evidence
+            .field_origins()
+            .get(&FieldPath::parse(path)?)
+            .ok_or_else(|| format!("missing {path} origin").into())
+    };
+    let grid = field("/cargo/grids/1/guid")?;
+    let selection = field("/cargo/grids/1/port")?;
+    let total = field("/cargo/scu")?;
+    let split = evidence.cargo_by_use();
+    let freight = split.freight_scu().origin();
+    for origin in [
+        freight,
+        split.crafting_scu().origin(),
+        split.mining_scu().origin(),
+    ] {
+        assert_eq!(
+            origin, freight,
+            "all purposes use the same classification evidence"
+        );
+        assert!(
+            total
+                .iter_source_use_refs()
+                .all(|input| origin.iter_source_use_refs().any(|other| other == input)),
+            "each purpose retains all installed capacity contributors"
+        );
+    }
+    for (basis, derived) in [
+        (selection, field("/cargo/grids/1/className")?),
+        (selection, field("/cargo/grids/1/container")?),
+        (grid, field("/cargo/grids/1/scu")?),
+        (grid, field("/cargo/grids/1/dimensions/0")?),
+        (grid, field("/cargo/grids/1/source/file")?),
+        (total, field("/cargo/cells")?),
+        (total, freight),
+    ] {
+        assert_ne!(basis, derived, "each field keeps its own operands");
+        assert!(
+            basis.iter_source_use_refs().any(|input| {
+                derived
+                    .iter_source_use_refs()
+                    .any(|other| std::ptr::eq(input, other))
+            }),
+            "the common selectors must occupy the same storage"
+        );
+        assert!(
+            derived.iter_source_use_refs().is_sorted_by(|a, b| a < b),
+            "shared and field-specific contributors must be distinct and in wire order"
+        );
+    }
+    Ok(())
+}
+
 fn distinct_cell_folds() -> DataForgeBuilder {
     let side = CELL * 2.0_f32.powi(63);
     let half = 1_u64 << 63;

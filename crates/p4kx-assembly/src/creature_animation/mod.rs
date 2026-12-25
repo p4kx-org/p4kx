@@ -13,6 +13,7 @@
 mod clip_files;
 mod component;
 mod database;
+mod files;
 mod fit;
 mod owner;
 mod source;
@@ -22,4 +23,6 @@ pub use fit::CreatureAnimations;
 pub use owner::{
     CreatureAnimationClipSource, CreatureAnimationOwner, CreatureAnimationSourceReport,
 };
-pub use source::{CreatureClips, creature_animations};
+pub use source::{
+    CreatureClipValues, CreatureClips, creature_animation_values, creature_animations,
+};

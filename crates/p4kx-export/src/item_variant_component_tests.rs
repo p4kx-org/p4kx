@@ -51,7 +51,8 @@ fn readable_attachment_type_does_not_complete_a_broken_comparison() -> TestResul
         assert_eq!(super::known_item_type(&tree), Some("FixtureFutureType"));
         let scope = input.record_scope(&record, &tree)?;
         let originals = OriginalFlowFields::read(&scope, None)?;
-        let proof = capture_component_key(&tree, &originals, status)?;
+        let comparison = capture_component_key(&tree, &originals, status)?;
+        let proof = comparison.checked()?;
         assert!(
             !proof.origin.source_set_complete(),
             "the original comparison remains incomplete"
@@ -182,11 +183,9 @@ fn compared_missing_reference_proves_exclusion_with_its_original_guid_and_census
             &SourceValue::Present(expected),
             "the original authored nonzero GUID is retained"
         );
-        let proof = capture_component_key(&tree, &originals, status)?;
-        assert!(
-            proof.origin.source_set_complete(),
-            "the exact exclusion is fully proved"
-        );
+        let comparison = capture_component_key(&tree, &originals, status)?;
+        let origin = &comparison.checked()?.origin;
+        assert!(origin.source_set_complete(), "fully proven exclusion");
         let table = forge
             .record_table_span()
             .ok_or("validated Record table span")?;
@@ -202,7 +201,7 @@ fn compared_missing_reference_proves_exclusion_with_its_original_guid_and_census
                 inventory.iter_uses().any(|used| {
                     used.location() == &expected
                         && used.role() == SourceUseRole::Selector
-                        && proof.origin.source_uses_refs().contains(used.id())
+                        && origin.source_uses_refs().contains(used.id())
                 }),
                 "the proved exclusion includes the original operand at {expected:?}"
             );

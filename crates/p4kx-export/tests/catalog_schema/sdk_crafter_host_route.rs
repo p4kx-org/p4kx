@@ -248,6 +248,9 @@ fn single_host_empty_scope_and_missing_scope_are_distinct() -> TestResult<()> {
     Ok(())
 }
 
+#[path = "sdk_crafter_host_values.rs"]
+mod values;
+
 fn verify_mounts(snapshot: &CrafterHostSnapshot) -> TestResult<()> {
     assert_marker_inventory(&snapshot.source_inventory);
     assert_eq!(

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::SourceRegistry;
+use crate::field_origin::OriginPool;
 use crate::source_use_ref_encoding::UseReferences;
 use crate::{
     InputScope, PhysicalSourceRef, ProvenanceMode, SourceEncryptionState, SourceLocation,
@@ -13,7 +14,7 @@ use crate::{
 #[test]
 fn direct_marker_observations_consume_no_reference_ordinals() {
     let mut registry = SourceRegistry::with_mode(
-        Arc::new(()),
+        Arc::new(OriginPool::default()),
         UseReferences::ordinal(),
         ProvenanceMode::MarkersOnly,
     );

@@ -45,7 +45,9 @@ impl<'context, 'fields, 'scope, 'read, 'source>
         let mut uses = Vec::new();
         if let Some(root) = root {
             fields.span(root)?;
-            uses.push(root.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+            if fields.collects_evidence() {
+                uses.push(root.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
+            }
         }
         Ok(Self {
             fields,
@@ -109,7 +111,9 @@ impl<'context, 'fields, 'scope, 'read, 'source>
             _ if structural => SourceUseRole::Selector,
             _ => SourceUseRole::Payload,
         };
-        self.retain([fact.observe(OriginalValuePart::Value, role)?], true)?;
+        if fact.collects_evidence() {
+            self.retain([fact.observe(OriginalValuePart::Value, role)?], true)?;
+        }
         Ok(())
     }
 
@@ -121,6 +125,9 @@ impl<'context, 'fields, 'scope, 'read, 'source>
         let Some(guid) = fact.dangling_guid(role)? else {
             return Ok(false);
         };
+        if !fact.collects_evidence() {
+            return Ok(true);
+        }
         self.retain_datum(&guid)?;
         self.retain(
             [fact.observe(
@@ -155,6 +162,9 @@ impl<'source> ReadContext<'source> for TemplateSpawnContext<'_, '_, '_, '_, 'sou
 
     fn field(&self, parent: &StructValue<'source>, name: &str) -> Result<(), ReadError> {
         let owner = self.fields.owner_of(parent)?;
+        if !self.fields.collects_evidence() {
+            return Ok(());
+        }
         let Some((_, fact)) = self.fields.field(owner, name)? else {
             self.retain([self.fields.survey(owner)?], true)?;
             return Ok(());
@@ -175,7 +185,11 @@ impl<'source> ReadContext<'source> for TemplateSpawnContext<'_, '_, '_, '_, 'sou
     }
 
     fn source_type(&self, source: &StructValue<'source>) -> Result<(), ReadError> {
-        self.retain([self.fields.observe_type(source)?], true)?;
+        if self.fields.collects_evidence() {
+            self.retain([self.fields.observe_type(source)?], true)?;
+        } else {
+            self.fields.owner_of(source)?;
+        }
         Ok(())
     }
 
@@ -221,8 +235,10 @@ impl<'source> ReadContext<'source> for TemplateSpawnContext<'_, '_, '_, '_, 'sou
             .try_borrow_mut()
             .map_err(|_| CatalogError::from(ExportAccountingError::ConflictingSourceDatum))?;
         let selected = references.select_fact(fact, "missionVariableName")?;
-        let (uses, complete) = references.contributions(&selected)?;
-        self.retain(uses, complete)?;
+        if self.fields.collects_evidence() {
+            let (uses, complete) = references.contributions(&selected)?;
+            self.retain(uses, complete)?;
+        }
         match selected.kind() {
             TargetSelectionKind::Instance {
                 field: Some(field), ..

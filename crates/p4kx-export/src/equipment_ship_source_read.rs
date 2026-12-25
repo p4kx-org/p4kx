@@ -22,12 +22,13 @@ use crate::export_ledger::ExportLedger;
 use crate::playability_rules::{Evidence, ShipDependencies};
 use crate::record_observation::RecordObservation;
 use crate::ship_pool::ShipPool;
-use crate::texts::{TextSources, Texts};
 use crate::variant_use_sets::VariantSourceUseSets;
 use crate::{CatalogError, Kind};
 
 #[path = "equipment_ship_source_profile.rs"]
 mod profile;
+#[path = "equipment_ship_index_values.rs"]
+mod values;
 
 use profile::{Index, Profile};
 
@@ -106,11 +107,12 @@ impl<'query> Query<'query> {
             });
         }
         let languages = self.languages;
-        let sources = TextSources::read_languages(self.archive, languages)?;
+        let localized = self.entry.localization(self.archive, languages)?;
+        let sources = localized.sources();
         checkpoint(self.cancel)?;
-        let origins = self.entry.with_texts(self.archive, &sources)?;
+        let origins = self.entry.with_texts(self.archive, sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
-        let texts = Texts::parse(&sources)?;
+        let texts = localized.parse()?;
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Ships);
         let files = ArchiveFiles::new(self.archive);

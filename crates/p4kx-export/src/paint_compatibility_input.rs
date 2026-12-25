@@ -8,7 +8,7 @@ use p4kx_extraction::{
     SourcedValue,
 };
 
-use super::paint_facts::{ItemPaintFacts, PaintLabels, read_cell};
+use super::paint_facts::{self, ItemPaintFacts, PaintLabels, read_cell};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::catalog_item_components::item_attachment;
@@ -25,6 +25,7 @@ pub(crate) struct PaintInput<'source> {
     pub(crate) guid: SourcedValue<CatalogGuid>,
     pub(crate) appearance: Option<Arc<paint::PaintAppearance>>,
     pub(crate) is_paint: bool,
+    pub(crate) failed_input: bool,
     pub(crate) tags: Vec<&'source str>,
     pub(crate) required_tags: Vec<&'source str>,
     pub(crate) origin: FieldOrigin,
@@ -45,14 +46,20 @@ pub(crate) fn read<'source>(
 ) -> Result<PaintInput<'source>, CatalogError> {
     let scope = input.record_scope(record, tree)?;
     let originals = OriginalFlowFields::read(&scope, cancel)?;
-    let admission = RecordObservation::capture(input, record)?;
+    let admission = RecordObservation::project(input, record)?;
     let capture = TemplateFieldCapture::new(&originals, input, &admission)?;
-    let ordinal = ItemSourceSelection::read_attachment(tree, &originals)?;
+    let ordinal = input
+        .collects_evidence()
+        .then(|| ItemSourceSelection::read_attachment(tree, &originals))
+        .transpose()?;
     let attachment = item_attachment::read_paint(tree, &originals, input, &capture)?;
     let guid = input.origins().record(record.index()).header_value(
         RecordHeaderField::Guid,
         SourceValue::Present(CatalogGuid(record.guid())),
     )?;
+    let Some(ordinal) = ordinal else {
+        return values(&originals, guid, attachment.as_ref(), owner_scope);
+    };
     let selection =
         SelectedAttachment::new(&ordinal, attachment.as_ref(), |attachment| PaintLabels {
             item_type: &attachment.item_type,
@@ -79,9 +86,41 @@ pub(crate) fn read<'source>(
             .then(|| paint::PaintAppearance::read(&originals))
             .transpose()?,
         is_paint,
+        failed_input: !complete,
         tags: facts.tags,
         required_tags: facts.required_tags,
         origin,
+    })
+}
+
+fn values<'source>(
+    originals: &OriginalFlowFields<'_, '_, 'source>,
+    guid: SourcedValue<CatalogGuid>,
+    attachment: Option<&SourcedValue<item_attachment::PaintAttachment<'source>>>,
+    owner_scope: OwnerScope,
+) -> Result<PaintInput<'source>, CatalogError> {
+    let selected = item_attachment::first(originals.scope().tree()).map(|(value, _)| value);
+    let prefix = originals.component_selection(selected)?;
+    let definition = attachment.and_then(SourcedValue::value);
+    let tags = definition.and_then(|attachment| attachment.tags.as_ref());
+    let failed_input = !prefix.complete
+        || attachment.is_some_and(|cell| !paint_facts::readable(cell))
+        || definition.is_some_and(|value| !paint_facts::readable(&value.item_type))
+        || tags.is_some_and(|tags| {
+            !paint_facts::readable(&tags.tags) || !paint_facts::readable(&tags.required)
+        });
+    let is_paint = tags.is_some() && (prefix.complete || owner_scope == OwnerScope::Observed);
+    let tags = tags.filter(|_| is_paint);
+    Ok(PaintInput {
+        appearance: is_paint
+            .then(|| paint::PaintAppearance::read(originals))
+            .transpose()?,
+        is_paint,
+        failed_input,
+        tags: paint_facts::words(tags.and_then(|tags| tags.tags.value().copied())),
+        required_tags: paint_facts::words(tags.and_then(|tags| tags.required.value().copied())),
+        origin: guid.origin().clone(),
+        guid,
     })
 }
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use p4kx_extraction::{Archive, CancelToken, Entry};
 use rayon::prelude::*;
 
-use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, EntryXml};
+use crate::catalog_read::original::{AuthoredEntryPath, EntryXml};
 use crate::entry_source::EntrySource;
 use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::export_entry_ledger::EntryOperation;
@@ -15,7 +15,7 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::shop_entry_read;
 use crate::shop_inventory_name;
 use crate::shop_inventory_observations::RejectedInventoryPath;
-use crate::shop_inventory_path::InventoryStem;
+use crate::shop_inventory_path::{DeclarationRead, InventoryStem};
 use crate::starmap_index::key;
 use crate::starmap_xml::{Node, attribute};
 use crate::{CatalogError, ExportAccountingError, Kind};
@@ -39,7 +39,7 @@ impl Prefabs {
     pub(crate) fn read(
         archive: &Archive,
         cancel: Option<&CancelToken>,
-        capture: &EntryCapture<'_>,
+        declarations: DeclarationRead<'_, '_>,
     ) -> Result<Self, CatalogError> {
         let listed: Vec<&Entry> = archive
             .entries()
@@ -63,7 +63,7 @@ impl Prefabs {
                     if cancel.is_some_and(CancelToken::is_cancelled) {
                         return Err(CatalogError::Cancelled);
                     }
-                    named(archive, entry, capture)
+                    named(archive, entry, declarations)
                 })
                 .collect::<Result<Vec<_>, CatalogError>>()?;
             for read in scanned {
@@ -113,8 +113,9 @@ struct ReadPrefab {
 fn named(
     archive: &Archive,
     entry: &Entry,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<ReadPrefab, CatalogError> {
+    let capture = declarations.capture();
     let mut read = ReadPrefab::default();
     let source = EntrySource::outer(capture, archive, entry)?
         .operation(EntryOperation::ShopPrefab)
@@ -142,7 +143,7 @@ fn named(
         );
         return Ok(read);
     };
-    let projected = pairs(&xml, capture)?;
+    let projected = pairs(&xml, declarations)?;
     if let Some(field) = projected.failure {
         source.diagnosed(
             &mut read.ledger,
@@ -167,19 +168,22 @@ struct Pairs {
     failure: Option<&'static str>,
 }
 
-fn pairs(xml: &EntryXml<'_, '_, '_>, capture: &EntryCapture<'_>) -> Result<Pairs, CatalogError> {
+fn pairs(
+    xml: &EntryXml<'_, '_, '_>,
+    declarations: DeclarationRead<'_, '_>,
+) -> Result<Pairs, CatalogError> {
     let mut found = Pairs::default();
     let mut pending = vec![xml.root()];
     while let Some(node) = pending.pop() {
         if node.name().eq_ignore_ascii_case("Object") && attribute(node, "Type") == Some("Entity") {
-            let stems = shop_stems(node, xml)?;
-            if !stems.rejected.is_empty() {
+            let stems = shop_stems(node, xml, declarations)?;
+            if stems.invalid {
                 found
                     .failure
                     .get_or_insert("EntityComponentShop.offlineInventory");
             }
-            if !stems.files.is_empty() || !stems.rejected.is_empty() {
-                append(&mut found, stems, node, xml, capture)?;
+            if !stems.files.is_empty() || stems.invalid {
+                append(&mut found, stems, node, xml, declarations)?;
             }
         }
         pending.extend(node.children());
@@ -192,31 +196,38 @@ fn append<'node>(
     stems: Stems,
     node: impl Node<'node>,
     xml: &EntryXml<'_, '_, '_>,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<(), CatalogError> {
     let Some(entity) = attribute(node, "Id").and_then(crypt_guid) else {
         found.failure.get_or_insert("Object.Id");
         found.unattributed_declarations = true;
         return Ok(());
     };
-    let id = xml
-        .attribute(node, "Id")?
-        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-    let kind = xml
-        .attribute(node, "Type")?
-        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-    let name = xml.name(node)?;
-    let select = |path: AuthoredEntryPath| -> Result<AuthoredEntryPath, CatalogError> {
-        Ok(path
-            .selected_by(&id)?
-            .selected_by(&kind)?
-            .selected_by(&name)?)
+    if stems.files.is_empty() && stems.rejected.is_empty() {
+        return Ok(());
+    }
+    let selectors = if declarations.collects_evidence() {
+        let id = xml
+            .attribute(node, "Id")?
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let kind = xml
+            .attribute(node, "Type")?
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        Some([id, kind, xml.name(node)?])
+    } else {
+        None
+    };
+    let select = |mut path: AuthoredEntryPath| -> Result<AuthoredEntryPath, CatalogError> {
+        for selector in selectors.iter().flatten() {
+            path = path.selected_by(selector)?;
+        }
+        Ok(path)
     };
     for (path, stem) in stems.files {
         let path = select(path)?;
         found.files.push((
             entity.clone(),
-            InventoryStem::captured(capture, &path, stem)?,
+            InventoryStem::captured(declarations, &path, stem)?,
         ));
     }
     for path in stems.rejected {
@@ -231,11 +242,13 @@ fn append<'node>(
 struct Stems {
     files: Vec<(AuthoredEntryPath, String)>,
     rejected: Vec<AuthoredEntryPath>,
+    invalid: bool,
 }
 
 fn shop_stems<'node>(
     object: impl Node<'node>,
     xml: &EntryXml<'_, '_, '_>,
+    declarations: DeclarationRead<'_, '_>,
 ) -> Result<Stems, CatalogError> {
     let mut found = Stems::default();
     for properties in object
@@ -255,12 +268,22 @@ fn shop_stems<'node>(
                 if value.trim().is_empty() {
                     continue;
                 }
-                let path = xml
-                    .attribute_at(component, ordinal)?
-                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?
-                    .selected_by(&xml.name(properties)?)?
-                    .selected_by(&xml.name(component)?)?;
-                if let Some(stem) = shop_inventory_name::stem(value) {
+                let stem = shop_inventory_name::stem(value);
+                if stem.is_none() {
+                    found.invalid = true;
+                    if !declarations.retains_candidates() {
+                        continue;
+                    }
+                }
+                let mut path = xml
+                    .projected_attribute_at(component, ordinal)?
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+                if declarations.collects_evidence() {
+                    path = path
+                        .selected_by(&xml.name(properties)?)?
+                        .selected_by(&xml.name(component)?)?;
+                }
+                if let Some(stem) = stem {
                     found.files.push((path, stem));
                 } else {
                     found.rejected.push(path);

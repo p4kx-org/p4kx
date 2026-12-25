@@ -142,7 +142,7 @@ impl ItemMounts {
                 known.contains_encrypted_source() == origin.contains_encrypted_source()
                     && known.source_set_complete() == origin.source_set_complete()
             }),
-            Detail::Counts => false,
+            Detail::Counts | Detail::Values => false,
         };
         if retain {
             self.origins.push(origin.clone());

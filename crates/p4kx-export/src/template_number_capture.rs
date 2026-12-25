@@ -51,6 +51,9 @@ impl TemplateNumbers {
         if fields.root().type_name() != kind.records().type_name {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
+        if !input.collects_evidence() {
+            return Ok(Self::default());
+        }
         let mut values = BTreeMap::new();
         for fact in members.values() {
             fields.check_cancel()?;

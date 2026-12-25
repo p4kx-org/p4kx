@@ -262,7 +262,7 @@ pub(in crate::vehicle) fn with_original_root(
         document,
         &mut crate::markup::Budget::new(base.len()),
         "",
-        resolver.observation.as_deref(),
+        crate::vehicle::ReadScope::Implementation(resolver.observation.as_deref()),
     )?;
     check(&mut root, evidence.ok_or("opt-in aggregate scope")?)
 }

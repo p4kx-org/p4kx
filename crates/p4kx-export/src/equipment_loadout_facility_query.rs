@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForgeEntry, SourceInventory, SourceValueState,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, SourceInventory, SourceValueState,
 };
 
 use super::read::Query;
@@ -20,7 +20,7 @@ use crate::catalog_queries::{
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::catalog_entity_configurations::{
-    loadout_facility_owner_source_type, read_loadout_facility_owners,
+    self, loadout_facility_owner_source_type, read_loadout_facility_owners,
 };
 use crate::catalog_v3::facility_instance::FacilityConfiguration;
 use crate::catalog_v3::facility_loadout_placements::{
@@ -225,7 +225,7 @@ fn selected(
 }
 
 pub(super) struct ResolvedConfiguration {
-    pub(super) state: AlignmentDependencyState,
+    pub(super) state: Option<AlignmentDependencyState>,
     pub(super) links: Vec<FacilityConfiguration>,
 }
 
@@ -251,12 +251,27 @@ pub(super) fn read_placements(
     })?;
     let dependencies = configurations
         .into_iter()
-        .map(|(record_index, resolved)| FacilityPlacementDependency {
-            record_index,
-            state: resolved.state,
+        .filter_map(|(record_index, resolved)| {
+            let state = resolved.state?;
+            report_state(origins.uses.evidence_mode(), state).map(|state| {
+                FacilityPlacementDependency {
+                    record_index,
+                    state,
+                }
+            })
         })
         .collect();
     Ok(ProjectedPlacements { rows, dependencies })
+}
+
+pub(super) const fn report_state(
+    mode: EvidenceMode,
+    state: AlignmentDependencyState,
+) -> Option<AlignmentDependencyState> {
+    match (mode, state) {
+        (EvidenceMode::ValuesOnly, AlignmentDependencyState::NotAdmitted) => None,
+        _ => Some(state),
+    }
 }
 
 pub(super) fn read_configuration(
@@ -268,14 +283,21 @@ pub(super) fn read_configuration(
         ConfigurationOwners::Facilities,
         |tree, projection, admission, cancel| {
             let read = read_loadout_facility_owners(tree, projection, admission, cancel)?;
+            let state = if projection.original().collects_evidence() {
+                Some(AlignmentDependencyState::from_scoped_read(&read))
+            } else {
+                (read.has_blocking_notes()
+                    || catalog_entity_configurations::unreadable_components(tree, cancel)?)
+                .then_some(AlignmentDependencyState::IncompleteProjection)
+            };
             Ok(ResolvedConfiguration {
-                state: AlignmentDependencyState::from_scoped_read(&read),
+                state,
                 links: loadout_configuration_links(index, &read.value, cancel)?,
             })
         },
     )?;
     Ok(read.unwrap_or_else(|state| ResolvedConfiguration {
-        state,
+        state: Some(state),
         links: Vec::new(),
     }))
 }

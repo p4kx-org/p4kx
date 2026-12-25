@@ -25,6 +25,9 @@ pub(super) fn inputs(
             let guid = fact
                 .dangling_guid(SourceUseRole::Selector)?
                 .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            if !fact.collects_evidence() {
+                return Ok(Some(Vec::new()));
+            }
             let (uses, complete) = guid.contributions();
             if !complete {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
@@ -47,8 +50,10 @@ pub(super) fn inputs(
         (OriginalErrorParameter::InstanceIndex, instance),
     ] {
         let (part, role) = fact.pointer_error_input(parameter, value)?;
-        result.push(fact.observe(part, role)?);
-        result.push(fact.observe(part, SourceUseRole::Conversion)?);
+        if fact.collects_evidence() {
+            result.push(fact.observe(part, role)?);
+            result.push(fact.observe(part, SourceUseRole::Conversion)?);
+        }
     }
     Ok(Some(result))
 }

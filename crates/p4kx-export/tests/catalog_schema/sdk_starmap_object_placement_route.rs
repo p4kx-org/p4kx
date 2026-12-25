@@ -20,6 +20,9 @@ use super::jump_inventory::provenance;
 use super::{Route, TestResult};
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
+#[path = "sdk_starmap_object_placement_values.rs"]
+mod values;
+
 const DATASET: &str = "/placements/starmapPlacements";
 const RETAINED: u128 = 0x1166_5101;
 const CONFLICT: u128 = 0x1166_5102;
@@ -306,10 +309,8 @@ fn query(archive: &Archive, index: u32) -> TestResult<StarmapObjectPlacementSnap
     )?)
 }
 
-fn open_fixture(beta_readable: bool) -> TestResult<(tempfile::TempDir, Archive)> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("Data.p4k");
-    let database = DataForgeBuilder::new()
+fn database() -> Vec<u8> {
+    DataForgeBuilder::new()
         .version(8)
         .structure(TestStruct::new("StarMapObject").field("hideInStarmap", TestType::Bool))
         .record(object(RETAINED, "Repeat", "pu"))
@@ -317,14 +318,19 @@ fn open_fixture(beta_readable: bool) -> TestResult<(tempfile::TempDir, Archive)>
         .record(object(CONFLICT, "Conflict", "pu"))
         .record(object(UNPLACED, "Unplaced", "pu"))
         .record(object(RETAINED, "Outside", "arena"))
-        .build();
+        .build()
+}
+
+fn open_fixture(beta_readable: bool) -> TestResult<(tempfile::TempDir, Archive)> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("Data.p4k");
     let beta = if beta_readable {
         root("beta", "40,50,60")
     } else {
         b"unreadable system archive".to_vec()
     };
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database))
+        .entry(TestEntry::stored("Data/Game2.dcb", database()))
         .entry(
             TestEntry::stored(
                 "Data/ObjectContainers/PU/system/beta/betasystem.socpak",

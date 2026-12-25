@@ -4,7 +4,7 @@
 use p4kx_extraction::StructValue;
 
 use crate::CatalogError;
-use crate::catalog_read::{CatalogFields, CatalogRecordContext};
+use crate::catalog_read::CatalogRecordContext;
 use crate::quality_source::QualityCurveSource;
 use crate::resource_value_read::{self, NumericPresence};
 use crate::source_fields::{FieldCapture, FieldError};
@@ -15,9 +15,9 @@ pub(crate) fn read<'source>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'source>,
+    capture: Option<&dyn FieldCapture<'source>>,
 ) -> Result<QualityCurveSource, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     if source.type_name() == "CraftingQualityDistributionNormal" {
         fields.check_observed(&["min", "max", "mean", "stddev"], notes)?;
     } else {

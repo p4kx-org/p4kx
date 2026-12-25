@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Build, SourceInventory};
+use p4kx_extraction::{Build, EvidenceStatus, SourceInventory};
 
 use super::BlueprintRewardSource;
-use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability};
+use crate::catalog_queries::{
+    CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, ValueSelection,
+};
 
 /// Selects original owners or physical targets of the canonical reward-source survey.
 #[derive(Debug, Clone, Copy)]
@@ -86,4 +88,29 @@ impl<'source> BlueprintRewardSnapshot<'source> {
     pub const fn pool_records_read(&self) -> usize {
         self.pool_records_read
     }
+}
+
+/// Physical reward occurrences without field origins or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct BlueprintRewardValues<'source> {
+    /// Build of the Archive.
+    pub build: Option<Build>,
+    /// Presence of the pool Record family in the schema.
+    pub availability: DatasetAvailability,
+    /// Requested owner or inverse target scope.
+    pub selection: BlueprintRewardSelection,
+    /// Rewards in physical source and occurrence order.
+    pub rows: Vec<BlueprintRewardSource<'source>>,
+    /// Failures encountered while reading source owners.
+    pub source_selection: ValueSelection,
+    /// Physical selection failures among the required target pools.
+    pub pool_selection: ValueSelection,
+    /// Number of source body attempts, including failed reads and unmatched owners.
+    pub source_records_read: usize,
+    /// Number of distinct pool body attempts.
+    pub pool_records_read: usize,
+    /// Field and dependency assessment status.
+    pub evidence: EvidenceStatus,
 }

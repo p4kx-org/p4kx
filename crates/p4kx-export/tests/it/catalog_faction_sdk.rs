@@ -151,6 +151,30 @@ fn check_text(row: &impl Serialize, expected: &Value) -> TestResult {
 }
 
 #[test]
+fn faction_values_keep_texts_and_partial_rows() -> TestResult {
+    let full = fixture::sdk_neighbors();
+    let partial = fixture::unreadable_faction();
+    for (database, selection) in [
+        (&full, CatalogRecordSelection::All),
+        (&partial, CatalogRecordSelection::RecordIndex(1)),
+    ] {
+        let (_dir, archive) = common::open(database, DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+        session.with_localized_queries(None, |parsed| -> TestResult {
+            parsed.with_factions(selection, None, |checked| -> TestResult {
+                parsed
+                    .values_only()
+                    .with_factions(selection, None, |view| {
+                        crate::sdk_equipment_values::check(&checked, &view)
+                    })?
+            })?
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn faction_sdk_reports_an_unreadable_authored_extension() -> TestResult {
     let (_directory, archive) = common::open(&fixture::unreadable_faction(), DcbOrigin::Encrypted)?;
     with_factions(

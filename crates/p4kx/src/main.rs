@@ -174,10 +174,11 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::Parser;
-use p4kx_extraction::ProvenanceMode;
 
 use crate::cli::{CatalogArgs, CatalogCommand, Cli, Command};
+use crate::cli_armour::ArmourAction;
 use crate::cli_media::{MediaAction, MediaArgs};
+use crate::cli_provenance::ProvenanceArg;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -189,7 +190,7 @@ fn main() -> ExitCode {
         key: cli.archive_key.clone(),
         file: cli.key_file.clone(),
     };
-    let result = dispatch(cli.command, json, cli.provenance.into(), &given);
+    let result = dispatch(cli.command, json, cli.provenance, &given);
     let code = match result {
         Ok(code) => code,
         Err(error) if is_broken_pipe(&error) => ExitCode::from(exit::SUCCESS),
@@ -256,10 +257,24 @@ fn is_broken_pipe(error: &anyhow::Error) -> bool {
 fn dispatch(
     command: Command,
     json: bool,
-    mode: ProvenanceMode,
+    mode: ProvenanceArg,
     given: &key::Given,
 ) -> anyhow::Result<ExitCode> {
     let success = |()| ExitCode::from(exit::SUCCESS);
+    if matches!(
+        &command,
+        Command::Extract(_)
+            | Command::Convert(_)
+            | Command::Ships(_)
+            | Command::Interior(_)
+            | Command::Character(_)
+            | Command::Media(MediaArgs {
+                action: MediaAction::Export(_)
+            })
+    ) || matches!(&command, Command::Armour(args) if matches!(args.action, ArmourAction::Glb(_)))
+    {
+        mode.checked()?;
+    }
     match command {
         Command::CheckUpdate => update_status::write(json).map(success),
         Command::List(args) => list::run(&args, json, mode).map(success),
@@ -286,7 +301,12 @@ fn dispatch(
             report(&error);
             exit::for_compare_error(&error)
         })),
-        Command::CryXml(args) => cryxml::run(&args, json).map(success),
+        Command::CryXml(args) => {
+            if args.out.is_some() || args.origin_stderr || args.origin_out.is_some() {
+                mode.checked()?;
+            }
+            cryxml::run(&args, json).map(success)
+        }
         Command::Texture(args) => texture::run(&args, json, mode).map(success),
         Command::Audio(args) => audio::run(&args, json, mode).map(success),
         Command::Bnk(args) => bnk::run(&args, json, mode),

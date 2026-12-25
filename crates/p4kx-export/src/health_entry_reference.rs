@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{PhysicalSourceRef, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, PhysicalSourceRef, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 
 use super::{
     AuthoredEntryPath, EntryCapture, EntryMetadata, EntryReceipt, OriginalDatum, PathRecipe,
@@ -92,22 +94,30 @@ impl EntryReceipt {
     ) -> Result<PhysicalEntryIdentity, CatalogError> {
         let sources = self.source_uses();
         let path = origin.path().as_str();
-        let raw = origin.metadata("path", SourceUseRole::Payload)?;
-        let normalized = origin.metadata("path", SourceUseRole::Conversion)?;
+        let project_path = |value, role| {
+            let used = origin
+                .collects_evidence()
+                .then(|| origin.metadata("path", role))
+                .transpose()?;
+            Ok::<_, CatalogError>(sources.value(SourceValue::Present(value), used.as_slice(), true))
+        };
         Ok(PhysicalEntryIdentity {
             input_ref: origin.source_ref().clone(),
             entry_index: origin.index(),
-            source_path: sources.value(SourceValue::Present(path.to_owned()), &[raw], true),
-            normalized_path: sources.value(
-                SourceValue::Present(normalize(path)),
-                &[normalized],
-                true,
-            ),
+            source_path: project_path(path.to_owned(), SourceUseRole::Payload)?,
+            normalized_path: project_path(normalize(path), SourceUseRole::Conversion)?,
         })
     }
 
     pub(crate) fn physical_path(&self) -> Result<OriginalDatum<HealthText>, CatalogError> {
         self.outer_directory()?;
+        if self.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(OriginalDatum::observed(
+                SourceValue::Present(self.path.clone()),
+                Vec::new(),
+                false,
+            ));
+        }
         self.directory_path()
     }
 
@@ -158,14 +168,19 @@ impl EntryReceipt {
             input_ref: origin.source_ref().clone(),
             entry_index: origin.index(),
         };
-        let uses = vec![
-            origin.metadata("path", SourceUseRole::Selector)?,
-            origin.metadata("entryIndex", SourceUseRole::Selector)?,
-        ];
+        let checked = origin.collects_evidence();
+        let uses = if checked {
+            vec![
+                origin.metadata("path", SourceUseRole::Selector)?,
+                origin.metadata("entryIndex", SourceUseRole::Selector)?,
+            ]
+        } else {
+            Vec::new()
+        };
         Ok(OriginalDatum::observed(
             SourceValue::Present(value),
             uses,
-            true,
+            checked,
         ))
     }
 }

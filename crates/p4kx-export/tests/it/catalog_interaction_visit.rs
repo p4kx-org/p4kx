@@ -16,6 +16,35 @@ use serde_json::Value;
 use super::{DcbOrigin, TestResult, common, fixture, kiosk, proof};
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
+use crate::sdk_marker_values as markers;
+
+#[test]
+fn values_preserve_interaction_aliases_and_protected_texts() -> TestResult {
+    let (_directory, archive) = localized_archive()?;
+    let session = CatalogQuerySession::open(&archive, LOCALES, None)?;
+    let parsed = session.parsed(None)?;
+    let mut owners = Vec::new();
+    let summary = parsed.values_only().visit_interactions(
+        CatalogRecordSelection::All,
+        None,
+        |index, values| -> TestResult {
+            owners.push(index);
+            let selection = CatalogRecordSelection::RecordIndex(index);
+            let control =
+                parsed.visit_interactions(selection, None, |_, checked| -> TestResult {
+                    markers::check(checked.rows(), &values.rows)?;
+                    markers::check(checked.public_names(), &values.public_names)?;
+                    markers::check(checked.game_texts(), &values.game_texts)
+                })?;
+            assert_eq!(control.owner_count(), 1, "one physical owner");
+            Ok(())
+        },
+    )?;
+    assert_eq!(owners, [ORIGINAL, ALIAS], "alias order");
+    assert_eq!((summary.owner_count, summary.row_count), (2, 4), "totals");
+    Ok(())
+}
+
 const ROWS: &str = "/configurations/interactions/rows";
 const ORIGINAL: u32 = 0;
 const ALIAS: u32 = 3;

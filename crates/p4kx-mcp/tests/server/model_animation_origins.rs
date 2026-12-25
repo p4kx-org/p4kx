@@ -365,3 +365,28 @@ fn assert_frame(
         ],
     )
 }
+#[test]
+fn values_only_preserves_model_sections_and_unread_clips() -> TestResult {
+    let install = install_with(
+        vec![TestEntry::zstd(DBA, dba_fixture()?.bytes).encrypted()],
+        false,
+    )?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    crate::read_only::compare_modes(&mut server, "get_model_info", &json!({"path":SKIN}))?;
+    for section in [
+        "bones",
+        "nodes",
+        "materials",
+        "meshes",
+        "animations",
+        "unread_animations",
+        "chunks",
+    ] {
+        crate::read_only::compare_modes(
+            &mut server,
+            "list_model_items",
+            &json!({"path":SKIN,"section":section,"limit":1}),
+        )?;
+    }
+    Ok(())
+}

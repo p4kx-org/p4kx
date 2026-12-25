@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    CancelToken, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue,
-    SourcedValue, StructValue, Value,
+    CancelToken, EvidenceMode, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue, StructValue, Value,
 };
 
 use crate::CatalogError;
@@ -29,6 +29,7 @@ pub(crate) struct CatalogRecordContext<'a> {
     body_coordinate: BodyCoordinate,
     numbers: Option<&'a NumberCapture>,
     cancel: Option<&'a CancelToken>,
+    read_notes: bool,
 }
 
 impl<'a> CatalogRecordContext<'a> {
@@ -44,6 +45,7 @@ impl<'a> CatalogRecordContext<'a> {
             body_coordinate: BodyCoordinate::Record,
             numbers: None,
             cancel: None,
+            read_notes: true,
         }
     }
 
@@ -78,6 +80,12 @@ impl<'a> CatalogRecordContext<'a> {
 
     pub(crate) const fn with_cancel(mut self, cancel: Option<&'a CancelToken>) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    /// Retains field states and attempted reads when a values projection omits diagnostics.
+    pub(crate) const fn without_read_notes(mut self) -> Self {
+        self.read_notes = false;
         self
     }
 
@@ -116,7 +124,20 @@ impl<'a> CatalogRecordContext<'a> {
         path: &str,
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.bind(path, value, SourceUseRole::Selector, true)
+        self.selector_with(|| path, value)
+    }
+
+    pub(crate) fn selector_with<T, P: AsRef<str>>(
+        &self,
+        path: impl FnOnce() -> P,
+        value: SourceValue<T>,
+    ) -> Result<SourcedValue<T>, CatalogError> {
+        self.bind_at(
+            || self.location(path().as_ref()),
+            value,
+            SourceUseRole::Selector,
+            true,
+        )
     }
 
     /// Observes an actual operation through this original physical Record context.
@@ -135,7 +156,7 @@ impl<'a> CatalogRecordContext<'a> {
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         let (role, complete) = value_policy(&value);
-        self.bind_at(field.location(self.record_index), value, role, complete)
+        self.bind_at(|| field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn header_selector<T>(
@@ -144,7 +165,7 @@ impl<'a> CatalogRecordContext<'a> {
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         self.bind_at(
-            field.location(self.record_index),
+            || field.location(self.record_index),
             value,
             SourceUseRole::Selector,
             true,
@@ -162,7 +183,7 @@ impl<'a> CatalogRecordContext<'a> {
         } else {
             SourceUseRole::Attempted
         };
-        self.bind_at(field.location(self.record_index), value, role, complete)
+        self.bind_at(|| field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn observe_header(
@@ -200,6 +221,9 @@ impl<'a> CatalogRecordContext<'a> {
     }
 
     pub(crate) fn reference_observation(&self, path: &str) -> Result<(), CatalogError> {
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(());
+        }
         let _observation = self
             .dataforge
             .at(self.location(path), SourceUseRole::Reference)?;
@@ -213,12 +237,12 @@ impl<'a> CatalogRecordContext<'a> {
         role: SourceUseRole,
         complete: bool,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.bind_at(self.location(path), value, role, complete)
+        self.bind_at(|| self.location(path), value, role, complete)
     }
 
     fn bind_at<T>(
         &self,
-        location: SourceLocation,
+        location: impl FnOnce() -> SourceLocation,
         value: SourceValue<T>,
         role: SourceUseRole,
         complete: bool,
@@ -228,7 +252,7 @@ impl<'a> CatalogRecordContext<'a> {
         }
         Ok(self
             .sources
-            .value_at(self.dataforge, location, role, value, complete)?)
+            .value_at_with(self.dataforge, location, role, value, complete)?)
     }
 
     fn location(&self, path: &str) -> SourceLocation {
@@ -274,47 +298,60 @@ impl<'a> CatalogRecordContext<'a> {
         notes: &mut Vec<FieldError>,
         project: impl FnOnce(&'s Value<'f>) -> Option<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.read_with(value, path, notes, project, |value| {
-            Ok(match value {
-                Value::Error(source) => FieldError::Unreadable {
-                    source_type: owner.to_owned(),
-                    field: path.to_owned(),
-                    source: *source,
-                },
-                _ => FieldError::Malformed {
-                    source_type: owner.to_owned(),
-                    field: path.to_owned(),
-                    expected,
-                },
-            })
-        })
+        self.read_with(
+            value,
+            || path,
+            notes,
+            project,
+            |value| {
+                Ok(match value {
+                    Value::Error(source) => FieldError::Unreadable {
+                        source_type: owner.to_owned(),
+                        field: path.to_owned(),
+                        source: *source,
+                    },
+                    _ => FieldError::Malformed {
+                        source_type: owner.to_owned(),
+                        field: path.to_owned(),
+                        expected,
+                    },
+                })
+            },
+        )
     }
 
-    pub(super) fn read_with<'s, 'f, T>(
+    pub(super) fn read_with<'s, 'f, T, P: AsRef<str>>(
         &self,
         value: Option<&'s Value<'f>>,
-        path: &str,
+        path: impl FnOnce() -> P,
         notes: &mut Vec<FieldError>,
         project: impl FnOnce(&'s Value<'f>) -> Option<T>,
         failure: impl FnOnce(&'s Value<'f>) -> Result<FieldError, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
+        let note_failure = |value| -> Result<(), CatalogError> {
+            if self.read_notes {
+                notes.push(failure(value)?);
+            }
+            Ok(())
+        };
         let state = match value {
             None => SourceValue::Absent,
             Some(Value::Null) => SourceValue::Null,
             Some(value @ Value::Error(_)) => {
-                notes.push(failure(value)?);
+                note_failure(value)?;
                 SourceValue::Unreadable
             }
             Some(value) => {
                 if let Some(projected) = project(value) {
                     SourceValue::Present(projected)
                 } else {
-                    notes.push(failure(value)?);
+                    note_failure(value)?;
                     SourceValue::Invalid
                 }
             }
         };
-        self.value(path, state)
+        let (role, complete) = value_policy(&state);
+        self.bind_at(|| self.location(path().as_ref()), state, role, complete)
     }
 }
 

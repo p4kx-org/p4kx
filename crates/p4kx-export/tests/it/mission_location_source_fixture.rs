@@ -11,7 +11,7 @@ const DATA: &str = "MissionLocationData";
 const HOLDER: &str = "MissionStringVariants";
 const NAME: &str = "MissionStringVariant";
 const CLUSTER: &str = "FixtureCluster";
-const OTHER: &str = "FixtureOther";
+pub(super) const OTHER: &str = "FixtureOther";
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Case {

@@ -35,11 +35,15 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
         &self,
         owner: Option<&Fact<'scope, 'read, 'source>>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        let survey = self.facts.survey(owner)?;
+        let survey = self
+            .facts
+            .collects_evidence()
+            .then(|| self.facts.survey(owner))
+            .transpose()?;
         Ok(self
             .facts
             .sources()
-            .value(SourceValue::Absent, &[survey], true))
+            .value(SourceValue::Absent, survey.as_slice(), true))
     }
 
     pub(super) fn cell<T>(
@@ -74,7 +78,9 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
             SourceValue::Unreadable => SourceUseRole::Attempted,
             _ => SourceUseRole::Selector,
         };
-        uses.push(fact.observe(OriginalValuePart::Value, role)?);
+        if role == SourceUseRole::Attempted || fact.collects_evidence() {
+            uses.push(fact.observe(OriginalValuePart::Value, role)?);
+        }
         Self::select_field_name(fact, &mut uses)?;
         let complete = uses
             .iter()
@@ -87,20 +93,22 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
         uses: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
         if matches!(fact.edge(), OriginalValueEdge::Field { .. }) {
-            uses.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+            fact.push_selector(OriginalValuePart::FieldName, uses)?;
         }
         Ok(())
     }
 
-    pub(super) fn selection_use(
+    pub(super) fn select(
         fact: &Fact<'scope, 'read, 'source>,
-    ) -> Result<SourceUse, CatalogError> {
-        let (part, role) = match fact.value() {
-            Value::Struct(_) => (OriginalValuePart::ConcreteType, SourceUseRole::Selector),
-            Value::Error(_) => (OriginalValuePart::Value, SourceUseRole::Attempted),
-            _ => (OriginalValuePart::Value, SourceUseRole::Selector),
-        };
-        fact.observe(part, role)
+        uses: &mut Vec<SourceUse>,
+    ) -> Result<(), CatalogError> {
+        if matches!(fact.value(), Value::Struct(_)) {
+            return fact.push_selector(OriginalValuePart::ConcreteType, uses);
+        }
+        fact.observe_selection(|used| {
+            uses.push(used);
+            Ok(())
+        })
     }
 
     pub(super) fn inspect_selector(
@@ -110,9 +118,9 @@ impl<'scope, 'read, 'source> Fields<'_, 'scope, 'read, 'source> {
         uses: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
         if let Some((_, fact)) = self.facts.field(Some(owner), name)? {
-            uses.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
-            uses.push(Self::selection_use(fact)?);
-        } else {
+            fact.push_selector(OriginalValuePart::FieldName, uses)?;
+            Self::select(fact, uses)?;
+        } else if self.facts.collects_evidence() {
             uses.push(self.facts.survey(Some(owner))?);
         }
         Ok(())

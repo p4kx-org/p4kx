@@ -349,7 +349,9 @@ impl SourceInventory {
         self.uses.as_slice()
     }
 
-    /// Borrows the observed uses in stable identifier order.
+    /// Borrows observed uses in identifier order, restoring packed rows a page at a time.
+    /// `nth` skips whole pages but may cache a page to reach an interleaved live row.
+    /// A full traversal caches every packed row. Use [`Self::visit_uses`] for transient borrows.
     pub fn iter_uses(&self) -> impl ExactSizeIterator<Item = &SourceUseDescription> {
         self.uses.iter()
     }
@@ -361,12 +363,9 @@ impl SourceInventory {
     /// Stops at the first error from the visitor and returns it unchanged.
     pub fn visit_uses<E>(
         &self,
-        mut visit: impl FnMut(&SourceUseDescription) -> Result<(), E>,
+        visit: impl FnMut(&SourceUseDescription) -> Result<(), E>,
     ) -> Result<(), E> {
-        for used in self.uses.views() {
-            visit(used.as_ref())?;
-        }
-        Ok(())
+        use_rows::visit(self.uses.views(), visit)
     }
 
     /// Returns the number of observed uses.

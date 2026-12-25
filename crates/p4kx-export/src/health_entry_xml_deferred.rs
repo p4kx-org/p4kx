@@ -81,16 +81,19 @@ impl DeferredXmlNode {
             .iter()
             .enumerate()
             .find(|(_, (name, _))| name.eq_ignore_ascii_case(field));
-        let (value, slot) = match original {
-            Some((ordinal, (name, raw))) => (
-                parse(raw).map_or(SourceValue::Invalid, SourceValue::Present),
-                XmlAttributeSlot::Present {
-                    ordinal: u64::try_from(ordinal)
-                        .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?,
-                    name: Cow::Owned(name.clone()),
-                },
-            ),
-            None => (SourceValue::Absent, XmlAttributeSlot::Absent(field)),
+        let value = original.map_or(SourceValue::Absent, |(_, (_, raw))| {
+            parse(raw).map_or(SourceValue::Invalid, SourceValue::Present)
+        });
+        if !self.source.entry.collects_evidence() {
+            return Ok(capture.source_uses().value(value, &[], false));
+        }
+        let slot = match original {
+            Some((ordinal, (name, _))) => XmlAttributeSlot::Present {
+                ordinal: u64::try_from(ordinal)
+                    .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?,
+                name: Cow::Owned(name.clone()),
+            },
+            None => XmlAttributeSlot::Absent(field),
         };
         let source = XmlAttributeSource {
             node: self.source.clone(),
@@ -114,18 +117,27 @@ pub(super) fn sourced_attributes<'text>(
     attributes
         .enumerate()
         .map(|(ordinal, (name, value))| {
-            let ordinal = u64::try_from(ordinal)
-                .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
-            let indices = vec![u64::from(source.index()), ordinal];
-            let field = format!("@{name}");
-            let name_use =
-                source.observe(indices.clone(), field.clone(), SourceUseRole::Selector)?;
-            let value_use = source.observe(indices, field, SourceUseRole::Payload)?;
+            let (selector, payload) = if source.entry.collects_evidence() {
+                let ordinal = u64::try_from(ordinal)
+                    .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
+                let indices = vec![u64::from(source.index()), ordinal];
+                let field = format!("@{name}");
+                let selector =
+                    source.observe(indices.clone(), field.clone(), SourceUseRole::Selector)?;
+                let payload = source.observe(indices, field, SourceUseRole::Payload)?;
+                (Some(selector), Some(payload))
+            } else {
+                (None, None)
+            };
             Ok(SourcedXmlAttribute {
-                name: sources.value(SourceValue::Present(name.to_owned()), &[name_use], complete),
+                name: sources.value(
+                    SourceValue::Present(name.to_owned()),
+                    selector.as_slice(),
+                    complete,
+                ),
                 value: sources.value(
                     SourceValue::Present(value.to_owned()),
-                    &[value_use],
+                    payload.as_slice(),
                     complete,
                 ),
             })

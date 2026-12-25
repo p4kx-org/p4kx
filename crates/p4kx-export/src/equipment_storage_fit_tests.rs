@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceMode;
+
 use super::{Marker, StorageComparison, StorageFootprint, StorageOrientation, StorageSpace};
 
 fn item(litres: u32) -> StorageFootprint {
@@ -160,6 +162,100 @@ fn storage_comparisons_keep_independent_origins() -> Result<(), serde_json::Erro
         "a known excess needs no exclusion policy"
     );
     Ok(())
+}
+
+#[test]
+fn mixed_storage_assessment_follows_contributing_inputs() -> Result<(), serde_json::Error> {
+    use serde_json::json;
+
+    let (mut container, piece) = marked_pair();
+    container.capacity_micro_scu = Marker::new(Some(true)).bind(Some(2_000.0));
+    let mixed = StorageFootprint {
+        volume_micro_scu: Marker::Unassessed.bind(piece.volume_micro_scu.value()),
+        ..piece
+    };
+    let check = container.check(&[piece, mixed], StorageOrientation::Fixed);
+    assert_eq!(
+        check.arithmetic(),
+        StorageComparison::Within,
+        "exact capacity"
+    );
+    assert_eq!(
+        check.arithmetic_field().evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "an encrypted capacity cannot certify an unassessed volume"
+    );
+    assert_eq!(
+        check.volume.contains_encrypted_source(),
+        None,
+        "no encryption claim"
+    );
+    assert_eq!(
+        serde_json::to_value(check)?,
+        json!({
+            "volume": "within", "dimensions": "within", "uncheckedRestrictions": false,
+            "fieldOrigins": {
+                "/volume": {"evidence": "unassessed"},
+                "/dimensions": {"containsEncryptedSource": false},
+                "/uncheckedRestrictions": {"containsEncryptedSource": true}
+            }
+        }),
+        "independent measurements retain their checked markers"
+    );
+    container.capacity_micro_scu = Marker::Unassessed.bind(Some(2_000.0));
+    let reverse = container.check(&[piece], StorageOrientation::Fixed);
+    assert_eq!(
+        reverse.volume.evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "a checked volume cannot certify an unassessed capacity"
+    );
+    Ok(())
+}
+
+#[test]
+fn early_storage_excess_ignores_only_unconsulted_inputs() {
+    let (mut container, mut piece) = marked_pair();
+    container.no_declared_exclusions = Marker::Unassessed.bind(true);
+    piece.dimensions = Marker::Unassessed.bind(Some([3.0; 3]));
+    let excess = container.check(&[piece; 3], StorageOrientation::Fixed);
+    assert_eq!(
+        excess.arithmetic(),
+        StorageComparison::Exceeded,
+        "volume excess"
+    );
+    assert_eq!(
+        excess.dimensions.evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "unchecked axes"
+    );
+    assert_eq!(
+        excess.arithmetic_field().contains_encrypted_source(),
+        Some(false),
+        "volume alone proves excess without axes or exclusions"
+    );
+    let axis = container.check(&[piece], StorageOrientation::Fixed);
+    assert_eq!(
+        axis.arithmetic(),
+        StorageComparison::Exceeded,
+        "dimension excess"
+    );
+    assert_eq!(
+        axis.arithmetic_field().evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "the unassessed dimensions determine the result"
+    );
+    piece.volume_micro_scu = Marker::Unassessed.bind(Some(3_000.0));
+    let volume = container.check(&[piece], StorageOrientation::Fixed);
+    assert_eq!(
+        volume.volume.value(),
+        StorageComparison::Exceeded,
+        "unassessed volume excess"
+    );
+    assert_eq!(
+        volume.arithmetic_field().evidence_mode(),
+        EvidenceMode::ValuesOnly,
+        "early exit retains unassessed volume"
+    );
 }
 
 #[test]

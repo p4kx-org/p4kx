@@ -9,7 +9,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 use crate::{
     Archive, InputScope, SourceCoordinateOmission, SourceEvidenceError, SourceInput,
-    SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    SourceLocation, SourceScope, SourceUse, SourceUseDescription, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue,
 };
 
 use super::FieldOrigin;
@@ -19,7 +20,10 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 #[path = "field_origin_large_union_tests.rs"]
 mod large_union;
-
+#[path = "field_origin_selection_tests.rs"]
+mod selection;
+#[path = "field_origin_shared_union_tests.rs"]
+mod shared_union;
 #[path = "field_origin_single_union_tests.rs"]
 mod single_union;
 
@@ -34,28 +38,23 @@ fn empty_origin_fields_reuse_payloads_with_distinct_source_authority() -> TestRe
         let foreign = other.origin(&[], complete);
         let marker = complete.then_some(false);
         let decoded = FieldOrigin::from_wire(marker, Vec::new(), complete)?;
-        for origin in [&reused, &foreign, &decoded] {
-            assert!(
-                Arc::ptr_eq(&authored.fields, &origin.fields),
-                "the exact empty data is shared independently of the source inventory"
+        assert!(
+            Arc::ptr_eq(&authored.fields, &reused.fields),
+            "empty origins share the inventory's state"
+        );
+        assert_eq!(
+            sources.origin_with_origins([&reused], true)?,
+            authored,
+            "a locally shared origin retains authority"
+        );
+        for origin in [&foreign, &decoded] {
+            assert_eq!(origin, &authored, "equal empty contribution facts");
+            assert_eq!(
+                sources.origin_with_origins([origin], true),
+                Err(SourceEvidenceError::ForeignEvidence),
+                "foreign and decoded states cannot bind local fields"
             );
         }
-        let original_identity = authored
-            .identity
-            .as_ref()
-            .ok_or("original source authority")?;
-        assert!(
-            reused.belongs_to(original_identity),
-            "locally shared origin retains authority"
-        );
-        assert!(
-            !foreign.belongs_to(original_identity),
-            "shared fields grant no foreign authority"
-        );
-        assert!(
-            !decoded.belongs_to(original_identity),
-            "wire data grants no original authority"
-        );
         assert_eq!(
             serde_json::to_value(&authored)?,
             serde_json::json!({
@@ -202,6 +201,35 @@ fn a_shared_origin_serializes_the_sorted_unique_union_without_expanding_it() -> 
             .source_uses_refs
             .is_shared_unexpanded(),
         "requesting the borrowed slice expands it on demand"
+    );
+    Ok(())
+}
+
+#[test]
+fn inventory_selection_borrows_ordered_shared_references() -> TestResult {
+    let sources = SourceUses::with_compact_use_refs();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let first = evidence(&scope, "first", SourceUseRole::Selector)?;
+    let middle = evidence(&scope, "middle", SourceUseRole::Payload)?;
+    let last = evidence(&scope, "last", SourceUseRole::Selector)?;
+    let shared = sources.shared_origin(&[last, first], true);
+    let field = sources.origin_with_shared(&shared, &[middle], true)?;
+    let inventory = sources.freeze()?;
+    let selected = inventory.select_uses(field.iter_source_use_refs())?;
+    assert!(
+        field
+            .iter_source_use_refs()
+            .eq(selected.iter_uses().map(SourceUseDescription::id)),
+        "the contributors match the original inventory in identifier order"
+    );
+    assert_eq!(
+        selected.iter_uses().len(),
+        inventory.use_count(),
+        "the shared and local observations all reach the output"
+    );
+    assert!(
+        field.fields.source_uses_refs.is_shared_unexpanded(),
+        "collecting a field's provenance leaves the slice cache empty"
     );
     Ok(())
 }

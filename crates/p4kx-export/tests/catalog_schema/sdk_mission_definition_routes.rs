@@ -5,13 +5,14 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_definitions::{
     MissionDefinitionFamily, MissionDefinitionRows, MissionDefinitionSelection,
-    MissionDefinitionSnapshot, MissionItemDefinition, MissionModuleDeclaration,
+    MissionDefinitionSnapshot, MissionDefinitionValues, MissionItemDefinition,
+    MissionModuleDeclaration,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{CatalogOptions, Language};
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{Archive, DataForgeEntry, EvidenceStatus};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
@@ -19,10 +20,9 @@ use p4kx_testkit::{
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{
-    Route, TestResult,
-    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
-};
+use super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+use super::{Route, TestResult, record_values};
+use crate::sdk_marker_values as markers;
 
 const SCENARIOS: &str = "/definitions/missionScenarios";
 const MODULES: &str = "/definitions/missionModuleDeclarations";
@@ -53,13 +53,6 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
         None,
     )?;
     let parsed = session.parsed(None)?;
-    let read = |family| {
-        parsed.with_mission_definitions(
-            MissionDefinitionSelection::new(family, CatalogRecordSelection::All),
-            None,
-            |snapshot| witness(&catalog, &snapshot),
-        )
-    };
     parsed.with_mission_definitions(
         MissionDefinitionSelection::new(
             MissionDefinitionFamily::Modules,
@@ -68,11 +61,24 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
         None,
         |snapshot| assert_wrong_owner(&snapshot),
     )??;
-    Ok([
-        read(MissionDefinitionFamily::Scenarios)??,
-        read(MissionDefinitionFamily::Modules)??,
-        read(MissionDefinitionFamily::Items)??,
-    ])
+    session.with_localized_queries(None, |shared| {
+        let read = |family| {
+            let selection = MissionDefinitionSelection::new(family, CatalogRecordSelection::All);
+            parsed.with_mission_definitions(selection, None, |snapshot| -> TestResult<Route> {
+                shared
+                    .values_only()
+                    .with_mission_definitions(selection, None, |values| {
+                        check_values(&snapshot, &values)
+                    })??;
+                witness(&catalog, &snapshot)
+            })
+        };
+        Ok([
+            read(MissionDefinitionFamily::Scenarios)??,
+            read(MissionDefinitionFamily::Modules)??,
+            read(MissionDefinitionFamily::Items)??,
+        ])
+    })
 }
 
 fn assert_wrong_owner(snapshot: &MissionDefinitionSnapshot<'_>) -> TestResult {
@@ -285,4 +291,51 @@ fn item_record() -> TestRecord {
     )
     .value("weighting", TestValue::Single(1.0))
     .value("stringVariants", TestValue::Struct(alternatives))
+}
+
+fn check_values(
+    checked: &MissionDefinitionSnapshot<'_>,
+    values: &MissionDefinitionValues<'_>,
+) -> TestResult {
+    use MissionDefinitionRows::{Items, Modules, Scenarios};
+
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "definition evidence"
+    );
+    record_values::check_selection(&checked.coverage, &values.selection);
+    record_values::check_availability(checked.availability, values.availability)?;
+    assert_eq!(values.build, checked.build, "Archive build");
+    assert_eq!(
+        values.requested_languages, checked.requested_languages,
+        "requested locales"
+    );
+    assert_eq!(
+        values.available_languages, checked.available_languages,
+        "installed locales"
+    );
+    assert_eq!(
+        values.localization_notes, checked.localization_notes,
+        "localization notes"
+    );
+    markers::check(&checked.game_texts, &values.game_texts)?;
+    match (&checked.rows, &values.rows) {
+        (Scenarios(left), Scenarios(right)) => markers::check(left, right),
+        (Modules(left), Modules(right)) => markers::check(left, right),
+        (Items(left), Items(right)) => {
+            markers::check(left, right)?;
+            let reference = right
+                .first()
+                .and_then(|row| row.string_variants().value())
+                .and_then(|group| group.variants().value())
+                .and_then(|rows| rows.first())
+                .and_then(|slot| slot.value())
+                .and_then(|variant| variant.string().value())
+                .ok_or("protected item name")?;
+            let text = values.game_text(reference).ok_or("item localization")?;
+            assert_eq!(text.key().value().copied(), Some(ITEM_KEY), "protected key");
+            Ok(())
+        }
+        _ => Err("mission family changed".into()),
+    }
 }

@@ -8,7 +8,7 @@ use p4kx_extraction::{
     Value,
 };
 
-use super::TemplateFieldCapture;
+use super::{TemplateFieldCapture, fixture};
 use crate::CatalogError;
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
@@ -21,11 +21,60 @@ fn test_error(error: ReadError) -> Box<dyn Error> {
     error
 }
 
-#[path = "template_field_capture_fixture.rs"]
-mod fixture;
-
 #[path = "template_field_capture_guard_checks.rs"]
 mod guard_checks;
+
+#[test]
+fn contract_values_validate_template_targets_without_successful_selectors() -> TestResult {
+    use p4kx_extraction::{EvidenceMode, SourceUses};
+
+    use crate::catalog_read::original::OriginalValueFact;
+    use crate::source_fields::{FieldCapture, FieldError, FieldIssue};
+
+    let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&fixture::bytes(), sources, |input| {
+        let record = input.forge().record(0).ok_or("guard owner")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let fields = OriginalFlowFields::read(&scope, None)?;
+        let admission = RecordObservation::capture(input, &record)?;
+        let capture = TemplateFieldCapture::new(&fields, input, &admission)?;
+        let (_, nested) = fields.field(None, "nested")?.ok_or("nominal guard")?;
+        let before = OriginalValueFact::observation_count();
+        capture
+            .check_declared_target(tree.root(), "", nested.field(), "Mystery")
+            .map_err(test_error)?;
+        assert_eq!(
+            OriginalValueFact::observation_count(),
+            before,
+            "valid target needs no selectors"
+        );
+        let Err(error) = capture.check_declared_target(tree.root(), "", nested.field(), "Owner")
+        else {
+            return Err("wrong nominal target passed the guard".into());
+        };
+        let rejection = error
+            .downcast_ref::<FieldError>()
+            .ok_or("original field error")?;
+        assert!(
+            matches!(rejection.description().issue, FieldIssue::Unsupported),
+            "wrong target"
+        );
+        assert_eq!(
+            rejection.description().field,
+            "nested",
+            "failed declaration"
+        );
+        assert!(
+            rejection.body().is_some(),
+            "guard errors keep the diagnostic example"
+        );
+        let checked =
+            FieldChecks::for_context(tree.root(), "", Some(&capture)).map_err(test_error)?;
+        guard_checks::malformed(&checked)?;
+        guard_checks::unreadable(&checked)
+    })
+}
 
 #[test]
 fn actual_guards_keep_domain_errors_and_defer_all_payload_claims() -> TestResult {

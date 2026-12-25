@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use p4kx_assembly::Entities;
@@ -12,6 +13,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_query_session;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueEdge, OriginalValuePart};
 use crate::guid_text::CatalogGuid;
 use crate::record_header_field::RecordHeaderField;
@@ -83,50 +85,42 @@ impl<'a, 'read, 'source> OperatingResolver<'a, 'read, 'source> {
         class: Option<&str>,
         local: &[SourceUse],
     ) -> Result<OperatingBindings, CatalogError> {
-        if self.cancel.is_some_and(CancelToken::is_cancelled) {
-            return Err(CatalogError::Cancelled);
-        }
+        catalog_query_session::checkpoint(self.cancel)?;
         let sources = &self.input.origins().uses;
         let Some(class) = class else {
             return Ok(no_owner(sources, object_state, local, object_complete));
         };
         let mut uses = local.to_vec();
-        let mut candidates =
-            self.entities
-                .named_class_candidates(class)
-                .iter()
-                .filter(|candidate| {
-                    candidate
-                        .name()
-                        .ok()
-                        .and_then(|name| name.strip_prefix("EntityClassDefinition."))
-                        == Some(class)
-                });
+        let mut candidates = self
+            .entities
+            .named_class_candidates(class)
+            .iter()
+            .filter(|candidate| matches_class(candidate, class));
+        let invalid = SourceValueState::Invalid;
         let Some(record) = candidates.next() else {
-            return Ok(no_owner(sources, SourceValueState::Invalid, &uses, false));
+            return Ok(no_owner(sources, invalid, &uses, false));
         };
         if let Some(second) = candidates.next() {
-            for candidate in std::iter::once(record)
-                .chain(std::iter::once(second))
-                .chain(candidates)
-            {
-                uses.extend(header_inputs(self.input, candidate)?);
+            if self.input.collects_evidence() {
+                let ambiguous = [record, second].into_iter().chain(candidates);
+                for candidate in ambiguous {
+                    uses.extend(header_inputs(self.input, candidate)?);
+                }
             }
-            return Ok(no_owner(
-                sources,
-                SourceValueState::Invalid,
-                &uses,
-                object_complete,
-            ));
+            return Ok(no_owner(sources, invalid, &uses, object_complete));
         }
-        let owner =
-            match self.owners.entry(record.index()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
-                    ObservedOwner::read(self.input, &mut self.trees, record, self.cancel)?,
-                ),
-            };
-        uses.extend(header_inputs(self.input, record)?);
+        let owner = match self.owners.entry(record.index()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(ObservedOwner::read(
+                self.input,
+                &mut self.trees,
+                record,
+                self.cancel,
+            )?),
+        };
+        if self.input.collects_evidence() {
+            uses.extend(header_inputs(self.input, record)?);
+        }
         let entity = sources.value(
             SourceValue::Present(owner.entity.clone()),
             &uses,
@@ -161,50 +155,82 @@ impl ObservedOwner {
             configurations: SourceValue::Unreadable,
         };
         let Ok(tree) = trees.build(record) else {
-            owner.inputs.push(
-                input
-                    .record_context(record)?
-                    .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Attempted)?,
-            );
+            let attempted = input
+                .record_context(record)?
+                .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Attempted)?;
+            if input.collects_evidence() {
+                owner.inputs.push(attempted);
+            }
             return Ok(owner);
         };
         let scope = input.record_scope(record, &tree)?;
-        let original = OriginalFlowFields::read(&scope, cancel)?;
-        let Some((_, fact)) = original.field(None, "Components")? else {
+        let original = input
+            .collects_evidence()
+            .then(|| OriginalFlowFields::read(&scope, cancel))
+            .transpose()?;
+        let Some(value) = tree.field("Components") else {
             owner.configurations = SourceValue::Absent;
             return Ok(owner);
         };
-        owner
-            .inputs
-            .push(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?);
-        let Value::Array(components) = fact.value() else {
+        if let Some(fields) = &original {
+            owner.inputs.push(
+                fields
+                    .fact(value)?
+                    .observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
+            );
+        }
+        let Value::Array(components) = value else {
             return Ok(owner);
         };
+        owner.configurations = owner.components(components, original.as_ref(), cancel)?;
+        Ok(owner)
+    }
+
+    fn components(
+        &mut self,
+        components: &[Value<'_>],
+        original: Option<&OriginalFlowFields<'_, '_, '_>>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<SourceValue<Vec<OperatingConfiguration>>, CatalogError> {
         let mut rows = Vec::new();
-        for component in components {
-            original.check_cancel()?;
-            let fact = original.fact(component)?;
-            let observed = fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
+        for (index, component) in components.iter().enumerate() {
+            catalog_query_session::checkpoint(cancel)?;
+            let observed = original
+                .map(|fields| {
+                    let fact = fields.fact(component)?;
+                    if !matches!(
+                        fact.edge(),
+                        OriginalValueEdge::Element { ordinal } if usize::try_from(ordinal) == Ok(index)
+                    ) {
+                        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+                    }
+                    fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)
+                })
+                .transpose()?;
             if matches!(component, Value::Error(_)) {
-                owner.inputs.push(observed);
-                return Ok(owner);
+                self.inputs.extend(observed);
+                return Ok(SourceValue::Unreadable);
             }
             if !matches!(component, Value::Struct(value) if value.type_name() == COMPONENT) {
                 continue;
             }
-            let OriginalValueEdge::Element { ordinal } = fact.edge() else {
-                return Err(ExportAccountingError::ConflictingSourceDatum.into());
-            };
-            owner.inputs.push(observed);
+            self.inputs.extend(observed);
             rows.push(OperatingConfiguration {
-                owner_record_index: record.index(),
-                component_ordinal: u32::try_from(ordinal)
+                owner_record_index: self.entity.owner_record_index,
+                component_ordinal: u32::try_from(index)
                     .map_err(|_| ExportAccountingError::CounterOverflow)?,
             });
         }
-        owner.configurations = SourceValue::Present(rows);
-        Ok(owner)
+        Ok(SourceValue::Present(rows))
     }
+}
+
+fn matches_class(candidate: &Record<'_>, class: &str) -> bool {
+    candidate
+        .name()
+        .ok()
+        .and_then(|name| name.strip_prefix("EntityClassDefinition."))
+        == Some(class)
 }
 
 fn header_inputs(

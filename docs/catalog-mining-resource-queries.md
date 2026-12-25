@@ -31,6 +31,11 @@ canonical reader requests this survey at `groupGuids`, and one query caches its 
 selected resource. Empty or failed selected resource owners do not request it. Element and
 composition queries never read this group family.
 
+For previews, [mining and resource values](catalog-sdk.md#mining-and-resource-values)
+use the same selectors and local text domains. The values-only resource query reads
+direct memberships without collecting parent relationships or assessing group
+coverage. The snapshot coverage and encryption checks below apply to checked calls.
+
 The immutable snapshots expose `rows()`, family `availability()`, `coverage()` and
 `dependency_coverage()`. Availability describes source declarations; an empty row list alone is not
 proof that the family is absent. Owner coverage reports unreadable headers/bodies and blocking

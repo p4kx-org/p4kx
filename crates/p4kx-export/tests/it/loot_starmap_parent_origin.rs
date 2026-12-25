@@ -157,6 +157,16 @@ fn ambiguous_marker_placements_keep_a_null_parent_and_both_routes() -> TestResul
         branch(UNUSED, MARKER, "100", false),
     );
     let fixture = with_parent(&root)?;
+    let selected =
+        selection_tests::select(&fixture, LootAncestorSelection::WithoutResolvedObject, None)?;
+    let row = selected
+        .row
+        .ok_or("placement with competing marker parents")?;
+    assert_eq!(
+        row.starmap_object_guid.state(),
+        p4kx_extraction::SourceValueState::Invalid,
+        "an ambiguous parent is distinguishable from an absent parent"
+    );
     let (_, catalog) = fixture.diagnostic()?;
     let parent = proof::cell(only_row(&catalog)?, "starmapObjectGuid", "invalid")?;
     assert_eq!(

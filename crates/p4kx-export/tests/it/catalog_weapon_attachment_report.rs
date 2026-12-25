@@ -3,6 +3,7 @@
 
 use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::equipment::with_weapon_sources;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::DataForgeEntry;
 use p4kx_testkit::{
     DataForgeBuilder, TestEntity, TestInstance, TestLoadout, TestLoadoutEntry, TestPort,
@@ -18,6 +19,24 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 const SHARED_GUID: u128 = 2;
 const UNKNOWN: &str = "grin_multitool_01_grapple";
 const CLASS: &str = "Fixture_Module";
+
+#[test]
+fn unassessed_bindings_retain_ambiguous_and_unknown_attachment_selectors() -> TestResult {
+    let (_folder, archive) = common::open(&database(), DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    parsed.with_weapon_sources(0, None, |checked| {
+        parsed
+            .values_only()
+            .with_weapon_sources(0, None, |values| -> TestResult {
+                let ([expected], [actual]) = (checked.rows(), values.rows.as_slice()) else {
+                    return Err("one selected weapon".into());
+                };
+                crate::sdk_marker_values::check(&expected.ammo_bindings, &actual.ammo_bindings)
+            })
+    })??
+}
 
 #[test]
 fn scoped_sources_keep_the_same_unplaced_attachments_as_the_full_catalog() -> TestResult {

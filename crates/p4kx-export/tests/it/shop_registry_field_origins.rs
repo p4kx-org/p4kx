@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io;
+
+use p4kx_export::catalog_queries::ArchiveValuesOnly;
+use p4kx_export::catalog_queries::shops::Shop;
+use p4kx_export::{CatalogError, StarmapTraversalBudget};
+use p4kx_extraction::{Archive, DataForgeLoadError};
 use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::{Value, json};
 
@@ -173,6 +179,55 @@ fn optional_fields(catalog: &Value, row: &Value, encrypted: bool) -> TestResult 
         &["6", "2"],
         "conversion",
     )?;
+    Ok(())
+}
+
+#[test]
+fn archive_visit_defers_dataforge_until_the_first_located_shop() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("registry.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(REGISTRY, registry()))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let values = ArchiveValuesOnly::new(&archive);
+    let budget = StarmapTraversalBudget::new();
+    let check_first = |shop: &Shop| {
+        assert_eq!(
+            shop.registry.entity_guid.value().map(String::as_str),
+            Some(LOOSE),
+            "the unlocated Shop sorts ahead of the located Shop"
+        );
+        assert!(
+            shop.registry.location.value().is_none(),
+            "no location to resolve"
+        );
+    };
+    let stopped = values.visit_shops(budget, None, |shop| -> TestResult {
+        check_first(shop);
+        Err(io::Error::other("stop at first Shop").into())
+    });
+    let error = stopped.err().ok_or("expected visitor error")?;
+    assert_eq!(
+        error.to_string(),
+        "stop at first Shop",
+        "stopping avoids the later DataForge read"
+    );
+
+    let mut calls = 0;
+    let continued = values.visit_shops::<CatalogError>(budget, None, |shop| {
+        check_first(shop);
+        calls += 1;
+        Ok(())
+    });
+    assert_eq!(calls, 1, "only the unlocated Shop reaches the callback");
+    assert!(
+        matches!(
+            continued,
+            Err(CatalogError::Load(DataForgeLoadError::Missing))
+        ),
+        "the second Shop requires DataForge"
+    );
     Ok(())
 }
 

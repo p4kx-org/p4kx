@@ -7,6 +7,8 @@
 mod cargo_bounds;
 #[path = "ship_base_provenance.rs"]
 mod provenance;
+#[path = "ship_base_values.rs"]
+mod values;
 
 use crate::ship_base_fixture::{
     self as fixture, ALPHA, ALPHA_XML, BETA, BROKEN, CAR, GROUND, MIXED, ROLLING, UNKNOWN,

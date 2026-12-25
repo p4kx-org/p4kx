@@ -10,14 +10,17 @@ use crate::catalog_read::original::{
 use crate::digest::{Wide, hash_value_observed};
 use crate::variant_evidence::VariantEvidence;
 
-use super::{ATTACHABLE, ComponentKeyRead, PER_ITEM_COMPONENTS, skipped_fields};
+use super::{ATTACHABLE, Comparison, ComponentKeyRead, PER_ITEM_COMPONENTS, skipped_fields};
 
 pub(crate) fn capture_component_key<'source>(
     tree: &RecordTree<'source>,
     originals: &OriginalFlowFields<'_, '_, 'source>,
     status: ComponentKeyRead<'source>,
-) -> Result<VariantEvidence, CatalogError> {
+) -> Result<Comparison, CatalogError> {
     originals.check_tree(tree)?;
+    if !originals.collects_evidence() && matches!(status, ComponentKeyRead::Comparable(_)) {
+        return Ok(Comparison::Readable);
+    }
     let mut sources = originals.component_selection(None)?.uses;
     if let Some(Value::Array(components)) = tree.field("Components") {
         match status {
@@ -25,11 +28,16 @@ pub(crate) fn capture_component_key<'source>(
             _ => compared_inputs(originals, components, &mut sources)?,
         }
     }
-    Ok(VariantEvidence::from_uses(
-        originals.sources(),
-        &sources,
-        !matches!(status, ComponentKeyRead::Unavailable),
-    ))
+    let readable = !matches!(status, ComponentKeyRead::Unavailable);
+    if originals.collects_evidence() {
+        Ok(Comparison::Checked(VariantEvidence::from_uses(
+            originals.sources(),
+            &sources,
+            readable,
+        )))
+    } else {
+        Ok(Comparison::from_readable(readable))
+    }
 }
 
 fn compared_inputs<'source>(
@@ -70,14 +78,16 @@ fn attachment_inputs<'source>(
     };
     let attachment = originals.fact(attachment)?;
     let Some((_, definition)) = originals.field(Some(attachment), "AttachDef")? else {
-        sources.push(originals.survey(Some(attachment))?);
+        if originals.collects_evidence() {
+            sources.push(originals.survey(Some(attachment))?);
+        }
         return Ok(());
     };
     field_input(originals, definition, sources)?;
     if matches!(definition.value(), Value::Struct(_)) {
         if let Some((_, kind)) = originals.field(Some(definition), "Type")? {
             field_input(originals, kind, sources)?;
-        } else {
+        } else if originals.collects_evidence() {
             sources.push(originals.survey(Some(definition))?);
         }
     }
@@ -89,8 +99,11 @@ fn field_input<'source>(
     fact: &OriginalValueFact<'_, '_, 'source>,
     sources: &mut Vec<SourceUse>,
 ) -> Result<(), CatalogError> {
+    if !fact.collects_evidence() && !matches!(fact.value(), Value::Error(_)) {
+        return Ok(());
+    }
     if matches!(fact.edge(), OriginalValueEdge::Field { .. }) {
-        sources.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        fact.push_selector(OriginalValuePart::FieldName, sources)?;
     }
     if fact.observe_unresolved_link(sources)? {
         return Ok(());

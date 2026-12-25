@@ -12,8 +12,8 @@ use p4kx_extraction::animation_headers::AnimationSourceHeaders;
 use p4kx_extraction::model_info;
 use p4kx_extraction::{
     AnimationChoice, AnimationListing, AnimationSet, Archive, ArchiveAnimationRead,
-    ArchivePositionedAnimation, ConversionError, FieldOrigin, FieldOrigins, PathIndex,
-    SourceInventory, SourceLocation, SourceUses,
+    ArchiveAnimationValues, ArchivePositionedAnimation, ConversionError, EvidenceStatus,
+    FieldOrigin, FieldOrigins, PathIndex, SourceInventory, SourceLocation, SourceUses,
 };
 use p4kx_testkit::{ArchiveBuilder, TestAnimation, TestDba, TestEntry, TestTrack};
 
@@ -314,6 +314,39 @@ fn coordinates_of<'inventory>(
             } if namespace == "cryEngineAnimation" && actual == field => Some(indices.as_slice()),
             _ => None,
         })
+}
+
+#[test]
+fn folder_values_keep_the_selected_clips_and_reject_unknown_names() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = archive(&dir)?;
+    let index = PathIndex::new(&archive);
+    let folders = &["Data/Objects"];
+    let all = AnimationChoice::All;
+    let values = ArchiveAnimationValues::from_folders(&index, folders, &all, &[])?;
+    let checked = AnimationSet::from_folders_with_archive_sources(&index, folders, &all, &[])?;
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "explicit status"
+    );
+    assert_eq!(
+        &values.set,
+        checked.set(),
+        "same clips, labels and failures"
+    );
+    assert!(
+        checked.archive_source(0).is_some(),
+        "checked Entry preserved"
+    );
+    let choice = AnimationChoice::Named(vec!["missing".to_owned()]);
+    assert!(
+        matches!(
+            ArchiveAnimationValues::from_folders(&index, folders, &choice, &[]),
+            Err(ConversionError::UnknownAnimations { .. })
+        ),
+        "unresolved names remain errors"
+    );
+    Ok(())
 }
 
 #[test]

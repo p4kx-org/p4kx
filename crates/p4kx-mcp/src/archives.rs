@@ -8,8 +8,8 @@ use std::time::SystemTime;
 use p4kx_assembly::audio::{ArchiveAudio, AudioIndex};
 use p4kx_channels::ChannelKind;
 use p4kx_extraction::{
-    Archive, Build, DataForge, DataForgeOrigin, DataForgeSource, EntryTree, FileStamp, PathIndex,
-    PathKeys, is_dataforge_file,
+    Archive, Build, DataForge, DataForgeOrigin, DataForgeSource, EntryTree, EvidenceMode,
+    FileStamp, PathIndex, PathKeys, is_dataforge_file,
 };
 
 use crate::container::Containers;
@@ -136,13 +136,15 @@ impl Opened {
         self.tree.get_or_init(|| built)
     }
 
-    /// Returns the audio index, reading every ATL definition and soundbank on first use; calls
-    /// meanwhile wait for that read. An index built with encrypted Entries unread is read again
-    /// once the Archive has another key; a call that reuses an index reports the key use of its
-    /// build.
-    pub(crate) fn audio_index(&self) -> Arc<AudioIndex> {
-        self.audio
-            .get_or_build(&self.archive, || AudioIndex::build(&self.archive))
+    /// Reuses a current index when it includes all requested evidence.
+    pub(crate) fn audio_index(&self, mode: EvidenceMode) -> Arc<AudioIndex> {
+        self.audio.get_or_build(
+            &self.archive,
+            |index| {
+                mode == EvidenceMode::ValuesOnly || index.evidence_mode() == EvidenceMode::Checked
+            },
+            || AudioIndex::build_with_evidence(&self.archive, mode),
+        )
     }
 
     /// Returns the audio of the Archive over `index`, which [`Opened::audio_index`] returned.

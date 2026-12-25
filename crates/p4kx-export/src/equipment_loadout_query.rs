@@ -17,7 +17,8 @@ pub(super) mod fleet;
 #[path = "equipment_loadout_read.rs"]
 pub(super) mod read;
 pub use crafter_host::{
-    CrafterHost, CrafterHostSnapshot, read_crafter_hosts, read_crafter_hosts_from,
+    CrafterHost, CrafterHostSnapshot, CrafterHostValues, read_crafter_hosts,
+    read_crafter_hosts_from,
 };
 
 #[path = "equipment_loadout_cargo_visit.rs"]
@@ -34,16 +35,23 @@ pub use facility_placements::{
 #[path = "equipment_facility_interior_query.rs"]
 mod facility_interiors;
 pub use facility_interiors::{
-    FacilityInteriorCoverageSnapshot, FacilityInteriorPlacementSnapshot,
-    FacilityInteriorPlacementVisitSummary, InteriorChild, InteriorChildPosition,
-    InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind,
-    InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
+    FacilityInteriorCoverageSnapshot, FacilityInteriorCoverageValues,
+    FacilityInteriorPlacementSnapshot, FacilityInteriorPlacementVisitSummary,
+    FacilityPlacementScope, FacilityPlacementValues, FacilityValueSummary, InteriorChild,
+    InteriorChildPosition, InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding,
+    InteriorFindingKind, InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
     ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
     read_facility_interior_coverage, read_facility_interior_coverage_from,
     read_facility_interior_placements, read_facility_interior_placements_from,
     read_ship_facility_placements, read_ship_facility_placements_from,
     visit_facility_interior_placements, visit_facility_interior_placements_from,
     visit_ship_facility_placements, visit_ship_facility_placements_from,
+};
+
+#[path = "installed_configuration_values.rs"]
+mod installed_configuration_values;
+pub use installed_configuration_values::{
+    FlightReadFailure, InstalledConfigurationValueSummary, InstalledConfigurationValues,
 };
 
 #[path = "equipment_installed_configuration_query.rs"]
@@ -56,13 +64,26 @@ pub use installed_configurations::{
     visit_installed_configurations_from,
 };
 
+#[path = "loadout_value_visit.rs"]
+mod loadout_value_visit;
+#[path = "loadout_values.rs"]
+mod loadout_values;
+pub use loadout_values::{LoadoutValueOwner, LoadoutValueSummary, LoadoutValues};
+
+#[path = "loadout_item_survey.rs"]
+mod item_survey;
 #[cfg(feature = "verification")]
 #[path = "equipment_loadout_profile.rs"]
 pub(super) mod profile;
+#[path = "resolver_inputs.rs"]
+mod resolver_inputs;
 #[path = "equipment_loadout_roots.rs"]
 mod roots;
 #[path = "equipment_loadout_scope.rs"]
 mod scope;
+#[path = "slot_value_visit.rs"]
+mod slot_value_visit;
+pub use slot_value_visit::{SlotValueOwner, SlotValueSummary};
 #[path = "equipment_loadout_visit.rs"]
 mod visit;
 

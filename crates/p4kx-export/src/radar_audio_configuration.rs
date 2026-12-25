@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::sound::radar_audio::RadarAudioElement;
-use p4kx_extraction::{Archive, CancelToken, Entry, Filter};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, Filter};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -58,7 +58,10 @@ pub(crate) fn read(
     cancel: Option<&CancelToken>,
     ledger: &mut ExportLedger,
 ) -> Result<CatalogTable<RadarAudioConfiguration>, CatalogError> {
-    ledger.inventory(KIND);
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        ledger.inventory(KIND);
+    }
     let mut rows = Vec::new();
     let mut unknown = export_archive_health::inventory(archive).is_some();
     for entry in entries.iter().filter(|entry| includes(entry.path())) {
@@ -71,7 +74,9 @@ pub(crate) fn read(
             EntrySource::outer(capture, archive, entry)?.operation(EntryOperation::SourceXml);
         match observe(archive, entry, capture, &source, cancel)? {
             Observation::Projected(row) => {
-                source.record(ledger, KIND, SourceDisposition::Projected);
+                if checked {
+                    source.record(ledger, KIND, SourceDisposition::Projected);
+                }
                 rows.push(row);
             }
             Observation::Failed(disposition, code) => {
@@ -85,13 +90,7 @@ pub(crate) fn read(
             }
         }
     }
-    let availability = if !rows.is_empty() {
-        DatasetAvailability::Available
-    } else if unknown {
-        DatasetAvailability::Unavailable
-    } else {
-        DatasetAvailability::Absent
-    };
+    let availability = DatasetAvailability::from_observation(!unknown, !rows.is_empty());
     Ok(CatalogTable { availability, rows })
 }
 

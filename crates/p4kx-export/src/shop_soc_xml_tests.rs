@@ -20,6 +20,9 @@ use crate::shop_containers::Component;
 use crate::shop_inventory_observations::RejectedInventoryPath;
 use crate::{CatalogError, Kind};
 
+#[path = "shop_values_observation_tests.rs"]
+mod observations;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const FIRST: &str = "a0000000-0000-4000-8000-000000000001";
@@ -50,8 +53,12 @@ fn a_shared_cryxml_value_uses_each_authored_attribute_and_exact_entity() -> Test
     let temporary = tempfile::tempdir()?;
     let archive = archive(temporary.path(), metadata(&[FIRST, SECOND]), soc)?;
     with_entry_capture(&archive, |capture| {
-        let result =
-            shop_container_scan::shop_entities(&archive, &archive.entries()[0], None, capture)?;
+        let result = shop_container_scan::shop_entities(
+            &archive,
+            &archive.entries()[0],
+            None,
+            capture.into(),
+        )?;
         assert_audited_entities(result, capture)
     })?;
     Ok(())
@@ -174,7 +181,7 @@ fn structural_invalid_values_and_unreadable_chunks_keep_the_source_unavailable()
     let temporary = tempfile::tempdir()?;
     let archive = archive(temporary.path(), metadata(&[FIRST, SECOND]), soc)?;
     let result = with_entry_capture(&archive, |capture| {
-        shop_container_scan::shop_entities(&archive, &archive.entries()[0], None, capture)
+        shop_container_scan::shop_entities(&archive, &archive.entries()[0], None, capture.into())
     })?;
     assert!(
         result.ledger.incomplete_inventories.contains(&Kind::Shops),
@@ -224,7 +231,7 @@ fn duplicate_metadata_cannot_assign_a_structured_inventory_to_an_owner() -> Test
     let temporary = tempfile::tempdir()?;
     let archive = archive(temporary.path(), metadata(&[FIRST, FIRST]), soc)?;
     let result = with_entry_capture(&archive, |capture| {
-        shop_container_scan::shop_entities(&archive, &archive.entries()[0], None, capture)
+        shop_container_scan::shop_entities(&archive, &archive.entries()[0], None, capture.into())
     })?;
     let Some((entities, rejected)) = result.entities else {
         panic!("the metadata is readable even though ownership is ambiguous");

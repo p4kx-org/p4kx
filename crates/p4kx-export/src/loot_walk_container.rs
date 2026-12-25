@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, FieldOrigin, SourceUse, SourceValue};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, FieldOrigin, SourceUse, SourceValue};
 
 use super::{Placed, PlacedTarget, Summary};
+use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::entry_source::{self, EntrySource};
 use crate::export_ledger::{ExportLedger, SourceDisposition};
@@ -43,7 +44,7 @@ pub(super) fn summarise(
     let (scope, retain_documents) = match output {
         DocumentOutput::Keep(Some(index)) => (EntityReadScope::Exact(index), true),
         DocumentOutput::Keep(None) => (EntityReadScope::All, true),
-        DocumentOutput::LinksOnly => (EntityReadScope::All, false),
+        DocumentOutput::LinksOnly => (EntityReadScope::LinksOnly, false),
         DocumentOutput::LinkCensus => (EntityReadScope::Census, false),
     };
     let read = loot_container_source::read(archive, entry, cancel, capture, scope)?;
@@ -132,13 +133,23 @@ fn resolve_original<'index>(
     cancel: Option<&CancelToken>,
     documents: Option<&mut Vec<LootEntityContainerDocument>>,
 ) -> Result<Option<SelectedLookup<'index>>, CatalogError> {
-    let Some(original) = link.take_original() else {
-        return Ok(None);
-    };
+    let original = link.take_original();
     let selected = link.selected_container().map(|selector| SelectedContainer {
         selector,
         permit_repair: !link.value().several && !link.value().malformed_config,
     });
+    let Some(original) = original else {
+        if let Some(selected) = selected
+            && documents.is_none()
+            && capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly
+        {
+            checkpoint(cancel)?;
+            return selected
+                .lookup(archive, index, directory, capture, link.original_complete())
+                .map(Some);
+        }
+        return Ok(None);
+    };
     let projected = original.project(archive, index, directory, capture, cancel, selected)?;
     if let Some(documents) = documents {
         documents.push(projected.document);
@@ -198,7 +209,6 @@ fn placement_path(
     lookup: Option<&SelectedLookup<'_>>,
 ) -> Result<(String, FieldOrigin), CatalogError> {
     let sources = capture.source_uses();
-    let survey = link.placement_survey()?;
     let original = match target {
         PlacedTarget::Resolved(entry) => Some(
             EntrySource::outer(
@@ -227,7 +237,10 @@ fn placement_path(
         }
         None => (String::new(), Vec::new(), true),
     };
-    uses.push(survey.clone());
+    if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok((path, sources.origin(&[], false)));
+    }
+    uses.push(link.placement_survey()?.clone());
     let value = sources.origin(&uses, complete && link.original_complete());
     let origin = sources.origin_with_origins(
         std::iter::once(&value).chain(lookup.map(|lookup| &lookup.origin)),

@@ -28,6 +28,14 @@ pub(crate) fn observe(
         return Ok(None);
     };
     let context = input.record_context(record)?;
+    if !input.collects_evidence() {
+        let state = if exosuit.supports_control(fields.scope().tree()) {
+            SourceValue::Present(())
+        } else {
+            SourceValue::Unreadable
+        };
+        return Ok(Some(fields.sources().value(state, &[], false)));
+    }
     let components = fields.component_selection(None)?;
     let mut uses = components.uses;
     for field in [

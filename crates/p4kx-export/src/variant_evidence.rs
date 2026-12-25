@@ -44,9 +44,18 @@ impl VariantEvidence {
         inputs: impl IntoIterator<Item = &'evidence Self>,
         complete: bool,
     ) -> Result<Self, CatalogError> {
+        Self::try_join(sources, inputs.into_iter().map(Ok), complete)
+    }
+
+    pub(crate) fn try_join<'evidence>(
+        sources: &SourceUses,
+        inputs: impl IntoIterator<Item = Result<&'evidence Self, CatalogError>>,
+        complete: bool,
+    ) -> Result<Self, CatalogError> {
         let mut proofs = Vec::new();
         let mut failed_source_uses = Vec::new();
         for input in inputs {
+            let input = input?;
             proofs.push(&input.origin);
             failed_source_uses.extend(input.failed_source_uses.iter().cloned());
         }

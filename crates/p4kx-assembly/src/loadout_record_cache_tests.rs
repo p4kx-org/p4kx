@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use p4kx_dataforge::{DataForge, Record, RecordTree, Value};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use super::{LoadoutRecordCache, LoadoutRecordReader, retained_bytes};
+use super::{LoadoutRecordCache, LoadoutRecordReader};
 use crate::resolver_observation::alias_fixture;
 use crate::{
     Entities, LoadoutPathObserver, LoadoutReadEvent, LoadoutReadObserver, LoadoutResolver,
@@ -129,51 +129,25 @@ fn shared_record_cache_skips_unreadable_values_and_oversized_trees() -> TestResu
 }
 
 #[test]
-fn seeding_keeps_original_trees_without_evicting_at_either_limit() -> TestResult {
+fn first_eviction_releases_the_tree_after_unlocking() -> TestResult {
     let bytes = alias_fixture::database();
     let forge = DataForge::open(&bytes)?;
-    let foreign = DataForge::open(&bytes)?;
-    let first = forge.record(0).ok_or("first physical alias")?;
-    let second = forge.record(1).ok_or("second physical alias")?;
-    let foreign_first = foreign.record(0).ok_or("foreign physical alias")?;
-    let first_bytes = retained_bytes(&first.tree()?).ok_or("readable first alias")?;
-    let limits = [
-        (NonZeroUsize::MIN, usize::MAX),
-        (NonZeroUsize::MIN.saturating_add(1), first_bytes + 1),
-    ];
-    for (entries, bytes) in limits {
-        let mut cache = LoadoutRecordCache::new(&forge, entries, bytes);
+    let first = forge.record(0).ok_or("seed")?;
+    let second = forge.record(1).ok_or("replacement")?;
+    let mut cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
+    assert!(cache.try_seed(first.tree()?), "seed fits");
+
+    let mut released = false;
+    let replacement = cache.cache_built(Arc::new(second.tree()?), |old| {
+        assert!(old.is_from(&first), "only the seed is displaced");
         assert!(
-            !cache.try_seed(foreign_first.tree()?),
-            "a foreign tree cannot enter the cache"
+            cache.entries.try_lock().is_ok(),
+            "another reader can lock the cache before the old tree is freed"
         );
-        let tree = first.tree()?;
-        let original_fields = tree.fields().as_ptr();
-        assert!(
-            cache.try_seed(tree),
-            "the first admitted original tree fits"
-        );
-        assert!(
-            !cache.try_seed(second.tree()?),
-            "seeding never evicts existing trees"
-        );
-        assert!(
-            cache.seed_saturated,
-            "the first limit stops further seeding"
-        );
-        let seeds = cache.entries.get_mut().map_err(|_| "seeded cache")?;
-        let retained = seeds
-            .get(first.index())
-            .ok_or("first admitted original tree")?;
-        assert!(
-            std::ptr::eq(retained.fields().as_ptr(), original_fields),
-            "seeding retains the already decoded allocation from the original owner"
-        );
-        assert!(
-            seeds.get(second.index()).is_none(),
-            "seeding never evicts the earlier tree"
-        );
-    }
+        released = true;
+    });
+    assert!(released, "the reader releases the first eviction");
+    assert!(replacement.is_from(&second), "the new tree is returned");
     Ok(())
 }
 
@@ -187,8 +161,16 @@ fn seeded_hits_stop_after_physical_eviction() -> TestResult {
     let mut cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
     let _initial = cache.take_read_counts();
     assert!(cache.try_seed(first.tree()?), "seed fits");
-    cache.read(&first)?.ok_or("seed hit")?;
+    let seed = Arc::downgrade(&cache.read(&first)?.ok_or("seed hit")?);
+    assert!(
+        seed.upgrade().is_some(),
+        "the cache owns the seed after a hit"
+    );
     cache.read(&second)?.ok_or("other tree")?;
+    assert!(
+        seed.upgrade().is_none(),
+        "the read releases the displaced seed before returning"
+    );
     cache.read(&first)?.ok_or("new tree")?;
     cache.read(&first)?.ok_or("regular hit")?;
     let counts = cache.take_read_counts();

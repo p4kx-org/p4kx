@@ -4,21 +4,23 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use p4kx_extraction::SourceUseRef;
+use p4kx_extraction::{CancelToken, SourceUseRef, SourceValue, SourceValueState};
 
-use super::inputs::component_census;
-use super::{Cohort, VariantRead};
+use super::{Cohort, VariantRead, inputs};
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_query_session;
+use crate::item_variant::Comparison;
 use crate::variant_decision::VariantDecision;
-use crate::variant_evidence::VariantEvidence;
-use crate::variant_target;
+use crate::variant_target::{self, VariantTarget};
 use crate::variant_use_sets::VariantSourceUseSet;
 use crate::variants::VariantMember;
+pub(super) use crate::variants::comparison::ComparisonInputs;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(super) struct GroupComparison {
     first: u32,
-    evidence: Vec<VariantEvidence>,
+    members: usize,
+    evidence: ComparisonInputs,
     selected: Vec<VariantMember>,
 }
 
@@ -26,7 +28,8 @@ impl GroupComparison {
     pub(super) const fn new(index: u32) -> Self {
         Self {
             first: index,
-            evidence: Vec::new(),
+            members: 0,
+            evidence: ComparisonInputs::Empty,
             selected: Vec::new(),
         }
     }
@@ -35,18 +38,20 @@ impl GroupComparison {
         &mut self,
         member: VariantMember,
         selected: bool,
-        evidence: VariantEvidence,
-    ) {
+        evidence: Comparison,
+    ) -> Result<(), CatalogError> {
         self.first = self.first.min(member.record_index);
-        self.evidence.push(evidence);
+        self.members += 1;
+        self.evidence.push(evidence)?;
         if selected {
             self.selected.push(member);
         }
+        Ok(())
     }
 }
 
 struct SharedDecision {
-    set: Arc<VariantSourceUseSet>,
+    set: Option<Arc<VariantSourceUseSet>>,
     no_target: VariantDecision,
     winner: Option<(VariantMember, VariantDecision)>,
     failed_source_uses: Vec<SourceUseRef>,
@@ -56,13 +61,21 @@ impl SharedDecision {
     fn new(
         input: &OriginalCatalogInput<'_, '_>,
         index: u32,
-        evidence: VariantEvidence,
+        evidence: Comparison,
     ) -> Result<Self, CatalogError> {
+        let Comparison::Checked(evidence) = evidence else {
+            return Ok(Self {
+                no_target: local_variant(input, &evidence)?.decision,
+                set: None,
+                winner: None,
+                failed_source_uses: Vec::new(),
+            });
+        };
         let set = Arc::new(VariantSourceUseSet::new(index, evidence.origin));
         let expanded = variant_target::bind(input, None, set.origin())?;
         Ok(Self {
             no_target: VariantDecision::shared(expanded, &set),
-            set,
+            set: Some(set),
             winner: None,
             failed_source_uses: evidence.failed_source_uses,
         })
@@ -73,7 +86,9 @@ impl SharedDecision {
         input: &OriginalCatalogInput<'_, '_>,
         choice: Option<VariantMember>,
     ) -> Result<VariantDecision, CatalogError> {
-        let Some(choice) = choice.filter(|_| self.set.origin().source_set_complete()) else {
+        let Some(choice) =
+            choice.filter(|_| self.no_target.expanded().state() == SourceValueState::Absent)
+        else {
             return Ok(self.no_target.clone());
         };
         if let Some((winner, cell)) = &self.winner {
@@ -82,8 +97,17 @@ impl SharedDecision {
             }
             return Ok(cell.clone());
         }
-        let expanded = variant_target::bind(input, Some(choice), self.set.origin())?;
-        let cell = VariantDecision::shared(expanded, &self.set);
+        let cell = if let Some(set) = &self.set {
+            let expanded = variant_target::bind(input, Some(choice), set.origin())?;
+            VariantDecision::shared(expanded, set)
+        } else {
+            let target = VariantTarget::read(input, choice)?;
+            VariantDecision::local(input.origins().uses.value(
+                SourceValue::Present(target),
+                &[],
+                false,
+            ))
+        };
         self.winner = Some((choice, cell.clone()));
         Ok(cell)
     }
@@ -94,53 +118,44 @@ impl<'source> Cohort<'source> {
         self,
         input: &OriginalCatalogInput<'source, 'source>,
         inspected_headers: Option<usize>,
+        cancel: Option<&CancelToken>,
     ) -> Result<HashMap<u32, VariantRead>, CatalogError> {
         let uses = &input.origins().uses;
         let header_scope = inspected_headers
-            .map(|count| component_census(input, count).map(VariantEvidence::from_origin))
+            .map(|count| inputs::component_census(input, count))
             .transpose()?;
-        let census = VariantEvidence::join(
+        let census = Comparison::join(
             uses,
-            self.census_evidence.iter().chain(header_scope.iter()),
-            true,
+            self.census_evidence
+                .operands()
+                .iter()
+                .chain(header_scope.iter()),
         )?;
-        let mut variants = HashMap::with_capacity(self.selection.owners.len());
-        for (index, evidence) in self.local_owners {
-            variants.insert(index, local_variant(input, evidence)?);
-        }
+        let mut variants = self.variants;
         for (key, comparison) in self.group_origins {
+            catalog_query_session::checkpoint(cancel)?;
             let Some(owner) = comparison.selected.first() else {
                 continue;
             };
-            let failed = self
-                .failed_stats
-                .get(&key.components())
+            let scopes = [
+                Some(&comparison.evidence),
+                self.failed_stats.get(&key.components()),
+                self.uncertain_types.get(key.components().kind()),
+            ];
+            let operands = scopes
                 .into_iter()
-                .flatten();
-            let uncertain = self
-                .uncertain_types
-                .get(key.components().kind())
-                .into_iter()
-                .flatten();
-            let evidence = VariantEvidence::join(
-                uses,
-                comparison
-                    .evidence
-                    .iter()
-                    .chain(failed)
-                    .chain(uncertain)
-                    .chain([&census]),
-                true,
-            )?;
+                .flatten()
+                .flat_map(ComparisonInputs::operands);
+            let evidence = Comparison::join(uses, operands.chain([&census]))?;
             // Unselected peers still determine the shared set ID and its scope.
-            let singleton = comparison.evidence.len() == 1;
             drop(comparison.evidence);
-            if singleton {
-                variants.insert(owner.record_index, local_variant(input, evidence)?);
+            if comparison.members == 1 {
+                variants.insert(owner.record_index, local_variant(input, &evidence)?);
                 continue;
             }
             let mut proof = SharedDecision::new(input, comparison.first, evidence)?;
             for member in comparison.selected {
+                catalog_query_session::checkpoint(cancel)?;
                 let choice = self.bases.base_for(&key, member.guid);
                 let variant = VariantRead {
                     decision: proof.bind(input, choice)?,
@@ -153,13 +168,24 @@ impl<'source> Cohort<'source> {
     }
 }
 
-fn local_variant(
+pub(super) fn local_variant(
     input: &OriginalCatalogInput<'_, '_>,
-    evidence: VariantEvidence,
+    evidence: &Comparison,
 ) -> Result<VariantRead, CatalogError> {
+    let Comparison::Checked(evidence) = evidence else {
+        let state = if evidence.readable() {
+            SourceValue::Absent
+        } else {
+            SourceValue::Unreadable
+        };
+        return Ok(VariantRead {
+            decision: VariantDecision::local(input.origins().uses.value(state, &[], false)),
+            failed_source_uses: Vec::new(),
+        });
+    };
     let expanded = variant_target::bind(input, None, &evidence.origin)?;
     Ok(VariantRead {
         decision: VariantDecision::local(expanded),
-        failed_source_uses: evidence.failed_source_uses,
+        failed_source_uses: evidence.failed_source_uses.clone(),
     })
 }

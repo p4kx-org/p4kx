@@ -81,7 +81,7 @@ impl<'read, 'source> RecoveryReader<'read, 'source, '_> {
         let Some(value) = selected(fact.field().storage(), fact.value()) else {
             return Ok(None);
         };
-        let (target, selectors) = fact.observe_declared_target(self.input)?;
+        let (target, selectors) = fact.projected_target(self.input)?;
         if target == Ok(expected) {
             let mut bound = fact.bind(
                 OriginalValuePart::Value,
@@ -89,20 +89,24 @@ impl<'read, 'source> RecoveryReader<'read, 'source, '_> {
                 SourceUseRole::Payload,
                 true,
             )?;
-            for selector in selectors {
-                bound.contribute(selector);
+            if let Some(selectors) = selectors {
+                for selector in selectors {
+                    bound.contribute(selector);
+                }
             }
             return Ok(Some(bound.into_cell(self.original.sources())));
         }
-        let path = owner
-            .map(|owner| self.original.logical_path(owner))
-            .transpose()?
-            .unwrap_or_default();
         let error = target.err();
-        let violation =
-            FieldViolation::rejected_declaration(parent.source(), &path, fact.field(), error);
-        let body = self.capture.field_failure(&violation)?;
-        notes.push(violation.into_error().with_body(body));
+        if self.input.collects_evidence() {
+            let path = owner
+                .map(|owner| self.original.logical_path(owner))
+                .transpose()?
+                .unwrap_or_default();
+            let violation =
+                FieldViolation::rejected_declaration(parent.source(), &path, fact.field(), error);
+            let body = self.capture.field_failure(&violation)?;
+            notes.push(violation.into_error().with_body(body));
+        }
         let state = if error.is_none() {
             SourceValue::Unsupported
         } else {
@@ -110,8 +114,12 @@ impl<'read, 'source> RecoveryReader<'read, 'source, '_> {
         };
         Ok(Some(self.original.sources().value(
             state,
-            &selectors,
+            selectors.as_slice().as_flattened(),
             error.is_none(),
         )))
     }
 }
+
+#[cfg(test)]
+#[path = "recovery_declared_read_tests.rs"]
+mod tests;

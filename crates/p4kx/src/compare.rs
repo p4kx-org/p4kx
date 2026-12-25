@@ -8,12 +8,13 @@ use std::process::ExitCode;
 use anyhow::Result;
 use p4kx_comparison::{
     Archive, ArchiveError, CompareOptions, Comparison, DEFAULT_CONTEXT, DataForges,
-    DirectoryCounts, Filter, Levels, Side, compare, compare_with_dataforge_entries, line_diff,
+    DirectoryCounts, Filter, Levels, Side, compare, compare_with_dataforge_entries,
 };
 use p4kx_extraction::ProvenanceMode;
 use thiserror::Error;
 
 use crate::cli::CompareArgs;
+use crate::cli_provenance::ProvenanceArg;
 use crate::{compare_schema as schema, dataforges, diff, exit, json};
 
 const UNKNOWN: &str = "unknown";
@@ -31,17 +32,19 @@ pub(crate) struct ReportNotWritten {
 /// Compares both Archives, or prints the line diff of one Entry with `--diff`; writes the report
 /// when asked and prints the summary or the report as JSON. Exit code 1 means a difference or
 /// an incomparable Entry pair was found, including when stdout was closed.
-pub(crate) fn run(args: &CompareArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &CompareArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    let profile = report_mode(args, as_json, mode)?;
     let (old, new) = open_both(&args.old, &args.new)?;
     if let Some(path) = &args.diff {
-        let diff = line_diff(&old, &new, path, DEFAULT_CONTEXT)?;
-        return finish(
-            diff::print(&diff, &old, &new, as_json, mode),
-            diff.has_differences(),
-        );
+        if mode == ProvenanceArg::ValuesOnly {
+            let values =
+                p4kx_comparison::line_diff_values(&old, &new, path, DEFAULT_CONTEXT, None)?;
+            return finish(diff::print(&values, &old, &new), values.has_differences());
+        }
+        return print_checked_diff(&old, &new, path, as_json, profile);
     }
     if args.schema {
-        return schema::run(&old, &new, as_json, mode);
+        return schema::run(&old, &new, as_json, profile);
     }
     let filter = args.filter.as_deref().map(Filter::parse).transpose()?;
     let patches = (as_json || args.report.is_some())
@@ -88,7 +91,31 @@ pub(crate) fn run(args: &CompareArgs, as_json: bool, mode: ProvenanceMode) -> Re
         ),
         _ => compare(&old, &new, None, &options),
     }?;
-    write_output(&comparison, args.report.as_deref(), as_json, mode)
+    write_output(&comparison, args.report.as_deref(), as_json, profile)
+}
+
+fn print_checked_diff(
+    old: &Archive,
+    new: &Archive,
+    path: &str,
+    as_json: bool,
+    profile: ProvenanceMode,
+) -> Result<ExitCode> {
+    let diff = p4kx_comparison::line_diff(old, new, path, DEFAULT_CONTEXT)?;
+    let printed = if as_json {
+        json::print(&diff.report_with_provenance_mode(profile))
+    } else {
+        diff::print(diff.values(), old, new)
+    };
+    finish(printed, diff.has_differences())
+}
+
+fn report_mode(args: &CompareArgs, json: bool, mode: ProvenanceArg) -> Result<ProvenanceMode> {
+    if json || args.report.is_some() {
+        mode.checked()
+    } else {
+        Ok(ProvenanceMode::MarkersOnly)
+    }
 }
 
 fn write_output(

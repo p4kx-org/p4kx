@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{EvidenceStatus, SourcedValue};
 
 use super::{
     AttachmentIdentity, FuseEvidence, InstalledResourceComponent, LinkFamily, LoadoutPosition,
@@ -50,6 +50,12 @@ impl ResourceNetworkPlacementTables {
 }
 
 impl ResourceNetworkNode {
+    /// Returns the unassessed status on values-only nodes, including unoccupied ports.
+    #[must_use]
+    pub const fn evidence(&self) -> Option<&EvidenceStatus> {
+        self.evidence.as_ref()
+    }
+
     /// Borrows the physical root and nested port route.
     #[must_use]
     pub const fn position(&self) -> &LoadoutPosition {

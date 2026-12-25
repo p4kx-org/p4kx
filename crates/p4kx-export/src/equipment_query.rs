@@ -5,6 +5,7 @@
 
 #[path = "equipment_component_query.rs"]
 mod component_query;
+pub use component_query::ComponentValues;
 #[path = "equipment_dependency_coverage.rs"]
 mod dependency_coverage;
 
@@ -122,17 +123,20 @@ pub use dependency_coverage::{
 };
 pub use loadout_query::{
     AlignmentDependency, AlignmentDependencyState, AlignmentRole, CrafterHost, CrafterHostSnapshot,
-    FacilityConfigurationKind, FacilityInstance, FacilityInteriorCoverageSnapshot,
-    FacilityInteriorPlacementSnapshot, FacilityInteriorPlacementVisitSummary,
-    FacilityPlacementDependency, FlightConfigurationKind, FlightConfigurationLink,
-    InstalledConfiguration, InstalledConfigurationDependency, InstalledConfigurationSnapshot,
+    CrafterHostValues, FacilityConfigurationKind, FacilityInstance,
+    FacilityInteriorCoverageSnapshot, FacilityInteriorPlacementSnapshot,
+    FacilityInteriorPlacementVisitSummary, FacilityPlacementDependency, FlightConfigurationKind,
+    FlightConfigurationLink, FlightReadFailure, InstalledConfiguration,
+    InstalledConfigurationDependency, InstalledConfigurationSnapshot,
+    InstalledConfigurationValueSummary, InstalledConfigurationValues,
     InstalledConfigurationVisitSummary, InteriorChild, InteriorChildPosition,
     InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind,
     InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition, Loadout,
     LoadoutDependencyCoverage, LoadoutFacilityPlacementSnapshot,
     LoadoutFacilityPlacementVisitSummary, LoadoutOwnerKind, LoadoutOwnerSelection,
-    LoadoutOwnerSnapshot, LoadoutPort, LoadoutSnapshot, LoadoutVisitSummary, PortType,
-    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
+    LoadoutOwnerSnapshot, LoadoutPort, LoadoutSnapshot, LoadoutValueOwner, LoadoutValueSummary,
+    LoadoutValues, LoadoutVisitSummary, PortType, ShipFacilityPlacementSnapshot,
+    ShipFacilityPlacementVisitSummary, SlotValueOwner, SlotValueSummary, SocAttribute,
     read_crafter_hosts, read_crafter_hosts_from, read_facility_interior_coverage,
     read_facility_interior_coverage_from, read_facility_interior_placements,
     read_facility_interior_placements_from, read_installed_configurations,
@@ -146,6 +150,15 @@ pub use loadout_query::{
     visit_loadout_owners_parallel_from, visit_loadouts, visit_loadouts_from,
     visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
+
+pub use loadout_query::{
+    FacilityInteriorCoverageValues, FacilityPlacementScope, FacilityPlacementValues,
+    FacilityValueSummary,
+};
+
+#[path = "equipment_query_batch.rs"]
+mod batch;
+pub use super::RecordValues as EquipmentValues;
 
 #[path = "equipment_ammo_query.rs"]
 mod ammo;
@@ -172,10 +185,10 @@ pub mod factions;
 #[path = "equipment_item_storage.rs"]
 mod item_storage;
 pub use item_storage::{
-    ItemStorageRow, ItemStorageSummary, StorageCheck, StorageComparison, StorageComponent,
-    StorageField, StorageFootprint, StorageItem, StorageOccupancy, StorageOrientation,
-    StoragePathEnd, StorageSpace, StorageTag, StorageTagEdge, visit_item_storage,
-    visit_item_storage_from,
+    ItemStorageRow, ItemStorageSummary, ItemStorageValueSummary, StorageCheck, StorageComparison,
+    StorageComponent, StorageField, StorageFootprint, StorageItem, StorageOccupancy,
+    StorageOrientation, StoragePathEnd, StorageSpace, StorageTag, StorageTagEdge,
+    visit_item_storage, visit_item_storage_from,
 };
 
 #[path = "equipment_inventory_query.rs"]
@@ -199,6 +212,8 @@ mod owner_visit;
 pub mod paints;
 #[path = "part_index_visit.rs"]
 mod part_index_visit;
+#[path = "part_value_visit.rs"]
+mod part_value_visit;
 #[path = "equipment_planet_audio_query.rs"]
 pub mod planet_audio;
 #[path = "equipment_procedural_definitions_query.rs"]
@@ -224,6 +239,8 @@ pub mod weapon_animation_sources;
 pub mod actor_procedural_recoil;
 #[path = "equipment_weapon_animation_query.rs"]
 mod weapon_animation;
+#[path = "equipment_weapon_animation_values.rs"]
+mod weapon_animation_values;
 #[path = "equipment_weapon_combat_query.rs"]
 mod weapon_combat;
 #[path = "equipment_weapon_combat_read.rs"]
@@ -242,8 +259,14 @@ pub mod weapon_procedural;
 mod weapon_recoil;
 #[path = "equipment_weapon_query_rows.rs"]
 mod weapon_rows;
+#[path = "equipment_weapon_values.rs"]
+mod weapon_values;
 #[path = "equipment_weapon_visit.rs"]
 mod weapon_visit;
+
+#[cfg(test)]
+#[path = "../tests/support/sdk_marker_values.rs"]
+pub(crate) mod markers;
 
 pub use crate::catalog_v3::authored_fields::authored_manufacturer::AuthoredManufacturer;
 pub use crate::catalog_v3::catalog_capacity::ResourceCapacity;
@@ -289,23 +312,23 @@ pub use definition_visit::{
 };
 pub use definitions::{with_item_definitions, with_item_definitions_from};
 pub use facilities::{
-    FacilityKind, FacilityOwner, FacilitySnapshot, MedBedInjuryNames, MedBedSurgeryNames,
-    with_facilities, with_facilities_from,
+    FacilityKind, FacilityOwner, FacilitySnapshot, FacilityValueOwner, MedBedInjuryNames,
+    MedBedSurgeryNames, with_facilities, with_facilities_from,
 };
 pub use inventory::{
     InventoryConfigurationSnapshot, InventoryContainerSnapshot, with_inventory_configurations,
     with_inventory_configurations_from, with_inventory_containers, with_inventory_containers_from,
 };
 pub use item_mount_visit::{
-    ItemWithDefaultMountsVisitSummary, visit_items_with_default_mounts,
-    visit_items_with_default_mounts_from,
+    ItemWithDefaultMountsValueSummary, ItemWithDefaultMountsVisitSummary,
+    visit_items_with_default_mounts, visit_items_with_default_mounts_from,
 };
 #[cfg(test)]
 pub(crate) use item_sources::{observe_item_source_query, with_item_source_evidence};
 pub use item_sources::{with_item_sources, with_item_sources_from};
-pub use item_visit::{ItemVisitSummary, visit_items, visit_items_from};
+pub use item_visit::{ItemValueSummary, ItemVisitSummary, visit_items, visit_items_from};
 pub use items::{with_items, with_items_from};
-pub use owner_visit::EquipmentVisitSummary;
+pub use owner_visit::{EquipmentValueSummary, EquipmentVisitSummary};
 pub use projectile_ammo::{
     CountermeasureEmitter, CountermeasureEmitterRoute, ProjectileAmmoChoice, ProjectileAmmoOwner,
     ProjectileAmmoRole, ProjectileAmmoSnapshot, WeaponProjectileAmmoSelection,
@@ -346,12 +369,14 @@ pub use weapon_animation::{
     visit_weapon_animation_candidates_from, with_weapon_animation_candidates,
     with_weapon_animation_candidates_from,
 };
+pub use weapon_animation_values::{WeaponAnimationValueSummary, WeaponAnimationValues};
 pub use weapon_recoil::{
     WeaponActionRecoilDefinition, WeaponRecoilSnapshot, with_weapon_recoil_definitions,
     with_weapon_recoil_definitions_from,
 };
 
 pub use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
+pub use crate::catalog_queries::slot_values::SlotReadIssues;
 pub use crate::catalog_v3::authored_fields::authored_manufacturer::ManufacturerValue as ShipManufacturerValue;
 pub use crate::catalog_v3::authored_fields::ship_presentation::{
     ShipAttachmentManufacturer, ShipVehicleManufacturer,
@@ -360,13 +385,14 @@ pub use crate::catalog_v3::authored_fields::ship_source_read::ShipPlayabilityInp
 pub use crate::catalog_v3::radar_cross_section::{CrossSection, RadarProperties};
 pub use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
 pub use crate::ship::ShipSource;
-pub use crate::ship_base::{ShipCargoMountSource, ShipCargoSource};
+pub use crate::ship_base::{CargoByUse, CargoPurpose, ShipCargoMountSource, ShipCargoSource};
 pub use crate::ship_store_pledge::{
     ShipPledgeProductionStatus, ShipStorePledge, ShipStorePledgeScope, ShipStorePledgeSnapshot,
     ShipStorePledges, ship_store_pledges,
 };
 pub use ship_sources::store_slugs::{
-    ShipStoreSlug, ShipStoreSlugSnapshot, with_ship_store_slugs, with_ship_store_slugs_from,
+    ShipStoreSlug, ShipStoreSlugSnapshot, ShipStoreSlugValues, with_ship_store_slugs,
+    with_ship_store_slugs_from,
 };
 pub use ship_sources::{
     ShipSnapshot, ShipSourceDependencyCoverage, ShipSourceEntryFailure, ShipSourceFailureStage,

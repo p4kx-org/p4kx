@@ -54,7 +54,7 @@ pub struct Slot<'owner> {
     pub item_class_name: Option<&'owner str>,
     /// Whether the attached entity is a docked vehicle.
     pub docked_vehicle: bool,
-    types: &'owner [PortType],
+    pub(super) types: SlotTypes<'owner>,
 }
 
 /// One accepted item type and its declared subtypes.
@@ -67,13 +67,68 @@ pub struct SlotType<'owner> {
     pub sub_types: &'owner [String],
 }
 
+#[derive(Clone)]
+pub(super) enum SlotTypes<'owner> {
+    Catalog(&'owner [PortType]),
+    Definition(&'owner [p4kx_assembly::PortType]),
+    Vehicle(&'owner [p4kx_assembly::VehicleItemType]),
+}
+
+impl std::fmt::Debug for SlotTypes<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Catalog(types) => types.fmt(f),
+            Self::Definition(types) => types.fmt(f),
+            Self::Vehicle(types) => types.fmt(f),
+        }
+    }
+}
+
+impl<'owner> Iterator for SlotTypes<'owner> {
+    type Item = SlotType<'owner>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Catalog(types) => {
+                let kind = types.split_off_first()?;
+                Some(SlotType {
+                    item_type: kind.source_item_type().value().map(String::as_str),
+                    sub_types: kind.sub_types(),
+                })
+            }
+            Self::Definition(types) => {
+                let kind = types.split_off_first()?;
+                Some(SlotType {
+                    item_type: kind.declared_name(),
+                    sub_types: kind.sub_types(),
+                })
+            }
+            Self::Vehicle(types) => {
+                let kind = types.split_off_first()?;
+                Some(SlotType {
+                    item_type: Some(kind.item_type()),
+                    sub_types: kind.subtypes(),
+                })
+            }
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = match self {
+            Self::Catalog(types) => types.len(),
+            Self::Definition(types) => types.len(),
+            Self::Vehicle(types) => types.len(),
+        };
+        (n, Some(n))
+    }
+}
+
+impl ExactSizeIterator for SlotTypes<'_> {}
+
 impl<'owner> Slot<'owner> {
     /// Iterates accepted type declarations in source order.
     pub fn types(&self) -> impl ExactSizeIterator<Item = SlotType<'owner>> {
-        self.types.iter().map(|kind| SlotType {
-            item_type: kind.source_item_type().value().map(String::as_str),
-            sub_types: kind.sub_types(),
-        })
+        self.types.clone()
     }
 
     fn count(ports: &[LoadoutPort], cancel: Option<&CancelToken>) -> Result<usize, CatalogError> {
@@ -108,7 +163,7 @@ impl<'owner> Slot<'owner> {
                 item_guid: port.item_guid(),
                 item_class_name: port.item_class_name(),
                 docked_vehicle: port.docked_vehicle(),
-                types: port.types(),
+                types: SlotTypes::Catalog(port.types()),
             });
             let children = port.ports();
             if !children.is_empty() {

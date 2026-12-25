@@ -6,7 +6,7 @@ use p4kx_export::catalog_queries::crafting::CrafterComponent;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceNumber,
 };
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, EvidenceStatus};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::guid;
@@ -31,24 +31,32 @@ fn crafting_station_source_fields_and_sdk_rows_match() -> TestResult {
     proof::closure(&catalog)?;
     let mut expected = bench.clone();
     project_full_value(&mut expected)?;
-    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-        .with_crafters(
-            CatalogRecordSelection::Guid(guid(BENCH).parse()?),
-            None,
-            |snapshot| {
-                let [station] = snapshot.rows.as_slice() else {
-                    return Err("one selected original crafter".into());
-                };
-                assert_eq!(
-                    serde_json::to_value(station)?,
-                    expected,
-                    "the SDK and Catalog agree on values, slots and markers"
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let selection = CatalogRecordSelection::Guid(guid(BENCH).parse()?);
+    session.with_crafters(selection, None, |snapshot| {
+        let [station] = snapshot.rows.as_slice() else {
+            return Err("one selected original crafter".into());
+        };
+        assert_eq!(
+            serde_json::to_value(station)?,
+            expected,
+            "the SDK and Catalog agree on values, slots and markers"
+        );
+        assert_marker_inventory(&snapshot.source_inventory);
+        let component = station.component().value().ok_or("original component")?;
+        let parsed = session.parsed(None)?;
+        parsed
+            .values_only()
+            .with_crafters(selection, None, |values| {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "no origin or dependency proof"
                 );
-                assert_marker_inventory(&snapshot.source_inventory);
-                let component = station.component().value().ok_or("original component")?;
-                verify_component(component)
-            },
-        )?
+                crate::sdk_marker_values::check(&snapshot.rows, &values.rows)
+            })??;
+        verify_component(component)
+    })?
 }
 
 fn verify_component(component: &CrafterComponent<'_>) -> TestResult {

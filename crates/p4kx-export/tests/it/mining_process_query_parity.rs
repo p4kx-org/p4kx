@@ -10,9 +10,33 @@ use serde_json::Value;
 
 use super::{fixture, walk};
 use crate::canonical_header::json::canonical_value;
+use crate::catalog_mineable_sdk::values;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+#[test]
+fn mining_values_keep_raw_fields_numeric_states_and_process_labels() -> TestResult {
+    for malformed in [false, true] {
+        let (_folder, archive) = common::open(&fixture::database(malformed), DcbOrigin::Unknown)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+        let parsed = session.parsed(None)?;
+        let globals = CatalogRecordSelection::Guid(common::guid(fixture::GLOBAL).parse()?);
+        parsed.with_mining_global_params(globals, None, |checked| -> TestResult {
+            parsed
+                .values_only()
+                .with_mining_global_params(globals, None, |batch| values::check(&checked, &batch))?
+        })??;
+        let processes = CatalogRecordSelection::Guid(common::guid(fixture::PROCESS).parse()?);
+        parsed.with_refining_processes(processes, None, |checked| -> TestResult {
+            parsed
+                .values_only()
+                .with_refining_processes(processes, None, |batch| values::check(&checked, &batch))?
+        })??;
+    }
+    Ok(())
+}
 
 #[test]
 fn complete_mining_and_refining_getters_match_canonical_wire_for_all_source_states() -> TestResult {

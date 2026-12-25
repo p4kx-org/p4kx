@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{CancelToken, Guid, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    CancelToken, EvidenceMode, Guid, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Candidate, NavigationStatus};
+use super::{Candidate, NavigationStatus, companion_inputs};
 use crate::CatalogError;
 use crate::catalog_read::original::{EntryXml, PhysicalEntryRef};
 use crate::guid_text::CatalogGuid;
@@ -99,41 +101,38 @@ fn read(
 ) -> Result<Candidate, CatalogError> {
     let node = xml.node_source(point)?;
     let sources = xml.capture().source_uses();
-    let selectors = vec![
-        xml.attribute_source(entity, OWNER)?
-            .observe(SourceUseRole::Selector)?,
-        node.selected()?,
-        xml.attribute_source(point, AREA)?
-            .observe(SourceUseRole::Selector)?,
-        xml.attribute_source(point, TARGET)?
-            .observe(SourceUseRole::Selector)?,
-    ];
+    let selected = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| node.selected())
+        .transpose()?;
+    let selectors = selectors(xml, entity, point, selected.as_ref())?;
     let mut hashes = Vec::new();
-    let mut names = vec![node.selected()?];
+    let mut names = selected.as_slice().to_vec();
+    let mut has_list = false;
     for list in point
         .children()
         .filter(|node| node.name().eq_ignore_ascii_case("LocationName"))
     {
-        names.push(xml.node_source(list)?.selected()?);
+        has_list = true;
+        names.extend(companion_inputs::node(xml, list)?);
         for name in list
             .children()
             .filter(|node| node.name().eq_ignore_ascii_case("name"))
         {
-            names.push(xml.node_source(name)?.selected()?);
+            names.extend(companion_inputs::node(xml, name)?);
             hashes.push(typed(xml, name, "hash", |raw| raw.parse().ok())?);
         }
     }
-    let name_hashes = if names.len() == 1 {
-        SourceValue::Absent
-    } else {
+    let name_hashes = if has_list {
         SourceValue::Present(hashes)
+    } else {
+        SourceValue::Absent
     };
     Ok(Candidate {
         point: NavigationPoint {
             entry: entry.clone(),
             node_index: sources.value(
                 SourceValue::Present(node.index()),
-                &[node.selected()?],
+                selected.as_slice(),
                 true,
             ),
             entity_guid: owner.clone(),
@@ -148,6 +147,26 @@ fn read(
         },
         selectors,
     })
+}
+
+fn selectors(
+    xml: &EntryXml<'_, '_, '_>,
+    entity: Root<'_>,
+    point: Root<'_>,
+    selected: Option<&SourceUse>,
+) -> Result<Vec<SourceUse>, CatalogError> {
+    let Some(selected) = selected else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        xml.attribute_source(entity, OWNER)?
+            .observe(SourceUseRole::Selector)?,
+        selected.clone(),
+        xml.attribute_source(point, AREA)?
+            .observe(SourceUseRole::Selector)?,
+        xml.attribute_source(point, TARGET)?
+            .observe(SourceUseRole::Selector)?,
+    ])
 }
 
 fn guid(value: &str) -> Option<CatalogGuid> {
@@ -170,8 +189,9 @@ fn typed<T>(
         None => SourceValue::Absent,
         Some((_, text)) => parse(text.trim()).map_or(SourceValue::Invalid, SourceValue::Present),
     };
-    let source = xml
-        .attribute_source(node, field)?
-        .observe(SourceUseRole::Conversion)?;
-    Ok(xml.capture().source_uses().value(state, &[source], unique))
+    let source = companion_inputs::attribute(xml, node, field, SourceUseRole::Conversion)?;
+    Ok(xml
+        .capture()
+        .source_uses()
+        .value(state, source.as_slice(), unique))
 }

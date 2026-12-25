@@ -5,7 +5,9 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{Archive, CancelToken, Filter, InputScope, ProvenanceMode, SourceUseRole};
+use p4kx_extraction::{
+    Archive, CancelToken, EvidenceStatus, Filter, InputScope, ProvenanceMode, SourceUseRole,
+};
 use p4kx_testkit::{TestEntry, test_key};
 use serde_json::{Value, json};
 
@@ -13,6 +15,10 @@ use super::{
     ClientProfileSettingsReport, GENERAL, GENERAL_XML, TestResult, VR, archive, at, catalog,
     read_profile_report, read_profiles,
 };
+use crate::catalog_queries::ArchiveValuesOnly;
+use crate::catalog_queries::equipment::markers;
+use crate::catalog_queries::sdk_scope::{self, Activity};
+use crate::catalog_read::original::EntryCapture;
 use crate::{
     CatalogError, CatalogOptions, ClientProfileWriteOutcome, ProfileKind, ProfileState,
     build_catalog, read_client_profile_settings, read_client_profile_settings_for,
@@ -185,6 +191,118 @@ fn profile_queries_return_an_encrypted_value_without_proof_inventory() -> TestRe
 }
 
 #[test]
+fn profile_values_match_text_and_binary_documents_without_observations() -> TestResult {
+    let (_directory, archive) = archive(
+        vec![
+            TestEntry::stored(super::GENERAL_SOURCE, GENERAL_XML),
+            TestEntry::stored(VR, super::cryxml::profile()).encrypted(),
+        ],
+        Some(test_key()),
+    )?;
+    let view = ArchiveValuesOnly::new(&archive);
+    let before = EntryCapture::optional_observation_count();
+    let both = view.read_client_profile_settings(None)?;
+    let (vr, reads) = sdk_scope::observe(|| {
+        view.read_client_profile_settings_for(ProfileKind::VirtualReality, None)
+    })?;
+    assert_eq!(reads, [Activity::ReadEntry(1)], "only the VR payload opens");
+    assert_eq!(
+        EntryCapture::optional_observation_count(),
+        before,
+        "no optional Entry observations"
+    );
+    assert_eq!(both.build.as_ref(), archive.build(), "original Build");
+    assert_eq!(both.settings.decoded_documents(), 2, "text and CryXml");
+    assert_eq!(vr.settings.decoded_documents(), 1, "selected profile");
+    for values in [&both, &vr] {
+        assert!(
+            matches!(values.evidence, EvidenceStatus::Unassessed),
+            "explicit opt-in"
+        );
+    }
+    let all = read_client_profile_settings(&archive, None)?;
+    let one = read_client_profile_settings_for(&archive, ProfileKind::VirtualReality, None)?;
+    markers::check(all.settings().documents(), both.settings.documents())?;
+    markers::check(one.settings().documents(), vr.settings.documents())?;
+    assert!(
+        EntryCapture::optional_observation_count() > before,
+        "checked reads still record evidence"
+    );
+    Ok(())
+}
+
+#[test]
+fn profile_values_keep_real_failures_separate_from_selection() -> TestResult {
+    let (_folder, first) = archive(
+        vec![
+            TestEntry::stored(GENERAL, "<broken"),
+            TestEntry::stored(VR, GENERAL_XML).encrypted(),
+        ],
+        None,
+    )?;
+    let (_other, second) = archive(
+        vec![
+            TestEntry::stored(GENERAL, GENERAL_XML),
+            TestEntry::stored(super::GENERAL_SOURCE, GENERAL_XML),
+        ],
+        None,
+    )?;
+    for (input, expected) in [
+        (&first, [ProfileState::Malformed, ProfileState::Unreadable]),
+        (&second, [ProfileState::Ambiguous, ProfileState::Missing]),
+    ] {
+        let view = ArchiveValuesOnly::new(input);
+        let all = view.read_client_profile_settings(None)?;
+        let checked = read_client_profile_settings(input, None)?;
+        markers::check(checked.settings().documents(), all.settings.documents())?;
+        for (document, state) in all.settings.documents().iter().zip(expected) {
+            assert_eq!(document.status().value(), Some(&state), "document outcome");
+        }
+        let one = view.read_client_profile_settings_for(ProfileKind::General, None)?;
+        assert_eq!(
+            one.settings
+                .document(ProfileKind::VirtualReality)
+                .status()
+                .value(),
+            Some(&ProfileState::Filtered),
+            "unselected document keeps its own status"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn recovered_profiles_retain_candidates_without_opening_payloads() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("Data.p4k");
+    let mut bytes = p4kx_testkit::ArchiveBuilder::new()
+        .entry(TestEntry::stored(GENERAL, GENERAL_XML))
+        .entry(TestEntry::stored("unrelated.xml", "<other/>"))
+        .build();
+    crate::damaged_archive::remove_directory_record_and_end(&mut bytes)?;
+    std::fs::write(&path, bytes)?;
+    let options = p4kx_extraction::OpenOptions::new().recover(true);
+    let input = Archive::open_with(&path, options)?;
+    let view = ArchiveValuesOnly::new(&input);
+    let (values, reads) = sdk_scope::observe(|| view.read_client_profile_settings(None))?;
+    assert!(
+        reads.is_empty(),
+        "a recovered directory cannot authorize a profile read"
+    );
+    let checked = read_client_profile_settings(&input, None)?;
+    markers::check(checked.settings().documents(), values.settings.documents())?;
+    for (profile, count) in values.settings.documents().iter().zip([1, 0]) {
+        assert_eq!(profile.candidates().len(), count, "physical candidates");
+        assert_eq!(
+            profile.status().value(),
+            Some(&ProfileState::Unavailable),
+            "uncertain directory"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn scoped_profiles_reject_cancellation_and_stale_archive() -> TestResult {
     let (directory, archive) = archive(vec![TestEntry::stored(GENERAL, GENERAL_XML)], None)?;
     let cancel = CancelToken::new();
@@ -193,11 +311,26 @@ fn scoped_profiles_reject_cancellation_and_stale_archive() -> TestResult {
         read_client_profile_settings_for(&archive, ProfileKind::General, Some(&cancel)),
         Err(CatalogError::Cancelled)
     ));
+    let view = ArchiveValuesOnly::new(&archive);
+    assert!(
+        matches!(
+            view.read_client_profile_settings_for(ProfileKind::General, Some(&cancel)),
+            Err(CatalogError::Cancelled)
+        ),
+        "opt-in checks cancellation"
+    );
     let mut file = OpenOptions::new()
         .append(true)
         .open(directory.path().join("Data.p4k"))?;
     file.write_all(b"changed")?;
     drop(file);
+    assert!(
+        matches!(
+            view.read_client_profile_settings(None),
+            Err(CatalogError::ArchiveChanged(_))
+        ),
+        "opt-in requires the original Archive"
+    );
     assert!(matches!(
         read_client_profile_settings_for(&archive, ProfileKind::General, None),
         Err(CatalogError::ArchiveChanged(_))

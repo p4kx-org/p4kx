@@ -6,8 +6,10 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
     ResourceFloat32,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{DataForgeEntry, SourceInventory, SourceValueState};
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{
+    CancelToken, DataForgeEntry, EvidenceMode, SourceInventory, SourceValueState,
+};
 use serde_json::Value;
 
 use super::{CONTAINERS, INTAKES, TANKS, fixture};
@@ -169,6 +171,48 @@ fn compare_rows(
         &serde_json::to_value(actual)?,
         proof::at(catalog, path)?,
         "{path} original rows and markers"
+    );
+    Ok(())
+}
+
+#[test]
+fn fuel_values_retain_float_bits_and_cancel_before_inspection() -> TestResult {
+    let database = fixture::database(fixture::Layout::Full);
+    let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let selection = CatalogRecordSelection::RecordIndex(3);
+    values.with_fuel_intakes(selection, None, |result| -> TestResult {
+        let [intake] = result.rows.as_slice() else {
+            return Err("one physical intake".into());
+        };
+        assert!(result.requested_languages.is_empty(), "no translations");
+        assert_eq!(
+            intake.owner().record_index().value(),
+            Some(&3),
+            "physical selector"
+        );
+        assert_eq!(
+            intake.minimum_rate.value().map(ResourceFloat32::raw_bits),
+            Some((-0.0_f32).to_bits()),
+            "negative zero"
+        );
+        assert_eq!(
+            intake.minimum_rate.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "unassessed scalar"
+        );
+        Ok(())
+    })??;
+    let token = CancelToken::new();
+    token.cancel();
+    let mut called = false;
+    let result = values.with_fuel_intakes(selection, Some(&token), |_| called = true);
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)) && !called,
+        "no callback on cancellation"
     );
     Ok(())
 }

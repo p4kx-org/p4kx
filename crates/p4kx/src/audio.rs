@@ -10,6 +10,7 @@ use p4kx_extraction::{Codebooks, Codec, Sound};
 use serde::Serialize;
 
 use crate::cli::{AudioAction, AudioArgs, AudioSource};
+use crate::cli_provenance::ProvenanceArg;
 use crate::json;
 
 #[path = "audio_info_origins.rs"]
@@ -71,14 +72,15 @@ struct OggJson<'a> {
 }
 
 /// Runs `p4kx audio info`, `p4kx audio wav` or `p4kx audio ogg`.
-pub(crate) fn run(
-    args: &AudioArgs,
-    as_json: bool,
-    mode: p4kx_extraction::ProvenanceMode,
-) -> Result<()> {
+pub(crate) fn run(args: &AudioArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     match &args.action {
-        AudioAction::Info(source) => info(&open(source, as_json)?, as_json, mode),
+        AudioAction::Info(source) => info(
+            &open(source, as_json && mode != ProvenanceArg::ValuesOnly)?,
+            as_json,
+            mode,
+        ),
         AudioAction::Wav { source, out } => {
+            mode.checked()?;
             let sound = if as_json || source.entry.is_some() {
                 open(source, true)?
             } else {
@@ -86,7 +88,10 @@ pub(crate) fn run(
             };
             wav(&sound, out, as_json)
         }
-        AudioAction::Ogg { source, out } => ogg(&open(source, true)?, out, as_json),
+        AudioAction::Ogg { source, out } => {
+            mode.checked()?;
+            ogg(&open(source, true)?, out, as_json)
+        }
     }
 }
 
@@ -101,7 +106,7 @@ fn open(source: &AudioSource, observe: bool) -> Result<Sound> {
     })
 }
 
-fn info(sound: &Sound, as_json: bool, mode: p4kx_extraction::ProvenanceMode) -> Result<()> {
+fn info(sound: &Sound, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let wem = sound.wem();
     let duration = wem.duration();
     let info = InfoJson {

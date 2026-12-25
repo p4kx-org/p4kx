@@ -58,6 +58,9 @@ pub(super) fn guid_for_fact(
     match fact.value() {
         Value::Reference(_) => {
             let admitted = fact.admit_reference()?;
+            if !fact.collects_evidence() {
+                return Ok(ReferenceDatum::unproved(admitted.origin.record_guid()));
+            }
             let caller = ReferenceCaller::from_fact(fact);
             let selector = caller.operand(SourceUseRole::Selector);
             Ok(health_reference_recipe::guid_datum(

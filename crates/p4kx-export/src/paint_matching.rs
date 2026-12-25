@@ -4,10 +4,14 @@
 use std::collections::HashMap;
 
 use p4kx_assembly::{PaintPortMatch, PaintTagIndex};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceEvidenceError};
 
-use crate::ExportAccountingError;
+use super::{PaintCandidate, PaintLink, ProjectedPaint};
+use crate::catalog_query_session;
+
 use crate::guid_text::CatalogGuid;
 use crate::paint_port::{PaintPort, PaintPortPosition, VehicleFacts};
+use crate::{CatalogError, ExportAccountingError};
 
 #[path = "paint_matching_witness.rs"]
 mod witness;
@@ -117,6 +121,15 @@ impl PaintRequirements {
         }
     }
 
+    pub(crate) fn accepts(
+        &self,
+        port: &PaintPort,
+        ship_tags: &[String],
+        index: &PaintTagIndex<'_>,
+    ) -> bool {
+        port.accepts(&self.offered, &self.required, ship_tags, index)
+    }
+
     pub(crate) fn match_port<'tree>(
         &self,
         port: &PaintPort,
@@ -129,4 +142,48 @@ impl PaintRequirements {
 
 fn lower_tags(tags: &[&str]) -> Vec<String> {
     tags.iter().map(|tag| tag.to_ascii_lowercase()).collect()
+}
+
+/// Physical Ship owners sharing the same effective port and tag values.
+#[derive(Default)]
+pub(crate) struct PaintValueMatches {
+    groups: HashMap<ShipPorts, Vec<PaintOwner>>,
+}
+
+impl PaintValueMatches {
+    pub(crate) fn add(&mut self, owner: PaintOwner, mut ports: Vec<PaintPort>, tags: Vec<String>) {
+        ports.sort_unstable();
+        ports.dedup();
+        self.groups
+            .entry(ShipPorts { ports, tags })
+            .or_default()
+            .push(owner);
+    }
+
+    pub(crate) fn project(
+        &self,
+        paint: &PaintCandidate<'_, '_>,
+        index: &PaintTagIndex<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ProjectedPaint, CatalogError> {
+        if paint.item_guid_origin.evidence_mode() != EvidenceMode::ValuesOnly {
+            return Err(SourceEvidenceError::ForeignEvidence.into());
+        }
+        let requirements = PaintRequirements::new(paint.tags, paint.required_tags);
+        let mut links = Vec::new();
+        for (group, ships) in &self.groups {
+            catalog_query_session::checkpoint(cancel)?;
+            if group
+                .ports
+                .iter()
+                .any(|port| requirements.accepts(port, &group.tags, index))
+            {
+                links.extend(ships.iter().map(|&owner| PaintLink {
+                    owner,
+                    origin: paint.item_guid_origin.clone(),
+                }));
+            }
+        }
+        paint.project_links(links, cancel)
+    }
 }

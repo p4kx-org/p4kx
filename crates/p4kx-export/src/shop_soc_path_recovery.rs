@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, Entry, SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, CancelToken, Entry, EvidenceMode, SourceLocation};
 
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::entry_source::EntrySource;
-use crate::shop_inventory_path::{FOLDER, InventoryStem};
+use crate::shop_inventory_path::{DeclarationRead, FOLDER, InventoryStem};
 use crate::{CatalogError, export_archive_health, shop_inventory_name, starmap_index};
 
 const AUTHORED_FOLDER: &str = "scripts\\shopinventories\\";
 
 pub(super) struct Reader<'read, 'input> {
     archive: &'read Archive,
-    pub(super) capture: &'read EntryCapture<'input>,
+    pub(super) declarations: DeclarationRead<'read, 'input>,
     cancel: Option<&'read CancelToken>,
 }
 
 impl<'read, 'input> Reader<'read, 'input> {
     pub(super) const fn new(
         archive: &'read Archive,
-        capture: &'read EntryCapture<'input>,
+        declarations: DeclarationRead<'read, 'input>,
         cancel: Option<&'read CancelToken>,
     ) -> Self {
         Self {
             archive,
-            capture,
+            declarations,
             cancel,
         }
     }
@@ -34,22 +34,26 @@ impl<'read, 'input> Reader<'read, 'input> {
         original: &AuthoredEntryPath,
     ) -> Result<Option<InventoryStem>, CatalogError> {
         if let Some(stem) = shop_inventory_name::stem(original.as_str()) {
-            return InventoryStem::captured(self.capture, original, stem).map(Some);
+            return InventoryStem::captured(self.declarations, original, stem).map(Some);
         }
         let Some(paths) = RepairPaths::of(original.as_str()) else {
             return Ok(None);
         };
+        let capture = self.declarations.capture();
         if export_archive_health::inventory(self.archive).is_some()
-            || !is_structured_json_path(self.capture, original)?
+            || !is_structured_json_path(capture, original)?
         {
             return Ok(None);
         }
         let Some(entry) = self.unique_target(&paths)? else {
             return Ok(None);
         };
-        let selected = EntrySource::outer(self.capture, self.archive, entry)?;
+        if capture.source_uses().evidence_mode() == EvidenceMode::ValuesOnly {
+            return InventoryStem::captured(self.declarations, original, paths.stem).map(Some);
+        }
+        let selected = EntrySource::outer(capture, self.archive, entry)?;
         let target = selected.receipt().directory_path_selector()?;
-        InventoryStem::corrected(self.capture, original, paths.stem, target).map(Some)
+        InventoryStem::corrected(capture, original, paths.stem, target).map(Some)
     }
 
     fn unique_target(&self, paths: &RepairPaths) -> Result<Option<&Entry>, CatalogError> {
@@ -89,7 +93,7 @@ impl RepairPaths {
         let path = starmap_index::key(original);
         let relative = path.strip_prefix("data\\").unwrap_or(&path);
         let original = relative.strip_prefix(AUTHORED_FOLDER)?;
-        let stem = original.strip_suffix(".jsonn")?;
+        let stem = original.strip_suffix(shop_inventory_name::REPAIR_SUFFIX)?;
         if stem.contains('\\') {
             return None;
         }
@@ -127,17 +131,11 @@ fn is_structured_json_path(
     capture: &EntryCapture<'_>,
     original: &AuthoredEntryPath,
 ) -> Result<bool, CatalogError> {
-    let original = original.retain_in(capture)?;
-    let (uses, complete) = original.contributions();
-    let mut payloads = uses
-        .iter()
-        .filter(|used| used.role() == SourceUseRole::Payload);
-    Ok(complete
-        && payloads.next().is_some_and(|payload| {
-            matches!(payload.description().location(), SourceLocation::Subresource {
-                namespace, field, indices
-            } if (namespace == "socCryXml" || namespace == "socTextXml") && indices.len() == 3
-                && field.eq_ignore_ascii_case("offlineInventoryJSON"))
-        })
-        && payloads.next().is_none())
+    Ok(matches!(
+        original.single_entry_payload(capture)?,
+        Some(SourceLocation::Subresource { namespace, field, indices })
+            if (namespace == "socCryXml" || namespace == "socTextXml")
+                && indices.len() == 3
+                && field.eq_ignore_ascii_case(shop_inventory_name::JSON_FIELD)
+    ))
 }

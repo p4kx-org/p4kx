@@ -245,8 +245,7 @@ impl GeologySet {
             .and_then(terrain_guid_link::link_issue)
         {
             let issue = DefinitionIssue { field, code };
-            issue.record(ledger, KIND);
-            parsed_entry_json::push(&mut self.issues, issue)?;
+            issue.retain_link(&mut self.issues, link.state.origin(), ledger, KIND)?;
         }
         Ok(())
     }

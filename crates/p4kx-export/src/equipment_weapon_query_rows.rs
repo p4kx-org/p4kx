@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::marker::PhantomData;
+
 use p4kx_extraction::{CancelToken, DataForge, RecordTree};
 
 use super::projectile_ammo_read::{self, ProjectileAmmoOwner};
@@ -10,6 +12,7 @@ use super::weapon_magazine_dependency_read;
 use super::{WeaponMagazineDependencyOwner, WeaponMagazineResolution};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
+use crate::catalog_queries::{CatalogRecordCoverage, ValueSelection};
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::ammo_definition::{self, AmmoDefinition, AmmoSelection};
 use crate::catalog_v3::catalog_item_components::{self, WeaponSource};
@@ -20,10 +23,26 @@ mod attachments;
 
 pub(super) struct AmmoDefinitions;
 pub(super) struct WeaponSources;
-pub(super) struct ProjectileAmmo;
-pub(super) struct WeaponCombatBases;
+pub(super) struct ProjectileAmmo<Report = CatalogRecordCoverage>(PhantomData<Report>);
+pub(super) struct WeaponCombatBases<Report = CatalogRecordCoverage>(PhantomData<Report>);
 pub(super) struct MagazineResolutions;
-pub(super) struct MagazineDependencies;
+pub(super) struct MagazineDependencies<Report = CatalogRecordCoverage>(PhantomData<Report>);
+
+pub(super) trait DependencyReport {
+    fn finish(coverage: CatalogRecordCoverage) -> Self;
+}
+
+impl DependencyReport for CatalogRecordCoverage {
+    fn finish(coverage: CatalogRecordCoverage) -> Self {
+        coverage
+    }
+}
+
+impl DependencyReport for ValueSelection {
+    fn finish(coverage: CatalogRecordCoverage) -> Self {
+        Self::physical(coverage)
+    }
+}
 
 impl Projector for MagazineResolutions {
     type Row<'source> = WeaponMagazineResolution;
@@ -44,8 +63,8 @@ impl Projector for MagazineResolutions {
     }
 }
 
-impl Projector for MagazineDependencies {
-    type Row<'source> = WeaponMagazineDependencyOwner<'source>;
+impl<Report: DependencyReport> Projector for MagazineDependencies<Report> {
+    type Row<'source> = WeaponMagazineDependencyOwner<'source, Report>;
     const FAMILY: Family = Family::MagazineResolutions;
 
     fn read<'source>(
@@ -67,8 +86,8 @@ impl Projector for MagazineDependencies {
     }
 }
 
-impl Projector for WeaponCombatBases {
-    type Row<'source> = WeaponCombatOwner<'source>;
+impl<Report: DependencyReport> Projector for WeaponCombatBases<Report> {
+    type Row<'source> = WeaponCombatOwner<'source, Report>;
     const FAMILY: Family = Family::ProjectileAmmo;
 
     fn read<'source>(
@@ -83,8 +102,8 @@ impl Projector for WeaponCombatBases {
     }
 }
 
-impl Projector for ProjectileAmmo {
-    type Row<'source> = ProjectileAmmoOwner<'source>;
+impl<Report: DependencyReport> Projector for ProjectileAmmo<Report> {
+    type Row<'source> = ProjectileAmmoOwner<'source, Report>;
     const FAMILY: Family = Family::ProjectileAmmo;
 
     fn read<'source>(

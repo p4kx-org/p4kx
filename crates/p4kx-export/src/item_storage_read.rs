@@ -136,7 +136,7 @@ pub(crate) fn read<'source>(
             _ => return Ok(None),
         }))
     })?;
-    let complete = components.origin().source_set_complete();
+    let complete = input.collects_evidence() && components.origin().source_set_complete();
     Ok(ScopedSourceRead::new(
         vec![StorageItem {
             source: CanonicalRecordHeader::read(tree, input.origins())?,

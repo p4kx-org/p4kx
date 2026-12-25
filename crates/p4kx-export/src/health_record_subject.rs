@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Guid, Record, SourceUse, SourceUses};
+use p4kx_extraction::{EvidenceMode, Guid, PhysicalSourceRef, Record, SourceUse, SourceUses};
 
 use super::OriginalDatum;
 use super::health_header_receipt::{CapturedSubject, HeaderReadReceipt};
@@ -14,8 +14,30 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::selection::KindRule;
 use crate::{CatalogError, ExportAccountingError, HealthText};
 
+#[derive(Debug)]
+struct BoundRecord {
+    key: RecordSubjectKey,
+    uses: SourceUses,
+    source: PhysicalSourceRef,
+}
+
+impl BoundRecord {
+    fn check(
+        &self,
+        uses: &SourceUses,
+        source: &PhysicalSourceRef,
+    ) -> Result<(), ExportAccountingError> {
+        if self.uses.is_same_inventory(uses) && self.source == *source {
+            Ok(())
+        } else {
+            Err(ExportAccountingError::UnboundHealthSubject)
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Subject {
+    Bound(Arc<BoundRecord>),
     Captured(Arc<HeaderReadReceipt>),
     Accounting(Arc<RecordSubjectKey>),
     Absent,
@@ -28,6 +50,25 @@ pub(crate) struct RecordSubject {
 }
 
 impl RecordSubject {
+    /// Binds physical identity without authorizing a diagnostic receipt for unassessed fields.
+    pub(crate) fn project(
+        input: &OriginalCatalogInput<'_, '_>,
+        record: &Record<'_>,
+    ) -> Result<Self, CatalogError> {
+        let uses = &input.origins().uses;
+        if uses.evidence_mode() == EvidenceMode::Checked {
+            return Self::capture(input, record);
+        }
+        let context = input.record_context(record)?;
+        Ok(Self {
+            subject: Subject::Bound(Arc::new(BoundRecord {
+                key: RecordSubjectKey::new(record.index(), record.guid(), None),
+                uses: uses.clone(),
+                source: context.dataforge().source_ref().clone(),
+            })),
+        })
+    }
+
     pub(crate) fn capture(
         input: &OriginalCatalogInput<'_, '_>,
         record: &Record<'_>,
@@ -66,6 +107,7 @@ impl RecordSubject {
     pub(crate) fn key(&self) -> Option<&RecordSubjectKey> {
         match &self.subject {
             Subject::Captured(receipt) => Some(receipt.key()),
+            Subject::Bound(bound) => Some(&bound.key),
             Subject::Accounting(key) => Some(key),
             Subject::Absent => None,
         }
@@ -79,6 +121,9 @@ impl RecordSubject {
             (Subject::Captured(retained), Subject::Captured(other)) => {
                 retained.merge(&other)?;
             }
+            (Subject::Bound(retained), Subject::Bound(other)) => {
+                retained.check(&other.uses, &other.source)?;
+            }
             (Subject::Accounting(_), Subject::Accounting(_))
             | (Subject::Absent, Subject::Absent) => {}
             _ => return Err(ExportAccountingError::UnboundHealthSubject),
@@ -91,6 +136,10 @@ impl RecordSubject {
         input: &OriginalCatalogInput<'_, '_>,
     ) -> Result<(), ExportAccountingError> {
         match &self.subject {
+            Subject::Bound(bound) => bound.check(
+                &input.origins().uses,
+                input.origins().dataforge.source_ref(),
+            ),
             Subject::Captured(receipt) => receipt.check_input(input),
             Subject::Absent => Ok(()),
             Subject::Accounting(_) => Err(ExportAccountingError::UnboundHealthSubject),
@@ -104,7 +153,7 @@ impl RecordSubject {
     ) -> Result<Option<Vec<SourceUse>>, CatalogError> {
         match &self.subject {
             Subject::Captured(receipt) => receipt.unclassified_selection_inputs(rule, inventory),
-            Subject::Accounting(_) | Subject::Absent => {
+            Subject::Bound(_) | Subject::Accounting(_) | Subject::Absent => {
                 Err(ExportAccountingError::UnboundHealthSubject.into())
             }
         }
@@ -115,7 +164,7 @@ impl RecordSubject {
     ) -> Result<OriginalDatum<Guid>, CatalogError> {
         match &self.subject {
             Subject::Captured(receipt) => receipt.guid_only(inventory),
-            Subject::Accounting(_) | Subject::Absent => {
+            Subject::Bound(_) | Subject::Accounting(_) | Subject::Absent => {
                 Err(ExportAccountingError::UnboundHealthSubject.into())
             }
         }
@@ -124,7 +173,7 @@ impl RecordSubject {
     pub(super) fn source_type_text(&self) -> Result<Option<HealthText>, ExportAccountingError> {
         match &self.subject {
             Subject::Captured(receipt) => Ok(receipt.source_type_text().cloned()),
-            Subject::Accounting(_) | Subject::Absent => {
+            Subject::Bound(_) | Subject::Accounting(_) | Subject::Absent => {
                 Err(ExportAccountingError::UnboundHealthSubject)
             }
         }
@@ -136,7 +185,7 @@ impl RecordSubject {
     ) -> Result<OriginalDatum<CapturedText>, CatalogError> {
         match &self.subject {
             Subject::Captured(receipt) => receipt.source_type_only(inventory),
-            Subject::Accounting(_) | Subject::Absent => {
+            Subject::Bound(_) | Subject::Accounting(_) | Subject::Absent => {
                 Err(ExportAccountingError::UnboundHealthSubject.into())
             }
         }
@@ -148,7 +197,7 @@ impl RecordSubject {
     ) -> Result<CapturedRecord, CatalogError> {
         match &self.subject {
             Subject::Captured(receipt) => receipt.record(inventory),
-            Subject::Accounting(_) | Subject::Absent => {
+            Subject::Bound(_) | Subject::Accounting(_) | Subject::Absent => {
                 Err(ExportAccountingError::UnboundHealthSubject.into())
             }
         }
@@ -161,7 +210,9 @@ impl RecordSubject {
         match &self.subject {
             Subject::Captured(receipt) => receipt.subject(inventory).map(Some),
             Subject::Absent => Ok(None),
-            Subject::Accounting(_) => Err(ExportAccountingError::UnboundHealthSubject.into()),
+            Subject::Bound(_) | Subject::Accounting(_) => {
+                Err(ExportAccountingError::UnboundHealthSubject.into())
+            }
         }
     }
 }

@@ -34,7 +34,15 @@ pub(super) fn verify(rows: &[Value], uses: &Uses<'_>, forge: &DataForge<'_>) -> 
         has_use(&path, "payload", &local_name, "unencrypted"),
         "child name contributes to the port path"
     );
-    for field in ["guid", "className"] {
+    for field in [
+        "guid",
+        "className",
+        "unresolved",
+        "origin",
+        "suppliedBy/file",
+        "suppliedBy/kind",
+        "suppliedBy/field",
+    ] {
         let origin = field_uses(uses, row, 1, field, Some(true))?;
         assert!(
             has_use(&origin, "selector", &ancestor_name, "encrypted"),
@@ -49,8 +57,10 @@ pub(super) fn verify(rows: &[Value], uses: &Uses<'_>, forge: &DataForge<'_>) -> 
             "{field} keeps the original child port name"
         );
         assert!(
-            !has_use(&origin, "payload", &ancestor_target, "encrypted"),
-            "the ancestor is a selector of {field}"
+            !has_use(&origin, "payload", &ancestor_target, "encrypted")
+                && !has_use(&origin, "payload", &ancestor_name, "encrypted")
+                && !has_use(&origin, "payload", &local_name, "unencrypted"),
+            "route coordinates are only selectors of {field}"
         );
     }
 

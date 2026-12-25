@@ -28,6 +28,7 @@ fn object(id: u8, class_name: &'static str, entity_name: Option<&str>) -> Starma
         entity_name: entity_name.map(str::to_owned),
         placed_under_guid: None,
         position: None,
+        planet_radius: SourceValue::Absent,
         placement_proof: None,
         mining_claim: false,
         location_origin: None,
@@ -38,7 +39,7 @@ fn object(id: u8, class_name: &'static str, entity_name: Option<&str>) -> Starma
 fn entry(location: &str, entity_id: &str) -> RegistryShop {
     RegistryShop {
         platform: Arc::new(RegistryAttribute::fixture("StantonSystem".to_owned())),
-        id: RegistryId::Fixture(format!(
+        id: RegistryId::Text(format!(
             "{ROOT},{BODY},{entity_id},{}",
             entity_id.to_ascii_uppercase()
         )),

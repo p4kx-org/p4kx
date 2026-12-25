@@ -2,16 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceStatus, Language, SourceInventory,
 };
 
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::CatalogError;
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
 };
-use crate::catalog_table::{CatalogTable, DatasetAvailability};
+use crate::CatalogError;
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
+use crate::catalog_table::DatasetAvailability;
 use crate::mission_generator::GeneratorDefinition;
 
 #[path = "contract_generator_facets_query.rs"]
@@ -22,10 +22,11 @@ mod notes;
 mod read;
 
 pub use facets::{
-    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorReferences,
-    ContractLocationTagTerm, ContractLocationTags, ContractScenarioRequirements,
-    LocalContractGeneratorConfiguration, LocalContractGeneratorParams,
-    with_contract_generator_facets, with_contract_generator_facets_from,
+    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorFacetValues,
+    ContractGeneratorReferences, ContractLocationTagTerm, ContractLocationTags,
+    ContractScenarioRequirements, LocalContractGeneratorConfiguration,
+    LocalContractGeneratorParams, with_contract_generator_facets,
+    with_contract_generator_facets_from,
 };
 pub use notes::{ContractGeneratorProjectionFailure, ContractGeneratorProjectionNote};
 
@@ -112,42 +113,72 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(ContractGeneratorSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
+            let origins = entry.records(archive)?;
+            let selected = read::read(forge, &origins, selection, cancel)?;
+            let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
+            checkpoint(cancel)?;
+            Ok(inspect(ContractGeneratorSnapshot {
+                build: archive.build().cloned(),
+                availability: selected.table.availability,
+                rows: selected.table.rows,
+                requested_languages: self.languages().to_vec(),
+                source_inventory,
+                coverage: selected.coverage,
+                projection_notes: selected.notes,
+                projection_failures: selected.failures,
+            }))
         })
     }
 }
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: CatalogRecordSelection,
-    requested_languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ContractGeneratorSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let selected = read::read(forge, &input, selection, cancel)?;
-    let table = CatalogTable::new(forge, &["ContractGenerator"], selected.rows);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(ContractGeneratorSnapshot {
-        build: archive.build().cloned(),
-        availability: table.availability,
-        rows: table.rows,
-        requested_languages: requested_languages.to_vec(),
-        source_inventory,
-        coverage: selected.coverage,
-        projection_notes: selected.notes,
-        projection_failures: selected.failures,
-    }))
+/// Physical Generator definitions and observed interpretation failures without source assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct ContractGeneratorValues<'source> {
+    /// Build of the Archive.
+    pub build: Option<Build>,
+    /// Presence of the Generator declaration.
+    pub availability: DatasetAvailability,
+    /// Selected definitions in physical Record order.
+    pub rows: Vec<GeneratorDefinition<'source>>,
+    /// Session language policy without reading localization files.
+    pub requested_languages: Vec<Language>,
+    /// Physical selection failures.
+    pub selection: ValueSelection,
+    /// Diagnostics from typed field interpretation.
+    pub projection_notes: Vec<ContractGeneratorProjectionNote>,
+    /// Mission-item interpretation failures with the original source retained.
+    pub projection_failures: Vec<ContractGeneratorProjectionFailure>,
+    /// Skipped field origin and dependency checks.
+    pub evidence: EvidenceStatus,
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies selected Generator definitions without assessing field origins or dependencies.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_contract_generators<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ContractGeneratorValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            let origins = entry.record_values(archive)?;
+            let selected = read::read(forge, &origins, selection, cancel)?;
+            checkpoint(cancel)?;
+            Ok(inspect(ContractGeneratorValues {
+                build: archive.build().cloned(),
+                availability: selected.table.availability,
+                rows: selected.table.rows,
+                requested_languages: self.parsed.languages().to_vec(),
+                selection: ValueSelection::physical(selected.coverage),
+                projection_notes: selected.notes,
+                projection_failures: selected.failures,
+                evidence: EvidenceStatus::Unassessed,
+            }))
+        })
+    }
 }

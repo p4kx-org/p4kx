@@ -11,6 +11,46 @@ use p4kx_extraction::{CancelToken, DataForgeEntry};
 use super::{Layout, attachments, bounds, catalog, common, database, entities, parity};
 use crate::commodity_v3_fixture::{DcbOrigin, TestResult};
 
+use crate::sdk_marker_values as markers;
+
+#[test]
+fn values_visits_keep_authored_and_invalid_bounds() -> TestResult {
+    for data in [bounds::complete(), entities::wrong_dimension_type()] {
+        let (_folder, archive) = common::open(&data, DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+        let parsed = session.parsed(None)?;
+        let view = parsed.values_only();
+        let all = CatalogRecordSelection::All;
+        let mut owners = Vec::new();
+        let checked = parsed.visit_item_bounds(all, None, |index, snapshot| -> TestResult {
+            owners.push((index, serde_json::to_value(snapshot.rows())?));
+            Ok(())
+        })?;
+        let mut expected = owners.iter();
+        let actual = view.visit_item_bounds(all, None, |index, snapshot| -> TestResult {
+            let (owner, rows) = expected.next().ok_or("unexpected owner")?;
+            assert_eq!(owner, &index, "physical order");
+            markers::check(rows.as_array().ok_or("bounds")?, &snapshot.rows)
+        })?;
+        assert!(expected.next().is_none(), "all owners delivered");
+        assert!(checked.row_count() > 0, "positive fixture");
+        assert_eq!(actual.owner_count, checked.owner_count(), "physical owners");
+        assert_eq!(actual.row_count, checked.row_count(), "physical rows");
+        let absent = view.visit_item_bounds::<CatalogError>(
+            CatalogRecordSelection::RecordIndex(u32::MAX),
+            None,
+            |_, _| panic!("absent owner"),
+        )?;
+        assert_eq!(absent.owner_count, 0, "single index absent");
+        assert!(
+            absent.missing_record_indices.is_empty(),
+            "only batches report missing indices"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn attachment_visitor_preserves_guid_aliases_and_repeated_physical_cells() -> TestResult {
     let (_folder, archive) =

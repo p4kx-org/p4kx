@@ -99,7 +99,15 @@ fn verify_projection_failure(snapshot: &ContractGeneratorSnapshot<'_>) -> TestRe
     Ok(())
 }
 
-fn interpretation_failure_database() -> DataForgeBuilder {
+pub(super) fn interpretation_failure_database() -> DataForgeBuilder {
+    completion_result_database(TestType::String, TestValue::text("unsupported"))
+}
+
+pub(super) fn malformed_result_database() -> DataForgeBuilder {
+    completion_result_database(TestType::Bool, TestValue::Raw(vec![2]))
+}
+
+fn completion_result_database(storage: TestType, value: TestValue) -> DataForgeBuilder {
     DataForgeBuilder::new()
         .version(8)
         .structure(
@@ -112,8 +120,7 @@ fn interpretation_failure_database() -> DataForgeBuilder {
         )
         .structure(TestStruct::new("Handler").field("contractParams", TestType::UInt32))
         .structure(
-            TestStruct::new("ContractResult_CompletionTags")
-                .field("splitPointsForParty", TestType::String),
+            TestStruct::new("ContractResult_CompletionTags").field("splitPointsForParty", storage),
         )
         .record(
             TestRecord::new(
@@ -132,7 +139,7 @@ fn interpretation_failure_database() -> DataForgeBuilder {
                 "contractResults",
                 TestValue::Struct(
                     TestInstance::new("ContractResult_CompletionTags")
-                        .value("splitPointsForParty", TestValue::text("unsupported")),
+                        .value("splitPointsForParty", value),
                 ),
             ),
         )

@@ -4,26 +4,23 @@
 //! Selective access to authored mission definitions.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote, RecordTree,
-    SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, EvidenceStatus, Language,
+    LocalizationNote, SourceInventory, SourceUses,
 };
 
-use super::unlocalized_record_query::plan::{OrderedOwnerPlan, Plan, rule_allows};
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
+use self::read::{DefinitionPlan, DefinitionRows};
+use super::values_only;
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
-};
-use crate::catalog_table::{CatalogTable, DatasetAvailability};
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
+use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::catalog_v3::mission_scenario_definition;
 use crate::catalog_v3::mission_sources::{item_definition, module_declaration};
-use crate::catalog_v3::prepared_definition::PreparedDefinition;
-use crate::mission_flow_owner::FlowOwnerKind;
-use crate::record_observation::RecordObservation;
-use crate::source_fields::FieldError;
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 pub use crate::broker_definition::BrokerDefinition;
@@ -34,7 +31,9 @@ pub use crate::template_configuration::{MissionFlowRef, MissionPropertyRef};
 pub use crate::template_definition::TemplateDefinition;
 #[path = "mission_owner_definition_query.rs"]
 mod owner_definitions;
-pub(super) use owner_definitions::{admits, read_owners};
+#[path = "mission_definition_read.rs"]
+mod read;
+pub(super) use owner_definitions::{admits, plan as owner_plan};
 #[path = "mission_owner_definition_visit.rs"]
 pub mod owner_visit;
 
@@ -70,33 +69,6 @@ impl MissionDefinitionFamily {
             Self::ContractTemplates => Kind::ContractTemplates,
             Self::MissionBrokerEntries => Kind::MissionBrokerEntries,
         }
-    }
-}
-
-enum DefinitionPlan<'source> {
-    Scenarios(Plan<'source>),
-    Modules(Plan<'source>),
-    Items(Plan<'source>),
-    ContractTemplates(OrderedOwnerPlan<'source>),
-    MissionBrokerEntries(OrderedOwnerPlan<'source>),
-}
-
-impl<'source> DefinitionPlan<'source> {
-    fn select(
-        forge: &'source DataForge<'source>,
-        selection: MissionDefinitionSelection,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        let kind = selection.family.kind();
-        let prepared = || Plan::read(forge, kind, selection.records, cancel, None);
-        let ordered = || owner_definitions::plan(forge, kind, selection.records, cancel);
-        Ok(match selection.family {
-            MissionDefinitionFamily::Scenarios => Self::Scenarios(prepared()?),
-            MissionDefinitionFamily::Modules => Self::Modules(prepared()?),
-            MissionDefinitionFamily::Items => Self::Items(prepared()?),
-            MissionDefinitionFamily::ContractTemplates => Self::ContractTemplates(ordered()?),
-            MissionDefinitionFamily::MissionBrokerEntries => Self::MissionBrokerEntries(ordered()?),
-        })
     }
 }
 
@@ -168,9 +140,7 @@ impl<'source> MissionDefinitionSnapshot<'source> {
         &self,
         reference: &GameTextRef,
     ) -> Option<&CanonicalText<'source, GameTextRef>> {
-        self.game_texts
-            .iter()
-            .find(|row| row.id.value() == Some(reference))
+        values_only::game_text(&self.game_texts, reference)
     }
 }
 
@@ -233,168 +203,155 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(MissionDefinitionSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        project(
+            self,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(MissionDefinitionSnapshot {
+                    build: batch.build,
+                    availability: batch.definitions.availability,
+                    rows: batch.definitions.rows,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    source_inventory,
+                    coverage: batch.definitions.coverage,
+                }))
+            },
+        )
     }
+}
+
+/// Authored definitions and protected texts without field origins or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct MissionDefinitionValues<'source> {
+    /// The installed Archive Build, when known.
+    pub build: Option<Build>,
+    /// Availability of the selected family.
+    pub availability: DatasetAvailability,
+    /// Canonical definitions in GUID and physical Record order.
+    pub rows: MissionDefinitionRows<'source>,
+    /// Protected texts referenced by the selected definitions.
+    pub game_texts: Vec<CanonicalText<'source, GameTextRef>>,
+    /// Locales requested by this session.
+    pub requested_languages: Vec<Language>,
+    /// Locales read for this selection.
+    pub available_languages: Vec<Language>,
+    /// Decoding and parsing notes from the selected locales.
+    pub localization_notes: Vec<LocalizationNote>,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field origins and dependencies remain unassessed.
+    pub evidence: EvidenceStatus,
+}
+
+impl<'source> MissionDefinitionValues<'source> {
+    /// Resolves a protected text among the selected definitions.
+    #[must_use]
+    pub fn game_text(
+        &self,
+        reference: &GameTextRef,
+    ) -> Option<&CanonicalText<'source, GameTextRef>> {
+        values_only::game_text(&self.game_texts, reference)
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies authored mission definitions and their texts without field evidence.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_mission_definitions<T>(
+        &self,
+        selection: MissionDefinitionSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(MissionDefinitionValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, _| {
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(MissionDefinitionValues {
+                    build: batch.build,
+                    availability: batch.definitions.availability,
+                    rows: batch.definitions.rows,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    selection: ValueSelection::physical(batch.definitions.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                }))
+            },
+        )
+    }
+}
+
+struct DefinitionBatch<'source> {
+    build: Option<Build>,
+    definitions: DefinitionRows<'source>,
+    game_texts: Vec<CanonicalText<'source, GameTextRef>>,
+    requested_languages: Vec<Language>,
+    available_languages: Vec<Language>,
+    localization_notes: Vec<LocalizationNote>,
 }
 
 fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
     selection: MissionDefinitionSelection,
-    requested_languages: &[Language],
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(MissionDefinitionSnapshot<'_>) -> T,
+    mode: EvidenceMode,
+    finish: impl FnOnce(DefinitionBatch<'_>, &SourceUses) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let kind = selection.family.kind();
-    let plan = DefinitionPlan::select(forge, selection, cancel)?;
-    let languages = match &plan {
-        DefinitionPlan::Items(plan) if !plan.owners.is_empty() => requested_languages,
-        _ => &[],
-    };
-    let sources = TextSources::read_languages(archive, languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
-    let DefinitionRows {
-        availability,
-        rows,
-        coverage,
-    } = read_rows(plan, forge, &projection, cancel)?;
-    let text_rows = projection.finish_rows()?;
-    let available_languages = languages
-        .iter()
-        .copied()
-        .filter(|language| sources.entry(*language).is_some())
-        .collect();
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(MissionDefinitionSnapshot {
-        build: archive.build().cloned(),
-        availability,
-        rows,
-        game_texts: text_rows.game_texts,
-        requested_languages: requested_languages.to_vec(),
-        available_languages,
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage,
-    }))
-}
-
-struct DefinitionRows<'source> {
-    availability: DatasetAvailability,
-    rows: MissionDefinitionRows<'source>,
-    coverage: CatalogRecordCoverage,
-}
-
-fn read_rows<'source>(
-    plan: DefinitionPlan<'source>,
-    forge: &DataForge<'_>,
-    projection: &CatalogProjection<'_, 'source>,
-    cancel: Option<&CancelToken>,
-) -> Result<DefinitionRows<'source>, CatalogError> {
-    let result = match plan {
-        DefinitionPlan::Scenarios(plan) => {
-            let read = mission_scenario_definition::read;
-            let (rows, coverage) = prepared(plan, projection, cancel, read)?;
-            split(
-                (mission_scenario_definition::table(forge, rows), coverage),
-                MissionDefinitionRows::Scenarios,
-            )
-        }
-        DefinitionPlan::Modules(plan) => {
-            let read = module_declaration::read;
-            let (rows, coverage) = prepared(plan, projection, cancel, read)?;
-            split(
-                (module_declaration::table(forge, rows), coverage),
-                MissionDefinitionRows::Modules,
-            )
-        }
-        DefinitionPlan::Items(plan) => {
-            let read = item_definition::read;
-            let (rows, coverage) = prepared(plan, projection, cancel, read)?;
-            split(
-                (item_definition::table(forge, rows), coverage),
-                MissionDefinitionRows::Items,
-            )
-        }
-        DefinitionPlan::ContractTemplates(plan) => split(
-            owner_definitions::read(
-                forge,
-                plan,
-                projection.original(),
-                FlowOwnerKind::ContractTemplate,
-                cancel,
-            )?,
-            MissionDefinitionRows::ContractTemplates,
-        ),
-        DefinitionPlan::MissionBrokerEntries(plan) => split(
-            owner_definitions::read(
-                forge,
-                plan,
-                projection.original(),
-                FlowOwnerKind::MissionBrokerEntry,
-                cancel,
-            )?,
-            MissionDefinitionRows::MissionBrokerEntries,
-        ),
-    };
-    Ok(result)
-}
-
-fn split<'source, Row>(
-    (table, coverage): (CatalogTable<Row>, CatalogRecordCoverage),
-    select: impl FnOnce(Vec<Row>) -> MissionDefinitionRows<'source>,
-) -> DefinitionRows<'source> {
-    DefinitionRows {
-        availability: table.availability,
-        rows: select(table.rows),
-        coverage,
-    }
-}
-
-fn prepared<'source, Row>(
-    plan: Plan<'source>,
-    projection: &CatalogProjection<'_, 'source>,
-    cancel: Option<&CancelToken>,
-    mut read: impl FnMut(
-        &RecordTree<'source>,
-        &CatalogProjection<'_, 'source>,
-        &RecordObservation<'_, 'source>,
-        Option<&CancelToken>,
-    )
-        -> Result<(PreparedDefinition<'source, Row>, Vec<FieldError>), CatalogError>,
-) -> Result<(Vec<PreparedDefinition<'source, Row>>, CatalogRecordCoverage), CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = plan;
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let observed = RecordObservation::capture(projection.original(), &owner.record)?;
-        let (row, notes) = read(&owner.tree, projection, &observed, cancel)?;
-        if notes
+    parsed.project(cancel, |archive, entry, forge| {
+        let kind = selection.family.kind();
+        let plan = DefinitionPlan::select(forge, selection, cancel)?;
+        let requested_languages = parsed.languages();
+        let languages = match &plan {
+            DefinitionPlan::Items(plan) if !plan.owners.is_empty() => requested_languages,
+            _ => &[],
+        };
+        catalog_query_session::checkpoint(cancel)?;
+        let localized = entry.localization(archive, languages)?;
+        let sources = localized.sources();
+        catalog_query_session::checkpoint(cancel)?;
+        let origins = values_only::origins(mode, archive, entry, sources)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let texts = localized.parse()?;
+        let registry = CatalogTextRegistry::default();
+        let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
+        let definitions = read::read_rows(plan, forge, &projection, cancel)?;
+        let text_rows = projection.finish_rows()?;
+        let available_languages = languages
             .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
-    Ok((rows, coverage))
+            .copied()
+            .filter(|language| sources.entry(*language).is_some())
+            .collect();
+        finish(
+            DefinitionBatch {
+                build: archive.build().cloned(),
+                definitions,
+                game_texts: text_rows.game_texts,
+                requested_languages: requested_languages.to_vec(),
+                available_languages,
+                localization_notes: texts.into_notes(),
+            },
+            &origins.uses,
+        )
+    })
 }
+
+#[cfg(test)]
+#[path = "mission_definition_value_tests.rs"]
+mod tests;

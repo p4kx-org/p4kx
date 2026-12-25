@@ -5,13 +5,19 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use p4kx_extraction::{
-    Archive, CanonicalReadObserver, DataForgeEntry, DataForgeError, Record, RecordTree,
+    Archive, CancelToken, CanonicalReadObserver, DataForgeEntry, DataForgeError, EvidenceStatus,
+    Language, Record, RecordTree,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 use super::read::Query;
-use crate::catalog_queries::CatalogRecordSelection;
+use crate::CatalogError;
+use crate::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use crate::catalog_query_session::CatalogQuerySource;
+use crate::options::CatalogStage;
+use crate::variants::observation::Observer;
 
 #[path = "blueprint_query_trace_fixture.rs"]
 mod fixture;
@@ -43,12 +49,7 @@ struct Summary {
     reads: Vec<(u32, bool)>,
 }
 
-fn observe(
-    product: Product,
-    broken: bool,
-    alias: bool,
-    selection: CatalogRecordSelection,
-) -> TestResult<Summary> {
+fn open(product: Product, broken: bool, alias: bool) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("source.p4k");
     ArchiveBuilder::new()
@@ -56,8 +57,18 @@ fn observe(
             "Data/Game2.dcb",
             fixture::database(product, broken, alias).build(),
         ))
+        .entry(TestEntry::stored(Language::English.global_ini_path(), b"recipe=locked").encrypted())
         .write_to(&path)?;
-    let archive = Archive::open(path)?;
+    Ok((folder, Archive::open(path)?))
+}
+
+fn observe(
+    product: Product,
+    broken: bool,
+    alias: bool,
+    selection: CatalogRecordSelection,
+) -> TestResult<Summary> {
+    let (_folder, archive) = open(product, broken, alias)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let capture = Arc::new(Capture::default());
@@ -162,6 +173,94 @@ fn absent_or_failed_blueprint_owners_do_not_read_any_rule_bodies() -> TestResult
         failed.reads,
         [(0, false)],
         "No usable owner means no global or dismantle reads"
+    );
+    Ok(())
+}
+
+struct CancelOnRead(Arc<CancelToken>);
+
+impl CanonicalReadObserver for CancelOnRead {
+    fn observe(
+        &self,
+        _record: &Record<'_>,
+        outcome: Result<&RecordTree<'_>, &DataForgeError>,
+    ) -> ControlFlow<()> {
+        if outcome.is_ok() {
+            self.0.cancel();
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+#[test]
+fn cancellation_after_first_read_precedes_locked_locale_access() -> TestResult {
+    let (_folder, archive) = open(Product::Present, false, true)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let before = archive.key_demand().snapshot().unread();
+    let cancel = Arc::new(CancelToken::new());
+    let result = Query {
+        archive: &archive,
+        entry: CatalogQuerySource::full_for_test(&entry),
+        forge: &forge,
+        selection: CatalogRecordSelection::All,
+        languages: &[Language::English],
+        cancel: Some(&cancel),
+        observer: Some(Arc::new(CancelOnRead(cancel.clone()))),
+    }
+    .values(|_| panic!("cancelled read cannot invoke the consumer"));
+    assert!(
+        matches!(result, Err(CatalogError::Cancelled)),
+        "early cancellation"
+    );
+    assert_eq!(
+        archive.key_demand().snapshot().unread(),
+        before,
+        "locale stays unopened"
+    );
+    Ok(())
+}
+
+#[test]
+fn unassessed_dismantling_preserves_the_process_without_indexing_its_fields() -> TestResult {
+    let (_folder, archive) = open(Product::Present, false, false)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let owner = CatalogRecordSelection::RecordIndex(0);
+    let observer = Observer::default();
+    let stage = CatalogStage::ExportHealth;
+    let _ = observer.phase(stage);
+    parsed.with_blueprints(owner, None, |checked| {
+        assert!(
+            checked
+                .presentations()
+                .first()
+                .is_some_and(|row| row.dismantle().value().is_some()),
+            "checked dismantle choice"
+        );
+    })?;
+    let assessed = observer.phase(stage).ok_or("checked projection")?;
+    parsed
+        .values_only()
+        .with_blueprints(owner, None, |values| {
+            assert!(
+                matches!(values.evidence, EvidenceStatus::Unassessed),
+                "blueprint status"
+            );
+            assert!(
+                values
+                    .presentations
+                    .first()
+                    .is_some_and(|row| row.dismantle().value().is_some()),
+                "unassessed dismantle choice"
+            );
+        })?;
+    let unassessed = observer.phase(stage).ok_or("unassessed projection")?;
+    assert_eq!(
+        assessed.reads.walks,
+        unassessed.reads.walks + 1,
+        "only checked queries index the process fields"
     );
     Ok(())
 }

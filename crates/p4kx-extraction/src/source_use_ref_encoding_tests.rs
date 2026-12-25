@@ -11,6 +11,9 @@ use crate::{SourceScope, SourceUse, SourceUseRef, SourceUseRole, SourceUses, Sou
 
 use super::encode;
 
+#[path = "source_use_key_tests.rs"]
+mod key_tests;
+
 #[path = "source_use_ref_encoding_physical_xml_tests.rs"]
 mod physical_xml;
 

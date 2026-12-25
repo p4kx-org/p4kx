@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::slice;
 
-use p4kx_extraction::{Archive, Entry, Guid, SourceValueState, SourcedValue};
+use p4kx_extraction::{
+    Archive, Entry, EvidenceMode, FieldOrigin, Guid, SourceValueState, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -84,6 +86,19 @@ impl DefinitionIssue {
         self.code
     }
 
+    pub(crate) fn retain_link(
+        self,
+        issues: &mut Vec<Self>,
+        origin: &FieldOrigin,
+        ledger: &mut ExportLedger,
+        kind: Kind,
+    ) -> Result<(), CatalogError> {
+        if origin.evidence_mode() == EvidenceMode::Checked {
+            self.record(ledger, kind);
+        }
+        parsed_entry_json::push(issues, self)
+    }
+
     pub(crate) fn record(&self, ledger: &mut ExportLedger, kind: Kind) {
         ledger.field_diagnostic(DiagnosticObservation {
             kind: Some(kind),
@@ -155,7 +170,10 @@ pub(crate) fn read_selected<T: LooseDefinition>(
     };
     let mut available = false;
     let mut rows = Vec::new();
-    ledger.inventory(family.kind);
+    let checked = capture.source_uses().evidence_mode() == EvidenceMode::Checked;
+    if checked {
+        ledger.inventory(family.kind);
+    }
     for entry in selection
         .entries(archive)
         .iter()
@@ -191,7 +209,7 @@ pub(crate) fn read_selected<T: LooseDefinition>(
         };
         retain_outcome(&mut rows, ledger, source, family, selection, outcome)?;
     }
-    diagnostics(&mut rows, ledger, family)?;
+    diagnostics(&mut rows, checked.then_some(&mut *ledger), family)?;
     let availability = if available {
         DatasetAvailability::Available
     } else if ledger.archive_inventory_problem.is_some() {
@@ -210,16 +228,23 @@ fn retain_outcome<T>(
     selection: Selection<'_>,
     outcome: Result<Option<T>, LooseJsonFailure>,
 ) -> Result<(), CatalogError> {
+    let checked = source.receipt().source_uses().evidence_mode() == EvidenceMode::Checked;
     match outcome {
         Ok(Some(row)) => {
-            source.record(ledger, family.kind, SourceDisposition::Projected);
+            if checked {
+                source.record(ledger, family.kind, SourceDisposition::Projected);
+            }
             parsed_entry_json::push(rows, row)?;
         }
-        Ok(None) => source.selection_candidate().record(
-            ledger,
-            family.kind,
-            SourceDisposition::SkippedAfterRead,
-        ),
+        Ok(None) => {
+            if checked {
+                source.selection_candidate().record(
+                    ledger,
+                    family.kind,
+                    SourceDisposition::SkippedAfterRead,
+                );
+            }
+        }
         Err(error) => {
             let source = if selection.guid().is_some() {
                 source.selection_candidate()
@@ -300,7 +325,7 @@ pub(crate) const fn reference_issue(state: LooseArchivePathState) -> Option<Expo
 
 fn diagnostics<T: LooseDefinition>(
     rows: &mut [T],
-    ledger: &mut ExportLedger,
+    mut ledger: Option<&mut ExportLedger>,
     family: DefinitionFamily,
 ) -> Result<(), CatalogError> {
     let mut counts = HashMap::<CatalogGuid, usize>::new();
@@ -324,8 +349,10 @@ fn diagnostics<T: LooseDefinition>(
                 code: ExportDiagnosticCode::AmbiguousIdentity,
             });
         }
-        for issue in row.issues() {
-            issue.record(ledger, family.kind);
+        if let Some(ledger) = ledger.as_deref_mut() {
+            for issue in row.issues() {
+                issue.record(ledger, family.kind);
+            }
         }
     }
     Ok(())

@@ -2,20 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::Entities;
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, SourceInventory, SourceUses};
 
 use super::EquipmentDependencyCoverage;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_projections::weapon_reload;
-use crate::catalog_queries::unlocalized_record_query::{self, plan::OrderedOwnerPlan};
+use crate::catalog_projections::weapon_reload::{self, WeaponAnimationProjection};
+use crate::catalog_queries::unlocalized_record_query;
+use crate::catalog_queries::unlocalized_record_query::plan::OrderedOwnerPlan;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, ParsedCatalogQueries,
 };
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+use crate::catalog_query_session;
 use crate::catalog_v3::catalog_item_components::definition_read;
-use crate::catalog_v3::catalog_item_components::item_definition::DefinitionFields;
+use crate::catalog_v3::catalog_item_components::item_definition::{
+    DefinitionFields, WeaponAttachment,
+};
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
@@ -178,18 +181,10 @@ impl ParsedCatalogQueries<'_> {
         inspect: impl FnOnce(WeaponAnimationSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            let mut rows = Vec::new();
-            let summary = visit_selected(
-                archive,
-                entry,
-                forge,
-                CatalogRecordSelection::RecordIndex(record_index),
-                cancel,
-                |row| {
-                    rows.push(row);
-                    Ok::<_, CatalogError>(())
-                },
-            )?;
+            let origins = entry.records(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let (rows, visit) = collect_selected(archive, &input, record_index, cancel)?;
+            let summary = visit.checked(archive, &origins.uses, cancel)?;
             Ok(inspect(WeaponAnimationSnapshot {
                 build: archive.build(),
                 availability: summary.availability,
@@ -213,31 +208,105 @@ impl ParsedCatalogQueries<'_> {
         mut visit: impl FnMut(&WeaponPlayerAnimationCandidate) -> Result<(), E>,
     ) -> Result<WeaponAnimationVisitSummary, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
-            visit_selected(archive, entry, forge, selection, cancel, |row| visit(&row))
+            let origins = entry.records(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let result = visit_selected(archive, &input, selection, cancel, |row| visit(&row))?;
+            Ok(result.checked(archive, &origins.uses, cancel)?)
         })
     }
 }
 
-fn visit_selected<E: From<CatalogError>>(
+pub(super) struct CandidateVisit<'source> {
+    pub(super) projected: WeaponAnimationProjection<'source>,
+    pub(super) row_count: usize,
+    pub(super) coverage: CatalogRecordCoverage,
+    player_count: usize,
+}
+
+pub(super) fn collect_selected<'source>(
     archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+    input: &OriginalCatalogInput<'source, 'source>,
+    record_index: u32,
+    cancel: Option<&CancelToken>,
+) -> Result<(Vec<WeaponPlayerAnimationCandidate>, CandidateVisit<'source>), CatalogError> {
+    let mut rows = Vec::new();
+    let result = visit_selected(
+        archive,
+        input,
+        CatalogRecordSelection::RecordIndex(record_index),
+        cancel,
+        |row| {
+            rows.push(row);
+            Ok::<_, CatalogError>(())
+        },
+    )?;
+    Ok((rows, result))
+}
+
+pub(super) fn visit_selected<'source, E: From<CatalogError>>(
+    archive: &Archive,
+    input: &OriginalCatalogInput<'source, 'source>,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
     mut visit: impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
-) -> Result<WeaponAnimationVisitSummary, E> {
+) -> Result<CandidateVisit<'source>, E> {
+    catalog_query_session::checkpoint(cancel)?;
+    let locale_sources = input
+        .collects_evidence()
+        .then(|| TextSources::read_languages(archive, &[]))
+        .transpose()?;
+    let (attachments, coverage) =
+        read_attachments(locale_sources.as_ref(), input, selection, cancel)?;
+    let players = if attachments.is_empty() {
+        Vec::new()
+    } else {
+        Entities::records_of_class(input.forge(), "Player")
+    };
+    catalog_query_session::checkpoint(cancel)?;
+    let mut row_count = 0_usize;
+    let projected =
+        weapon_reload::project(archive, &players, input, &attachments, cancel, |row| {
+            catalog_query_session::checkpoint(cancel)?;
+            visit(row)?;
+            row_count = row_count
+                .checked_add(1)
+                .ok_or(ExportAccountingError::CounterOverflow)
+                .map_err(CatalogError::from)?;
+            Ok::<_, E>(())
+        })?;
+    Ok(CandidateVisit {
+        projected,
+        player_count: players.len(),
+        row_count,
+        coverage,
+    })
+}
+
+fn read_attachments<'source>(
+    locale_sources: Option<&'source TextSources>,
+    input: &OriginalCatalogInput<'source, 'source>,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+) -> Result<(Vec<WeaponAttachment<'source>>, CatalogRecordCoverage), CatalogError> {
+    let forge = input.forge();
     let plan = OrderedOwnerPlan::select(forge, selection, cancel, |record, coverage| {
         unlocalized_record_query::selected(record, Kind::Items, coverage)
     })?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let locale_sources = TextSources::read_languages(archive, &[])?;
-    let texts = Texts::parse(&locale_sources)?;
+    let texts = locale_sources.map(Texts::parse).transpose()?;
     let mut attachments = Vec::new();
-    let mut coverage = plan.visit::<E>(cancel, |owner, coverage| {
+    let mut coverage = plan.visit::<CatalogError>(cancel, |owner, coverage| {
+        let admission = RecordObservation::project(input, &owner.record)?;
+        let Some(texts) = &texts else {
+            attachments.extend(definition_read::weapon_values(
+                &owner.tree,
+                input,
+                &admission,
+                cancel,
+            )?);
+            return Ok(());
+        };
         let registry = CatalogTextRegistry::default();
-        let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Items);
-        let admission = RecordObservation::capture(&input, &owner.record)?;
+        let projection = CatalogProjection::new(texts, input, &registry).for_kind(Kind::Items);
         let read = definition_read::read(
             &owner.tree,
             &projection,
@@ -252,36 +321,30 @@ fn visit_selected<E: From<CatalogError>>(
         Ok(())
     })?;
     coverage.incomplete_fields.sort_unstable();
-    let players = if attachments.is_empty() {
-        Vec::new()
-    } else {
-        Entities::records_of_class(forge, "Player")
-    };
-    checkpoint(cancel)?;
-    let mut row_count = 0_usize;
-    let projected =
-        weapon_reload::project(archive, &players, &input, &attachments, cancel, |row| {
-            checkpoint(cancel)?;
-            visit(row)?;
-            row_count = row_count
-                .checked_add(1)
-                .ok_or(ExportAccountingError::CounterOverflow)
-                .map_err(CatalogError::from)?;
-            Ok::<_, E>(())
-        })?;
-    let mut dependency_coverage = EquipmentDependencyCoverage::default();
-    dependency_coverage.finish(archive, &projected.ledger)?;
-    let graph_coverage = projected.sources.graph_coverage(players.len());
-    drop(projected.sources);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(WeaponAnimationVisitSummary {
-        build: archive.build().cloned(),
-        availability: projected.availability,
-        row_count,
-        source_inventory,
-        coverage,
-        graph_coverage,
-        dependency_coverage,
-    })
+    Ok((attachments, coverage))
+}
+
+impl CandidateVisit<'_> {
+    fn checked(
+        self,
+        archive: &Archive,
+        uses: &SourceUses,
+        cancel: Option<&CancelToken>,
+    ) -> Result<WeaponAnimationVisitSummary, CatalogError> {
+        let mut dependency_coverage = EquipmentDependencyCoverage::default();
+        dependency_coverage.finish(archive, &self.projected.ledger)?;
+        let graph_coverage = self.projected.sources.graph_coverage(self.player_count);
+        drop(self.projected.sources);
+        let source_inventory = uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+        catalog_query_session::checkpoint(cancel)?;
+        Ok(WeaponAnimationVisitSummary {
+            build: archive.build().cloned(),
+            availability: self.projected.availability,
+            row_count: self.row_count,
+            source_inventory,
+            coverage: self.coverage,
+            graph_coverage,
+            dependency_coverage,
+        })
+    }
 }

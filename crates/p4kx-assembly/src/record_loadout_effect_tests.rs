@@ -234,7 +234,7 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     )
     .stopping_at_docked_vehicles();
     let masked = forge.record(HOST_RECORD).ok_or("masked ship")?;
-    resolver.prefetch(masked);
+    resolver.prefetch(masked)?;
     assert!(
         lock(&probe.effects).is_empty(),
         "prefetch does not make any use decision"

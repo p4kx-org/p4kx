@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroUsize;
+
 use super::read::{LoadoutCoverage, Query, ResolverInputs};
-use super::{LoadoutOwnerSelection, LoadoutVisitSummary, scope, visit};
+use super::{
+    LoadoutOwnerSelection, LoadoutValueSummary, LoadoutVisitSummary, loadout_value_visit, scope,
+    visit,
+};
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::equipment::read;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
 use crate::default_mount_editability::DefaultMountIndex;
+use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MountFlagCapture;
 use crate::loadout::{Wanted, resolution};
 use crate::texts::{TextSources, Texts};
@@ -17,12 +23,7 @@ pub(in crate::build::catalog_queries::equipment) fn survey<'source>(
     items: &read::Query<'source>,
     input: &OriginalCatalogInput<'_, 'source>,
 ) -> Result<(DefaultMountIndex, LoadoutVisitSummary), CatalogError> {
-    let query = Query {
-        archive: items.archive,
-        entry: items.entry,
-        forge: items.forge,
-        cancel: items.cancel,
-    };
+    let query = fleet_query(items);
     let mut summary = LoadoutVisitSummary::new(&query);
     let mut mounts = DefaultMountIndex::for_provenance(input.origins().uses.provenance_mode());
     let admission = visit_fleet(
@@ -41,17 +42,50 @@ pub(in crate::build::catalog_queries::equipment) fn survey<'source>(
             )?;
             summary.record_owner(owner.row.is_some(), &owner.dependencies);
             if let Some(row) = owner.row {
-                mounts.observe_selected(&row, |record, guid| match items.selection {
-                    CatalogRecordSelection::All => true,
-                    CatalogRecordSelection::RecordIndex(index) => record == index,
-                    CatalogRecordSelection::Guid(selected) => guid.get() == selected,
-                })?;
+                mounts.observe_selected(&row, selected(items.selection))?;
             }
             Ok::<_, CatalogError>(())
         },
     )?;
     summary.finish_ship_roots(&query, admission);
     Ok((mounts, summary))
+}
+
+pub(in crate::build::catalog_queries::equipment) fn survey_values(
+    items: &read::Query<'_>,
+) -> Result<(DefaultMountIndex, LoadoutValueSummary), CatalogError> {
+    let mut mounts = DefaultMountIndex::values();
+    let summary = loadout_value_visit::read(
+        &fleet_query(items),
+        LoadoutOwnerSelection::Ships,
+        NonZeroUsize::MIN,
+        NonZeroUsize::MIN,
+        MountFlagCapture::OriginalAndNormalized,
+        |owner| {
+            if let Some(row) = owner.row {
+                mounts.observe_selected(&row, selected(items.selection))?;
+            }
+            Ok::<_, CatalogError>(())
+        },
+    )?;
+    Ok((mounts, summary))
+}
+
+const fn fleet_query<'source>(items: &read::Query<'source>) -> Query<'source> {
+    Query {
+        archive: items.archive,
+        entry: items.entry,
+        forge: items.forge,
+        cancel: items.cancel,
+    }
+}
+
+fn selected(selection: CatalogRecordSelection) -> impl Fn(u32, CatalogGuid) -> bool + Copy {
+    move |record, guid| match selection {
+        CatalogRecordSelection::All => true,
+        CatalogRecordSelection::RecordIndex(index) => record == index,
+        CatalogRecordSelection::Guid(selected) => guid.get() == selected,
+    }
 }
 
 pub(super) fn visit_ship_roots<E: From<CatalogError>>(
@@ -69,12 +103,7 @@ fn visit_fleet<E: From<CatalogError>>(
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         ..
-    } = scope::read_visit(
-        query.forge,
-        LoadoutOwnerSelection::Ships,
-        query.cancel,
-        drop,
-    )?;
+    } = scope::read_visit(query.forge, LoadoutOwnerSelection::Ships, query.cancel)?;
     if wanted.is_empty() {
         return Ok(coverage);
     }

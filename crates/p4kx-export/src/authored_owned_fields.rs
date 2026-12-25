@@ -6,6 +6,7 @@ use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value}
 use super::{Fact, Observed};
 use crate::CatalogError;
 use crate::catalog_read::original::OriginalValuePart;
+use crate::catalog_v3::authored_fields::DiagnosticField;
 use crate::source_fields::FieldError;
 
 #[path = "authored_owned_declaration.rs"]
@@ -131,7 +132,9 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             )
         };
         let mut cell = self.field_datum(fact, part, state, SourceUseRole::Selector)?;
-        cell.contribute(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+        if fact.collects_evidence() {
+            cell.contribute(fact.observe(OriginalValuePart::DataType, SourceUseRole::Selector)?);
+        }
         Ok(cell.into_cell(self.originals.sources()))
     }
 
@@ -248,8 +251,10 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             state,
             SourceUseRole::Selector,
         )?;
-        for part in [OriginalValuePart::DataType, OriginalValuePart::IsArray] {
-            cell.contribute(fact.observe(part, SourceUseRole::Selector)?);
+        if fact.collects_evidence() {
+            for part in [OriginalValuePart::DataType, OriginalValuePart::IsArray] {
+                cell.contribute(fact.observe(part, SourceUseRole::Selector)?);
+            }
         }
         Ok(cell.into_cell(self.originals.sources()))
     }
@@ -268,18 +273,20 @@ impl<'reader, 'scope, 'read, 'source> Observed<'reader, 'scope, 'read, 'source> 
             "a nullable Array",
             notes,
             |index, element, notes| {
-                let path = format!("{name}[{index}]");
-                let (part, state) = self.owned_state(&path, element, types, notes, &mut decode)?;
+                let (part, state) =
+                    self.owned_state((name, index), element, types, notes, &mut decode)?;
                 let mut cell = element.bind(part, state, SourceUseRole::Selector, true)?;
-                cell.contribute(self.kind()?);
+                if element.collects_evidence() {
+                    cell.contribute(self.kind()?);
+                }
                 Ok(cell.into_cell(self.originals.sources()))
             },
         )
     }
 
-    fn owned_state<T>(
+    fn owned_state<'name, T>(
         &self,
-        name: &str,
+        name: impl Into<DiagnosticField<'name>>,
         fact: &'reader Fact<'scope, 'read, 'source>,
         types: &[&str],
         notes: &mut Vec<FieldError>,

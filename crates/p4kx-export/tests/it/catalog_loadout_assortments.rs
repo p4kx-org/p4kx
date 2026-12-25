@@ -20,6 +20,8 @@ use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_loadout_assortment_fixture.rs"]
 mod fixture;
+#[path = "catalog_loadout_assortment_values.rs"]
+mod values;
 use fixture::Case;
 
 const ROWS: &str = "/definitions/loadoutAssortments/rows";

@@ -15,6 +15,8 @@ mod projection_notes;
 mod scope;
 #[path = "catalog_source_arena_access.rs"]
 mod source_access;
+#[path = "catalog_contract_generator_values.rs"]
+mod values;
 
 use super::TestResult;
 use crate::commodity_v3_fixture::{self, DcbOrigin, guid};

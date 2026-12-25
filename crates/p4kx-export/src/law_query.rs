@@ -4,7 +4,8 @@
 //! Selective access to original law and security definitions.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForgeEntry, Language, LocalizationNote, SourceInventory,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
+    SourceInventory,
 };
 
 use super::record_selection::RecordVisit;
@@ -12,6 +13,7 @@ use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, ParsedCatalogQueries,
 };
+use crate::catalog_query_session;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::{CatalogError, Kind};
@@ -33,8 +35,11 @@ pub use crate::catalog_v3::law_kinds::security_network_manifest::security_networ
     SecurityVariableValue, VariableEffect, VariableValue,
 };
 
+#[path = "law_values.rs"]
+mod law_values;
 #[path = "law_query_source.rs"]
 mod source;
+pub use law_values::{LawValueRows, LawValues};
 
 /// Selects an original law definition family.
 #[derive(Clone, Copy, Debug)]
@@ -205,17 +210,31 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(LawSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            source::query(
-                archive,
-                entry,
-                forge,
-                family,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        source::query(
+            self,
+            family,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LawSnapshot {
+                    build: batch.build,
+                    infractions: batch.infractions,
+                    infraction_sets: batch.infraction_sets,
+                    jurisdictions: batch.jurisdictions,
+                    security_network_manifests: batch.security_network_manifests,
+                    public_names: batch.public_names,
+                    game_texts: batch.game_texts,
+                    requested_languages: batch.requested_languages,
+                    available_languages: batch.available_languages,
+                    localization_notes: batch.localization_notes,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }

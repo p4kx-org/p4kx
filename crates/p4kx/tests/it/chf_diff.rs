@@ -197,3 +197,11 @@ fn an_invalid_file_fails_with_the_input_exit_code() -> TestResult {
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     Ok(())
 }
+
+#[test]
+fn values_only_preserves_chf_differences() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let old = write(dir.path(), "a.chf", &named())?;
+    let new = write(dir.path(), "b.chf", &TestChf::v8())?;
+    crate::values_only::compare(&old, &["chf", "diff"], &[new.to_str().ok_or("path")?])
+}

@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{CancelToken, DataForge, Filter, Record, TreeBuilder};
-use rayon::prelude::*;
 
 use crate::blueprint_rule_inputs::BlueprintRules;
 use crate::catalog_read_failure::CatalogReadFailure;
@@ -135,21 +134,21 @@ fn selected_record<'f>(
     selected: Selection,
 ) -> Result<Tracked<'f>, CatalogError> {
     let admission = mode.admission(record)?;
-    if selected.policy == ReadPolicy::SkipBefore {
-        let mut ledger = ExportLedger::default();
-        ledger.observe(selected.observation(&admission, SourceDisposition::SkippedBeforeRead)?);
-        return Ok(Tracked {
-            piece: Some(Piece::Skipped),
-            ledger,
-            quality: Step::default(),
-            gameplay: None,
-            blueprint_rules: BlueprintRules::default(),
-            global: None,
-            dismantle: None,
-        });
-    }
-    let tree = match trees.build(record) {
-        Ok(tree) => tree,
+    let tree = match selected.build(trees, record) {
+        Ok(Some(tree)) => tree,
+        Ok(None) => {
+            let mut ledger = ExportLedger::default();
+            ledger.observe(selected.observation(&admission, SourceDisposition::SkippedBeforeRead)?);
+            return Ok(Tracked {
+                piece: Some(Piece::Skipped),
+                ledger,
+                quality: Step::default(),
+                gameplay: None,
+                blueprint_rules: BlueprintRules::default(),
+                global: None,
+                dismantle: None,
+            });
+        }
         Err(error) => {
             let mut tracked = failure(
                 selected,
@@ -217,6 +216,26 @@ pub(crate) fn read_catalog<'f>(
     read_scoped(&records, filter, cancel, progress, scope, mode)
 }
 
+pub(super) fn collect<'source, T: Send, F>(
+    records: &[Record<'source>],
+    cancel: Option<&CancelToken>,
+    read: F,
+) -> Result<Vec<T>, CatalogError>
+where
+    F: Fn(&mut TreeBuilder<'source>, &Record<'source>) -> Result<Option<T>, CatalogError> + Sync,
+{
+    use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
+    records
+        .par_iter()
+        .map_init(TreeBuilder::new, |trees, record| {
+            crate::catalog_query_session::checkpoint(cancel)?;
+            read(trees, record)
+        })
+        .filter_map(Result::transpose)
+        .collect()
+}
+
 fn read_scoped<'f>(
     records: &[Record<'f>],
     filter: Option<&Filter>,
@@ -225,18 +244,21 @@ fn read_scoped<'f>(
     scope: ResourceLinkScope,
     mode: ReadMode<'_, 'f>,
 ) -> Result<ReadCrafting<'f>, CatalogError> {
-    let tracked = records
-        .par_iter()
-        .map_init(TreeBuilder::new, |trees, record| {
-            if cancel.is_some_and(CancelToken::is_cancelled) {
-                return Err(CatalogError::Cancelled);
-            }
-            one(trees, record, filter, cancel, scope, mode)
-        })
-        .filter_map(Result::transpose)
-        .collect::<Result<Vec<_>, _>>()?;
+    let tracked = collect(records, cancel, |trees, record| {
+        one(trees, record, filter, cancel, scope, mode)
+    })?;
     let mut result = super::assemble::assemble(tracked, mode.origins(), cancel)?;
     inventories(&mut result.ledger);
+    finish(result, records, cancel, progress, mode)
+}
+
+pub(super) fn finish<'source>(
+    mut result: ReadCrafting<'source>,
+    records: &[Record<'source>],
+    cancel: Option<&CancelToken>,
+    progress: Option<&(dyn Fn(CatalogProgress) + Sync)>,
+    mode: ReadMode<'_, 'source>,
+) -> Result<ReadCrafting<'source>, CatalogError> {
     let search_rewards = if mode.input().is_some() {
         !result.pools.is_empty()
     } else {

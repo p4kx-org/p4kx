@@ -23,56 +23,34 @@ pub(super) fn append<'f>(
     membership.include(&kind);
     let mut selected = branch.clone();
     selected.include(&kind);
-    let path = format!("/requirements/{}", order.requirements.len());
+    let path = capture
+        .collects_evidence()
+        .then(|| format!("/requirements/{}", order.requirements.len()));
     let options = if content.type_name() == "HaulingOrderContent_Or" {
-        selected.include(&capture.selector(content, "options")?);
-        let mut options = Vec::new();
-        let mut members = selected.clone();
-        for option in record_fields::structs(Some(content), "options") {
-            let mut inputs = selected.clone();
-            inputs.include(&capture.kind(option)?);
-            inputs.include(&capture.selector(option, "orders")?);
-            let option_path = format!("{path}/options/{}", options.len());
-            let mut items = Vec::new();
-            let mut item_members = inputs.clone();
-            for raw in record_fields::structs(Some(option), "orders") {
-                let kind = capture.kind(raw)?;
-                item_members.include(&kind);
-                if let Some(item_kind) = item_kind(raw, objective) {
-                    let mut local = inputs.clone();
-                    local.include(&kind);
-                    items.push(capture.item(
-                        order,
-                        &format!("{option_path}/{}", items.len()),
-                        raw,
-                        item_kind,
-                        &local,
-                    )?);
-                }
-            }
-            members.include(&item_members);
-            order.evidence.add(&option_path, item_members)?;
-            options.push(items);
-        }
-        selected = members;
-        options
+        capture.options(order, content, objective, &mut selected, path.as_deref())?
     } else if let Some(kind) = item_kind(content, objective) {
         let item = capture.item(
             order,
-            &format!("{path}/options/0/0"),
+            path.as_ref()
+                .map(|path| format!("{path}/options/0/0"))
+                .as_deref(),
             content,
             kind,
             &selected,
         )?;
-        order
-            .evidence
-            .add(&format!("{path}/options/0"), selected.clone())?;
+        if let Some(path) = &path {
+            order
+                .evidence
+                .add(&format!("{path}/options/0"), selected.clone())?;
+        }
         vec![vec![item]]
     } else {
         return Ok(());
     };
-    order.evidence.add(&path, selected.clone())?;
-    order.evidence.add(&format!("{path}/options"), selected)?;
+    if let Some(path) = path {
+        order.evidence.add(&path, selected.clone())?;
+        order.evidence.add(&format!("{path}/options"), selected)?;
+    }
     order.requirements.push(HaulingRequirement { options });
     Ok(())
 }
@@ -98,22 +76,70 @@ fn scu_value(value: &Value<'_>) -> Option<Number> {
 }
 
 impl<'f> Capture<'_, '_, '_, 'f> {
+    fn options(
+        self,
+        order: &mut HaulingProperty<'f>,
+        content: &StructValue<'f>,
+        objective: bool,
+        selected: &mut Inputs,
+        path: Option<&str>,
+    ) -> Result<Vec<Vec<HaulingItem>>, CatalogError> {
+        selected.include(&self.selector(content, "options")?);
+        let mut options = Vec::new();
+        let mut members = selected.clone();
+        for option in record_fields::structs(Some(content), "options") {
+            let mut inputs = selected.clone();
+            inputs.include(&self.kind(option)?);
+            inputs.include(&self.selector(option, "orders")?);
+            let option_path = path.map(|path| format!("{path}/options/{}", options.len()));
+            let mut items = Vec::new();
+            let mut item_members = inputs.clone();
+            for raw in record_fields::structs(Some(option), "orders") {
+                let kind = self.kind(raw)?;
+                item_members.include(&kind);
+                if let Some(item_kind) = item_kind(raw, objective) {
+                    let mut local = inputs.clone();
+                    local.include(&kind);
+                    items.push(
+                        self.item(
+                            order,
+                            option_path
+                                .as_ref()
+                                .map(|path| format!("{path}/{}", items.len()))
+                                .as_deref(),
+                            raw,
+                            item_kind,
+                            &local,
+                        )?,
+                    );
+                }
+            }
+            members.include(&item_members);
+            if let Some(path) = option_path {
+                order.evidence.add(&path, item_members)?;
+            }
+            options.push(items);
+        }
+        *selected = members;
+        Ok(options)
+    }
+
     fn item(
         self,
         order: &mut HaulingProperty<'f>,
-        path: &str,
+        path: Option<&str>,
         raw: &StructValue<'f>,
         kind: HaulingItemKind,
         selected: &Inputs,
     ) -> Result<HaulingItem, CatalogError> {
-        if self.0.is_some() {
+        if let Some(path) = path {
             order.evidence.add(path, selected.clone())?;
             order
                 .evidence
                 .add(&format!("{path}/kind"), selected.clone())?;
         }
         let mut value = |column: &str, name: &str, enabled: bool| -> Result<_, CatalogError> {
-            if self.0.is_some() {
+            if let Some(path) = path {
                 let mut inputs = selected.clone();
                 if enabled {
                     inputs.include(&self.payload(raw, name)?);

@@ -18,6 +18,8 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 
+#[path = "ship_cargo_roles_tests.rs"]
+mod cargo_roles;
 #[path = "ship_loadout_tests.rs"]
 mod loadouts;
 
@@ -227,6 +229,8 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
         assert_eq!(cargo["scu"]["value"], 2.0);
         assert_eq!(cargo["scuComplete"], complete, "{kind}");
         assert_eq!(cargo["freight"]["complete"], complete, "{kind}");
+        assert_eq!(cargo["freight"]["observedScu"], 2.0);
+        assert_eq!(cargo["freight"]["scu"].as_f64(), complete.then_some(2.0));
         for field in ["scu", "gridsWithIssue", "freight"] {
             assert_eq!(
                 cargo[field].get("containsEncryptedSource"),
@@ -239,6 +243,30 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
             false
         );
     }
+    Ok(())
+}
+
+#[test]
+fn unresolved_cargo_without_a_grid_has_no_observed_lower_bound() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let ship = TestEntity::new(
+        MIXED,
+        "FixtureHost",
+        "libs/foundry/records/entities/spaceships/fixture_host.xml",
+    )
+    .vehicle("", "")
+    .port(TestPort::new("missing").item_type::<&str>("CargoGrid", []))
+    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+        "missing",
+        "MissingEntity",
+    )]));
+    let database = cargo_grid_facility_database().record(ship.record());
+    let staged = stage(scratch.path(), database.build())?;
+    let facts = serde_json::to_value(&staged.ship_base_facts)?;
+    let freight = &mixed_ship(&facts)?["cargo"]["freight"];
+    assert_eq!(freight["complete"], false);
+    assert_eq!(freight.get("observedScu"), Some(&Value::Null));
+    assert_eq!(freight.get("scu"), Some(&Value::Null));
     Ok(())
 }
 
@@ -273,27 +301,6 @@ fn complete_cargo_carries_the_source_marker_through_every_mount_and_total() -> T
     Ok(())
 }
 
-#[test]
-fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_freight() -> TestResult
-{
-    let scratch = tempfile::tempdir()?;
-    let staged = stage(scratch.path(), database())?;
-    assert_eq!(staged.loadouts.len(), 2, "the grids declare no ports");
-    assert_eq!(
-        staged.cargo_grids.len(),
-        3,
-        "the definition survey includes an unmounted grid"
-    );
-    assert_eq!(
-        staged.cargo_placements.len(),
-        5,
-        "each resolved physical occurrence remains"
-    );
-    verify_ship(&serde_json::to_value(&staged.ship_base_facts)?)?;
-    verify_loadout(&serde_json::to_value(&staged.loadouts)?)?;
-    Ok(())
-}
-
 fn mixed_ship(facts: &Value) -> TestResult<&Value> {
     let rows = facts
         .pointer("/rows")
@@ -304,63 +311,17 @@ fn mixed_ship(facts: &Value) -> TestResult<&Value> {
         .ok_or_else(|| "mixed ship base facts".into())
 }
 
-fn verify_ship(facts: &Value) -> TestResult {
-    let mixed = mixed_ship(facts)?;
-    assert_eq!(
-        mixed.pointer("/cargo/scu/value").and_then(Value::as_f64),
-        Some(6.0)
-    );
-    assert_eq!(
-        mixed.pointer("/cargo/freight/scu").and_then(Value::as_f64),
-        Some(4.0)
-    );
-    assert_eq!(
-        mixed
-            .pointer("/cargo/freight/complete")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        mixed
-            .pointer("/cargo/freight/containsEncryptedSource")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    for (index, port) in [0, 1, 2].into_iter().enumerate() {
-        let path = format!("/cargo/mounts/{index}/position/value/portOrdinals/0");
-        assert_eq!(mixed.pointer(&path).and_then(Value::as_u64), Some(port));
-    }
-    Ok(())
-}
-
-fn verify_loadout(loadouts: &Value) -> TestResult {
-    let rows = loadouts.as_array().ok_or("Loadout rows")?;
-    let mixed = rows
-        .iter()
-        .find(|row| row.pointer("/entityGuid/value").and_then(Value::as_str) == Some(MIXED_GUID))
-        .ok_or("mixed ship loadout")?;
-    assert_eq!(
-        mixed.pointer("/entityKind/value").and_then(Value::as_str),
-        Some("ship")
-    );
-    assert_eq!(
-        mixed
-            .pointer("/ports/2/itemClassName/value")
-            .and_then(Value::as_str),
-        Some("FixtureMiningGrid")
-    );
-    assert!(
-        mixed.pointer("/ports/2/sourceConstraints").is_none(),
-        "the reduced port omits source constraints"
-    );
-    Ok(())
-}
-
 fn database() -> Vec<u8> {
-    let mounts = PORTS
+    ship_database(&PORTS, "FixtureUninstalledGrid", false)
+}
+
+fn ship_database(ports: &[(&str, u128)], spare: &str, spare_mining: bool) -> Vec<u8> {
+    let mounts = ports
+        .iter()
+        .copied()
         .map(|(port, guid)| TestLoadoutEntry::reference(port, guid))
-        .to_vec();
-    let mixed_ship = PORTS.into_iter().fold(
+        .collect();
+    let mixed_ship = ports.iter().copied().fold(
         TestEntity::new(
             MIXED,
             "FixtureMixedCargoHost",
@@ -372,7 +333,7 @@ fn database() -> Vec<u8> {
     );
     cargo_grid_facility_database()
         .record(grid(MINING, "FixtureMiningGrid", true).record())
-        .record(grid(SPARE, "FixtureUninstalledGrid", false).record())
+        .record(grid(SPARE, spare, spare_mining).record())
         .record(mixed_ship.record())
         .build()
 }

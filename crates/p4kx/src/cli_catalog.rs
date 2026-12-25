@@ -5,6 +5,9 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
 
+const QUERY_PROVENANCE_HELP: &str = "This query supports --provenance markers-only (default) and \
+    --provenance values-only (unassessed). Full provenance is unavailable.";
+
 /// Arguments of `p4kx catalog`.
 #[derive(Debug, Args)]
 pub(crate) struct CatalogArgs {
@@ -43,14 +46,19 @@ pub(crate) struct CatalogArgs {
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
     /// Prints static board candidates and their shared contract summaries as JSON.
+    #[command(after_help = QUERY_PROVENANCE_HELP)]
     BoardCandidates(crate::catalog::query_output::LocalizedRecordArgs),
     /// Prints item mass, occupancy, linked storage and Tag ancestry as JSON.
+    #[command(after_help = QUERY_PROVENANCE_HELP)]
     ItemStorage(crate::catalog::query_output::RecordArgs),
-    /// Prints physical Item identities, fit fields, localized names and coverage as JSON.
+    /// Prints physical Item identities, fit fields and localized names.
+    #[command(after_help = QUERY_PROVENANCE_HELP)]
     PartIndex(crate::catalog::query_output::LocalizedRecordArgs),
     /// Prints one ship's mounted and interior facility placements and their coverage as JSON.
+    #[command(after_help = QUERY_PROVENANCE_HELP)]
     ShipFacilities(crate::catalog::ship_facilities::ShipArgs),
     /// Prints Arena Commander spawn rules and ordered loadout presets as JSON.
+    #[command(after_help = QUERY_PROVENANCE_HELP)]
     SpawnLoadoutPresets(crate::catalog::query_output::LocalizedRecordArgs),
     /// Writes the reduced Basetool catalog as compressed JSON.
     Basetool(crate::catalog_basetool::BasetoolArgs),

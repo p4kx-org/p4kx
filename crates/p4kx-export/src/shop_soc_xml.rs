@@ -7,11 +7,10 @@ use p4kx_extraction::{Archive, CancelToken};
 
 use super::observation::{self, CapturedScan};
 use super::{Anchors, ShopComponent};
-use crate::catalog_read::original::{
-    AuthoredEntryPath, EntryCapture, EntryRead, EntrySoc, ShopDeclarations,
-};
+use crate::catalog_read::original::{AuthoredEntryPath, EntryRead, EntrySoc, ShopDeclarations};
 use crate::shop_inventory_name;
 use crate::shop_inventory_observations::RejectedInventoryPath;
+use crate::shop_inventory_path::DeclarationRead;
 use crate::{CatalogError, shop_registry};
 
 #[path = "shop_soc_path_recovery.rs"]
@@ -19,20 +18,21 @@ mod recovery;
 
 pub(crate) fn read_components(
     read: &EntryRead,
-    capture: &EntryCapture<'_>,
+    declarations: DeclarationRead<'_, '_>,
     anchors: &Anchors,
     archive: &Archive,
     cancel: Option<&CancelToken>,
 ) -> Result<CapturedScan, CatalogError> {
+    let capture = declarations.capture();
     let soc = match EntrySoc::parse(read, capture)? {
         Ok(soc) => soc,
         Err(SocEntitySourceError::Chunks(_)) if legacy_tokens(read.bytes()) => {
-            return observation::read_components(read, capture, anchors);
+            return observation::read_components(read, declarations, anchors);
         }
         Err(_) => return Ok(unavailable()),
     };
     let mut found = CapturedScan::default();
-    let paths = recovery::Reader::new(archive, capture, cancel);
+    let paths = recovery::Reader::new(archive, declarations, cancel);
     for chunk in soc.chunks() {
         if let Ok(chunk) = chunk
             && !chunk.is_lossy()
@@ -40,7 +40,7 @@ pub(crate) fn read_components(
             for entity in chunk.entities() {
                 take_declaration(
                     &mut found,
-                    entity.shop_declarations(capture)?,
+                    entity.shop_declarations(declarations)?,
                     anchors,
                     &paths,
                 )?;
@@ -105,14 +105,24 @@ fn capture_paths(
     values: Vec<AuthoredEntryPath>,
     unsupported: bool,
 ) -> Result<(), CatalogError> {
+    let retain = paths.declarations.retains_candidates();
+    let select = |value: AuthoredEntryPath| {
+        if paths.declarations.collects_evidence() {
+            value.selected_by(metadata)
+        } else {
+            Ok(value)
+        }
+    };
     let mut empty = Vec::new();
     let mut populated = false;
     for value in values {
-        let value = value.selected_by(metadata)?;
         if value.as_str().trim().is_empty() {
-            empty.push(value);
+            if retain {
+                empty.push(select(value)?);
+            }
             continue;
         }
+        let value = select(value)?;
         populated = true;
         if let Some(inventory) = paths.inventory(&value)? {
             found.scan.components.push(ShopComponent {
@@ -121,6 +131,9 @@ fn capture_paths(
             });
         } else {
             found.scan.malformed = true;
+            if !retain {
+                continue;
+            }
             found
                 .rejected
                 .entry(guid.clone())
@@ -129,11 +142,13 @@ fn capture_paths(
         }
     }
     if !populated && !unsupported {
-        let observed = found.no_file.entry(guid.clone()).or_default();
-        for mark in markers {
-            observed.push(mark.selected_by(metadata)?);
+        if retain {
+            let observed = found.no_file.entry(guid.clone()).or_default();
+            for mark in markers {
+                observed.push(select(mark)?);
+            }
+            observed.extend(empty);
         }
-        observed.extend(empty);
         found.scan.components.push(ShopComponent {
             entity: guid,
             inventory: None,

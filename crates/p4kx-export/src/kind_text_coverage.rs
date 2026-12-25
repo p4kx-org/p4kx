@@ -76,7 +76,7 @@ pub(super) enum Outcome {
     Placeholder,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lookup {
     Placeholder,
     Projected([Outcome; CATALOG_LANGUAGES.len()]),
@@ -189,6 +189,9 @@ impl KindTextCoverage {
     }
 
     pub(super) fn finish(mut self) -> Vec<KindTextSummary> {
+        if self.by_owner.is_empty() {
+            return Vec::new();
+        }
         let mut summaries = Vec::new();
         let owners = Kind::ALL.into_iter().map(TextOwner::Catalog).chain([
             TextOwner::ItemRecoveryPolicy,

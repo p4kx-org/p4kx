@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree, SourcedValue};
+use p4kx_extraction::{CancelToken, DataForge, EvidenceMode, Guid, RecordTree, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -240,6 +240,9 @@ pub(crate) fn read_selected<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<ProceduralPlanetAudio<'source>>, CatalogError> {
     let (row, notes) = read(tree, projection, admission, cancel)?;
+    if projection.origins().uses.evidence_mode() == EvidenceMode::ValuesOnly {
+        return Ok(ScopedSourceRead::new(row.into_definition(), notes, false));
+    }
     let inspection = export_field_walk::inspect_observed(
         Some(projection.original()),
         tree,

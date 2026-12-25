@@ -44,7 +44,12 @@ impl Server {
             }
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("list_chunks", opened.version(), path, &params.chunk_type);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             chunk_pages::list(&opened, path, params.chunk_type.as_deref(), page)
         })
         .await
@@ -74,7 +79,7 @@ impl Server {
             let _permit = state.model().hold()?;
             let path = capped("path", &params.path, MAX_PATH_LEN)?;
             let opened = state.archive(params.archive.as_deref())?;
-            models::overview(&opened, path)
+            models::overview(&opened, path, params.evidence)
         })
         .await
     }
@@ -102,7 +107,12 @@ impl Server {
             let path = capped("path", &params.path, MAX_PATH_LEN)?;
             let opened = state.archive(params.archive.as_deref())?;
             let listing = ("list_model_items", opened.version(), path, params.section);
-            let page = Page::new(&listing, params.cursor.as_deref(), params.limit)?;
+            let page = Page::with_evidence(
+                &listing,
+                params.cursor.as_deref(),
+                params.limit,
+                params.evidence,
+            )?;
             models::items(&opened, path, params.section, page)
         })
         .await

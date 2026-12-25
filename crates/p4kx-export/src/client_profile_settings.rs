@@ -4,10 +4,11 @@
 use std::io::Write;
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, CancelToken, Entry, Filter, ProvenanceMode, SourceUse, SourceValue,
+    Archive, CancelToken, Entry, EvidenceMode, Filter, ProvenanceMode, SourceUse, SourceValue,
     SourcedValue,
 };
 
+use crate::catalog_query_session;
 use crate::catalog_read::authored_xml_tree as tree;
 use crate::catalog_read::original::{
     EntryCapture, EntryDiagnosis, EntryRead, EntrySourceXml, with_entry_capture_mode,
@@ -98,27 +99,25 @@ fn read_profile_report(
     provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<ClientProfileSettingsReport, CatalogError> {
-    check_cancel(cancel)?;
-    let watch = ArchiveWatch::new(archive);
-    watch.check()?;
-    let report = with_entry_capture_mode(archive, provenance_mode, |capture| {
-        let settings = read_selected(
-            archive,
-            capture,
-            selected,
-            cancel,
-            &mut ExportLedger::default(),
-        )?;
-        let provenance = capture.source_uses().finish_with(|| check_cancel(cancel))?;
-        Ok(ClientProfileSettingsReport {
-            settings,
-            provenance,
-            build: archive.build().cloned(),
+    catalog_query_session::watched(archive, cancel, || {
+        with_entry_capture_mode(archive, provenance_mode, |capture| {
+            let settings = read_selected(
+                archive,
+                capture,
+                selected,
+                cancel,
+                Some(&mut ExportLedger::default()),
+            )?;
+            let provenance = capture
+                .source_uses()
+                .finish_with(|| catalog_query_session::checkpoint(cancel))?;
+            Ok(ClientProfileSettingsReport {
+                settings,
+                provenance,
+                build: archive.build().cloned(),
+            })
         })
-    });
-    watch.check()?;
-    check_cancel(cancel)?;
-    report
+    })
 }
 
 pub(crate) fn read(
@@ -133,33 +132,37 @@ pub(crate) fn read(
         capture,
         |kind| filter.is_none_or(|filter| filter.matches(kind.path())),
         cancel,
-        ledger,
+        Some(ledger),
     )
 }
 
-fn read_selected(
+pub(crate) fn read_selected(
     archive: &Archive,
     capture: &EntryCapture<'_>,
     selected: impl Fn(ProfileKind) -> bool,
     cancel: Option<&CancelToken>,
-    ledger: &mut ExportLedger,
+    mut ledger: Option<&mut ExportLedger>,
 ) -> Result<ClientProfileSettings, CatalogError> {
-    ledger.inventory(KIND);
+    if let Some(ledger) = ledger.as_deref_mut() {
+        ledger.inventory(KIND);
+    }
     let mut general = Vec::new();
     let mut vr = Vec::new();
     for entry in archive.entries() {
-        check_cancel(cancel)?;
+        catalog_query_session::checkpoint(cancel)?;
         if same_path(entry.path(), GENERAL) {
             general.push(entry);
         } else if same_path(entry.path(), VR) {
             vr.push(entry);
         }
     }
-    let directory = capture
-        .source_uses()
-        .observe_root_directory_paths(archive)?;
-    let complete =
-        directory.is_some() && crate::export_archive_health::inventory(archive).is_none();
+    let sources = capture.source_uses();
+    let directory = match sources.evidence_mode() {
+        EvidenceMode::Checked => sources.observe_root_directory_paths(archive)?,
+        EvidenceMode::ValuesOnly => None,
+    };
+    let complete = archive.root_directory_entry_count().is_some()
+        && crate::export_archive_health::inventory(archive).is_none();
     let inputs = Inputs {
         archive,
         capture,
@@ -171,7 +174,7 @@ fn read_selected(
         ProfileKind::General,
         &general,
         selected(ProfileKind::General),
-        ledger,
+        ledger.as_deref_mut(),
     )?;
     let vr = inputs.document(
         ProfileKind::VirtualReality,
@@ -198,7 +201,7 @@ impl Inputs<'_, '_> {
         kind: ProfileKind,
         entries: &[&Entry],
         selected: bool,
-        ledger: &mut ExportLedger,
+        ledger: Option<&mut ExportLedger>,
     ) -> Result<ProfileDocument, CatalogError> {
         let candidates = entries
             .iter()
@@ -217,13 +220,15 @@ impl Inputs<'_, '_> {
                 self.decode(entry, ledger)?
             }
             _ if entries.len() > 1 => {
-                for entry in entries {
-                    self.entry_source(entry)?.selection_candidate().diagnosed(
-                        ledger,
-                        KIND,
-                        SourceDisposition::ReadFailed,
-                        diagnosis(ExportDiagnosticCode::AmbiguousIdentity),
-                    );
+                if let Some(ledger) = ledger {
+                    for entry in entries {
+                        self.entry_source(entry)?.selection_candidate().diagnosed(
+                            ledger,
+                            KIND,
+                            SourceDisposition::ReadFailed,
+                            diagnosis(ExportDiagnosticCode::AmbiguousIdentity),
+                        );
+                    }
                 }
                 (
                     self.directory_status(ProfileState::Ambiguous, &candidates)?,
@@ -235,7 +240,9 @@ impl Inputs<'_, '_> {
                 Vec::new(),
             ),
             _ => {
-                ledger.incomplete_inventory(KIND);
+                if let Some(ledger) = ledger {
+                    ledger.incomplete_inventory(KIND);
+                }
                 (
                     self.directory_status(ProfileState::Unavailable, &candidates)?,
                     Vec::new(),
@@ -257,6 +264,9 @@ impl Inputs<'_, '_> {
         candidates: &[PhysicalEntryIdentity],
     ) -> Result<SourcedValue<ProfileState>, CatalogError> {
         let sources = self.capture.source_uses();
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(sources.value(SourceValue::Present(state), &[], false));
+        }
         let directory = sources.origin(self.directory, self.complete);
         let mut origins = vec![&directory];
         origins.extend(
@@ -275,7 +285,7 @@ impl Inputs<'_, '_> {
     fn decode(
         &self,
         entry: &Entry,
-        ledger: &mut ExportLedger,
+        ledger: Option<&mut ExportLedger>,
     ) -> Result<(SourcedValue<ProfileState>, Vec<ProfileElement>), CatalogError> {
         let source = self.entry_source(entry)?;
         let receipt = source.receipt();
@@ -295,7 +305,9 @@ impl Inputs<'_, '_> {
             SourceValue::Present(state),
             state != ProfileState::Unreadable,
         )?;
-        record(source, state, ledger);
+        if let Some(ledger) = ledger {
+            record(source, state, ledger);
+        }
         Ok((status, elements))
     }
 }
@@ -331,13 +343,6 @@ fn same_path(actual: &str, expected: &str) -> bool {
         && actual.bytes().zip(expected.bytes()).all(|(left, right)| {
             (left == b'\\' && right == b'/') || left.eq_ignore_ascii_case(&right)
         })
-}
-
-fn check_cancel(cancel: Option<&CancelToken>) -> Result<(), CatalogError> {
-    if cancel.is_some_and(CancelToken::is_cancelled) {
-        return Err(CatalogError::Cancelled);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

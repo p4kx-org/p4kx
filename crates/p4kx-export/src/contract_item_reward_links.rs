@@ -46,9 +46,13 @@ pub(crate) fn read<'source>(
             SourceUseRole::Selector,
             complete,
         )?;
-        datum.contribute(fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?);
-        for used in &selected {
-            datum.contribute(used.clone());
+        if fact.collects_evidence() {
+            datum.contribute(
+                fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
+            );
+            for used in &selected {
+                datum.contribute(used.clone());
+            }
         }
         links
             .try_reserve(1)

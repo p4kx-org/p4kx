@@ -117,7 +117,7 @@ fn an_empty_filtered_page_exposes_only_returned_fields_in_the_declared_schema() 
         .iter()
         .find(|tool| tool["name"] == "list_chunks")
         .ok_or("chunk tool")?["outputSchema"];
-    let required = schema["required"]
+    let required = crate::tool_list::checked_schema(schema)?["required"]
         .as_array()
         .ok_or("required output properties")?;
     assert!(required.contains(&json!("fieldOrigins")));

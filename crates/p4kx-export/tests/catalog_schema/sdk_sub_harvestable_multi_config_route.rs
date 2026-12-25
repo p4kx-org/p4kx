@@ -21,6 +21,8 @@ use p4kx_testkit::{
 mod origins;
 #[path = "sdk_harvest_projection_producer.rs"]
 mod producer;
+#[path = "sdk_harvest_projection_values.rs"]
+mod values;
 
 use producer::Producer;
 
@@ -56,6 +58,7 @@ pub(super) fn read() -> TestResult<Route> {
         parsed.with_loot_definitions(FAMILY, CatalogRecordSelection::All, None, |snapshot| {
             assert_producer_parity(&snapshot, &catalog)
         })??;
+    values::compare(&parsed)?;
     assert_physical_selection(&parsed)?;
     assert_failed_dependency()?;
     origins::assert_schema()?;
@@ -180,6 +183,7 @@ fn assert_failed_dependency() -> TestResult {
         None,
     )?;
     let parsed = session.parsed(None)?;
+    values::compare(&parsed)?;
     for index in [LATER, EARLIER] {
         parsed.with_loot_definitions(
             FAMILY,

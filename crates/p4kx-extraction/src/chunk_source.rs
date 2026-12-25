@@ -15,7 +15,9 @@ use crate::path_index::PathIndex;
 use crate::sound::read_capped;
 use crate::source_protection::SourceProtection;
 use crate::texture_parts::is_same_file;
-use crate::{ConversionError, FileStamp, ObservedFileOrigin, SourceInput, UnknownEntries};
+use crate::{
+    ConversionError, EvidenceMode, FileStamp, ObservedFileOrigin, SourceInput, UnknownEntries,
+};
 
 /// The largest chunk file read into memory, far above the largest model of a real Archive.
 pub const MAX_CHUNK_FILE_LEN: u64 = 1 << 30;
@@ -66,19 +68,23 @@ impl ChunkSource {
         path: &str,
         limit: u64,
     ) -> Result<Self, ConversionError> {
-        Self::from_index_retaining_failure(index, path, limit, None)
+        Self::from_index_with_evidence(index, path, limit, EvidenceMode::Checked, None)
     }
 
-    pub(crate) fn from_index_retaining_failure(
+    pub(crate) fn from_index_with_evidence(
         index: &PathIndex<'_>,
         path: &str,
         limit: u64,
+        mode: EvidenceMode,
         failed_origin: Option<&mut Option<EntryOrigin>>,
     ) -> Result<Self, ConversionError> {
         let entry = index
             .find(path)
             .ok_or_else(|| UnknownEntries(vec![path.to_owned()]))?;
-        Self::from_entry(index.archive(), entry, limit, failed_origin)
+        match mode {
+            EvidenceMode::Checked => Self::from_entry(index.archive(), entry, limit, failed_origin),
+            EvidenceMode::ValuesOnly => Self::read_archive_chunk(index.archive(), entry, limit),
+        }
     }
 
     fn from_entry(

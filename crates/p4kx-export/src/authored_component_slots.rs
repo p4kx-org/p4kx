@@ -71,7 +71,7 @@ impl<'source> Observed<'_, '_, '_, 'source> {
                         Value::Null => {}
                         other => {
                             self.failure::<()>(
-                                &format!("{name}[{index}]"),
+                                (name, index),
                                 other,
                                 "a nullable component structure",
                                 notes,

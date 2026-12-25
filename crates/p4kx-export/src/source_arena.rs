@@ -14,7 +14,7 @@ use crate::catalog_read::original::{
 use crate::schema_fields::every_field_required;
 use crate::{CatalogError, ExportAccountingError};
 
-use super::{SourceField, SourceNode, SourceValueRef};
+use super::{ArenaSlice, SourceField, SourceNode, SourceValueRef};
 use super::{field_read, scalar_read};
 
 use super::container::SourceContainer;
@@ -39,8 +39,10 @@ struct SourceArena<'source> {
 #[schemars(transform = every_field_required)]
 pub struct SourceArenaOutput<'source> {
     #[serde(rename = "roots")]
-    pub(crate) fields: Vec<SourceField<'source>>,
-    pub(crate) values: Vec<SourceNode<'source>>,
+    #[schemars(with = "Vec<SourceField<'source>>")]
+    pub(crate) fields: ArenaSlice<SourceField<'source>>,
+    #[schemars(with = "Vec<SourceNode<'source>>")]
+    pub(crate) values: ArenaSlice<SourceNode<'source>>,
 }
 
 impl<'source> SourceArenaOutput<'source> {
@@ -99,6 +101,24 @@ pub(crate) fn read_indexed<'scope, 'read, 'source>(
     })
 }
 
+/// Assembles a whole owner arena from the indexed facts without rendering field paths.
+pub(crate) fn read_indexed_values<'scope, 'read, 'source>(
+    scope: &'scope OriginalRecordScope<'read, 'source>,
+    cancel: Option<&'scope CancelToken>,
+) -> Result<IndexedSourceArena<'scope, 'read, 'source>, CatalogError> {
+    let mut arena = SourceArena::default();
+    let sources = scope.sources();
+    let facts = OriginalFlowFields::read_facts(scope, cancel, |fact| {
+        arena.close_to_parent(fact.parent_ordinal(), sources)?;
+        arena.visit(fact, sources, || Ok(()))
+    })?;
+    arena.close_to_parent(None, sources)?;
+    Ok(IndexedSourceArena {
+        facts,
+        source: arena.finish()?,
+    })
+}
+
 /// Retains one original field's complete value subtree with arena-local links.
 pub(crate) fn read_subtree<'scope, 'read, 'source>(
     fields: &OriginalFlowFields<'scope, 'read, 'source>,
@@ -109,7 +129,7 @@ pub(crate) fn read_subtree<'scope, 'read, 'source>(
     if !matches!(root.edge(), OriginalValueEdge::Field { .. }) {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
-    let mut arena = SourceArena::default();
+    let mut arena = SourceArena::with_capacity(1, span.len());
     read_member(fields, root, span, &mut arena, retain)?;
     arena.finish()
 }
@@ -121,21 +141,26 @@ pub(crate) fn read_members<'scope, 'read, 'source>(
     consumed: &[u64],
     mut retain: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<(), CatalogError>,
 ) -> Result<SourceArenaOutput<'source>, CatalogError> {
-    let span = match owner {
-        Some(owner) if matches!(owner.value(), Value::Struct(_)) => {
+    let (span, members) = match owner {
+        Some(owner) => {
+            let Value::Struct(source) = owner.value() else {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            };
             let mut span = fields.span(owner)?;
             span.start = span
                 .start
                 .checked_add(1)
                 .ok_or(ExportAccountingError::CounterOverflow)?;
-            span
+            (span, source.fields().len())
         }
-        Some(_) => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
-        None => 0..fields.facts().len(),
+        None => (0..fields.facts().len(), fields.root().fields().len()),
     };
     let owner_ordinal = owner.map(OriginalValueFact::ordinal);
     let mut next = span.start;
-    let mut arena = SourceArena::default();
+    if !span.is_empty() {
+        fields.check_cancel()?;
+    }
+    let mut arena = SourceArena::for_members(fields, owner_ordinal, members, span.len(), consumed)?;
     while next < span.end {
         fields.check_cancel()?;
         let member = fields
@@ -180,6 +205,49 @@ fn read_member<'scope, 'read, 'source>(
 }
 
 impl<'source> SourceArena<'source> {
+    fn for_members(
+        fields: &OriginalFlowFields<'_, '_, 'source>,
+        owner: Option<u64>,
+        mut roots: usize,
+        mut values: usize,
+        mut consumed: &[u64],
+    ) -> Result<Self, CatalogError> {
+        while let Some((&ordinal, remaining)) = consumed.split_first() {
+            consumed = remaining;
+            if consumed.contains(&ordinal) {
+                continue;
+            }
+            let Some(fact) = usize::try_from(ordinal)
+                .ok()
+                .and_then(|i| fields.facts().get(i))
+            else {
+                continue;
+            };
+            if fact.parent_ordinal() == owner
+                && matches!(fact.edge(), OriginalValueEdge::Field { .. })
+            {
+                roots = roots
+                    .checked_sub(1)
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+                values = values
+                    .checked_sub(fields.span(fact)?.len())
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            }
+        }
+        Ok(Self::with_capacity(roots, values))
+    }
+
+    fn with_capacity(roots: usize, values: usize) -> Self {
+        let mut arena = Self::default();
+        // A refused reservation leaves the walk free to grow incrementally.
+        if arena.fields.try_reserve_exact(roots).is_err()
+            || arena.values.try_reserve_exact(values).is_err()
+        {
+            return Self::default();
+        }
+        arena
+    }
+
     fn event<'scope, 'read>(
         &mut self,
         event: &OriginalValueEvent<'_, 'scope, 'read, 'source>,
@@ -317,10 +385,10 @@ impl<'source> SourceArena<'source> {
                     })
                 })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(SourceArenaOutput {
-            fields: self.fields,
-            values,
+            fields: self.fields.into(),
+            values: values.into(),
         })
     }
 }

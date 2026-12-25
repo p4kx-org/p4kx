@@ -149,7 +149,7 @@ fn open_with<'a>(
         (true, Some(key)) => Some(key),
         (true, None) => {
             return Err(FormatError::KeyRequired {
-                entry: entry.path.clone(),
+                entry: entry.path().to_owned(),
             });
         }
         (false, _) => None,
@@ -161,7 +161,7 @@ fn open_with<'a>(
             "encrypted Entry data is not a whole number of AES blocks",
         ));
     }
-    let start = match entry.compression {
+    let start = match entry.compression() {
         Compression::Store if entry.encrypted => {
             offset.min(entry.compressed_size) / AES_BLOCK_LEN as u64 * AES_BLOCK_LEN as u64
         }
@@ -204,8 +204,9 @@ fn open_with<'a>(
 }
 
 /// Returns the check of the SHA-256 `entry` states for its stored bytes at `data_offset`.
+#[must_use]
 fn stored_check(source: &Source, entry: &Entry, data_offset: u64) -> Option<Box<StoredCheck>> {
-    let digest = entry.sha256.filter(|_| entry.sha256_checked)?;
+    let digest = entry.sha256_for_verification()?;
     Some(Box::new(StoredCheck::new(
         source,
         data_offset,

@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{
     CancelToken, InputScope, SourceEvidenceError, SourceLocation, SourceUseRole, SourceUses,
-    SourceValue, Value,
+    SourceValue, SourceValueState, Value,
 };
 
 use super::super::owned::fixture as walk_fixture;
@@ -12,12 +12,68 @@ use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::{
     OriginalValueEdge, OriginalValueEvent, OriginalValueFact, OriginalValuePart,
 };
+use crate::source_value_catalog::{self, SourcePayload};
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "original_flow_fields_fixture.rs"]
 mod fixture;
 #[path = "original_flow_reference_tests.rs"]
 mod reference_tests;
+#[path = "original_flow_values_tests.rs"]
+mod value_tests;
+
+#[test]
+fn repeated_consumed_ordinals_keep_duplicate_fields_and_nested_slots() -> TestResult {
+    test_support::with_input(&walk_fixture::database(), |forge, input| {
+        let record = forge.record(0).ok_or("physical owner")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let fields = OriginalFlowFields::read(&scope, None)?;
+        let (_, duplicate) = fields.field(None, "dup")?.ok_or("first duplicate")?;
+        let consumed = [duplicate.ordinal(); 2];
+        let mut first = None;
+        let arena = source_value_catalog::read_members(&fields, None, &consumed, |fact| {
+            first.get_or_insert_with(|| fact.ordinal());
+            Ok(())
+        })?;
+        assert_eq!(first, Some(1), "only the second physical duplicate remains");
+        let [other, container, slots, tail] = arena.roots() else {
+            return Err("four remaining physical members".into());
+        };
+        assert_eq!(other.name().value(), Some(&"dup"), "second duplicate");
+        assert_eq!(tail.name().value(), Some(&"tail"), "last member");
+        let Some(SourcePayload::Struct { fields: nested, .. }) = arena
+            .value(container.value())
+            .and_then(|node| node.value().value())
+        else {
+            return Err("nested container".into());
+        };
+        assert_eq!(nested.len(), 2, "all nested members");
+        let Some(SourcePayload::Array { elements }) = arena
+            .value(slots.value())
+            .and_then(|node| node.value().value())
+        else {
+            return Err("slot array".into());
+        };
+        let [_, null, invalid, _] = elements.as_slice() else {
+            return Err("four array slots".into());
+        };
+        assert_eq!(
+            arena.value(*null).ok_or("null")?.value().state(),
+            SourceValueState::Null,
+            "null slot"
+        );
+        assert!(
+            arena
+                .value(*invalid)
+                .ok_or("invalid slot")?
+                .original_error()
+                .is_some(),
+            "original pointer failure"
+        );
+        Ok(())
+    })
+}
 
 #[test]
 fn captured_edges_restore_containers_and_keep_original_null_and_error_occurrences() -> TestResult {
@@ -206,9 +262,18 @@ fn same_record_and_tree_do_not_make_two_scope_frames_interchangeable() -> TestRe
         let Some(OriginalValueEvent::Value(site)) = walk.next_event()? else {
             return Err("actual foreign-frame first value".into());
         };
+        let mut visited = false;
+        let result = fields.retain(site.fact(), &mut |_| {
+            visited = true;
+            Ok(())
+        });
+        assert!(
+            !visited,
+            "a foreign occurrence cannot reach a fact observer"
+        );
         assert!(
             matches!(
-                fields.retain(site.fact()),
+                result,
                 Err(CatalogError::SourceEvidence(
                     SourceEvidenceError::ForeignEvidence
                 ))
@@ -230,9 +295,15 @@ fn original_index_cancellation_is_explicit_and_registers_no_candidate_uses() -> 
         let record = forge.record(0).ok_or("actual original Record")?;
         let tree = record.tree()?;
         let scope = input.record_scope(&record, &tree)?;
-        let before = scope.sources().freeze()?;
         let cancel = CancelToken::new();
+        let fields = OriginalFlowFields::read(&scope, Some(&cancel))?;
+        let before = scope.sources().freeze()?;
         cancel.cancel();
+        let members = source_value_catalog::read_members(&fields, None, &[], |_| Ok(()));
+        assert!(
+            matches!(members, Err(CatalogError::Cancelled)),
+            "cancelled root inventory"
+        );
         assert!(
             matches!(
                 OriginalFlowFields::read(&scope, Some(&cancel)),

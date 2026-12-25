@@ -42,6 +42,40 @@ pub(crate) fn every_page(
 }
 
 #[test]
+fn values_only_preserves_record_json_and_query_selection_across_modes() -> TestResult {
+    let install = install(dataforge(0, 0))?;
+    let mut server = install.serve(&["--archive", "LIVE"])?;
+    for (tool, args, key) in [
+        ("get_record", json!({"guid": AVENGER_TEXT}), "records"),
+        (
+            "search_records",
+            json!({"type":"Ship","limit":1}),
+            "records",
+        ),
+        ("list_structs", json!({"limit":1}), "structs"),
+        ("list_enums", json!({"limit":1}), "enums"),
+        (
+            "run_query",
+            json!({"query":"from Ship select crew, maker->code, tags[*]","limit":1}),
+            "rows",
+        ),
+    ] {
+        let checked = server.ok(tool, &args)?;
+        assert!(checked.get("fieldOrigins").is_some(), "{tool}");
+        let mut values = args.clone();
+        values["evidence"] = json!("valuesOnly");
+        let plain = server.ok(tool, &values)?;
+        assert_eq!(plain["evidence"], "unassessed", "{tool}");
+        assert!(plain.get("fieldOrigins").is_none(), "{tool}");
+        assert!(plain.get("provenance").is_none(), "{tool}");
+        assert_eq!(plain["total"], checked["total"], "{tool}");
+        assert_eq!(plain[key], checked[key], "{tool}");
+        assert_eq!(server.ok(tool, &args)?, checked, "{tool}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_record_by_guid_is_its_canonical_record_json() -> TestResult {
     let install = install(dataforge(0, 0))?;
     let mut server = install.serve(&["--archive", "LIVE"])?;

@@ -85,6 +85,10 @@ impl LooseJson {
         let Ok(root) = EntryJson::parse(&self.read, capture)? else {
             return Ok(Err(LooseJsonFailure::malformed()));
         };
-        Ok(Ok(ParsedEntryJson::read(root, cancel)?))
+        Ok(Ok(ParsedEntryJson::read_in_mode(
+            root,
+            cancel,
+            capture.source_uses().evidence_mode(),
+        )?))
     }
 }

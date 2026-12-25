@@ -98,20 +98,15 @@ fn read_owners<'source>(
     projection: &CatalogProjection<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<Prepared<'source>, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = plan;
-    let mut result = Vec::with_capacity(owners.len());
     let mut unsupported_ranges = Vec::new();
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(projection.original(), &owner.record)?;
+    let (result, coverage) = plan.project(cancel, |owner, coverage| {
+        let admission = RecordObservation::project(projection.original(), &owner.record)?;
         let read = blueprint_catalog_read::read(&owner.tree, projection, &admission, cancel)?;
-        if read
-            .notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
+        if projection.original().collects_evidence()
+            && read
+                .notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
         {
             coverage.incomplete_fields.push(owner.record.index());
         }
@@ -125,8 +120,8 @@ fn read_owners<'source>(
                 source_types: std::mem::take(&mut value.unknown_range_types),
             });
         }
-        result.push(value);
-    }
+        Ok(value)
+    })?;
     Ok(Prepared {
         owners: result,
         unsupported_ranges,

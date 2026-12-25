@@ -6,7 +6,9 @@ use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 use super::ShipSource;
 use super::snapshot::EquipmentSnapshot;
 use crate::CatalogError;
-use crate::catalog_queries::ship_index::{ShipIndexRow, ShipIndexSnapshot};
+use crate::catalog_queries::ValuesOnly;
+use crate::catalog_queries::ship_index::{ShipIndexRow, ShipIndexSnapshot, ShipIndexValues};
+use crate::catalog_queries::ship_source_values::ShipSourceValues;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
@@ -101,6 +103,38 @@ impl CatalogQuerySession<'_> {
     ) -> Result<T, CatalogError> {
         self.parsed(cancel)?
             .with_ship_sources(selection, cancel, inspect)
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies Ship fields, insurance and installed grids without source or completeness checks.
+    /// Amounts can be partial and cannot certify a loading plan.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_ship_sources<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed
+            .project_ship_query(selection, cancel, |query| query.run_source_values(inspect))
+    }
+
+    /// Supplies Ship values without assessing source contributions or cargo completeness.
+    /// Amounts can be partial and cannot certify a loading plan.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_ship_index<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipIndexValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed
+            .project_ship_query(selection, cancel, |query| query.run_index_values(inspect))
     }
 }
 

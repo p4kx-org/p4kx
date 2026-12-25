@@ -13,7 +13,7 @@ use p4kx_extraction::{
 
 use crate::cryxml_lines::CryXmlLine;
 use crate::decode::{DecodeOutcome, LimitSource};
-use crate::line_diff::LineInput;
+use crate::line_diff_values::LineInput;
 use crate::report_origins::{ReportOriginsError, put};
 use crate::{Encoding, Entry};
 

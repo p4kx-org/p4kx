@@ -5,6 +5,7 @@ use p4kx_export::Filter;
 use p4kx_export::catalog_queries::loot::{
     self, LootAncestorSelection, LootContainerQuery, LootContainerSnapshot, LootContainerStatus,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::SourceValueState;
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestValue};
 
@@ -15,6 +16,46 @@ use super::{
 };
 use crate::health_origin_fixture::{Fixture, TestResult};
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+#[test]
+fn one_broken_target_is_one_failed_directory_read() -> TestResult {
+    let fixture = source(
+        [super::super::field_origin::main_system(LITERAL)],
+        [TestEntry::stored(ALIAS_TARGET, b"broken")],
+    )?;
+    let session = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let query = LootContainerQuery::new(
+        entry_index(&fixture, ROOT)?,
+        CONFIG.parse()?,
+        ALIAS_TARGET,
+        LootAncestorSelection::WithoutResolvedObject,
+    );
+    let selected = parsed.values_only().read_loot_container(query, None)?;
+    let all = parsed
+        .values_only()
+        .read_loot_containers(query.placement_budget, None)?;
+    assert_eq!(
+        selected.issues.failed_entries, all.issues.failed_entries,
+        "one physical failure history"
+    );
+    let target_index = usize::try_from(entry_index(&fixture, ALIAS_TARGET)?)?;
+    assert_eq!(
+        selected
+            .issues
+            .failed_entries
+            .iter()
+            .filter(|failure| failure.entry_index == Some(target_index))
+            .count(),
+        1,
+        "the link walk and tag count share a single target read"
+    );
+    Ok(())
+}
 
 #[test]
 fn null_parent_selects_the_original_document_below_the_seed() -> TestResult {
@@ -138,7 +179,7 @@ fn with_alias(path: &str) -> TestResult<Fixture> {
     )
 }
 
-fn select(
+pub(super) fn select(
     fixture: &Fixture,
     ancestor: LootAncestorSelection,
     filter: Option<&Filter>,
@@ -152,5 +193,28 @@ fn select(
     query.catalog_filter = filter;
     let selected = loot::read_loot_container(&fixture.archive, query, None)?;
     assert_marker_inventory(&selected.source_inventory);
+    let session = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let values = session
+        .parsed(None)?
+        .values_only()
+        .read_loot_container(query, None)?;
+    crate::sdk_marker_values::check(selected.row.as_slice(), values.row.as_slice())?;
+    assert_eq!(
+        values.occurrence, selected.occurrence,
+        "same physical winner"
+    );
+    assert_eq!(
+        values.requested_aliases, selected.requested_aliases,
+        "same admitted aliases"
+    );
+    assert_eq!(
+        values.ambiguous_ancestor,
+        selected.status == LootContainerStatus::Ambiguous,
+        "competing owners"
+    );
     Ok(selected)
 }

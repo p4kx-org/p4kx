@@ -318,3 +318,10 @@ mod origins;
 
 #[path = "dcb_marker_modes.rs"]
 mod marker_modes;
+
+#[test]
+fn values_only_preserves_dcb_tags() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = write_archive(dir.path())?;
+    crate::values_only::compare(&archive, &["dcb", "tags"], &[])
+}

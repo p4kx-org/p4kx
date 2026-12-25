@@ -8,6 +8,7 @@ use p4kx_extraction::{
     TagBuildEvent, TagPathIncoming, TagRelationIssue, TagTree,
 };
 
+use self::values::TagValues;
 use super::contract::{TagDefinition, TagRoots, TagRows};
 use super::declaration::{self, Declaration};
 use super::diagnostics;
@@ -23,6 +24,8 @@ use crate::{CatalogError, CatalogReadFailure, Kind};
 
 #[path = "captured_tags.rs"]
 mod captured;
+#[path = "tag_value_paths.rs"]
+mod values;
 
 pub use captured::OriginalTagPath;
 pub(crate) use captured::{
@@ -62,6 +65,7 @@ struct Capture<'context, 'source, 'cancel> {
     cancel: Option<&'cancel CancelToken>,
     rows: Option<TagRows<'source>>,
     paths: PathCapture,
+    values: TagValues,
     relations: TagRelationReceipts,
     names: BTreeMap<u32, NameEvidence>,
     ledger: ExportLedger,
@@ -93,7 +97,9 @@ pub(crate) fn read<'context, 'source>(
         .rows
         .take()
         .ok_or(crate::ExportAccountingError::ConflictingTagTrace)?;
-    finish_rows(&mut rows, &context, cancel)?;
+    rows.paths = context.path_rows(cancel)?;
+    rows.definitions.sort_by_key(TagDefinition::order_key);
+    rows.roots.sort_by_key(TagRoots::order_key);
     capture.ledger.inventory(Kind::Tags);
     let [dependencies, paint_dependencies] = dependencies
         .map(|dependency| dependency.map(|capture| TagDependencies::finish(&context, capture)));
@@ -163,6 +169,7 @@ fn capture<'context, 'source, 'cancel>(
         cancel,
         rows,
         paths: PathCapture::default(),
+        values: TagValues::default(),
         relations: TagRelationReceipts::default(),
         names: BTreeMap::new(),
         ledger: ExportLedger::default(),
@@ -177,19 +184,15 @@ fn capture<'context, 'source, 'cancel>(
     drop(std::mem::take(&mut capture.relations));
     drop(std::mem::take(&mut capture.names));
     let paths = std::mem::take(&mut capture.paths);
-    let context = CapturedTags::finish(input, tree, paths, capture.failures.is_empty(), cancel)?;
+    let context = CapturedTags::finish(
+        input,
+        tree,
+        paths,
+        std::mem::take(&mut capture.values).unreadable,
+        capture.failures.is_empty(),
+        cancel,
+    )?;
     Ok((capture, context))
-}
-
-fn finish_rows(
-    rows: &mut TagRows<'_>,
-    context: &CapturedTags<'_, '_>,
-    cancel: Option<&CancelToken>,
-) -> Result<(), CatalogError> {
-    rows.paths = context.path_rows(cancel)?;
-    rows.definitions.sort_by_key(TagDefinition::order_key);
-    rows.roots.sort_by_key(TagRoots::order_key);
-    Ok(())
 }
 
 impl<'source> Capture<'_, 'source, '_> {
@@ -200,6 +203,9 @@ impl<'source> Capture<'_, 'source, '_> {
     ) -> Result<(), CatalogError> {
         if self.cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
+        }
+        if self.value_event(event, dependencies)? {
+            return Ok(());
         }
         match event {
             TagBuildEvent::CanonicalRead { record, outcome } => self.canonical(record, *outcome)?,
@@ -381,6 +387,9 @@ impl<'source> Capture<'_, 'source, '_> {
         Ok(())
     }
 }
+
+#[path = "location_tag_context.rs"]
+mod location;
 
 #[cfg(test)]
 #[path = "tag_capture_tests.rs"]

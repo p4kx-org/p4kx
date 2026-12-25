@@ -7,8 +7,8 @@ use std::error::Error;
 use std::io::Read;
 use std::path::Path;
 
-use p4kx_archive::{Archive, ArchiveError, DataError, Entry, EntryIssue, OpenOptions};
-use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
+use p4kx_archive::{Archive, ArchiveError, Checksum, DataError, Entry, EntryIssue, OpenOptions};
+use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry, test_key};
 
 type TestResult = Result<(), Box<dyn Error>>;
 type Variants = Vec<(&'static str, Vec<u8>)>;
@@ -147,6 +147,31 @@ fn archives_without_valid_end_records_are_rebuilt_on_request() -> TestResult {
                 .all(|entry| entry.crc32c().is_some())
         );
     }
+    Ok(())
+}
+
+#[test]
+fn recovered_plain_zip_verifies_with_crc32() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let bytes = TestContainer::new()
+        .entry(TestEntry::stored("a.txt", "abc"))
+        .build();
+    let end = rfind(&bytes, END).ok_or("no end record")?;
+    let path = write(dir.path(), bytes.get(..end).ok_or("directory range")?)?;
+    let archive = recovering(&path)?;
+    assert_recovered(&archive, 1);
+    let entry = archive.entries().first().ok_or("no recovered entry")?;
+    assert_eq!(
+        entry.checksum(),
+        Checksum::Crc32(0x3524_41C2),
+        "plain ZIP retains the CRC-32 of abc"
+    );
+    assert_eq!(entry.crc32c(), None, "plain ZIP has no CRC-32C");
+    let mut payload = Vec::new();
+    archive
+        .open_entry_verified(entry)?
+        .read_to_end(&mut payload)?;
+    assert_eq!(payload, b"abc", "verified recovered payload");
     Ok(())
 }
 

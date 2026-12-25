@@ -43,7 +43,9 @@ p4kx catalog item-storage Data.p4k --json > storage.json
 Use `--guid` for all physical records sharing one GUID. Selection follows the
 same item policy as `visit_item_definitions`. The CLI stages JSON on disk
 until the last archive check succeeds. Reserve space for the response.
-`--json` selects compact output. This query accepts only marker provenance.
+`--json` selects compact output. By default the query returns markers.
+Pass `--provenance values-only` for unassessed storage rows and physical
+selection diagnostics.
 
 In Rust, `catalog_queries::equipment::visit_item_storage` accepts an Archive,
 an `ItemDefinitionSelection`, an optional cancellation token and a fallible
@@ -52,8 +54,9 @@ callback over `&ItemStorageRow`. The decoded-entry form is
 The reader indexes container definitions and original Tag edges once, then
 projects each selected item from one physical Record. Copy just the values
 needed beyond the callback. Check `ItemStorageSummary` before publishing a
-cache. The [CLI response](cli-json.md#item-storage) serializes those rows and
-that summary.
+cache. The default [CLI response](cli-json.md#item-storage) serializes those
+rows and that summary. Version 2 uses `parsed.values_only().visit_item_storage`
+and an `ItemStorageValueSummary` without field coverage.
 
 ### Joining storage and tags
 

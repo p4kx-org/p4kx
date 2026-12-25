@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{DataForge, Guid, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    DataForge, EvidenceMode, Guid, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 
 use crate::CatalogError;
 use crate::blueprint_catalog_read::PreparedBlueprint;
@@ -93,14 +95,17 @@ pub(crate) fn row_with_process<'source, 'rules>(
     process: impl FnOnce() -> Result<ProcessChoice<'rules>, CatalogError>,
 ) -> Result<BlueprintRowData<BlueprintDefinition<'source>>, CatalogError> {
     let guid = source.definition.physical_guid.0;
-    let mut default_uses = rules.defaults.sources.clone();
-    default_uses.push(
-        origins
-            .record(source.record_index)
-            .observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
-    );
     let member = rules.defaults.members.get(&guid);
-    default_uses.extend(member.into_iter().flatten().cloned());
+    let mut default_uses = Vec::new();
+    if origins.uses.evidence_mode() == EvidenceMode::Checked {
+        default_uses.extend(rules.defaults.sources.iter().cloned());
+        default_uses.push(
+            origins
+                .record(source.record_index)
+                .observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?,
+        );
+        default_uses.extend(member.into_iter().flatten().cloned());
+    }
     let default_available = origins.uses.value(
         SourceValue::Present(member.is_some()),
         &default_uses,

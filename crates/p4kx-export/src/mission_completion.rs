@@ -109,7 +109,9 @@ fn scalar<'f, 's, 'r, 'a, T>(
     let field = reader.declaration(Some(owner), name, &mut evidence)?;
     if let Some(fact) = field {
         if let Some(value) = decode(fact.value()) {
-            evidence.retain(fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?)?;
+            if fact.collects_evidence() {
+                evidence.retain(fact.observe(OriginalValuePart::Value, SourceUseRole::Payload)?)?;
+            }
             return Ok(evidence.bind(reader.sources(), value));
         }
         evidence.consult(fact)?;
@@ -237,7 +239,7 @@ fn read_slot<'f, 's, 'r, 'a>(
         p.intros.push(AuthoredIntro {
             level,
             tag_guid: tag_guid.clone(),
-            lookup: tag.lookup(reader.sources())?,
+            lookup: tag.lookup(reader)?,
         });
     }
     Ok(tag_guid)

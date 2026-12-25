@@ -25,6 +25,9 @@ mod file_dependencies;
 mod file_proofs;
 #[path = "loadout_ledger/files.rs"]
 mod files;
+#[path = "loadout_ledger/vehicle_value_reads.rs"]
+mod vehicle_value_reads;
+pub(crate) use vehicle_value_reads::VehicleValueReads;
 #[cfg(test)]
 #[path = "loadout_ledger/name_tests.rs"]
 mod name_tests;
@@ -44,10 +47,11 @@ mod path_observer;
 mod path_proofs;
 #[path = "loadout_ledger/port_attributes.rs"]
 mod port_attributes;
+pub(crate) use port_attributes::{flag_words, port_field, tag_words, text as port_text};
 #[path = "loadout_ledger/port_type_attributes.rs"]
 mod port_type_attributes;
 #[path = "loadout_ledger/root_index.rs"]
-mod root_index;
+pub(super) mod root_index;
 #[path = "loadout_ledger/running_gear.rs"]
 mod running_gear;
 #[path = "loadout_ledger/standalone_placement.rs"]
@@ -340,7 +344,7 @@ impl<'f> Capture<'f> {
 
     pub(crate) fn cargo_context(
         &self,
-    ) -> Result<(&OriginalCatalogInput<'_, '_>, Option<&CancelToken>), CatalogError> {
+    ) -> Result<(&'f OriginalCatalogInput<'f, 'f>, Option<&CancelToken>), CatalogError> {
         let input = self
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
@@ -381,19 +385,16 @@ mod inspection_tests;
 #[path = "loadout_ledger/tests.rs"]
 mod tests;
 
-#[path = "loadout_ledger/port_vehicle_sources.rs"]
-mod port_vehicle_sources;
-
 #[path = "loadout_ledger/port_vehicle_calls.rs"]
 mod port_vehicle_calls;
-
-#[path = "loadout_ledger/request_examples.rs"]
-mod request_examples;
-
+#[path = "loadout_ledger/port_vehicle_sources.rs"]
+mod port_vehicle_sources;
 #[path = "loadout_ledger/reference_capture.rs"]
 mod reference_capture;
 #[path = "loadout_ledger/reference_proofs.rs"]
 mod reference_proofs;
+#[path = "loadout_ledger/request_examples.rs"]
+mod request_examples;
 
 #[path = "loadout_ledger/class_capture.rs"]
 mod class_capture;

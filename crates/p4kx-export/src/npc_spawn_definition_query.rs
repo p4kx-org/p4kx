@@ -3,14 +3,18 @@
 
 //! Selective access to authored NPC spawn definitions.
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, EvidenceStatus, SourceInventory,
+    SourceUses,
+};
 
 use super::unlocalized_record_query::plan::Plan;
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, ValueSelection,
+    ValuesOnly,
 };
+use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_query_session::{self, CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::npc_spawn_definitions::{NpcSpawnDefinitions, NpcSpawnDefinitionsPick};
 use crate::record_observation::RecordObservation;
@@ -66,6 +70,23 @@ pub struct NpcSpawnDefinitionSnapshot<'source> {
     pub source_inventory: SourceInventory,
     /// Unreadable, incomplete and skipped Records within the selected scope.
     pub coverage: CatalogRecordCoverage,
+}
+
+/// Authored NPC spawn definitions without field origins or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct NpcSpawnDefinitionValues<'source> {
+    /// The installed Archive build, when available.
+    pub build: Option<Build>,
+    /// Presence of the requested family in the schema.
+    pub availability: DatasetAvailability,
+    /// Definitions in canonical GUID and physical Record order.
+    pub rows: NpcSpawnDefinitionRows<'source>,
+    /// Unreadable records and excluded leftovers.
+    pub selection: ValueSelection,
+    /// Field origins and dependency coverage are unassessed.
+    pub evidence: EvidenceStatus,
 }
 
 /// Supplies one original NPC spawn family without following referenced Record bodies.
@@ -134,65 +155,117 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(NpcSpawnDefinitionSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            project(
-                archive,
-                entry,
-                forge,
-                family.kind(),
-                selection,
-                cancel,
-                inspect,
-            )
-        })
+        project(
+            self,
+            family.kind(),
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(NpcSpawnDefinitionSnapshot {
+                    build: batch.build,
+                    availability: batch.availability,
+                    rows: batch.rows,
+                    source_inventory,
+                    coverage: batch.coverage,
+                }))
+            },
+        )
     }
 }
 
+impl ValuesOnly<'_, '_> {
+    /// Supplies a selected NPC spawn family without following referenced bodies or assessing origins.
+    ///
+    /// # Errors
+    /// Returns input, accounting, Archive-change or cancellation errors.
+    pub fn with_npc_spawn_definitions<T>(
+        &self,
+        family: NpcSpawnDefinitionFamily,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(NpcSpawnDefinitionValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            family.kind(),
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, _| {
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(NpcSpawnDefinitionValues {
+                    build: batch.build,
+                    availability: batch.availability,
+                    rows: batch.rows,
+                    selection: ValueSelection::physical(batch.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                }))
+            },
+        )
+    }
+}
+
+struct Batch<'source> {
+    build: Option<Build>,
+    availability: DatasetAvailability,
+    rows: NpcSpawnDefinitionRows<'source>,
+    coverage: CatalogRecordCoverage,
+}
+
 fn project<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
     kind: Kind,
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(NpcSpawnDefinitionSnapshot<'_>) -> T,
+    mode: EvidenceMode,
+    finish: impl FnOnce(Batch<'_>, &SourceUses) -> Result<T, CatalogError>,
 ) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read(forge, kind, selection, cancel, None)?;
-    let origins = entry.records(archive)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = NpcSpawnDefinitions::default();
-    let availability = if owners.is_empty() {
-        DatasetAvailability::from_source_declarations(forge, |name| {
-            name == kind.records().type_name
-        })
-    } else {
-        DatasetAvailability::Available
-    };
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) =
-            NpcSpawnDefinitionsPick::read(kind, &owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
+    parsed.project(cancel, |archive, entry, forge| {
+        let Plan {
+            owners,
+            mut coverage,
+        } = Plan::read(forge, kind, selection, cancel, None)?;
+        let origins = match mode {
+            EvidenceMode::Checked => entry.records(archive)?,
+            EvidenceMode::ValuesOnly => entry.record_values(archive)?,
+        };
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let mut rows = NpcSpawnDefinitions::default();
+        let availability = if owners.is_empty() {
+            DatasetAvailability::from_source_declarations(forge, |name| {
+                name == kind.records().type_name
+            })
+        } else {
+            DatasetAvailability::Available
+        };
+        for owner in owners {
+            catalog_query_session::checkpoint(cancel)?;
+            let admission = RecordObservation::project(&input, &owner.record)?;
+            let (row, notes) =
+                NpcSpawnDefinitionsPick::read(kind, &owner.tree, &input, &admission, cancel)?;
+            if input.collects_evidence()
+                && notes
+                    .iter()
+                    .any(|note| note.description().issue.blocks_projection())
+            {
+                coverage.incomplete_fields.push(owner.record.index());
+            }
+            rows.push(row);
         }
-        rows.push(row);
-    }
-    rows.order();
-    let rows = rows.into_query_rows(kind)?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(inspect(NpcSpawnDefinitionSnapshot {
-        build: archive.build().cloned(),
-        availability,
-        rows,
-        source_inventory,
-        coverage,
-    }))
+        rows.order();
+        let rows = rows.into_query_rows(kind)?;
+        finish(
+            Batch {
+                build: archive.build().cloned(),
+                availability,
+                rows,
+                coverage,
+            },
+            &origins.uses,
+        )
+    })
 }

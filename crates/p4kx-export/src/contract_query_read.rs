@@ -17,13 +17,14 @@ use crate::mission_property_set::{MissionPropertySet, MissionPropertySets};
 use crate::mission_titles::MissionTitles;
 use crate::missions::record_read::{ContractPiece, GeneratorFacets, Piece};
 use crate::npc_spawn_model::PublishedNpcPool;
-use crate::spawn_model::{LocationQuery, ShipSpawnPool};
+use crate::spawn_model::{LocationQuery, ShipSpawnPool, SpawnPoolLink};
 use crate::spawn_pools::SpawnPools;
 
 #[derive(Clone, Copy)]
 pub(super) enum Retention {
     Details,
     Summaries,
+    SummariesWithShipSpawns,
 }
 
 #[derive(Default)]
@@ -39,6 +40,7 @@ pub(super) struct Projected<'source> {
     pub(super) dependency_generators: Vec<GeneratorDefinition<'source>>,
     pub(super) property_sets: Vec<MissionPropertySet<'source>>,
     pub(super) ships: Vec<ShipSpawnPool>,
+    pub(super) ship_links: Vec<Vec<SpawnPoolLink>>,
     pub(super) npcs: Vec<PublishedNpcPool>,
     pub(super) entities: Vec<EntitySpawnPool>,
     pub(super) locations: Vec<LocationQuery>,
@@ -85,7 +87,7 @@ pub(super) fn read<'source>(
     };
     let facets = match retention {
         Retention::Details => GeneratorFacets::Contracts,
-        Retention::Summaries => GeneratorFacets::Summaries,
+        Retention::Summaries | Retention::SummariesWithShipSpawns => GeneratorFacets::Summaries,
     };
     let mut interpreter = super::interpret::Interpreter::new(forge, projection, cancel, facets)?;
     for (position, tree) in generators {
@@ -157,6 +159,11 @@ impl<'source> Transaction<'source> {
     fn merge_pools(&mut self, pools: SpawnPools<'source>) {
         let pools = match self.retention {
             Retention::Details => pools,
+            Retention::SummariesWithShipSpawns => SpawnPools {
+                ships: pools.ships,
+                locations: pools.locations,
+                ..SpawnPools::default()
+            },
             Retention::Summaries => SpawnPools {
                 locations: pools.locations,
                 ..SpawnPools::default()

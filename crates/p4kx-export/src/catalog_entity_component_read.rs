@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use p4kx_extraction::{
-    CancelToken, DataForge, DataForgeError, Filter, PointerProbe, Record, RecordTree, TreeBuilder,
-    Value,
+    CancelToken, DataForge, DataForgeError, EvidenceMode, Filter, PointerProbe, Record, RecordTree,
+    TreeBuilder, Value,
 };
 
 use super::authored_fields::Observed;
@@ -142,12 +142,13 @@ fn read_in<'source, Row>(
     let Some(probe) = probe else {
         return Ok(read);
     };
+    let checked = input.origins().uses.evidence_mode() == EvidenceMode::Checked;
     let mut trees = TreeBuilder::new();
     selection.physical.for_each(forge, cancel, |record| {
         match candidate(&mut trees, probe, record, selection) {
             Ok(false) => return Ok(()),
             Err(failure) => {
-                if let Some(role) = failure.role {
+                if checked && let Some(role) = failure.role {
                     let admission = RecordObservation::capture(input, record)?;
                     read.failed(&admission, role, kind, &failure.error)?;
                 }
@@ -158,13 +159,14 @@ fn read_in<'source, Row>(
             }
             Ok(true) => {}
         }
-        let admission = RecordObservation::capture(input, record)?;
+        let admission = RecordObservation::project(input, record)?;
         match trees.build(record) {
             Ok(tree) => {
                 let inspections = read.ledger.field_inspections.len();
                 let diagnostics = read.ledger.field_diagnostics.len();
                 read.project(&tree, input, &admission, cancel, kind, project)?;
-                if let Some(coverage) = coverage.as_deref_mut()
+                if checked
+                    && let Some(coverage) = coverage.as_deref_mut()
                     && !read
                         .ledger
                         .field_projection_complete(inspections, diagnostics)
@@ -173,7 +175,9 @@ fn read_in<'source, Row>(
                 }
             }
             Err(error) => {
-                read.failed(&admission, DEPENDENCY, kind, &error)?;
+                if checked {
+                    read.failed(&admission, DEPENDENCY, kind, &error)?;
+                }
                 if let Some(coverage) = coverage.as_deref_mut() {
                     FailureStage::for_failed_tree(record).cover(coverage, record.index());
                 }
@@ -293,6 +297,8 @@ impl<'source, Row> ComponentRead<'source, Row> {
         let observed = Observed::configuration(&originals, input, &capture, &numbers);
         let mut notes = Vec::new();
         let mut spans = Vec::new();
+        let checked = input.origins().uses.evidence_mode() == EvidenceMode::Checked;
+        let before = self.rows.len();
         for component in components.iter().filter(
             |component| matches!(component, Value::Struct(value) if value.type_name() == kind.source_type),
         ) {
@@ -304,10 +310,15 @@ impl<'source, Row> ComponentRead<'source, Row> {
                 observed.at_owner(component),
                 &mut notes,
             )?);
-            spans.push(originals.span(component)?);
+            if checked {
+                spans.push(originals.span(component)?);
+            }
         }
-        if spans.is_empty() {
+        if self.rows.len() == before {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
+        if !checked {
+            return Ok(());
         }
         self.numbers.extend(numbers.into_inner());
         self.ledger.merge(export_field_walk::inspect_configuration(

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Guid, SourceEvidenceError, SourceUse, SourceUseRole};
+use p4kx_extraction::{Guid, SourceEvidenceError, SourceUse, SourceUseRole, SourceUses, TagTree};
 
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::OriginalReferenceObservation;
@@ -13,7 +13,20 @@ use super::{CapturedTags, PathReceipts};
 
 /// A genuine Record reference's pending comparison in its paired Tag tree.
 #[derive(Debug)]
-pub(crate) struct TagNameSelector {
+pub(crate) struct TagNameSelector(Selection);
+
+#[derive(Debug)]
+enum Selection {
+    Checked(CheckedName),
+    Value {
+        tree: Arc<TagTree>,
+        sources: SourceUses,
+        guid: Guid,
+    },
+}
+
+#[derive(Debug)]
+struct CheckedName {
     paths: Arc<PathReceipts>,
     guid: Guid,
     absence: SourceUse,
@@ -30,15 +43,22 @@ impl<'source> CapturedTags<'_, 'source> {
         if reference.location().is_some() {
             return Err(ExportAccountingError::ConflictingTagTrace.into());
         }
+        let Some(paths) = &self.paths else {
+            return Ok(TagNameSelector(Selection::Value {
+                tree: Arc::clone(&self.tree.tree),
+                sources: self.input.origins().uses.clone(),
+                guid: reference.guid(),
+            }));
+        };
         let [absence] = self.absence.as_slice() else {
             return Err(ExportAccountingError::ConflictingTagTrace.into());
         };
-        Ok(TagNameSelector {
-            paths: Arc::clone(&self.paths),
+        Ok(TagNameSelector(Selection::Checked(CheckedName {
+            paths: Arc::clone(paths),
             guid: reference.guid(),
             absence: absence.clone(),
             negative_complete: self.negative_complete,
-        })
+        })))
     }
 }
 
@@ -49,17 +69,32 @@ impl TagNameSelector {
         origins: &CatalogOrigins,
         into: &mut Vec<SourceUse>,
     ) -> Result<bool, CatalogError> {
-        if !self.paths.uses.is_same_inventory(&origins.uses) {
+        let checked = match &self.0 {
+            Selection::Value {
+                tree,
+                sources,
+                guid,
+            } => {
+                if !sources.is_same_inventory(&origins.uses) {
+                    return Err(SourceEvidenceError::ForeignEvidence.into());
+                }
+                return Ok(tree.get(*guid).is_some_and(|tag| tag.name() == name));
+            }
+            Selection::Checked(checked) => checked,
+        };
+        if !checked.paths.uses.is_same_inventory(&origins.uses) {
             return Err(SourceEvidenceError::ForeignEvidence.into());
         }
-        let (equal, selected, role) = self.decision(name)?;
+        let (equal, selected, role) = checked.decision(name)?;
         let input = origins.dataforge.at_observed_location(selected, role)?;
         into.try_reserve(1)
             .map_err(CatalogError::SourceUseAllocation)?;
         into.push(input);
         Ok(equal)
     }
+}
 
+impl CheckedName {
     fn decision(&self, name: &str) -> Result<(bool, &SourceUse, SourceUseRole), CatalogError> {
         let Some(tag) = self.paths.tree.get(self.guid) else {
             let role = if self.negative_complete {

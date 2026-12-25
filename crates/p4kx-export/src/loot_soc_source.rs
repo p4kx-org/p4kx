@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use p4kx_extraction::chunks::ChunkFile;
-use p4kx_extraction::{Archive, CancelToken, Entry, FieldOrigin, Guid, SourceUse, SourceUseRole};
+use p4kx_extraction::{
+    Archive, CancelToken, Entry, EvidenceMode, FieldOrigin, Guid, SourceUse, SourceUseRole,
+};
 
 use crate::catalog_read::original::{EntryCapture, EntryRead};
 use crate::container_read;
@@ -32,11 +34,12 @@ impl Counted {
         evidence: TagEvidence,
         capture: &EntryCapture<'_>,
     ) -> Result<Self, CatalogError> {
-        let first_tag_uses = if tags.is_ok() {
-            evidence.bind(capture)?
-        } else {
-            HashMap::new()
-        };
+        let first_tag_uses =
+            if tags.is_ok() && capture.source_uses().evidence_mode() == EvidenceMode::Checked {
+                evidence.bind(capture)?
+            } else {
+                HashMap::new()
+            };
         Ok(Self {
             origin: capture.source_uses().origin(uses, tags.is_ok()),
             tags,
@@ -164,12 +167,15 @@ fn read_soc(
     else {
         return Ok(Err(Unreadable::SocFile));
     };
-    let CountedSoc { file, first_tags } = match counts.count_soc(bytes.bytes()) {
+    let mode = capture.source_uses().evidence_mode();
+    let CountedSoc { file, first_tags } = match counts.count_soc(bytes.bytes(), mode) {
         Ok(file) => file,
         Err(error) => return Ok(Err(Unreadable::Soc(error))),
     };
-    retain_inputs(&bytes, &file, capture, &mut evidence.survey)?;
-    evidence.tags.retain_member(bytes.receipt(), first_tags)?;
+    if mode == EvidenceMode::Checked {
+        retain_inputs(&bytes, &file, capture, &mut evidence.survey)?;
+        evidence.tags.retain_member(bytes.receipt(), first_tags)?;
+    }
     Ok(Ok(()))
 }
 

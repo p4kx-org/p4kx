@@ -4,10 +4,11 @@
 use std::io::{self, BufWriter, Write};
 
 use anyhow::Result;
-use p4kx_extraction::{ChunkDumpMode, ChunkJson, ChunkSource, ProvenanceMode};
+use p4kx_extraction::{Assessment, ChunkDumpMode, ChunkJson, ChunkSource};
 use serde::Serialize;
 
 use crate::cli_chunks::{ChunkFileSource, ChunksAction, ChunksArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::json::{self, QueryOrigins};
 
 #[path = "chunk_dump.rs"]
@@ -26,19 +27,24 @@ struct ListJson<'a> {
     version: u32,
     chunks: Vec<ChunkJson>,
     #[serde(flatten)]
-    origins: QueryOrigins,
+    origins: Assessment<QueryOrigins>,
 }
 
 /// Runs `p4kx chunks list` or `p4kx chunks dump`.
-pub(crate) fn run(args: &ChunksArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+pub(crate) fn run(args: &ChunksArgs, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     match &args.action {
-        ChunksAction::List(source) => list(&open(source, as_json)?, as_json, mode),
+        ChunksAction::List(source) => list(
+            &open(source, as_json && mode != ProvenanceArg::ValuesOnly)?,
+            as_json,
+            mode,
+        ),
         ChunksAction::Dump {
             source,
             chunk,
             out,
             text,
         } => {
+            mode.checked()?;
             let mode = if *text {
                 ChunkDumpMode::Text
             } else {
@@ -57,7 +63,7 @@ fn open(source: &ChunkFileSource, observe: bool) -> Result<ChunkSource> {
     })
 }
 
-fn list(source: &ChunkSource, as_json: bool, mode: ProvenanceMode) -> Result<()> {
+fn list(source: &ChunkSource, as_json: bool, mode: ProvenanceArg) -> Result<()> {
     let file = source.file();
     let container = file.container();
     if as_json {
@@ -71,7 +77,7 @@ fn list(source: &ChunkSource, as_json: bool, mode: ProvenanceMode) -> Result<()>
                 .enumerate()
                 .map(|(index, chunk)| ChunkJson::of(index, chunk))
                 .collect(),
-            origins: origin::capture(source, mode)?,
+            origins: mode.assess(|mode| origin::capture(source, mode))?,
         })?;
         return Ok(());
     }

@@ -19,6 +19,7 @@ use crate::{CatalogError, HealthText};
 use p4kx_extraction::{InputScope, SourceInput, SourceLocation, SourceUseRole};
 
 use super::Capture;
+use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{
     EntryCapture, EntryDiagnosis, ExampleBodyReceipt, LoadoutBodyReceipt, RecordSubject,
 };
@@ -26,7 +27,7 @@ use crate::health_diagnostic_observation::{
     DiagnosticObservation as ExportDiagnostic, ExampleObservation,
 };
 
-const fn operation(kind: LoadoutDocumentKind) -> EntryOperation {
+pub(super) const fn operation(kind: LoadoutDocumentKind) -> EntryOperation {
     match kind {
         LoadoutDocumentKind::XmlLoadout => EntryOperation::XmlLoadout,
         LoadoutDocumentKind::VehicleImplementation => EntryOperation::VehicleImplementation,
@@ -34,7 +35,7 @@ const fn operation(kind: LoadoutDocumentKind) -> EntryOperation {
     }
 }
 
-const fn bytes_operation(kind: LoadoutDocumentKind) -> EntryOperation {
+pub(super) const fn bytes_operation(kind: LoadoutDocumentKind) -> EntryOperation {
     match kind {
         LoadoutDocumentKind::XmlLoadout => EntryOperation::XmlLoadoutBytes,
         LoadoutDocumentKind::VehicleImplementation => EntryOperation::VehicleImplementationBytes,
@@ -59,20 +60,13 @@ impl Capture<'_> {
                         .dependency();
                 Ok(source.observation(self.kind, disposition, diagnosis))
             }
-            (None, None) => {
-                let identity = original.source().identity();
-                Ok(ArchiveEntryObservation {
-                    operation,
-                    kind: self.kind,
-                    entry_index: identity.entry_index,
-                    container_entry_index: None,
-                    path: HealthText::new(identity.path),
-                    role: ExportSourceRole::Dependency,
-                    disposition,
-                    diagnosis,
-                    receipt: None,
-                })
-            }
+            (None, None) => Ok(observed_file(
+                original,
+                self.kind,
+                operation,
+                disposition,
+                diagnosis,
+            )),
             _ => Err(ExportAccountingError::UnboundHealthSubject.into()),
         }
     }
@@ -85,14 +79,8 @@ impl Capture<'_> {
         let Some(input) = self.input else {
             return Ok(());
         };
-        let capture = EntryCapture::for_input(input);
+        validate_input(input, original)?;
         let source = original.source();
-        if let Some(archive) = source.archive_input_origin() {
-            capture.check_archive(archive)?;
-        }
-        if let Some(origin) = source.entry_origin() {
-            capture.check_origin(origin)?;
-        }
         let recipe = self.lock()?.paths.get(request)?;
         recipe.check_input(input)?;
         if source.entry_origin().is_none() && source.identity().path != request.value() {
@@ -105,28 +93,7 @@ impl Capture<'_> {
         let Some(input) = self.input else {
             return Ok(());
         };
-        if matches!(
-            original.read_outcome(),
-            Ok(()) | Err(LoadoutFileError::Unreadable { .. })
-        ) {
-            let source = original
-                .source()
-                .entry_origin()
-                .map_or(SourceInput::Unknown, SourceInput::Archive);
-            input
-                .origins()
-                .uses
-                .observe(source, InputScope::Payload)?
-                .at(
-                    SourceLocation::Subresource {
-                        namespace: "loadoutFileRead".to_owned(),
-                        indices: Vec::new(),
-                        field: "content".to_owned(),
-                    },
-                    SourceUseRole::Attempted,
-                )?;
-        }
-        Ok(())
+        attempted_file(input, original)
     }
 
     pub(super) fn file_read(
@@ -284,6 +251,71 @@ impl Capture<'_> {
     }
 }
 
+pub(super) fn observed_file(
+    original: &LoadoutFileObservation,
+    kind: crate::Kind,
+    operation: EntryOperation,
+    disposition: SourceDisposition,
+    diagnosis: EntryDiagnosis,
+) -> ArchiveEntryObservation {
+    let identity = original.source().identity();
+    ArchiveEntryObservation {
+        operation,
+        kind,
+        entry_index: identity.entry_index,
+        container_entry_index: None,
+        path: HealthText::new(identity.path),
+        role: ExportSourceRole::Dependency,
+        disposition,
+        diagnosis,
+        receipt: None,
+    }
+}
+
+pub(super) fn validate_input(
+    input: &OriginalCatalogInput<'_, '_>,
+    original: &LoadoutFileObservation,
+) -> Result<(), CatalogError> {
+    let capture = EntryCapture::for_input(input);
+    let source = original.source();
+    if let Some(archive) = source.archive_input_origin() {
+        capture.check_archive(archive)?;
+    }
+    if let Some(origin) = source.entry_origin() {
+        capture.check_origin(origin)?;
+    }
+
+    Ok(())
+}
+
+pub(super) fn attempted_file(
+    input: &OriginalCatalogInput<'_, '_>,
+    original: &LoadoutFileObservation,
+) -> Result<(), CatalogError> {
+    if matches!(
+        original.read_outcome(),
+        Ok(()) | Err(LoadoutFileError::Unreadable { .. })
+    ) {
+        let source = original
+            .source()
+            .entry_origin()
+            .map_or(SourceInput::Unknown, SourceInput::Archive);
+        input
+            .origins()
+            .uses
+            .observe(source, InputScope::Payload)?
+            .at(
+                SourceLocation::Subresource {
+                    namespace: "loadoutFileRead".to_owned(),
+                    indices: Vec::new(),
+                    field: "content".to_owned(),
+                },
+                SourceUseRole::Attempted,
+            )?;
+    }
+    Ok(())
+}
+
 const fn xml_selection(caller: &LoadoutRequest) -> Option<&LoadoutSelection> {
     match caller {
         LoadoutRequest::Xml { path } => path.selection(),
@@ -291,7 +323,7 @@ const fn xml_selection(caller: &LoadoutRequest) -> Option<&LoadoutSelection> {
     }
 }
 
-fn read_stop(outcome: Result<(), &LoadoutFileError>) -> Option<CatalogError> {
+pub(super) fn read_stop(outcome: Result<(), &LoadoutFileError>) -> Option<CatalogError> {
     match outcome {
         Err(LoadoutFileError::ObservationStopped) => Some(CatalogError::Cancelled),
         Err(error @ LoadoutFileError::SourceEvidenceUnavailable) => {
@@ -301,7 +333,7 @@ fn read_stop(outcome: Result<(), &LoadoutFileError>) -> Option<CatalogError> {
     }
 }
 
-const fn read_status(
+pub(super) const fn read_status(
     outcome: Result<(), &LoadoutFileError>,
 ) -> (SourceDisposition, Option<ExportDiagnosticCode>) {
     match outcome {
@@ -317,7 +349,7 @@ const fn read_status(
     }
 }
 
-const fn projection_status(
+pub(super) const fn projection_status(
     outcome: Result<(), &str>,
 ) -> (SourceDisposition, Option<ExportDiagnosticCode>) {
     match outcome {

@@ -68,9 +68,13 @@ fn position_cell<T>(
         SourceUseRole::Conversion,
         true,
     )?;
-    datum.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
-    if let Some(owner) = owner {
-        datum.contribute(owner.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?);
+    if fields.collects_evidence() {
+        datum.contribute(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        if let Some(owner) = owner {
+            datum.contribute(
+                owner.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
+            );
+        }
     }
     Ok(datum.into_cell(fields.sources()))
 }

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Record, TreeBuilder};
+use std::sync::Arc;
+use std::vec::IntoIter;
+
+use p4kx_extraction::{
+    CancelToken, CanonicalReadObserver, DataForge, DataForgeError, Language, Record, TreeBuilder,
+};
 
 use super::Owner;
 use crate::CatalogError;
@@ -115,5 +120,82 @@ pub(in crate::build::catalog_queries) fn read_owner<'source>(
             coverage.unreadable_bodies.push(record.index());
             Ok(None)
         }
+    }
+}
+
+/// Only the first readable owner must be ready before opening the selected locales.
+pub(in crate::build::catalog_queries) struct LocalizedOwners<'source> {
+    records: IntoIter<Record<'source>>,
+    first: Option<Owner<'source>>,
+    trees: TreeBuilder<'source>,
+    coverage: CatalogRecordCoverage,
+}
+
+impl<'source> LocalizedOwners<'source> {
+    pub(in crate::build::catalog_queries) fn start(
+        records: Vec<Record<'source>>,
+        coverage: CatalogRecordCoverage,
+        cancel: Option<&CancelToken>,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+    ) -> Result<Self, CatalogError> {
+        let mut trees = TreeBuilder::new();
+        trees.set_read_observer(observer);
+        let mut plan = Self {
+            records: records.into_iter(),
+            first: None,
+            trees,
+            coverage,
+        };
+        plan.first = plan.next_readable(cancel)?;
+        checkpoint(cancel)?;
+        Ok(plan)
+    }
+
+    fn next_readable(
+        &mut self,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Option<Owner<'source>>, CatalogError> {
+        for record in self.records.by_ref() {
+            checkpoint(cancel)?;
+            if let Some(owner) = read_owner(&mut self.trees, &record, &mut self.coverage)? {
+                return Ok(Some(owner));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(in crate::build::catalog_queries) const fn languages<'query>(
+        &self,
+        requested: &'query [Language],
+    ) -> &'query [Language] {
+        if self.first.is_some() { requested } else { &[] }
+    }
+
+    pub(in crate::build::catalog_queries) fn project<Row>(
+        self,
+        cancel: Option<&CancelToken>,
+        mut project: impl FnMut(Owner<'source>, &mut CatalogRecordCoverage) -> Result<Row, CatalogError>,
+    ) -> Result<(Vec<Row>, CatalogRecordCoverage), CatalogError> {
+        let mut rows = Vec::with_capacity(self.records.len() + usize::from(self.first.is_some()));
+        let coverage = self.visit(cancel, |owner, coverage| {
+            rows.push(project(owner, coverage)?);
+            Ok(())
+        })?;
+        Ok((rows, coverage))
+    }
+
+    pub(in crate::build::catalog_queries) fn visit(
+        mut self,
+        cancel: Option<&CancelToken>,
+        mut visit: impl FnMut(Owner<'source>, &mut CatalogRecordCoverage) -> Result<(), CatalogError>,
+    ) -> Result<CatalogRecordCoverage, CatalogError> {
+        let mut next = self.first.take();
+        while let Some(owner) = next {
+            checkpoint(cancel)?;
+            visit(owner, &mut self.coverage)?;
+            next = self.next_readable(cancel)?;
+        }
+        self.coverage.unreadable_bodies.sort_unstable();
+        Ok(self.coverage)
     }
 }

@@ -3,14 +3,15 @@
 
 use p4kx_export::catalog_queries::equipment::resource_topology::{
     ItemRoomAssociationsSnapshot, NetworkEndpoint, ResourceNetworkLinksSnapshot,
-    ResourceTopologyDependencyRole, RoomAssociationsSnapshot, read_resource_topology_placements,
-    with_item_room_associations, with_resource_network_links,
+    ResourceTopologyDependency, ResourceTopologyDependencyRole, RoomAssociationsSnapshot,
+    read_resource_topology_placements, with_item_room_associations, with_resource_network_links,
 };
 use p4kx_export::catalog_queries::equipment::{AlignmentDependencyState, EquipmentSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, SourceWeakTarget,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_testkit::TestValue;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -100,18 +101,130 @@ fn topology_sdk_reports_unreadable_owned_room_extensions() -> TestResult {
 }
 
 #[test]
+fn topology_values_report_unreadable_component_slots_and_keep_siblings() -> TestResult {
+    let pointer = TestValue::Raw([u32::MAX.to_le_bytes(), 0_u32.to_le_bytes()].concat());
+    let components = TestValue::Array(vec![
+        pointer,
+        fixture::ports(TestValue::text("unbound"), TestValue::text("readable")),
+        fixture::vehicle(),
+    ]);
+    let database = fixture::ship_database(components);
+    let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed
+        .values_only()
+        .read_resource_topology_placements(0, None)?;
+    let checked = parsed.read_resource_topology_placements(0, None)?;
+    assert_eq!(
+        values.declaration_failures, checked.declaration_dependencies,
+        "the damaged slot affects every selected role"
+    );
+    assert_eq!(values.declaration_failures.len(), 3, "one failure per role");
+    assert!(
+        values
+            .declaration_failures
+            .iter()
+            .all(|failure| failure.state == AlignmentDependencyState::IncompleteProjection),
+        "unreadable component"
+    );
+    let links = values.placements.resource_network_link_bindings();
+    assert!(!links.rows.is_empty(), "valid sibling links");
+    crate::sdk_marker_values::check(
+        checked.placements.resource_network_link_bindings().rows,
+        links.rows,
+    )?;
+    let rooms = values.placements.room_association_bindings();
+    assert!(!rooms.rows.is_empty(), "valid sibling rooms");
+    crate::sdk_marker_values::check(
+        checked.placements.room_association_bindings().rows,
+        rooms.rows,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn topology_values_diagnose_only_selected_retained_fields() -> TestResult {
+    let database = fixture::ship_database(TestValue::Array(vec![
+        fixture::ports(TestValue::text("unbound"), fixture::bad_string()),
+        fixture::vehicle(),
+    ]));
+    let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let values = session
+        .parsed(None)?
+        .values_only()
+        .read_resource_topology_placements(0, None)?;
+    let [failed] = values.declaration_failures.as_slice() else {
+        return Err(
+            "only the unreadable hardpoint extension affects a selected declaration".into(),
+        );
+    };
+    assert_eq!(failed.record_index, 0, "physical Ship");
+    assert_eq!(
+        failed.role,
+        ResourceTopologyDependencyRole::LinkDeclarations,
+        "selected member"
+    );
+    assert_eq!(
+        failed.state,
+        AlignmentDependencyState::IncompleteProjection,
+        "field error"
+    );
+    assert!(
+        !values
+            .placements
+            .resource_network_link_bindings()
+            .rows
+            .is_empty(),
+        "valid endpoints"
+    );
+    Ok(())
+}
+
+#[test]
 fn topology_placement_sdk_distinguishes_unknown_declarations_from_empty_scope() -> TestResult {
     let database =
         fixture::database_with_link_endpoint(fixture::bad_string(), fixture::bad_string());
     let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
     let snapshot = read_resource_topology_placements(&archive, 0, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let values = session
+        .parsed(None)?
+        .values_only()
+        .read_resource_topology_placements(0, None)?;
+    let malformed_link = |source: &ResourceTopologyDependency| {
+        source.record_index == 0
+            && source.role == ResourceTopologyDependencyRole::LinkDeclarations
+            && source.state == AlignmentDependencyState::IncompleteProjection
+    };
+    assert!(
+        values.declaration_failures.iter().any(malformed_link),
+        "malformed link is an observed declaration failure"
+    );
+    crate::sdk_marker_values::check(
+        snapshot.placements.resource_network_link_bindings().rows,
+        values.placements.resource_network_link_bindings().rows,
+    )?;
+    assert!(
+        values
+            .placements
+            .resource_network_nodes()
+            .rows
+            .iter()
+            .any(|node| {
+                node.attached_item().is_none()
+                    && node.resource_components().is_empty()
+                    && node.evidence().is_some()
+            }),
+        "an unoccupied referenced port carries a status without optional fields"
+    );
     assert_marker_inventory(&snapshot.source_inventory);
     assert!(
-        snapshot.declaration_dependencies.iter().any(|source| {
-            source.record_index == 0
-                && source.role == ResourceTopologyDependencyRole::LinkDeclarations
-                && source.state == AlignmentDependencyState::IncompleteProjection
-        }),
+        snapshot.declaration_dependencies.iter().any(malformed_link),
         "an unreadable selected link makes the declaring role incomplete"
     );
     assert!(

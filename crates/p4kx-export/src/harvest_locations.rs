@@ -21,6 +21,7 @@ mod location_facts;
 #[path = "harvest_object_origin.rs"]
 mod object_origin;
 use crate::{CatalogError, Kind};
+pub(crate) use object_origin::SelectedLocation;
 
 /// What the first `.soc` of a container says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,19 +101,19 @@ impl LocationObject<'static> {
 impl Objects<'_> {
     /// Returns the first non-marker object above the container or the actual terminal cause.
     pub(crate) fn location(&self, under: Option<Guid>) -> Result<CatalogGuid, NoObject> {
-        self.visit_location(under, |_| {})
+        self.visit_location(under, |_, _| {})
     }
 
     fn visit_location(
         &self,
         under: Option<Guid>,
-        mut observe: impl FnMut(Guid),
+        mut observe: impl FnMut(Guid, &LocationObject<'_>),
     ) -> Result<CatalogGuid, NoObject> {
         let mut at = under.ok_or(NoObject::NoneAbove)?;
         let mut fast = Some(at);
         loop {
             let object = self.by_guid.get(&at).ok_or(NoObject::NotInCatalog)?;
-            observe(at);
+            observe(at, object);
             if !object.mining_claim {
                 return Ok(CatalogGuid(at));
             }
@@ -127,9 +128,13 @@ impl Objects<'_> {
         }
     }
 
-    fn marker_parent(&self, at: Guid, observe: &mut impl FnMut(Guid)) -> Option<Guid> {
+    fn marker_parent(
+        &self,
+        at: Guid,
+        observe: &mut impl FnMut(Guid, &LocationObject<'_>),
+    ) -> Option<Guid> {
         let object = self.by_guid.get(&at)?;
-        observe(at);
+        observe(at, object);
         if object.mining_claim {
             object.above
         } else {

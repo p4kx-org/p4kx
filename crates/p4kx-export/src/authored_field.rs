@@ -144,7 +144,8 @@ mod tests {
                         value_index: DecimalU64::new(index),
                     },
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             values: vec![SourceNode {
                 value: sources.value(
                     SourceValue::Present(SourcePayload::Boolean { value: true }),
@@ -152,7 +153,8 @@ mod tests {
                     true,
                 ),
                 original_error: None,
-            }],
+            }]
+            .into(),
         }
     }
 

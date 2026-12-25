@@ -6,7 +6,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{CancelToken, DataForgeEntry};
+use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceStatus};
 use p4kx_testkit::DataForgeBuilder;
 use serde_json::{Value, json};
 
@@ -16,6 +16,8 @@ use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult
 use crate::commodity_v3_source_inventory::{body, reference_closure, uses};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
+use crate::sdk_marker_values;
 
 const TABLE: &str = "/projections/tagPaths";
 
@@ -229,4 +231,67 @@ fn tag_path_sdk_cancellation_stops_before_publishing_a_snapshot() -> TestResult 
         "typed cancellation"
     );
     Ok(())
+}
+
+#[test]
+fn tag_path_values_keep_winners_topology_and_unassessed_parent_headers() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(&fixture::graph(), DcbOrigin::Encrypted)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let leaf = entry.open()?.record(1).ok_or("Tag leaf")?.guid();
+    let session = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    for selection in [
+        CatalogRecordSelection::All,
+        CatalogRecordSelection::Guid(leaf),
+        CatalogRecordSelection::RecordIndex(1),
+        CatalogRecordSelection::RecordIndex(5),
+        CatalogRecordSelection::RecordIndex(u32::MAX),
+    ] {
+        parsed
+            .values_only()
+            .with_tag_paths(selection, None, |values| -> TestResult {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "explicit opt-in"
+                );
+                parsed.with_tag_paths(selection, None, |checked| {
+                    assert_eq!(values.build, checked.build, "Archive build");
+                    assert_eq!(
+                        json!(values.availability),
+                        json!(checked.availability),
+                        "family"
+                    );
+                    assert_eq!(values.graph_issues, checked.graph_issues, "graph outcomes");
+                    assert_eq!(
+                        values.graph_read_failures, checked.graph_read_failures,
+                        "graph reads"
+                    );
+                    sdk_marker_values::check(&checked.rows, &values.rows)
+                })?
+            })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn tag_path_values_retain_graph_failures_outside_the_selected_rows() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(
+        &catalog_tags_states::unreadable_tag_definition(),
+        DcbOrigin::Plain,
+    )?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    parsed.values_only().with_tag_paths(
+        CatalogRecordSelection::RecordIndex(u32::MAX),
+        None,
+        |values| -> TestResult {
+            assert!(values.rows.is_empty(), "missing physical row");
+            assert_eq!(values.graph_issues.unreadable(), 1, "failed graph read");
+            let [failed] = values.graph_read_failures.as_slice() else {
+                return Err("one original graph failure".into());
+            };
+            assert_eq!(failed.record().index(), 0, "physical index");
+            Ok(())
+        },
+    )?
 }

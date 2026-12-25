@@ -5,13 +5,14 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::item_recovery::{
-    ItemRecoveryOverrides, ItemRecoverySnapshot, RecoveryConditionPayload, RecoveryEconomy,
-    with_item_recovery,
+    ItemRecovery, ItemRecoveryOverrides, ItemRecoverySnapshot, RecoveryConditionPayload,
+    RecoveryEconomy, with_item_recovery,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ResourceNumber,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ResourceNumber,
 };
-use p4kx_extraction::{DataForgeEntry, Language, SourceValueState};
+use p4kx_extraction::{DataForgeEntry, EvidenceMode, Language, SourceValueState};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -266,6 +267,83 @@ fn exact_recovery_scope_skips_an_unreadable_earlier_policy_and_an_outsider() -> 
             );
         },
     )?;
+    Ok(())
+}
+
+#[test]
+fn recovery_values_keep_the_readable_policy_and_its_referenced_notification() -> TestResult {
+    let (_folder, archive) = archive(&damaged_database(), true)?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    values.with_item_recovery(CatalogRecordSelection::All, None, |read| -> TestResult {
+        assert_eq!(
+            read.selection.unreadable_bodies,
+            [0],
+            "earlier unreadable policy"
+        );
+        let [row] = read.rows.as_slice() else {
+            return Err("one selected policy".into());
+        };
+        verify_policy_owner(row)?;
+        let params = row
+            .policy
+            .notification_params
+            .value()
+            .ok_or("notification parameters")?;
+        let reference = params.item_bricked_title.value().ok_or("recovery title")?;
+        let title = read
+            .game_text(reference)
+            .ok_or("reached recovery translation")?;
+        let english = title
+            .translations()
+            .value()
+            .and_then(|texts| texts.get("en"))
+            .ok_or("English title")?;
+        assert_eq!(
+            english.source_text.value().map(std::borrow::Cow::as_ref),
+            Some(TEXT),
+            "selected English notification"
+        );
+        assert_eq!(
+            english.source_text.origin().evidence_mode(),
+            EvidenceMode::ValuesOnly,
+            "unassessed translation"
+        );
+        Ok(())
+    })??;
+    values.with_item_recovery(CatalogRecordSelection::RecordIndex(1), None, |read| {
+        assert!(read.rows.is_empty(), "outside the entitlement policy path");
+        assert!(read.available_languages.is_empty(), "no selected policy");
+        assert!(
+            read.selection.unreadable_bodies.is_empty(),
+            "outside body stays closed"
+        );
+    })?;
+    Ok(())
+}
+
+fn verify_policy_owner(row: &ItemRecovery<'_>) -> TestResult {
+    assert_eq!(
+        row.economy.source.record_index().value(),
+        Some(&FIRST_READABLE_INDEX),
+        "first readable economy"
+    );
+    assert_eq!(
+        row.policy.owner_record_index.value(),
+        Some(&FIRST_READABLE_INDEX),
+        "same policy owner"
+    );
+    assert_eq!(
+        row.overrides.owner_record_index.value(),
+        Some(&FIRST_READABLE_INDEX),
+        "same override owner"
+    );
+    verify_overrides(&row.overrides)?;
     Ok(())
 }
 

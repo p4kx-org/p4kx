@@ -5,104 +5,145 @@ use p4kx_extraction::DecimalU64;
 
 use crate::catalog_read::original::{OriginalValueEdge, OriginalValueFact};
 use crate::mission_flow_owner::{FlowOwnerKind, MissionFlowOwnerRef};
+use crate::source_value_catalog::SourceValueRef;
 use crate::template_configuration::{
-    MissionPropertyConfiguration, MissionPropertyRef, PropertySelection,
+    DeclarationOutput, MissionPropertyConfiguration, MissionPropertyRef, PropertySelection,
 };
+use crate::template_objective_plan::TemplateObjectiveSelection;
 use crate::template_source_members::TemplateMembers;
 use crate::template_source_refs::DeclarationBinding;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(crate) fn read<'scope, 'read, 'source>(
     members: &TemplateMembers<'_, 'scope, 'read, 'source>,
-    objectives: &[crate::template_objective_plan::TemplateObjectiveSelection<
-        '_,
-        'scope,
-        'read,
-        'source,
-    >],
+    objectives: &[TemplateObjectiveSelection<'_, 'scope, 'read, 'source>],
     kind: FlowOwnerKind,
 ) -> Result<(Vec<MissionPropertyConfiguration>, Vec<MissionPropertyRef>), CatalogError> {
-    let mut rows = Vec::new();
-    let physical = MissionFlowOwnerRef::read(members.fields(), kind)?;
-    declarations(members, &physical, None, kind.properties(), true, &mut rows)?;
+    let output = if members.fields().collects_evidence() {
+        DeclarationOutput::Both
+    } else {
+        DeclarationOutput::Links
+    };
+    project(members, objectives, kind, output)
+}
+
+pub(crate) fn project<'scope, 'read, 'source>(
+    members: &TemplateMembers<'_, 'scope, 'read, 'source>,
+    objectives: &[TemplateObjectiveSelection<'_, 'scope, 'read, 'source>],
+    kind: FlowOwnerKind,
+    output: DeclarationOutput,
+) -> Result<(Vec<MissionPropertyConfiguration>, Vec<MissionPropertyRef>), CatalogError> {
+    let capacity = objectives.len().saturating_add(1);
+    let mut declarations = PropertyDeclarations {
+        owner: MissionFlowOwnerRef::read(members.fields(), kind)?,
+        output,
+        rows: Vec::with_capacity(if output.rows() { capacity } else { 0 }),
+        links: Vec::with_capacity(if output.links() { capacity } else { 0 }),
+    };
+    declarations.read(members, None, kind.properties(), true)?;
     for objective in objectives {
-        declarations(
+        declarations.read(
             members,
-            &physical,
             Some(objective.fact),
             "properties",
             objective.selected,
-            &mut rows,
         )?;
     }
-    let links = rows
-        .iter()
-        .map(|row| MissionPropertyRef {
-            owner: row.owner.clone(),
-            owner_objective: row.owner_objective,
-            declaration_index: row.declaration_index,
-        })
-        .collect();
-    Ok((rows, links))
+    Ok((declarations.rows, declarations.links))
 }
 
-fn declarations<'scope, 'read, 'source>(
-    members: &TemplateMembers<'_, 'scope, 'read, 'source>,
-    physical: &MissionFlowOwnerRef,
-    owner: Option<&OriginalValueFact<'scope, 'read, 'source>>,
-    name: &str,
-    selected_owner: bool,
-    rows: &mut Vec<MissionPropertyConfiguration>,
-) -> Result<(), CatalogError> {
-    let fields = members.fields();
-    let declarations = fields.declarations(owner, name)?;
-    if declarations.is_empty() {
-        rows.push(MissionPropertyConfiguration {
-            owner: physical.clone(),
-            owner_objective: owner.map(|fact| members.value_ref(fact)).transpose()?,
-            declaration_index: None,
-            declaration: DeclarationBinding::Absent {
+struct PropertyDeclarations {
+    owner: MissionFlowOwnerRef,
+    output: DeclarationOutput,
+    rows: Vec<MissionPropertyConfiguration>,
+    links: Vec<MissionPropertyRef>,
+}
+
+impl PropertyDeclarations {
+    fn read<'scope, 'read, 'source>(
+        &mut self,
+        members: &TemplateMembers<'_, 'scope, 'read, 'source>,
+        owner: Option<&OriginalValueFact<'scope, 'read, 'source>>,
+        name: &str,
+        selected_owner: bool,
+    ) -> Result<(), CatalogError> {
+        let fields = members.fields();
+        let declarations = fields.declarations(owner, name)?;
+        let objective_ref = || owner.map(|fact| members.value_ref(fact)).transpose();
+        if declarations.is_empty() {
+            let objective = objective_ref()?;
+            let binding = DeclarationBinding::Absent {
                 origin: fields.absent(owner)?,
-            },
-            selection: PropertySelection::Absent,
-            properties: Vec::new(),
-        });
-        return Ok(());
-    }
-    for (index, declaration) in declarations.into_iter().enumerate() {
-        let OriginalValueEdge::Field { ordinal } = declaration.edge() else {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        };
-        let values = if owner.is_some()
-            && matches!(declaration.value(), p4kx_extraction::Value::Struct(_))
-        {
-            vec![declaration]
-        } else {
-            fields.structs(declaration)?
-        };
-        let properties = values
-            .into_iter()
-            .map(|fact| members.value_ref(fact))
-            .collect::<Result<Vec<_>, _>>()?;
-        let selection = if !selected_owner {
-            PropertySelection::ShadowedObjective
-        } else if index != 0 {
-            PropertySelection::ShadowedDeclaration
-        } else if properties.is_empty() {
-            PropertySelection::NoStruct
-        } else {
-            PropertySelection::Selected
-        };
-        rows.push(MissionPropertyConfiguration {
-            owner: physical.clone(),
-            owner_objective: owner.map(|fact| members.value_ref(fact)).transpose()?,
-            declaration_index: Some(DecimalU64::new(ordinal)),
-            declaration: DeclarationBinding::Present {
+            };
+            self.push(
+                objective,
+                None,
+                binding,
+                PropertySelection::Absent,
+                Vec::new(),
+            );
+            return Ok(());
+        }
+        for (index, declaration) in declarations.into_iter().enumerate() {
+            let OriginalValueEdge::Field { ordinal } = declaration.edge() else {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            };
+            let values = if owner.is_some()
+                && matches!(declaration.value(), p4kx_extraction::Value::Struct(_))
+            {
+                vec![declaration]
+            } else {
+                fields.structs(declaration)?
+            };
+            let empty = values.is_empty();
+            let properties = self
+                .output
+                .references(values.into_iter().map(|fact| members.value_ref(fact)))?;
+            let selection = match (selected_owner, index, empty) {
+                (false, _, _) => PropertySelection::ShadowedObjective,
+                (true, 0, true) => PropertySelection::NoStruct,
+                (true, 0, false) => PropertySelection::Selected,
+                (true, _, _) => PropertySelection::ShadowedDeclaration,
+            };
+            let objective = objective_ref()?;
+            let binding = DeclarationBinding::Present {
                 field: members.field_ref(declaration)?,
-            },
-            selection,
-            properties,
-        });
+            };
+            self.push(
+                objective,
+                Some(DecimalU64::new(ordinal)),
+                binding,
+                selection,
+                properties,
+            );
+        }
+        Ok(())
     }
-    Ok(())
+
+    fn push(
+        &mut self,
+        owner_objective: Option<SourceValueRef>,
+        declaration_index: Option<DecimalU64>,
+        declaration: DeclarationBinding,
+        selection: PropertySelection,
+        properties: Vec<SourceValueRef>,
+    ) {
+        if self.output.rows() {
+            self.rows.push(MissionPropertyConfiguration {
+                owner: self.owner.clone(),
+                owner_objective,
+                declaration_index,
+                declaration,
+                selection,
+                properties,
+            });
+        }
+        if self.output.links() {
+            self.links.push(MissionPropertyRef {
+                owner: self.owner.clone(),
+                owner_objective,
+                declaration_index,
+            });
+        }
+    }
 }

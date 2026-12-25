@@ -205,15 +205,13 @@ pub(super) fn attribute<T>(
             &[position, value.origin()],
         )?,
         (Some(first), Some(second)) => {
-            let origins: Vec<_> = std::iter::once(position)
-                .chain(
-                    [first, second]
-                        .into_iter()
-                        .chain(declarations)
-                        .map(SourcedValue::origin),
-                )
-                .collect();
-            sources.value_with_origins(SourceValue::Invalid, &origins)?
+            let origins = std::iter::once(position).chain(
+                [first, second]
+                    .into_iter()
+                    .chain(declarations)
+                    .map(SourcedValue::origin),
+            );
+            xml.invalid_declaration(origins)?
         }
     };
     Ok(value)

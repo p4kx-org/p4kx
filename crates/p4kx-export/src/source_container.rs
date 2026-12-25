@@ -44,10 +44,10 @@ impl<'source> SourceContainer<'source> {
                         true,
                     )?
                     .into_cell(sources),
-                fields: Vec::new(),
+                fields: Vec::with_capacity(source.fields().len()),
             },
-            Value::Array(_) => Contents::Array {
-                elements: Vec::new(),
+            Value::Array(elements) => Contents::Array {
+                elements: Vec::with_capacity(elements.len()),
             },
             _ => return Ok(None),
         };

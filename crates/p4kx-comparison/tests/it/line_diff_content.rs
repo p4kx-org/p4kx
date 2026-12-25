@@ -5,8 +5,8 @@
 
 use crate::common::{TestResult, pair, rendered};
 use p4kx_comparison::{
-    DEFAULT_CONTEXT, DiffBody, Encoding, LineDiffError, LineKind, MAX_DIFF_LEN, MAX_DIFF_LINES,
-    NotText, Signature, line_diff,
+    CancelToken, DEFAULT_CONTEXT, DiffBody, Encoding, LineDiffError, LineKind, MAX_DIFF_LEN,
+    MAX_DIFF_LINES, NotText, Signature, line_diff,
 };
 use p4kx_testkit::{CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 
@@ -31,6 +31,24 @@ fn cryxml_entries_are_converted_to_xml_before_diffing() -> TestResult {
     )?;
 
     let diff = line_diff(&old, &new, "Data\\vehicle.xml", DEFAULT_CONTEXT)?;
+    let values =
+        p4kx_comparison::line_diff_values(&old, &new, "Data/vehicle.xml", DEFAULT_CONTEXT, None)?;
+    assert_eq!(diff.values(), &values, "same inputs, encodings and hunks");
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert!(
+        matches!(
+            p4kx_comparison::line_diff_values(
+                &old,
+                &new,
+                "Data/vehicle.xml",
+                DEFAULT_CONTEXT,
+                Some(&cancel)
+            ),
+            Err(LineDiffError::Cancelled)
+        ),
+        "unassessed reads honour cancellation"
+    );
 
     assert_eq!(
         (diff.old_encoding(), diff.new_encoding()),
@@ -205,15 +223,17 @@ fn data_shorter_than_its_stated_size_is_an_error() -> TestResult {
         vec![TestEntry::stored("a.txt", "abc")],
     )?;
 
-    let error = line_diff(&old, &new, "a.txt", DEFAULT_CONTEXT);
-
-    assert!(
-        matches!(
-            error,
-            Err(LineDiffError::SizeMismatch { .. } | LineDiffError::Read { .. })
-        ),
-        "typed error: {error:?}"
-    );
+    let checked = line_diff(&old, &new, "a.txt", DEFAULT_CONTEXT);
+    let values = p4kx_comparison::line_diff_values(&old, &new, "a.txt", DEFAULT_CONTEXT, None);
+    for result in [checked.map(|_| ()), values.map(|_| ())] {
+        assert!(
+            matches!(
+                result,
+                Err(LineDiffError::SizeMismatch { .. } | LineDiffError::Read { .. })
+            ),
+            "expected a size or read failure, got {result:?}"
+        );
+    }
     Ok(())
 }
 
@@ -276,6 +296,11 @@ fn corrupt_cryxml_is_an_error() -> TestResult {
     )?;
 
     let error = line_diff(&old, &new, "v.xml", DEFAULT_CONTEXT);
+    let values = p4kx_comparison::line_diff_values(&old, &new, "v.xml", DEFAULT_CONTEXT, None);
+    assert!(
+        matches!(values, Err(LineDiffError::CryXml { ref path, .. }) if path == "v.xml"),
+        "values-only conversion failure: {values:?}"
+    );
 
     assert!(
         matches!(error, Err(LineDiffError::CryXml { ref path, .. }) if path == "v.xml"),

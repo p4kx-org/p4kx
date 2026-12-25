@@ -2,15 +2,18 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use p4kx_archive::{Archive, SourceEncryption};
 use p4kx_dataforge::{DataForge, Record, RecordTree, TreeBuilder};
+use p4kx_extraction::CancelToken;
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout};
 
 use crate::{
-    ArchiveFiles, Entities, LoadoutDocumentKind, LoadoutError, LoadoutReadEvent,
-    LoadoutReadObserver, LoadoutRequest, LoadoutResolver, ValueOrigin, VehicleImplementation,
+    ArchiveFiles, Entities, LoadoutDocumentKind, LoadoutError, LoadoutFileError, LoadoutFiles,
+    LoadoutReadEvent, LoadoutReadObserver, LoadoutRequest, LoadoutResolver, ValueOrigin,
+    VehicleImplementation,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -186,6 +189,85 @@ fn verify_declaration(
             "the selected Entry retains its encryption"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn uncached_vehicle_values_require_the_exact_tree_and_apply_its_patch() -> TestResult {
+    let (_dir, archive) = archive(Some(PATCH_DOCUMENT))?;
+    let files = ArchiveFiles::new(&archive).with_verified_entries();
+    let data = database();
+    let forge = DataForge::open(&data)?;
+    let owner = forge.record(0).ok_or("physical owner")?;
+    let alias = forge.record(1).ok_or("same-GUID alias")?;
+    let tree = owner.tree()?;
+    assert!(
+        matches!(
+            VehicleImplementation::read_comparison_tree(&forge, &alias, &tree, &files, None),
+            Err(LoadoutError::UnreadableRecord { .. })
+        ),
+        "same GUID cannot substitute another Record's tree"
+    );
+    let vehicle = VehicleImplementation::read_comparison_tree(&forge, &owner, &tree, &files, None)?
+        .ok_or("configured implementation")?;
+    assert!(vehicle.structure_evidence().is_none(), "no XML evidence");
+    assert_eq!(
+        vehicle
+            .item_port("paint")
+            .ok_or("patched port")?
+            .required_tags(),
+        "scoped",
+        "applied patch"
+    );
+    assert!(
+        vehicle.complete_structure_digest().is_ok(),
+        "complete implementation"
+    );
+    Ok(())
+}
+
+struct StopAfterBase {
+    cancel: CancelToken,
+    reads: AtomicUsize,
+}
+
+impl LoadoutFiles for StopAfterBase {
+    fn read(&self, path: &str) -> Result<Vec<u8>, LoadoutFileError> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        if path.eq_ignore_ascii_case(BASE) {
+            self.cancel.cancel();
+            return Ok(DEFINITION.to_vec());
+        }
+        Err(LoadoutFileError::NotFound)
+    }
+}
+
+#[test]
+fn cancelled_comparison_does_not_read_the_selected_patch() -> TestResult {
+    let files = StopAfterBase {
+        cancel: CancelToken::new(),
+        reads: AtomicUsize::new(0),
+    };
+    let data = database();
+    let forge = DataForge::open(&data)?;
+    let owner = forge.record(0).ok_or("physical owner")?;
+    let tree = owner.tree()?;
+    let result = VehicleImplementation::read_comparison_tree(
+        &forge,
+        &owner,
+        &tree,
+        &files,
+        Some(&files.cancel),
+    );
+    assert!(
+        matches!(result, Err(LoadoutError::ObservationStopped)),
+        "stopped before the digest"
+    );
+    assert_eq!(
+        files.reads.load(Ordering::Relaxed),
+        1,
+        "only the base was read"
+    );
     Ok(())
 }
 

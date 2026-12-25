@@ -10,6 +10,16 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
+super::record_query::values!(
+    rows::Definitions,
+    super::ItemDefinition<'_>,
+    with_item_definitions,
+);
+
+#[cfg(test)]
+#[path = "equipment_item_values_tests.rs"]
+mod tests;
+
 /// Supplies selected original Item definitions with their authored presentation and physical fields.
 /// Publish consumer-owned changes only after success and coverage checks.
 ///

@@ -6,7 +6,7 @@
 use p4kx_assembly::{SocArchiveMember, SocCaptureError, SocMemberError};
 use p4kx_extraction::cryxml::{SourceDocument, SourceElement, SourceReadError, SourceReadOptions};
 use p4kx_extraction::model::SocContainerDescriptorError;
-use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, SourceEncryption};
+use p4kx_extraction::{Archive, ArchiveError, CancelToken, Entry, EntryOrigin, ObservedEntry};
 use thiserror::Error;
 
 use crate::CatalogError;
@@ -60,16 +60,25 @@ pub enum AssetReadError {
     Root(String),
 }
 
-pub(super) fn payload(
+pub(super) fn verified_payload(
     archive: &Archive,
     entry: &Entry,
     cancel: Option<&CancelToken>,
-) -> Result<(SourceEncryption, Vec<u8>), AssetReadError> {
+) -> Result<(EntryOrigin, Vec<u8>), AssetReadError> {
+    verified_payload_with(archive, entry, cancel, |member| member.snapshot())
+}
+
+pub(super) fn verified_payload_with<T>(
+    archive: &Archive,
+    entry: &Entry,
+    cancel: Option<&CancelToken>,
+    project: impl FnOnce(ObservedEntry<'_>) -> T,
+) -> Result<(T, Vec<u8>), AssetReadError> {
     catalog_query_session::checkpoint(cancel)?;
     if entry.uncompressed_size() > crate::starmap_read::MAX_XML_LEN {
         return Err(AssetReadError::Limit(entry.path().to_owned()));
     }
-    let member = SocArchiveMember::read(archive, entry, || {
+    let (origin, bytes) = SocArchiveMember::read_with_origin(archive, entry, project, || {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             Err(SocCaptureError::Cancelled)
         } else {
@@ -80,12 +89,11 @@ pub(super) fn payload(
         SocCaptureError::Cancelled => CatalogError::Cancelled,
         other => CatalogError::from(other),
     })?;
-    let (origin, bytes) = member.into_parts();
     let bytes = bytes.map_err(|source| AssetReadError::Read {
         path: entry.path().to_owned(),
         source,
     })?;
-    Ok((origin.encryption(), bytes))
+    Ok((origin, bytes))
 }
 
 pub(super) fn children<'doc>(

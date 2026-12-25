@@ -12,7 +12,7 @@ use crate::{CatalogError, Kind};
 
 use super::ReadMode;
 use super::fault::Fault;
-use super::projection::{self, Piece, ProjectError};
+use super::projection::{self, Evidence, Piece, ProjectError};
 use super::read::Tracked;
 use super::selection::{Action, Selection};
 
@@ -48,19 +48,13 @@ fn read_selected_projection<'source>(
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
 ) -> Result<Option<Piece<'source>>, ProjectError> {
-    let projected = projection::project(selected.action, tree, cancel)?;
+    let mut notes = Vec::new();
+    let piece = projection::project(selected.action, tree, cancel, Evidence::Checked(&mut notes))?;
     if let Some(kind) = selected.action.kind() {
-        crate::source_projection_notes::record(
-            kind,
-            selected.role,
-            admission,
-            tree,
-            projected.notes,
-            ledger,
-        )
-        .map_err(ProjectError::Catalog)?;
+        crate::source_projection_notes::record(kind, selected.role, admission, tree, notes, ledger)
+            .map_err(ProjectError::Catalog)?;
     }
-    Ok(projected.piece)
+    Ok(piece)
 }
 
 pub(super) fn tree<'f>(

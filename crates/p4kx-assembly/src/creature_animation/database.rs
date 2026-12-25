@@ -6,7 +6,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use p4kx_extraction::{EntryOrigin, SourceLocation};
+use p4kx_extraction::{EntryOrigin, EvidenceMode, SourceLocation};
+
+use super::files;
 
 use crate::loadout_xml::{AttributeNamespaces, Node, Scope};
 use crate::markup::{self, Budget, Element};
@@ -98,14 +100,26 @@ pub(super) enum DatabaseProblem {
 ///
 /// Returns why the database at `path` itself cannot be read; a nested database that cannot be read
 /// is listed in [`Clips::unread`], and what a limit dropped in [`Clips::truncated`].
-pub(super) fn clips(models: &dyn ModelProvider, path: &str) -> Result<Clips, DatabaseProblem> {
+pub(super) fn clips(
+    models: &impl ModelProvider,
+    mode: EvidenceMode,
+    path: &str,
+) -> Result<Clips, DatabaseProblem> {
     let mut clips = Clips::default();
     let mut seen_names = HashSet::new();
     let mut seen_files: HashSet<String> = HashSet::from([key(path)]);
-    let mut queue = vec![(path.to_owned(), Route::Root)];
+    let route = (mode == EvidenceMode::Checked).then_some(Route::Root);
+    let mut queue = vec![(path.to_owned(), route)];
     let (mut next, mut databases_dropped, mut names_dropped) = (0, false, false);
     while let Some((file, route)) = queue.get(next).cloned() {
-        let nested = match read(models, &file, &route, &mut clips, &mut seen_names) {
+        let nested = match read(
+            models,
+            &file,
+            mode,
+            route.as_ref(),
+            &mut clips,
+            &mut seen_names,
+        ) {
             Ok(found) => {
                 names_dropped |= found.names_dropped;
                 found.databases
@@ -121,13 +135,13 @@ pub(super) fn clips(models: &dyn ModelProvider, path: &str) -> Result<Clips, Dat
                 continue;
             }
             if queue.len() < MAX_DATABASES {
-                queue.push((
-                    file,
+                let nested = route.as_ref().map(|parent| {
                     Route::Nested(Arc::new(NestedRoute {
-                        parent: route.clone(),
+                        parent: parent.clone(),
                         selector,
-                    })),
-                ));
+                    }))
+                });
+                queue.push((file, nested));
             } else {
                 databases_dropped = true;
             }
@@ -159,13 +173,14 @@ fn describe(problem: &DatabaseProblem) -> String {
 }
 
 fn read(
-    models: &dyn ModelProvider,
+    models: &impl ModelProvider,
     path: &str,
-    route: &Route,
+    mode: EvidenceMode,
+    route: Option<&Route>,
     output: &mut Clips,
     seen: &mut HashSet<String>,
 ) -> Result<Found, DatabaseProblem> {
-    let (origin, bytes) = models.file_observed(path, MAX_DATABASE_BYTES);
+    let (origin, bytes) = files::read(models, path, MAX_DATABASE_BYTES, mode);
     let bytes = bytes.map_err(|failure| match failure {
         ModelFailure::Missing => DatabaseProblem::Missing,
         other => DatabaseProblem::Unreadable(other.to_string()),
@@ -176,8 +191,7 @@ fn read(
             &root,
             original,
             scope,
-            origin.as_ref(),
-            route,
+            origin.as_ref().zip(route),
             output,
             seen,
         ))
@@ -194,8 +208,7 @@ fn collect(
     root: &Element,
     original: Node<'_, '_>,
     scope: &Scope<'_, '_>,
-    origin: Option<&EntryOrigin>,
-    route: &Route,
+    observed: Option<(&EntryOrigin, &Route)>,
     output: &mut Clips,
     seen: &mut HashSet<String>,
 ) -> Found {
@@ -203,23 +216,25 @@ fn collect(
         databases: Vec::new(),
         names_dropped: false,
     };
-    let mut stack = vec![(root, original)];
+    let mut stack = vec![(root, observed.map(|_| original))];
     while let Some((element, source)) = stack.pop() {
         if element.name.eq_ignore_ascii_case("Animation")
             && let Some(name) = element.attribute("name").filter(|name| !name.is_empty())
         {
             if admit_name(name, output, seen) {
-                if let Some(SelectorOrigin { input, position }) =
-                    selector_origin(origin, scope, source, "name")
-                {
-                    output.selectors.push(NameSelector {
-                        name: name.to_owned(),
-                        input,
-                        position,
-                        route: route.clone(),
-                    });
-                } else if origin.is_some() {
-                    output.unpositioned_selectors = true;
+                if let Some(((input, route), node)) = observed.zip(source) {
+                    if let Some(SelectorOrigin { input, position }) =
+                        selector_origin(input, scope, node, "name")
+                    {
+                        output.selectors.push(NameSelector {
+                            name: name.to_owned(),
+                            input,
+                            position,
+                            route: route.clone(),
+                        });
+                    } else {
+                        output.unpositioned_selectors = true;
+                    }
                 }
             } else {
                 found.names_dropped = true;
@@ -230,10 +245,17 @@ fn collect(
         {
             found.databases.push((
                 file.to_owned(),
-                selector_origin(origin, scope, source, "File"),
+                observed
+                    .zip(source)
+                    .and_then(|((input, _), node)| selector_origin(input, scope, node, "File")),
             ));
         }
-        stack.extend(element.children.iter().zip(source.children()).rev());
+        if let Some(source) = source {
+            let children = source.children().into_iter().map(Some);
+            stack.extend(element.children.iter().zip(children).rev());
+        } else {
+            stack.extend(element.children.iter().rev().map(|child| (child, None)));
+        }
     }
     found
 }
@@ -250,152 +272,17 @@ fn admit_name(name: &str, output: &mut Clips, seen: &mut HashSet<String>) -> boo
 }
 
 fn selector_origin(
-    origin: Option<&EntryOrigin>,
+    origin: &EntryOrigin,
     scope: &Scope<'_, '_>,
     source: Node<'_, '_>,
     field: &str,
 ) -> Option<SelectorOrigin> {
     Some(SelectorOrigin {
-        input: origin?.clone(),
+        input: origin.clone(),
         position: NAMESPACES.location(&scope.attribute_ascii_position(source, field)?, field)?,
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ProvidedModel;
-
-    struct Files(Vec<(String, String)>);
-
-    fn files(list: &[(&str, &str)]) -> Files {
-        Files(
-            list.iter()
-                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
-                .collect(),
-        )
-    }
-
-    impl ModelProvider for Files {
-        fn model(&self, _: &str, _: u32) -> Result<ProvidedModel, ModelFailure> {
-            Err(ModelFailure::Missing)
-        }
-
-        fn library(&self, _: &str, _: &str) -> p4kx_model::MaterialStatus {
-            p4kx_model::MaterialStatus::Unnamed
-        }
-
-        fn file(&self, path: &str, _: u64) -> Result<Vec<u8>, ModelFailure> {
-            self.0
-                .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(path))
-                .map(|(_, text)| text.as_bytes().to_vec())
-                .ok_or(ModelFailure::Missing)
-        }
-    }
-
-    const ROOT: &str = r#"<AnimDB>
-        <SubADBs><SubADB File="Animations/sub.adb"/><SubADB File="animations\gone.adb"/></SubADBs>
-        <FragmentList>
-          <Idle><Fragment><AnimLayer><Animation name="idle_01"/></AnimLayer></Fragment>
-                <Fragment><AnimLayer><Animation name="IDLE_01"/><Animation name="walk"/></AnimLayer></Fragment></Idle>
-        </FragmentList></AnimDB>"#;
-
-    #[test]
-    fn names_are_listed_once_in_order_of_use_with_those_of_nested_databases_after() {
-        let files = files(&[
-            ("a.adb", ROOT),
-            (
-                "Animations/sub.adb",
-                r#"<AnimDB><FragmentList><X><Fragment><AnimLayer><Animation name="walk"/><Animation name="roar"/></AnimLayer></Fragment></X></FragmentList></AnimDB>"#,
-            ),
-        ]);
-
-        let clips = clips(&files, "a.adb").expect("clips");
-
-        assert_eq!(clips.names, ["idle_01", "walk", "roar"]);
-        assert_eq!(clips.unread.len(), 1);
-        assert_eq!(clips.unread[0].0, "animations\\gone.adb");
-        assert_eq!(clips.truncated, Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_database_that_names_itself_is_read_once() {
-        let files = files(&[(
-            "a.adb",
-            r#"<AnimDB><SubADBs><SubADB File="A.adb"/></SubADBs></AnimDB>"#,
-        )]);
-
-        let clips = clips(&files, "a.adb").expect("clips");
-
-        assert_eq!(clips, Clips::default());
-    }
-
-    #[test]
-    fn two_databases_that_name_each_other_are_each_read_once() {
-        let files = files(&[
-            (
-                "a.adb",
-                r#"<AnimDB><SubADBs><SubADB File="b.adb"/></SubADBs><X><Animation name="one"/></X></AnimDB>"#,
-            ),
-            (
-                "b.adb",
-                r#"<AnimDB><SubADBs><SubADB File="a.adb"/></SubADBs><X><Animation name="two"/></X></AnimDB>"#,
-            ),
-        ]);
-
-        let clips = clips(&files, "a.adb").expect("clips");
-
-        assert_eq!(clips.names, ["one", "two"]);
-        assert_eq!(clips.unread, []);
-        assert_eq!(clips.truncated, Vec::<String>::new());
-    }
-
-    #[test]
-    fn databases_beyond_the_limit_are_left_out_and_reported() {
-        let nested: Vec<String> = (0..=MAX_DATABASES)
-            .map(|at| format!(r#"<SubADB File="sub{at}.adb"/>"#))
-            .collect();
-        let root = format!("<AnimDB><SubADBs>{}</SubADBs></AnimDB>", nested.concat());
-        let files = Files(vec![("a.adb".to_owned(), root)]);
-
-        let clips = clips(&files, "a.adb").expect("clips");
-
-        assert_eq!(
-            clips.unread.len(),
-            MAX_DATABASES - 1,
-            "the root is read too"
-        );
-        assert_eq!(clips.truncated.len(), 1, "{:?}", clips.truncated);
-        assert!(clips.truncated[0].contains("animation databases"));
-    }
-
-    #[test]
-    fn names_beyond_the_limit_are_left_out_and_reported() {
-        let names: Vec<String> = (0..=MAX_NAMES)
-            .map(|at| format!(r#"<Animation name="clip{at}"/>"#))
-            .collect();
-        let root = format!("<AnimDB><X>{}</X></AnimDB>", names.concat());
-        let files = Files(vec![("a.adb".to_owned(), root)]);
-
-        let clips = clips(&files, "a.adb").expect("clips");
-
-        assert_eq!(clips.names.len(), MAX_NAMES);
-        assert_eq!(clips.truncated.len(), 1, "{:?}", clips.truncated);
-        assert!(clips.truncated[0].contains("animation names"));
-    }
-
-    #[test]
-    fn a_missing_or_unreadable_root_database_is_a_problem() {
-        let files = files(&[("bad.adb", "not xml")]);
-
-        assert_eq!(
-            clips(&files, "none.adb").expect_err("missing"),
-            DatabaseProblem::Missing
-        );
-        assert!(matches!(
-            clips(&files, "bad.adb").expect_err("unreadable"),
-            DatabaseProblem::Unreadable(_)
-        ));
-    }
-}
+#[path = "database_tests.rs"]
+mod tests;

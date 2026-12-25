@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
 
-use super::BlueprintPoolSnapshot;
 use super::pool_read::{self, Query};
+use super::{BlueprintPoolSnapshot, BlueprintPoolValues};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    ValuesOnly,
 };
 
 /// Supplies Blueprint pools and authored name keys without reading locales or Blueprint dependencies.
@@ -112,6 +113,54 @@ impl ParsedCatalogQueries<'_> {
                 cancel,
             }
             .run(None, inspect)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies the selected pools and original name keys without opening locales or assessing sources.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_blueprint_pools<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(BlueprintPoolValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.pool_values(selection, &[], cancel, inspect)
+    }
+
+    /// Supplies the selected pools and localized names without assessing sources.
+    ///
+    /// # Errors
+    /// Returns input, localization, Archive-change or cancellation errors.
+    pub fn with_localized_blueprint_pools<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(BlueprintPoolValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.pool_values(selection, self.parsed.languages(), cancel, inspect)
+    }
+
+    fn pool_values<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        languages: &[Language],
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(BlueprintPoolValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            Query {
+                archive,
+                entry,
+                forge,
+                selection,
+                languages,
+                cancel,
+            }
+            .values(inspect)
         })
     }
 }

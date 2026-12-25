@@ -159,6 +159,7 @@ impl<'source> InteractionConfiguration<'source> {
         projection: &CatalogProjection<'_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
+        let source = source.with_arenas(projection.arenas);
         let (fields, projected) = match kind {
             InteractionKind::Interactable => {
                 let field = source.declared_class_to(

@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeEntry, Record, RecordTree, SourceInventory,
-    TreeBuilder,
+    Archive, ArchiveWatch, DataForge, DataForgeEntry, FieldPathPool, Record, RecordTree,
+    SourceInventory, TreeBuilder,
 };
 use rayon::prelude::*;
 
@@ -20,13 +20,19 @@ use crate::playability_rules::{Evidence, ShipDependencies};
 use crate::record_observation::RecordObservation;
 use crate::ship_base::{ShipBase, ShipBaseError, ShipBaseEvidence, ShipBaseOptions};
 use crate::ship_pool::ShipPool;
-use crate::{
-    CatalogError, CatalogFailure, CatalogPhase, CatalogProgress, ExportAccountingError, Kind,
-};
+use crate::{CatalogError, CatalogFailure, ExportAccountingError, Kind};
 
 #[cfg(test)]
 #[path = "build_standalone_ships_tests.rs"]
 mod tests;
+
+// Each active reader retains its own XML and lookup evidence across batches.
+const MAX_FLEET_READERS: usize = 2;
+
+#[must_use]
+fn batch_width() -> usize {
+    rayon::current_num_threads().min(MAX_FLEET_READERS)
+}
 
 pub(crate) struct ObservedShips {
     pub(crate) rows: Vec<(ShipBase, ShipBaseEvidence)>,
@@ -48,13 +54,13 @@ pub(crate) fn read<'source>(
 
     let files = ArchiveFiles::new(archive);
     let pool = ShipPool::for_standalone(Arc::new(Entities::new(forge)), &files);
-    let reader = Reader {
+    let (rows, failures) = Reader {
         input: &input,
         pool: &pool,
-
         options,
-    };
-    let (rows, failures) = reader.read(records)?;
+    }
+    .read(records)?;
+    drop(pool);
     let provenance = origins.uses.finish_with(|| checkpoint(options.cancel))?;
     watch.check().map_err(CatalogError::from)?;
     Ok(ObservedShips {
@@ -94,10 +100,11 @@ impl<'source> Reader<'_, 'source> {
         records: &[Record<'source>],
     ) -> Result<(Vec<Row>, Vec<CatalogFailure>), ShipBaseError> {
         let mut dependencies = ShipDependencies::new(self.input);
+        let mut paths = FieldPathPool::default();
         let done = AtomicUsize::new(0);
         let mut rows = Vec::new();
         let mut failures = Vec::new();
-        for batch in records.chunks(rayon::current_num_threads()) {
+        for batch in records.chunks(batch_width()) {
             let trees = prepare_trees(batch, self.options)?;
             dependencies.prepare(
                 trees.iter().filter_map(|tree| tree.as_ref().ok()),
@@ -113,23 +120,25 @@ impl<'source> Reader<'_, 'source> {
                         Ok(tree) => self.read_owner(record, &tree, evidence),
                         Err(failure) => Ok(Err(failure)),
                     };
-                    let finished = done.fetch_add(1, Ordering::Relaxed).saturating_add(1);
-                    if let Some(progress) = self.options.progress {
-                        progress(CatalogProgress {
-                            phase: CatalogPhase::Records,
-                            records_done: finished,
-                            records_total: records.len(),
-                        });
-                    }
+                    self.options.record_done(&done, records.len());
                     result
                 })
                 .collect();
             for read in reads {
                 match read? {
-                    Ok(row) => rows.push(row),
+                    Ok((base, mut evidence)) => {
+                        if records.len() > 1 {
+                            evidence.compact_paths(&mut paths);
+                        }
+                        rows.push((base, evidence));
+                    }
                     Err(failure) => failures.push(failure),
                 }
             }
+            self.input
+                .origins()
+                .uses
+                .compact_record_use_batch(|| checkpoint(self.options.cancel))?;
         }
         Ok((rows, failures))
     }

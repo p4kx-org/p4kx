@@ -122,7 +122,7 @@ impl Projector for Resources {
     ) -> Result<(Self::Row<'source>, Vec<FieldError>), CatalogError> {
         let read =
             resource_read::read_with_memberships(tree, projection, admission, cancel, || {
-                dependencies.memberships(tree.guid(), projection.original(), cancel)
+                dependencies.memberships(tree, projection.original(), cancel)
             })?;
         Ok((read.value.data, read.notes))
     }

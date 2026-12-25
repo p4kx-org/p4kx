@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, Guid, RecordTree};
+use p4kx_extraction::{CancelToken, EvidenceMode, Guid, RecordTree};
 
 use super::{
     CatalogRecordSelection, ManufacturerDefinition, ManufacturerSnapshot, ParsedCatalogQueries,
-    with_parsed,
 };
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
@@ -23,6 +22,15 @@ pub struct ManufacturerName {
     pub guid: Guid,
     /// Full name in the snapshot's public-name table.
     pub name: Option<PublicNameRef>,
+    evidence_mode: EvidenceMode,
+}
+
+impl ManufacturerName {
+    /// Returns the evidence mode of the read that supplied this physical identity.
+    #[must_use]
+    pub const fn evidence_mode(&self) -> EvidenceMode {
+        self.evidence_mode
+    }
 }
 
 /// Manufacturer identities with only the referenced full public names.
@@ -40,17 +48,7 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ManufacturerNameSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed::<Names, T>(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        super::with_parsed::<Names, T>(self, selection, cancel, inspect)
     }
 }
 
@@ -66,7 +64,7 @@ pub(super) trait View {
 }
 
 pub(super) struct Definitions;
-struct Names;
+pub(super) struct Names;
 
 impl View for Definitions {
     type Row<'source> = ManufacturerDefinition<'source>;
@@ -100,6 +98,7 @@ impl View for Names {
                 record_index: tree.record_index(),
                 guid: tree.guid(),
                 name: decoded.value,
+                evidence_mode: projection.origins().uses.evidence_mode(),
             },
             notes: decoded.notes,
         })

@@ -10,7 +10,7 @@ use crate::source_fields::{FieldError, Fields};
 pub(crate) fn read<'source>(
     source: &StructValue<'source>,
     path: &str,
-    notes: &mut Vec<FieldError>,
+    notes: Option<&mut Vec<FieldError>>,
 ) -> Result<QualityCurve<'source>, FieldError> {
     let fields = Fields::new(source, path);
     let (min, max, mean, stddev) = match source.type_name() {

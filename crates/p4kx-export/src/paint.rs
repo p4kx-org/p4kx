@@ -24,7 +24,7 @@ mod matching;
 
 pub use appearance::{PaintAppearance, PaintPaletteSlot};
 pub(crate) use links::{PaintLink, ProjectedPaint, link_origin};
-pub(crate) use matching::{PaintOwner, PaintRequirements, ShipPaintMatches};
+pub(crate) use matching::{PaintOwner, PaintRequirements, PaintValueMatches, ShipPaintMatches};
 
 const PAINT_TYPE: &str = "Paints";
 

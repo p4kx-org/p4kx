@@ -131,6 +131,16 @@ fn an_intact_tall_record_retains_its_actual_outer_directory() -> TestResult {
         1,
         "the intact original record is readable"
     );
+    let entry = archive.entries().first().ok_or("intact ZIP record")?;
+    assert_eq!(
+        entry.metadata().record_range().len(),
+        u64::try_from(CENTRAL_LEN + 3 * MAX_FIELD_LEN)?,
+        "the compact coordinates cover the maximum name, extra field and comment"
+    );
+    assert!(
+        format!("{entry:?}").ends_with("local_header: true, installed_bytes: None }"),
+        "ZIP diagnostics distinguish an absent installation counter from a stored zero"
+    );
     assert!(
         archive.issues().is_empty(),
         "a late comment signature does not force recovery"

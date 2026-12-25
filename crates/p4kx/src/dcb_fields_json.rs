@@ -21,8 +21,7 @@ pub(crate) fn write(
     out: &mut impl Write,
     archive: &Path,
     listing: &Listing<'_>,
-    report: &FieldStatisticsReport<'_>,
-    displayed: &FieldStatisticsAddressedOrigins,
+    origins: Option<(&FieldStatisticsReport<'_>, &FieldStatisticsAddressedOrigins)>,
 ) -> io::Result<()> {
     let result = ResultJson {
         archive: json::path(archive),
@@ -36,13 +35,24 @@ pub(crate) fn write(
             .iter()
             .map(|field| FieldJson::of(field))
             .collect(),
-        field_origins: &displayed.fields,
-        proof: (report.inventory.provenance_mode() == ProvenanceMode::Full).then(|| ProofJson {
-            provenance: &report.inventory,
-            source_proof: SourceProof::of(report, displayed),
-        }),
     };
-    serde_json::to_writer(&mut *out, &result)?;
+    if let Some((report, displayed)) = origins {
+        serde_json::to_writer(
+            &mut *out,
+            &Observed {
+                data: result,
+                field_origins: &displayed.fields,
+                proof: (report.inventory.provenance_mode() == ProvenanceMode::Full).then(|| {
+                    ProofJson {
+                        provenance: &report.inventory,
+                        source_proof: SourceProof::of(report, displayed),
+                    }
+                }),
+            },
+        )?;
+    } else {
+        serde_json::to_writer(&mut *out, &json::Unassessed::new(result))?;
+    }
     writeln!(out)
 }
 
@@ -55,6 +65,12 @@ struct ResultJson<'a> {
     max_distinct: usize,
     field_count: usize,
     fields: Vec<FieldJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct Observed<'a> {
+    #[serde(flatten)]
+    data: ResultJson<'a>,
     #[serde(rename = "fieldOrigins")]
     field_origins: &'a FieldOrigins,
     #[serde(flatten)]

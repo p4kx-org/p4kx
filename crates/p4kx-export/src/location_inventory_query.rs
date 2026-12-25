@@ -1,19 +1,41 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, SourceInventory};
+use p4kx_extraction::{
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, EvidenceStatus, SourceInventory,
+    SourceUses,
+};
 
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::Plan;
+use crate::catalog_queries::unlocalized_record_query::plan::{self, Plan};
+use crate::catalog_queries::values_only::Batch;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, ValueSelection, ValuesOnly,
 };
-use crate::catalog_query_session::checkpoint;
+use crate::catalog_query_session;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::location_inventory_definition::{self as definition, LocationInventory};
-use crate::record_observation::RecordObservation;
+
+/// Inventory declarations and observed selection failures without an assessment of origins.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct LocationInventoryValues<'source> {
+    /// Originating installed Build, when known.
+    pub build: Option<Build>,
+    /// Requested scope of declaring Records.
+    pub scope: CatalogRecordSelection,
+    /// Availability of the inventory family independently of selection.
+    pub availability: DatasetAvailability,
+    /// Declarations in canonical GUID and physical Record order.
+    pub rows: Vec<LocationInventory<'source>>,
+    /// Physical selection failures and exclusions.
+    pub selection: ValueSelection,
+    /// Field and dependency assessment status.
+    pub evidence: EvidenceStatus,
+}
 
 /// Selected inventory declarations and their physical read coverage.
 #[derive(Debug)]
@@ -128,33 +150,88 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(LocationInventorySnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            let mut plan = Plan::read_type(forge, definition::SOURCE_TYPE, selection, cancel)?;
-            let origins = entry.records(archive)?;
-            let input = OriginalCatalogInput::new(forge, &origins);
-            let mut definitions = Vec::with_capacity(plan.owners.len());
-            for owner in plan.owners {
-                checkpoint(cancel)?;
-                let admission = RecordObservation::capture(&input, &owner.record)?;
-                let (row, notes) = definition::read(&owner.tree, &input, &admission, cancel)?;
-                if notes
-                    .iter()
-                    .any(|note| note.description().issue.blocks_projection())
-                {
-                    plan.coverage.incomplete_fields.push(owner.record.index());
-                }
-                definitions.push(row);
-            }
-            let table = definition::table(forge, definitions);
-            let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-            checkpoint(cancel)?;
-            Ok(inspect(LocationInventorySnapshot {
-                build: archive.build().cloned(),
-                selection,
-                table,
-                coverage: plan.coverage,
-                source_inventory,
-            }))
-        })
+        project(
+            self,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |batch, archive, uses| {
+                let source_inventory =
+                    uses.finish_with(|| catalog_query_session::checkpoint(cancel))?;
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LocationInventorySnapshot {
+                    build: archive.build().cloned(),
+                    selection,
+                    table: batch.table,
+                    coverage: batch.coverage,
+                    source_inventory,
+                }))
+            },
+        )
     }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies registration and redirect slots without field origins or dependency assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_location_inventories<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(LocationInventoryValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        project(
+            self.parsed,
+            selection,
+            cancel,
+            EvidenceMode::ValuesOnly,
+            |batch, archive, _| {
+                catalog_query_session::checkpoint(cancel)?;
+                Ok(inspect(LocationInventoryValues {
+                    build: archive.build().cloned(),
+                    scope: selection,
+                    availability: batch.table.availability,
+                    rows: batch.table.rows,
+                    selection: ValueSelection::physical(batch.coverage),
+                    evidence: EvidenceStatus::Unassessed,
+                }))
+            },
+        )
+    }
+}
+
+fn project<T>(
+    parsed: &ParsedCatalogQueries<'_>,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    mode: EvidenceMode,
+    finish: impl FnOnce(
+        Batch<'_, LocationInventory<'_>>,
+        &Archive,
+        &SourceUses,
+    ) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    parsed.project(cancel, |archive, entry, forge| {
+        let origins = entry.records_for(archive, mode)?;
+        let input = OriginalCatalogInput::new(forge, &origins);
+        let mut rows = Vec::new();
+        let coverage = Plan::visit_with::<CatalogError>(
+            forge,
+            selection,
+            cancel,
+            None,
+            |record, _, coverage| Ok(plan::has_type(record, definition::SOURCE_TYPE, coverage)),
+            |owner, coverage| {
+                catalog_query_session::checkpoint(cancel)?;
+                rows.push(owner.project(&input, coverage, |tree, admission| {
+                    definition::read(tree, &input, admission, cancel)
+                })?);
+                Ok(())
+            },
+        )?;
+        let batch = Batch::unlocalized(definition::table(forge, rows), coverage, ());
+        finish(batch, archive, &origins.uses)
+    })
 }

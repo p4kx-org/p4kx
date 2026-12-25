@@ -2,22 +2,25 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::tags::{
-    TagDeclarationFamily, TagDeclarationSnapshot, with_tag_declarations,
+    TagDeclarationFamily, TagDeclarationRows, TagDeclarationSnapshot, with_tag_declarations,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{CancelToken, DataForgeEntry, SourceValueState};
+use p4kx_extraction::{CancelToken, DataForgeEntry, EvidenceStatus, SourceValueState};
 use p4kx_testkit::DataForgeBuilder;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::catalog_tags_fixture as fixture;
+use crate::catalog_tags_states;
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult};
 use crate::commodity_v3_source_inventory::{body, reference_closure, uses};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::sdk_fixture_languages::NO_LANGUAGES;
+use crate::sdk_marker_values;
 
 #[test]
 fn tag_declaration_sdk_matches_the_encrypted_catalog_graph() -> TestResult {
@@ -220,5 +223,113 @@ fn tag_declaration_sdk_honors_cancellation() -> TestResult {
         matches!(result, Err(CatalogError::Cancelled)),
         "explicit cancellation"
     );
+    Ok(())
+}
+
+#[test]
+fn tag_declaration_values_keep_aliases_root_slots_and_family_selection() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(&fixture::graph(), DcbOrigin::Encrypted)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let leaf = entry.open()?.record(1).ok_or("Tag leaf")?.guid();
+    let session = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    for (family, selection) in [
+        (TagDeclarationFamily::All, CatalogRecordSelection::All),
+        (
+            TagDeclarationFamily::Definitions,
+            CatalogRecordSelection::Guid(leaf),
+        ),
+        (
+            TagDeclarationFamily::Roots,
+            CatalogRecordSelection::RecordIndex(4),
+        ),
+        (
+            TagDeclarationFamily::All,
+            CatalogRecordSelection::RecordIndex(u32::MAX),
+        ),
+    ] {
+        parsed.values_only().with_tag_declarations(
+            family,
+            selection,
+            None,
+            |values| -> TestResult {
+                assert!(
+                    matches!(values.evidence, EvidenceStatus::Unassessed),
+                    "explicit opt-in"
+                );
+                parsed.with_tag_declarations(family, selection, None, |checked| {
+                    assert_eq!(values.build, checked.build, "Archive build");
+                    compare_family(checked.definitions.as_ref(), values.definitions.as_ref())?;
+                    compare_family(checked.roots.as_ref(), values.roots.as_ref())
+                })?
+            },
+        )??;
+    }
+    Ok(())
+}
+
+fn compare_family(
+    checked: Option<&TagDeclarationRows<impl Serialize>>,
+    values: Option<&TagDeclarationRows<impl Serialize>>,
+) -> TestResult {
+    match (checked, values) {
+        (None, None) => Ok(()),
+        (Some(checked), Some(values)) => {
+            assert_eq!(
+                json!(checked.availability),
+                json!(values.availability),
+                "family"
+            );
+            sdk_marker_values::check(&checked.rows, &values.rows)
+        }
+        _ => Err("unexpected declaration family".into()),
+    }
+}
+
+#[test]
+fn tag_declaration_values_retain_the_original_unreadable_body() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(
+        &catalog_tags_states::unreadable_tag_definition(),
+        DcbOrigin::Plain,
+    )?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    session.parsed(None)?.values_only().with_tag_declarations(
+        TagDeclarationFamily::Definitions,
+        CatalogRecordSelection::All,
+        None,
+        |values| -> TestResult {
+            assert_eq!(values.selection.unreadable_bodies, [0], "physical index");
+            assert!(
+                values.definitions.ok_or("Tag family")?.rows.is_empty(),
+                "failed body"
+            );
+            Ok(())
+        },
+    )?
+}
+
+#[test]
+fn tag_values_cancellation_prevents_every_callback() -> TestResult {
+    let (_directory, archive) = archive_fixture::open(&fixture::entities(), DcbOrigin::Plain)?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let values = parsed.values_only();
+    let token = CancelToken::new();
+    token.cancel();
+    let selection = CatalogRecordSelection::All;
+    let stop = Some(&token);
+    let results: [Result<(), CatalogError>; 3] = [
+        values.with_entity_tags(selection, stop, |_| panic!("cancelled Entity tags")),
+        values.with_tag_declarations(TagDeclarationFamily::All, selection, stop, |_| {
+            panic!("cancelled tag declarations")
+        }),
+        values.with_tag_paths(selection, stop, |_| panic!("cancelled tag graph")),
+    ];
+    for result in results {
+        assert!(
+            matches!(result, Err(CatalogError::Cancelled)),
+            "typed cancellation"
+        );
+    }
     Ok(())
 }

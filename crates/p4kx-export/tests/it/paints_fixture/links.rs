@@ -157,6 +157,62 @@ fn repeated_palette_uses_keep_distinct_source_coordinates() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn values_keep_logo_and_repeated_or_dangling_palette_links() -> TestResult {
+    for second in [PALETTE, MISSING] {
+        let (_dir, archive) = fixture(second)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        let values = parsed.values_only();
+        let selection = PaintSelection::Guid(guid(PAINT)?);
+        let checked = parsed.read_paint_compatibility(selection, None)?;
+        let read = values.read_paint_compatibility(selection, None)?;
+        let original = checked.row.ok_or("concrete Paint")?;
+        assert_eq!(read.paint_record_indices, [0], "template excluded");
+        crate::sdk_marker_values::check(std::slice::from_ref(&original), read.row.as_slice())?;
+        for link in [
+            PaintLinkSelection::Paints(CatalogRecordSelection::RecordIndex(0)),
+            PaintLinkSelection::Vehicle(guid(SHIP)?),
+            PaintLinkSelection::Logo(guid(LOGO)?),
+            PaintLinkSelection::Palette(guid(second)?),
+        ] {
+            let summary = values.visit_paint_links(link, None, |owner| {
+                assert!(
+                    link.matches(&owner),
+                    "the projected row keeps the selection"
+                );
+                crate::sdk_marker_values::check(
+                    std::slice::from_ref(&original),
+                    std::slice::from_ref(owner.paint()),
+                )
+            })?;
+            assert_eq!(summary.row_count, 1, "one Paint per match for {link:?}");
+        }
+        let empty = values.visit_paint_links(
+            PaintLinkSelection::Logo(guid(PALETTE)?),
+            None,
+            |_| -> TestResult { Err("a palette is not the selected logo".into()) },
+        )?;
+        assert_eq!(empty.row_count, 0, "no matching logo");
+        assert!(
+            empty.fleet.is_none(),
+            "appearance filtering precedes fleet reads"
+        );
+        let template =
+            values.read_paint_compatibility(PaintSelection::Guid(guid(TEMPLATE)?), None)?;
+        assert!(
+            template.row.is_none() && template.fleet.is_none(),
+            "development leftover"
+        );
+        assert_eq!(
+            template.paint_records.skipped_leftovers, 1,
+            "one excluded physical owner"
+        );
+    }
+    Ok(())
+}
+
 fn verify_appearance(appearance: &paints::PaintAppearance) -> TestResult {
     let logo = appearance
         .logo_guid

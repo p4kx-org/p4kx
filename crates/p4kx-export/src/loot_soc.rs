@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use p4kx_extraction::chunks::{ChunkFile, ChunkType, Container};
-use p4kx_extraction::{Guid, SourceLocation};
+use p4kx_extraction::{EvidenceMode, Guid, SourceLocation};
 
 use crate::starmap_xml::{Document, Node, Root, XmlError};
 
@@ -96,6 +96,7 @@ impl EntityTags {
     pub(crate) fn count_soc<'bytes>(
         &mut self,
         bytes: &'bytes [u8],
+        mode: EvidenceMode,
     ) -> Result<CountedSoc<'bytes>, SocError> {
         let file = ChunkFile::parse(bytes).map_err(|_| SocError::NotChunkFile)?;
         let mut first_tags = HashMap::new();
@@ -106,6 +107,10 @@ impl EntityTags {
                 .checked_add(chunk.size())
                 .ok_or(SocError::ChunkOutOfRange)?;
             let document = Document::parse(data)?;
+            if mode == EvidenceMode::ValuesOnly {
+                self.add_entities(document.root(), |_, _, _, _| Ok(()))?;
+                continue;
+            }
             let index = u64::try_from(index).map_err(|_| SocError::UnboundTag)?;
             let input = TagChunk {
                 index,
@@ -121,7 +126,7 @@ impl EntityTags {
 
     #[cfg(test)]
     fn add_soc(&mut self, bytes: &[u8]) -> Result<(), SocError> {
-        self.count_soc(bytes).map(|_| ())
+        self.count_soc(bytes, EvidenceMode::Checked).map(|_| ())
     }
 
     #[cfg(test)]

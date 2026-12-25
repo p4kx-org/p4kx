@@ -7,18 +7,27 @@ use std::sync::{Arc, OnceLock};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Serialize, Serializer};
 
-use crate::ProvenanceMode;
 use crate::projection_schema;
 use crate::source_provenance::mode::EncryptionMarker;
 use crate::source_use::{SourceUse, SourceUseRef};
+use crate::{Assessment, EvidenceMode, EvidenceStatus, ProvenanceMode};
 
 #[path = "field_origin_accumulator.rs"]
 mod accumulator;
 use self::accumulator::OriginFacts;
 pub(crate) use self::accumulator::{OriginAccumulator, OriginContribution};
 
+#[path = "origin_pool.rs"]
+mod origin_pool;
+use self::origin_pool::BoundFields;
+pub(crate) use self::origin_pool::OriginPool;
+
 #[path = "field_origin_refs.rs"]
 mod refs;
+
+#[cfg(test)]
+#[path = "field_origin_pool_tests.rs"]
+mod pool_tests;
 
 #[cfg(test)]
 #[path = "field_origin_shared_tests.rs"]
@@ -27,102 +36,40 @@ mod shared_tests;
 use self::refs::OriginRefs;
 
 /// Shared authoritative uses and the immediate filter index for one data value.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldOrigin {
-    fields: Arc<OriginFields>,
-    identity: Option<Arc<()>>,
+    fields: Arc<BoundFields>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = correlate_schema)]
-struct OriginFields {
+struct OriginFields<'a> {
     contains_encrypted_source: Option<bool>,
     #[schemars(with = "Vec<SourceUseRef>")]
-    source_uses_refs: OriginRefs,
+    source_uses_refs: &'a OriginRefs,
     source_set_complete: bool,
-    #[serde(skip)]
-    #[schemars(skip)]
-    mode: ProvenanceMode,
-}
-
-impl OriginFields {
-    fn empty(complete: bool) -> Arc<Self> {
-        static COMPLETE: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        static INCOMPLETE: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        let cache = if complete { &COMPLETE } else { &INCOMPLETE };
-        Arc::clone(cache.get_or_init(|| {
-            Arc::new(Self {
-                contains_encrypted_source: complete.then_some(false),
-                source_uses_refs: OriginRefs::Flat(Box::default()),
-                source_set_complete: complete,
-                mode: ProvenanceMode::Full,
-            })
-        }))
-    }
-
-    fn markers(contains_encrypted_source: Option<bool>, source_set_complete: bool) -> Arc<Self> {
-        static ENCRYPTED: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        static PARTIAL_ENCRYPTED: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        static UNENCRYPTED: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        static UNKNOWN: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        static PARTIAL_UNKNOWN: OnceLock<Arc<OriginFields>> = OnceLock::new();
-        let slot = match (contains_encrypted_source, source_set_complete) {
-            (Some(true), true) => &ENCRYPTED,
-            (Some(true), false) => &PARTIAL_ENCRYPTED,
-            (Some(false), true) => &UNENCRYPTED,
-            (None, true) => &UNKNOWN,
-            (None, false) => &PARTIAL_UNKNOWN,
-            (Some(false), false) => {
-                unreachable!("unencrypted origin requires complete contributors")
-            }
-        };
-        Arc::clone(slot.get_or_init(|| {
-            Arc::new(Self {
-                contains_encrypted_source,
-                source_uses_refs: OriginRefs::Flat(Box::default()),
-                source_set_complete,
-                mode: ProvenanceMode::MarkersOnly,
-            })
-        }))
-    }
-
-    fn from_refs(
-        contains_encrypted_source: Option<bool>,
-        references: Vec<SourceUseRef>,
-        source_set_complete: bool,
-    ) -> Arc<Self> {
-        if references.is_empty() {
-            debug_assert_eq!(
-                contains_encrypted_source,
-                source_set_complete.then_some(false),
-                "an empty source set only reports encryption certainty through completeness"
-            );
-            return Self::empty(source_set_complete);
-        }
-        Arc::new(Self {
-            contains_encrypted_source,
-            source_uses_refs: OriginRefs::flat(references),
-            source_set_complete,
-            mode: ProvenanceMode::Full,
-        })
-    }
 }
 
 /// A contributor set shared by values from the same source inventory.
 #[derive(Debug)]
 pub struct SharedFieldOrigin {
-    identity: Arc<()>,
+    identity: Arc<OriginPool>,
+    assessed: Option<SharedFields>,
+}
+
+#[derive(Debug)]
+struct SharedFields {
     contains_encrypted_source: Option<bool>,
     source_uses_refs: Arc<[SourceUseRef]>,
     source_set_complete: bool,
-    fields: OnceLock<Arc<OriginFields>>,
+    fields: OnceLock<Arc<BoundFields>>,
     mode: ProvenanceMode,
 }
 
 impl SharedFieldOrigin {
     pub(crate) fn new<'a>(
-        identity: Arc<()>,
+        identity: Arc<OriginPool>,
         uses: impl IntoIterator<Item = &'a SourceUse>,
         complete: bool,
         mode: ProvenanceMode,
@@ -132,22 +79,40 @@ impl SharedFieldOrigin {
         Self::from_facts(identity, facts)
     }
 
-    fn from_facts(identity: Arc<()>, facts: OriginFacts) -> Self {
+    fn from_facts(identity: Arc<OriginPool>, facts: OriginFacts) -> Self {
         Self {
             identity,
-            contains_encrypted_source: facts.contains_encrypted_source,
-            source_uses_refs: facts.references.into(),
-            source_set_complete: facts.source_set_complete,
-            fields: OnceLock::new(),
-            mode: facts.mode,
+            assessed: Some(SharedFields {
+                contains_encrypted_source: facts.contains_encrypted_source,
+                source_uses_refs: facts.references.into(),
+                source_set_complete: facts.source_set_complete,
+                fields: OnceLock::new(),
+                mode: facts.mode,
+            }),
         }
     }
 
-    pub(crate) fn belongs_to(&self, identity: &Arc<()>) -> bool {
-        Arc::ptr_eq(&self.identity, identity)
+    pub(crate) fn unassessed(identity: &Arc<OriginPool>) -> Self {
+        Self {
+            identity: Arc::clone(identity),
+            assessed: None,
+        }
     }
 
-    fn fields_with(&self, mut local: OriginFacts) -> Arc<OriginFields> {
+    #[must_use]
+    pub(crate) fn references(&self) -> &[SourceUseRef] {
+        self.assessed
+            .as_ref()
+            .map_or(&[], |fields| &fields.source_uses_refs)
+    }
+
+    pub(crate) fn belongs_to(&self, identity: &Arc<OriginPool>) -> bool {
+        Arc::ptr_eq(&self.identity, identity)
+    }
+}
+
+impl SharedFields {
+    fn fields_with(&self, pool: &OriginPool, mut local: OriginFacts) -> Arc<BoundFields> {
         local
             .references
             .retain(|reference| self.source_uses_refs.binary_search(reference).is_err());
@@ -161,30 +126,32 @@ impl SharedFieldOrigin {
             _ => None,
         };
         if self.mode == ProvenanceMode::MarkersOnly {
-            return OriginFields::markers(contains_encrypted_source, source_set_complete);
+            return pool.markers(contains_encrypted_source, source_set_complete);
         }
         if self.source_uses_refs.is_empty() && local.references.is_empty() {
-            return OriginFields::empty(source_set_complete);
+            return pool.full(
+                contains_encrypted_source,
+                source_set_complete,
+                OriginRefs::Flat(Box::default()),
+            );
         }
         if local.references.is_empty()
             && source_set_complete == self.source_set_complete
             && contains_encrypted_source == self.contains_encrypted_source
         {
             return Arc::clone(self.fields.get_or_init(|| {
-                Arc::new(OriginFields {
+                pool.full(
                     contains_encrypted_source,
-                    source_uses_refs: OriginRefs::Basis(Arc::clone(&self.source_uses_refs)),
                     source_set_complete,
-                    mode: ProvenanceMode::Full,
-                })
+                    OriginRefs::Basis(Arc::clone(&self.source_uses_refs)),
+                )
             }));
         }
-        Arc::new(OriginFields {
+        pool.full(
             contains_encrypted_source,
-            source_uses_refs: OriginRefs::shared(&self.source_uses_refs, local.references),
             source_set_complete,
-            mode: ProvenanceMode::Full,
-        })
+            OriginRefs::shared(&self.source_uses_refs, local.references),
+        )
     }
 }
 
@@ -236,82 +203,97 @@ pub(crate) fn correlate_schema(schema: &mut Schema) {
 }
 
 impl FieldOrigin {
+    pub(crate) fn unassessed(pool: &OriginPool) -> Self {
+        Self {
+            fields: pool.unassessed(),
+        }
+    }
+
+    /// Reports whether this field's contributors were assessed.
+    #[must_use]
+    pub fn evidence_mode(&self) -> EvidenceMode {
+        match self.fields.source_uses_refs {
+            OriginRefs::Unassessed => EvidenceMode::ValuesOnly,
+            _ => EvidenceMode::Checked,
+        }
+    }
+
     pub(crate) fn new<'a>(
-        identity: Arc<()>,
+        pool: &OriginPool,
         uses: impl IntoIterator<Item = &'a SourceUse>,
         complete: bool,
         mode: ProvenanceMode,
     ) -> Self {
         Self::from_facts(
-            identity,
+            pool,
             OriginFacts::measure(uses.into_iter().map(SourceUse::description), complete, mode),
         )
     }
 
-    fn from_facts(identity: Arc<()>, facts: OriginFacts) -> Self {
+    fn from_facts(pool: &OriginPool, facts: OriginFacts) -> Self {
         let fields = match facts.mode {
-            ProvenanceMode::Full => OriginFields::from_refs(
+            ProvenanceMode::Full => pool.full(
                 facts.contains_encrypted_source,
-                facts.references,
                 facts.source_set_complete,
+                OriginRefs::flat(facts.references),
             ),
             ProvenanceMode::MarkersOnly => {
-                OriginFields::markers(facts.contains_encrypted_source, facts.source_set_complete)
+                pool.markers(facts.contains_encrypted_source, facts.source_set_complete)
             }
         };
-        Self {
-            identity: Some(identity),
-            fields,
-        }
+        Self { fields }
     }
 
-    pub(crate) fn belongs_to(&self, identity: &Arc<()>) -> bool {
-        self.identity
-            .as_ref()
-            .is_some_and(|original| Arc::ptr_eq(original, identity))
+    pub(crate) fn belongs_to(&self, pool: &OriginPool) -> bool {
+        pool.owns(&self.fields)
     }
 
     /// Returns true for any proved encrypted contributor, false only for a complete unencrypted set.
     #[must_use]
     pub fn contains_encrypted_source(&self) -> Option<bool> {
-        self.fields.contains_encrypted_source
+        self.fields.summary.contains_encrypted_source
     }
 
     /// Reports the evidence profile of this field.
     #[must_use]
     pub fn provenance_mode(&self) -> ProvenanceMode {
-        self.fields.mode
+        self.fields.summary.mode
     }
 
     /// Returns the exact contributing use references in the full evidence profile.
+    /// Shared origins cache expanded lists. Use [`Self::iter_source_use_refs`] for one pass.
     #[must_use]
     pub fn source_uses_refs(&self) -> &[SourceUseRef] {
         self.fields.source_uses_refs.as_slice()
     }
 
-    pub(crate) fn iter_source_use_refs(&self) -> impl ExactSizeIterator<Item = &SourceUseRef> {
+    /// Iterates distinct contributor references in wire order without expanding shared storage.
+    pub fn iter_source_use_refs(&self) -> impl ExactSizeIterator<Item = &SourceUseRef> {
         self.fields.source_uses_refs.iter()
     }
 
     /// Returns completeness of this contribution set, independently of source or export health.
     #[must_use]
     pub fn source_set_complete(&self) -> bool {
-        self.fields.source_set_complete
+        self.fields.summary.source_set_complete
     }
 }
-
-impl PartialEq for FieldOrigin {
-    fn eq(&self, other: &Self) -> bool {
-        self.fields == other.fields
-    }
-}
-
-impl Eq for FieldOrigin {}
 
 impl Serialize for FieldOrigin {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Assessment::<()>::Skipped {
+                evidence: EvidenceStatus::Unassessed,
+            }
+            .serialize(serializer);
+        }
         match self.provenance_mode() {
-            ProvenanceMode::Full => self.fields.as_ref().serialize(serializer),
+            ProvenanceMode::Full => OriginFields {
+                contains_encrypted_source: self.contains_encrypted_source(),
+                source_uses_refs: &self.fields.source_uses_refs,
+                source_set_complete: self.source_set_complete(),
+            }
+            .serialize(serializer),
             ProvenanceMode::MarkersOnly => EncryptionMarker {
                 contains_encrypted_source: self.contains_encrypted_source(),
             }
@@ -336,6 +318,8 @@ impl FieldOrigin {
         source_uses_refs: Vec<SourceUseRef>,
         source_set_complete: bool,
     ) -> Result<Self, &'static str> {
+        // Decoded wire data has its own states and cannot belong to a live inventory.
+        static DECODED: OnceLock<OriginPool> = OnceLock::new();
         if contains_encrypted_source == Some(false) && !source_set_complete {
             return Err("unencrypted field origin requires complete contributors");
         }
@@ -348,11 +332,10 @@ impl FieldOrigin {
             return Err("empty contributor origin has an inconsistent marker");
         }
         Ok(Self {
-            identity: None,
-            fields: OriginFields::from_refs(
+            fields: DECODED.get_or_init(OriginPool::default).full(
                 contains_encrypted_source,
-                source_uses_refs,
                 source_set_complete,
+                OriginRefs::flat(source_uses_refs),
             ),
         })
     }

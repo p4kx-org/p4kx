@@ -236,6 +236,20 @@ fn inspect_dependency<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<(ExportLedger, Option<ProtectedKey<'source>>), CatalogError> {
+    if let Some(input) = input
+        && !input.collects_evidence()
+    {
+        admission.check_tree(tree)?;
+        crate::catalog_query_session::checkpoint(cancel)?;
+        let name = if action == Action::Faction {
+            let scope = input.record_scope(admission.record(), tree)?;
+            let fields = OriginalFlowFields::read(&scope, cancel)?;
+            Some(ProtectedKey::read(&fields, None, "displayName")?)
+        } else {
+            None
+        };
+        return Ok((ExportLedger::default(), name));
+    }
     if let (Action::Faction, Some(input)) = (action, input) {
         let (ledger, name) = crate::export_field_walk::inspect_protected_key(
             input,

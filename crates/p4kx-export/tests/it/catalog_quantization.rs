@@ -347,6 +347,11 @@ fn the_library_reads_the_quantizations_with_their_links() -> TestResult {
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let crafting = read_crafting(&forge, None, None)?;
+    let values = p4kx_export::read_crafting_values_only(&forge, None, None)?;
+    assert_eq!(
+        values.data, crafting,
+        "resource links and malformed quantizations"
+    );
     let names: Vec<(&str, usize, usize)> = crafting
         .quality_quantizations
         .iter()

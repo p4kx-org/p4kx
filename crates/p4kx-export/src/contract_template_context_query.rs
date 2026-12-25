@@ -4,27 +4,20 @@
 //! Scoped original Template owners and their canonical contextual projections.
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Language, LocalizationNote,
+    Archive, Build, CancelToken, DataForgeEntry, EvidenceMode, Language, LocalizationNote,
     SourceInventory,
 };
 
-use super::mission_definitions::read_owners;
-use super::unlocalized_record_query::plan::{Owner, Plan};
-use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
-use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_query_session::{
-    CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
+use super::mission_context::{self, Inputs, Read};
+use super::unlocalized_record_query::plan::Owner;
+use super::{
+    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, MissionContextValues,
+    ValuesOnly,
 };
-use crate::catalog_table::{CatalogTable, DatasetAvailability};
+use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries, checkpoint};
+use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
-use crate::export_diagnostic::ExportSourceRole;
-use crate::record_observation::RecordObservation;
-use crate::spawn_pools::SpawnPools;
 use crate::template_canonical_read::{self, CanonicalTemplate};
-use crate::template_issues::Unknowns;
-use crate::template_tag_cache::{DeferredTemplateTags, TemplateTagInput};
-use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
 pub use super::{EntitySpawnPool, LocationQuery, PublishedNpcPool, ShipSpawnPool};
@@ -73,15 +66,34 @@ pub struct ContractTemplateContextSnapshot<'source> {
     pub tag_failures: Vec<CatalogReadFailure<'source>>,
 }
 
+/// Selected Template context values with unassessed origins and dependencies.
+pub type ContractTemplateContextValues<'source> =
+    MissionContextValues<'source, TemplateProjection<'source>, TemplateDefinition<'source>>;
+
 impl<'source> ContractTemplateContextSnapshot<'source> {
     /// Resolves a contextual row's physical owner and original source arena.
     #[must_use]
     pub fn owner(&self, reference: &PhysicalTemplateRef) -> Option<&TemplateDefinition<'source>> {
-        self.owners.iter().find(|owner| {
-            owner.input_ref() == reference.input_ref()
-                && owner.header().record_index().value() == Some(&reference.record_index())
-        })
+        owner(&self.owners, reference)
     }
+}
+
+impl<'source> ContractTemplateContextValues<'source> {
+    /// Resolves a contextual row's physical owner and original source arena.
+    #[must_use]
+    pub fn owner(&self, reference: &PhysicalTemplateRef) -> Option<&TemplateDefinition<'source>> {
+        owner(&self.owners, reference)
+    }
+}
+
+fn owner<'read, 'source>(
+    owners: &'read [TemplateDefinition<'source>],
+    reference: &PhysicalTemplateRef,
+) -> Option<&'read TemplateDefinition<'source>> {
+    owners.iter().find(|owner| {
+        owner.input_ref() == reference.input_ref()
+            && owner.header().record_index().value() == Some(&reference.record_index())
+    })
 }
 
 /// Supplies canonical Template context and returns recoverable read omissions in coverage.
@@ -132,7 +144,7 @@ impl CatalogQuerySession<'_> {
 }
 
 impl ParsedCatalogQueries<'_> {
-    /// Supplies canonical Template context through the parsed DataForge view.
+    /// Supplies canonical Template context through this parsed DataForge view.
     ///
     /// # Errors
     /// Returns the errors of [`with_contract_template_context`].
@@ -142,109 +154,70 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ContractTemplateContextSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            with_parsed(
-                archive,
-                entry,
-                forge,
-                selection,
-                self.languages(),
-                cancel,
-                inspect,
-            )
-        })
+        mission_context::project(
+            self,
+            Kind::ContractTemplates,
+            selection,
+            cancel,
+            EvidenceMode::Checked,
+            |inputs| {
+                let context = read(inputs)?;
+                let source_inventory = context.uses.finish_with(|| checkpoint(cancel))?;
+                checkpoint(cancel)?;
+                Ok(inspect(ContractTemplateContextSnapshot {
+                    build: context.build,
+                    availability: context.table.availability,
+                    rows: context.table.rows,
+                    owners: context.owners,
+                    ship_spawns: context.pools.ships,
+                    npc_spawns: context.pools.npcs,
+                    entity_spawns: context.pools.entities,
+                    location_queries: context.pools.locations,
+                    game_texts: context.game_texts,
+                    available_languages: context.available_languages,
+                    localization_notes: context.localization_notes,
+                    source_inventory,
+                    coverage: context.coverage,
+                    contextual_failures: context.contextual_failures,
+                    tag_ancestry_surveyed: context.tag_ancestry_surveyed,
+                    tag_failures: context.tag_failures,
+                }))
+            },
+        )
     }
 }
 
-fn with_parsed<T>(
-    archive: &Archive,
-    entry: CatalogQuerySource<'_>,
-    forge: &DataForge<'_>,
-    selection: CatalogRecordSelection,
-    languages: &[Language],
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(ContractTemplateContextSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
-    let kind = Kind::ContractTemplates;
-    let Plan {
-        owners,
-        mut coverage,
-    } = read_owners(forge, kind, selection, cancel)?;
-    let languages = if owners.is_empty() { &[] } else { languages };
-    let text_sources = TextSources::read_languages(archive, languages)?;
-    checkpoint(cancel)?;
-    let origins = entry.with_texts(archive, &text_sources)?;
-    let input = OriginalCatalogInput::new(forge, &origins);
-    let texts = Texts::parse(&text_sources)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(kind);
-    let tags = DeferredTemplateTags::new(forge, &input, cancel);
-    let selected = read_rows(
-        owners,
-        &projection,
-        TemplateTagInput::OnDemand(&tags),
-        &mut coverage,
-        cancel,
-    )?;
-    let rows = CatalogTable::new(forge, &[kind.records().type_name], selected.projections);
-    let pools = selected.pools.publish(&projection, cancel)?;
-    let text_rows = projection.finish_rows()?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    let available_languages = languages
-        .iter()
-        .copied()
-        .filter(|language| text_sources.entry(*language).is_some())
-        .collect();
-    checkpoint(cancel)?;
-    Ok(inspect(ContractTemplateContextSnapshot {
-        build: archive.build().cloned(),
-        availability: rows.availability,
-        rows: rows.rows,
-        owners: selected.definitions,
-        ship_spawns: pools.ships,
-        npc_spawns: pools.npcs,
-        entity_spawns: pools.entities,
-        location_queries: pools.locations,
-        game_texts: text_rows.game_texts,
-        available_languages,
-        localization_notes: texts.notes().to_vec(),
-        source_inventory,
-        coverage,
-        contextual_failures: selected.failures,
-        tag_ancestry_surveyed: tags.was_read(),
-        tag_failures: tags.into_failures(),
-    }))
-}
-
-#[derive(Default)]
-struct Selected<'source> {
-    projections: Vec<TemplateProjection<'source>>,
-    definitions: Vec<TemplateDefinition<'source>>,
-    pools: SpawnPools<'source>,
-    failures: Vec<CatalogReadFailure<'source>>,
-}
-
-fn read_rows<'source>(
-    owners: Vec<Owner<'source>>,
-    projection: &CatalogProjection<'_, 'source>,
-    tags: TemplateTagInput<'_, 'source>,
-    coverage: &mut CatalogRecordCoverage,
-    cancel: Option<&CancelToken>,
-) -> Result<Selected<'source>, CatalogError> {
-    let unknowns = Unknowns::default();
-    let mut selected = Selected::default();
-    let input = projection.original();
-    for Owner { record, tree } in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let original = crate::export_field_walk::inspect_observed(
-            Some(input),
-            &tree,
-            &admission,
-            Some(Kind::ContractTemplates),
-            ExportSourceRole::Selected,
+impl ValuesOnly<'_, '_> {
+    /// Supplies Template contexts and original owners without source or completeness assessment.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_contract_template_context<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ContractTemplateContextValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        mission_context::project(
+            self.parsed,
+            Kind::ContractTemplates,
+            selection,
             cancel,
-        )?;
+            EvidenceMode::ValuesOnly,
+            |inputs| {
+                let context = read(inputs)?;
+                Ok(inspect(context.values(Vec::new())))
+            },
+        )
+    }
+}
+
+fn read(
+    inputs: Inputs<'_>,
+) -> Result<Read<'_, TemplateProjection<'_>, TemplateDefinition<'_>>, CatalogError> {
+    let cancel = inputs.cancel;
+    inputs.read(|selected, projection, tags, Owner { record, tree }| {
+        let input = projection.original();
         let CanonicalTemplate {
             definition,
             projection: row,
@@ -252,17 +225,15 @@ fn read_rows<'source>(
             ledger,
             failures,
             ..
-        } = template_canonical_read::read(projection, tags, &record, &tree, cancel, &unknowns)?;
-        if !original.field_projection_complete(0, 0)
-            || !ledger.field_projection_complete(0, 0)
-            || !failures.is_empty()
-        {
-            coverage.incomplete_fields.push(record.index());
-        }
-        selected.projections.push(row);
-        selected.definitions.push(definition);
-        selected.pools.merge(pools);
-        selected.failures.extend(failures);
-    }
-    Ok(selected)
+        } = template_canonical_read::read(
+            projection,
+            tags,
+            &record,
+            &tree,
+            cancel,
+            &selected.unknowns,
+        )?;
+        selected.owners.push(definition);
+        Ok(selected.append(input, row, pools, &ledger, failures))
+    })
 }

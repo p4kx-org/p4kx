@@ -5,9 +5,9 @@ use std::error::Error;
 use std::io::Read as _;
 
 use p4kx_extraction::{
-    Archive, DataForgeEntry, EntityMaterialEffects, EntityMaterialEffectsComponent,
-    EntityMaterialEffectsError, FieldOrigin, FieldPath, SourceInventory, SourceLocation,
-    SourceUseRole,
+    Archive, DataForgeEntry, EntityMaterialEffectValues, EntityMaterialEffects,
+    EntityMaterialEffectsComponent, EntityMaterialEffectsError, EvidenceStatus, FieldOrigin,
+    FieldPath, SourceInventory, SourceLocation, SourceUseRole,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
@@ -56,13 +56,57 @@ fn reads_effects_in_original_components_and_attributes_disabled_and_unknown_valu
     let mut decoded = Vec::new();
     archive.open_entry(original)?.read_to_end(&mut decoded)?;
     verify_modifiers(component, &result.provenance, &decoded)?;
+    let values = EntityMaterialEffects::read_values(&entry, &forge, record.index(), record.guid())?;
+    verify_values(&values, &result, component)?;
     let wrong = forge.record(1).ok_or("synthetic second record")?;
+    assert!(
+        matches!(
+            EntityMaterialEffects::read_values(&entry, &forge, record.index(), wrong.guid()),
+            Err(EntityMaterialEffectsError::Identity)
+        ),
+        "unassessed reads must verify the record GUID"
+    );
+    let other = DataForgeEntry::read(&archive)?;
+    assert!(
+        matches!(
+            EntityMaterialEffects::read_values(&other, &forge, record.index(), record.guid()),
+            Err(EntityMaterialEffectsError::Identity)
+        ),
+        "equivalent bytes cannot substitute for the bound input"
+    );
     assert!(
         matches!(
             EntityMaterialEffects::read(&entry, &forge, record.index(), wrong.guid()),
             Err(EntityMaterialEffectsError::Identity)
         ),
         "record index and original guid must agree"
+    );
+    Ok(())
+}
+
+fn verify_values(
+    values: &EntityMaterialEffectValues,
+    result: &EntityMaterialEffects,
+    component: &EntityMaterialEffectsComponent,
+) -> TestResult {
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "no physical inventory"
+    );
+    assert_eq!(values.guid, result.guid, "same owner");
+    assert_eq!(values.record_index, result.record_index, "same record");
+    let [plain] = values.components.as_slice() else {
+        return Err("one unassessed effect component required".into());
+    };
+    assert!(
+        matches!(plain.field_origins, EvidenceStatus::Unassessed),
+        "no field origins"
+    );
+    assert_eq!(plain.component, component.component, "same slot");
+    assert_eq!(plain.source_type, component.source_type, "same type");
+    assert_eq!(
+        plain.declaration, component.declaration,
+        "canonical values and null slots"
     );
     Ok(())
 }

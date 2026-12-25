@@ -5,9 +5,10 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Language, LocalizationEntry, ProvenanceMode, UiMovie};
+use p4kx_extraction::{Language, LocalizationEntry, UiMovie};
 
 use crate::cli::{UiAction, UiArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::cli_ui::UiSource;
 use crate::ui_extract::extract;
 use crate::ui_hologram;
@@ -21,7 +22,13 @@ mod bindings;
 const NONE: &str = "-";
 
 /// Runs the selected UI action.
-pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    if matches!(
+        &args.action,
+        UiAction::Extract { .. } | UiAction::Render { .. } | UiAction::Hologram(_)
+    ) {
+        mode.checked()?;
+    }
     match &args.action {
         UiAction::Screens(screens) => ui_screens::run(screens, as_json, mode),
         UiAction::Bindings { archive, canvas } => {
@@ -31,9 +38,12 @@ pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<
             bindings::run(archive, bindings::Selection::Style(style), as_json, mode)
         }
         UiAction::Hologram(hologram) => ui_hologram::run(hologram, as_json),
-        UiAction::Assets(source) => {
-            with_movie(source, None, as_json, |movie| assets(movie, as_json, mode))
-        }
+        UiAction::Assets(source) => with_movie(
+            source,
+            None,
+            as_json && mode != ProvenanceArg::ValuesOnly,
+            |movie| assets(movie, as_json, mode),
+        ),
         UiAction::Extract { source, out } => {
             with_movie(source, None, true, |movie| extract(movie, out, as_json))
         }
@@ -95,12 +105,17 @@ fn with_movie(
     }
 }
 
-fn assets(movie: &UiMovie<'_>, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
-    let complete = if as_json {
-        ui_asset_origins::print(movie, mode)?
+fn assets(movie: &UiMovie<'_>, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
+    let complete = if as_json && mode != ProvenanceArg::ValuesOnly {
+        ui_asset_origins::print(movie, mode.checked()?)?
     } else {
         let assets = movie.movie().assets();
-        print_assets(&describe(movie, &assets))?;
+        let report = describe(movie, &assets);
+        if as_json {
+            crate::json::print(&crate::json::Unassessed::new(report))?;
+        } else {
+            print_assets(&report)?;
+        }
         assets.failures.is_empty()
     };
     Ok(ExitCode::from(if complete {

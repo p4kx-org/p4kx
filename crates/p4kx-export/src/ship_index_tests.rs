@@ -12,6 +12,7 @@ use p4kx_testkit::{
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -99,6 +100,35 @@ fn open(folder: &Path, database: &DataForgeBuilder) -> TestResult<Archive> {
 }
 
 #[test]
+fn localized_scope_preserves_physical_ships_and_text_tables() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = open(folder.path(), &database())?;
+    let languages = [Language::French, Language::English];
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&languages),
+        None,
+    )?;
+    let read = |parsed: &ParsedCatalogQueries<'_>| {
+        parsed.with_ship_sources(CatalogRecordSelection::All, None, |ships| {
+            assert_eq!(ships.rows().len(), 2);
+            assert_eq!(ships.requested_languages(), session.languages());
+            assert_eq!(ships.available_languages(), [Language::English]);
+            assert!(
+                ships
+                    .public_names()
+                    .iter()
+                    .any(|name| name.translations().value().is_some())
+            );
+            format!("{ships:?}")
+        })
+    };
+    let expected = read(&session.parsed(None)?)?;
+    assert_eq!(session.with_localized_queries(None, read)?, expected);
+    Ok(())
+}
+
+#[test]
 fn guid_selection_preserves_physical_ships_and_only_registers_requested_names() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = open(folder.path(), &database())?;
@@ -170,9 +200,13 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
             assert_eq!(row.cargo_scu_complete(), complete);
             if complete {
                 assert_eq!(row.cargo_scu().value(), Some(&4.0));
+                assert_eq!(row.cargo_by_use().freight_scu().value(), Some(&4.0));
+                assert_eq!(row.cargo_by_use().crafting_scu().value(), Some(&0.0));
+                assert_eq!(row.cargo_by_use().mining_scu().value(), Some(&0.0));
                 assert_eq!(row.cargo_grids_with_issue().value(), Some(&0));
             } else {
                 assert_eq!(row.cargo_grids_with_issue().value(), Some(&2));
+                assert_eq!(row.cargo_by_use().freight_scu().value(), None);
                 assert_eq!(index.coverage().incomplete_fields, [0]);
                 assert!(!index.dependency_coverage().is_complete());
             }
@@ -180,6 +214,7 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
                 let [source] = full.rows() else {
                     return Err("one source owner".into());
                 };
+                assert_eq!(row.cargo_by_use(), source.cargo().by_use());
                 assert_eq!(row.cargo_scu().state(), source.cargo().scu().state());
                 assert_eq!(row.cargo_scu().value(), source.cargo().scu().value());
                 assert_eq!(
@@ -195,6 +230,48 @@ fn cargo_and_playability_match_sources_and_unreadable_storage_blocks_coverage() 
 }
 
 #[test]
+fn ambiguous_or_restricted_storage_never_certifies_freight() -> TestResult {
+    for layout in [
+        TestCargoGridLayout::DuplicateStorage,
+        TestCargoGridLayout::AmbiguousContainer,
+        TestCargoGridLayout::WrongContainerType,
+        TestCargoGridLayout::InventoryOnly {
+            always_open: true,
+            exclude_cargo: true,
+        },
+    ] {
+        let folder = tempfile::tempdir()?;
+        let archive = open(folder.path(), &cargo_grid_facility_database_for(layout))?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        session.parsed(None)?.with_ship_index(
+            CatalogRecordSelection::All,
+            None,
+            |index| -> TestResult {
+                let [row] = index.rows() else {
+                    return Err("one cargo host".into());
+                };
+                let split = row.cargo_by_use();
+                assert!(!split.is_complete());
+                assert_eq!(split.freight_scu().value(), None);
+                assert_eq!(split.crafting_scu().value(), None);
+                assert_eq!(split.mining_scu().value(), None);
+                assert_eq!(index.coverage().incomplete_fields, [0]);
+                if matches!(layout, TestCargoGridLayout::InventoryOnly { .. }) {
+                    assert_eq!(row.cargo_scu().value(), Some(&4.0));
+                    assert!(row.cargo_scu_complete());
+                }
+                Ok(())
+            },
+        )??;
+    }
+    Ok(())
+}
+
+#[path = "ship_index_value_tests.rs"]
+mod values;
+
+#[test]
 fn missing_record_skips_locale_and_cancellation_prevents_publication() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = open(folder.path(), &database())?;
@@ -203,6 +280,12 @@ fn missing_record_skips_locale_and_cancellation_prevents_publication() -> TestRe
     let parsed = session.parsed(None)?;
     let missing = CatalogRecordSelection::RecordIndex(u32::MAX);
     let cancel = CancelToken::new();
+    parsed
+        .values_only()
+        .with_ship_index(missing, None, |snapshot| {
+            assert!(snapshot.rows.is_empty(), "missing physical index");
+            assert!(snapshot.available_languages.is_empty(), "no locale read");
+        })?;
     let result = parsed.with_ship_index(missing, Some(&cancel), |snapshot| {
         assert!(snapshot.rows().is_empty());
         assert_eq!(snapshot.coverage().unreadable_headers, Vec::<u32>::new());

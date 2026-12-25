@@ -157,6 +157,11 @@ pub(crate) fn resolve<'record, T>(
         _ => LooseArchivePathState::Ambiguous,
     };
     let sources = &original.origins().uses;
+    if !original.collects_evidence() {
+        let state =
+            sources.value_with_origins(SourceValue::Present(state), &[selector.origin()])?;
+        return Ok(LooseRecordLink { state, candidates });
+    }
     let unknown = sources.origin(&[], false);
     let mut origins = vec![selector.origin()];
     if matches!(

@@ -4,17 +4,21 @@
 use std::iter::Enumerate;
 use std::slice::Iter;
 
-use p4kx_extraction::{SourceUse, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+};
 
 use super::Projection;
 use super::RoomLookup;
 use super::hosts::RoomAttachment;
 use super::installed::InstalledConfigurations;
 use crate::CatalogError;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_v3::facility_instance::ShipContext;
 use crate::catalog_v3::loadout_position::{self, LoadoutPosition};
-use crate::loadout::alignment::AttachmentProof;
+use crate::loadout::alignment::{AttachmentIdentity, AttachmentProof, LoadoutAlignment};
 use crate::loadout::join::JoinPort;
+use crate::record_header_field::RecordHeaderField;
 
 struct Frame<'loadout, Port> {
     ports: Enumerate<Iter<'loadout, Port>>,
@@ -66,11 +70,35 @@ impl Path {
         )
     }
 
-    pub(super) fn new(loadout_record_index: u32, root: SourceUse) -> Self {
-        Self {
-            position: LoadoutPosition::root(loadout_record_index),
-            uses: vec![root],
-            complete: true,
+    pub(super) fn new(root: u32, origins: &CatalogOrigins) -> Result<Self, CatalogError> {
+        let checked = origins.uses.evidence_mode() != EvidenceMode::ValuesOnly;
+        let uses = if checked {
+            vec![
+                origins
+                    .record(root)
+                    .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?,
+            ]
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            position: LoadoutPosition::root(root),
+            uses,
+            complete: checked,
+        })
+    }
+
+    fn attachment<'a>(
+        &self,
+        alignment: &'a LoadoutAlignment,
+    ) -> Option<(&'a AttachmentIdentity, Option<&'a AttachmentProof>)> {
+        // Checked paths always retain the root selector and require a placement proof.
+        if self.uses.is_empty() {
+            alignment.attachment().map(|identity| (identity, None))
+        } else {
+            alignment
+                .placement_attachment()
+                .map(|(identity, proof)| (identity, Some(proof)))
         }
     }
 
@@ -83,6 +111,9 @@ impl Path {
         self.position
             .port_ordinals
             .push(loadout_position::ordinal(ordinal)?);
+        if self.uses.is_empty() {
+            return Ok(());
+        }
         if let Some(proof) = proof {
             self.uses.extend_from_slice(&proof.source_uses);
             self.complete &= proof.source_set_complete;
@@ -129,7 +160,7 @@ impl Projection<'_, '_, '_> {
                 continue;
             }
             let parent = path.checkpoint();
-            if let Some((attachment, proof)) = port.alignment().placement_attachment() {
+            if let Some((attachment, proof)) = path.attachment(port.alignment()) {
                 let Some(record) = attachment.target_record_index.value().copied() else {
                     continue;
                 };
@@ -143,7 +174,7 @@ impl Projection<'_, '_, '_> {
                 {
                     continue;
                 }
-                path.enter(ordinal, port, Some(proof))?;
+                path.enter(ordinal, port, proof)?;
                 let attached = Some((port.alignment(), attachment));
                 self.emit(ship, &path, attached, configurations)?;
                 flight.emit(

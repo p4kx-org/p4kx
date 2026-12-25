@@ -4,14 +4,15 @@
 use std::borrow::Cow;
 
 use super::{PlacementRows, System, WalkPath};
-use crate::catalog_queries::starmap::ContainerPlacementEvent;
 use crate::starmap_containers::instance::ContainerFile;
-use crate::starmap_containers::unresolved::{ContainerTargetReadStatus, UnresolvedOccurrence};
+use crate::starmap_containers::unresolved::{
+    ContainerTargetReadStatus, UnresolvedContainerLink, UnresolvedOccurrence,
+};
 use crate::starmap_parse::Body;
 use crate::starmap_parse::Child;
 use crate::{CatalogError, ExportAccountingError};
 
-impl System<'_> {
+impl System<'_, '_> {
     pub(super) fn record_unresolved_container(
         &mut self,
         child: &Child,
@@ -55,6 +56,10 @@ impl System<'_> {
             read_status,
         };
         let row = occurrence.project(self.archive, self.index, file, self.capture)?;
+        self.emit_unresolved(row)
+    }
+
+    fn emit_unresolved(&mut self, row: UnresolvedContainerLink) -> Result<(), CatalogError> {
         match &mut self.rows {
             PlacementRows::Spool { unresolved, .. } => {
                 unresolved.append(&row, self.cancel).map_err(Into::into)
@@ -70,7 +75,7 @@ impl System<'_> {
             }
             PlacementRows::ContainerVisitor(visit) => {
                 self.read.visited_container_rows.record_unresolved_link()?;
-                visit(ContainerPlacementEvent::UnresolvedLink(&row))
+                visit.unresolved(&row)
             }
             PlacementRows::Harvest(_)
             | PlacementRows::LocationVisitor(_)

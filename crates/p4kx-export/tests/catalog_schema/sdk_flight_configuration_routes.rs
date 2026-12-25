@@ -14,6 +14,9 @@ use super::component_parity::marker_parity;
 use super::{Route, TestResult};
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
+#[path = "sdk_component_values.rs"]
+mod component_values;
+
 #[path = "sdk_flight_configuration_fixture.rs"]
 mod fixture;
 

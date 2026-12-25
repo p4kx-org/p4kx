@@ -2,14 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    FieldOrigin, FieldOriginSeed, OriginReaderLimits, SourceDeclarationEvidence, SourceUseRef,
-    SourceValue,
+    FieldOrigin, FieldOriginSeed, OriginReaderLimits, SourceDeclarationEvidence, SourceValue,
 };
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer};
 
 use crate::MediaError;
-use crate::origin_read_policy::InventoryBudget;
+use crate::origin_read_policy::{InventoryBudget, REFERENCE_OVERHEAD};
 use crate::origin_source_shape::{DecimalCoordinate, DeclarationKind};
 use crate::origin_value_read;
 
@@ -126,7 +125,7 @@ impl<T> Fact<T> {
         budget.charge(size_of::<FieldOrigin>())?;
         for reference in origin.source_uses_refs() {
             budget.charge(reference.as_str().len())?;
-            budget.charge(size_of::<SourceUseRef>())?;
+            budget.charge(REFERENCE_OVERHEAD)?;
         }
         origins.push(origin);
         Ok(value)

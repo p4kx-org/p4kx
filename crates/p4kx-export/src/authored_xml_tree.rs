@@ -169,8 +169,8 @@ fn element(
         )?,
         None => position.map_ref(|_| None),
     };
-    let location = SourceLocation::xml_element(&node.position(), "$name")
-        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let location =
+        xml.evidence_location(|| SourceLocation::xml_element(&node.position(), "$name"))?;
     let name = xml.retain(
         location,
         syntax.qualified_name().to_owned(),
@@ -194,8 +194,8 @@ fn declaration(
     declaration: &SourceDeclaration<'_>,
 ) -> Result<AuthoredXmlDeclaration, CatalogError> {
     let name = declaration.qualified_name();
-    let location = SourceLocation::xml_attribute(declaration.position(), name)
-        .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+    let location =
+        xml.evidence_location(|| SourceLocation::xml_attribute(declaration.position(), name))?;
     let name = xml.retain(location.clone(), name.to_owned(), SourceUseRole::Selector)?;
     Ok(AuthoredXmlDeclaration {
         name,
@@ -225,24 +225,26 @@ fn node_text(
     xml: &EntrySourceXml<'_>,
     text: &SourceText<'_>,
 ) -> Result<AuthoredXmlText, CatalogError> {
-    let (namespace, indices) = match text.position() {
-        SourceContentPosition::Text(range) => {
-            ("textXmlContent", vec![range.start as u64, range.end as u64])
-        }
-        SourceContentPosition::CryXml(index) => ("cryxmlContent", vec![u64::from(*index)]),
-        _ => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
-    };
-    let location = SourceLocation::Subresource {
-        namespace: namespace.to_owned(),
-        indices,
-        field: "$content".to_owned(),
-    };
+    let location = xml.evidence_location(|| {
+        let (namespace, indices) = match text.position() {
+            SourceContentPosition::Text(range) => {
+                ("textXmlContent", vec![range.start as u64, range.end as u64])
+            }
+            SourceContentPosition::CryXml(index) => ("cryxmlContent", vec![u64::from(*index)]),
+            _ => return None,
+        };
+        Some(SourceLocation::Subresource {
+            namespace: namespace.to_owned(),
+            indices,
+            field: "$content".to_owned(),
+        })
+    })?;
     original_text(xml, location, text.value(), text.lexeme())
 }
 
 fn original_text(
     xml: &EntrySourceXml<'_>,
-    location: SourceLocation,
+    location: Option<SourceLocation>,
     value: &str,
     lexeme: Option<&str>,
 ) -> Result<AuthoredXmlText, CatalogError> {

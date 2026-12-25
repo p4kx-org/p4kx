@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io::{self, BufWriter, Seek as _, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -12,11 +12,31 @@ use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_extraction::{ArchiveWatch, CancelToken, Guid, Language, ProvenanceMode};
+use p4kx_extraction::{ArchiveWatch, CancelToken, EvidenceMode, Guid, Language};
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::{catalog_input, exit, extract, key};
+use crate::cli_provenance::ProvenanceArg;
+use crate::{catalog_input, extract, key};
+
+pub(super) const VALUES_VERSION: u8 = 2;
+
+#[derive(Serialize)]
+#[must_use]
+pub(super) struct VersionedValues<T> {
+    version: u8,
+    #[serde(flatten)]
+    data: T,
+}
+
+impl<T> VersionedValues<T> {
+    pub(super) const fn new(data: T) -> Self {
+        Self {
+            version: VALUES_VERSION,
+            data,
+        }
+    }
+}
 
 #[derive(Debug, Args)]
 pub(crate) struct RecordArgs {
@@ -59,41 +79,57 @@ impl LocalizedRecordArgs {
     }
 }
 
+type Stage<Selection> = fn(
+    &CatalogQuerySession<'_>,
+    Selection,
+    &CancelToken,
+    &mut StagedJson,
+    EvidenceMode,
+) -> Result<u8>;
+
 pub(super) fn run_localized(
     args: &LocalizedRecordArgs,
     compact: bool,
-    mode: ProvenanceMode,
-    stage: impl FnOnce(
-        &CatalogQuerySession<'_>,
-        CatalogRecordSelection,
-        &CancelToken,
-        &mut StagedJson,
-    ) -> Result<u8>,
+    mode: ProvenanceArg,
+    stage: Stage<CatalogRecordSelection>,
 ) -> Result<ExitCode> {
-    require_markers(mode)?;
-    let archive = key::open(&args.records.archive)?;
+    run(
+        &args.records.archive,
+        args.languages(),
+        args.records.selection(),
+        compact,
+        mode,
+        stage,
+    )
+}
+
+pub(super) fn run<Selection>(
+    path: &Path,
+    languages: CatalogLanguageSelection<'_>,
+    selection: Selection,
+    compact: bool,
+    mode: ProvenanceArg,
+    stage: Stage<Selection>,
+) -> Result<ExitCode> {
+    if mode == ProvenanceArg::Full {
+        return Err(InvalidProvenance.into());
+    }
+    let archive = key::open(path)?;
+    let watch = ArchiveWatch::new(&archive);
     let cancel = extract::cancel_on_interrupt()?;
-    let session = CatalogQuerySession::open(&archive, args.languages(), Some(&cancel))
+    let session = CatalogQuerySession::open(&archive, languages, Some(&cancel))
         .map_err(catalog_input::into_anyhow)?;
     let mut output = StagedJson::new(compact)?;
-    let status = stage(&session, args.records.selection(), &cancel, &mut output)?;
+    let status = stage(&session, selection, &cancel, &mut output, mode.evidence())?;
     drop(session);
-    let watch = ArchiveWatch::new(&archive);
     drop(archive);
     output.publish_checked(&watch, &cancel, &mut io::stdout().lock())?;
     Ok(ExitCode::from(status))
 }
 
 #[derive(Debug, Error)]
-#[error("this query supports only the markers-only provenance profile")]
+#[error("this query does not support full provenance. Use markers-only for checked output")]
 pub(crate) struct InvalidProvenance;
-
-pub(crate) fn require_markers(mode: ProvenanceMode) -> Result<()> {
-    match mode {
-        ProvenanceMode::MarkersOnly => Ok(()),
-        _ => Err(InvalidProvenance.into()),
-    }
-}
 
 /// Buffers a query response on disk until the final archive check succeeds.
 pub(crate) struct StagedJson {
@@ -122,34 +158,22 @@ impl StagedJson {
         Ok(())
     }
 
-    pub(crate) fn publish(self) -> Result<ExitCode> {
-        self.copy_to(&mut io::stdout().lock(), || Ok(()))?;
-        Ok(ExitCode::from(exit::SUCCESS))
-    }
-
     pub(super) fn publish_checked(
         self,
         watch: &ArchiveWatch,
         cancel: &CancelToken,
         stdout: &mut impl Write,
     ) -> Result<()> {
-        self.copy_to(stdout, || {
-            watch.check()?;
-            if cancel.is_cancelled() {
-                return Err(CatalogError::Cancelled.into());
-            }
-            Ok(())
-        })
-    }
-
-    fn copy_to(self, stdout: &mut impl Write, check: impl FnOnce() -> Result<()>) -> Result<()> {
         let mut writer = self.bytes;
         writeln!(writer)?;
         let mut bytes = writer
             .into_inner()
             .map_err(io::IntoInnerError::into_error)?;
         bytes.rewind()?;
-        check()?;
+        watch.check()?;
+        if cancel.is_cancelled() {
+            return Err(CatalogError::Cancelled.into());
+        }
         io::copy(&mut bytes, stdout)?;
         stdout.flush()?;
         Ok(())

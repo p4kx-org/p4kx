@@ -15,7 +15,7 @@ use crate::starmap_index::Index;
 use crate::starmap_parse::Body;
 use crate::{CatalogError, ExportAccountingError, HealthText};
 
-impl<'a> System<'a> {
+impl<'a, 'writer> System<'a, 'writer> {
     #[cfg(test)]
     pub(crate) fn run(
         index: &'a Index<'a>,
@@ -52,7 +52,7 @@ impl<'a> System<'a> {
             &'a Archive,
             &'a EntryCapture<'a>,
             Option<&'a JumpEndpointRecords>,
-            PlacementRows<'a>,
+            PlacementRows<'writer>,
         ),
     ) -> Result<SystemRead, CatalogError> {
         let root = index

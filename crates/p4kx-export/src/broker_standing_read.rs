@@ -101,16 +101,10 @@ fn term<'fields, 'scope, 'read, 'source>(
         StandingOperator::Requirement => comparison(members, fact, unknowns)?,
         _ => None,
     };
-    let mut value = fact.bind(
-        OriginalValuePart::ConcreteType,
-        SourceValue::Present(operator),
-        SourceUseRole::Selector,
-        true,
-    )?;
-    value.contribute(fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Conversion)?);
+    let operator = fact.type_meaning(operator)?;
     Ok(BrokerStandingTerm {
         source: members.value_ref(fact)?,
-        operator: value.into_cell(members.fields().sources()),
+        operator,
         comparison,
     })
 }
@@ -139,7 +133,7 @@ fn comparison<'scope, 'read, 'source>(
         _ => (SourceValue::Present(None), SourceUseRole::Selector, true),
     };
     let mut value = fact.bind(OriginalValuePart::Value, value, role, complete)?;
-    if complete {
+    if complete && fact.collects_evidence() {
         value.contribute(fact.observe(OriginalValuePart::Value, SourceUseRole::Conversion)?);
     }
     Ok(Some(value.into_cell(fields.sources())))

@@ -124,12 +124,52 @@ pub(crate) struct SelectedContainer<'document> {
 }
 
 impl SelectedContainer<'_> {
+    pub(crate) fn lookup<'index>(
+        &self,
+        archive: &Archive,
+        index: &'index Index<'_>,
+        directory: Option<&SourceUse>,
+        capture: &EntryCapture<'_>,
+        complete: bool,
+    ) -> Result<SelectedLookup<'index>, CatalogError> {
+        self.selector.retain_in(capture)?;
+        let (uses, known) = self.selector.selector_inputs()?;
+        let permit_repair = self.permit_repair && known && !uses.is_empty();
+        let resolved = targets::resolve(
+            archive,
+            index,
+            directory,
+            capture,
+            self.selector,
+            complete,
+            permit_repair,
+        )?;
+        if !resolved.cites_selector(&uses) {
+            return Err(ExportAccountingError::UnboundHealthSubject.into());
+        }
+        Ok(SelectedLookup::new(&resolved, permit_repair))
+    }
+
     fn permits_repair(&self, links: &[CapturedLink]) -> bool {
         self.permit_repair
             && links.iter().all(|link| {
                 link.selector.as_str().is_empty()
                     || link.selector.as_str() == self.selector.as_str()
             })
+    }
+}
+
+impl<'index> SelectedLookup<'index> {
+    fn new(resolved: &targets::ResolvedTargets<'index>, permit_repair: bool) -> Self {
+        Self {
+            target: if permit_repair {
+                resolved.selected_target()
+            } else {
+                None
+            },
+            literal: resolved.literal,
+            origin: resolved.targets.target_status.origin().clone(),
+        }
     }
 }
 
@@ -168,15 +208,7 @@ impl CapturedDocument {
                 .as_ref()
                 .is_some_and(|(uses, _)| resolved.cites_selector(uses))
             {
-                selection = Some(SelectedLookup {
-                    target: if permit_repair {
-                        resolved.selected_target()
-                    } else {
-                        None
-                    },
-                    literal: resolved.literal,
-                    origin: resolved.targets.target_status.origin().clone(),
-                });
+                selection = Some(SelectedLookup::new(&resolved, permit_repair));
             }
             links.push(LootEntityContainerLink {
                 node_index: original.node_index,

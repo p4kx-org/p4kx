@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForge, TagTree};
+use p4kx_extraction::{DataForge, EvidenceMode, SourceUses, TagTree};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
 use super::{TagConsumers, TagDependencies, read};
@@ -88,6 +88,66 @@ fn canonical_tag_inspection_serves_independent_consumers() -> TestResult {
 }
 
 #[test]
+fn contract_values_keep_tag_paths_and_diagnostics_without_receipts() -> TestResult {
+    let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&bytes(), sources, |input| {
+        let (context, dependencies) = super::read_contract_context(input.forge(), input, None)?;
+        assert_eq!(context.evidence_counts(), (0, 0));
+        assert_eq!(context.tree().len(), 2);
+        assert_eq!(dependencies.ledger.sources.len(), 0);
+        assert_ne!(dependencies.ledger.field_diagnostics.len(), 0);
+        let location = super::read_context(input.forge(), input, None)?;
+        assert_eq!(location.context.evidence_counts(), (0, 0));
+        assert_eq!(location.context.tree().len(), context.tree().len());
+        Ok(())
+    })
+}
+
+#[test]
+fn tag_values_register_failed_body_and_type_reads() -> TestResult {
+    let mut source = DataForgeBuilder::new()
+        .version(8)
+        .structure(TestStruct::new("Undeclared"))
+        .structure(TestStruct::new("Tag").field("tagName", TestType::String))
+        .record(
+            TestRecord::new(ROOT, "Tag", "Tag.Root", "tags/root.xml").with_instance_index(u16::MAX),
+        )
+        .record(TestRecord::new(
+            LEAF,
+            "Undeclared",
+            "Undeclared.Leaf",
+            "tags/leaf.xml",
+        ))
+        .build();
+    let token = b"Undeclared\0";
+    let offset = source
+        .windows(token.len())
+        .position(|name| name == token)
+        .ok_or("physical type name")?;
+    *source.get_mut(offset).ok_or("first type name byte")? = 0xff;
+    let uses = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&source, uses, |input| {
+        let uses = &input.origins().uses;
+        let before = uses.registered_use_count()?;
+        let read = super::read_context(input.forge(), input, None)?;
+        assert_eq!(
+            read.failures.len(),
+            2,
+            "both physical errors reach the caller"
+        );
+        let issues = read.context.tree().issues();
+        assert_eq!(issues.unreadable(), 1, "the Tag body cannot be decoded");
+        assert_eq!(issues.unclassified(), 1, "the type selector cannot be read");
+        assert_eq!(
+            uses.registered_use_count()?,
+            before + 2,
+            "only attempts require observations"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn query_contexts_keep_catalog_paths_and_contract_relation_diagnostics() -> TestResult {
     test_support::with_input(&bytes(), |forge, input| {
         let catalog = read(forge, input, None, TagConsumers::default())?;
@@ -95,6 +155,7 @@ fn query_contexts_keep_catalog_paths_and_contract_relation_diagnostics() -> Test
         let locations = super::read_context(forge, input, None)?;
         let (contracts, dependencies) = super::read_contract_context(forge, input, None)?;
         for context in [&locations.context, &contracts] {
+            assert_eq!(context.evidence_counts(), (context.tree().len(), 1));
             assert_eq!(
                 serde_json::to_value(context.path_rows(None)?)?,
                 expected,

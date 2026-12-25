@@ -11,6 +11,7 @@ mod quality_dependencies;
 mod read;
 mod resource_scope;
 mod selection;
+mod values;
 
 use crate::catalog_v3::gameplay_property_catalog::GameplayPropertyRows;
 use crate::export_ledger::ExportLedger;
@@ -22,8 +23,10 @@ pub(crate) use mode::ReadMode;
 pub(crate) use quality_dependencies::QualityDependencies;
 pub(crate) use read::{read, read_catalog};
 pub(crate) use selection::{gameplay_property, pool_record};
+pub use values::{CraftingValues, read_crafting_values_only};
 
 /// The public crafting result and actual production-source observations.
+#[derive(Default)]
 pub(crate) struct ReadCrafting<'f> {
     pub(crate) data: Crafting<'f>,
     pub(crate) blueprints: Vec<crate::blueprint_catalog_read::PreparedBlueprint<'f>>,

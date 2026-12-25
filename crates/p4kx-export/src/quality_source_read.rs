@@ -21,9 +21,9 @@ pub(crate) fn distribution<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualitySource<'f, QualityCurveSource>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "CraftingQualityDistributionNormal" | "CraftingQualityDistributionUniform" => {
             Some(QualityPayload::Inline(InlineQuality {
@@ -53,9 +53,9 @@ pub(crate) fn overrides<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualitySource<'f, QualityOverridesSource<'f>>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "CraftingQualityLocationOverride" => {
             fields.check_observed(&["locationOverrideList"], notes)?;
@@ -83,9 +83,9 @@ fn override_list<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualityOverridesSource<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let location_override_list =
         fields
             .array("locationOverrideList", notes)?
@@ -117,9 +117,9 @@ fn override_entry<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualityOverrideSource<'f>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "CraftingQualityLocationOverrideEntry" => {
             fields.check_observed(&["location", "qualityDistribution"], notes)?;
@@ -151,10 +151,7 @@ fn override_entry<'f>(
     };
     Ok(QualityOverrideSource {
         source_type: fields.source_type()?,
-        payload: payload.map_or_else(
-            || fields.unsupported(notes),
-            |payload| context.selector(&format!("{path}.$type"), SourceValue::Present(payload)),
-        )?,
+        payload: resource_value_read::payload(&fields, payload, notes)?,
     })
 }
 
@@ -164,9 +161,9 @@ pub(crate) fn quantization<'f>(
     path: &str,
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualitySource<'f, QualityQuantizationSource<'f>>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     let payload = match source.type_name() {
         "CraftingQualityQuantization" => Some(QualityPayload::Inline(InlineQuality {
             value: context.value(
@@ -205,14 +202,11 @@ fn wrap<'f, T>(
     context: &CatalogRecordContext<'_>,
     notes: &mut Vec<FieldError>,
     payload: Option<QualityPayload<T>>,
-    capture: &dyn FieldCapture<'f>,
+    capture: Option<&dyn FieldCapture<'f>>,
 ) -> Result<QualitySource<'f, T>, CatalogError> {
-    let fields = CatalogFields::observed(source, path, context, capture)?;
+    let fields = resource_value_read::fields(source, path, context, capture)?;
     Ok(QualitySource {
         source_type: fields.source_type()?,
-        payload: payload.map_or_else(
-            || fields.unsupported(notes),
-            |payload| context.selector(&format!("{path}.$type"), SourceValue::Present(payload)),
-        )?,
+        payload: resource_value_read::payload(&fields, payload, notes)?,
     })
 }

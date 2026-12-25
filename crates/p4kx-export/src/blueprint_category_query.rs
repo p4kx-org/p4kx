@@ -6,10 +6,12 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::unlocalized_record_query;
+use super::values_only::{OwnedRecordValues, ValuesOnly};
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     CatalogRecordSource, DatasetAvailability, ParsedCatalogQueries,
 };
+use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_query_session::CatalogQuerySource;
 use crate::schema_fields::every_field_required;
 use crate::{CatalogError, Kind, blueprint_category};
@@ -106,6 +108,35 @@ impl ParsedCatalogQueries<'_> {
     ) -> Result<BlueprintCategorySnapshot, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
             read_archive(archive, entry, forge, selection, cancel)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Reads category identities without assessing their field origins.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn read_blueprint_categories(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+    ) -> Result<OwnedRecordValues<BlueprintCategory>, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            unlocalized_record_query::read_values(
+                archive,
+                entry,
+                forge,
+                Kind::BlueprintCategories,
+                selection,
+                cancel,
+                |tree, input, admission| {
+                    admission.check_tree(tree)?;
+                    Ok(BlueprintCategory {
+                        source: CanonicalRecordHeader::read(tree, input.origins())?.into(),
+                    })
+                },
+            )
         })
     }
 }

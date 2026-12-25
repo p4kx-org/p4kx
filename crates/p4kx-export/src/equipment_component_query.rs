@@ -1,21 +1,39 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForge};
+use p4kx_extraction::{Archive, Build, CancelToken, DataForge, EvidenceStatus};
 
 use super::EquipmentSnapshot;
 use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::CatalogRecordSelection;
-use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
+pub(super) use crate::catalog_queries::ValuesOnly;
+use crate::catalog_queries::{CatalogRecordSelection, DatasetAvailability, ValueSelection};
+use crate::catalog_query_session::{self, CatalogQuerySource};
 use crate::catalog_v3::component_sources::PhysicalComponent;
+
+/// Physical component or definition values without a source inventory or field assessment.
+#[derive(Debug)]
+#[must_use]
+#[non_exhaustive]
+pub struct ComponentValues<'archive, Row> {
+    /// Build of the selected Archive.
+    pub build: Option<&'archive Build>,
+    /// Presence of the requested declaration in the original schema.
+    pub availability: DatasetAvailability,
+    /// Matching rows in physical Record and array order.
+    pub rows: Vec<Row>,
+    /// Physical selection failures, independent of field completeness.
+    pub selection: ValueSelection,
+    /// Origin and dependency assessment status for this read.
+    pub evidence: EvidenceStatus,
+}
 
 macro_rules! equipment_component_query {
     ($family:ty, $row:ident, $snapshot:ident, $with:ident, $from:ident) => {
-        /// Authored component rows and the scope of their original evidence.
+        /// Authored rows and the scope of their original evidence.
         pub type $snapshot<'source> = EquipmentSnapshot<'source, $row<'source>>;
 
-        /// Reads the selected physical components from the Archive.
+        /// Reads the selected physical rows from the Archive.
         ///
         /// # Errors
         /// Returns source evidence, Archive-change or cancellation errors.
@@ -29,7 +47,7 @@ macro_rules! equipment_component_query {
                 .$with(selection, cancel, inspect)
         }
 
-        /// Reads the selected components using an already decoded Entry from this Archive.
+        /// Reads the selected rows using an already decoded Entry from this Archive.
         ///
         /// # Errors
         /// Returns query errors or a source-origin mismatch for a foreign Entry.
@@ -50,7 +68,7 @@ macro_rules! equipment_component_query {
         }
 
         impl CatalogQuerySession<'_> {
-            /// Reads the selected physical components through this Archive session.
+            /// Reads the selected physical rows through this Archive session.
             ///
             /// # Errors
             /// Returns query errors, Archive change or cancellation.
@@ -64,8 +82,27 @@ macro_rules! equipment_component_query {
             }
         }
 
+        impl super::component_query::ValuesOnly<'_, '_> {
+            /// Reads the selected values without field origins or a completeness assessment.
+            ///
+            /// # Errors
+            /// Returns input, Archive-change or cancellation errors.
+            pub fn $with<T>(
+                &self,
+                selection: CatalogRecordSelection,
+                cancel: Option<&CancelToken>,
+                inspect: impl FnOnce(super::ComponentValues<'_, $row<'_>>) -> T,
+            ) -> Result<T, CatalogError> {
+                self.parsed.project(cancel, |archive, entry, forge| {
+                    super::component_query::with_values::<$family, T>(
+                        archive, entry, forge, selection, cancel, inspect,
+                    )
+                })
+            }
+        }
+
         impl ParsedCatalogQueries<'_> {
-            /// Reads the selected physical components from this parsed DataForge.
+            /// Reads the selected physical rows from this parsed DataForge.
             ///
             /// # Errors
             /// Returns query errors, Archive change or cancellation.
@@ -87,6 +124,27 @@ macro_rules! equipment_component_query {
 
 pub(super) use equipment_component_query;
 
+pub(super) fn with_values<F: PhysicalComponent, T>(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &DataForge<'_>,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    inspect: impl for<'source> FnOnce(ComponentValues<'_, F::Row<'source>>) -> T,
+) -> Result<T, CatalogError> {
+    let origins = entry.record_values(archive)?;
+    let input = OriginalCatalogInput::new(forge, &origins);
+    let (table, coverage) = F::query(forge, &input, selection, cancel)?;
+    catalog_query_session::checkpoint(cancel)?;
+    Ok(inspect(ComponentValues {
+        build: archive.build(),
+        availability: table.availability,
+        rows: table.rows,
+        selection: ValueSelection::physical(coverage),
+        evidence: EvidenceStatus::Unassessed,
+    }))
+}
+
 pub(super) fn with_parsed<F: PhysicalComponent, T>(
     archive: &Archive,
     entry: CatalogQuerySource<'_>,
@@ -98,8 +156,10 @@ pub(super) fn with_parsed<F: PhysicalComponent, T>(
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
     let (table, coverage) = F::query(forge, &input, selection, cancel)?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
+    let source_inventory = origins
+        .uses
+        .finish_with(|| catalog_query_session::checkpoint(cancel))?;
+    catalog_query_session::checkpoint(cancel)?;
     Ok(inspect(EquipmentSnapshot {
         build: archive.build().cloned(),
         availability: table.availability,

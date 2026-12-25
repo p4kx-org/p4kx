@@ -33,7 +33,7 @@ impl VariantTarget {
         self.guid.map_ref(|guid| guid.0)
     }
 
-    fn read(
+    pub(crate) fn read(
         input: &OriginalCatalogInput<'_, '_>,
         member: VariantMember,
     ) -> Result<Self, CatalogError> {

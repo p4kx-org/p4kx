@@ -16,7 +16,11 @@ fn archive_info_uses_the_shared_cached_header_dto_without_changing_existing_coun
         .entry(TestEntry::stored("x", b""))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
-    let info = serde_json::to_value(super::info(&archive, &PublicPatches::default())?)?;
+    let info = serde_json::to_value(super::info(
+        &archive,
+        &PublicPatches::default(),
+        super::EvidenceMode::Checked,
+    )?)?;
     assert_eq!(
         info.pointer(
             "/fieldOrigins/~1structuredContent~1metadata~1v2~1sectorSize/containsEncryptedSource"
@@ -66,11 +70,15 @@ fn archive_info_output_schema_requires_all_shared_header_fields() -> TestResult 
         "MCP output schema shares the header DTO"
     );
     assert!(
-        schema.pointer("/properties/fieldOrigins").is_some(),
+        schema
+            .pointer("/$defs/ArchiveLayoutOrigins/properties/fieldOrigins")
+            .is_some(),
         "MCP schema exposes field origins"
     );
     assert!(
-        schema.pointer("/properties/provenance").is_some(),
+        schema
+            .pointer("/$defs/ArchiveLayoutOrigins/properties/provenance")
+            .is_some(),
         "MCP schema exposes the source inventory"
     );
     let required = schema

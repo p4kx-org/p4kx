@@ -11,7 +11,7 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::authored_fields::Observed;
-use crate::catalog_v3::catalog_facility::{CARGO_GRID_SOURCE_TYPE, FacilityKind};
+use crate::catalog_v3::catalog_facility::FacilityKind;
 use crate::catalog_v3::catalog_interactions::{InteractionConfiguration, InteractionKind};
 use crate::catalog_v3::catalog_item_alignment::{
     ATTACHABLE, AttachmentTarget, CONTAINER, ItemAlignmentKind, ItemAlignmentRows,
@@ -148,25 +148,12 @@ fn grid_declaration(
     components: &[Value<'_>],
     input: &OriginalCatalogInput<'_, '_>,
 ) -> Option<GridDeclaration> {
-    let mut storage = None;
-    let mut attachment = None;
-    let mut ambiguous = false;
-    for (ordinal, slot) in components.iter().enumerate() {
-        let Value::Struct(component) = slot else {
-            ambiguous |= !matches!(slot, Value::Null);
-            continue;
-        };
-        match component.type_name() {
-            CARGO_GRID_SOURCE_TYPE => return Some(GridDeclaration::Explicit),
-            inventory_owner_storage::ITEM_COMPONENT => {
-                ambiguous |= storage.replace(ordinal).is_some();
-            }
-            ATTACHABLE => ambiguous |= attachment.replace(component).is_some(),
-            _ => {}
-        }
+    let grid = cargo_source::GridComponents::read(components);
+    if grid.explicit.is_some() {
+        return Some(GridDeclaration::Explicit);
     }
-    let ordinal = storage?;
-    (!ambiguous && attachment_selection(attachment?, input, cargo_source::is_grid)?)
+    let (ordinal, attachment) = grid.unique_storage()?;
+    attachment_selection(attachment, input, cargo_source::is_grid)?
         .then_some(GridDeclaration::Storage(ordinal))
 }
 

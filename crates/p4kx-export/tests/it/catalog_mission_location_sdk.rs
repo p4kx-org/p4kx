@@ -3,13 +3,14 @@
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    MissionLocationTemplateSnapshot, with_mission_location_templates,
+    MissionLocationTemplateSnapshot,
 };
-use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, SourceValueState};
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct};
+use p4kx_export::{CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceValueState};
 use serde_json::{Value, json};
 
+#[path = "mission_location_empty_tests.rs"]
+mod empty;
 #[path = "mission_location_source_cells.rs"]
 mod source_cells;
 
@@ -21,7 +22,7 @@ use crate::commodity_v3_fixture::{guid, text_row};
 use crate::health_origin_assertions as proof;
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::spawns_fixture::{self, LOCATION_A, LOCATION_DANGLING_TAG, LOCATION_DEV, TAG_HIJACKED};
+use crate::spawns_fixture::{self, LOCATION_A, LOCATION_DANGLING_TAG, TAG_HIJACKED};
 
 #[test]
 fn selected_mission_location_templates_match_canonical_rows() -> TestResult {
@@ -294,97 +295,4 @@ fn verify_name_uses(catalog: &Value, row: &Value) -> TestResult {
         );
     }
     Ok(())
-}
-
-#[test]
-fn empty_mission_location_template_queries_skip_tags_and_locked_locales() -> TestResult {
-    let folder = tempfile::tempdir()?;
-    let archive = locked_locale_archive(folder.path())?;
-    for (selection, skipped) in [
-        (CatalogRecordSelection::All, 1),
-        (CatalogRecordSelection::RecordIndex(0), 0),
-        (CatalogRecordSelection::RecordIndex(1), 1),
-        (CatalogRecordSelection::RecordIndex(u32::MAX), 0),
-    ] {
-        with_mission_location_templates(
-            &archive,
-            selection,
-            CatalogLanguageSelection::Selected(&[Language::English]),
-            None,
-            |snapshot| {
-                assert!(
-                    matches!(snapshot.availability, DatasetAvailability::Available),
-                    "the source declares the type"
-                );
-                assert_eq!(
-                    snapshot.coverage.skipped_leftovers, skipped,
-                    "only in-scope leftovers"
-                );
-                assert_eq!(
-                    snapshot.requested_languages,
-                    [Language::English],
-                    "caller language policy preserved"
-                );
-                assert!(
-                    snapshot.available_languages.is_empty(),
-                    "nothing needs opened locale data"
-                );
-                assert!(snapshot.rows.is_empty(), "nothing is admitted");
-                assert!(snapshot.game_texts.is_empty(), "no selected text");
-                assert!(snapshot.tag_issues.is_none(), "no Tag graph built");
-            },
-        )?;
-    }
-    assert_eq!(
-        archive.key_demand().snapshot().unread(),
-        0,
-        "the locked locale remains unread"
-    );
-    let cancel = CancelToken::new();
-    cancel.cancel();
-    assert!(
-        matches!(
-            with_mission_location_templates(
-                &archive,
-                CatalogRecordSelection::All,
-                CatalogLanguageSelection::Selected(&[]),
-                Some(&cancel),
-                |_| panic!("cancelled query must not call the reader"),
-            ),
-            Err(CatalogError::Cancelled)
-        ),
-        "a cancelled query yields no snapshot"
-    );
-    Ok(())
-}
-
-fn locked_locale_archive(folder: &std::path::Path) -> Result<Archive, Box<dyn std::error::Error>> {
-    let path = folder.join("fixture.p4k");
-    let owner = "MissionLocationTemplate";
-    let unrelated = "Unrelated";
-    let path_prefix = "libs/foundry/records/missiondata/pu_locations/";
-    let source = DataForgeBuilder::new()
-        .version(8)
-        .structure(TestStruct::new(owner))
-        .structure(TestStruct::new(unrelated))
-        .record(TestRecord::new(
-            LOCATION_A,
-            unrelated,
-            "Unrelated.Other",
-            format!("{path_prefix}other.xml"),
-        ))
-        .record(TestRecord::new(
-            LOCATION_DEV,
-            owner,
-            "MissionLocationTemplate.dev_temp",
-            format!("{path_prefix}dev_temp.xml"),
-        ))
-        .build();
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", source))
-        .entry(
-            TestEntry::stored(Language::English.global_ini_path(), b"locked=fixture\n").encrypted(),
-        )
-        .write_to(&path)?;
-    Ok(Archive::open(path)?)
 }

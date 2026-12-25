@@ -6,7 +6,7 @@ use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestT
 
 use crate::build::original_input::test_support::TestResult;
 
-pub(super) fn bytes() -> Vec<u8> {
+pub(crate) fn bytes() -> Vec<u8> {
     let mut builder = DataForgeBuilder::new()
         .version(8)
         .structure(
@@ -42,7 +42,7 @@ pub(super) fn bytes() -> Vec<u8> {
     builder.build()
 }
 
-pub(super) fn original(tree: &RecordTree<'_>) -> TestResult {
+pub(crate) fn original(tree: &RecordTree<'_>) -> TestResult {
     assert_eq!(
         tree.error_count(),
         1,

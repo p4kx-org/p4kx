@@ -31,9 +31,15 @@ pub(crate) fn read<'source>(
 ) -> Result<(EntityTags<'source>, Vec<FieldError>), CatalogError> {
     let context = input.origins().record(tree.record_index());
     let scope = input.record_scope(admission.record(), tree)?;
-    let original = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&original, input, admission)?;
-    let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
+    let original;
+    let capture;
+    let fields = if input.collects_field_diagnostics() {
+        original = OriginalFlowFields::read(&scope, cancel)?;
+        capture = TemplateFieldCapture::new(&original, input, admission)?;
+        CatalogFields::observed(tree.root(), "", &context, &capture)?
+    } else {
+        CatalogFields::new(tree.root(), "", &context)
+    };
     let mut notes = Vec::new();
     let tags = references(&fields, &mut notes, cancel)?;
     Ok((

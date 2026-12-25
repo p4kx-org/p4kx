@@ -389,6 +389,7 @@ fn object(
         entity_name: None,
         placed_under_guid: placement.and_then(|row| row.placed_under).map(CatalogGuid),
         position: placement.map(|row| row.position),
+        planet_radius: SourceValue::Absent,
         placement_proof: None,
         mining_claim,
         location_origin: None,

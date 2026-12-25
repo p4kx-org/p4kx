@@ -282,7 +282,7 @@ fn the_text_origin_schema_has_exact_pointers_and_preserves_unknown_payload_origi
     let schema = &tool["outputSchema"];
     let fields = &schema["$defs"]["TextFieldOrigins"];
     assert_eq!(fields["additionalProperties"], false);
-    assert!(schema["properties"]["provenance"].is_object());
+    assert!(crate::tool_list::checked_schema(schema)?["properties"]["provenance"].is_object());
     let required = fields["required"]
         .as_array()
         .ok_or("required field origins")?;

@@ -4,9 +4,11 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use super::super::facility_placements::read_configuration;
+use p4kx_extraction::EvidenceMode;
+
+use super::super::facility_placements;
 use crate::catalog_v3::catalog_entity_configurations::{
-    ResourceTopologyDeclarations, ResourceTopologyKind, read_resource_topology,
+    self, ResourceTopologyDeclarations, ResourceTopologyKind, read_resource_topology,
 };
 use crate::catalog_v3::facility_instance::FacilityConfiguration;
 use crate::catalog_v3::facility_loadout_placements::{ClassLookup, ClassMembership};
@@ -52,8 +54,8 @@ pub(super) struct RoomReads<'source> {
 }
 
 struct RoomRead {
-    vehicle: State,
-    item: State,
+    vehicle: Option<State>,
+    item: Option<State>,
     has_rooms: bool,
 }
 
@@ -85,10 +87,21 @@ impl<'source> RoomReads<'source> {
                     ResourceTopologyKind::ItemRooms,
                     cancel,
                 )?;
-                let states = (
-                    State::from_scoped_read(&vehicle),
-                    State::from_scoped_read(&item),
-                );
+                let states = if projection.original().collects_evidence() {
+                    (
+                        Some(State::from_scoped_read(&vehicle)),
+                        Some(State::from_scoped_read(&item)),
+                    )
+                } else {
+                    let unreadable =
+                        catalog_entity_configurations::unreadable_components(tree, cancel)?;
+                    (
+                        (unreadable || vehicle.has_blocking_notes())
+                            .then_some(State::IncompleteProjection),
+                        (unreadable || item.has_blocking_notes())
+                            .then_some(State::IncompleteProjection),
+                    )
+                };
                 let mut declarations = vehicle.value;
                 declarations.extend(item.value);
                 Ok((declarations, states.0, states.1))
@@ -105,8 +118,8 @@ impl<'source> RoomReads<'source> {
                 }
             }
             Err(state) => RoomRead {
-                vehicle: state,
-                item: state,
+                vehicle: Some(state),
+                item: Some(state),
                 has_rooms: false,
             },
         };
@@ -116,7 +129,7 @@ impl<'source> RoomReads<'source> {
 
 pub(super) struct ClassReads<'alignment, 'source> {
     alignment: &'alignment mut DirectAlignment<'source>,
-    classes: BTreeMap<u32, (bool, State)>,
+    classes: BTreeMap<u32, (bool, Option<State>)>,
     placement_links: Option<BTreeMap<u32, Vec<FacilityConfiguration>>>,
 }
 
@@ -138,7 +151,7 @@ impl ClassLookup for ClassReads<'_, '_> {
         let (configured, state) = match self.classes.entry(index) {
             Entry::Occupied(slot) => *slot.get(),
             Entry::Vacant(slot) => {
-                let resolved = read_configuration(self.alignment, index)?;
+                let resolved = facility_placements::read_configuration(self.alignment, index)?;
                 let configured = !resolved.links.is_empty();
                 if let Some(links) = self.placement_links.as_mut().filter(|_| configured) {
                     links.insert(index, resolved.links);
@@ -148,7 +161,7 @@ impl ClassLookup for ClassReads<'_, '_> {
         };
         Ok(ClassMembership {
             configured,
-            complete: complete(state),
+            complete: state.is_some_and(complete),
         })
     }
 
@@ -164,23 +177,29 @@ impl ClassLookup for ClassReads<'_, '_> {
 pub(super) fn dependencies(
     rooms: RoomReads<'_>,
     classes: ClassReads<'_, '_>,
+    mode: EvidenceMode,
 ) -> Vec<InteriorCoverageDependency> {
-    let mut captured: BTreeMap<_, _> = rooms
-        .owners
-        .into_iter()
-        .map(|(index, read)| {
-            (
+    let reported = |state| facility_placements::report_state(mode, state);
+    let mut captured = BTreeMap::new();
+    for (index, read) in rooms.owners {
+        let vehicle_rooms = read.vehicle.and_then(reported);
+        let item_rooms = read.item.and_then(reported);
+        if vehicle_rooms.is_some() || item_rooms.is_some() {
+            captured.insert(
                 index,
                 InteriorCoverageDependency {
                     record_index: index,
-                    vehicle_rooms: Some(read.vehicle),
-                    item_rooms: Some(read.item),
+                    vehicle_rooms,
+                    item_rooms,
                     facility_class: None,
                 },
-            )
-        })
-        .collect();
+            );
+        }
+    }
     for (index, (_, state)) in classes.classes {
+        let Some(state) = state.and_then(reported) else {
+            continue;
+        };
         captured
             .entry(index)
             .or_insert(InteriorCoverageDependency {

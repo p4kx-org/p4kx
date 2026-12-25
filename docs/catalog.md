@@ -868,6 +868,21 @@ physical Loadout Record index and ordered nested port ordinals. Its attachment, 
 storage Reference, first physical InventoryContainer Record and SCU operands have independent
 source origins. The projection retains every reached occurrence in Loadout order.
 
+Use `cargo.byUse.freightScu.value` for ordinary freight. The other fields in
+`byUse` are `craftingScu` for workbenches and fabricators, and `miningScu`
+for mining grids. Both dedicated roles are excluded from autoload. Each
+`cargo.mounts[].purpose` is a sourced `freight`, `crafting` or `mining` value.
+Check `byUse.complete` before using the split for route planning. If a
+cargo port remains unresolved, amounts describe only observed mounts.
+A missing mount capacity or undecided role leaves the split unreadable.
+
+The classifier checks the mounted grid's class for a whole underscore-delimited
+`FPSCraftingBench`, `CraftingBench`, `Workbench`, `ItemFabricator` or `Fabricator`
+token, ignoring ASCII case. A conflicting mining-only flag invalidates the role.
+An inventory-only grid can be classified as non-mining for open storage with empty
+type overrides and no exclusions affecting cargo. Visibility and SCU size do
+not determine role. Terminal availability is outside this calculation.
+
 `cargo.scu.value` sums the readable capacities of default Loadout `CargoGrid` Entities, including
 grids flagged `miningOnly` or `invisible`. It excludes docked descendants and templates. Open
 capacity uses `x * y * z / 1.953125` from `interiorDimensions`. Closed capacity is normalized to

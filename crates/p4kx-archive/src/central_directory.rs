@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroU64;
+
 use p4kx_foundation::{ByteReader, ParseError};
 
 use crate::archive_metadata::ArchiveMetadata;
 use crate::encryption_declarations::{
     ENCRYPTION_BLOCK_LEN, EncryptionDeclarationsBuilder, StoredEncryptionDeclaration,
 };
-use crate::entry::stated_sha256;
+use crate::entry::{EntryCrc, stated_sha256};
 use crate::extra_block_header::ExtraBlockHeader;
 use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog, decode_path};
 use crate::metadata_range::MetadataRange;
 use crate::recovery_data_outside_file::{Zip64BoundOffsets, ZipBoundWords};
 use crate::{
-    Checksum, Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata, ObservedHashBlockSize,
-    ZipHeaderMetadata,
+    DosTimestamp, Entry, EntryIssue, EntryMetadata, ObservedHashBlockSize, ZipHeaderMetadata,
 };
 
 pub(crate) const CENTRAL_HEADER_SIGNATURE: u32 = 0x0201_4B50;
@@ -44,7 +45,7 @@ struct FixedFields {
 #[derive(Clone, Copy)]
 struct RecordPosition {
     index: usize,
-    original_directory_ordinal: Option<u64>,
+    directory_position: Option<NonZeroU64>,
     source_len: u64,
 }
 
@@ -72,10 +73,10 @@ pub(crate) fn parse_entries(
         .min(bytes.len() / CENTRAL_HEADER_LEN);
     let mut entries = Vec::with_capacity(capacity);
     let mut log = IssueLog::default();
-    for ordinal in 0..count {
+    for directory_position in 1..=count {
         let position = RecordPosition {
             index: entries.len(),
-            original_directory_ordinal: Some(ordinal),
+            directory_position: NonZeroU64::new(directory_position),
             source_len: metadata.source_len(),
         };
         let count_before = log.count;
@@ -111,7 +112,7 @@ pub(crate) fn parse_header<'a>(
     let mut reader = ByteReader::with_base(bytes, base);
     let position = RecordPosition {
         index,
-        original_directory_ordinal: None,
+        directory_position: None,
         source_len,
     };
     parse_entry_parts(&mut reader, position, log)
@@ -132,13 +133,13 @@ fn parse_entry_parts<'a>(
 ) -> Result<ParsedHeader<'a>, FormatError> {
     let RecordPosition {
         index,
-        original_directory_ordinal,
+        directory_position,
         source_len,
     } = position;
     let offset = reader.offset();
     let fixed = read_fixed_fields(reader, offset)?;
     let name = reader.read_bytes(fixed.name_len)?;
-    let path = decode_path(name, index, log).into_owned();
+    let path: Box<str> = decode_path(name, index, log).into();
     let extra_offset = reader.offset();
     let extra = reader.read_bytes(fixed.extra_len)?;
     let extra_len = extra.len() as u64;
@@ -148,29 +149,26 @@ fn parse_entry_parts<'a>(
         .offset()
         .checked_sub(offset)
         .ok_or_else(|| FormatError::corrupt(offset, "directory-record range underflows"))?;
-    let record = MetadataRange::checked(offset, record_len, source_len)?;
+    let coordinates = MetadataRange::checked(offset, record_len, source_len)?.zip_coordinates()?;
     let zip64_block = extra.zip64_block;
     let entry = Entry {
         metadata: EntryMetadata::from_zip(
             fixed.dos_timestamp,
             fixed.method,
-            original_directory_ordinal,
+            directory_position,
             fixed.header,
-            record,
+            coordinates,
             extra.encryption.finish(),
         ),
         path,
         compressed_size: extra.compressed_size,
         uncompressed_size: extra.uncompressed_size,
-        checksum: Checksum::Crc32c(fixed.crc32c),
+        checksum: EntryCrc::Crc32c(fixed.crc32c),
         sha256: extra.sha256,
-        sha256_checked: true,
         data_offset: extra.local_header_offset,
-        compression: Compression::from_method(fixed.method),
         index: u32::try_from(index).unwrap_or(u32::MAX),
         encrypted: extra.encrypted,
-        local_header: true,
-        installed_bytes: None,
+        v2_installed_bytes: 0,
     };
     Ok(ParsedHeader {
         entry,

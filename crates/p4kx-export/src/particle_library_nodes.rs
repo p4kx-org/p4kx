@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceUseRole, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -108,17 +108,29 @@ fn element(
     parent: Option<&Parent>,
 ) -> Result<ParticleLibraryElement, CatalogError> {
     let sources = xml.capture().source_uses();
-    let selected = source.selected()?;
-    let node_use = std::slice::from_ref(&selected);
+    let selected = source.selection()?;
+    let node_use = selected.as_slice();
     let complete = !xml.is_lossy();
-    let parent_node_index = if let Some(parent) = parent {
-        sources.value(
+    let parent_node_index = match (parent, selected.as_ref()) {
+        (Some(parent), Some(child)) => sources.value(
             SourceValue::Present(parent.source.index()),
-            &[selected.clone(), parent.source.selected()?],
+            &[child.clone(), parent.source.selected()?],
             complete,
-        )
-    } else {
-        sources.value(SourceValue::Absent, node_use, complete)
+        ),
+        (Some(parent), None) => {
+            sources.value(SourceValue::Present(parent.source.index()), &[], false)
+        }
+        (None, _) => sources.value(SourceValue::Absent, node_use, complete),
+    };
+    let name = match sources.evidence_mode() {
+        EvidenceMode::Checked => xml
+            .name(node)?
+            .retain_in(xml.capture())?
+            .into_cell(sources)
+            .map(|text| text.as_str().to_owned()),
+        EvidenceMode::ValuesOnly => {
+            sources.value(SourceValue::Present(node.name().to_owned()), &[], false)
+        }
     };
     let rain_occlusion = (node.name().eq_ignore_ascii_case(PARAMS)
         && parent.is_some_and(|parent| parent.is_particles))
@@ -127,11 +139,7 @@ fn element(
     Ok(ParticleLibraryElement {
         node_index: sources.value(SourceValue::Present(source.index()), node_use, complete),
         parent_node_index,
-        name: xml
-            .name(node)?
-            .retain_in(xml.capture())?
-            .into_cell(sources)
-            .map(|text| text.as_str().to_owned()),
+        name,
         attributes: xml.sourced_attributes(node)?,
         text: xml.sourced_text(node)?,
         rain_occlusion,
@@ -142,16 +150,18 @@ fn rain_occlusion(
     xml: &EntryXml<'_, '_, '_>,
     node: Root<'_>,
 ) -> Result<SourcedValue<bool>, CatalogError> {
-    let source = xml.attribute_source(node, RAIN_OCCLUSION)?;
+    let sources = xml.capture().source_uses();
     let value = match attribute(node, RAIN_OCCLUSION).map(str::trim) {
         None => SourceValue::Absent,
         Some("1" | "true") => SourceValue::Present(true),
         Some("0" | "false") => SourceValue::Present(false),
         Some(_) => SourceValue::Invalid,
     };
-    let uses = [source.observe(SourceUseRole::Conversion)?];
-    Ok(xml
-        .capture()
-        .source_uses()
-        .value(value, &uses, !xml.is_lossy()))
+    let proof = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| {
+            xml.attribute_source(node, RAIN_OCCLUSION)?
+                .observe(SourceUseRole::Conversion)
+        })
+        .transpose()?;
+    Ok(sources.value(value, proof.as_slice(), !xml.is_lossy()))
 }

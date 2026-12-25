@@ -4,7 +4,8 @@
 use std::cell::RefCell;
 
 use p4kx_extraction::{
-    DecimalU64, Guid, SourceUseRole, SourceUses, SourceValue, SourceValueState, SourcedValue,
+    DecimalU64, EvidenceMode, Guid, SourceUseRole, SourceUses, SourceValue, SourceValueState,
+    SourcedValue,
 };
 
 use super::catalog_json_number::CatalogJsonNumber;
@@ -136,11 +137,7 @@ impl<'object, 'read> EntryJsonObject<'object, 'read> {
                     } else {
                         project(element)?
                     };
-                    members.push(self.sources.value(
-                        value,
-                        std::slice::from_ref(&element.payload),
-                        true,
-                    ));
+                    members.push(payload_value(element, self.sources, value)?);
                 }
                 Ok(SourceValue::Present(members))
             },
@@ -187,16 +184,23 @@ impl<'object, 'read> EntryJsonObject<'object, 'read> {
         project: impl FnOnce(&'object SourceNode<'read>) -> Result<SourceValue<T>, CatalogError>,
         represented: impl FnOnce(&SourceValue<T>) -> bool,
     ) -> Result<SourcedValue<T>, CatalogError> {
+        let checked = self.sources.evidence_mode() == EvidenceMode::Checked;
         let mut matching = self
             .members
             .iter()
             .filter(|member| member.name.text() == Some(name));
         let Some(first) = matching.next() else {
-            let selected = self.root.token.observe(SourceUseRole::Selector)?;
-            return Ok(self.sources.value(SourceValue::Absent, &[selected], true));
+            let selected = checked
+                .then(|| self.root.token.observe(SourceUseRole::Selector))
+                .transpose()?;
+            return Ok(self
+                .sources
+                .value(SourceValue::Absent, selected.as_slice(), true));
         };
         let field = self.parsed.node(first.value)?;
-        let own = parsed_entry_json::member_uses(first, field)?;
+        let own = checked
+            .then(|| parsed_entry_json::member_uses(first, field))
+            .transpose()?;
         let Some(second) = matching.next() else {
             let value = if matches!(field.value, SourceNodeValue::Null) {
                 SourceValue::Null
@@ -211,7 +215,12 @@ impl<'object, 'read> EntryJsonObject<'object, 'read> {
                     parsed_entry_json::push(&mut projected, first.value)?;
                 }
             }
-            return Ok(self.sources.value(value, &own, true));
+            return Ok(self
+                .sources
+                .value(value, own.as_slice().as_flattened(), true));
+        };
+        let Some(own) = own else {
+            return Ok(self.sources.value(SourceValue::Invalid, &[], false));
         };
         let mut uses = Vec::from(own);
         for member in std::iter::once(second).chain(matching) {
@@ -222,6 +231,18 @@ impl<'object, 'read> EntryJsonObject<'object, 'read> {
         }
         Ok(self.sources.value(SourceValue::Invalid, &uses, true))
     }
+}
+
+pub(crate) fn payload_value<T>(
+    node: &SourceNode<'_>,
+    sources: &SourceUses,
+    value: SourceValue<T>,
+) -> Result<SourcedValue<T>, CatalogError> {
+    let uses = match sources.evidence_mode() {
+        EvidenceMode::Checked => std::slice::from_ref(node.checked_payload()?),
+        EvidenceMode::ValuesOnly => &[],
+    };
+    Ok(sources.value(value, uses, true))
 }
 
 const fn is_represented<T>(value: &SourceValue<T>) -> bool {

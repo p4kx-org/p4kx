@@ -13,13 +13,12 @@ pub(crate) mod sdk_scope;
 mod asset_query;
 pub use asset_query::AssetReadError;
 
-#[path = "blueprint_query.rs"]
-mod blueprints;
-
 #[path = "blueprint_category_query.rs"]
 mod blueprint_categories;
 #[path = "blueprint_category_list_query.rs"]
 mod blueprint_category_lists;
+#[path = "blueprint_query.rs"]
+mod blueprints;
 #[path = "catalog_record_selection.rs"]
 mod record_selection;
 #[path = "unlocalized_record_query.rs"]
@@ -29,7 +28,6 @@ pub use record_selection::{CatalogRecordCoverage, CatalogRecordSelection};
 
 #[path = "cargo_manifest_query.rs"]
 pub mod cargo_manifests;
-
 #[path = "commodity_query.rs"]
 pub mod commodities;
 #[path = "loot_query.rs"]
@@ -43,44 +41,42 @@ pub use self::equipment::factions;
 pub mod item_recovery;
 #[path = "law_query.rs"]
 pub mod law;
-
 #[path = "medical_tier_query.rs"]
 pub mod medical;
 
 #[path = "contract_query.rs"]
 mod contracts;
 pub use contracts::{
-    AutoSpawnSettings, AutoSpawns, BlueprintReward, BlueprintSource, CatalogRecordFailure,
-    ClassFilter, ClassTarget, ClassTargets, ClueDetails, ClueItemDetails, ContractBase,
-    ContractCooldown, ContractDependencyCoverage, ContractDiagnosticExample, ContractEntry,
-    ContractFaction, ContractFacts, ContractKey, ContractOccurrence, ContractQueryCoverage,
-    ContractQueryDiagnostic, ContractSnapshot, ContractWithTitles, CooldownLayers,
+    AutoSpawnSettings, AutoSpawns, BlueprintReward, BlueprintSource, BoardCandidateSnapshot,
+    BoardCandidateValues, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
+    CandidateFailure, CandidateLocalizationNote, CareerCandidates, CatalogRecordFailure,
+    ClassFilter, ClassTarget, ClassTargets, ClueDetails, ClueItemDetails, CompletionRequirement,
+    ContractBase, ContractBoardIndex, ContractCooldown, ContractDependencyCoverage,
+    ContractDiagnosticExample, ContractEntry, ContractFaction, ContractFacts, ContractKey,
+    ContractLocationSet, ContractLocationSlot, ContractOccurrence, ContractQueryCoverage,
+    ContractQueryDiagnostic, ContractSnapshot, ContractSummaries, ContractSummariesWithShipSpawns,
+    ContractSummary, ContractSummaryValues, ContractSummaryValuesWithShipSpawns,
+    ContractValueSelection, ContractValues, ContractWithTitles, CooldownLayers,
     DefinitionReference, DependentProperty, EntitySpawnGroup, EntitySpawnOption, EntitySpawnPool,
     EntitySpawnSlot, FactLayer, FactionFilter, FixedReward, FloatOption, FunctionFilter,
     FunctionTarget, FunctionTargets, GiverFaction, GiverSource, HaulingItem, HaulingItemKind,
     HaulingOrder, HaulingRequirement, HaulingSource, Hostility, IntegerOption, Investigation,
     InvestigationClue, InvestigationClueItem, InvestigationLocation, InvestigationName,
     InvestigationNameSource, InvestigationSuspect, ItemToken, ItemTokenOutcome, LayeredFacts,
-    LocationCondition, LocationCount, LocationPrerequisite, LocationQuery, LocationQueryLink,
-    MissionItemGap, MissionPropertyDeclaration, MissionPropertySet, MissionPropertyText,
-    MissionReward, MissionTitles, NpcSpawnGroup, NpcSpawnName, NpcSpawnOption, NpcSpawnPool,
-    OfferedAt, OptionMetadata, OtherLocationFilter, OwnedReference, OwnedReferenceStatus,
-    PickupPlace, ProjectedMissionText, PropertyReference, PropertyReferenceStatus, PropertyTarget,
-    PropertyTargets, PropertyValue, PublishedNpcPool, RelativeLocationFilter, RelativeTarget,
-    ReputationGain, RequiredIntro, ScopedLocation, ShadowedContract, ShipSpawnGroup,
-    ShipSpawnOption, ShipSpawnPool, ShipSpawnSlot, SizeFilter, SizeTarget, SizeTargets,
-    SourcePointer, SourceTagList, SpawnClosetSearchOptions, SpawnInventoryItem, SpawnLevel,
-    SpawnPoolLink, SpawnTagText, StandingLevel, StandingRequirement, Stated, StringOption,
-    TagOption, TagPaths, TagTerm, TimeTrialSplit, with_contract, with_contract_from,
-    with_contracts, with_contracts_from,
-};
-pub use contracts::{
-    BoardCandidateSnapshot, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
-    CandidateFailure, CandidateLocalizationNote, CareerCandidates, CompletionRequirement,
-    ContractBoardIndex, ContractLocationSet, ContractLocationSlot, ContractSummaries,
-    ContractSummary, LocationOverride, with_board_candidates, with_board_candidates_from,
+    LocationCondition, LocationCount, LocationOverride, LocationPrerequisite, LocationQuery,
+    LocationQueryLink, MissionItemGap, MissionPropertyDeclaration, MissionPropertySet,
+    MissionPropertyText, MissionReward, MissionTitles, NpcSpawnGroup, NpcSpawnName, NpcSpawnOption,
+    NpcSpawnPool, OfferedAt, OptionMetadata, OtherLocationFilter, OwnedReference,
+    OwnedReferenceStatus, PickupPlace, ProjectedMissionText, PropertyReference,
+    PropertyReferenceStatus, PropertyTarget, PropertyTargets, PropertyValue, PublishedNpcPool,
+    RelativeLocationFilter, RelativeTarget, ReputationGain, RequiredIntro, ScopedLocation,
+    ShadowedContract, ShipSpawnGroup, ShipSpawnOption, ShipSpawnPool, ShipSpawnSlot, SizeFilter,
+    SizeTarget, SizeTargets, SourcePointer, SourceTagList, SpawnClosetSearchOptions,
+    SpawnInventoryItem, SpawnLevel, SpawnPoolLink, SpawnTagText, StandingLevel,
+    StandingRequirement, Stated, StringOption, TagOption, TagPaths, TagTerm, TimeTrialSplit,
+    with_board_candidates, with_board_candidates_from, with_contract, with_contract_from,
     with_contract_summaries, with_contract_summaries_from, with_contract_summary,
-    with_contract_summary_from,
+    with_contract_summary_from, with_contracts, with_contracts_from,
 };
 
 #[path = "catalog_query_build.rs"]
@@ -89,7 +85,6 @@ pub use query_build::QueryBuild;
 
 #[path = "contract_generator_query.rs"]
 mod contract_generators;
-
 #[path = "gameplay_property_query.rs"]
 mod gameplay_properties;
 #[path = "harvest_provider_query.rs"]
@@ -121,6 +116,9 @@ mod location_entity_declarations;
 pub mod location_vocabulary;
 #[path = "mission_broker_context_query.rs"]
 pub mod mission_broker_context;
+#[path = "mission_context_query.rs"]
+mod mission_context;
+pub use mission_context::{MissionContextRow, MissionContextValues};
 #[path = "mission_definition_query.rs"]
 pub mod mission_definitions;
 #[path = "mission_locality_query.rs"]
@@ -147,8 +145,15 @@ mod reputation_triggers;
 pub mod equipment;
 pub mod part_index;
 pub mod ship_index;
+pub mod ship_source_values;
 pub mod slot_owner;
-
+mod slot_values;
+pub(super) mod values_only;
+pub use crate::ship_base::{ShipBaseValue, ShipBaseValues};
+pub use values_only::{
+    ArchiveValuesOnly, ClientProfileValues, OwnedRecordValues, RecordValues, ValueSelection,
+    ValuesOnly,
+};
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
 #[path = "starmap_name_owner_scan.rs"]
@@ -156,7 +161,7 @@ pub(crate) mod starmap_name_owners;
 
 #[path = "catalog_language_query.rs"]
 pub mod localization;
-
+mod shop_values;
 #[path = "shop_inventory_query.rs"]
 pub mod shops;
 
@@ -167,20 +172,20 @@ mod lazy_loose_records;
 #[path = "loose_definition_query.rs"]
 mod loose_definitions;
 pub use crate::catalog_read::loose_definition::LooseDefinitionSelection;
-pub use loose_definitions::LooseDefinitionSnapshot;
+pub use loose_definitions::{
+    LooseDefinitionFailure, LooseDefinitionSnapshot, LooseDefinitionValues,
+};
 
-#[path = "soil_query.rs"]
-pub mod soils;
-
+#[path = "climate_asset_query.rs"]
+pub mod climate;
 #[path = "planet_creature_query.rs"]
 pub mod creatures;
 #[path = "planet_geology_asset_query.rs"]
 mod geology_asset_query;
+#[path = "soil_query.rs"]
+pub mod soils;
 #[path = "terrain_query.rs"]
 pub mod terrain;
-
-#[path = "climate_asset_query.rs"]
-pub mod climate;
 
 /// Selective access to original game-mode configurations.
 pub mod game_modes {
@@ -288,10 +293,9 @@ pub use blueprint_category_lists::{
     read_blueprint_category_lists_from,
 };
 pub use gameplay_properties::{
-    CatalogPublicName, GameplayPropertySnapshot, read_gameplay_properties,
+    CatalogPublicName, GameplayPropertySnapshot, GameplayPropertyValues, read_gameplay_properties,
     read_gameplay_properties_from,
 };
-
 pub use harvest_provider_presets::{
     HarvestableProviderPresetSnapshot, read_harvestable_provider_presets,
     read_harvestable_provider_presets_from,
@@ -312,8 +316,8 @@ pub use mission_localities::{
     with_mission_localities_from,
 };
 pub use mission_location_templates::{
-    MissionLocationTemplateSnapshot, with_mission_location_templates,
-    with_mission_location_templates_from,
+    MissionLocationTemplateSnapshot, MissionLocationTemplateValues,
+    with_mission_location_templates, with_mission_location_templates_from,
 };
 pub use mission_types::{
     MissionType, MissionTypeSnapshot, with_mission_types, with_mission_types_from,
@@ -322,8 +326,8 @@ pub use reputation::{
     ReputationContextDefinition, ReputationMatch, ReputationPerk, ReputationPerkCategory,
     ReputationPerkDetails, ReputationPerkEntry, ReputationPerkList, ReputationRankIndex,
     ReputationRows, ReputationScopeContext, ReputationSelection, ReputationSnapshot,
-    SandboxTrigger, SandboxTriggerRecordDefinition, StandingRequirementMatch, with_reputation,
-    with_reputation_from,
+    ReputationValueRows, ReputationValues, SandboxTrigger, SandboxTriggerRecordDefinition,
+    StandingRequirementMatch, with_reputation, with_reputation_from,
 };
 pub use reputation_reward_amounts::{
     ReputationRewardAmountDefinition, ReputationRewardAmountSnapshot,
@@ -349,14 +353,14 @@ pub use crate::template_value_meaning::{
     TemplateDatasetCondition, TemplateMissionItemSelection, TemplateSpecificItems,
 };
 pub use contract_generators::{
-    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorProjectionFailure,
-    ContractGeneratorProjectionNote, ContractGeneratorReferences, ContractGeneratorSnapshot,
+    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorFacetValues,
+    ContractGeneratorProjectionFailure, ContractGeneratorProjectionNote,
+    ContractGeneratorReferences, ContractGeneratorSnapshot, ContractGeneratorValues,
     ContractLocationTagTerm, ContractLocationTags, ContractScenarioRequirements,
     LocalContractGeneratorConfiguration, LocalContractGeneratorParams,
     with_contract_generator_facets, with_contract_generator_facets_from, with_contract_generators,
     with_contract_generators_from,
 };
-
 pub use mining_definitions::{
     BreakableEntityClass, MineableBaseSignature, MineableBreakable, MineableBreakables,
     MineableBreakablesSnapshot, MineableCompositionSnapshot, MineableElementSnapshot,
@@ -367,6 +371,7 @@ pub use mining_definitions::{
     with_mineable_entities_from, with_resource_types, with_resource_types_from,
 };
 
+pub use crate::mining_locations::{CompositionPart, MineableComposition, MineableElement};
 pub use crate::quality_source::{
     InlineQuality, QualityBandSource, QualityCurveSource, QualityOverrideFields,
     QualityOverridePayload, QualityOverrideSource, QualityOverridesSource, QualityPayload,
@@ -381,20 +386,18 @@ pub use crate::resource_property_contract::{
     ResourceVolatility,
 };
 pub use crate::resource_type_contract::ResourceDefinition;
-
-pub use crate::mining_locations::{CompositionPart, MineableComposition, MineableElement};
-
 pub use blueprints::{
     BlueprintCost, BlueprintCostContext, BlueprintCostMeaning, BlueprintCostPosition,
-    BlueprintDefinition, BlueprintDependencyCoverage, BlueprintDismantle, BlueprintIngredient,
-    BlueprintModifier, BlueprintModifierRange, BlueprintPresentation, BlueprintRangeKind,
-    BlueprintResearch, BlueprintResearchEnvelope, BlueprintResearchPointer, BlueprintSnapshot,
-    BlueprintTier, BlueprintUnsupportedRanges, PhysicalBlueprintRef, with_blueprints,
-    with_blueprints_from,
+    BlueprintDefinition, BlueprintDependencyCoverage, BlueprintDependencySelection,
+    BlueprintDismantle, BlueprintIngredient, BlueprintModifier, BlueprintModifierRange,
+    BlueprintPresentation, BlueprintRangeKind, BlueprintResearch, BlueprintResearchEnvelope,
+    BlueprintResearchPointer, BlueprintSnapshot, BlueprintTier, BlueprintUnsupportedRanges,
+    BlueprintValues, PhysicalBlueprintRef, with_blueprints, with_blueprints_from,
 };
 
 pub use resource_groups::{
     ResourceGroupDefinition, ResourceGroupMembers, ResourceGroupParent,
-    ResourceGroupParentSnapshot, ResourceGroupSnapshot, with_resource_group_parents,
-    with_resource_group_parents_from, with_resource_groups, with_resource_groups_from,
+    ResourceGroupParentSnapshot, ResourceGroupSnapshot, ResourceGroupValues,
+    with_resource_group_parents, with_resource_group_parents_from, with_resource_groups,
+    with_resource_groups_from,
 };

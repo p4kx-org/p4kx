@@ -9,7 +9,7 @@ use p4kx_extraction::{
 
 use super::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries, RecordValues, ValuesOnly,
 };
 use crate::CatalogError;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
@@ -25,6 +25,18 @@ pub use crate::recovery::policy_contract::{
 
 #[path = "item_recovery_query_read.rs"]
 mod read;
+
+/// Three projections of the same selected physical recovery policy.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ItemRecovery<'source> {
+    /// Economy and pricing parameters.
+    pub economy: ItemRecoveryEconomy<'source>,
+    /// Ordered override groups.
+    pub overrides: ItemRecoveryOverrides,
+    /// Conditions and protected notification references.
+    pub policy: ItemRecoveryPolicy<'source>,
+}
 
 /// The three projections of one original item recovery policy with their source evidence.
 #[derive(Debug)]
@@ -127,16 +139,23 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ItemRecoverySnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        self.project(cancel, |archive, entry, forge| {
-            read::Query {
-                archive,
-                entry,
-                forge,
-                selection,
-                requested_languages: self.languages(),
-                cancel,
-            }
-            .run(inspect)
+        read::query(self, selection, cancel, |query| query.run(inspect))
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies at most one recovery policy in original path and physical Record order.
+    ///
+    /// # Errors
+    /// Returns input, Archive-change or cancellation errors.
+    pub fn with_item_recovery<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(RecordValues<'_, ItemRecovery<'_>>) -> T,
+    ) -> Result<T, CatalogError> {
+        read::query(self.parsed, selection, cancel, |query| {
+            query.values(inspect)
         })
     }
 }

@@ -14,8 +14,8 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::catalog_durability;
+use crate::item_variant::Comparison;
 use crate::record_fields::component_occurrence;
-use crate::variant_evidence::VariantEvidence;
 
 #[path = "scoped_evidence.rs"]
 mod evidence;
@@ -24,7 +24,7 @@ use evidence::Evidence;
 /// The canonical compatibility value and its original source coverage.
 pub(crate) struct ScopedStats<'source> {
     pub(crate) stats: Option<ItemStats<'source>>,
-    pub(crate) evidence: VariantEvidence,
+    pub(crate) comparison: Comparison,
 }
 
 /// Reads the original operands of the owning Record's compatibility stats.
@@ -90,7 +90,7 @@ pub(crate) fn read_scoped<'source>(
     checkpoint(cancel)?;
     Ok(ScopedStats {
         stats,
-        evidence: owner.finish(fields.sources()),
+        comparison: owner.finish(fields.sources()),
     })
 }
 

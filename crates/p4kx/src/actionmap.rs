@@ -6,18 +6,20 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use p4kx_export::catalog_queries::ArchiveValuesOnly;
 use p4kx_export::{
     ActionMapCounts, ActionMapFormat, ActionMapLabels, ActionMapProfile, ClientProfileSettings,
-    ClientProfileWriteOutcome, action_map_summary_origins, read_client_profile_settings,
-    write_action_maps, write_action_maps_with_origins, write_client_profile_settings_with_origins,
+    ClientProfileWriteOutcome, action_map_summary_origins, read_action_maps, write_action_maps,
+    write_action_maps_with_origins,
 };
 use p4kx_extraction::{
-    Archive, ArchiveWriteProtection, CancelToken, FieldOrigins, LocalizationSet,
-    OriginArtifactBinding, OriginDigestWriter, ProvenanceMode, SourceInventory,
+    Archive, ArchiveWriteProtection, CancelToken, EvidenceStatus, FieldOrigins, LocalizationSet,
+    OriginArtifactBinding, OriginDigestWriter, SourceInventory,
 };
 use serde::Serialize;
 
 use crate::cli_actionmap::{ActionMapAction, ActionMapArgs, ActionMapExportArgs};
+use crate::cli_provenance::ProvenanceArg;
 use crate::file_receipt::{FileReceipt, StdoutReceipt};
 use crate::json;
 use crate::loc::{LanguageNotInArchive, print_notes};
@@ -44,9 +46,12 @@ struct JsonReport<'a> {
 }
 
 /// Runs `p4kx actionmap`.
-pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceArg) -> Result<ExitCode> {
     match &args.action {
         ActionMapAction::Export(args) => {
+            if args.out.is_some() || args.origin_stderr || args.origin_out.is_some() {
+                mode.checked()?;
+            }
             export(args, as_json)?;
             Ok(ExitCode::from(crate::exit::SUCCESS))
         }
@@ -55,28 +60,48 @@ pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceMode) -> 
 }
 
 #[derive(Serialize)]
-struct SettingsJson<'a> {
-    settings: &'a ClientProfileSettings,
+struct SettingsJson<'report> {
+    settings: &'report ClientProfileSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceStatus>,
 }
 
-fn settings(path: &Path, mode: ProvenanceMode) -> Result<ExitCode> {
+fn settings(path: &Path, mode: ProvenanceArg) -> Result<ExitCode> {
     let archive = crate::key::open(path)?;
-    if mode == ProvenanceMode::MarkersOnly {
-        let report = read_client_profile_settings(&archive, None)?;
-        let settings = report.settings();
-        json::print(&SettingsJson { settings })?;
-        return Ok(ExitCode::from(if settings.has_failed_inputs() {
-            crate::exit::PARTIAL_FAILURE
-        } else {
-            crate::exit::SUCCESS
-        }));
+    match mode {
+        ProvenanceArg::MarkersOnly => {
+            let report = p4kx_export::read_client_profile_settings(&archive, None)?;
+            print_settings(report.settings(), None)
+        }
+        ProvenanceArg::ValuesOnly => {
+            let report = ArchiveValuesOnly::new(&archive).read_client_profile_settings(None)?;
+            print_settings(&report.settings, Some(report.evidence))
+        }
+        ProvenanceArg::Full => {
+            let mut output = BufWriter::new(io::stdout().lock());
+            let outcome = p4kx_export::write_client_profile_settings_with_origins(
+                &archive,
+                None,
+                &mut output,
+            )?;
+            Ok(ExitCode::from(match outcome {
+                ClientProfileWriteOutcome::Complete => crate::exit::SUCCESS,
+                ClientProfileWriteOutcome::Partial => crate::exit::PARTIAL_FAILURE,
+            }))
+        }
     }
-    let mut output = BufWriter::new(io::stdout().lock());
-    let code = match write_client_profile_settings_with_origins(&archive, None, &mut output)? {
-        ClientProfileWriteOutcome::Complete => crate::exit::SUCCESS,
-        ClientProfileWriteOutcome::Partial => crate::exit::PARTIAL_FAILURE,
-    };
-    Ok(ExitCode::from(code))
+}
+
+fn print_settings(
+    settings: &ClientProfileSettings,
+    evidence: Option<EvidenceStatus>,
+) -> Result<ExitCode> {
+    json::print(&SettingsJson { settings, evidence })?;
+    Ok(ExitCode::from(if settings.has_failed_inputs() {
+        crate::exit::PARTIAL_FAILURE
+    } else {
+        crate::exit::SUCCESS
+    }))
 }
 
 fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {
@@ -84,18 +109,18 @@ fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     crate::guard::ensure_writable_if(args.out.as_deref())?;
     crate::guard::ensure_writable_if(args.origin_out.as_deref())?;
+    let raw = args.out.is_none() && args.origin_out.is_none() && !args.origin_stderr;
+    if raw {
+        let maps = read_action_maps(&archive)?;
+        let set = LocalizationSet::read(&archive, &[args.language])?;
+        let labels = action_labels(args, &set)?;
+        let mut out = BufWriter::new(io::stdout().lock());
+        write_action_maps(&maps, labels.texts(), args.language, format, &mut out)?;
+        return Ok(out.flush()?);
+    }
     let profile = ActionMapProfile::read(&archive)?;
     let set = LocalizationSet::read(&archive, &[args.language])?;
-    let entry = set.entry(args.language).ok_or(LanguageNotInArchive {
-        language: args.language,
-    })?;
-    let labels = ActionMapLabels::new(entry).map_err(|source| {
-        p4kx_extraction::LocalizationLoadError::Index {
-            path: entry.path().to_owned(),
-            source,
-        }
-    })?;
-    print_notes(&set.notes(labels.texts()));
+    let labels = action_labels(args, &set)?;
     let Some(path) = &args.out else {
         return stdout(args, archive.path(), format, &profile, &labels);
     };
@@ -125,6 +150,23 @@ fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {
     )
 }
 
+fn action_labels<'set>(
+    args: &ActionMapExportArgs,
+    set: &'set LocalizationSet,
+) -> Result<ActionMapLabels<'set>> {
+    let entry = set.entry(args.language).ok_or(LanguageNotInArchive {
+        language: args.language,
+    })?;
+    let labels = ActionMapLabels::new(entry).map_err(|source| {
+        p4kx_extraction::LocalizationLoadError::Index {
+            path: entry.path().to_owned(),
+            source,
+        }
+    })?;
+    print_notes(&set.notes(labels.texts()));
+    Ok(labels)
+}
+
 fn stdout(
     args: &ActionMapExportArgs,
     archive: &Path,
@@ -132,17 +174,7 @@ fn stdout(
     profile: &ActionMapProfile,
     labels: &ActionMapLabels<'_>,
 ) -> Result<()> {
-    let mut out = BufWriter::new(io::stdout().lock());
-    if args.origin_out.is_none() && !args.origin_stderr {
-        write_action_maps(
-            profile.maps(),
-            labels.texts(),
-            args.language,
-            format,
-            &mut out,
-        )?;
-        return Ok(out.flush()?);
-    }
+    let out = BufWriter::new(io::stdout().lock());
     let cancel = CancelToken::new();
     let protection = args
         .origin_out

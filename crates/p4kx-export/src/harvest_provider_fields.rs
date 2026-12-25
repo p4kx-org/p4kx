@@ -45,12 +45,7 @@ impl<'source> Observed<'_, '_, '_, 'source> {
                     ),
                     Value::Null => (SourceValue::Null, SourceUseRole::Selector),
                     value => (
-                        self.failure(
-                            &format!("{name}[{index}]"),
-                            value,
-                            "a nullable String",
-                            notes,
-                        )?,
+                        self.failure((name, index), value, "a nullable String", notes)?,
                         SourceUseRole::Selector,
                     ),
                 };

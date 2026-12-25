@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForge, Filter};
 use serde_json::{Value, json};
@@ -148,9 +149,32 @@ fn linked_projectile_ammo_keeps_an_unreadable_physical_dependency() -> TestResul
         .record_by_guid(common::guid(fixture::MAGAZINE).parse()?)
         .ok_or("fixture magazine header")?;
     let index = magazine.index();
+    let weapon = forge
+        .record_by_guid(common::guid(fixture::WEAPON).parse()?)
+        .ok_or("weapon fixture")?
+        .index();
     super::resolution::break_instance(&mut bytes, index)?;
     let filter = Filter::parse(fixture::FILTER)?;
     let output = super::resolution::diagnostic(&bytes, &filter)?;
+    let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session
+        .parsed(None)?
+        .values_only()
+        .with_projectile_ammo(weapon, None, |view| {
+            let owner = &view.rows[0];
+            assert_eq!(
+                owner.dependency_coverage.unreadable_bodies,
+                [index],
+                "reached unreadable magazine"
+            );
+            assert_eq!(owner.selections.len(), 2, "both rejected launcher slots");
+            assert!(
+                owner.ammo_definitions.is_empty(),
+                "no fabricated definition"
+            );
+        })?;
     assert_eq!(
         proof::at(&output, "/exportHealth/status")?,
         "incomplete",

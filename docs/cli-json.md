@@ -26,8 +26,39 @@ On commands that support Full, pass `--provenance full` before or after the subc
 For example, `p4kx info Data.p4k --json --provenance full` includes the shared
 `provenance` inventory. Resolve each `sourceUsesRefs` against its own inventory.
 Sections that show source references and inventories describe the Full representation.
-The `catalog ship-facilities`, `catalog item-storage`, `catalog board-candidates`
-and `catalog spawn-loadout-presets` queries accept only the marker profile.
+The five read-only `catalog` queries accept `markers-only` and `values-only`.
+They reject `full` before opening the Archive.
+
+### Values-only queries
+
+Use `--provenance values-only` before or after a command to skip optional
+field attribution and source completeness checks for this invocation.
+For example, `p4kx --provenance values-only --json entity loadout Data.p4k AEGS_Avenger_Titan`
+returns the selected loadout. `p4kx loc get Data.p4k title --json --provenance values-only`
+uses the same language selection as the default lookup.
+
+An opted-out JSON report includes `"evidence":"unassessed"`. It omits origin
+entries, inventories and nested source-only fields. SDK rows with a required
+`fieldOrigins` map keep an empty object. A value's absence, an unresolved
+reference or a failed read is still meaningful. No conclusion about source encryption
+or dependency completeness follows from the missing evidence. Actual verification
+counts and coverage status describe checks that still ran. The Archive directory's
+`encrypted` flag remains metadata about that Entry. Text and raw streams retain their
+existing layout. Keep the requested mode with any stored result.
+
+| Behaviour with `values-only` | Commands |
+|---|---|
+| Return selected values and keep read failures | `list`, `search`, `info`, `grep`, `verify`, `coverage`, `dcb info`, `dcb refs`, `dcb fields`, `dcb tags`, `socpak list`, `socpak verify`, `actionmap settings` |
+| Return selected values from game or standalone inputs | `loc languages`, `loc get`, `entity loadout`, `entity audio` without extraction, `prefab list`, `prefab dump`, `model info`, `chunks list`, `texture info`, `ui assets`, `ui screens`, `ui bindings`, `ui style`, `audio info`, `bnk list`, `bnk objects`, `wwise resolve`, `wwise events`, `chf diff` |
+| Return unassessed rows and physical selection diagnostics | `catalog part-index`, `catalog board-candidates`, `catalog item-storage`, `catalog ship-facilities`, `catalog spawn-loadout-presets` |
+| Keep plain streams or text when no receipt is requested | `dcb query` including ordinary output files, `cryxml` stdout, `loc export` stdout, `actionmap export` stdout, `compare` text without a report |
+| No optional game-field evidence | `check-update`, `channels`, `channels add`, `channels remove`, `key set`, `key show`, `key remove`, `armour bodies`, `media schema` |
+| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `compare` JSON and reports |
+| Require a checked profile for publication or conversion | `extract`, `convert`, `dcb export`, `media export`, `ships`, `socpak extract`, `entity glb`, `entity package`, `entity audio` with extraction, `interior glb`, `interior package`, `interior source`, `character package`, `character source`, `armour glb`, `model glb`, `chf glb`, `chf to-json`, `chf from-json`, `chunks dump`, `texture merge`, `texture png`, `ui extract`, `ui render`, `ui hologram`, `audio wav`, `audio ogg`, `bnk extract`, `wwise extract` |
+
+Explicit receipts, companion files and checked-only operations reject the option
+with exit code 2 before publication. Key requirements, input binding, output protection,
+failure diagnostics and cancellation still apply. The mode cannot authorize redistribution.
 
 The raw `dcb query` formats preserve the selected columns and row format. Request a
 query origin sidecar or reference stream with the corresponding `--origin-*` option.
@@ -35,11 +66,27 @@ File conversions and asset exports with bound receipts publish the receipts desc
 in their own command contracts. Catalog file generation uses its versioned
 [marker or Full document schema](catalog-sdk.md#provenance-detail).
 
+### Catalog query versions
+
+The default marker report uses version 1. Pass `--provenance values-only`
+for a separate version 2 report with `"evidence":"unassessed"`. The version
+and evidence appear in `summary` for the two streaming queries, `item-storage`
+and `part-index`, and at the top level for the other three. Original
+source cells keep their state and value with `evidence` in place of
+`containsEncryptedSource`. Physical selection diagnostics retain
+`unreadableHeaders`, `unreadableBodies` and `skippedLeftovers`.
+
+All five queries stage JSON on disk until the SDK read, Archive check
+and cancellation check succeed. A delivered report can describe missing
+or unreadable data even on exit 0. Check the selection and individual
+field states. The [part index](#part-index) also reports partial reads
+through its exit code.
+
 ## Ship facilities
 
 `p4kx catalog ship-facilities <archive> --record-index N --json` emits the
 SDK's `ShipFacilityPlacementSnapshot` as compact JSON. Omit `--json` for
-indentation. The response uses `version = 1` and accepts only the marker profile.
+indentation. The default response uses `version = 1`.
 
 Check `complete` before interpreting an empty `rows` array. Inspect `coverage`
 for the selected ship, Loadout and individual room results, including unresolved
@@ -52,6 +99,12 @@ declared component, such as `crafter` or `controlPanel`. Keep the physical
 owner and component ordinal for joins. A declaration alone cannot establish
 whether a player can operate the device.
 
+With `--provenance values-only`, version 2 retains the ordered placements
+and `coverage` with `shipRecordIndex`, `rootState`, `loadoutState`,
+`loadoutSelection`, `resolutionError`, `loadoutIssues` and room findings.
+Inspect `configurationReadFailures` and `coverage.roomReadFailures` for
+observed errors. This report omits `complete` and `configurationDependencies`.
+
 ## Item storage
 
 `p4kx catalog item-storage <archive> --json` emits a single object with
@@ -63,7 +116,7 @@ Each row has `item` (source, direct tags and ordered components),
 `hierarchy` (all reachable Tag nodes with incoming parent and database
 slots). Original fields use SDK sourced values with game markers.
 
-`summary.version` is 1. `build` identifies the archive when known.
+The default `summary.version` is 1. `build` identifies the archive when known.
 `items` reports item counts, coverage and missing batch indices.
 `containers` and `tags` report dependency coverage. Check
 `containerAvailability`, `tagAvailability`, `rootAvailability` and
@@ -71,11 +124,17 @@ slots). Original fields use SDK sourced values with game markers.
 See [joined item storage](catalog-inventory-storage.md#joined-item-storage)
 for joins and arithmetic limits.
 
+With `--provenance values-only`, each row and the version 2 summary carry
+`"evidence":"unassessed"`. The same physical selection, container joins,
+Tag paths, availability and unresolved edge count remain. Inspect
+`summary.items.selection`, `summary.containers` and `summary.tags` for
+observed selection failures. Field coverage is omitted.
+
 ## Part index
 
 `p4kx catalog part-index <archive> --language en --language de --json` emits
-one compact JSON object. Omit `--json` for indentation. The command accepts
-marker provenance only. It stages the result on disk until the SDK visit and
+one compact JSON object. Omit `--json` for indentation. The default profile uses
+markers. Full provenance is unsupported. Output stays on disk until the SDK visit and
 Archive checks succeed.
 
 `rows` preserves physical Record order, including aliases. Each row has
@@ -100,11 +159,25 @@ alone do not indicate a partial read. A readable selection with no matching
 `--guid` returns empty rows and exits 0. Use `--record-index` to select one
 physical Record, or omit both selectors for all admitted Items.
 
+### Unassessed part index
+
+`p4kx catalog part-index <archive> --language en --provenance values-only --json`
+uses the SDK values-only visitor. Each row and the summary include
+`"evidence":"unassessed"`. The summary uses version 2. Field origins, `complete`
+and `incompleteFields` are omitted. The name contains a plain `id`, `key`
+and `translations`. Each translation has plain `sourceText` and `displayText`
+or is null when the key is missing. Unavailable languages have no entry.
+
+`summary.items` contains `availability`, `ownerCount`, `missingRecordIndices`
+and `selection` with `unreadableHeaders`, `unreadableBodies` and `skippedLeftovers`.
+Missing requested indices, unreadable records or unavailable declarations
+still yield exit 1. Exit 0 makes no claim about field or language completeness.
+
 ## Board candidates
 
 `p4kx catalog board-candidates <archive> --json` emits the SDK's
 `BoardCandidateSnapshot` as compact JSON. Omit `--json` for indentation.
-The response uses `version = 1` and accepts only the marker profile.
+The default response uses `version = 1`.
 The zero-based indices in `tabs`, `career[].rows`, `notice` and `unassignedCareer`
 are local to this response. Record indices address the physical DataForge in this
 Build. A `handlerIndex` addresses the original Generator array, including null slots.
@@ -135,12 +208,21 @@ reference status remains on the board. An empty list means no matching
 summary was read. Check coverage before treating this as absence. The command
 does not evaluate rank, location, event, release or live server conditions.
 
+With `--provenance values-only`, version 2 preserves the shared row indices,
+lookup tables and requested languages. The selector still restricts only
+board providers. Use `selection` in place of `coverage` for the independent
+`boards` and `contracts` selections, availability, unreadable headers,
+`forwardFailures`, `surveyFailures`, `projectionFailures` and counts of
+shadowed candidates and diagnostics. Field assessments are omitted.
+Each summary keeps the SDK's `"fieldOrigins":{}` map. An empty map means
+the origins are unassessed. It makes no claim about encryption or completeness.
+
 ## Spawn loadout presets
 
 `p4kx catalog spawn-loadout-presets <archive> --json` emits the SDK's
 `SpawnLoadoutPresetsSnapshot` as compact JSON. Omit `--json` for indentation.
 `--record-index` and `--guid` restrict the physical Records returned. Choose
-localization with repeatable `--language` options. The response has `version = 1`.
+localization with repeatable `--language` options. The default response has `version = 1`.
 
 Rows with `kind = mode` carry the setup under
 `spawning.value.playerSpawnProperties.value.loadoutSetup.value`. A declared
@@ -152,6 +234,11 @@ within the same Build. Rows with `kind = layer` carry `sharedLoadouts` and
 to `gameTexts`. Icons are authored game-media references. The field states and
 `coverage` distinguish absent declarations from read or projection errors.
 [SDK entry points](catalog-sdk.md#arena-commander-spawn-loadout-presets)
+
+With `--provenance values-only`, version 2 keeps the original mode and layer
+rows, ordered equipment slots, `gameTexts` and localization notes. Inspect
+`selection` for unreadable Records. The report omits `coverage` and
+`dependencyCoverage`.
 
 ## `p4kx media export <archive> --out <directory> --json`
 
@@ -2063,10 +2150,14 @@ file. For stdout use `--origin-stderr` or `--origin-out <file>`. See
 
 ## `p4kx actionmap settings <archive>`
 
-The command writes the structured JSON [client profile report](client-profile-settings.md)
-to stdout. Both profiles preserve `settings.documents`, original XML positions and encryption
-markers, including on partial failure (exit 1). Pass `--provenance full` to add source references
-and their `provenance` inventory.
+The command writes the JSON [client profile report](client-profile-settings.md) to stdout.
+All modes preserve `settings.documents`, physical candidates, original XML positions and
+read outcomes, including on partial failure (exit 1). The default includes encryption markers.
+Pass `--provenance full` to add source references and their `provenance` inventory.
+
+With `--provenance values-only`, the report and each sourced cell carry
+`"evidence":"unassessed"`. The report omits encryption markers, source references,
+the source inventory and coverage. A confirmed missing profile still allows exit 0.
 
 ## `p4kx actionmap export <archive> [--format json|csv] [--csv-raw] [--language <language>] [--out <file>]`
 

@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, FieldOrigins, FieldPath, SourceUse, SourceUseRole, SourceUses, StructValue, Value,
+    DataType, EvidenceMode, FieldOrigins, FieldPath, SourceUse, SourceUseRole, SourceUses,
+    StructValue, Value,
 };
 
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
@@ -42,6 +43,9 @@ impl Evidence {
         mut selection: Inputs,
         membership: &Inputs,
     ) -> Result<FieldOrigins, CatalogError> {
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(FieldOrigins::new());
+        }
         selection.include(&self.selection);
         let shared = sources.shared_origin(&selection.uses, !selection.incomplete);
         let mut fields = FieldOrigins::new();
@@ -70,8 +74,12 @@ pub(crate) struct Capture<'fields, 'scope, 'read, 'source>(
 );
 
 impl<'source> Capture<'_, '_, '_, 'source> {
+    pub(crate) fn collects_evidence(self) -> bool {
+        self.0.is_some_and(OriginalFlowFields::collects_evidence)
+    }
+
     pub(crate) fn kind(self, owner: &StructValue<'source>) -> Result<Inputs, CatalogError> {
-        let Some(fields) = self.0 else {
+        let Some(fields) = self.0.filter(|fields| fields.collects_evidence()) else {
             return Ok(Inputs {
                 incomplete: true,
                 ..Inputs::default()
@@ -113,26 +121,37 @@ impl<'source> Capture<'_, '_, '_, 'source> {
         };
         let parent = fields.owner_of(owner)?;
         let Some((_, fact)) = fields.field(parent, name)? else {
+            if !fields.collects_evidence() {
+                return Ok(Inputs::default());
+            }
             return Ok(Inputs {
                 uses: vec![fields.survey(parent)?],
                 incomplete: false,
             });
         };
         let failed = matches!(fact.value(), Value::Error(_));
-        let derived_link = matches!(fact.value(), Value::Reference(_))
+        let derived_link = fields.collects_evidence()
+            && matches!(fact.value(), Value::Reference(_))
             && fact.field().storage().data_type() != DataType::Reference;
-        let role = if failed {
-            SourceUseRole::Attempted
-        } else {
-            role
-        };
         let mut inputs = Inputs {
-            uses: vec![
-                fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?,
-                fact.observe(OriginalValuePart::Value, role)?,
-            ],
+            uses: Vec::new(),
             incomplete: failed || derived_link,
         };
+        if fields.collects_evidence() {
+            inputs
+                .uses
+                .push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+        }
+        if failed || fields.collects_evidence() {
+            let role = if failed {
+                SourceUseRole::Attempted
+            } else {
+                role
+            };
+            inputs
+                .uses
+                .push(fact.observe(OriginalValuePart::Value, role)?);
+        }
         if let Value::Array(items) = fact.value()
             && items.iter().any(|item| matches!(item, Value::Error(_)))
         {

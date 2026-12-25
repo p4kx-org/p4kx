@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use p4kx_extraction::{CancelToken, SourceUse, SourceUseRole};
+use p4kx_extraction::{CancelToken, EvidenceMode, SourceUse, SourceUseRole};
 
 use crate::catalog_read::original::{EntryJson, JsonEvent};
 use crate::{CatalogError, ExportAccountingError};
@@ -16,8 +16,16 @@ pub(crate) struct ParsedEntryJson<'read> {
 
 pub(crate) struct SourceNode<'read> {
     pub(crate) token: EntryJson<'read>,
-    pub(crate) payload: SourceUse,
+    pub(crate) payload: Option<SourceUse>,
     pub(crate) value: SourceNodeValue<'read>,
+}
+
+impl SourceNode<'_> {
+    pub(crate) fn checked_payload(&self) -> Result<&SourceUse, CatalogError> {
+        self.payload
+            .as_ref()
+            .ok_or_else(|| ExportAccountingError::UnboundHealthSubject.into())
+    }
 }
 
 pub(crate) enum SourceNodeValue<'read> {
@@ -58,17 +66,20 @@ enum Open<'read> {
 }
 
 struct Parser<'read> {
+    evidence: EvidenceMode,
     nodes: Vec<SourceNode<'read>>,
     open: Vec<Open<'read>>,
     root: Option<usize>,
 }
 
 impl<'read> ParsedEntryJson<'read> {
-    pub(crate) fn read(
+    pub(crate) fn read_in_mode(
         root: EntryJson<'read>,
         cancel: Option<&CancelToken>,
+        evidence: EvidenceMode,
     ) -> Result<Self, CatalogError> {
         let mut parser = Parser {
+            evidence,
             nodes: Vec::new(),
             open: Vec::new(),
             root: None,
@@ -136,7 +147,9 @@ impl<'read> Parser<'read> {
         value: SourceNodeValue<'read>,
     ) -> Result<(), CatalogError> {
         let index = self.nodes.len();
-        let payload = token.observe(SourceUseRole::Payload)?;
+        let payload = (self.evidence == EvidenceMode::Checked)
+            .then(|| token.observe(SourceUseRole::Payload))
+            .transpose()?;
         push(
             &mut self.nodes,
             SourceNode {
@@ -175,7 +188,7 @@ pub(crate) fn member_uses(
 ) -> Result<[SourceUse; 2], CatalogError> {
     Ok([
         member.name_token.observe(SourceUseRole::Selector)?,
-        node.payload.clone(),
+        node.checked_payload()?.clone(),
     ])
 }
 

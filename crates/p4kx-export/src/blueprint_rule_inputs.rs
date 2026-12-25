@@ -83,6 +83,17 @@ impl BlueprintRules {
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         let scope = input.record_scope(admission.record(), tree)?;
+        if !input.collects_evidence() {
+            crate::catalog_query_session::checkpoint(cancel)?;
+            let process = match tree.field("blueprint") {
+                Some(Value::Struct(blueprint)) => blueprint.field("processSpecificData"),
+                value => value,
+            };
+            // Only a failed read needs the exact field ordinal for its mandatory attempt.
+            if !matches!(process, Some(Value::Error(_))) {
+                return Ok(Self::default());
+            }
+        }
         let fields = OriginalFlowFields::read(&scope, cancel)?;
         Self::dismantle_fields(tree, admission, input, &fields)
     }
@@ -97,13 +108,15 @@ impl BlueprintRules {
             BlueprintField::read(fields, tree.root(), "blueprint")?.child("processSpecificData")?;
         let context = input.record_context(admission.record())?;
         let mut selectors = Vec::new();
-        for header in [
-            RecordHeaderInput::Field(RecordHeaderField::Guid),
-            RecordHeaderInput::Field(RecordHeaderField::SourceType),
-            RecordHeaderInput::NormalizedPath,
-            RecordHeaderInput::Field(RecordHeaderField::RecordName),
-        ] {
-            context.append_header_input(header, SourceUseRole::Selector, &mut selectors)?;
+        if input.collects_evidence() {
+            for header in [
+                RecordHeaderInput::Field(RecordHeaderField::Guid),
+                RecordHeaderInput::Field(RecordHeaderField::SourceType),
+                RecordHeaderInput::NormalizedPath,
+                RecordHeaderInput::Field(RecordHeaderField::RecordName),
+            ] {
+                context.append_header_input(header, SourceUseRole::Selector, &mut selectors)?;
+            }
         }
         let mut readable = true;
         if let Some(fact) = process.fact() {
@@ -113,14 +126,13 @@ impl BlueprintRules {
             } else {
                 OriginalValuePart::Value
             };
-            let role = if readable {
-                SourceUseRole::Selector
+            if readable {
+                fact.push_selector(part, &mut selectors)?;
             } else {
-                SourceUseRole::Attempted
-            };
-            selectors.push(fact.observe(part, role)?);
+                selectors.push(fact.observe(part, SourceUseRole::Attempted)?);
+            }
         } else {
-            selectors.push(process.absence_input()?);
+            selectors.extend(process.absence_input()?);
         }
         Ok(Self {
             processes: selectors,
@@ -137,24 +149,20 @@ impl RuleInputs {
     ) -> Result<Self, CatalogError> {
         let mut result = Self::default();
         let Some(fact) = field.fact() else {
-            result.sources.push(field.absence_input()?);
+            result.sources.extend(field.absence_input()?);
             return Ok(result);
         };
         result.unavailable = matches!(fact.value(), Value::Error(_));
-        let role = if result.unavailable {
-            SourceUseRole::Attempted
-        } else {
-            SourceUseRole::Selector
-        };
-        result
-            .sources
-            .push(fact.observe(OriginalValuePart::Value, role)?);
+        fact.observe_selection(|observed| {
+            result.sources.push(observed);
+            Ok(())
+        })?;
         if !field.is_blocked() && matches!(fact.value(), Value::Array(_)) {
             for value in fields.elements(fact)? {
+                fields.check_cancel()?;
                 if let Some(guid) = crate::record_fields::record_reference(value.value()) {
-                    let selected =
-                        value.observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
-                    result.members.entry(guid.0).or_default().push(selected);
+                    let member = result.members.entry(guid.0).or_default();
+                    value.push_selector(OriginalValuePart::Value, member)?;
                 } else if matches!(value.value(), Value::Error(_)) {
                     result
                         .sources

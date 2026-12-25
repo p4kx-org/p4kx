@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{EvidenceMode, SourcedValue};
 use schemars::JsonSchema;
 use schemars::Schema;
 use serde::Serialize;
@@ -37,7 +37,9 @@ pub(crate) type FullReport =
 #[schemars(rename = "WeaponDefaultAttachments", transform = every_field_required)]
 pub(crate) struct Report<Name, Guid, Index> {
     default_attachments: Vec<Mount<Name, Guid, Index>>,
-    default_attachments_complete: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    default_attachments_complete: Option<bool>,
     unplaced_attachments: Vec<Unplaced<Name, Guid>>,
 }
 
@@ -91,6 +93,13 @@ pub(crate) fn coverage_rule() -> serde_json::Value {
 }
 
 impl FullReport {
+    pub(crate) fn for_mode(mode: EvidenceMode) -> Self {
+        Self {
+            default_attachments_complete: (mode == EvidenceMode::Checked).then_some(true),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn read(
         weapon: &WeaponMagazineSlots<'_>,
         row: &Loadout,
@@ -131,7 +140,7 @@ impl<Name, Guid, Index> Default for Report<Name, Guid, Index> {
     fn default() -> Self {
         Self {
             default_attachments: Vec::new(),
-            default_attachments_complete: true,
+            default_attachments_complete: Some(true),
             unplaced_attachments: Vec::new(),
         }
     }
@@ -202,7 +211,9 @@ where
     }
 
     fn reject(&mut self, port: Option<&LoadoutPort>, reasons: BTreeSet<UnplacedReason>) {
-        self.default_attachments_complete = false;
+        if let Some(complete) = &mut self.default_attachments_complete {
+            *complete = false;
+        }
         self.unplaced_attachments.push(Unplaced {
             port_name: port.map(|entry| entry.name().clone().into()),
             entity_class_name: port.and_then(|entry| {

@@ -17,7 +17,7 @@ pub(super) trait Projector {
         tree: &RecordTree<'source>,
         origins: &CatalogOrigins,
         cancel: Option<&CancelToken>,
-        capture: &dyn FieldCapture<'source>,
+        capture: Option<&dyn FieldCapture<'source>>,
     ) -> Result<read::Read<Self::Row<'source>>, CatalogError>;
 }
 
@@ -32,7 +32,7 @@ impl Projector for Distributions {
         tree: &RecordTree<'source>,
         origins: &CatalogOrigins,
         cancel: Option<&CancelToken>,
-        capture: &dyn FieldCapture<'source>,
+        capture: Option<&dyn FieldCapture<'source>>,
     ) -> Result<read::Read<Self::Row<'source>>, CatalogError> {
         read::distribution(tree, origins, cancel, capture)
     }
@@ -46,7 +46,7 @@ impl Projector for Quantizations {
         tree: &RecordTree<'source>,
         origins: &CatalogOrigins,
         cancel: Option<&CancelToken>,
-        capture: &dyn FieldCapture<'source>,
+        capture: Option<&dyn FieldCapture<'source>>,
     ) -> Result<read::Read<Self::Row<'source>>, CatalogError> {
         read::quantization(tree, origins, cancel, capture)
     }

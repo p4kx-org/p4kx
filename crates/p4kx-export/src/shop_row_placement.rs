@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, SourceUses, SourceValue, SourcedValue};
 
 use super::ShopNameCoverage;
 use crate::catalog_queries::starmap_name_owners::{AllStarmapNames, NameInput};
@@ -122,15 +122,21 @@ impl NameSurvey {
             candidates
                 .try_reserve(1)
                 .map_err(CatalogError::SourceUseAllocation)?;
-            candidates.push((owner, ObjectPlacement::select(owner.guid, &self.placements)));
+            let proof = (sources.evidence_mode() == EvidenceMode::Checked)
+                .then(|| ObjectPlacement::select(owner.guid, &self.placements).proof)
+                .flatten();
+            candidates.push((owner, proof));
         }
         let links = Links::new(
-            candidates.iter().map(|(owner, placement)| ShopLinkSubject {
+            candidates.iter().map(|(owner, proof)| ShopLinkSubject {
                 guid: owner.guid,
                 class_name: &owner.class_name,
-                entity_name: placement.entity_name.as_deref(),
+                entity_name: self
+                    .placements
+                    .get(owner.guid.get())
+                    .map(|placed| placed.entity_name.as_ref()),
                 header: Some(&owner.header),
-                placement: placement.proof.as_ref(),
+                placement: proof.as_ref(),
             }),
             self.names.complete() && self.routes_complete,
         );

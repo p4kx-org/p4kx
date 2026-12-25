@@ -19,6 +19,8 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "catalog_faction_identity/fixture.rs"]
 mod fixture;
+#[path = "catalog_faction_identity/values.rs"]
+mod values;
 use fixture::{database, export, identity};
 
 const FACTION: u128 = 0x1085_0001;
@@ -255,7 +257,10 @@ fn faction_identity_sdk_selects_canonical_rows_and_physical_duplicates() -> Test
         parsed.with_faction_identities(CatalogRecordSelection::All, None, |snapshot| {
             inspect_all(&snapshot, definitions, &catalogs.markers)
         })??;
-    check_duplicate_selection(&parsed, duplicate_guid, index)
+    check_duplicate_selection(&parsed, duplicate_guid, index)?;
+    session.with_localized_queries(None, |parsed| {
+        values::check_selections(parsed, duplicate_guid, index)
+    })
 }
 
 fn check_duplicate_selection(

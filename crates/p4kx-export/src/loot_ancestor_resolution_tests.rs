@@ -74,7 +74,7 @@ fn demanded_aliases_keep_definition_order_and_read_failures() -> TestResult {
 #[test]
 fn unreadable_alias_retains_its_exact_failed_filename() -> TestResult {
     let mut bytes = fixture();
-    corrupt_filename(&mut bytes, 1)?;
+    test_support::corrupt_filename(&mut bytes, 1)?;
     test_support::with_projection(&bytes, |forge, projection| {
         let repeated = guid(forge, 0)?;
         let input = projection.original();
@@ -105,19 +105,6 @@ fn unreadable_alias_retains_its_exact_failed_filename() -> TestResult {
         }));
         Ok(())
     })
-}
-
-fn corrupt_filename(bytes: &mut [u8], index: u32) -> TestResult {
-    let forge = DataForge::open(bytes)?;
-    let table = forge.record_table_span().ok_or("the Record table")?;
-    let width = (table.end - table.start) / u64::try_from(forge.record_count())?;
-    let start = usize::try_from(table.start + u64::from(index) * width)?;
-    let offset = start + size_of::<u32>();
-    bytes
-        .get_mut(offset..offset + size_of::<u32>())
-        .ok_or("the original filename offset")?
-        .copy_from_slice(&u32::MAX.to_le_bytes());
-    Ok(())
 }
 
 fn assert_alias_receipts(facts: &AncestorFacts, guid: Guid) -> TestResult {

@@ -1,18 +1,89 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, SourceInventory, SourceLocation, SourceUseRole, Value};
+use p4kx_extraction::{
+    EvidenceMode, RecordTree, SourceInventory, SourceLocation, SourceUseRole, SourceUses,
+    SourceValue, Value,
+};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::Value as Json;
 
 use super::RewardRead;
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::mission_index::BrokerRewardReads;
 use crate::record_header_field::RecordHeaderField;
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, ExportAccountingError};
 
 const GUID: u128 = 0xd910_0000_0000_4000_8000_0000_0000_0001;
+
+#[test]
+fn contract_values_keep_nominal_reward_identity_without_successful_uses() -> TestResult {
+    let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&fixture(), sources, |input| {
+        let record = input.forge().record(1).ok_or("second reward")?;
+        let admission = RecordObservation::project(input, &record)?;
+        let reward = RewardRead::from_tree(input, &admission, &record.tree()?, None)?;
+        assert!(
+            reward.headers.fields().is_empty(),
+            "no classification receipts"
+        );
+        assert!(reward.origin.is_none());
+        let mut uses = Vec::new();
+        assert!(matches!(
+            reward.retain_nominal(input, (record.guid(), 0), &mut uses),
+            Err(CatalogError::Accounting(
+                ExportAccountingError::ConflictingSourceDatum
+            ))
+        ));
+        assert_eq!(
+            reward.retain_nominal(input, (record.guid(), record.index()), &mut uses)?,
+            SourceValue::Present(9)
+        );
+        assert!(uses.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn broker_values_keep_the_selected_amount_without_capturing_reward_headers() -> TestResult {
+    let sources = SourceUses::for_field_projection(EvidenceMode::ValuesOnly);
+    test_support::with_field_sources(&fixture(), sources, |input| {
+        let caller = input.forge().record(2).ok_or("Broker reference")?;
+        let tree = caller.tree()?;
+        let scope = input.record_scope(&caller, &tree)?;
+        let fields = OriginalFlowFields::read(&scope, None)?;
+        let (_, fact) = fields.field(None, "reward")?.ok_or("reward field")?;
+        let reference = fact.reference_observation()?;
+        let target = reference.record()?;
+        let expected = match target.index() {
+            0 => 2,
+            1 => 9,
+            _ => return Err("physical reward target".into()),
+        };
+        let mut reads = BrokerRewardReads::new();
+        let amount = reads
+            .retain(input, &reference, None)?
+            .ok_or("selected reward")?;
+        assert_eq!(
+            amount.value().ok_or("readable amount")?.get(),
+            expected,
+            "physical reward amount"
+        );
+        let (failures, incomplete) = reads.finish();
+        assert!(failures.is_empty(), "readable reward");
+        assert!(incomplete.is_empty(), "no completeness assessment");
+        let texts = input.origins().health_texts();
+        for text in [target.record_path()?, target.type_name()?] {
+            assert!(
+                !texts.contains_text_for_test(text)?,
+                "no reward header receipt"
+            );
+        }
+        Ok(())
+    })
+}
 
 #[test]
 fn physical_reward_selection_rejects_equal_guid_alternative_and_defers_payload() -> TestResult {

@@ -38,6 +38,7 @@ const MISSION_PREFIXES: [&str; 2] = [
     "libs/foundry/records/entities/scitem/missionstorage/",
 ];
 
+#[derive(Clone, Copy)]
 enum Found {
     Crewed(Guid),
     Unmanned(Guid),
@@ -50,12 +51,15 @@ pub(crate) struct Evidence {
     unmanned: HashSet<Guid>,
     unreadable: HashSet<Guid>,
     proofs: HashMap<u32, FieldOrigin>,
+    invalid_alias: bool,
 }
 
 fn evidence_record(record: &Record<'_>) -> bool {
-    record
-        .type_name()
-        .is_ok_and(|name| name == MANIFEST_TYPE || name == TAG_TYPE)
+    record.type_name().is_ok_and(evidence_type)
+}
+
+fn evidence_type(name: &str) -> bool {
+    name == MANIFEST_TYPE || name == TAG_TYPE
 }
 
 fn project_evidence(tree: &RecordTree<'_>) -> Option<Found> {
@@ -83,6 +87,18 @@ impl Evidence {
             .flatten()
             .collect();
         Self::gather(found, |failure: &CatalogFailure| failure.guid)
+    }
+
+    fn include(&mut self, found: Option<Found>) {
+        match found {
+            Some(Found::Crewed(guid)) => {
+                self.crewed.insert(guid);
+            }
+            Some(Found::Unmanned(guid)) => {
+                self.unmanned.insert(guid);
+            }
+            None => {}
+        }
     }
 
     /// Reads playability dependencies and retains their actual canonical field inspections.
@@ -169,13 +185,7 @@ impl Evidence {
         let mut failures = Vec::new();
         for result in found {
             match result {
-                Ok(Some(Found::Crewed(guid))) => {
-                    evidence.crewed.insert(guid);
-                }
-                Ok(Some(Found::Unmanned(guid))) => {
-                    evidence.unmanned.insert(guid);
-                }
-                Ok(None) => {}
+                Ok(found) => evidence.include(found),
                 Err(failure) => {
                     evidence.unreadable.insert(guid(&failure));
                     failures.push(failure);

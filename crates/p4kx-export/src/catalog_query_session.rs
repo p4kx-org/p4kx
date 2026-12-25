@@ -7,7 +7,7 @@ use p4kx_extraction::{
 };
 
 use crate::CatalogError;
-use crate::texts::CATALOG_LANGUAGES;
+use crate::texts::{CATALOG_LANGUAGES, TextSources, Texts};
 
 #[path = "catalog_query_source.rs"]
 mod source;
@@ -57,6 +57,8 @@ pub struct CatalogQuerySession<'archive> {
 pub struct ParsedCatalogQueries<'session> {
     session: &'session CatalogQuerySession<'session>,
     forge: DataForge<'session>,
+    localization: Option<&'session Texts<'session>>,
+    scope_cancel: Option<&'session CancelToken>,
 }
 
 enum QueryEntry<'archive> {
@@ -185,6 +187,30 @@ impl<'archive> CatalogQuerySession<'archive> {
         Ok(ParsedCatalogQueries {
             session: self,
             forge: forge?,
+            localization: None,
+            scope_cancel: None,
+        })
+    }
+
+    /// Opens a parsed view sharing an immutable localization index across compact queries.
+    /// Reads selected languages up front and checks the scope token around each query.
+    /// Pass the token to individual queries for cancellation within a read.
+    ///
+    /// # Errors
+    /// Returns input, localization, Archive-change, cancellation or callback errors.
+    pub fn with_localized_queries<T, E: From<CatalogError>>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(&ParsedCatalogQueries<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.project_fallible(cancel, |archive, _| {
+            let sources = TextSources::read_languages(archive, self.languages())?;
+            checkpoint(cancel)?;
+            let texts = Texts::parse(&sources)?;
+            let mut parsed = self.parsed(cancel)?;
+            parsed.localization = Some(&texts);
+            parsed.scope_cancel = cancel;
+            inspect(&parsed)
         })
     }
 
@@ -228,9 +254,7 @@ impl ParsedCatalogQueries<'_> {
             &DataForge<'_>,
         ) -> Result<T, CatalogError>,
     ) -> Result<T, CatalogError> {
-        self.session.project(cancel, |archive, entry| {
-            project(archive, entry, &self.forge)
-        })
+        self.project_fallible(cancel, project)
     }
 
     pub(crate) fn project_fallible<T, E: From<CatalogError>>(
@@ -239,9 +263,30 @@ impl ParsedCatalogQueries<'_> {
         project: impl FnOnce(&Archive, CatalogQuerySource<'_>, &DataForge<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         self.session.project_fallible(cancel, |archive, entry| {
-            project(archive, entry, &self.forge)
+            checkpoint(self.scope_cancel)?;
+            let result = project(
+                archive,
+                entry.with_localization(self.localization),
+                &self.forge,
+            );
+            checkpoint(self.scope_cancel)?;
+            result
         })
     }
+}
+
+pub(crate) fn watched<T>(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    read: impl FnOnce() -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
+    checkpoint(cancel)?;
+    let watch = ArchiveWatch::new(archive);
+    watch.check()?;
+    let snapshot = read();
+    watch.check()?;
+    checkpoint(cancel)?;
+    snapshot
 }
 
 pub(crate) fn checkpoint(cancel: Option<&CancelToken>) -> Result<(), CatalogError> {

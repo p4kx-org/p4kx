@@ -146,6 +146,23 @@ fn verify_target_selection(
         },
     )?;
     let filter = Filter::new("fictional_excluded_target");
+    for (selection, filter, included) in [
+        (CatalogRecordSelection::RecordIndex(index), None, true),
+        (CatalogRecordSelection::All, Some(&filter), false),
+    ] {
+        parsed.values_only().with_location_entity_declarations(
+            selection,
+            filter,
+            None,
+            |locations| {
+                assert_eq!(
+                    locations.resolve(reference).is_some(),
+                    included,
+                    "the same physical join respects the active selection"
+                );
+            },
+        )?;
+    }
     parsed.with_location_entity_declarations(
         CatalogRecordSelection::All,
         Some(&filter),

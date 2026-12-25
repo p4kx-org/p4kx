@@ -3,9 +3,11 @@
 
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
+use super::BlueprintValues;
 use super::read::Query;
 use super::snapshot::BlueprintSnapshot;
 use crate::CatalogError;
+use crate::catalog_queries::ValuesOnly;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
@@ -80,6 +82,32 @@ impl ParsedCatalogQueries<'_> {
                 observer: None,
             }
             .run(inspect)
+        })
+    }
+}
+
+impl ValuesOnly<'_, '_> {
+    /// Supplies Blueprint definitions, tiers and presentation without assessing their sources.
+    ///
+    /// # Errors
+    /// Returns input, localization, Archive-change or cancellation errors.
+    pub fn with_blueprints<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(BlueprintValues<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.parsed.project(cancel, |archive, entry, forge| {
+            Query {
+                archive,
+                entry,
+                forge,
+                selection,
+                languages: self.parsed.languages(),
+                cancel,
+                observer: None,
+            }
+            .values(inspect)
         })
     }
 }

@@ -43,7 +43,7 @@ pub struct InteriorChildPosition {
 
 pub(super) struct ChildDeclaration {
     descriptor_node_index: u32,
-    selection: SourceUse,
+    selection: Option<SourceUse>,
     attributes: Vec<ChildAttribute>,
     transform: Option<Transform>,
 }
@@ -82,7 +82,7 @@ impl ChildDeclaration {
         let mut attributes = Vec::new();
         for (ordinal, (name, _)) in node.attributes().enumerate() {
             let value = xml
-                .attribute_at(node, ordinal)?
+                .projected_attribute_at(node, ordinal)?
                 .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
             attributes.push(ChildAttribute {
                 name: name.to_owned(),
@@ -92,7 +92,7 @@ impl ChildDeclaration {
         let transform = transform(node, &attributes);
         Ok(Self {
             descriptor_node_index: source.index(),
-            selection: source.selected()?,
+            selection: source.selection()?,
             attributes,
             transform,
         })
@@ -114,7 +114,10 @@ impl ChildDeclaration {
     }
 
     pub(super) fn selection_uses(&self) -> Result<Vec<SourceUse>, CatalogError> {
-        let mut uses = vec![self.selection.clone()];
+        let Some(selection) = &self.selection else {
+            return Ok(Vec::new());
+        };
+        let mut uses = vec![selection.clone()];
         if let Ok(name) = self.name() {
             uses.extend(name.selector_inputs()?.0);
         }
@@ -125,7 +128,10 @@ impl ChildDeclaration {
         &self,
         capture: &EntryCapture<'_>,
     ) -> Result<Vec<SourceUse>, CatalogError> {
-        let mut uses = vec![self.selection.clone()];
+        let Some(selection) = &self.selection else {
+            return Ok(Vec::new());
+        };
+        let mut uses = vec![selection.clone()];
         for attribute in &self.attributes {
             if is_transform_attribute(&attribute.name) {
                 let value = attribute.value.retain_in(capture)?;
@@ -150,11 +156,7 @@ impl ChildDeclaration {
                 let uses = self.named_attribute_uses(capture)?;
                 sources.value(SourceValue::Invalid, &uses, true)
             }
-            Err(_) => sources.value(
-                SourceValue::Absent,
-                std::slice::from_ref(&self.selection),
-                true,
-            ),
+            Err(_) => sources.value(SourceValue::Absent, self.selection.as_slice(), true),
         };
         let position = InteriorChildPosition {
             descriptor,
@@ -172,7 +174,7 @@ impl ChildDeclaration {
         Ok(InteriorChild {
             position: sources.value(
                 SourceValue::Present(position),
-                std::slice::from_ref(&self.selection),
+                self.selection.as_slice(),
                 true,
             ),
             name,
@@ -185,7 +187,10 @@ impl ChildDeclaration {
         &self,
         capture: &EntryCapture<'_>,
     ) -> Result<Vec<SourceUse>, CatalogError> {
-        let mut uses = vec![self.selection.clone()];
+        let Some(selection) = &self.selection else {
+            return Ok(Vec::new());
+        };
+        let mut uses = vec![selection.clone()];
         for attribute in matching(&self.attributes, "name") {
             let value = attribute.value.retain_in(capture)?;
             uses.extend_from_slice(value.contributions().0);
