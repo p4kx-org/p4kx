@@ -25,7 +25,7 @@ use crate::{CatalogError, Kind};
 #[path = "starmap_children.rs"]
 mod children;
 
-mod companion_inputs;
+pub(crate) mod companion_inputs;
 mod descriptor_scope;
 pub(crate) use descriptor_scope::DescriptorScope;
 

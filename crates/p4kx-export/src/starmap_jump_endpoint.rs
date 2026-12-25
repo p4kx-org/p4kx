@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    EvidenceMode, Guid, SharedFieldOrigin, SourceUse, SourceUses, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -16,9 +16,13 @@ use crate::starmap_containers::instance::{ContainerFile, ContainerInstanceKey};
 use crate::starmap_containers::jump_class::EndpointClass;
 use crate::starmap_containers::jump_gate::JumpGate;
 use crate::starmap_containers::jump_operating::OperatingResolver;
-use crate::starmap_containers::proof::{ChildOrigins, PlacementStep};
+use crate::starmap_containers::proof::{PlacementStep, RouteInputs};
 use crate::starmap_transform::Transform;
 use crate::starmap_xml::AuthoredPose;
+
+#[cfg(test)]
+#[path = "../tests/catalog_schema/sdk_jump_inventory_fixture.rs"]
+pub(crate) mod fixture;
 
 /// One physical Child occurrence of an original jump endpoint.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -68,6 +72,18 @@ pub(crate) struct JumpChild {
     pub(crate) entity_name: SourcedValue<String>,
 }
 
+pub(crate) fn guid_value(raw: Option<&str>) -> SourceValue<CatalogGuid> {
+    raw.map_or(SourceValue::Absent, |raw| {
+        raw.trim()
+            .parse::<Guid>()
+            .ok()
+            .filter(|guid| *guid != Guid::default())
+            .map_or(SourceValue::Invalid, |guid| {
+                SourceValue::Present(CatalogGuid(guid))
+            })
+    })
+}
+
 pub(crate) struct JumpOccurrence<'route> {
     pub(crate) root_entry: u32,
     pub(crate) root_inputs: &'route [SourceUse],
@@ -78,7 +94,6 @@ pub(crate) struct JumpOccurrence<'route> {
     pub(crate) world: Option<Transform>,
     pub(crate) record_guid: CatalogGuid,
     pub(crate) class: &'route EndpointClass,
-    pub(crate) child: &'route ChildOrigins,
     pub(crate) target: Option<&'route AuthoredEntryPath>,
 }
 
@@ -163,13 +178,10 @@ impl JumpOccurrence<'_> {
     ) -> Result<JumpEndpoint, CatalogError> {
         let target_proof = proof.as_slice();
         let sources = capture.source_uses();
-        let mut inputs = self.root_inputs.to_vec();
-        let mut complete = true;
-        for step in self.route.steps() {
-            complete &= step.selection(&mut inputs)?;
-        }
-        inputs.extend(self.class.inputs.iter().cloned());
-        let shared = sources.shared_origin(&inputs, complete);
+        let mut inputs =
+            RouteInputs::observe(sources, self.root_inputs, Some(self.route), None, None)?;
+        inputs.selection.extend_from_slice(&self.class.inputs);
+        let shared = sources.shared_origin(&inputs.selection, inputs.complete);
         let partner_uses = match &gate {
             SourceValue::Present(gate) => target_proof
                 .iter()
@@ -190,8 +202,8 @@ impl JumpOccurrence<'_> {
             SourceValue::Unreadable
         };
         Ok(JumpEndpoint {
-            route: self.route_fields(capture, file, &shared, &inputs, complete)?,
-            pose: self.pose_fields(sources, &shared)?,
+            route: self.route_fields(capture, file, &shared, &inputs, target_proof)?,
+            pose: self.pose_fields(sources, &shared, &inputs)?,
             gate: sources.value_with_shared_origin(gate, &shared, target_proof, readable)?,
             target_candidates: candidates,
             declared_partner: sources.value_with_shared_origin(
@@ -207,26 +219,15 @@ impl JumpOccurrence<'_> {
         capture: &EntryCapture<'_>,
         file: &ContainerFile,
         shared: &SharedFieldOrigin,
-        inputs: &[SourceUse],
-        complete: bool,
+        inputs: &RouteInputs,
+        target_proof: &[SourceUse],
     ) -> Result<EndpointRoute, CatalogError> {
         let sources = capture.source_uses();
-        let record = self.child.record_selector()?;
+        let record = (sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| self.route.child.record_selector())
+            .transpose()?;
         let route_key = |route| ContainerInstanceKey::from_route(self.root_entry, route);
-        let target_path = match self.target {
-            Some(path) => path
-                .retain_in(capture)?
-                .into_cell(sources)
-                .map(|value| value.as_str().to_owned()),
-            None => match self.child.unusable_external_name()? {
-                Some(name) => sources.value(
-                    SourceValue::Invalid,
-                    &[self.child.external_selector()?, name],
-                    complete,
-                ),
-                None => sources.value(SourceValue::Absent, inputs, complete),
-            },
-        };
+        let target_path = self.target_path(capture, inputs, target_proof)?;
         Ok(EndpointRoute {
             instance_id: sources.value_with_shared_origin(
                 SourceValue::Present(route_key(Some(self.route))),
@@ -248,12 +249,12 @@ impl JumpOccurrence<'_> {
             ),
             starmap_record_guid: sources.value(
                 SourceValue::Present(self.record_guid),
-                &[record],
+                record.as_slice(),
                 true,
             ),
             starmap_record_index: sources.value(
                 SourceValue::Present(self.class.index),
-                std::slice::from_ref(&self.class.index_input),
+                self.class.index_input.as_slice(),
                 true,
             ),
             starmap_type: sources.value(
@@ -261,15 +262,35 @@ impl JumpOccurrence<'_> {
                 &self.class.inputs,
                 true,
             ),
-            declaration: self.child.jump_declaration(sources)?,
+            declaration: self.route.child.jump_declaration(sources)?,
             target_path,
         })
+    }
+
+    fn target_path(
+        &self,
+        capture: &EntryCapture<'_>,
+        inputs: &RouteInputs,
+        target_proof: &[SourceUse],
+    ) -> Result<SourcedValue<String>, CatalogError> {
+        let sources = capture.source_uses();
+        if let Some(path) = self.target {
+            return Ok(path
+                .retain_in(capture)?
+                .into_cell(sources)
+                .map(|value| value.as_str().to_owned()));
+        }
+        if self.route.child.invalid_jump_target()? {
+            return Ok(sources.value(SourceValue::Invalid, target_proof, inputs.complete));
+        }
+        Ok(sources.value(SourceValue::Absent, &inputs.selection, inputs.complete))
     }
 
     fn pose_fields(
         &self,
         sources: &SourceUses,
         shared: &SharedFieldOrigin,
+        inputs: &RouteInputs,
     ) -> Result<EndpointPose, CatalogError> {
         let world_position = self.world.map_or(SourceValue::Invalid, |world| {
             SourceValue::Present(world.position.map(starmap::millimetres))
@@ -277,32 +298,27 @@ impl JumpOccurrence<'_> {
         let world_rotation = self.world.map_or(SourceValue::Invalid, |world| {
             SourceValue::Present(world.rotation.parts())
         });
-        let rotation_uses = self
-            .route
-            .steps()
-            .map(|step| step.rotation(SourceUseRole::Conversion))
-            .collect::<Result<Vec<_>, _>>()?;
         Ok(EndpointPose {
             local_position: sources.value(
                 local(self.local, |value| value.position),
-                &[self.route.position(SourceUseRole::Payload)?],
+                inputs.local_position.as_slice(),
                 true,
             ),
             local_rotation: sources.value(
                 local(self.local, |value| value.rotation),
-                &[self.route.rotation(SourceUseRole::Payload)?],
+                inputs.local_rotation.as_slice(),
                 true,
             ),
             world_position: sources.value_with_shared_origin(
                 world_position,
                 shared,
-                &self.route.position_uses()?,
+                &inputs.world_position,
                 true,
             )?,
             world_rotation: sources.value_with_shared_origin(
                 world_rotation,
                 shared,
-                &rotation_uses,
+                &inputs.world_rotation,
                 true,
             )?,
         })

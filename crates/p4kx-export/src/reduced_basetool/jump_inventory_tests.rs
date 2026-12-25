@@ -19,10 +19,7 @@ use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_table::DatasetAvailability;
 use crate::{HealthText, StarmapTraversalBudget};
 
-#[path = "../../tests/catalog_schema/sdk_jump_inventory_fixture.rs"]
-mod fixture;
-
-use self::fixture::Fixture;
+use crate::starmap_containers::jump_endpoint::fixture::{self, Fixture};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

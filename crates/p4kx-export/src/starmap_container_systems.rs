@@ -38,14 +38,14 @@ pub(super) fn read_descriptors(
     capture: &EntryCapture<'_>,
 ) -> Result<SystemDescriptors, CatalogError> {
     let system_count = roots.len();
-    let mut ledger = ExportLedger::default();
+    let mut ledger = ExportLedger::for_entry_reads(bounds.1.entry_evidence());
     let systems = unique_system_roots(archive, index, capture, roots, &mut ledger)?;
     let root_entries: Vec<usize> = systems.iter().map(|(_, entry)| *entry).collect();
     let all_roots = root_entries.len() == system_count;
     let names_complete = all_roots && name_coverage::descriptor_inputs_complete(&ledger);
     let mut read =
         starmap_parse::read_all_scoped(archive, index, &root_entries, cancel, bounds, capture)?;
-    read.ledger.merge(ledger);
+    read.ledger.merge_entry_reads(ledger);
     Ok(SystemDescriptors {
         systems,
         system_count,

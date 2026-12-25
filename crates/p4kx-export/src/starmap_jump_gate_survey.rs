@@ -31,11 +31,12 @@ impl GateFiles<'_, '_> {
             });
         }
         inspect(main)?;
+        let directory = self.directory(main)?;
         let (nested_meta, editor_path) = self.member_paths()?;
-        let (metadata, _) = self.member(&[META_PATH, &nested_meta], ledger, |xml| {
+        let (metadata, _) = self.member(&directory, &[META_PATH, &nested_meta], ledger, |xml| {
             inspect_member(xml, COMPONENT, &mut inspect)
         })?;
-        let (editor, _) = self.member(&[&editor_path], ledger, |xml| {
+        let (editor, _) = self.member(&directory, &[&editor_path], ledger, |xml| {
             inspect_member(xml, "ObjectContainer", &mut inspect)
         })?;
         Ok(GateSurvey {

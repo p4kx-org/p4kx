@@ -16,6 +16,7 @@ pub(crate) enum DescriptorScope {
     LocationPlacements(EvidenceMode),
     LocationRows(EvidenceMode),
     ShopNames(EvidenceMode),
+    JumpInventory(EvidenceMode),
     Harvest {
         read_presets: bool,
         evidence: EvidenceMode,
@@ -29,6 +30,7 @@ impl DescriptorScope {
         match self {
             Self::Harvest { evidence, .. }
             | Self::ShopNames(evidence)
+            | Self::JumpInventory(evidence)
             | Self::ContainerPlacements(evidence)
             | Self::ContainerRows(evidence)
             | Self::LocationPlacements(evidence)
@@ -37,10 +39,11 @@ impl DescriptorScope {
         }
     }
 
-    pub(super) const fn entry_evidence(self) -> EvidenceMode {
+    pub(crate) const fn entry_evidence(self) -> EvidenceMode {
         match self {
             Self::ContainerPlacements(mode)
             | Self::ContainerRows(mode)
+            | Self::JumpInventory(mode)
             | Self::LocationPlacements(mode)
             | Self::LocationRows(mode) => mode,
             _ => EvidenceMode::Checked,
@@ -55,6 +58,7 @@ impl DescriptorScope {
         matches!(
             self,
             Self::Catalog { .. }
+                | Self::JumpInventory(EvidenceMode::Checked)
                 | Self::LocationPlacements(_)
                 | Self::LocationRows(_)
                 | Self::ShopNames(EvidenceMode::Checked)
@@ -64,30 +68,38 @@ impl DescriptorScope {
     pub(super) const fn reads_location_companions(self) -> bool {
         matches!(
             self,
-            Self::Catalog { .. } | Self::LocationPlacements(_) | Self::LocationRows(_)
+            Self::Catalog { .. }
+                | Self::JumpInventory(EvidenceMode::Checked)
+                | Self::LocationPlacements(_)
+                | Self::LocationRows(_)
         )
     }
 
     pub(super) const fn resolves_placements(self) -> bool {
         !matches!(
             self,
-            Self::Harvest { .. } | Self::ShopNames(EvidenceMode::ValuesOnly)
+            Self::Harvest { .. }
+                | Self::ShopNames(EvidenceMode::ValuesOnly)
+                | Self::JumpInventory(EvidenceMode::ValuesOnly)
         )
     }
 
     pub(super) const fn reads_location_physics(self) -> bool {
         matches!(
             self,
-            Self::Catalog { .. } | Self::ContainerPlacements(_) | Self::LocationRows(_)
+            Self::Catalog { .. }
+                | Self::JumpInventory(EvidenceMode::Checked)
+                | Self::ContainerPlacements(_)
+                | Self::LocationRows(_)
         )
     }
 
-    pub(super) const fn reads_jump_endpoints(self) -> bool {
+    pub(crate) const fn reads_jump_endpoints(self) -> bool {
         matches!(
             self,
             Self::Catalog {
                 jump_endpoints: true
-            }
+            } | Self::JumpInventory(_)
         )
     }
 }

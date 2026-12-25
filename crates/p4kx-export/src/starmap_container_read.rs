@@ -14,12 +14,13 @@ use crate::catalog_table::DatasetAvailability;
 use crate::export_ledger::ExportLedger;
 use crate::harvest_locations::HarvestSurvey;
 use crate::starmap_index::Index;
-use crate::starmap_parse::{DescriptorScope, Read};
+use crate::starmap_parse::DescriptorScope;
 use crate::starmap_walk::{ObjectSelection, SystemRead};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "starmap_container_systems.rs"]
 mod systems;
+use systems::read_descriptors;
 pub(crate) use systems::unique_system_roots;
 
 #[path = "starmap_shop_name_routes.rs"]
@@ -50,6 +51,12 @@ impl PlacementStorage<'_> {
         }
     }
 
+    fn directory_complete(self, archive: &Archive, scope: DescriptorScope) -> bool {
+        // Shop links distinguish unreadable lookups from names with no matching owner.
+        (scope.placement_evidence() == EvidenceMode::Checked || matches!(self, Self::ShopNames(_)))
+            && crate::export_archive_health::inventory(archive).is_none()
+    }
+
     fn descriptor_scope(self, jump_endpoints: bool, evidence: EvidenceMode) -> DescriptorScope {
         match self {
             Self::Harvest(survey) => DescriptorScope::Harvest {
@@ -62,7 +69,8 @@ impl PlacementStorage<'_> {
             }
             Self::ShopNames(_) => DescriptorScope::ShopNames(evidence),
             Self::Spool(_) => DescriptorScope::Catalog { jump_endpoints },
-            Self::JumpEndpoints(_) => DescriptorScope::Catalog {
+            Self::JumpEndpoints(None) => DescriptorScope::JumpInventory(evidence),
+            Self::JumpEndpoints(Some(_)) => DescriptorScope::Catalog {
                 jump_endpoints: true,
             },
             #[cfg(test)]
@@ -237,7 +245,7 @@ impl Placements {
         directory_complete: bool,
         storage: PlacementStorage<'_>,
     ) -> Result<Self, CatalogError> {
-        if endpoints.is_some() {
+        if endpoints.is_some() && capture.source_uses().evidence_mode() == EvidenceMode::Checked {
             capture
                 .source_uses()
                 .observe_root_directory_paths(archive)?;
@@ -279,37 +287,28 @@ impl Placements {
         let systems = index.systems();
         let descriptor_scope =
             storage.descriptor_scope(endpoints.is_some(), capture.source_uses().evidence_mode());
-        // Shop links distinguish unreadable lookups from names with no matching owner.
-        let directory_complete = (descriptor_scope.placement_evidence() == EvidenceMode::Checked
-            || matches!(storage, PlacementStorage::ShopNames(_)))
-            && crate::export_archive_health::inventory(archive).is_none();
+        let directory_complete = storage.directory_complete(archive, descriptor_scope);
         if systems.is_empty() && matches!(scope, PlacementScope::ArchiveInventory) {
             return Self::empty_inventory(archive, capture, endpoints, directory_complete, storage);
         }
         let bounds = (limits.source_children, descriptor_scope);
-        let descriptors =
-            systems::read_descriptors(archive, index, systems, cancel, bounds, capture)?;
-        let Read {
-            bodies,
-            mut ledger,
-            survey,
-            ..
-        } = descriptors.read;
-        let system_count = descriptors.system_count;
+        let roots = read_descriptors(archive, index, systems, cancel, bounds, capture)?;
+        let mut ledger = roots.read.ledger;
+        let system_count = roots.system_count;
         check_cancelled(cancel)?;
         let (read, mut spools) = systems::walk_systems(
             index,
-            &bodies,
-            &descriptors.systems,
+            &roots.read.bodies,
+            &roots.systems,
             cancel,
             limits,
             (archive, capture, endpoints),
             storage,
         )?;
-        drop(bodies);
+        drop(roots.read.bodies);
         check_cancelled(cancel)?;
         let routes_complete = finish_route_coverage(&read, &mut ledger);
-        let complete = directory_complete && routes_complete && descriptors.all_roots;
+        let complete = directory_complete && routes_complete && roots.all_roots;
         spools.finish_grid_scope(storage, complete, &ledger);
         let availability =
             DatasetAvailability::from_observation(directory_complete, system_count != 0);
@@ -319,13 +318,13 @@ impl Placements {
             spools,
             name_coverage: PlacementNameCoverage {
                 directory_complete,
-                descriptors_complete: descriptors.names_complete,
+                descriptors_complete: roots.names_complete,
                 routes_complete: storage.covers_all_names() && routes_complete,
             },
             ..Self::default()
         };
         placements.finish(index, system_count, read, scope, (archive, capture))?;
-        placements.finish_scope_coverage(capture, endpoints, routes_complete, survey);
+        placements.finish_scope_coverage(capture, endpoints, routes_complete, roots.read.survey);
         placements.report.elapsed = started.elapsed();
         Ok(placements)
     }

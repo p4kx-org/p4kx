@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Physical container binding and optional selectors for location companions.
+//! Physical container binding and optional selectors for Starmap companions.
 
 use p4kx_extraction::{
     Archive, Entry, EvidenceMode, InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole,
@@ -12,12 +12,12 @@ use crate::entry_source::EntrySource;
 use crate::starmap_xml::Root;
 use crate::{CatalogError, ExportAccountingError};
 
-pub(super) struct Directory {
-    pub(super) proof: Option<SourceUse>,
+pub(crate) struct Directory {
+    pub(crate) proof: Option<SourceUse>,
 }
 
 impl Directory {
-    pub(super) fn bind(
+    pub(crate) fn bind(
         archive: &Archive,
         outer: &Entry,
         container: &Archive,
@@ -58,7 +58,7 @@ impl Directory {
     }
 }
 
-pub(super) fn node(
+pub(crate) fn node(
     xml: &EntryXml<'_, '_, '_>,
     node: Root<'_>,
 ) -> Result<Option<SourceUse>, CatalogError> {
@@ -68,7 +68,7 @@ pub(super) fn node(
         .transpose()
 }
 
-pub(super) fn attribute(
+pub(crate) fn attribute(
     xml: &EntryXml<'_, '_, '_>,
     node: Root<'_>,
     field: &'static str,
