@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 
 use crate::source_inventory::PhysicalSourceRef;
 use crate::source_use::{
-    InputScope, LocationView, SourceLocation, SourceUseRef, SourceUseRole, Subresource,
+    InputScope, LocationView, PhysicalXmlSite, SourceLocation, SourceUseRef, SourceUseRole,
+    Subresource,
 };
 
 pub(crate) const RECORD_PATH_TEXT_RANGES: &str = "dataforgeRecordPathTextRanges";
@@ -54,6 +55,11 @@ impl UseReferences {
             batch: Some(0),
             ..CompactUseRefs::default()
         })
+    }
+
+    #[must_use]
+    pub(crate) const fn is_batched(&self) -> bool {
+        matches!(self, Self::CompactOrdinals(compact) if compact.batch.is_some())
     }
 
     pub(crate) fn advance_batch(&mut self) -> std::io::Result<()> {
@@ -316,29 +322,11 @@ fn append_physical_xml_location(
     indices: &[u64],
     field: &str,
 ) -> bool {
-    let namespace_tag = match (namespace, indices) {
-        ("cryxmlNode", [node]) if u32::try_from(*node).is_ok() => 'n',
-        ("cryxmlAttribute", [node, attribute])
-            if u32::try_from(*node).is_ok() && u32::try_from(*attribute).is_ok() =>
-        {
-            'a'
-        }
-        ("textXmlElement", [start, end]) if start < end => 'e',
-        ("textXmlAttribute", [start, end]) if start < end => 't',
-        _ => return false,
-    };
-    let field_tag = match field {
-        "$attributes" => 'a',
-        "$children" => 'c',
-        "$name" => 'n',
-        "$node" => 'o',
-        "name" => 'i',
-        "skipPart" => 's',
-        _ => return false,
+    let Some(site) = PhysicalXmlSite::new(namespace, indices, field) else {
+        return false;
     };
     key.push('y');
-    key.push(namespace_tag);
-    key.push(field_tag);
+    key.extend(site.tags());
     append_coordinates(key, indices);
     true
 }

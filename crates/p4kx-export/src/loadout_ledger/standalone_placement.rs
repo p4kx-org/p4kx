@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{Attachment, EntityNode, LoadoutEntry, PortNode};
-use p4kx_extraction::{FieldOrigin, SourceUse, SourceUseRole, SourcedValue};
+use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceUse, SourceUseRole, SourcedValue};
 
 use super::Capture;
 use super::attachment_values;
@@ -24,7 +24,7 @@ pub(crate) struct LoadoutPlacementOrigins {
 
 struct RouteOrigins {
     name: FieldOrigin,
-    selection: FieldOrigin,
+    selection: SharedFieldOrigin,
 }
 
 impl Capture<'_> {
@@ -50,12 +50,16 @@ impl Capture<'_> {
             .map(|supplier| supplier.declaration.clone());
         Ok(LoadoutPlacementOrigins {
             port: name,
-            guid: self
-                .name_sources
-                .origin_with_origins([values.guid.origin(), &selection], true)?,
-            class_name: self
-                .name_sources
-                .origin_with_origins([values.class_name.origin(), &selection], true)?,
+            guid: self.name_sources.origin_with_shared_origins(
+                &selection,
+                [values.guid.origin()],
+                true,
+            )?,
+            class_name: self.name_sources.origin_with_shared_origins(
+                &selection,
+                [values.class_name.origin()],
+                true,
+            )?,
             cargo_grid_selection,
             docked_vehicle: self.docked_vehicle_origin(port, &selection)?,
             supplied_by,
@@ -71,7 +75,7 @@ impl Capture<'_> {
     fn cargo_grid_selection(
         &self,
         port: &PortNode,
-        route: &FieldOrigin,
+        route: &SharedFieldOrigin,
         admission: Option<FieldOrigin>,
     ) -> Result<Option<FieldOrigin>, CatalogError> {
         let Some(admission) = admission else {
@@ -83,10 +87,11 @@ impl Capture<'_> {
         let target = self
             .name_sources
             .origin(&self.target_selectors(child)?, true);
-        Ok(Some(
-            self.name_sources
-                .origin_with_origins([route, &admission, &target], true)?,
-        ))
+        Ok(Some(self.name_sources.origin_with_shared_origins(
+            route,
+            [&admission, &target],
+            true,
+        )?))
     }
 
     fn route_origins(&self, route: &[&PortNode]) -> Result<RouteOrigins, CatalogError> {
@@ -115,7 +120,7 @@ impl Capture<'_> {
                 names.iter().map(SourcedValue::origin).chain([&ancestors]),
                 true,
             )?,
-            selection: self.name_sources.origin_with_origins(
+            selection: self.name_sources.shared_origin_with_origins(
                 [&self.name_sources.origin(&name_selectors, true), &ancestors],
                 true,
             )?,
@@ -151,7 +156,7 @@ impl Capture<'_> {
     fn docked_vehicle_origin(
         &self,
         port: &PortNode,
-        placement: &FieldOrigin,
+        placement: &SharedFieldOrigin,
     ) -> Result<Option<FieldOrigin>, CatalogError> {
         let Attachment::Entity(child) = port.attachment() else {
             return Ok(None);
@@ -160,14 +165,19 @@ impl Capture<'_> {
             return Ok(None);
         }
         let Some(index) = child.record_index() else {
-            return Ok(Some(placement.clone()));
+            return Ok(Some(self.name_sources.origin_with_shared(
+                placement,
+                &[],
+                true,
+            )?));
         };
         let classification = self.cargo_type_origin(index)?;
         let attachment = self
             .name_sources
             .origin(&self.target_selectors(child)?, true);
-        Ok(Some(self.name_sources.origin_with_origins(
-            [&classification, &attachment, placement],
+        Ok(Some(self.name_sources.origin_with_shared_origins(
+            placement,
+            [&classification, &attachment],
             true,
         )?))
     }

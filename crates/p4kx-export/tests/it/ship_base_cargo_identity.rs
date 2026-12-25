@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::{ShipBaseOptions, build_ship_base_from};
-use p4kx_extraction::{Archive, DataForgeEntry, FieldPath};
+use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, FieldPath};
 use p4kx_testkit::{
     ArchiveBuilder, TestCargoGridLayout, TestEntry, cargo_grid_facility_database_for,
 };
@@ -13,6 +13,52 @@ use p4kx_testkit::{
 use serde_json::Value;
 
 use super::{TestResult, by_id, original_record_index, references};
+
+#[test]
+fn cargo_totals_share_their_exact_contributors() -> TestResult {
+    let built = crate::ship_base_fixture::build(None)?;
+    let scu_path = FieldPath::parse("/cargo/scu")?;
+    let count_path = FieldPath::parse("/cargo/gridsWithIssue")?;
+    let cells_path = FieldPath::parse("/cargo/cells")?;
+    for name in ["ACME_Alpha", "ACME_Ground", "ACME_Mixed", "ACME_Unknown"] {
+        let (ship, evidence) = built
+            .rows_with_evidence()
+            .find(|(ship, _)| ship.class_name == name)
+            .ok_or("cargo fixture row")?;
+        let fields = evidence.field_origins();
+        let scu = fields.get(&scu_path).ok_or("installed capacity origin")?;
+        let count = fields.get(&count_path).ok_or("issue count origin")?;
+        assert_shared_origin(scu, count);
+        assert_eq!(
+            scu.contains_encrypted_source(),
+            Some(true),
+            "{name} retains the encrypted Record selectors"
+        );
+        if ship.cargo.grids.is_empty() {
+            let split = evidence.cargo_by_use();
+            assert_shared_origin(scu, fields.get(&cells_path).ok_or("cell count origin")?);
+            assert_shared_origin(scu, split.freight_scu().origin());
+            assert_shared_origin(scu, split.crafting_scu().origin());
+            assert_shared_origin(scu, split.mining_scu().origin());
+        } else if name == "ACME_Alpha" {
+            assert!(
+                !scu.source_set_complete(),
+                "an unresolved attachment keeps the cargo survey incomplete"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn assert_shared_origin(expected: &FieldOrigin, actual: &FieldOrigin) {
+    assert_eq!(expected, actual, "contributors and completeness match");
+    let references = expected.source_uses_refs();
+    assert!(!references.is_empty(), "the original selectors are present");
+    assert!(
+        std::ptr::eq(references, actual.source_uses_refs()),
+        "identical cargo evidence shares its contributor storage"
+    );
+}
 
 #[test]
 fn rejected_capacity_roles_retain_the_deciding_container_headers() -> TestResult {

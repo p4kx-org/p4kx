@@ -115,7 +115,7 @@ impl CargoByUse {
 
     pub(super) fn collect(
         uses: &SourceUses,
-        installed: &SourcedValue<f64>,
+        origin: &FieldOrigin,
         complete: bool,
         mounts: &[ShipCargoMountSource],
     ) -> Result<Self, CatalogError> {
@@ -129,15 +129,12 @@ impl CargoByUse {
                 totals.invalidate();
             }
         }
-        let origins = std::iter::once(installed.origin())
-            .chain(mounts.iter().map(|mount| mount.purpose().origin()));
-        let origin = uses.origin_with_origins(origins, true)?;
         let amount = |purpose| {
             let state = totals
                 .amount(purpose)
                 .filter(|_| complete || !mounts.is_empty())
                 .map_or(SourceValue::Unreadable, SourceValue::Present);
-            uses.value_with_origins(state, &[&origin])
+            uses.value_with_origins(state, &[origin])
         };
         Ok(Self {
             complete: complete && totals.is_complete(),

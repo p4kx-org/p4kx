@@ -8,7 +8,7 @@ use p4kx_assembly::{
     Attachment, LoadoutError, LoadoutReferenceSelection, LoadoutTargetGuid, Target, Unresolved,
 };
 use p4kx_extraction::{
-    FieldOrigin, Record, SourceLocation, SourceUse, SourceUseRef, SourceUseRole,
+    FieldOrigin, Record, SharedFieldOrigin, SourceLocation, SourceUse, SourceUseRef, SourceUseRole,
 };
 
 use super::Capture;
@@ -65,7 +65,7 @@ impl Capture<'_> {
         &self,
         attachment: &Attachment,
         values: &AttachmentValues,
-        placement: &FieldOrigin,
+        placement: &SharedFieldOrigin,
     ) -> Result<Option<LoadoutOutcomeEvidence>, CatalogError> {
         let mut read_attempt = None;
         let outcome = match attachment {
@@ -110,7 +110,7 @@ impl Capture<'_> {
         Ok(Some(LoadoutOutcomeEvidence {
             origin: self
                 .name_sources
-                .origin_with_origins([&outcome, placement], true)?,
+                .origin_with_shared_origins(placement, [&outcome], true)?,
             read_attempt,
         }))
     }

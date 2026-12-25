@@ -108,20 +108,19 @@ impl FrozenUseRows {
         merge(self.0.live.iter().map(Arc::as_ref), expanded.iter())
     }
 
-    pub(super) fn get(&self, id: &str) -> Option<Cow<'_, SourceUseDescription>> {
-        if let Ok(position) = self
+    #[must_use]
+    pub(super) fn live(&self, id: &str) -> Option<&SourceUseDescription> {
+        let position = self
             .0
             .live
             .binary_search_by(|row| row.id().as_str().cmp(id))
-        {
-            return self
-                .0
-                .live
-                .get(position)
-                .map(|row| Cow::Borrowed(row.as_ref()));
-        }
-        let (original, row) = self.0.packed.get(id)?;
-        Some(Cow::Owned(row.restore(original)))
+            .ok()?;
+        self.0.live.get(position).map(Arc::as_ref)
+    }
+
+    #[must_use]
+    pub(super) fn packed(&self, id: &str) -> Option<(&Arc<str>, &PackedSourceUse)> {
+        self.0.packed.get(id)
     }
 
     pub(super) fn len(&self) -> usize {
@@ -165,7 +164,10 @@ impl Serialize for FrozenUseRows {
     }
 }
 
-fn merge<Row, Left, Right>(left: Left, right: Right) -> impl ExactSizeIterator<Item = Row>
+pub(super) fn merge<Row, Left, Right>(
+    left: Left,
+    right: Right,
+) -> impl ExactSizeIterator<Item = Row>
 where
     Row: Borrow<SourceUseDescription>,
     Left: ExactSizeIterator<Item = Row>,

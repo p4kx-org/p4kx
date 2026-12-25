@@ -30,14 +30,17 @@ pub(crate) fn write_selected_origin_companion<'receipt>(
 ) -> io::Result<()> {
     row(&mut writer, &OriginCompanionRow::header(binding))?;
     write_sources(&mut writer, inventory.iter_sources())?;
-    for source_use in inventory.iter_uses() {
+    let views = inventory.use_views();
+    let use_count = views.len();
+    for view in views {
+        let source_use = view.as_ref();
         row(&mut writer, &OriginCompanionRow::SourceUse { source_use })?;
     }
     let count = write_fields(&mut writer, fields)?;
     write_end_counts(
         &mut writer,
         inventory.iter_sources().len() as u64,
-        inventory.iter_uses().len() as u64,
+        use_count as u64,
         count,
     )
 }

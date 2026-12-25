@@ -70,9 +70,16 @@ this order. Entry receipts identify any individual physical occurrences returned
 `SourceUses::shared_origin` captures the original contributors common to several values.
 `value_with_shared_origin` adds each value's own contributors from the same inventory.
 Each value still serializes its complete sorted, deduplicated `sourceUsesRefs` array
-and the marker derived from that union. The normal writer streams the shared and local
-references together. Calling `FieldOrigin::source_uses_refs` materializes a contiguous
-slice for that value.
+and the marker derived from that union. `FieldOrigin::iter_source_use_refs` streams the
+shared and local references in the same order as the writer. Standalone ship exports
+use this iterator to select each document's provenance. Calling
+`FieldOrigin::source_uses_refs` materializes a contiguous slice for that value.
+
+For existing field origins, call `SourceUses::shared_origin_with_origins` once for
+the contributors common to the group. Call `origin_with_shared_origins` for each
+field with that basis, its local origins and its local completeness. Both steps
+check the inventory identity. An incomplete basis or local input makes the
+result incomplete. Values-only captures remain unassessed.
 
 `SourceUses::freeze` preserves the original sorted wire descriptions. Runtime owner
 tokens and handles are not serialized or restored by a metadata reader.

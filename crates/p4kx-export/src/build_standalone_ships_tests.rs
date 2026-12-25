@@ -5,6 +5,7 @@ use p4kx_extraction::{Archive, DataForgeEntry, Guid, RecordTree};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
+use rayon::ThreadPoolBuilder;
 
 use super::{CatalogOrigins, Evidence, OriginalCatalogInput, ShipDependencies, TreeBuilder};
 use crate::playability::Playability;
@@ -14,6 +15,19 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SHARED: u128 = 0xa1;
 const INDEPENDENT: u128 = 0xa2;
+
+#[test]
+fn fleet_batches_bound_retained_readers_and_respect_serial_execution() -> TestResult {
+    for (workers, expected) in [(1, 1), (2, 2), (8, 2)] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build()?;
+        assert_eq!(
+            pool.install(super::batch_width),
+            expected,
+            "reader bound in a pool with {workers} workers",
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn playability_groups_preserve_physical_dependency_evidence() -> TestResult {

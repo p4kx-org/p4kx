@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceUse, SourceUses};
+use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceEvidenceError, SourceUse, SourceUses};
 
 use super::standalone_vehicle_path::VehiclePath;
 use super::vehicle_measurement_capture::MeasurementCapture;
@@ -42,7 +42,7 @@ pub(super) struct SelectedVehicle {
     pub(super) gear_fields: Option<super::running_gear::CapturedGear>,
     pub(super) unavailable_inputs: bool,
     pub(super) base_path: Option<Box<VehiclePath>>,
-    pub(super) threshold_documents: Option<FieldOrigin>,
+    pub(super) threshold_documents: Option<SharedFieldOrigin>,
     pub(super) patch_path_origin: Option<Box<FieldOrigin>>,
     pub(super) missing_patch: Option<p4kx_assembly::LoadoutFileObservation>,
 }
@@ -76,6 +76,24 @@ impl Contributions {
 
     pub(super) fn shared(&self, sources: &SourceUses) -> SharedFieldOrigin {
         sources.shared_origin(&self.uses, self.complete)
+    }
+
+    pub(super) fn origin_with_shared(
+        &self,
+        sources: &SourceUses,
+        basis: &SharedFieldOrigin,
+    ) -> Result<FieldOrigin, SourceEvidenceError> {
+        sources.origin_with_shared(basis, &self.uses, self.complete)
+    }
+
+    /// Discards the branch's added operands and completeness changes after projection.
+    pub(super) fn branch<T>(&mut self, project: impl FnOnce(&mut Self) -> T) -> T {
+        let count = self.uses.len();
+        let complete = self.complete;
+        let result = project(self);
+        self.uses.truncate(count);
+        self.complete = complete;
+        result
     }
 
     pub(super) fn into_parts(self) -> (Vec<SourceUse>, bool) {

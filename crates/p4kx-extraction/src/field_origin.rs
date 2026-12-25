@@ -99,6 +99,13 @@ impl SharedFieldOrigin {
         }
     }
 
+    #[must_use]
+    pub(crate) fn references(&self) -> &[SourceUseRef] {
+        self.assessed
+            .as_ref()
+            .map_or(&[], |fields| &fields.source_uses_refs)
+    }
+
     pub(crate) fn belongs_to(&self, identity: &Arc<OriginPool>) -> bool {
         Arc::ptr_eq(&self.identity, identity)
     }
@@ -259,7 +266,8 @@ impl FieldOrigin {
         self.fields.source_uses_refs.as_slice()
     }
 
-    pub(crate) fn iter_source_use_refs(&self) -> impl ExactSizeIterator<Item = &SourceUseRef> {
+    /// Iterates distinct contributor references in wire order without expanding shared storage.
+    pub fn iter_source_use_refs(&self) -> impl ExactSizeIterator<Item = &SourceUseRef> {
         self.fields.source_uses_refs.iter()
     }
 
