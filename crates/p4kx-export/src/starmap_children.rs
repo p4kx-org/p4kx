@@ -134,7 +134,7 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             || location.is_some();
         let evidence = self.bounds.scope.placement_evidence();
         let origins = named
-            .then(|| ChildOrigins::capture(xml, list, child, evidence).map(Arc::new))
+            .then(|| ChildOrigins::capture(xml, list, child, self.bounds.scope).map(Arc::new))
             .transpose()?;
         let unresolved_external = external
             .as_ref()

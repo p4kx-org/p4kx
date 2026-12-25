@@ -120,7 +120,9 @@ pub(crate) fn read_all_scoped(
     let mut frontier: Vec<_> = distinct_roots.into_iter().collect();
     let ordered = matches!(
         scope,
-        DescriptorScope::Harvest { .. } | DescriptorScope::ShopNames(_)
+        DescriptorScope::Harvest { .. }
+            | DescriptorScope::ShopNames(_)
+            | DescriptorScope::JumpInventory(_)
     ) && children.is_some_and(|limit| limit > 0);
     while !frontier.is_empty() && !cancel.is_some_and(CancelToken::is_cancelled) {
         let read = parse_frontier(archive, index, &bounds, capture, &mut frontier, ordered)?;

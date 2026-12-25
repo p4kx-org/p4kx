@@ -7,7 +7,7 @@ use p4kx_testkit::{
     TestStruct, TestType, TestValue, test_key,
 };
 
-use super::TestResult;
+type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 const JUMP_TYPE: u128 = 0x1166_5200;
 const ALPHA: u128 = 0x1166_5201;
@@ -20,12 +20,13 @@ const TARGET: &str = "Data/ObjectContainers/Fixtures/route_gate.socpak";
 const BETA_ROOT: &str = "Data/ObjectContainers/PU/system/beta/betasystem.socpak";
 const ALPHA_ROOT: &str = "Data/ObjectContainers/PU/system/alpha/alphasystem.socpak";
 
-#[derive(Clone, Copy)]
-pub(super) enum Fixture {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fixture {
     Complete,
     UnreadableBeta,
     DuplicateTarget,
     UnreadableRecordType,
+    UnreadableOperator,
     ExternalNameMissing,
     ExternalNameEmpty,
     LocalEndpoint,
@@ -34,7 +35,7 @@ pub(super) enum Fixture {
     NoEndpoints,
 }
 
-pub(super) fn open_fixture(fixture: Fixture) -> TestResult<(tempfile::TempDir, Archive)> {
+pub(crate) fn open_fixture(fixture: Fixture) -> TestResult<(tempfile::TempDir, Archive)> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("Data.p4k");
     let archive = match fixture {
@@ -74,7 +75,7 @@ fn endpoint_archive(fixture: Fixture) -> TestResult<ArchiveBuilder> {
     Ok(archive)
 }
 
-pub(super) fn open_recovered() -> TestResult<(tempfile::TempDir, Archive)> {
+pub(crate) fn open_recovered() -> TestResult<(tempfile::TempDir, Archive)> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("Data.p4k");
     let mut bytes = ArchiveBuilder::new()
@@ -153,21 +154,7 @@ fn database(fixture: Fixture) -> TestResult<Vec<u8>> {
         )
         .record(object(ALPHA, "alpha"))
         .record(object(BETA, "beta"))
-        .record(
-            TestRecord::new(
-                OWNER,
-                "EntityClassDefinition",
-                "EntityClassDefinition.FixtureJump",
-                "fixture/gate-operator.xml",
-            )
-            .value(
-                "Components",
-                TestValue::Array(vec![TestValue::Struct(
-                    TestInstance::new("SJumpPointParams")
-                        .value("requiredFuel", TestValue::Single(3.0)),
-                )]),
-            ),
-        );
+        .record(operator(fixture));
     if !matches!(fixture, Fixture::UnreadableRecordType) {
         return Ok(database.build());
     }
@@ -189,6 +176,26 @@ fn database(fixture: Fixture) -> TestResult<Vec<u8>> {
         .ok_or("fixture source type string")?;
     *database.get_mut(offset).ok_or("first source type byte")? = 0xff;
     Ok(database)
+}
+
+fn operator(fixture: Fixture) -> TestRecord {
+    let operator = TestRecord::new(
+        OWNER,
+        "EntityClassDefinition",
+        "EntityClassDefinition.FixtureJump",
+        "fixture/gate-operator.xml",
+    )
+    .value(
+        "Components",
+        TestValue::Array(vec![TestValue::Struct(
+            TestInstance::new("SJumpPointParams").value("requiredFuel", TestValue::Single(3.0)),
+        )]),
+    );
+    if fixture == Fixture::UnreadableOperator {
+        operator.with_instance_index(u16::MAX)
+    } else {
+        operator
+    }
 }
 
 fn object(guid: u128, system: &str) -> TestRecord {

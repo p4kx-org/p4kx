@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{
-    Archive, CancelToken, Entry, InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole,
-    SourceValue, SourcedValue,
-};
+use p4kx_extraction::{Archive, CancelToken, Entry, SourceUse, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -17,6 +14,7 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::guid_text::CatalogGuid;
 use crate::schema_fields::every_field_required;
 use crate::starmap_index::{self, SOCPAK};
+use crate::starmap_parse::companion_inputs::{self, Directory};
 use crate::starmap_xml::Node;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
@@ -71,7 +69,7 @@ impl JumpGate {
             let class = selected.and_then(|row| row.class.value().map(String::as_str));
             let mut uses = std::mem::take(&mut entity.object_uses);
             if let Some(selected) = selected {
-                uses.push(selected.class_use.clone());
+                uses.extend(selected.class_use.iter().cloned());
             }
             let joined = resolver.resolve(
                 state,
@@ -127,7 +125,7 @@ struct JumpGateObject {
     class: SourcedValue<String>,
     #[serde(skip)]
     #[schemars(skip)]
-    class_use: SourceUse,
+    class_use: Option<SourceUse>,
     name: SourcedValue<String>,
     tags: SourcedValue<String>,
 }
@@ -166,12 +164,15 @@ impl GateFiles<'_, '_> {
             });
         }
 
+        let directory = self.directory(main)?;
         let (nested_meta, editor_path) = self.member_paths()?;
-        let (metadata, occurrences) = self.member(&[META_PATH, &nested_meta], ledger, |xml| {
-            entities(xml, self.cancel)
+        let (metadata, occurrences) =
+            self.member(&directory, &[META_PATH, &nested_meta], ledger, |xml| {
+                entities(xml, self.cancel)
+            })?;
+        let (editor, document) = self.member(&directory, &[&editor_path], ledger, |xml| {
+            objects(xml, self.cancel)
         })?;
-        let (editor, document) =
-            self.member(&[&editor_path], ledger, |xml| objects(xml, self.cancel))?;
         let mut partner_inputs = marker_uses;
         partner_inputs.extend(metadata.uses.iter().chain(&editor.uses).cloned());
         let editor = sources.value(editor.state, &editor.uses, editor.complete);
@@ -197,6 +198,7 @@ impl GateFiles<'_, '_> {
 
     fn member<T>(
         &self,
+        inputs: &Directory,
         paths: &[&str],
         ledger: &mut ExportLedger,
         read: impl FnOnce(&EntryXml<'_, '_, '_>) -> Result<Option<T>, CatalogError>,
@@ -207,10 +209,9 @@ impl GateFiles<'_, '_> {
             .iter()
             .filter(|entry| paths.contains(&starmap_index::key(entry.path()).as_str()));
         let first = directory.next();
-        let proof = self.directory()?;
         let mut outcome = Member {
             state: SourceValue::Absent,
-            uses: vec![proof],
+            uses: inputs.proof.as_slice().to_vec(),
             complete: true,
         };
         let Some(entry) = first else {
@@ -271,7 +272,9 @@ impl GateFiles<'_, '_> {
         };
         let document = match EntryXml::parse(&bytes, self.capture)? {
             Ok(xml) if !xml.is_lossy() => {
-                outcome.uses.push(xml.node_source(xml.root())?.selected()?);
+                outcome
+                    .uses
+                    .extend(companion_inputs::node(&xml, xml.root())?);
                 read(&xml)?
             }
             _ => None,
@@ -295,25 +298,8 @@ impl GateFiles<'_, '_> {
         Ok((outcome, document))
     }
 
-    fn directory(&self) -> Result<SourceUse, CatalogError> {
-        let outer = self
-            .archive
-            .observed_entry(self.outer)
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let scope = self
-            .capture
-            .source_uses()
-            .observe(SourceInput::ArchiveView(outer), InputScope::Payload)?;
-        let count = u64::try_from(self.container.entries().len())
-            .map_err(|_| ExportAccountingError::CounterOverflow)?;
-        Ok(scope.at(
-            SourceLocation::Subresource {
-                namespace: "containerDirectory".to_owned(),
-                indices: vec![0, count],
-                field: "paths".to_owned(),
-            },
-            SourceUseRole::Selector,
-        )?)
+    fn directory(&self, main: &EntryXml<'_, '_, '_>) -> Result<Directory, CatalogError> {
+        Directory::bind(self.archive, self.outer, self.container, self.capture, main)
     }
 }
 
@@ -336,7 +322,8 @@ fn marker(
     main: &EntryXml<'_, '_, '_>,
 ) -> Result<(SourceValue<bool>, Vec<SourceUse>), CatalogError> {
     let root = main.root();
-    let mut uses = vec![main.node_source(root)?.selected()?];
+    let mut uses = Vec::new();
+    uses.extend(companion_inputs::node(main, root)?);
     if main.is_lossy() {
         return Ok((SourceValue::Unreadable, uses));
     }
@@ -348,10 +335,10 @@ fn marker(
         .children()
         .filter(|node| node.name() == "ComponentMetadata")
     {
-        uses.push(main.node_source(metadata)?.selected()?);
+        uses.extend(companion_inputs::node(main, metadata)?);
         for mark in metadata.children().filter(|node| node.name() == COMPONENT) {
             count = count.saturating_add(1);
-            uses.push(main.node_source(mark)?.selected()?);
+            uses.extend(companion_inputs::node(main, mark)?);
         }
     }
     Ok((

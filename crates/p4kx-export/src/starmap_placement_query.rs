@@ -110,7 +110,8 @@ pub use crate::catalog_v3::location_inventory_definition::{
     InventoryLocation, InventoryLocationRedirect, LocationInventory,
 };
 pub use jump_inventory::{
-    JumpConnectionInventory, JumpInventoryCoverage, JumpInventorySnapshot, read_jump_inventory,
+    JumpConnectionInventory, JumpInventoryCoverage, JumpInventorySnapshot, JumpInventoryValues,
+    read_jump_inventory,
 };
 pub use location_inventories::{
     LocationInventorySnapshot, LocationInventoryValues, with_location_inventories,

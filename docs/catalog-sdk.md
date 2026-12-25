@@ -4947,6 +4947,18 @@ is empty.
 
 ## Jump endpoint inventory
 
+For an explicitly unassessed read, use
+`catalog_queries::ArchiveValuesOnly::new(&archive).read_jump_inventory(budget, cancel)`.
+`JumpInventoryValues` keeps repeated endpoint occurrences, operating
+configurations and candidate identities. Check `record_classification_failed`,
+the container and Child counts, and `failed_entries`. Repeated references to
+the same failed physical operation share one diagnostic. These observations
+cannot establish that a connection is absent.
+
+For a positive shared source Child limit, both standalone reads process each
+frontier in physical Entry order. A placement allowance applies separately to
+each system. Neither allowance changes the output order.
+
 Use `starmap::read_jump_inventory` for `placements.jumpEndpoints` and
 `projections.jumpConnections`. It keeps each physical endpoint in canonical system and
 Child order. Use the root Entry index, Child ordinals, and external-step positions from

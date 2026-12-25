@@ -22,9 +22,14 @@ pub(crate) struct JumpEndpointRecords {
 #[derive(Debug)]
 pub(crate) struct EndpointClass {
     pub(crate) index: u32,
-    pub(crate) index_input: SourceUse,
+    pub(crate) index_input: Option<SourceUse>,
     pub(crate) name: &'static str,
     pub(crate) inputs: Vec<SourceUse>,
+}
+
+struct EndpointType {
+    name: &'static str,
+    source: Option<SourceUse>,
 }
 
 impl JumpEndpointRecords {
@@ -88,18 +93,18 @@ impl JumpEndpointRecords {
         input: &OriginalCatalogInput<'_, '_>,
         record: &Record<'_>,
         tree: &RecordTree<'_>,
-        class: &SourceValue<(&'static str, SourceUse)>,
+        class: &SourceValue<EndpointType>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         match class {
-            SourceValue::Present((name, type_source)) => {
+            SourceValue::Present(kind) => {
                 if forge.records_by_guid(record.guid()).nth(1).is_some() {
                     self.complete = false;
                     return Ok(());
                 }
                 self.records.insert(
                     record.guid(),
-                    EndpointClass::read(input, record, tree, (name, type_source), cancel)?,
+                    EndpointClass::read(input, record, tree, kind, cancel)?,
                 );
             }
             SourceValue::Invalid | SourceValue::Unreadable => self.complete = false,
@@ -122,10 +127,18 @@ impl EndpointClass {
         input: &OriginalCatalogInput<'_, '_>,
         record: &Record<'_>,
         tree: &RecordTree<'_>,
-        (name, type_source): (&'static str, &SourceUse),
+        kind: &EndpointType,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         let scope = input.record_scope(record, tree)?;
+        let Some(type_source) = &kind.source else {
+            return Ok(Self {
+                index: record.index(),
+                index_input: None,
+                name: kind.name,
+                inputs: Vec::new(),
+            });
+        };
         let originals = OriginalFlowFields::read(&scope, cancel)?;
         let (_, fact) = originals
             .field(None, "type")?
@@ -136,8 +149,8 @@ impl EndpointClass {
             .observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?;
         Ok(Self {
             index: record.index(),
-            index_input,
-            name,
+            index_input: Some(index_input),
+            name: kind.name,
             inputs: vec![type_ref, type_source.clone()],
         })
     }
@@ -149,7 +162,7 @@ fn endpoint_class<'source>(
     guid: Guid,
     trees: &mut TreeBuilder<'source>,
     cancel: Option<&CancelToken>,
-) -> Result<SourceValue<(&'static str, SourceUse)>, CatalogError> {
+) -> Result<SourceValue<EndpointType>, CatalogError> {
     let mut candidates = forge.records_by_guid(guid);
     let Some(record) = candidates.next() else {
         return Ok(SourceValue::Invalid);
@@ -167,12 +180,15 @@ fn endpoint_class<'source>(
         _ => return Ok(SourceValue::Absent),
     };
     let scope = input.record_scope(&record, &tree)?;
+    if !input.collects_evidence() {
+        return Ok(SourceValue::Present(EndpointType { name, source: None }));
+    }
     let originals = OriginalFlowFields::read(&scope, cancel)?;
     let (_, fact) = originals
         .field(None, "name")?
         .ok_or(crate::ExportAccountingError::ConflictingSourceDatum)?;
-    Ok(SourceValue::Present((
+    Ok(SourceValue::Present(EndpointType {
         name,
-        fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
-    )))
+        source: Some(fact.observe(OriginalValuePart::Value, SourceUseRole::Selector)?),
+    }))
 }

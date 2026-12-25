@@ -15,7 +15,7 @@ use crate::catalog_queries::ArchiveValuesOnly;
 use crate::catalog_query_session;
 use crate::catalog_read::original;
 use crate::export_diagnostic::{ExportDiagnosticCode, ExportDiagnosticStage};
-use crate::export_entry_ledger::EntryOperation;
+use crate::export_entry_ledger::{ArchiveEntryObservation, EntryOperation};
 use crate::export_health_entries;
 use crate::starmap_index::Index;
 use crate::starmap_walk::{PlacementTable, SelectedPlacementRows};
@@ -34,7 +34,7 @@ pub struct ContainerSystemRootValues {
     pub evidence: EvidenceStatus,
 }
 
-/// A failed descriptor, companion or selection operation in the root survey.
+/// A failed descriptor, companion or selection operation in a Starmap traversal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PlacementEntryFailure {
@@ -77,15 +77,16 @@ pub struct PlacementObservations {
     pub evidence: EvidenceStatus,
 }
 
-impl PlacementObservations {
-    pub(super) fn from_root(root_entry_index: u32, read: RootRead) -> Result<Self, CatalogError> {
-        let failures = export_health_entries::distinct_operations(read.observations.entries)?;
-        let failed_entries = failures
+impl PlacementEntryFailure {
+    pub(super) fn collect(
+        entries: Vec<ArchiveEntryObservation>,
+    ) -> Result<Vec<Self>, CatalogError> {
+        Ok(export_health_entries::distinct_operations(entries)?
             .into_iter()
             .filter(|source| source.disposition.failed())
             .map(|source| {
                 let (stage, code) = export_health_entries::failure_diagnosis(&source);
-                PlacementEntryFailure {
+                Self {
                     entry_index: source.entry_index,
                     container_entry_index: source.container_entry_index,
                     path: source.path,
@@ -94,12 +95,17 @@ impl PlacementObservations {
                     code,
                 }
             })
-            .collect();
+            .collect())
+    }
+}
+
+impl PlacementObservations {
+    pub(super) fn from_root(root_entry_index: u32, read: RootRead) -> Result<Self, CatalogError> {
         Ok(Self {
             root_entry_index,
             root: read.status,
             attempted_descriptors: read.attempted_descriptors,
-            failed_entries,
+            failed_entries: PlacementEntryFailure::collect(read.observations.entries)?,
             unreadable_containers: read.system.unreadable,
             missing_containers: read.system.missing,
             malformed_children: read.system.malformed,

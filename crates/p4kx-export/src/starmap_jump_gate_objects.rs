@@ -10,8 +10,11 @@ use p4kx_extraction::{
 
 use super::{COMPONENT, JumpGateEntity, JumpGateObject};
 use crate::CatalogError;
+use crate::catalog_query_session;
 use crate::catalog_read::original::{EntryXml, PhysicalEntryRef};
 use crate::guid_text::CatalogGuid;
+use crate::starmap_containers::jump_endpoint;
+use crate::starmap_parse::companion_inputs;
 use crate::starmap_xml::{self, Node, Root};
 
 pub(super) struct Entity {
@@ -32,11 +35,13 @@ impl Entity {
         let mut uses = self.proof;
         let mut matches = Vec::new();
         if let Some(document) = document {
-            uses.push(document.root.clone());
-            if let Some(guid) = self.guid.value() {
-                for (object, input) in document.rows.get(&guid.0).into_iter().flatten() {
-                    uses.push(input.clone());
-                    matches.push(object.clone());
+            uses.extend(document.root.iter().cloned());
+            if let Some(guid) = self.guid.value()
+                && let Some(objects) = document.rows.get(&guid.0)
+            {
+                for matched in objects {
+                    uses.extend(matched.selector.iter().cloned());
+                    matches.push(matched.object.clone());
                 }
             }
         }
@@ -78,12 +83,11 @@ pub(super) fn entities(
     }
     let mut output = Vec::new();
     for node in xml.root().children().filter(|node| node.name() == "Entity") {
-        checkpoint(cancel)?;
+        catalog_query_session::checkpoint(cancel)?;
         let fields = Fields { xml, node };
-        let proof = vec![
-            xml.node_source(xml.root())?.selected()?,
-            fields.selector("CryGUID")?,
-        ];
+        let mut proof = Vec::new();
+        proof.extend(xml.node_source(xml.root())?.selection()?);
+        proof.extend(fields.input("CryGUID", SourceUseRole::Selector)?);
         output.push(Entity {
             node_index: fields.index()?,
             guid: fields.guid("CryGUID")?,
@@ -96,8 +100,13 @@ pub(super) fn entities(
 }
 
 pub(super) struct Objects {
-    pub(super) root: SourceUse,
-    rows: HashMap<Guid, Vec<(JumpGateObject, SourceUse)>>,
+    root: Option<SourceUse>,
+    rows: HashMap<Guid, Vec<ObjectMatch>>,
+}
+
+struct ObjectMatch {
+    object: JumpGateObject,
+    selector: Option<SourceUse>,
 }
 
 pub(super) fn objects(
@@ -108,29 +117,29 @@ pub(super) fn objects(
     if root.name() != "ObjectContainer" {
         return Ok(None);
     }
-    let mut rows: HashMap<Guid, Vec<(JumpGateObject, SourceUse)>> = HashMap::new();
+    let mut rows: HashMap<Guid, Vec<ObjectMatch>> = HashMap::new();
     let mut pending = Vec::new();
     for layers in root.children().filter(|node| node.name() == "Layers") {
         pending.extend(layers.children().filter(|node| node.name() == "Layer"));
     }
     pending.reverse();
     while let Some(node) = pending.pop() {
-        checkpoint(cancel)?;
+        catalog_query_session::checkpoint(cancel)?;
         if node.name() == "Object" {
             let fields = Fields { xml, node };
             let guid = fields.guid("guid")?;
             if let Some(value) = guid.value() {
-                rows.entry(value.0).or_default().push((
-                    JumpGateObject {
+                rows.entry(value.0).or_default().push(ObjectMatch {
+                    object: JumpGateObject {
                         node_index: fields.index()?,
                         guid,
                         class: fields.text("type")?,
-                        class_use: fields.selector("type")?,
+                        class_use: fields.input("type", SourceUseRole::Selector)?,
                         name: fields.text("name")?,
                         tags: fields.text("tags")?,
                     },
-                    fields.selector("guid")?,
-                ));
+                    selector: fields.input("guid", SourceUseRole::Selector)?,
+                });
             }
         } else {
             let start = pending.len();
@@ -144,7 +153,7 @@ pub(super) fn objects(
         }
     }
     Ok(Some(Objects {
-        root: xml.node_source(root)?.selected()?,
+        root: xml.node_source(root)?.selection()?,
         rows,
     }))
 }
@@ -159,50 +168,38 @@ impl Fields<'_, '_, '_, '_, '_> {
         let source = self.xml.node_source(self.node)?;
         Ok(self.xml.capture().source_uses().value(
             SourceValue::Present(source.index()),
-            &[source.selected()?],
+            source.selection()?.as_slice(),
             true,
         ))
     }
 
-    fn selector(&self, field: &'static str) -> Result<SourceUse, CatalogError> {
-        self.xml
-            .attribute_source(self.node, field)?
-            .observe(SourceUseRole::Selector)
+    fn input(
+        &self,
+        field: &'static str,
+        role: SourceUseRole,
+    ) -> Result<Option<SourceUse>, CatalogError> {
+        companion_inputs::attribute(self.xml, self.node, field, role)
     }
 
     fn guid(&self, field: &'static str) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
-        let value = starmap_xml::attribute(self.node, field).map_or(SourceValue::Absent, |raw| {
-            raw.trim()
-                .parse::<Guid>()
-                .ok()
-                .filter(|guid| *guid != Guid::default())
-                .map_or(SourceValue::Invalid, |guid| {
-                    SourceValue::Present(CatalogGuid(guid))
-                })
-        });
+        let value = jump_endpoint::guid_value(starmap_xml::attribute(self.node, field));
+        let used = self.input(field, SourceUseRole::Selector)?;
         Ok(self
             .xml
             .capture()
             .source_uses()
-            .value(value, &[self.selector(field)?], true))
+            .value(value, used.as_slice(), true))
     }
 
     fn text(&self, field: &'static str) -> Result<SourcedValue<String>, CatalogError> {
         let value = starmap_xml::attribute(self.node, field).map_or(SourceValue::Absent, |text| {
             SourceValue::Present(text.to_owned())
         });
-        let used = self
+        let used = self.input(field, SourceUseRole::Payload)?;
+        Ok(self
             .xml
-            .attribute_source(self.node, field)?
-            .observe(SourceUseRole::Payload)?;
-        Ok(self.xml.capture().source_uses().value(value, &[used], true))
-    }
-}
-
-fn checkpoint(cancel: Option<&CancelToken>) -> Result<(), CatalogError> {
-    if cancel.is_some_and(CancelToken::is_cancelled) {
-        Err(CatalogError::Cancelled)
-    } else {
-        Ok(())
+            .capture()
+            .source_uses()
+            .value(value, used.as_slice(), true))
     }
 }
