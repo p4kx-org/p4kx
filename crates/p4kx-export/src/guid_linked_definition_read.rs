@@ -49,22 +49,45 @@ impl<Row> GuidLinkedDefinitionRead<Row> {
             self.kind,
             ProvenanceMode::MarkersOnly,
             |capture, ledger, options| {
-                let entry = OnceCell::new();
-                let records = LazyLooseRecords::new(archive, capture.source_uses(), cancel, &entry);
-                (self.project)(
-                    archive,
-                    capture,
-                    ledger,
-                    options,
-                    selection,
-                    &mut |guid, selector, expected| {
-                        records.with_input(|original| {
-                            loose_record_link::resolve_guid(
-                                guid, selector, original, expected, None, cancel,
-                            )
-                        })
-                    },
-                )
+                self.project_archive(archive, capture, ledger, options, selection)
+            },
+        )
+    }
+
+    pub(super) fn read_archive_values(
+        &self,
+        archive: &Archive,
+        selection: Selection<'_>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<LooseDefinitionValues<Row>, CatalogError> {
+        loose_definitions::read_archive_values(archive, cancel, |capture, ledger, options| {
+            self.project_archive(archive, capture, ledger, options, selection)
+        })
+    }
+
+    fn project_archive(
+        &self,
+        archive: &Archive,
+        capture: &EntryCapture<'_>,
+        ledger: &mut ExportLedger,
+        options: &CatalogOptions<'_>,
+        selection: Selection<'_>,
+    ) -> Result<CatalogTable<Row>, CatalogError> {
+        let entry = OnceCell::new();
+        let cancel = options.cancel;
+        let records = LazyLooseRecords::new(archive, capture.source_uses(), cancel, &entry);
+        (self.project)(
+            archive,
+            capture,
+            ledger,
+            options,
+            selection,
+            &mut |guid, selector, expected| {
+                records.with_input(|original| {
+                    loose_record_link::resolve_guid(
+                        guid, selector, original, expected, None, cancel,
+                    )
+                })
             },
         )
     }

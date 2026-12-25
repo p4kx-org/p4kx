@@ -18,6 +18,9 @@ use crate::catalog_queries::{
 use crate::catalog_read::original::EntryCapture;
 use crate::{CatalogError, ExportDiagnosticCode};
 
+#[path = "archive_terrain_values_tests.rs"]
+mod archive_terrain;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const OWNER: &str = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -28,12 +31,7 @@ const GEOMETRY: &str = "Data/Objects/Fixtures/rock.cgf";
 const RESOURCE: &str = "Data/Libs/Planets/resources/fixture.resource";
 const GEOLOGY: &str = "Data/Libs/Planets/geology_assets/owner.geoasset";
 
-fn with_inputs(
-    entries: impl IntoIterator<Item = TestEntry>,
-    check: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult,
-) -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("planets.p4k");
+fn database() -> TestEntry {
     let forge = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .record(p4kx_testkit::tint_palette_record(
             7,
@@ -44,21 +42,37 @@ fn with_inputs(
         ))
         .record(TestEntity::new(0x10, "Fixture", "entities/scitem/fixture.xml").record())
         .build();
-    let archive =
-        ArchiveBuilder::v2().entry(TestEntry::stored("Data/Game2.dcb", forge).encrypted());
+    TestEntry::stored("Data/Game2.dcb", forge).encrypted()
+}
+
+fn with_archive(
+    entries: impl IntoIterator<Item = TestEntry>,
+    check: impl FnOnce(&Archive) -> TestResult,
+) -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("planets.p4k");
     entries
         .into_iter()
-        .fold(archive, ArchiveBuilder::entry)
+        .fold(ArchiveBuilder::v2(), ArchiveBuilder::entry)
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-    check(&session.parsed(None)?)
+    check(&archive)
+}
+
+fn with_inputs(
+    entries: impl IntoIterator<Item = TestEntry>,
+    check: impl FnOnce(&ParsedCatalogQueries<'_>) -> TestResult,
+) -> TestResult {
+    with_archive(std::iter::once(database()).chain(entries), |archive| {
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        check(&session.parsed(None)?)
+    })
 }
 
 fn definitions() -> [TestEntry; 6] {
     let climate = format!(
-        r#"{{"GUID":"{OWNER}","shadingClassGUID":"{SHADE}","subAssets":[{{"harvestableResource":"{OWNER}","geomPath":"{GEOMETRY}"}},null],"growthStageBuckets":[{{"shadeDensity":2.00}}]}}"#
+        r#"{{"GUID":"{OWNER}","shadingClassGUID":"{SHADE}","subAssets":[{{"entityClass":"{ENTITY}","harvestableResource":"{OWNER}","geomPath":"{GEOMETRY}"}},null],"growthStageBuckets":[{{"shadeDensity":2.00}}]}}"#
     );
     let geology = format!(
         r#"{{"GUID":"{OWNER}","entityClass":"{ENTITY}","geomPath":"{GEOMETRY}","SunShadowMode":1,"SunShadowMode":null,"opaque":[0.100,null]}}"#

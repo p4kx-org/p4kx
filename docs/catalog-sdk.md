@@ -415,10 +415,15 @@ opens DataForge, localization or texture payloads.
 
 ## Planet and creature values
 
-Use `parsed.values_only()` with `read_climate_assets`, `read_geology_assets`,
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` or
+`parsed.values_only()` with `read_climate_assets`, `read_geology_assets`,
 `read_creatures` or `read_planet_resources` to skip optional source attribution
 and the assessment of selection completeness. Each method accepts the same
 selection and cancellation token as its checked counterpart.
+
+The direct methods open DataForge on demand for a selected nonzero Record
+GUID or a valid tint palette Record path. Each call shares its database across
+the selected links. Use the parsed view to reuse it across calls.
 
 `LooseDefinitionValues<Row>` keeps the Build, availability, physical row order,
 duplicate identities, field states and resolved candidates. Each sourced field
