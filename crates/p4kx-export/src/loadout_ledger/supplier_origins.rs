@@ -100,7 +100,17 @@ impl Capture<'_> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
 
-        let original = candidate.retain_in(&EntryCapture::for_input(input))?;
+        // A cache hit can select the same spelling through a different caller.
+        let supplier = selection
+            .paths()
+            .last()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let spelling = if supplier.as_str() == expected {
+            supplier
+        } else {
+            &candidate
+        };
+        let original = spelling.retain_in(&EntryCapture::for_input(input))?;
         let (inputs, complete) = original.contributions();
         let file = self.name_sources.origin(inputs, complete);
         let mut selectors = Vec::new();

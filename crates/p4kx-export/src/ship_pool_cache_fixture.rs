@@ -40,8 +40,13 @@ impl Case {
 }
 
 pub(super) fn database() -> Vec<u8> {
+    with_selectors([SELECTOR; 2])
+}
+
+pub(super) fn with_selectors(selectors: [&str; 2]) -> Vec<u8> {
     let mut database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
-    for (index, guid) in [(0, 0x5731), (1, 0x5732)] {
+    let ships = [(0, 0x5731), (1, 0x5732)].into_iter().zip(selectors);
+    for ((index, guid), selector) in ships {
         database = database.record(
             TestEntity::new(
                 guid,
@@ -49,7 +54,7 @@ pub(super) fn database() -> Vec<u8> {
                 format!("libs/foundry/records/entities/spaceships/cache{index}.xml"),
             )
             .attach_type("NOITEM_Vehicle")
-            .loadout(TestLoadout::Xml(SELECTOR.to_owned()))
+            .loadout(TestLoadout::Xml(selector.to_owned()))
             .record(),
         );
     }

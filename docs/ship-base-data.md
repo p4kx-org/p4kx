@@ -90,7 +90,11 @@ retains available selectors for its null result, including any observed XML Incl
 emitted `dockedVehicle` retains the selected Entity's `AttachDef.Type` input. Unobserved precedence
 decisions leave these contributor sets incomplete.
 When the selected supplier is bound, `suppliedBy.file` retains the original Record path or
-XML request. The `kind` and `field` origins retain the selected declaration, including available
+XML request. A cached XML file with the same spelling retains the current caller's
+path or the last selected Include. If an alias differs in case, the original read
+supplies the spelling of the emitted file name. The current caller and selected
+Includes still contribute as selectors.
+The `kind` and `field` origins retain the selected declaration, including available
 XML Include selectors. The `origin` field uses that occurrence's selected declaration. The
 `unresolved` field retains available original operands for a resolved target, a dangling
 Reference, a Reference to a Record of a rejected type, or an unknown class. A selected Record
