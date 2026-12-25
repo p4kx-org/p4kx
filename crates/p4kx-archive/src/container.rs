@@ -30,7 +30,7 @@ pub(crate) fn source_of(
     budget: u64,
     key: Option<&ArchiveKey>,
 ) -> Result<(Source, u64), FormatError> {
-    if entry.compression == Compression::Store && !entry.encrypted {
+    if entry.compression() == Compression::Store && !entry.encrypted {
         let offset = entry_reader::data_offset(parent, entry)?;
         if entry.compressed_size != entry.uncompressed_size {
             return Err(stored_sizes_differ(offset, entry));
@@ -116,7 +116,7 @@ pub(crate) fn admit(directory: Directory, source: &Source) -> Result<Directory, 
 }
 
 fn check_sizes(entry: &Entry) -> Result<(), FormatError> {
-    if entry.compression == Compression::Store
+    if entry.compression() == Compression::Store
         && !entry.encrypted
         && entry.compressed_size != entry.uncompressed_size
     {

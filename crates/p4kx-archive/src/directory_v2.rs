@@ -3,6 +3,7 @@
 
 use std::ffi::CStr;
 use std::io;
+use std::num::NonZeroU64;
 
 #[cfg(test)]
 #[path = "directory_v2_tests.rs"]
@@ -17,7 +18,7 @@ use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog, decode_path};
 use crate::metadata_range::MetadataRange;
 use crate::source::Source;
-use crate::{Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata};
+use crate::{DosTimestamp, Entry, EntryIssue, EntryMetadata};
 
 const RECORDS_PER_BLOCK: usize = 8192;
 const RECORD_SIGNATURE_LEN: usize = 128;
@@ -145,7 +146,7 @@ fn set_progress(entry: &mut Entry, installed_bytes: u64, offset: u64) -> Result<
             "installed-byte counter exceeds stored size",
         ));
     }
-    entry.installed_bytes = Some(installed_bytes);
+    entry.v2_installed_bytes = installed_bytes;
     Ok(())
 }
 
@@ -192,8 +193,11 @@ fn parse_record(
     let encryption_offset = reader.offset();
     let encryption = reader.read_u16()?;
     let sha256 = stated_sha256(reader.read_bytes(RECORD_SHA256_LEN)?);
-    let ordinal = u64::try_from(index)
-        .map_err(|_| FormatError::corrupt(offset, "v2 record ordinal exceeds u64"))?;
+    let position = u64::try_from(index)
+        .ok()
+        .and_then(|ordinal| ordinal.checked_add(1))
+        .and_then(NonZeroU64::new)
+        .ok_or_else(|| FormatError::corrupt(offset, "v2 record ordinal exceeds u64"))?;
     if data_offset
         .checked_add(compressed_size)
         .is_none_or(|end| end > data_limit)
@@ -210,7 +214,7 @@ fn parse_record(
         metadata: EntryMetadata::from_v2(
             DosTimestamp::new(date, time),
             method,
-            ordinal,
+            position,
             encryption,
             encryption_offset,
             MetadataRange::checked(offset, RECORD_LEN as u64, source_len)?,
@@ -220,13 +224,10 @@ fn parse_record(
         uncompressed_size,
         checksum: EntryCrc::Crc32c(crc32c),
         sha256,
-        sha256_checked: false,
         data_offset,
-        compression: Compression::from_method(method),
         index: u32::try_from(index).unwrap_or(u32::MAX),
         encrypted: encryption != 0,
-        local_header: false,
-        installed_bytes: None,
+        v2_installed_bytes: 0,
     })
 }
 

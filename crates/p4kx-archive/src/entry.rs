@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::fmt;
+
 use crate::{Checksum, Compression, EntryMetadata};
 
 /// Where the stored data of an Entry begins.
@@ -20,7 +22,7 @@ pub(crate) enum EntryCrc {
 }
 
 /// One file inside an Archive, as described by the central directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Entry {
     pub(crate) metadata: EntryMetadata,
     pub(crate) path: Box<str>,
@@ -28,13 +30,36 @@ pub struct Entry {
     pub(crate) uncompressed_size: u64,
     pub(crate) checksum: EntryCrc,
     pub(crate) sha256: Option<[u8; 32]>,
-    pub(crate) sha256_checked: bool,
     pub(crate) data_offset: u64,
-    pub(crate) compression: Compression,
     pub(crate) index: u32,
     pub(crate) encrypted: bool,
-    pub(crate) local_header: bool,
-    pub(crate) installed_bytes: Option<u64>,
+    pub(crate) v2_installed_bytes: u64,
+}
+
+impl fmt::Debug for Entry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let zip = self.metadata.zip_header().is_some();
+        let installed = self
+            .metadata
+            .record_format()
+            .installed_bytes(self.v2_installed_bytes);
+        formatter
+            .debug_struct("Entry")
+            .field("metadata", &self.metadata)
+            .field("path", &self.path)
+            .field("compressed_size", &self.compressed_size)
+            .field("uncompressed_size", &self.uncompressed_size)
+            .field("checksum", &self.checksum)
+            .field("sha256", &self.sha256)
+            .field("sha256_checked", &zip)
+            .field("data_offset", &self.data_offset)
+            .field("compression", &self.compression())
+            .field("index", &self.index)
+            .field("encrypted", &self.encrypted)
+            .field("local_header", &zip)
+            .field("installed_bytes", &installed)
+            .finish()
+    }
 }
 
 impl Entry {
@@ -48,12 +73,15 @@ impl Entry {
     /// This counter does not verify payload integrity.
     #[must_use]
     pub const fn installed_bytes(&self) -> Option<u64> {
-        self.installed_bytes
+        self.metadata
+            .record_format()
+            .installed_bytes(self.v2_installed_bytes)
     }
 
     /// Returns where the stored data begins.
+    #[must_use]
     pub(crate) const fn data(&self) -> DataStart {
-        if self.local_header {
+        if self.metadata.zip_header().is_some() {
             DataStart::LocalHeader(self.data_offset)
         } else {
             DataStart::Direct(self.data_offset)
@@ -123,13 +151,23 @@ impl Entry {
     /// it does for the v1 layout only.
     #[must_use]
     pub const fn is_sha256_verified(&self) -> bool {
-        self.sha256.is_some() && self.sha256_checked
+        self.sha256_for_verification().is_some()
+    }
+
+    /// Returns the stored-byte digest when its directory layout defines verification.
+    #[must_use]
+    pub(crate) const fn sha256_for_verification(&self) -> Option<[u8; 32]> {
+        if self.metadata.zip_header().is_some() {
+            self.sha256
+        } else {
+            None
+        }
     }
 
     /// Returns the compression method.
     #[must_use]
     pub const fn compression(&self) -> Compression {
-        self.compression
+        Compression::from_method(self.metadata.raw_compression_method())
     }
 
     /// Returns whether the Entry's data is encrypted.
