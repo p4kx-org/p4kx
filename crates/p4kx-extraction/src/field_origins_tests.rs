@@ -7,8 +7,8 @@ use serde::de::DeserializeSeed as _;
 use serde_json::{Value, json};
 
 use crate::{
-    FieldOrigin, FieldOrigins, FieldPath, InputScope, SourceLocation, SourceScope, SourceUseRole,
-    SourceUses, SourceValue,
+    FieldOrigin, FieldOrigins, FieldPath, FieldPathPool, InputScope, SourceLocation, SourceScope,
+    SourceUseRole, SourceUses, SourceValue,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -137,9 +137,7 @@ fn field_maps_reject_duplicate_ownership_without_overwriting_the_original() -> T
         fields.insert(path.clone(), origin).is_err(),
         "a second owner cannot replace a field silently"
     );
-    let encoded = serde_json::to_string(&fields)?;
-    let decoded: FieldOrigins = FieldOriginsSeed::new(reader_limits())
-        .deserialize(&mut serde_json::Deserializer::from_str(&encoded))?;
+    let decoded = round_trip(&fields)?;
     assert_eq!(
         decoded
             .get(&path)
@@ -156,6 +154,106 @@ fn field_maps_reject_duplicate_ownership_without_overwriting_the_original() -> T
         "duplicate JSON map keys are not collapsed"
     );
     Ok(())
+}
+
+#[test]
+fn empty_field_maps_preserve_their_public_shape_after_compaction() -> TestResult {
+    let mut empty = FieldOrigins::default();
+    FieldPathPool::default().compact(&mut empty);
+    assert_eq!(empty, FieldOrigins::new(), "no entries introduced");
+    assert_eq!(
+        format!("{empty:?}"),
+        "FieldOrigins { entries: {} }",
+        "debug"
+    );
+    assert_eq!(serde_json::to_string(&empty)?, "{}", "empty object");
+    Ok(())
+}
+
+#[test]
+fn shared_paths_keep_distinct_origins_and_the_ordered_map_contract() -> TestResult {
+    use std::ptr;
+
+    let sources = SourceUses::new();
+    let known = sources.value(SourceValue::Present(()), &[], true);
+    let unknown = sources.value(SourceValue::Present(()), &[], false);
+    let path = FieldPath::parse("/a~1b~0c")?;
+    let mut first = FieldOrigins::new();
+    let mut second = FieldOrigins::new();
+    first.insert(path.clone(), known.origin().clone())?;
+    second.insert(path.clone(), unknown.origin().clone())?;
+    let direct = first.clone();
+    let mut pool = FieldPathPool::default();
+    pool.compact(&mut first);
+    pool.compact(&mut second);
+    drop(pool);
+    FieldPathPool::default().compact(&mut first);
+
+    let (left, _) = first.iter().next().ok_or("first path")?;
+    let (right, _) = second.iter().next().ok_or("second path")?;
+    assert!(ptr::eq(left, right), "both records retain one escaped key");
+    assert_eq!(first, direct, "storage does not affect equality");
+    assert_ne!(first, second, "each row retains its own evidence");
+    assert_eq!(first.get(&path), Some(known.origin()), "complete origin");
+    assert_eq!(
+        second.get(&path),
+        Some(unknown.origin()),
+        "incomplete origin"
+    );
+    assert_eq!(
+        format!("{first:?}"),
+        format!("{direct:?}"),
+        "map debug output"
+    );
+    Ok(())
+}
+
+#[test]
+fn compacted_maps_accept_insertions_without_overwriting_or_reordering() -> TestResult {
+    use crate::FieldOriginsError;
+
+    let known = FieldOrigin::from_wire(Some(false), Vec::new(), true)?;
+    let unknown = FieldOrigin::from_wire(None, Vec::new(), false)?;
+    let path = FieldPath::parse("/data/2")?;
+    let mut fields = FieldOrigins::new();
+    fields.insert(path.clone(), known.clone())?;
+    FieldPathPool::default().compact(&mut fields);
+    assert_eq!(
+        fields.insert(path.clone(), unknown.clone()),
+        Err(FieldOriginsError::DuplicateField),
+        "duplicates fail even with a different origin"
+    );
+    for key in ["/data/20", "/data/10", ""] {
+        fields.insert(FieldPath::parse(key)?, unknown.clone())?;
+    }
+    assert_eq!(fields.get(&path), Some(&known), "first owner survives");
+    assert_eq!(
+        fields.get(&FieldPath::parse("/data")?),
+        None,
+        "no prefix matches"
+    );
+    assert!(
+        fields
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .eq(["", "/data/10", "/data/2", "/data/20"]),
+        "insertion preserves exact pointer order"
+    );
+    let decoded = round_trip(&fields)?;
+    assert_eq!(fields, decoded, "the checked reader restores every field");
+    Ok(())
+}
+
+fn round_trip(fields: &FieldOrigins) -> Result<FieldOrigins, serde_json::Error> {
+    let encoded = serde_json::to_string(fields)?;
+    let decoded = FieldOriginsSeed::new(reader_limits())
+        .deserialize(&mut serde_json::Deserializer::from_str(&encoded))?;
+    assert_eq!(
+        encoded,
+        serde_json::to_string(&decoded)?,
+        "stable map bytes"
+    );
+    Ok(decoded)
 }
 
 #[test]

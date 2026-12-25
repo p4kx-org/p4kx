@@ -66,7 +66,7 @@ pub use crate::chunk_source::{ChunkDumpMode, ChunkDumpPayload, PreparedChunk};
 pub use crate::cryxml_field_uses::CryXmlFieldUses;
 pub use crate::field_origin::{FieldOrigin, SharedFieldOrigin};
 pub use crate::field_origin_seed::FieldOriginSeed;
-pub use crate::field_origins::{FieldOrigins, FieldOriginsError};
+pub use crate::field_origins::{FieldOrigins, FieldOriginsError, FieldPathPool};
 pub use crate::field_origins_seed::FieldOriginsSeed;
 pub use crate::field_path::{FieldPath, FieldPathError};
 pub use crate::field_path_seed::FieldPathSeed;

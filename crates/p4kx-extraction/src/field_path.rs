@@ -6,7 +6,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 /// An exact escaped JSON Pointer into one complete output record.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
 #[serde(transparent)]
 #[schemars(extend("pattern" = "^(?:/(?:[^~]|~[01])*)?$"))]
 pub struct FieldPath(String);

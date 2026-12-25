@@ -6,8 +6,8 @@ use std::sync::atomic::AtomicUsize;
 
 use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeEntry, Record, RecordTree, SourceInventory,
-    TreeBuilder,
+    Archive, ArchiveWatch, DataForge, DataForgeEntry, FieldPathPool, Record, RecordTree,
+    SourceInventory, TreeBuilder,
 };
 use rayon::prelude::*;
 
@@ -100,6 +100,7 @@ impl<'source> Reader<'_, 'source> {
         records: &[Record<'source>],
     ) -> Result<(Vec<Row>, Vec<CatalogFailure>), ShipBaseError> {
         let mut dependencies = ShipDependencies::new(self.input);
+        let mut paths = FieldPathPool::default();
         let done = AtomicUsize::new(0);
         let mut rows = Vec::new();
         let mut failures = Vec::new();
@@ -125,7 +126,12 @@ impl<'source> Reader<'_, 'source> {
                 .collect();
             for read in reads {
                 match read? {
-                    Ok(row) => rows.push(row),
+                    Ok((base, mut evidence)) => {
+                        if records.len() > 1 {
+                            evidence.compact_paths(&mut paths);
+                        }
+                        rows.push((base, evidence));
+                    }
                     Err(failure) => failures.push(failure),
                 }
             }
