@@ -6,6 +6,7 @@
 use crate::{item_stats_fixture, variants_fixture};
 
 use std::error::Error;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use p4kx_export::{CatalogOptions, Guid, Kind, build_catalog, read_variant_groups};
@@ -86,7 +87,16 @@ fn a_stop_ends_the_read_without_groups() -> TestResult {
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
 
-    assert!(read_variant_groups(&archive, &forge, &|| true).is_none());
+    assert!(
+        read_variant_groups(&archive, &forge, &|| true).is_none(),
+        "a cancelled request returns no groups"
+    );
+    let checks = AtomicUsize::new(0);
+    let stop = || checks.fetch_add(1, Ordering::Relaxed) >= 2;
+    assert!(
+        read_variant_groups(&archive, &forge, &stop).is_none(),
+        "a stop during parallel selection returns no groups"
+    );
     Ok(())
 }
 

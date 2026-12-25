@@ -4,15 +4,12 @@
 use p4kx_extraction::Guid;
 use serde::Serialize;
 
-use crate::digest::Digest;
 use crate::paint_port::VehiclePorts;
 
-/// The base data of a ship with what the catalog derives from its vehicle implementation and the
-/// exported base data does not carry: the digest the variant groups compare and the paint ports.
+/// The base data of a ship with its catalog paint ports.
 #[derive(Debug)]
 pub(crate) struct ShipRead {
     pub(crate) base: ShipBase,
-    pub(crate) implementation: Option<Digest>,
     pub(crate) paint_ports: VehiclePorts,
 }
 

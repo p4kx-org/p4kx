@@ -19,7 +19,6 @@ use super::model::{
     ShipRead, Source, SourceKind, SourceShare, Sourced, UnreadablePartValue, VehicleKind,
 };
 use crate::Kind;
-use crate::digest::Digest;
 use crate::paint_port::VehiclePorts;
 use crate::record_fields::{class_name, component, integer, structure, text};
 use crate::selection::{Exosuit, exosuit_control_supported, starts_with_folder};
@@ -40,14 +39,8 @@ pub(crate) struct ResolvedBase {
 
 impl ResolvedBase {
     pub(crate) fn into_catalog(self, tree: &RecordTree<'_>) -> ShipRead {
-        let implementation = self
-            .node
-            .vehicle()
-            .and_then(|vehicle| vehicle.complete_structure_digest().ok())
-            .map(Digest::from_bytes);
         ShipRead {
             base: self.base,
-            implementation,
             paint_ports: self
                 .paint_ports
                 .unwrap_or_else(|| read_paint_ports(tree, &self.node)),
@@ -107,7 +100,7 @@ impl<'f> ShipReader<'f> {
             .map_err(CatalogReadFailure::into_interpreted)
     }
 
-    pub(crate) fn read_plain(
+    fn read_plain(
         &mut self,
         record: &Record<'f>,
         tree: &RecordTree<'f>,
