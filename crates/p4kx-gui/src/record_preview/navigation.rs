@@ -56,12 +56,12 @@ impl Navigation {
     }
 
     /// Returns whether a Record lies back on the way taken.
-    pub(crate) fn can_go_back(&self) -> bool {
+    pub(crate) const fn can_go_back(&self) -> bool {
         !self.back.is_empty()
     }
 
     /// Returns whether a Record lies forward on the way taken.
-    pub(crate) fn can_go_forward(&self) -> bool {
+    pub(crate) const fn can_go_forward(&self) -> bool {
         !self.forward.is_empty()
     }
 

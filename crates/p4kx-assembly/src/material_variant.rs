@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::mem;
 use std::ops::ControlFlow;
 use std::slice;
 
@@ -245,9 +246,8 @@ impl MaterialVariant {
         loop {
             if let Some((slot, child)) = siblings.next() {
                 let variant = Self::of_node(child, owner, slot);
-                parents.push((siblings, found, variant));
+                parents.push((siblings, mem::take(&mut found), variant));
                 siblings = read::indexed_struct_items(child, "materialVariants");
-                found = Vec::new();
             } else if let Some((remaining, mut ancestors, mut parent)) = parents.pop() {
                 parent.children = found;
                 ancestors.push(parent);

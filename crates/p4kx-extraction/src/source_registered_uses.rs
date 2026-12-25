@@ -48,11 +48,11 @@ impl RegisteredUses {
         }
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.storage.live.len() + self.storage.packed.len()
     }
 
-    pub(crate) fn packed_len(&self) -> usize {
+    pub(crate) const fn packed_len(&self) -> usize {
         self.storage.packed.len()
     }
 

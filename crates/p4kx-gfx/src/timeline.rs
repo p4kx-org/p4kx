@@ -84,7 +84,7 @@ pub(crate) struct DisplayList(BTreeMap<u16, Placement>);
 
 impl DisplayList {
     /// Returns the number of placements.
-    pub(crate) fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.0.len()
     }
 

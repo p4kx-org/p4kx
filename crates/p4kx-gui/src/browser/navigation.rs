@@ -152,7 +152,7 @@ impl Browser {
 
     /// Returns whether [`Browser::go_forward`] would select a Record.
     #[must_use]
-    pub fn can_go_forward(&self) -> bool {
+    pub const fn can_go_forward(&self) -> bool {
         self.navigation.can_go_forward()
     }
 

@@ -104,7 +104,7 @@ pub(crate) fn open_capacity(dimensions: [f64; 3]) -> Option<f64> {
     dimensions
         .iter()
         .all(|side| side.is_finite() && *side > 0.0)
-        .then(|| x * y * z / CUBIC_METRES_PER_SCU)
+        .then_some(x * y * z / CUBIC_METRES_PER_SCU)
 }
 
 pub(crate) fn is_valid_closed_capacity(amount: f64) -> bool {

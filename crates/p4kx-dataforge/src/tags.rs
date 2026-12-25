@@ -23,19 +23,19 @@ pub const TAG_DATABASE_TYPE: &str = "TagDatabase";
 pub const TAG_PATH_SEPARATOR: char = '.';
 
 /// Historical tag depth limit.
-#[deprecated(note = "Tag trees retain the full readable hierarchy")]
+#[deprecated(since = "0.5.0", note = "Tag trees retain the full readable hierarchy")]
 pub const MAX_TAG_DEPTH: usize = 64;
 
 /// Historical tag name byte limit.
-#[deprecated(note = "Tag trees retain the full readable name")]
+#[deprecated(since = "0.5.0", note = "Tag trees retain the full readable name")]
 pub const MAX_TAG_NAME_BYTES: usize = 256;
 
 /// Historical joined tag path byte limit.
-#[deprecated(note = "Tag trees retain the full selected path")]
+#[deprecated(since = "0.5.0", note = "Tag trees retain the full selected path")]
 pub const MAX_TAG_PATH_BYTES: usize = 1024;
 
 /// Historical cumulative tag path byte limit.
-#[deprecated(note = "Tag trees retain all readable selected paths")]
+#[deprecated(since = "0.5.0", note = "Tag trees retain all readable selected paths")]
 pub const MAX_TAG_TEXT_BYTES: usize = 64 << 20;
 
 /// What the tag tree could not take from the DataForge. The tree is built from whatever reads.
@@ -76,14 +76,17 @@ impl TagTreeIssues {
     }
 
     /// Returns zero because readable depth does not omit tags.
-    #[deprecated(note = "Tag trees retain the full readable hierarchy")]
+    #[deprecated(since = "0.5.0", note = "Tag trees retain the full readable hierarchy")]
     #[must_use]
     pub const fn too_deep(&self) -> usize {
         0
     }
 
     /// Returns zero because readable names and paths do not omit tags.
-    #[deprecated(note = "Tag trees retain the full readable name and path")]
+    #[deprecated(
+        since = "0.5.0",
+        note = "Tag trees retain the full readable name and path"
+    )]
     #[must_use]
     pub const fn too_long(&self) -> usize {
         0

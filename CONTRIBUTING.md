@@ -116,8 +116,10 @@ cargo install cargo-nextest --version (Get-Content .config/nextest-version).Trim
 ```
 
 CI build jobs, test-archive consumers, packages and SBOM generation use the same verified pins.
-Update both files deliberately and run the configuration check, workspace tests, doctests,
-clippy and repository checks before accepting new versions; see
+When upgrading Rust, set the same full version in `rust-toolchain.toml` and
+`workspace.package.rust-version` in `Cargo.toml`. Check the effective minimum for each package
+with `cargo metadata --locked --no-deps --format-version 1`. Run the configuration check,
+workspace tests, doctests, Clippy and repository checks before accepting new versions. See
 [ADR-0340](docs/adr/0340-exact-build-tool-versions.md). Native target/runtime validation is separate
 from pin consistency.
 The [native platform contract](docs/supported-platforms.md) drives the target matrix, target-bound

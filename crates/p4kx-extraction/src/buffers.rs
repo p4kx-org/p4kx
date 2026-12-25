@@ -28,7 +28,7 @@ impl Buffers {
         for buffer in [&mut self.data, &mut self.output] {
             buffer.clear();
             if buffer.capacity() > RETAINED_LEN {
-                *buffer = Vec::new();
+                buffer.shrink_to_fit();
             }
         }
     }

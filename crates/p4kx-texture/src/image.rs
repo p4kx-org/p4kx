@@ -113,42 +113,6 @@ impl RgbaImage {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::RgbaImage;
-
-    fn image(pixels: &[[u8; 4]]) -> Result<RgbaImage, crate::TextureError> {
-        RgbaImage::new(
-            pixels.len().try_into().unwrap_or_default(),
-            1,
-            pixels.concat(),
-        )
-    }
-
-    #[test]
-    fn a_grey_image_has_no_saturation() -> Result<(), crate::TextureError> {
-        let grey = image(&[[0, 0, 0, 255], [128, 128, 128, 255], [255, 255, 255, 255]])?;
-        assert!(grey.mean_saturation().abs() < f32::EPSILON);
-        Ok(())
-    }
-
-    #[test]
-    fn the_saturation_is_the_alpha_weighted_mean() -> Result<(), crate::TextureError> {
-        let mixed = image(&[[255, 0, 0, 255], [128, 128, 128, 255]])?;
-        assert!((mixed.mean_saturation() - 0.5).abs() < 1e-6);
-        let hidden_colour = image(&[[255, 0, 0, 0], [128, 128, 128, 255]])?;
-        assert!(hidden_colour.mean_saturation().abs() < 1e-6);
-        Ok(())
-    }
-
-    #[test]
-    fn an_empty_or_fully_transparent_image_has_no_saturation() -> Result<(), crate::TextureError> {
-        assert!(image(&[])?.mean_saturation().abs() < f32::EPSILON);
-        assert!(image(&[[255, 0, 0, 0]])?.mean_saturation().abs() < f32::EPSILON);
-        Ok(())
-    }
-}
-
 /// How one format is decoded: block by block for 8- or 16-byte blocks, or row by row.
 #[derive(Debug, Clone, Copy)]
 enum Decoder {
@@ -350,4 +314,40 @@ pub(crate) fn decode_blocks<const N: usize, const C: usize, T>(
                 }
             },
         );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RgbaImage;
+
+    fn image(pixels: &[[u8; 4]]) -> Result<RgbaImage, crate::TextureError> {
+        RgbaImage::new(
+            pixels.len().try_into().unwrap_or_default(),
+            1,
+            pixels.concat(),
+        )
+    }
+
+    #[test]
+    fn a_grey_image_has_no_saturation() -> Result<(), crate::TextureError> {
+        let grey = image(&[[0, 0, 0, 255], [128, 128, 128, 255], [255, 255, 255, 255]])?;
+        assert!(grey.mean_saturation().abs() < f32::EPSILON);
+        Ok(())
+    }
+
+    #[test]
+    fn the_saturation_is_the_alpha_weighted_mean() -> Result<(), crate::TextureError> {
+        let mixed = image(&[[255, 0, 0, 255], [128, 128, 128, 255]])?;
+        assert!((mixed.mean_saturation() - 0.5).abs() < 1e-6);
+        let hidden_colour = image(&[[255, 0, 0, 0], [128, 128, 128, 255]])?;
+        assert!(hidden_colour.mean_saturation().abs() < 1e-6);
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_or_fully_transparent_image_has_no_saturation() -> Result<(), crate::TextureError> {
+        assert!(image(&[])?.mean_saturation().abs() < f32::EPSILON);
+        assert!(image(&[[255, 0, 0, 0]])?.mean_saturation().abs() < f32::EPSILON);
+        Ok(())
+    }
 }

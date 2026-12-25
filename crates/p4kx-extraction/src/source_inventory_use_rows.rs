@@ -73,7 +73,7 @@ impl PackedUseRows {
         }
     }
 
-    fn len(&self) -> usize {
+    const fn len(&self) -> usize {
         match self {
             Self::Snapshot(rows) => rows.len(),
             Self::Sealed(tree) => tree.len(),

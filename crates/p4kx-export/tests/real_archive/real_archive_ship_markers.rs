@@ -41,17 +41,16 @@ fn has_gap(value: &Value) -> TestResult<bool> {
             Ok(false)
         }
         Value::Object(fields) => {
-            let mut gap = if fields.contains_key("containsEncryptedSource") {
-                !fields
+            let mut gap = fields.contains_key("containsEncryptedSource") && {
+                let complete = fields
                     .get("sourceSetComplete")
                     .and_then(Value::as_bool)
-                    .ok_or("missing Full field coverage")?
+                    .ok_or("missing Full field coverage")?;
+                !complete
                     || matches!(
                         fields.get("state").and_then(Value::as_str),
                         Some("unreadable" | "unsupported" | "invalid")
                     )
-            } else {
-                false
             };
             for field in fields.values() {
                 gap |= has_gap(field)?;
