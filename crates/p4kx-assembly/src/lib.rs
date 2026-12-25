@@ -32,6 +32,9 @@
 //! ([`ForgePalettes`] reads the `TintPaletteTree` Records), which the GLB draws the materials with
 //! that take one; [`Assembly::write_glb_with`] embeds the textures of the materials.
 //!
+//! [`Assembly::entity_glow_values`] and [`creature_animation_values`] return unassessed values.
+//! Use [`Assembly::entity_glow`] and [`creature_animations`] for source reports.
+//!
 //! An Entity whose Record names a vehicle implementation (`VehicleComponentParams`) gets it with
 //! the Modification it selects applied, as [`EntityNode::vehicle`]: the parts with their item
 //! ports, treads and wheels, and per port the [`PortVisibility`] that [`PortNode::visibility`]
@@ -236,7 +239,8 @@ pub use compat::{AcceptedType, Incompatibility, ItemFacts, PortConstraints};
 pub use container_ambiguity::ContainerAmbiguity;
 pub use creature_animation::{
     CreatureAnimationClipSource, CreatureAnimationOwner, CreatureAnimationSourceReport,
-    CreatureAnimations, CreatureClips, creature_animations,
+    CreatureAnimations, CreatureClipValues, CreatureClips, creature_animation_values,
+    creature_animations,
 };
 pub use entities::{ENTITY_TYPE, Entities};
 pub use entity_clip_catalogue::{
@@ -245,8 +249,8 @@ pub use entity_clip_catalogue::{
     discover_entity_clips_using, discover_entity_clips_with,
 };
 pub use entity_glow::{
-    EntityGlow, EntityGlowBindingError, EntityGlowLink, GlowEffectKind, GlowSelection, GlowSubset,
-    GlowSubsetMaterial,
+    EntityGlow, EntityGlowBindingError, EntityGlowLink, EntityGlowValues, GlowEffectKind,
+    GlowSelection, GlowSubset, GlowSubsetMaterial,
 };
 pub use entity_interior::{EntityContainer, EntityInterior, INTERIOR_NODE};
 pub use entity_rig_catalogue::{

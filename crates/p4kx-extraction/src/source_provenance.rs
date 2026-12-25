@@ -47,7 +47,8 @@ pub use self::canvas_bindings::{
     StyleBindings, StyleFields, style_record_index,
 };
 pub use self::entity_material_effects::{
-    EntityMaterialEffects, EntityMaterialEffectsComponent, EntityMaterialEffectsError,
+    EntityMaterialEffectValues, EntityMaterialEffects, EntityMaterialEffectsComponent,
+    EntityMaterialEffectsError,
 };
 pub use self::evidence::{Assessment, EvidenceMode, EvidenceStatus};
 pub use self::mode::ProvenanceMode;
@@ -58,9 +59,9 @@ pub use self::record_json_location::RecordJsonLocation;
 pub use self::sourced_value_seed::SourcedValueSeed;
 pub use self::xml_render_origins::{XmlRenderOrigin, XmlRenderOrigins};
 pub use crate::animation_sources::{
-    AnimationFlagRun, ArchiveAnimationAdmission, ArchiveAnimationRead, ArchiveClipEvidence,
-    ArchiveModelAnimationSummary, ArchiveModelAnimations, ArchivePositionedAnimation,
-    PositionedUnreadAnimation,
+    AnimationFlagRun, ArchiveAnimationAdmission, ArchiveAnimationRead, ArchiveAnimationValues,
+    ArchiveClipEvidence, ArchiveModelAnimationSummary, ArchiveModelAnimations,
+    ArchivePositionedAnimation, PositionedUnreadAnimation,
 };
 pub use crate::chunk_source::{ChunkDumpMode, ChunkDumpPayload, PreparedChunk};
 pub use crate::cryxml_field_uses::CryXmlFieldUses;

@@ -15,7 +15,10 @@ use crate::animation_load::{
 };
 use crate::animation_select::{self, Gathered, ReadEvidence};
 use crate::animation_set::{MAX_ANIMATION_FILE_LEN, Source, folder_entries, source_of};
-use crate::{AnimationChoice, AnimationSet, CancelToken, ChunkSource, ConversionError, PathIndex};
+use crate::{
+    AnimationChoice, AnimationSet, CancelToken, ChunkSource, ConversionError, EvidenceMode,
+    PathIndex,
+};
 
 #[path = "archive_animation_read.rs"]
 mod read;
@@ -28,7 +31,7 @@ mod summary;
 
 pub use positioned_unread_animation::PositionedUnreadAnimation;
 pub(crate) use positioned_unread_animation::UnreadClipEvidence;
-pub use read::{ArchiveAnimationRead, ArchiveClipEvidence};
+pub use read::{ArchiveAnimationRead, ArchiveAnimationValues, ArchiveClipEvidence};
 pub use summary::ArchiveModelAnimationSummary;
 
 /// The selected decoded clip and the physical Archive Entry that supplied it.
@@ -281,7 +284,13 @@ pub(crate) fn open_entry(
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(ConversionError::Cancelled);
     }
-    ChunkSource::from_index_retaining_failure(index, label, MAX_ANIMATION_FILE_LEN, failed_origin)
+    ChunkSource::from_index_with_evidence(
+        index,
+        label,
+        MAX_ANIMATION_FILE_LEN,
+        EvidenceMode::Checked,
+        failed_origin,
+    )
 }
 
 impl From<Gathered<Animation>> for AnimationSet {

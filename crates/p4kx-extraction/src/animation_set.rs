@@ -306,7 +306,7 @@ impl AnimationSet {
         .map(ArchiveAnimationRead::from)
     }
 
-    fn folder_sources(index: &PathIndex<'_>, folders: &[&str]) -> Vec<Source> {
+    pub(crate) fn folder_sources(index: &PathIndex<'_>, folders: &[&str]) -> Vec<Source> {
         let prefixes: Vec<String> = folders
             .iter()
             .map(|folder| format!("{}/", normalised(folder).trim_end_matches('/')))
