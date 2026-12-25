@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
-use p4kx_extraction::Guid;
+use p4kx_extraction::{EvidenceMode, EvidenceStatus, Guid};
 use serde::Deserialize;
 
 use crate::CatalogError;
@@ -142,7 +142,11 @@ impl StoreSlugs {
         ships: impl IntoIterator<Item = (Guid, &'a str)>,
         filtered: bool,
     ) -> Resolved<'_> {
-        self.resolve_classes(&ships.into_iter().collect(), filtered)
+        self.resolve_classes(
+            &ships.into_iter().collect(),
+            filtered,
+            EvidenceMode::Checked,
+        )
     }
 
     /// Validates each Ship identity before resolving any Store slug.
@@ -150,18 +154,20 @@ impl StoreSlugs {
         &self,
         ships: impl ExactSizeIterator<Item = Result<(Guid, &'a str), CatalogError>>,
         scope: StoreScope,
+        mode: EvidenceMode,
     ) -> Result<Resolved<'_>, CatalogError> {
         let mut classes = HashSet::with_capacity(ships.len());
         for ship in ships {
             classes.insert(ship?);
         }
-        Ok(self.resolve_classes(&classes, matches!(scope, StoreScope::Filtered)))
+        Ok(self.resolve_classes(&classes, matches!(scope, StoreScope::Filtered), mode))
     }
 
     pub(crate) fn resolve_classes(
         &self,
         classes: &HashSet<(Guid, &str)>,
         filtered: bool,
+        mode: EvidenceMode,
     ) -> Resolved<'_> {
         let mut summary = StoreSlugSummary {
             slugs: self.slugs.len(),
@@ -182,11 +188,11 @@ impl StoreSlugs {
                 if classes.iter().any(|(guid, _)| *guid == mapped.guid) {
                     summary.stale.push(slug.slug.clone());
                 } else {
-                    exported.push(entry(slug, None));
+                    exported.push(entry(slug, None, mode));
                 }
             } else if classes.contains(&(mapped.guid, mapped.class_name.as_str())) {
                 summary.resolved += 1;
-                exported.push(entry(slug, Some(mapped)));
+                exported.push(entry(slug, Some(mapped), mode));
             } else if !filtered {
                 summary.stale.push(slug.slug.clone());
             }
@@ -220,7 +226,11 @@ fn validate_targets(slugs: &[StoreShip]) -> Result<(), CatalogError> {
     Ok(())
 }
 
-fn entry<'s>(slug: &'s StoreShip, mapped: Option<&'s Mapped>) -> ShipStoreSlug<'s> {
+fn entry<'s>(
+    slug: &'s StoreShip,
+    mapped: Option<&'s Mapped>,
+    mode: EvidenceMode,
+) -> ShipStoreSlug<'s> {
     ShipStoreSlug {
         slug: &slug.slug,
         rsi_id: slug.rsi_id,
@@ -228,6 +238,7 @@ fn entry<'s>(slug: &'s StoreShip, mapped: Option<&'s Mapped>) -> ShipStoreSlug<'
         class_name: mapped.map(|mapped| mapped.class_name.as_str()),
         ship_guid: mapped.map(|mapped| CatalogGuid(mapped.guid)),
         retired: slug.retired,
+        evidence: (mode == EvidenceMode::ValuesOnly).then_some(EvidenceStatus::Unassessed),
     }
 }
 

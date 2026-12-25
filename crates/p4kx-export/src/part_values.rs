@@ -6,6 +6,8 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use p4kx_extraction::EvidenceStatus;
+
 use super::PartIndexEntry;
 use crate::catalog_queries::{DatasetAvailability, PublicNameRef, ValueSelection};
 
@@ -50,4 +52,6 @@ pub struct PartValueSummary {
     pub selection: ValueSelection,
     /// Requested physical indices absent from this Build.
     pub missing_record_indices: Vec<u32>,
+    /// Field and translation assessments are skipped even when no part matches.
+    pub evidence: EvidenceStatus,
 }

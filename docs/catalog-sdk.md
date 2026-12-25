@@ -1432,7 +1432,11 @@ eight workers. A window of one keeps the survey serial. Concurrent readers can
 compete for these workers. Measure the combined workload before switching.
 Both methods deliver owners on the calling thread in catalog order.
 
-The callback receives a `SlotValueOwner`. A failed root has a `resolution_error`.
+`SlotValueOwner.evidence` and `SlotValueSummary.evidence` both report
+`Unassessed`, including failed roots and empty selections. The selection
+diagnostics still describe issues observed during admission.
+
+A failed root has a `resolution_error`.
 An Item with no resolved ports may have no row even when resolving the root
 succeeded. A Ship with no ports has a present empty slice. An unresolved
 attachment can still name an authored class or GUID.
@@ -1690,7 +1694,11 @@ the same physical candidates and reads their bodies one at a time. It
 joins the GUID and class name to the curated mapping without evaluating
 loadouts, cargo or Ship dependency coverage. `ShipStoreSlugValues` retains
 the Build, filter, ordered rows, mapping summary and physical selection
-diagnostics. An unfiltered stale mapping describes the identity join only.
+diagnostics. Its `evidence` field reports `Unassessed` even for an empty
+selection. Each mapping returned by a values-only query, including a join,
+reports `Some(Unassessed)` through `ShipStoreSlug::evidence()`. Mapping
+counts describe the completed identity join. An unfiltered stale mapping
+describes the identity join only.
 The absence of unreadable bodies says nothing about Ship dependencies.
 
 ### Part values without field assessments
@@ -1698,6 +1706,8 @@ The absence of unreadable bodies says nothing about Ship dependencies.
 Use `parsed.values_only().visit_part_index(selection, cancel, visit)` to
 read physical part identities, fit fields and public names for a preview.
 The callback receives a physical Record index and a borrowed `PartValue`.
+Every row carries `Some(Unassessed)` in `evidence`. The `PartValueSummary`
+reports `Unassessed` even when no part matches. Both retain this status in JSON.
 The first attachment wins even when it lacks a field. A purchase component
 can supply the name only when there is no attachment.
 

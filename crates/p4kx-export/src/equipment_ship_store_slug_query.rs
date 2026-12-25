@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, Filter, Guid, Record,
+    Archive, Build, CancelToken, DataForge, DataForgeEntry, EvidenceMode, Filter, Guid, Record,
 };
 
 use super::ShipSourceSnapshot;
@@ -165,7 +165,8 @@ impl ParsedCatalogQueries<'_> {
                     .ok_or(ExportAccountingError::MissingFieldInspection)?;
                 Ok::<_, CatalogError>((*guid, *class))
             });
-            let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
+            let resolved =
+                mapping.try_resolve(identities, StoreScope::Complete, EvidenceMode::Checked)?;
             catalog_query_session::checkpoint(cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
@@ -196,6 +197,7 @@ impl ParsedCatalogQueries<'_> {
                 snapshot.rows().iter().map(ShipSource::source),
                 mapping,
                 StoreScope::Complete,
+                EvidenceMode::Checked,
                 cancel,
             )?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
@@ -229,6 +231,7 @@ impl ParsedCatalogQueries<'_> {
                     snapshot.rows().iter().map(ShipSource::source),
                     mapping,
                     scope,
+                    EvidenceMode::Checked,
                     cancel,
                 )?;
                 Ok(inspect(ShipStoreSlugSnapshot {
@@ -255,10 +258,24 @@ impl ValuesOnly<'_, '_> {
         inspect: impl FnOnce(ShipSourceValues<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
     ) -> Result<T, CatalogError> {
         catalog_query_session::checkpoint(cancel)?;
-        let mapping = StoreSlugs::embedded()?;
+        self.with_source_mapping(&StoreSlugs::embedded()?, cancel, inspect)
+    }
+
+    fn with_source_mapping<T>(
+        &self,
+        mapping: &StoreSlugs,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSourceValues<'_>, &[ShipStoreSlug<'_>], &StoreSlugSummary) -> T,
+    ) -> Result<T, CatalogError> {
         self.with_ship_sources(CatalogRecordSelection::All, cancel, |snapshot| {
             let headers = snapshot.rows.iter().map(|ship| &ship.source);
-            let resolved = resolve_sources(headers, &mapping, StoreScope::Complete, cancel)?;
+            let resolved = resolve_sources(
+                headers,
+                mapping,
+                StoreScope::Complete,
+                EvidenceMode::ValuesOnly,
+                cancel,
+            )?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
     }
@@ -288,7 +305,8 @@ impl ValuesOnly<'_, '_> {
                 .rows
                 .iter()
                 .map(|row| Ok((row.guid, row.class_name)));
-            let resolved = mapping.try_resolve(identities, StoreScope::Complete)?;
+            let resolved =
+                mapping.try_resolve(identities, StoreScope::Complete, EvidenceMode::ValuesOnly)?;
             catalog_query_session::checkpoint(cancel)?;
             Ok(inspect(snapshot, &resolved.exported, &resolved.summary))
         })?
@@ -299,13 +317,14 @@ fn resolve_sources<'mapping, 'row, 'source: 'row>(
     headers: impl ExactSizeIterator<Item = &'row CanonicalRecordHeader<'source>>,
     mapping: &'mapping StoreSlugs,
     scope: StoreScope,
+    mode: EvidenceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<Resolved<'mapping>, CatalogError> {
     let identities = headers.map(|header| {
         let identity = ShipIdentity::read(header)?;
         Ok((identity.guid.0, identity.class_name))
     });
-    let resolved = mapping.try_resolve(identities, scope)?;
+    let resolved = mapping.try_resolve(identities, scope, mode)?;
     catalog_query_session::checkpoint(cancel)?;
     Ok(resolved)
 }

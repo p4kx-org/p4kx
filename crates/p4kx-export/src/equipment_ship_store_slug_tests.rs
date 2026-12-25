@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, Filter};
+use p4kx_extraction::{Archive, CancelToken, EvidenceStatus, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
+use serde_json::{Value, json};
 
 use crate::StoreSlugSummary;
 use crate::catalog_queries::ParsedCatalogQueries;
@@ -13,6 +14,25 @@ use super::{
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn compare_preview(rows: &[ShipStoreSlug<'_>], checked: &Value) -> TestResult {
+    let mut actual = serde_json::to_value(rows)?;
+    let objects = actual.as_array_mut().ok_or("expected Store rows")?;
+    for (row, object) in rows.iter().zip(objects) {
+        assert!(matches!(row.evidence(), Some(EvidenceStatus::Unassessed)));
+        assert_eq!(
+            object
+                .as_object_mut()
+                .ok_or("expected Store row")?
+                .remove("evidence"),
+            Some(json!("unassessed")),
+            "Store row for {}",
+            row.slug()
+        );
+    }
+    assert_eq!(&actual, checked, "all mapping fields and order");
+    Ok(())
+}
 
 fn compare_store_values(
     parsed: &ParsedCatalogQueries<'_>,
@@ -32,11 +52,9 @@ fn compare_store_values(
                 let survey = observer.phase(stage).expect("started survey");
                 assert_eq!(survey.reads.walks, 0, "no original-field index");
                 assert_eq!(survey.reads.inspections, 0, "no dependency walk");
-                assert_eq!(
-                    serde_json::to_value(plain.rows)?,
-                    serde_json::to_value(checked.rows())?,
-                    "rows"
-                );
+                assert!(matches!(plain.evidence, EvidenceStatus::Unassessed));
+                assert!(checked.rows().iter().all(|row| row.evidence().is_none()));
+                compare_preview(plain.rows, &serde_json::to_value(checked.rows())?)?;
                 assert_eq!(
                     plain.summary,
                     checked.summary(),
@@ -85,6 +103,13 @@ fn check_combined(parsed: &ParsedCatalogQueries<'_>, mapping: &StoreSlugs) -> Te
             )
         })?;
     let expected = expected?;
+    let preview = |rows: &[ShipStoreSlug<'_>], summary: &StoreSlugSummary| -> TestResult {
+        assert_eq!(
+            summary, &expected_summary,
+            "mapping counts and stale targets"
+        );
+        compare_preview(rows, &expected)
+    };
     let compare = |rows: &[ShipStoreSlug<'_>], summary: &StoreSlugSummary| -> TestResult {
         assert_eq!(
             serde_json::to_value(rows)?,
@@ -109,7 +134,16 @@ fn check_combined(parsed: &ParsedCatalogQueries<'_>, mapping: &StoreSlugs) -> Te
                 2,
                 "physical index used for Store resolution"
             );
-            compare(rows, summary)
+            assert!(matches!(ships.evidence, EvidenceStatus::Unassessed));
+            preview(rows, summary)
+        },
+    )??;
+    parsed.values_only().with_source_mapping(
+        mapping,
+        None,
+        |ships, rows, summary| -> TestResult {
+            assert!(matches!(ships.evidence, EvidenceStatus::Unassessed));
+            preview(rows, summary)
         },
     )??;
     parsed.with_index_mapping(mapping, None, |ships, rows, summary| -> TestResult {

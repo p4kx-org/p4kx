@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceStatus;
+
 use super::{CatalogError, Guid, LoadoutError, LoadoutOwnerKind, SlotValueSummary, Wanted};
 use crate::guid_text::CatalogGuid;
 
@@ -13,6 +15,7 @@ fn failed_roots_are_delivered_without_a_row_in_visit_order() -> Result<(), Catal
         missing_record_indices: Vec::new(),
         failed_roots: Vec::new(),
         owners_with_issues: 0,
+        evidence: EvidenceStatus::Unassessed,
     };
     let error = LoadoutError::UnknownClass {
         name: "Missing".into(),
@@ -25,6 +28,7 @@ fn failed_roots_are_delivered_without_a_row_in_visit_order() -> Result<(), Catal
             kind: LoadoutOwnerKind::Ship,
         };
         summary.deliver(want, &Err(error.clone()), None, &mut |owner| {
+            assert!(matches!(owner.evidence, EvidenceStatus::Unassessed));
             assert_eq!(owner.resolution_error, Some(&error));
             assert!(owner.slots.is_none());
             assert!(

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use p4kx_extraction::{CancelToken, EvidenceMode};
+use p4kx_extraction::{CancelToken, EvidenceMode, EvidenceStatus};
 
 use super::owner_visit::{self, EntityScope, OwnerInputs};
 use super::part_index_visit::PartIndex;
@@ -67,6 +67,7 @@ impl ValuesOnly<'_, '_> {
                     owner_count,
                     selection: ValueSelection::physical(selection),
                     missing_record_indices,
+                    evidence: EvidenceStatus::Unassessed,
                 })
             })
     }
@@ -99,6 +100,7 @@ fn read<E: From<CatalogError>>(
                     grade: part.grade,
                     tags: part.tags,
                     required_tags: part.required_tags,
+                    evidence: Some(EvidenceStatus::Unassessed),
                 })
             },
         );
@@ -117,6 +119,7 @@ fn read<E: From<CatalogError>>(
         grade: fields.grade.as_ref(),
         tags: fields.tags,
         required_tags: fields.required_tags,
+        evidence: Some(EvidenceStatus::Unassessed),
     })
 }
 

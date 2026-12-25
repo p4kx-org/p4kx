@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::slice::Iter;
 use std::thread;
 
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, EvidenceStatus};
 use p4kx_testkit::{DataForgeBuilder, TestEntity, TestEntry, TestPort};
 
 use rayon::ThreadPoolBuilder;
@@ -62,7 +62,8 @@ fn compare_fixtures() -> TestResult {
         Vec::new(),
         &[2, 0, 1, 0, u32::MAX],
     )?;
-    compare(&deep_database(), Vec::new(), &[DEPTH - 1, 0, 0, u32::MAX])
+    compare(&deep_database(), Vec::new(), &[DEPTH - 1, 0, 0, u32::MAX])?;
+    compare(&super::database(), Vec::new(), &[u32::MAX])
 }
 
 #[test]
@@ -246,6 +247,7 @@ fn compare_values(
         "issue count"
     );
     for values in [first, second] {
+        assert!(matches!(values.evidence, EvidenceStatus::Unassessed));
         assert_eq!(
             values.owner_count, original.owner_count,
             "values-only owners"
@@ -265,6 +267,7 @@ fn compare_value_owner(
     actual: &SlotValueOwner<'_>,
 ) -> TestResult {
     assert!(actual.resolution_error.is_none(), "readable fixture owner");
+    assert!(matches!(actual.evidence, EvidenceStatus::Unassessed));
     let one = [actual.record_index];
     let snapshot = canonical.visit_loadout_owners_parallel(
         LoadoutOwnerSelection::RecordIndices(&one),
