@@ -203,10 +203,11 @@ impl SourceInventory {
             let supplied = reference
                 .registered_text()
                 .ok_or(SourceEvidenceError::ForeignEvidence)?;
-            // Equal text may come from another inventory even after a genuine use.
-            if let Some(previous) = seen.replace(supplied) {
-                verify_identity(previous, supplied)?;
-            } else if let Some(row) = self.uses.live(supplied) {
+            // The inventory keeps every verified allocation alive, even across distinct handles.
+            if !seen.insert(Arc::as_ptr(supplied).addr()) {
+                continue;
+            }
+            if let Some(row) = self.uses.live(supplied) {
                 let id = row
                     .id()
                     .registered_text()
