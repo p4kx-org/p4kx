@@ -16,7 +16,7 @@ use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
-const GRID: &[u8] = br#"<ObjectContainer gridRadius="4.0">
+pub(super) const GRID: &[u8] = br#"<ObjectContainer gridRadius="4.0">
 <PhysicsGridPart shape="voxel">
   <PhysicsGridVoxel filename="Objects\Test\floor.cgf"/>
   <Unknown marker="preserve">test</Unknown>
@@ -184,7 +184,7 @@ fn descriptor_selection_proves_absence_only_here_and_rejects_an_inner_alias() ->
     Ok(())
 }
 
-fn with_grid(body: &[u8]) -> TestResult<Fixture> {
+pub(super) fn with_grid(body: &[u8]) -> TestResult<Fixture> {
     let root = TestElement::new("ObjectContainer")
         .child(
             TestElement::new("ChildObjectContainers")

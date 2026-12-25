@@ -25,27 +25,7 @@ pub(crate) struct Entries {
 pub(crate) fn compile(
     observations: Vec<ArchiveEntryObservation>,
 ) -> Result<Entries, ExportAccountingError> {
-    let mut unique = BTreeMap::new();
-    for source in observations {
-        check_verified_missing(&source)?;
-        let key = (
-            source.kind.index(),
-            source.entry_index,
-            source.container_entry_index,
-            source.path.clone(),
-            source.role,
-            source.operation,
-        );
-        match unique.entry(key) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(source);
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                merge_occurrences(entry.get_mut(), source)?;
-            }
-        }
-    }
-    let sources: Vec<_> = unique.into_values().collect();
+    let sources = distinct_operations(observations)?;
     let failed: Vec<_> = sources
         .iter()
         .filter(|source| source.disposition.failed())
@@ -76,6 +56,32 @@ pub(crate) fn compile(
         failed,
         diagnostics,
     })
+}
+
+pub(crate) fn distinct_operations(
+    observations: Vec<ArchiveEntryObservation>,
+) -> Result<Vec<ArchiveEntryObservation>, ExportAccountingError> {
+    let mut unique = BTreeMap::new();
+    for source in observations {
+        check_verified_missing(&source)?;
+        let key = (
+            source.kind.index(),
+            source.entry_index,
+            source.container_entry_index,
+            source.path.clone(),
+            source.role,
+            source.operation,
+        );
+        match unique.entry(key) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(source);
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                merge_occurrences(entry.get_mut(), source)?;
+            }
+        }
+    }
+    Ok(unique.into_values().collect())
 }
 
 fn merge_occurrences(
@@ -143,6 +149,17 @@ const fn missing_reference_warning(source: &ArchiveEntryObservation) -> ExportDi
 }
 
 fn failure(source: &ArchiveEntryObservation) -> FailedEntryObservation {
+    let (stage, code) = failure_diagnosis(source);
+    FailedEntryObservation {
+        source: source.clone(),
+        stage,
+        code,
+    }
+}
+
+pub(crate) fn failure_diagnosis(
+    source: &ArchiveEntryObservation,
+) -> (ExportDiagnosticStage, ExportDiagnosticCode) {
     let (stage, code) = if source.role == ExportSourceRole::SelectionCandidate {
         (
             ExportDiagnosticStage::Selection,
@@ -159,11 +176,7 @@ fn failure(source: &ArchiveEntryObservation) -> FailedEntryObservation {
             ExportDiagnosticCode::ProjectionFailure,
         )
     };
-    FailedEntryObservation {
-        source: source.clone(),
-        stage,
-        code: source.diagnosis.code.unwrap_or(code),
-    }
+    (stage, source.diagnosis.code.unwrap_or(code))
 }
 
 /// Counts enumerated and consumed Archive Entries in their own source unit.

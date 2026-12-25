@@ -4,12 +4,13 @@
 use std::collections::{HashMap, HashSet};
 
 use p4kx_extraction::{
-    Archive, CancelToken, Entry, Guid, InputScope, SourceInput, SourceLocation, SourceUse,
-    SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    Archive, CancelToken, Entry, Guid, SourceUse, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::companion_inputs::{self, Directory};
 use crate::catalog_read::original::{
     EntryCapture, EntryDiagnosis, EntryRead, EntryXml, PhysicalEntryRef,
 };
@@ -18,7 +19,7 @@ use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::schema_fields::every_field_required;
 use crate::starmap_xml::{Node, Root, attribute};
-use crate::{CatalogError, ExportAccountingError, Kind};
+use crate::{CatalogError, Kind};
 
 #[path = "starmap_entxml_document.rs"]
 mod document;
@@ -90,7 +91,7 @@ impl EntXmlCandidate {
 #[derive(Clone, Debug)]
 pub(crate) struct EntXmlRequest {
     guid: Option<Guid>,
-    selector: SourceUse,
+    selector: Option<SourceUse>,
     markers: navigation::Markers,
     complete: bool,
 }
@@ -104,9 +105,7 @@ impl EntXmlRequest {
         Ok(Self {
             markers: navigation::Markers::read(xml, child)?,
             guid: guid.filter(|guid| *guid != Guid::default()),
-            selector: xml
-                .attribute_source(child, CHILD_GUID)?
-                .observe(SourceUseRole::Selector)?,
+            selector: companion_inputs::attribute(xml, child, CHILD_GUID, SourceUseRole::Selector)?,
             complete: !xml.is_lossy(),
         })
     }
@@ -118,14 +117,14 @@ impl EntXmlRequest {
 
 struct Candidate {
     row: EntXmlCandidate,
-    root_selector: SourceUse,
+    root_selector: Option<SourceUse>,
 }
 
 /// Members of one original physical container, with only requested identities retained.
 pub(crate) struct EntXmlIndex {
     complete: bool,
     selected: HashMap<Guid, Vec<Candidate>>,
-    surveyed_paths: Option<SourceUse>,
+    surveyed_paths: Option<Directory>,
     navigation: navigation::Survey,
     repeated: HashSet<Guid>,
 }
@@ -159,25 +158,13 @@ impl EntXmlFiles<'_, '_> {
         if wanted.is_empty() {
             return Ok(index);
         }
-        let outer = self
-            .archive
-            .observed_entry(self.outer)
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let binding = self
-            .container
-            .container_input_origin()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let original = EntrySource::outer(self.capture, self.archive, self.outer)?
-            .receipt()
-            .physical_reference(self.capture)?;
-        let declaring = descriptor
-            .containing_entry()?
-            .physical_reference(self.capture)?;
-        if !binding.binding().is_same_entry(&outer.binding())
-            || original.value() != declaring.value()
-        {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
+        index.surveyed_paths = Some(Directory::bind(
+            self.archive,
+            self.outer,
+            self.container,
+            self.capture,
+            descriptor,
+        )?);
         for entry in self.container.entries() {
             if self.cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(CatalogError::Cancelled);
@@ -188,21 +175,18 @@ impl EntXmlFiles<'_, '_> {
                 index.navigation.inspect(self, entry, wanted, ledger)?;
             }
         }
-        let scope = self
-            .capture
-            .source_uses()
-            .observe(SourceInput::ArchiveView(outer), InputScope::Payload)?;
-        let count = u64::try_from(self.container.entries().len())
-            .map_err(|_| ExportAccountingError::CounterOverflow)?;
-        index.surveyed_paths = Some(scope.at(
-            SourceLocation::Subresource {
-                namespace: "containerDirectory".to_owned(),
-                indices: vec![0, count],
-                field: "paths".to_owned(),
-            },
-            SourceUseRole::Selector,
-        )?);
         Ok(index)
+    }
+
+    fn dependency(&self, entry: &Entry) -> Result<EntrySource, CatalogError> {
+        Ok(EntrySource::inner(
+            self.capture,
+            self.archive,
+            self.outer,
+            self.container,
+            entry,
+        )?
+        .dependency())
     }
 
     fn read_member(
@@ -212,14 +196,7 @@ impl EntXmlFiles<'_, '_> {
         selected: &mut HashMap<Guid, Vec<Candidate>>,
         ledger: &mut ExportLedger,
     ) -> Result<bool, CatalogError> {
-        let source = EntrySource::inner(
-            self.capture,
-            self.archive,
-            self.outer,
-            self.container,
-            entry,
-        )?
-        .dependency();
+        let source = self.dependency(entry)?;
         let Ok(bytes) =
             EntryRead::read_verified(source.receipt().clone(), self.container, entry, self.cancel)?
         else {
@@ -240,12 +217,7 @@ impl EntXmlFiles<'_, '_> {
                 ExportDiagnosticCode::UnsupportedValue,
             ));
         }
-        let mut ids = xml
-            .root()
-            .attributes()
-            .filter(|(name, _)| name.eq_ignore_ascii_case(ENTITY_GUID));
-        let guid = ids.next().and_then(|(_, raw)| parse_guid(raw));
-        let Some(guid) = guid.filter(|_| ids.next().is_none()) else {
+        let Some(guid) = entity_guid(xml.root()) else {
             return Ok(failed_projection(
                 ledger,
                 source,
@@ -263,7 +235,7 @@ impl EntXmlFiles<'_, '_> {
                     entry: reference,
                     document: self.capture.source_uses().value(
                         SourceValue::Present(document),
-                        std::slice::from_ref(&root_selector),
+                        root_selector.as_slice(),
                         true,
                     ),
                 },
@@ -273,6 +245,14 @@ impl EntXmlFiles<'_, '_> {
         source.record(ledger, Kind::StarmapObjects, SourceDisposition::Projected);
         Ok(true)
     }
+}
+
+fn entity_guid(root: Root<'_>) -> Option<Guid> {
+    let mut ids = root
+        .attributes()
+        .filter(|(name, _)| name.eq_ignore_ascii_case(ENTITY_GUID));
+    let (_, raw) = ids.next()?;
+    parse_guid(raw).filter(|_| ids.next().is_none())
 }
 
 fn failed_projection(
@@ -301,21 +281,25 @@ impl EntXmlIndex {
     }
 
     pub(crate) fn project(&self, request: &EntXmlRequest, sources: &SourceUses) -> EntXmlLink {
-        let uses = [request.selector.clone()];
+        let uses = request.selector.as_slice();
         let Some(guid) = request.guid else {
             return EntXmlLink {
-                candidates: sources.value(SourceValue::Invalid, &uses, request.complete),
+                candidates: sources.value(SourceValue::Invalid, uses, request.complete),
                 inventory_complete: false,
-                selected: sources.value(SourceValue::Invalid, &uses, request.complete),
+                selected: sources.value(SourceValue::Invalid, uses, request.complete),
             };
         };
         let matches = self.selected.get(&guid).map_or(&[][..], Vec::as_slice);
         let mut candidate_uses = uses.to_vec();
-        candidate_uses.extend(self.surveyed_paths.iter().cloned());
+        candidate_uses.extend(
+            self.surveyed_paths
+                .as_ref()
+                .and_then(|survey| survey.proof.clone()),
+        );
         candidate_uses.extend(
             matches
                 .iter()
-                .map(|candidate| candidate.root_selector.clone()),
+                .filter_map(|candidate| candidate.root_selector.clone()),
         );
         let candidate_refs = matches
             .iter()

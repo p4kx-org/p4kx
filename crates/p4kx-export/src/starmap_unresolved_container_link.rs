@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use p4kx_assembly::ChildContainerPath;
 use p4kx_extraction::{
-    Archive, Guid, SharedFieldOrigin, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+    Archive, EvidenceMode, Guid, SharedFieldOrigin, SourceUse, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::{Serialize, Serializer};
 
 use super::instance::{ContainerFile, ContainerInstanceKey};
-use super::proof::{PlacementStep, container_route_uses};
+use super::proof::{PlacementStep, RouteInputs};
 use crate::catalog_read::original::{
     AuthoredEntryPath, DeferredXmlNode, EntryCapture, EntryXml, PhysicalEntryRef,
     SourcedXmlAttribute,
@@ -94,6 +94,9 @@ pub struct UnresolvedChild {
     #[serde(skip)]
     #[schemars(skip)]
     directory: Option<SourceUse>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    lossless_selector: bool,
 }
 
 /// The actual consulted target body's availability after directory selection.
@@ -162,11 +165,14 @@ impl UnresolvedChild {
         let sources = capture.source_uses();
         let descriptor = node.descriptor(capture)?.into_cell(sources);
         let child_source = node.source();
+        let selected = (sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| child_source.selected())
+            .transpose()?;
         Ok(Arc::new(Self {
             descriptor,
             child_node_index: sources.value(
                 SourceValue::Present(child_source.index()),
-                &[child_source.selected()?],
+                selected.as_slice(),
                 node.is_complete(),
             ),
             declared_path: path.retain_in(capture)?.into_cell(sources),
@@ -178,6 +184,8 @@ impl UnresolvedChild {
                 starmap_xml::child_rotation(text).map(|(parts, _)| parts)
             })?,
             attributes: node.attributes(capture)?,
+            lossless_selector: node.is_complete()
+                && sources.evidence_mode() == EvidenceMode::ValuesOnly,
             directory,
         }))
     }
@@ -195,10 +203,15 @@ impl UnresolvedChild {
     }
 
     fn complete_source(&self, archive: &Archive, selector: &AuthoredEntryPath) -> bool {
-        self.directory.is_some()
+        let readable = if self.lossless_selector {
+            archive.root_directory_entry_count().is_some()
+        } else {
+            self.directory.is_some()
+                && self.child_node_index.origin().source_set_complete()
+                && self.declared_path.origin().source_set_complete()
+        };
+        readable
             && crate::export_archive_health::inventory(archive).is_none()
-            && self.child_node_index.origin().source_set_complete()
-            && self.declared_path.origin().source_set_complete()
             && self
                 .declared_path
                 .value()
@@ -253,15 +266,10 @@ impl UnresolvedOccurrence<'_> {
     ) -> Result<UnresolvedContainerLink, CatalogError> {
         let targets = self.targets(archive, index, capture)?;
         let sources = capture.source_uses();
-        let (inputs, complete) =
-            container_route_uses(self.root_inputs, Some(self.route), Some(self.selector))?;
-        let shared = sources.shared_origin(&inputs, complete);
+        let transform =
+            RouteInputs::world(sources, self.root_inputs, self.route, Some(self.selector))?;
+        let shared = sources.shared_origin(&transform.selection, transform.complete);
         let route_key = |route| ContainerInstanceKey::from_route(self.root_entry, route);
-        let rotation = self
-            .route
-            .steps()
-            .map(|step| step.rotation(SourceUseRole::Conversion))
-            .collect::<Result<Vec<_>, _>>()?;
         Ok(UnresolvedContainerLink {
             instance_id: sources.value_with_shared_origin(
                 SourceValue::Present(route_key(Some(self.route))),
@@ -280,13 +288,13 @@ impl UnresolvedOccurrence<'_> {
             world_position: sources.value_with_shared_origin(
                 world_value(self.world, |pose| pose.position.map(starmap::millimetres)),
                 &shared,
-                &self.route.position_uses()?,
+                &transform.world_position,
                 true,
             )?,
             world_rotation: sources.value_with_shared_origin(
                 world_value(self.world, |pose| pose.rotation.parts()),
                 &shared,
-                &rotation,
+                &transform.world_rotation,
                 true,
             )?,
             target_status: targets.status,
@@ -306,7 +314,10 @@ impl UnresolvedOccurrence<'_> {
             .declaration
             .target_status(archive, self.selector, entries);
         let sources = capture.source_uses();
-        let (mut inputs, complete) = self.selector.selector_inputs()?;
+        let (mut inputs, complete) = match sources.evidence_mode() {
+            EvidenceMode::Checked => self.selector.selector_inputs()?,
+            EvidenceMode::ValuesOnly => (Vec::new(), false),
+        };
         inputs.extend(self.declaration.directory.iter().cloned());
         let shared = sources.shared_origin(&inputs, complete);
         let mut read_inputs = inputs.clone();

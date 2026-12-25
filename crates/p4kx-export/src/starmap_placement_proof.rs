@@ -4,7 +4,7 @@
 use std::iter;
 use std::sync::Arc;
 
-use p4kx_extraction::{SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses};
+use p4kx_extraction::{EvidenceMode, SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses};
 
 use super::terrain::Radius;
 use crate::CatalogError;
@@ -97,6 +97,68 @@ pub(crate) fn container_route_uses(
         complete &= known;
     }
     Ok((inputs, complete))
+}
+
+/// Original route selectors and transform inputs for an emitted occurrence.
+#[derive(Default)]
+pub(crate) struct RouteInputs {
+    pub(crate) selection: Vec<SourceUse>,
+    pub(crate) complete: bool,
+    pub(crate) local_position: Option<SourceUse>,
+    pub(crate) local_rotation: Option<SourceUse>,
+    pub(crate) world_position: Vec<SourceUse>,
+    pub(crate) world_rotation: Vec<SourceUse>,
+}
+
+impl RouteInputs {
+    pub(crate) fn observe(
+        sources: &SourceUses,
+        root: &[SourceUse],
+        route: Option<&PlacementStep>,
+        declared: Option<&AuthoredEntryPath>,
+        descriptor: Option<&SourceUse>,
+    ) -> Result<Self, CatalogError> {
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(Self::default());
+        }
+        let Some(last) = route else {
+            let (mut selection, complete) = container_route_uses(root, None, declared)?;
+            selection.extend(descriptor.cloned());
+            return Ok(Self {
+                selection,
+                complete,
+                local_position: descriptor.cloned(),
+                local_rotation: descriptor.cloned(),
+                ..Self::default()
+            });
+        };
+        let mut inputs = Self::world(sources, root, last, declared)?;
+        inputs.local_position = Some(last.position(SourceUseRole::Payload)?);
+        inputs.local_rotation = Some(last.rotation(SourceUseRole::Payload)?);
+        Ok(inputs)
+    }
+
+    pub(crate) fn world(
+        sources: &SourceUses,
+        root: &[SourceUse],
+        last: &PlacementStep,
+        declared: Option<&AuthoredEntryPath>,
+    ) -> Result<Self, CatalogError> {
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(Self::default());
+        }
+        let (selection, complete) = container_route_uses(root, Some(last), declared)?;
+        Ok(Self {
+            selection,
+            complete,
+            world_position: last.position_uses()?,
+            world_rotation: last
+                .steps()
+                .map(|step| step.rotation(SourceUseRole::Conversion))
+                .collect::<Result<_, _>>()?,
+            ..Self::default()
+        })
+    }
 }
 
 /// The actual root choice and ordered Child route of one placement occurrence.

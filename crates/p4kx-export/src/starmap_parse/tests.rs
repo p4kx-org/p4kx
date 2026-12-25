@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, EvidenceMode};
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 
-use crate::catalog_read::original::{AuthoredEntryPath, EntryXml, with_entry_capture};
+use crate::catalog_read::original::{
+    AuthoredEntryPath, EntryCapture, EntryXml, with_entry_capture, with_entry_values,
+};
 use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::SourceDisposition;
 use crate::starmap_index::Index;
@@ -12,7 +14,7 @@ use crate::starmap_read::main_xml;
 use crate::starmap_xml::Document;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
-use super::Body;
+use super::{Body, DescriptorScope};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const ROOT: &str = r"Data\ObjectContainers\PU\system\t\tsystem.socpak";
@@ -37,6 +39,47 @@ fn opened(
         .fold(ArchiveBuilder::new(), ArchiveBuilder::entry)
         .write_to(&path)?;
     Ok((folder, Archive::open(path)?))
+}
+
+#[test]
+fn placement_values_retain_only_failed_operations_without_receipts() -> TestResult {
+    let descriptor = r#"<ObjectContainer><ChildObjectContainers>
+        <Child pos="1,2,3" locationType="1" guid="00000000-0000-4000-8000-000000000001"/>
+    </ChildObjectContainers></ObjectContainer>"#;
+    let unrelated = r#"<Entity EntityCryGUID="00000000-0000-4000-8000-000000000002"/>"#;
+    let outer = TestContainer::new()
+        .entry(TestEntry::stored("tsystem.xml", descriptor))
+        .entry(TestEntry::stored("entdata/unmatched.entxml", unrelated))
+        .entry(TestEntry::stored("entdata/broken.entxml", "<broken"))
+        .build();
+    let (_folder, archive) = opened(vec![TestEntry::stored(ROOT, outer)])?;
+    let index = Index::new(&archive);
+    let read = |capture: &EntryCapture<'_>| {
+        let scope = DescriptorScope::LocationPlacements(capture.source_uses().evidence_mode());
+        super::read_all_scoped(&archive, &index, &[0], None, (None, scope), capture)
+    };
+    let checked = with_entry_capture(&archive, read)?;
+    let values = with_entry_values(&archive, read)?;
+    assert_eq!(values.ledger.entry_evidence, EvidenceMode::ValuesOnly);
+    let [failed] = values.ledger.entries.as_slice() else {
+        return Err("only a failed companion should be retained".into());
+    };
+    assert_eq!(failed.disposition, SourceDisposition::ProjectionFailed);
+    assert_eq!(failed.container_entry_index, Some(2), "malformed XML");
+    assert!(failed.receipt.is_none(), "no retained dependency receipt");
+    assert!(
+        checked.ledger.entries.iter().any(|entry| {
+            entry.container_entry_index == Some(1)
+                && entry.disposition == SourceDisposition::Projected
+                && entry.receipt.is_some()
+        }),
+        "checked read retains the unmatched companion"
+    );
+    assert!(
+        checked.ledger.entries.contains(failed),
+        "same operation and diagnosis"
+    );
+    Ok(())
 }
 
 #[test]

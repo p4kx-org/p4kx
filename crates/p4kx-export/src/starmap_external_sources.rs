@@ -26,7 +26,7 @@ pub(super) fn next_sources<'a>(
     ledger: &mut ExportLedger,
 ) -> Result<ExternalSources, CatalogError> {
     let mut next = HashSet::new();
-    let mut observations = ExportLedger::default();
+    let mut observations = ExportLedger::for_entry_reads(ledger.entry_evidence);
     let mut paths = Vec::new();
     for body in bodies {
         if let Body::Parsed { root, .. } = body {
@@ -65,7 +65,7 @@ pub(super) fn next_sources<'a>(
         }
     }
     let name_inputs_complete = name_coverage::descriptor_inputs_complete(&observations);
-    ledger.merge(observations);
+    ledger.merge_entry_reads(observations);
     Ok(ExternalSources {
         next,
         name_inputs_complete,

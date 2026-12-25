@@ -33,6 +33,10 @@ impl EntrySourceXml<'_> {
         field: &SocPhysicsField<'_, T>,
         role: SourceUseRole,
     ) -> Result<Vec<SourceUse>, CatalogError> {
+        if !self.entry.collects_evidence() {
+            self.check_element(field.element())?;
+            return Ok(Vec::new());
+        }
         let location = self.node_location(field.element(), field.name())?;
         let mut uses = vec![self.entry.payload_at(location, role)?];
         for attribute in field.attributes() {

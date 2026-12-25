@@ -6,20 +6,18 @@ use std::sync::Arc;
 
 use p4kx_extraction::{Archive, CancelToken, EvidenceMode, Guid, SourceUse, SourcedValue};
 
-use crate::catalog_queries::starmap::{ContainerPlacementEvent, ContainerPlacementRowCounts};
+use crate::catalog_queries::starmap::ContainerPlacementRowCounts;
 use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEntryRef};
 use crate::catalog_rows::spool::RowSpoolWriter;
 use crate::container_read::SocLookup;
 use crate::harvest_locations::HarvestSurvey;
 use crate::starmap_containers::Limits;
-#[cfg(test)]
 use crate::starmap_containers::instance::ContainerInstance;
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_containers::jump_endpoint::JumpEndpoint;
 use crate::starmap_containers::location_instance::LocationInstance;
 use crate::starmap_containers::proof::{PlacementProof, PlacementStep};
 use crate::starmap_containers::terrain::Radius;
-#[cfg(test)]
 use crate::starmap_containers::unresolved::UnresolvedContainerLink;
 use crate::starmap_index::Index;
 use crate::starmap_parse::{Body, Child};
@@ -186,8 +184,10 @@ impl ObjectSelection<'_> {
     }
 }
 
-pub(crate) type ContainerPlacementSink<'writer> =
-    dyn FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError> + 'writer;
+pub(crate) trait ContainerPlacementSink {
+    fn instance(&mut self, row: &ContainerInstance) -> Result<(), CatalogError>;
+    fn unresolved(&mut self, row: &UnresolvedContainerLink) -> Result<(), CatalogError>;
+}
 
 pub(crate) enum PlacementRows<'writer> {
     Spool {
@@ -199,7 +199,7 @@ pub(crate) enum PlacementRows<'writer> {
     Typed,
     Harvest(&'writer HarvestSurvey<'writer>),
     Selected(&'writer mut SelectedPlacementRows),
-    ContainerVisitor(&'writer mut ContainerPlacementSink<'writer>),
+    ContainerVisitor(&'writer mut dyn ContainerPlacementSink),
     LocationVisitor(&'writer mut dyn FnMut(&LocationInstance) -> Result<(), CatalogError>),
     OpenedContainers,
     Object(ObjectSelection<'writer>),
@@ -239,7 +239,7 @@ impl PlacementRows<'_> {
 }
 
 /// The walk through one star system, over containers that are already parsed.
-pub(crate) struct System<'a> {
+pub(crate) struct System<'a, 'writer> {
     archive: &'a Archive,
     index: &'a Index<'a>,
     bodies: &'a HashMap<usize, Body>,
@@ -253,14 +253,14 @@ pub(crate) struct System<'a> {
     capture: &'a EntryCapture<'a>,
     endpoints: Option<&'a JumpEndpointRecords>,
     read: SystemRead,
-    rows: PlacementRows<'a>,
+    rows: PlacementRows<'writer>,
     limits: Limits,
     budget: Option<usize>,
     open: HashSet<usize>,
     seen: [usize; 3],
 }
 
-impl System<'_> {
+impl System<'_, '_> {
     /// Counts a Child, or a limit, that left objects without a position, and reports it.
     fn skipped(&mut self, line: &str) {
         self.read.malformed += 1;

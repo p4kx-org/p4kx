@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -57,13 +57,17 @@ pub(super) fn read(
 ) -> Result<SourcedValue<Vec<LocationMetadataElement>>, CatalogError> {
     let sources = capture.source_uses();
     let mut elements = Vec::new();
-    let mut selected = vec![xml.node_source(child)?.selected()?];
+    let mut selected = Vec::new();
+    if sources.evidence_mode() == EvidenceMode::Checked {
+        selected.push(xml.node_source(child)?.selected()?);
+    }
     for scope in child
         .children()
         .filter(|node| node.name().eq_ignore_ascii_case(METADATA))
     {
-        let source = xml.node_source(scope)?;
-        selected.push(source.selected()?);
+        if sources.evidence_mode() == EvidenceMode::Checked {
+            selected.push(xml.node_source(scope)?.selected()?);
+        }
         append_metadata(xml, scope, capture, &mut elements)?;
     }
     Ok(sources.value(
@@ -89,17 +93,18 @@ fn append_metadata(
     while let Some((node, parent)) = pending.pop() {
         let source = xml.node_source(node)?;
         let index = source.index();
-        let selected = source.selected()?;
-        let mut parent_uses = vec![selected.clone()];
-        if let Some(parent) = &parent {
-            parent_uses.push(parent.selected()?);
+        let selected = (sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| source.selected())
+            .transpose()?;
+        let mut parent_uses = Vec::new();
+        if let Some(selected) = &selected {
+            parent_uses.push(selected.clone());
+            if let Some(parent) = &parent {
+                parent_uses.push(parent.selected()?);
+            }
         }
         elements.push(LocationMetadataElement {
-            node_index: sources.value(
-                SourceValue::Present(index),
-                std::slice::from_ref(&selected),
-                complete,
-            ),
+            node_index: sources.value(SourceValue::Present(index), selected.as_slice(), complete),
             parent_node_index: sources.value(
                 state(parent.as_ref().map(XmlNodeSource::index)),
                 &parent_uses,
@@ -107,7 +112,7 @@ fn append_metadata(
             ),
             name: sources.value(
                 SourceValue::Present(node.name().to_owned()),
-                std::slice::from_ref(&selected),
+                selected.as_slice(),
                 complete,
             ),
             attributes: metadata_attributes(xml, node, capture)?,
@@ -129,7 +134,17 @@ fn metadata_attributes(
     let sources = capture.source_uses();
     node.attributes()
         .enumerate()
-        .map(|(ordinal, (name, _))| {
+        .map(|(ordinal, (name, value))| {
+            if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+                return Ok(LocationAttribute::new(
+                    sources,
+                    name,
+                    value.to_owned(),
+                    &[],
+                    &[],
+                    false,
+                ));
+            }
             let observed = xml
                 .attribute_at(node, ordinal)?
                 .ok_or(ExportAccountingError::ConflictingSourceDatum)?;

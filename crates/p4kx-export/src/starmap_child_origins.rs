@@ -16,6 +16,7 @@ use crate::{CatalogError, ExportAccountingError};
 pub(crate) struct ChildOrigins {
     pub(super) node: XmlNodeSource,
     entity_name: Option<String>,
+    label: Option<String>,
     proof: Option<ChildProof>,
 }
 
@@ -27,7 +28,7 @@ pub(super) struct ChildProof {
     pub(super) rotation: XmlAttributeSource,
     pub(super) record: XmlAttributeSource,
     pub(super) entity: XmlAttributeSource,
-    label: ChildText,
+    label: XmlAttributeSource,
     jump_fields: Option<Box<JumpFields>>,
 }
 
@@ -41,6 +42,7 @@ impl ChildOrigins {
         Ok(Self {
             node: xml.node_source(child)?,
             entity_name: starmap_xml::attribute(child, "entityName").map(str::to_owned),
+            label: starmap_xml::attribute(child, "label").map(str::to_owned),
             proof: (evidence == EvidenceMode::Checked)
                 .then(|| ChildProof::capture(xml, list, child))
                 .transpose()?,
@@ -111,7 +113,7 @@ impl ChildProof {
             rotation: xml.attribute_source(child, "rot")?,
             record: xml.attribute_source(child, "starMapRecord")?,
             entity: xml.attribute_source(child, "entityName")?,
-            label: ChildText::read(xml, child, "label")?,
+            label: xml.attribute_source(child, "label")?,
             jump_fields: if starmap_xml::attribute(child, "starMapRecord").is_some() {
                 Some(Box::new(JumpFields {
                     guid: ChildText::read(xml, child, "guid")?,
@@ -199,21 +201,36 @@ pub(crate) struct ChildNames {
 impl ChildNames {
     pub(crate) fn from_route(
         route: Option<&PlacementStep>,
-        root: &SourceUse,
+        root: &[SourceUse],
         sources: &SourceUses,
     ) -> Result<Self, CatalogError> {
         let Some(step) = route else {
-            let absent = sources.value(SourceValue::Absent, std::slice::from_ref(root), true);
+            let absent = sources.value(SourceValue::Absent, root, true);
             return Ok(Self {
                 label: absent.clone(),
                 entity_name: absent,
             });
         };
+        if sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            let text = |value: Option<&str>| {
+                sources.value(
+                    value
+                        .map(str::to_owned)
+                        .map_or(SourceValue::Absent, SourceValue::Present),
+                    &[],
+                    false,
+                )
+            };
+            return Ok(Self {
+                label: text(step.child.label.as_deref()),
+                entity_name: text(step.child.entity_name.as_deref()),
+            });
+        }
         let proof = step.child.proof()?;
         Ok(Self {
             label: project_text(
-                proof.label.value.as_deref(),
-                &proof.label.source,
+                step.child.label.as_deref(),
+                &proof.label,
                 sources,
                 proof.complete,
             )?,

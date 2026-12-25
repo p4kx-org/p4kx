@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Guid, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    EvidenceMode, Guid, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::companion_inputs;
 use crate::CatalogError;
 use crate::catalog_read::original::EntryXml;
 use crate::guid_text::CatalogGuid;
@@ -129,15 +132,16 @@ impl EntXmlDocument {
         &self.area_entities
     }
 
-    pub(super) fn project(xml: &EntryXml<'_, '_, '_>) -> Result<(Self, SourceUse), CatalogError> {
+    pub(super) fn project(
+        xml: &EntryXml<'_, '_, '_>,
+    ) -> Result<(Self, Option<SourceUse>), CatalogError> {
         let fields = Fields {
             xml,
             sources: xml.capture().source_uses(),
         };
         let root = xml.root();
-        let root_selector = xml
-            .attribute_source(root, ENTITY_GUID)?
-            .observe(SourceUseRole::Selector)?;
+        let root_selector =
+            companion_inputs::attribute(xml, root, ENTITY_GUID, SourceUseRole::Selector)?;
         let (harvestable_components, area_entities) = fields.children(root)?;
         Ok((
             Self {
@@ -163,14 +167,14 @@ type LocationChildren = (
 
 impl Fields<'_, '_, '_, '_> {
     fn children(&self, root: Root<'_>) -> Result<LocationChildren, CatalogError> {
-        let source = self.xml.node_source(root)?.selected()?;
+        let source = companion_inputs::node(self.xml, root)?;
         let mut components = Vec::new();
         let mut areas = Vec::new();
-        let mut component_uses = vec![source.clone()];
-        let mut area_uses = vec![source];
+        let mut component_uses = source.as_slice().to_vec();
+        let mut area_uses = source.into_iter().collect();
         for child in root.children() {
             if child.name() == HARVESTABLE {
-                component_uses.push(self.xml.node_source(child)?.selected()?);
+                component_uses.extend(companion_inputs::node(self.xml, child)?);
                 components.push(HarvestableComponent {
                     node_index: self.node_index(child)?,
                     owner_guid: self.owner_guid(root, child)?,
@@ -199,6 +203,9 @@ impl Fields<'_, '_, '_, '_> {
         component: Root<'_>,
     ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
         let value = guid_state(attribute(root, ENTITY_GUID));
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(self.sources.value(value, &[], false));
+        }
         let owner = self.xml.attribute_source(root, ENTITY_GUID)?;
         let relationship = self.xml.node_source(component)?.selected()?;
         Ok(self.sources.value(
@@ -214,11 +221,11 @@ impl Fields<'_, '_, '_, '_> {
         output: &mut Vec<AreaEntity>,
         selection: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
-        selection.push(self.xml.node_source(sphere)?.selected()?);
+        selection.extend(companion_inputs::node(self.xml, sphere)?);
         for list in sphere.children().filter(|node| node.name() == ENTITIES) {
-            selection.push(self.xml.node_source(list)?.selected()?);
+            selection.extend(companion_inputs::node(self.xml, list)?);
             for entity in list.children().filter(|node| node.name() == ENTITY) {
-                selection.push(self.xml.node_source(entity)?.selected()?);
+                selection.extend(companion_inputs::node(self.xml, entity)?);
                 output.push(AreaEntity {
                     node_index: self.node_index(entity)?,
                     sphere_node_index: self.sphere_owner(sphere, list, entity)?,
@@ -237,6 +244,11 @@ impl Fields<'_, '_, '_, '_> {
         entity: Root<'_>,
     ) -> Result<SourcedValue<u32>, CatalogError> {
         let parent = self.xml.node_source(sphere)?;
+        if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+            return Ok(self
+                .sources
+                .value(SourceValue::Present(parent.index()), &[], false));
+        }
         Ok(self.sources.value(
             SourceValue::Present(parent.index()),
             &[
@@ -250,9 +262,12 @@ impl Fields<'_, '_, '_, '_> {
 
     fn node_index(&self, node: Root<'_>) -> Result<SourcedValue<u32>, CatalogError> {
         let source = self.xml.node_source(node)?;
+        let proof = (self.sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| source.selected())
+            .transpose()?;
         Ok(self.sources.value(
             SourceValue::Present(source.index()),
-            &[source.selected()?],
+            proof.as_slice(),
             self.complete(),
         ))
     }
@@ -263,12 +278,10 @@ impl Fields<'_, '_, '_, '_> {
         field: &'static str,
     ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
         let value = guid_state(attribute(node, field));
-        let source = self.xml.attribute_source(node, field)?;
-        Ok(self.sources.value(
-            value,
-            &[source.observe(SourceUseRole::Conversion)?],
-            self.complete(),
-        ))
+        let source = companion_inputs::attribute(self.xml, node, field, SourceUseRole::Conversion)?;
+        Ok(self
+            .sources
+            .value(value, source.as_slice(), self.complete()))
     }
 
     fn text(
@@ -279,12 +292,10 @@ impl Fields<'_, '_, '_, '_> {
         let value = attribute(node, field).map_or(SourceValue::Absent, |text| {
             SourceValue::Present(text.to_owned())
         });
-        let source = self.xml.attribute_source(node, field)?;
-        Ok(self.sources.value(
-            value,
-            &[source.observe(SourceUseRole::Payload)?],
-            self.complete(),
-        ))
+        let source = companion_inputs::attribute(self.xml, node, field, SourceUseRole::Payload)?;
+        Ok(self
+            .sources
+            .value(value, source.as_slice(), self.complete()))
     }
 
     const fn complete(&self) -> bool {

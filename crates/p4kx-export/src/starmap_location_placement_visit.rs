@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, CancelToken, SourceInventory};
+use p4kx_extraction::{Archive, CancelToken, EvidenceMode, SourceInventory};
 
 use super::container_visit::{self, RootOutput, RootRead};
 use super::{
     ContainerPlacementRootCoverage, ContainerSystemRootInventory, DatasetAvailability,
     LocationInstance, LocationPhysicsGrid, PhysicalEntryRef,
 };
+use crate::location_physics::GridObservations;
 use crate::starmap_parse::DescriptorScope;
 use crate::starmap_walk::PlacementRows;
 use crate::{CatalogError, ExportAccountingError};
@@ -117,9 +118,7 @@ struct Locations<Visit> {
 }
 
 impl<Visit: FnMut(&LocationInstance) -> Result<(), CatalogError>> RootOutput for Locations<Visit> {
-    const SCOPE: DescriptorScope = DescriptorScope::Catalog {
-        jump_endpoints: false,
-    };
+    const SCOPE: DescriptorScope = DescriptorScope::LocationRows(EvidenceMode::Checked);
 
     fn rows(&mut self) -> PlacementRows<'_> {
         PlacementRows::LocationVisitor(&mut self.visit)
@@ -133,23 +132,29 @@ impl<Visit: FnMut(&LocationInstance) -> Result<(), CatalogError>> RootOutput for
             grids_complete: !observations.unavailable,
             source_inventory: root.source_inventory,
         });
-        for grid in observations.into_rows() {
-            let owner = grid
-                .container
-                .value()
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            match self.grids.entry(owner.clone()) {
-                Entry::Vacant(slot) => {
-                    slot.insert(grid);
-                }
-                // Separate system reads can reopen the same physical descriptor.
-                Entry::Occupied(slot)
-                    if slot.get().descriptor.value() == grid.descriptor.value() => {}
-                Entry::Occupied(_) => {
-                    return Err(ExportAccountingError::ConflictingSourceDatum.into());
-                }
+        merge_grids(&mut self.grids, observations)
+    }
+}
+
+pub(super) fn merge_grids(
+    grids: &mut BTreeMap<PhysicalEntryRef, Arc<LocationPhysicsGrid>>,
+    observations: GridObservations,
+) -> Result<(), CatalogError> {
+    for grid in observations.into_rows() {
+        let owner = grid
+            .container
+            .value()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        match grids.entry(owner.clone()) {
+            Entry::Vacant(slot) => {
+                slot.insert(grid);
+            }
+            // Separate system reads can reopen the same physical descriptor.
+            Entry::Occupied(slot) if slot.get().descriptor.value() == grid.descriptor.value() => {}
+            Entry::Occupied(_) => {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
         }
-        Ok(())
     }
+    Ok(())
 }

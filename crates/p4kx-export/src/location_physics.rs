@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use p4kx_extraction::model::{
     SocLocationPhysics, SocPhysicsDeclaration, SocPhysicsKind, SocSourceValue,
 };
-use p4kx_extraction::{PathKeys, SourceUse};
+use p4kx_extraction::{EvidenceMode, PathKeys, SourceUse};
 
 use crate::catalog_read::authored_xml_tree;
 use crate::catalog_read::original::{EntryRead, EntrySourceXml, EntryXml};
@@ -28,9 +28,11 @@ mod targets;
 #[path = "location_physics_installed_witness.rs"]
 mod installed_witness;
 
+pub(crate) use descriptor_query::read_descriptor_values;
 pub use descriptor_query::{
     LocationPhysicsDescriptorSelection, LocationPhysicsDescriptorSnapshot,
-    LocationPhysicsDescriptorStatus, read_location_physics_descriptor,
+    LocationPhysicsDescriptorStatus, LocationPhysicsDescriptorValues,
+    read_location_physics_descriptor,
 };
 pub use rows::{
     LocationPhysicsDeclaration, LocationPhysicsFields, LocationPhysicsGrid,
@@ -87,7 +89,14 @@ pub(crate) fn read(
     let paths = [inner.index(files.container), keys.index(files.archive)];
     let directories = Directories {
         paths: &paths,
-        local_proof: targets::observe_container_directory(files.container, xml.sources())?,
+        local_proof: match xml.sources().evidence_mode() {
+            EvidenceMode::Checked => {
+                targets::observe_container_directory(files.container, xml.sources())?
+            }
+            EvidenceMode::ValuesOnly => None,
+        },
+        local_available: crate::export_archive_health::inventory(files.container).is_none(),
+        root_available: files.archive.root_directory_entry_count().is_some(),
         root_proof: directory,
         cancel: files.cancel,
     };
