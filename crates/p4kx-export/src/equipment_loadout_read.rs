@@ -4,6 +4,7 @@
 #[cfg(test)]
 use std::cell::Cell;
 use std::cell::OnceCell;
+use std::num::NonZeroUsize;
 
 use p4kx_assembly::{EntityNode, LoadoutError, LoadoutRecordCache};
 use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
@@ -133,15 +134,14 @@ impl<'query> Query<'query> {
             records,
         ) = if matches!(retention, LoadoutRetention::MarkerFleet) {
             let mut records = ResolverInputs::visit_record_cache(self.forge);
-            let scope = scope::read_visit(
+            let admission = scope::admit(
                 self.forge,
                 LoadoutOwnerSelection::Records(selection),
                 self.cancel,
-                |tree| {
-                    let _ = records.try_seed(tree);
-                },
+                NonZeroUsize::MIN,
+                Some(&mut records),
             )?;
-            (scope.owners, Some(records))
+            (admission.selected.owners, Some(records))
         } else {
             (scope::read(self.forge, selection, self.cancel)?, None)
         };

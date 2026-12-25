@@ -22,48 +22,18 @@ pub(super) const fn seed_trees(selection: LoadoutOwnerSelection<'_>) -> bool {
     )
 }
 
-pub(super) struct Admission {
-    pub(super) selected: scope::VisitScope,
-    has_seeds: bool,
-}
-
-pub(super) fn admit<'source>(
-    query: &Query<'source>,
-    selection: LoadoutOwnerSelection<'_>,
-    records: &mut LoadoutRecordCache<'source>,
-    seed_item_trees: bool,
-    survey_window: NonZeroUsize,
-) -> Result<Admission, CatalogError> {
-    let mut has_seeds = false;
-    let selected = scope::read_windowed(
-        query.forge,
-        selection,
-        query.cancel,
-        survey_window,
-        |tree| {
-            if seed_item_trees {
-                has_seeds |= records.try_seed(tree);
-            }
-        },
-    )?;
-    Ok(Admission {
-        selected,
-        has_seeds,
-    })
-}
-
 pub(super) fn value_scope<'source>(
     query: &Query<'source>,
     selection: LoadoutOwnerSelection<'_>,
     survey: NonZeroUsize,
 ) -> Result<(scope::VisitScope, LoadoutRecordCache<'source>), CatalogError> {
     let mut records = ResolverInputs::visit_record_cache(query.forge);
-    let mut scope = admit(
-        query,
+    let mut scope = scope::admit(
+        query.forge,
         selection,
-        &mut records,
-        seed_trees(selection),
+        query.cancel,
         survey,
+        seed_trees(selection).then_some(&mut records),
     )?
     .selected;
     scope::finish_coverage(&mut scope.owners.coverage);
@@ -111,10 +81,16 @@ pub(super) fn with_profiled_roots<E: From<CatalogError>>(
     let seed_item_trees = seed_trees(selection);
     #[cfg(feature = "verification")]
     let seed_item_trees = seed_item_trees && mode != Some(super::profile::SeedMode::Disabled);
-    let Admission {
+    let scope::Admission {
         selected,
         has_seeds,
-    } = admit(query, selection, &mut records, seed_item_trees, window)?;
+    } = scope::admit(
+        query.forge,
+        selection,
+        query.cancel,
+        window,
+        seed_item_trees.then_some(&mut records),
+    )?;
     let scope::VisitScope {
         owners: scope::Scope { wanted, coverage },
         missing_record_indices,

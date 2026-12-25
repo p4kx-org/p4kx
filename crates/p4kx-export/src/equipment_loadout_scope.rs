@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 
+use p4kx_assembly::LoadoutRecordCache;
 use p4kx_extraction::{CancelToken, DataForge, Record, RecordTree};
 
-use super::item_survey::ItemSurvey;
+use super::item_survey::{FLAGS_ONLY, ItemSurvey};
 use crate::catalog_queries::record_selection::RecordVisit;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
@@ -58,36 +60,54 @@ pub(super) fn read(
     selection: CatalogRecordSelection,
     cancel: Option<&CancelToken>,
 ) -> Result<Scope, CatalogError> {
-    Ok(read_visit(
-        forge,
-        LoadoutOwnerSelection::Records(selection),
-        cancel,
-        drop,
-    )?
-    .owners)
+    Ok(read_visit(forge, LoadoutOwnerSelection::Records(selection), cancel)?.owners)
 }
 
-pub(super) fn read_visit<'source>(
-    forge: &'source DataForge<'source>,
+pub(super) fn read_visit(
+    forge: &DataForge<'_>,
     selection: LoadoutOwnerSelection<'_>,
     cancel: Option<&CancelToken>,
-    retain_item_tree: impl FnMut(RecordTree<'source>),
 ) -> Result<VisitScope, CatalogError> {
-    read_windowed(
-        forge,
-        selection,
-        cancel,
-        NonZeroUsize::MIN,
-        retain_item_tree,
-    )
+    read_windowed(forge, selection, cancel, NonZeroUsize::MIN, FLAGS_ONLY)
 }
 
-pub(super) fn read_windowed<'source>(
+pub(super) struct Admission {
+    pub(super) selected: VisitScope,
+    pub(super) has_seeds: bool,
+}
+
+pub(super) fn admit<'source>(
     forge: &'source DataForge<'source>,
     selection: LoadoutOwnerSelection<'_>,
     cancel: Option<&CancelToken>,
     window: NonZeroUsize,
-    retain_item_tree: impl FnMut(RecordTree<'source>),
+    records: Option<&mut LoadoutRecordCache<'source>>,
+) -> Result<Admission, CatalogError> {
+    let mut has_seeds = false;
+    let seeded = &mut has_seeds;
+    let retain = records.and_then(|cache| {
+        cache.has_seed_capacity().then_some(move |tree| {
+            *seeded |= cache.try_seed(tree);
+            if cache.has_seed_capacity() {
+                ControlFlow::Continue(())
+            } else {
+                ControlFlow::Break(())
+            }
+        })
+    });
+    let selected = read_windowed(forge, selection, cancel, window, retain)?;
+    Ok(Admission {
+        selected,
+        has_seeds,
+    })
+}
+
+fn read_windowed<'source>(
+    forge: &'source DataForge<'source>,
+    selection: LoadoutOwnerSelection<'_>,
+    cancel: Option<&CancelToken>,
+    window: NonZeroUsize,
+    retain_item_tree: Option<impl FnMut(RecordTree<'source>) -> ControlFlow<()>>,
 ) -> Result<VisitScope, CatalogError> {
     let kinds = match selection {
         LoadoutOwnerSelection::Ships => RootKinds::Ships,
