@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use p4kx_assembly::{EntityNode, LoadoutEntry};
 use p4kx_extraction::{
-    FieldOrigin, Record, RecordTree, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
+    FieldOrigin, Record, RecordTree, SharedFieldOrigin, SourceUseRef, SourceUseRole, SourceValue,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -44,7 +45,7 @@ pub struct ShipCargoSource {
 
 #[derive(Debug)]
 pub(in crate::ship_base) struct CargoCellInputs {
-    pub(in crate::ship_base) membership: FieldOrigin,
+    pub(in crate::ship_base) membership: SharedFieldOrigin,
     pub(in crate::ship_base) visited: usize,
     pub(in crate::ship_base) admission_attempts: Vec<SourceUseRef>,
 }
@@ -248,40 +249,41 @@ impl<'read, 'source> Observation<'read, 'source> {
         }
         let (input, _) = self.capture.cargo_context()?;
         let uses = &input.origins().uses;
-        let membership = self.root_membership(membership)?;
-        let cells = if self.capture.observes_standalone_loadout() {
-            let membership = uses
-                .origin_with_origins(std::iter::once(&membership).chain(&self.admissions), true)?;
-            Some(Box::new(CargoCellInputs {
-                membership,
-                visited: self.cells_visited,
-                admission_attempts: self.admission_attempts,
-            }))
-        } else {
-            None
-        };
-        let mut origins = vec![&membership];
-        origins.extend(&self.admissions);
-        for mount in &self.mounts {
-            origins.extend([
+        let root = self.root_membership(membership)?;
+        let membership =
+            uses.shared_origin_with_origins(std::iter::once(&root).chain(&self.admissions), true)?;
+        drop((root, self.admissions));
+        let capacities = self.mounts.iter().flat_map(|mount| {
+            [
                 mount.attachment.target_record_index().origin(),
                 mount.storage.origin(),
                 mount.inventory_record_index.origin(),
                 mount.capacity_scu.origin(),
-            ]);
-        }
-        let scu = uses.value_with_origins(
-            cargo
-                .scu
-                .map_or(SourceValue::Unreadable, SourceValue::Present),
-            &origins,
-        )?;
+            ]
+        });
         let issue_count = u64::try_from(cargo.grids_with_issue)
             .map_err(|_| ExportAccountingError::CounterOverflow)?;
+        let installed = uses.origin_with_shared_origins(&membership, capacities.clone(), true)?;
         let grids_with_issue =
-            uses.value_with_origins(SourceValue::Present(issue_count), &origins)?;
+            uses.value_with_origins(SourceValue::Present(issue_count), &[&installed])?;
+        let scu = match cargo.scu {
+            Some(amount) => grids_with_issue.map_ref(|_| amount),
+            None => {
+                uses.value_with_origins(SourceValue::Unreadable, &[grids_with_issue.origin()])?
+            }
+        };
         let scu_complete = cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo;
-        let by_use = CargoByUse::collect(uses, &scu, scu_complete, &self.mounts)?;
+        let purposes = self.mounts.iter().map(|mount| mount.purpose().origin());
+        let split =
+            uses.origin_with_shared_origins(&membership, capacities.chain(purposes), true)?;
+        let by_use = CargoByUse::collect(uses, &split, scu_complete, &self.mounts)?;
+        let cells = self.capture.observes_standalone_loadout().then(|| {
+            Box::new(CargoCellInputs {
+                membership,
+                visited: self.cells_visited,
+                admission_attempts: self.admission_attempts,
+            })
+        });
         Ok(ShipCargoSource {
             scu_complete,
             by_use,

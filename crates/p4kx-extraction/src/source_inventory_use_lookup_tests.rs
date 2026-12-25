@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::{
-    InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceLocation, SourceScope,
-    SourceUse, SourceUseRole, SourceUses,
+    InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceInventorySelection,
+    SourceLocation, SourceScope, SourceUse, SourceUseRef, SourceUseRole, SourceUses,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -147,6 +149,148 @@ fn foreign_use_with_the_same_text_is_rejected_even_after_a_valid_reference() -> 
         ),
         "deduplication cannot admit a foreign use with the same wire ID",
     );
+    Ok(())
+}
+
+#[test]
+fn selection_borrows_packed_rows_until_iteration() -> TestResult {
+    let sources = SourceUses::with_compact_coordinates();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let first = observe(&scope, 1)?;
+    let live = observe(&scope, 2)?;
+    let last = observe(&scope, 3)?;
+    let omitted = observe(&scope, 4)?;
+    let references = [first.reference().clone(), last.reference().clone()];
+    let omitted_id = omitted.reference().clone();
+    drop([first, last, omitted]);
+    sources.compact_record_uses(|| Ok::<(), SourceEvidenceError>(()))?;
+    let snapshot = sources.freeze()?;
+    let sealed = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
+    assert_eq!(
+        snapshot.uses.0.packed.len(),
+        3,
+        "all but the live control are packed"
+    );
+    let [first, last] = &references;
+    let selected_id = first
+        .registered_text()
+        .ok_or("registered packed reference")?;
+    let other_id = omitted_id
+        .registered_text()
+        .ok_or("unselected packed reference")?;
+    for inventory in [&snapshot, &sealed] {
+        let before = Arc::strong_count(selected_id);
+        let other = Arc::strong_count(other_id);
+        let selected = inventory.select_uses([last, live.reference(), first, last])?;
+        assert_eq!(
+            Arc::strong_count(selected_id),
+            before,
+            "selection borrows packed IDs"
+        );
+        let wire = serde_json::to_vec(&selected)?;
+        assert_selected_companion(&selected, &wire)?;
+        assert_eq!(
+            Arc::strong_count(selected_id),
+            before,
+            "serialization drops transient rows"
+        );
+        assert_selected_rows(&selected, &references, &live)?;
+        assert_eq!(
+            Arc::strong_count(other_id),
+            other,
+            "unselected rows stay packed"
+        );
+        assert_eq!(
+            serde_json::to_vec(&selected)?,
+            wire,
+            "iteration leaves the wire unchanged"
+        );
+    }
+    Ok(())
+}
+
+fn assert_selected_companion(selected: &SourceInventorySelection<'_>, wire: &[u8]) -> TestResult {
+    use crate::OriginArtifactBinding;
+    use crate::origin_companion;
+
+    let mut bytes = Vec::new();
+    origin_companion::write_selected_origin_companion(
+        &mut bytes,
+        &OriginArtifactBinding::Directory,
+        selected,
+        [],
+    )?;
+    let rows = serde_json::Deserializer::from_slice(&bytes)
+        .into_iter::<Value>()
+        .collect::<Result<Vec<_>, _>>()?;
+    let footer = rows.last().ok_or("missing companion footer")?;
+    assert_eq!(
+        footer.get("sourceUses").and_then(Value::as_str),
+        Some("3"),
+        "three selected uses"
+    );
+    let uses = Value::Array(
+        rows.iter()
+            .filter_map(|row| row.get("sourceUse").cloned())
+            .collect(),
+    );
+    let expected: Value = serde_json::from_slice(wire)?;
+    assert_eq!(
+        expected.get("uses"),
+        Some(&uses),
+        "mixed rows preserve wire order"
+    );
+    Ok(())
+}
+
+fn assert_selected_rows(
+    selected: &SourceInventorySelection<'_>,
+    [first, last]: &[SourceUseRef; 2],
+    live: &SourceUse,
+) -> TestResult {
+    let mut rows = selected.iter_uses();
+    assert_eq!(rows.len(), 3, "the selection contains distinct IDs");
+    let head = rows.next().ok_or("first packed row")?;
+    assert_eq!(head.id(), first, "first packed ID");
+    assert_eq!(rows.len(), 2, "the exact length follows consumption");
+    let retained = rows.next().ok_or("live row")?;
+    assert!(
+        std::ptr::eq(retained, live.description()),
+        "the live row stays borrowed"
+    );
+    assert_eq!(
+        rows.next().ok_or("last packed row")?.id(),
+        last,
+        "last packed ID"
+    );
+    assert!(rows.next().is_none(), "no extra rows");
+    let repeated = selected.iter_uses().next().ok_or("repeated packed row")?;
+    assert!(
+        std::ptr::eq(head, repeated),
+        "iteration reuses the cached description"
+    );
+    Ok(())
+}
+
+#[test]
+fn selection_rejects_decoded_ids_even_after_matching_live_and_packed_ids() -> TestResult {
+    let sources = SourceUses::with_compact_coordinates();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let packed = observe(&scope, 1)?;
+    let live = observe(&scope, 2)?;
+    let packed_id = packed.reference().clone();
+    drop(packed);
+    let inventory = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
+    for id in [&packed_id, live.reference()] {
+        let decoded = SourceUseRef::decoded(id.as_str().into());
+        assert!(
+            matches!(
+                inventory.select_uses([id, &decoded]),
+                Err(SourceEvidenceError::ForeignEvidence)
+            ),
+            "a decoded duplicate has no original allocation"
+        );
+    }
     Ok(())
 }
 

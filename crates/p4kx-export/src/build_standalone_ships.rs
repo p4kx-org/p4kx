@@ -26,6 +26,14 @@ use crate::{CatalogError, CatalogFailure, ExportAccountingError, Kind};
 #[path = "build_standalone_ships_tests.rs"]
 mod tests;
 
+// Each active reader retains its own XML and lookup evidence across batches.
+const MAX_FLEET_READERS: usize = 2;
+
+#[must_use]
+fn batch_width() -> usize {
+    rayon::current_num_threads().min(MAX_FLEET_READERS)
+}
+
 pub(crate) struct ObservedShips {
     pub(crate) rows: Vec<(ShipBase, ShipBaseEvidence)>,
     pub(crate) failures: Vec<CatalogFailure>,
@@ -46,13 +54,13 @@ pub(crate) fn read<'source>(
 
     let files = ArchiveFiles::new(archive);
     let pool = ShipPool::for_standalone(Arc::new(Entities::new(forge)), &files);
-    let reader = Reader {
+    let (rows, failures) = Reader {
         input: &input,
         pool: &pool,
-
         options,
-    };
-    let (rows, failures) = reader.read(records)?;
+    }
+    .read(records)?;
+    drop(pool);
     let provenance = origins.uses.finish_with(|| checkpoint(options.cancel))?;
     watch.check().map_err(CatalogError::from)?;
     Ok(ObservedShips {
@@ -95,7 +103,7 @@ impl<'source> Reader<'_, 'source> {
         let done = AtomicUsize::new(0);
         let mut rows = Vec::new();
         let mut failures = Vec::new();
-        for batch in records.chunks(rayon::current_num_threads()) {
+        for batch in records.chunks(batch_width()) {
             let trees = prepare_trees(batch, self.options)?;
             dependencies.prepare(
                 trees.iter().filter_map(|tree| tree.as_ref().ok()),
@@ -121,6 +129,10 @@ impl<'source> Reader<'_, 'source> {
                     Err(failure) => failures.push(failure),
                 }
             }
+            self.input
+                .origins()
+                .uses
+                .compact_record_use_batch(|| checkpoint(self.options.cancel))?;
         }
         Ok((rows, failures))
     }

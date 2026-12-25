@@ -12,6 +12,7 @@ pub(crate) mod storage;
 pub use location::SourceLocation;
 pub(crate) use location::{LocationView, Subresource};
 use storage::RetainedLocation;
+pub(crate) use xml_location::PhysicalXmlSite;
 
 use std::cmp::Ordering;
 use std::fmt;

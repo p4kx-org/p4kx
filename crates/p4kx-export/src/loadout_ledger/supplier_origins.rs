@@ -4,7 +4,7 @@
 use p4kx_assembly::{
     Attachment, LoadoutOrigin, LoadoutTargetGuid, LoadoutXmlClassUse, PortNode, PortSource,
 };
-use p4kx_extraction::{FieldOrigin, SourceValue};
+use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceValue};
 
 use super::Capture;
 use crate::build::original_input::OriginalCatalogInput;
@@ -21,7 +21,7 @@ impl Capture<'_> {
     pub(super) fn standalone_supplier_origins(
         &self,
         port: &PortNode,
-        placement: &FieldOrigin,
+        placement: &SharedFieldOrigin,
     ) -> Result<Option<SupplierOrigins>, CatalogError> {
         let Some(supplier) = port.origin() else {
             return Ok(None);
@@ -44,8 +44,8 @@ impl Capture<'_> {
                 SupplierOrigins {
                     file: self
                         .name_sources
-                        .origin_with_origins([&file, placement], true)?,
-                    declaration: placement.clone(),
+                        .origin_with_shared_origins(placement, [&file], true)?,
+                    declaration: self.name_sources.origin_with_shared(placement, &[], true)?,
                 }
             }
             LoadoutOrigin::File(path) => {
@@ -84,7 +84,7 @@ impl Capture<'_> {
         leaf: &AuthoredEntryPath,
         usage: &LoadoutXmlClassUse,
         expected: &str,
-        placement: &FieldOrigin,
+        placement: &SharedFieldOrigin,
     ) -> Result<SupplierOrigins, CatalogError> {
         let operation = leaf
             .xml_operation()
@@ -112,12 +112,12 @@ impl Capture<'_> {
             complete &= known;
         }
         let document = self.name_sources.origin(&selectors, complete);
-        let declaration = self
-            .name_sources
-            .origin_with_origins([&document, placement], true)?;
-        let file = self
-            .name_sources
-            .origin_with_origins([&file, &declaration], true)?;
+        let declaration =
+            self.name_sources
+                .origin_with_shared_origins(placement, [&document], true)?;
+        let file =
+            self.name_sources
+                .origin_with_shared_origins(placement, [&file, &document], true)?;
         Ok(SupplierOrigins { file, declaration })
     }
 }

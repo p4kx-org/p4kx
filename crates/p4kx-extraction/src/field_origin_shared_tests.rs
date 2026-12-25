@@ -9,7 +9,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 use crate::{
     Archive, InputScope, SourceCoordinateOmission, SourceEvidenceError, SourceInput,
-    SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    SourceLocation, SourceScope, SourceUse, SourceUseDescription, SourceUseRole, SourceUses,
+    SourceValue, SourcedValue,
 };
 
 use super::FieldOrigin;
@@ -19,7 +20,8 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 #[path = "field_origin_large_union_tests.rs"]
 mod large_union;
-
+#[path = "field_origin_shared_union_tests.rs"]
+mod shared_union;
 #[path = "field_origin_single_union_tests.rs"]
 mod single_union;
 
@@ -197,6 +199,35 @@ fn a_shared_origin_serializes_the_sorted_unique_union_without_expanding_it() -> 
             .source_uses_refs
             .is_shared_unexpanded(),
         "requesting the borrowed slice expands it on demand"
+    );
+    Ok(())
+}
+
+#[test]
+fn inventory_selection_borrows_ordered_shared_references() -> TestResult {
+    let sources = SourceUses::with_compact_use_refs();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let first = evidence(&scope, "first", SourceUseRole::Selector)?;
+    let middle = evidence(&scope, "middle", SourceUseRole::Payload)?;
+    let last = evidence(&scope, "last", SourceUseRole::Selector)?;
+    let shared = sources.shared_origin(&[last, first], true);
+    let field = sources.origin_with_shared(&shared, &[middle], true)?;
+    let inventory = sources.freeze()?;
+    let selected = inventory.select_uses(field.iter_source_use_refs())?;
+    assert!(
+        field
+            .iter_source_use_refs()
+            .eq(selected.iter_uses().map(SourceUseDescription::id)),
+        "the contributors match the original inventory in identifier order"
+    );
+    assert_eq!(
+        selected.iter_uses().len(),
+        inventory.use_count(),
+        "the shared and local observations all reach the output"
+    );
+    assert!(
+        field.fields.source_uses_refs.is_shared_unexpanded(),
+        "collecting a field's provenance leaves the slice cache empty"
     );
     Ok(())
 }

@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_extraction::{FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceUses};
+use p4kx_extraction::{
+    FieldOrigin, FieldOrigins, FieldPath, SharedFieldOrigin, SourceUseRef, SourceUses,
+};
 
 use super::cargo::cargo_geometry_origin::DimensionsOrigin;
 use super::{
@@ -31,7 +33,7 @@ pub(super) fn retain(
     {
         return Err(conflicting().into());
     }
-    let mut total_cells = vec![cells.membership.clone()];
+    let mut total_cells = Vec::new();
     let mut total_attempts = cells.admission_attempts.clone();
     let mut grid_placements =
         placements
@@ -47,16 +49,14 @@ pub(super) fn retain(
         let (placement, entry, selection) = grid_placements.next().ok_or_else(conflicting)?;
         check_match(grid, mount, entry)?;
         let observed = GridEvidence {
+            uses,
             mount,
             placement,
             selection,
         };
-        if observed.has_descriptor() != grid.source.is_some() {
-            return Err(conflicting().into());
-        }
-        observed.retain(index, uses, fields)?;
+        observed.retain(index, fields)?;
         observed.retain_attempts(index, attempts, &mut total_attempts)?;
-        observed.add_cells_inputs(index < cells.visited, &mut total_cells, uses)?;
+        observed.add_cells_inputs(index < cells.visited, &mut total_cells);
     }
     if grid_placements.next().is_some() {
         return Err(conflicting().into());
@@ -69,39 +69,35 @@ pub(super) fn retain(
                 .extend_from_slice(&total_attempts);
         }
     }
-    fields.insert(
-        FieldPath::parse("/cargo/cells")?,
-        uses.origin_with_origins(&total_cells, true)?,
-    )?;
+    let origin = uses.origin_with_shared_origins(&cells.membership, total_cells, true)?;
+    fields.insert(FieldPath::parse("/cargo/cells")?, origin)?;
     Ok(())
 }
 
 struct GridEvidence<'read> {
+    uses: &'read SourceUses,
     mount: &'read ShipCargoMountSource,
     placement: &'read LoadoutPlacementOrigins,
     selection: &'read FieldOrigin,
 }
 
-impl GridEvidence<'_> {
-    fn retain(
-        &self,
-        index: usize,
-        uses: &SourceUses,
-        fields: &mut FieldOrigins,
-    ) -> Result<(), ShipBaseError> {
+impl<'read> GridEvidence<'read> {
+    fn retain(&self, index: usize, fields: &mut FieldOrigins) -> Result<(), ShipBaseError> {
+        let uses = self.uses;
         let mount = self.mount;
         let guid = mount.attachment().target_guid();
         let container = mount
             .container_origin()
             .ok_or_else(|| CatalogError::from(ExportAccountingError::UnobservedFailure))?;
-        let identity = uses.origin_with_origins(
-            [mount.position().origin(), guid.origin(), self.selection],
-            true,
-        )?;
-        let class = uses.origin_with_origins([&self.placement.class_name, self.selection], true)?;
-        let port = uses.origin_with_origins([&self.placement.port, self.selection], true)?;
-        let container = uses.origin_with_origins([container, self.selection], true)?;
-        let capacity = self.for_container(uses, mount.capacity_scu().origin())?;
+        let position =
+            uses.shared_origin_with_origins([mount.position().origin(), self.selection], true)?;
+        let identity = uses.origin_with_shared_origins(&position, [guid.origin()], true)?;
+        let selection = uses.shared_origin_with_origins([self.selection], true)?;
+        let class =
+            uses.origin_with_shared_origins(&selection, [&self.placement.class_name], true)?;
+        let port = uses.origin_with_shared_origins(&selection, [&self.placement.port], true)?;
+        let container = uses.origin_with_shared_origins(&selection, [container], true)?;
+        let capacity = self.for_container(&position, mount.capacity_scu().origin())?;
         for (field, origin) in [
             ("guid", identity),
             ("className", class),
@@ -111,14 +107,14 @@ impl GridEvidence<'_> {
         ] {
             fields.insert(grid_path(index, field)?, origin)?;
         }
-        self.retain_geometry(index, uses, &capacity, fields)?;
-        self.retain_results(index, uses, &capacity, fields)
+        self.retain_geometry(index, &position, &capacity, fields)?;
+        self.retain_results(index, &position, &capacity, fields)
     }
 
     fn retain_results(
         &self,
         index: usize,
-        uses: &SourceUses,
+        position: &SharedFieldOrigin,
         capacity: &FieldOrigin,
         fields: &mut FieldOrigins,
     ) -> Result<(), ShipBaseError> {
@@ -129,27 +125,33 @@ impl GridEvidence<'_> {
                     ("source/kind", &geometry.capacity_validity),
                     ("source/field", &descriptor.field),
                 ] {
-                    fields.insert(grid_path(index, field)?, self.for_container(uses, origin)?)?;
+                    fields.insert(
+                        grid_path(index, field)?,
+                        self.for_container(position, origin)?,
+                    )?;
                 }
             } else {
                 fields.insert(
                     grid_path(index, "source")?,
-                    self.for_container(uses, &geometry.capacity_validity)?,
+                    self.for_container(position, &geometry.capacity_validity)?,
                 )?;
             }
             let issue = geometry
                 .issue
                 .as_ref()
                 .unwrap_or(&geometry.capacity_validity);
-            fields.insert(grid_path(index, "issue")?, self.for_container(uses, issue)?)?;
+            fields.insert(
+                grid_path(index, "issue")?,
+                self.for_container(position, issue)?,
+            )?;
         } else if let Some(unavailable) = self.mount.unavailable() {
             fields.insert(
                 grid_path(index, "source")?,
-                self.for_container(uses, &unavailable.source)?,
+                self.for_container(position, &unavailable.source)?,
             )?;
             fields.insert(
                 grid_path(index, "issue")?,
-                self.for_container(uses, &unavailable.issue)?,
+                self.for_container(position, &unavailable.issue)?,
             )?;
         } else {
             for field in ["source", "issue"] {
@@ -176,7 +178,7 @@ impl GridEvidence<'_> {
             } else {
                 &["dimensions"]
             };
-        let source: &[&str] = if self.has_descriptor() {
+        let source: &[&str] = if has_descriptor(self.mount) {
             &["source/file", "source/kind", "source/field"]
         } else {
             &["source"]
@@ -223,7 +225,7 @@ impl GridEvidence<'_> {
     fn retain_geometry(
         &self,
         index: usize,
-        uses: &SourceUses,
+        position: &SharedFieldOrigin,
         unavailable: &FieldOrigin,
         fields: &mut FieldOrigins,
     ) -> Result<(), ShipBaseError> {
@@ -235,20 +237,20 @@ impl GridEvidence<'_> {
         };
         fields.insert(
             grid_path(index, "shape")?,
-            self.for_container(uses, &geometry.shape)?,
+            self.for_container(position, &geometry.shape)?,
         )?;
         let cells = match &geometry.dimensions {
             DimensionsOrigin::Open { axes, cells } => {
                 for (axis, origin) in axes.iter().enumerate() {
                     fields.insert(
                         grid_path(index, &format!("dimensions/{axis}"))?,
-                        self.for_container(uses, origin)?,
+                        self.for_container(position, origin)?,
                     )?;
                 }
-                self.for_container(uses, cells)?
+                self.for_container(position, cells)?
             }
             DimensionsOrigin::Unavailable { origin, .. } => {
-                let origin = self.for_container(uses, origin)?;
+                let origin = self.for_container(position, origin)?;
                 fields.insert(grid_path(index, "dimensions")?, origin.clone())?;
                 origin
             }
@@ -257,47 +259,29 @@ impl GridEvidence<'_> {
         Ok(())
     }
 
-    fn add_cells_inputs(
-        &self,
-        consumed: bool,
-        inputs: &mut Vec<FieldOrigin>,
-        uses: &SourceUses,
-    ) -> Result<(), CatalogError> {
+    fn add_cells_inputs(&self, consumed: bool, inputs: &mut Vec<&'read FieldOrigin>) {
         let mount = self.mount;
         let branch = mount.geometry().map_or_else(
             || mount.capacity_scu().origin(),
             |geometry| &geometry.capacity_validity,
         );
-        inputs.push(
-            uses.origin_with_origins([self.selection, mount.storage().origin(), branch], true)?,
-        );
+        inputs.extend([self.selection, mount.storage().origin(), branch]);
         if consumed
             && let Some(geometry) = mount.geometry()
             && let DimensionsOrigin::Open { cells, .. } = &geometry.dimensions
         {
-            inputs.push(cells.clone());
+            inputs.push(cells);
         }
-        Ok(())
-    }
-
-    fn has_descriptor(&self) -> bool {
-        self.mount
-            .geometry()
-            .is_some_and(|geometry| geometry.descriptor.is_some())
     }
 
     fn for_container(
         &self,
-        uses: &SourceUses,
+        position: &SharedFieldOrigin,
         operand: &FieldOrigin,
     ) -> Result<FieldOrigin, CatalogError> {
-        Ok(uses.origin_with_origins(
-            [
-                self.mount.position().origin(),
-                self.mount.storage().origin(),
-                operand,
-                self.selection,
-            ],
+        Ok(self.uses.origin_with_shared_origins(
+            position,
+            [self.mount.storage().origin(), operand],
             true,
         )?)
     }
@@ -305,6 +289,13 @@ impl GridEvidence<'_> {
 
 fn grid_path(index: usize, field: &str) -> Result<FieldPath, ShipBaseError> {
     Ok(FieldPath::parse(&format!("/cargo/grids/{index}/{field}"))?)
+}
+
+#[must_use]
+fn has_descriptor(mount: &ShipCargoMountSource) -> bool {
+    mount
+        .geometry()
+        .is_some_and(|geometry| geometry.descriptor.is_some())
 }
 
 fn check_match(
@@ -318,6 +309,7 @@ fn check_match(
         || entry.guid != Some(grid.guid)
         || mount.attachment().target_guid().value() != Some(&CatalogGuid(grid.guid))
         || mount.storage().value().copied().map(CatalogGuid::get) != grid.container
+        || has_descriptor(mount) != grid.source.is_some()
     {
         return Err(conflicting());
     }

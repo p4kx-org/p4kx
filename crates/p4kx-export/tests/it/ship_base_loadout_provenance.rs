@@ -366,7 +366,12 @@ fn field_uses<'a>(
         "{pointer}"
     );
     assert_eq!(origin["sourceSetComplete"], false, "{pointer}");
-    references(origin)?
+    let references = references(origin)?;
+    assert!(
+        references.is_sorted_by(|left, right| left < right),
+        "source references are distinct and ordered at {pointer}"
+    );
+    references
         .into_iter()
         .map(|reference| {
             uses.get(reference)

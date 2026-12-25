@@ -7,9 +7,12 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::{ArchiveValuesOnly, ShipBaseValues};
 use p4kx_export::{
-    BuiltShipBase, CatalogError, CatalogPhase, CatalogProgress, Filter, ShipBaseOptions, SourceKind,
+    BuiltShipBase, CatalogError, CatalogPhase, CatalogProgress, Filter, ShipBaseError,
+    ShipBaseOptions, SourceKind,
 };
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, EvidenceStatus};
+
+use rayon::ThreadPoolBuilder;
 
 use super::TestResult;
 use crate::ship_base_fixture;
@@ -97,6 +100,35 @@ fn nested_archive_keeps_default_ports_and_xml_includes() -> TestResult {
             }),
         "included XML supplier"
     );
+    Ok(())
+}
+
+#[test]
+fn checked_fleet_cancellation_stops_within_the_active_batch() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(directory.path())?;
+    for (workers, limit) in [(1, 1), (8, 2)] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build()?;
+        let cancel = CancelToken::default();
+        let calls = AtomicUsize::new(0);
+        let stop = |progress: CatalogProgress| {
+            assert_eq!(progress.records_total, 9, "unfiltered fleet");
+            calls.fetch_add(1, Ordering::Relaxed);
+            cancel.cancel();
+        };
+        let mut options = ShipBaseOptions::new(UNIX_EPOCH);
+        options.cancel = Some(&cancel);
+        options.progress = Some(&stop);
+        let result = pool.install(|| p4kx_export::build_ship_base(&archive, &options));
+        assert!(
+            matches!(result, Err(ShipBaseError::Cancelled)),
+            "cancel the checked read in the pool with {workers} workers"
+        );
+        assert!(
+            (1..=limit).contains(&calls.load(Ordering::Relaxed)),
+            "only records in the active batch may complete with {workers} workers"
+        );
+    }
     Ok(())
 }
 

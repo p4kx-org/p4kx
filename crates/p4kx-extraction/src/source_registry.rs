@@ -135,6 +135,11 @@ impl SourceRegistry {
         Self::with_references(identity, UseReferences::batched())
     }
 
+    #[must_use]
+    pub(crate) fn retains_basis(&self, references: &[SourceUseRef]) -> bool {
+        !self.use_references.is_batched() || references.iter().all(|id| self.uses.get(id).is_some())
+    }
+
     pub(crate) fn take_use_batch(&mut self) -> std::io::Result<RegisteredUses> {
         self.use_references.advance_batch()?;
         Ok(std::mem::take(&mut self.uses))

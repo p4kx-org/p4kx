@@ -14,6 +14,9 @@ use super::{TestResult, by_id, references};
 #[path = "ship_base_measurement_provenance.rs"]
 mod measurements;
 
+#[path = "ship_base_threshold_operands.rs"]
+mod operands;
+
 #[test]
 fn standalone_thresholds_preserve_values_and_bind_selected_original_operands() -> TestResult {
     let directory = tempfile::tempdir()?;
@@ -254,9 +257,9 @@ fn assert_part_counts(row: &Value, inventory: &Value, encrypted: bool) -> TestRe
 fn assert_selected_thresholds(row: &Value, inventory: &Value, encrypted: bool) -> TestResult {
     assert_part_counts(row, inventory, encrypted)?;
     let fields = row.get("fieldOrigins").ok_or("field origins")?;
-    for (kind, part, health, damage) in [
-        ("destruction", "hull", 500.0, 250.0),
-        ("detach", "wing", 100.0, 25.0),
+    for (kind, part, health, damage, ratio) in [
+        ("destruction", "hull", 500.0, 250.0, "damageRatioMin"),
+        ("detach", "wing", 100.0, 25.0, "detachRatio"),
     ] {
         let address = format!("/hull/{kind}/0");
         assert_eq!(
@@ -273,6 +276,7 @@ fn assert_selected_thresholds(row: &Value, inventory: &Value, encrypted: bool) -
                 "threshold field {path} follows its own original proof"
             );
         }
+        operands::assert_fields(fields, inventory, &address, ratio)?;
     }
     let destruction = resolve(fields, "/hull/destruction/0/damage", inventory)?;
     assert_attribute(&destruction, r#"name="Unrelated""#, "name", "selector")?;

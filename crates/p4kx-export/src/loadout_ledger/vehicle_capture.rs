@@ -228,7 +228,7 @@ impl Capture<'_> {
             {
                 proof.incomplete();
             }
-            Some(proof.origin(entries.source_uses()))
+            Some(proof.shared(entries.source_uses()))
         } else {
             None
         };

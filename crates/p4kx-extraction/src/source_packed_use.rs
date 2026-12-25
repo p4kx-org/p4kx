@@ -83,6 +83,11 @@ impl ScopeEncryption {
 }
 
 impl PackedSourceUse {
+    #[must_use]
+    pub(crate) fn source(&self) -> &PhysicalSourceRef {
+        &self.source
+    }
+
     pub(crate) const fn has_direct_field(&self) -> bool {
         self.location.has_direct_field()
     }

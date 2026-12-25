@@ -64,10 +64,11 @@ impl Binding<'_, '_> {
             .selected
             .as_ref()
             .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let uses_ratio = ratio.is_some() || threshold.kind() == VehicleThresholdKind::Detach;
         let mut selectors = Contributions::default();
         selectors.add(selected.caller.selection()?);
         self.attribute(health, SourceUseRole::Selector, &mut selectors)?;
-        if ratio.is_some() || threshold.kind() == VehicleThresholdKind::Detach {
+        if uses_ratio {
             self.attribute(ratio, SourceUseRole::Selector, &mut selectors)?;
         }
         for site in threshold.behavior_selectors() {
@@ -81,12 +82,16 @@ impl Binding<'_, '_> {
             .threshold_documents
             .as_ref()
             .ok_or(ExportAccountingError::UnobservedFailure)?;
-        let common = uses.origin_with_origins([documents, &selectors.origin(uses)], true)?;
-        let name = threshold.attribute("name");
-        let part = self.with_operand(&common, name, SourceUseRole::Payload)?;
-        let health = self.with_operand(&common, health, SourceUseRole::Conversion)?;
-        let damage = if ratio.is_some() || threshold.kind() == VehicleThresholdKind::Detach {
-            self.with_operand(&health, ratio, SourceUseRole::Conversion)?
+        let origin = selectors.origin_with_shared(uses, documents)?;
+        let part = selectors.branch(|inputs| {
+            self.attribute(threshold.attribute("name"), SourceUseRole::Payload, inputs)?;
+            Ok::<_, CatalogError>(inputs.origin_with_shared(uses, documents)?)
+        })?;
+        self.attribute(health, SourceUseRole::Conversion, &mut selectors)?;
+        let health = selectors.origin_with_shared(uses, documents)?;
+        let damage = if uses_ratio {
+            self.attribute(ratio, SourceUseRole::Conversion, &mut selectors)?;
+            selectors.origin_with_shared(uses, documents)?
         } else {
             health.clone()
         };
@@ -94,7 +99,7 @@ impl Binding<'_, '_> {
             part,
             health,
             damage,
-            origin: common,
+            origin,
         })
     }
 }
