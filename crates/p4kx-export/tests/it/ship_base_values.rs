@@ -104,6 +104,29 @@ fn nested_archive_keeps_default_ports_and_xml_includes() -> TestResult {
 }
 
 #[test]
+fn checked_fleet_reuses_guid_paths_across_batches() -> TestResult {
+    use std::ptr;
+
+    let directory = tempfile::tempdir()?;
+    let archive = open(directory.path())?;
+    let checked = p4kx_export::build_ship_base(&archive, &ShipBaseOptions::new(UNIX_EPOCH))?;
+    assert_eq!(checked.ships().len(), 9, "multiple reader batches");
+    let mut paths = checked.rows_with_evidence().map(|(_, evidence)| {
+        evidence
+            .field_origins()
+            .iter()
+            .find(|(path, _)| path.as_str() == "/guid")
+            .map(|(path, _)| path)
+            .ok_or("missing ship GUID path")
+    });
+    let first = paths.next().ok_or("first ship")??;
+    for path in paths {
+        assert!(ptr::eq(first, path?), "one GUID key per checked fleet");
+    }
+    Ok(())
+}
+
+#[test]
 fn checked_fleet_cancellation_stops_within_the_active_batch() -> TestResult {
     let directory = tempfile::tempdir()?;
     let archive = open(directory.path())?;

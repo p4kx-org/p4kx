@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use p4kx_extraction::{
-    FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceUses, SourceValueState, SourcedValue,
+    FieldOrigin, FieldOrigins, FieldPath, FieldPathPool, SourceUseRef, SourceUses,
+    SourceValueState, SourcedValue,
 };
 use serde::Serialize;
 
@@ -160,6 +161,10 @@ impl ShipBaseEvidence {
             uses.verify_attempted_uses(attempts)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn compact_paths(&mut self, pool: &mut FieldPathPool) {
+        pool.compact(&mut self.field_origins);
     }
 
     /// Returns the original physical position within the originating Build.

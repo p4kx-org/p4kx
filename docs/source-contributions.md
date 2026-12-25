@@ -274,6 +274,15 @@ plain inputs; other unproved cases remain null. A complete empty contributor set
 valid for a literal tool value. Origin descriptions do not change payload state,
 game-text protection, key health or selection completeness.
 
+Rust callers retaining many records can create one `FieldPathPool::default()`
+per projection and pass each completed map to `pool.compact(&mut fields)`.
+The checked standalone ship builder does this across reader batches. Equal
+pointers share storage while each row keeps its own origins. Dropping the pool
+releases its index and leaves the maps usable. Compaction preserves iteration
+order, exact lookup and serialized output. Repeated compaction has no effect.
+Inserting a new path into a compacted map can move later entries in the row.
+Reader limits still charge every field and its full path.
+
 The owning schemas and metadata reader enforce the same correlations. References
 are distinct nonempty strings. False requires a complete set; a complete empty set
 requires false, and an incomplete empty set requires null. True always needs an
