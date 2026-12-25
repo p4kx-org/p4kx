@@ -7,7 +7,7 @@ use crate::format_error::FormatError;
 pub(crate) use crate::entry_count_limit::check_entry_count;
 use crate::issue::Directory;
 use crate::source::Source;
-use crate::{Checksum, central_directory, directory_v2, end_records, recovery};
+use crate::{central_directory, directory_v2, end_records, entry, recovery};
 
 const LAYOUT_MARKER_LEN: usize = 6;
 const LAYOUT_MAGIC: [u8; 4] = *b"Jiji";
@@ -85,11 +85,7 @@ fn read_v1_directory(
         ArchiveMetadata::zip(source.len(), &location.metadata),
     )?;
     if !location.zip64 {
-        for entry in &mut directory.entries {
-            if let Some(value) = entry.crc32c() {
-                entry.checksum = Checksum::Crc32(value);
-            }
-        }
+        entry::use_zip_crc(&mut directory.entries);
     }
     Ok(directory)
 }

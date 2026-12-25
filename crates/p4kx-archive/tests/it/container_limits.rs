@@ -128,10 +128,10 @@ fn too_many_entries_are_refused_before_the_directory_is_read() -> TestResult {
 fn only_plain_zip_containers_carry_the_crc_32() -> TestResult {
     let dir = tempfile::tempdir()?;
     let zip64 = ArchiveBuilder::new()
-        .entry(TestEntry::stored("a.txt", "abc"))
+        .entry(TestEntry::stored("a.txt", "abc").with_sha256())
         .build();
     let v2 = ArchiveBuilder::v2()
-        .entry(TestEntry::stored("a.txt", "abc"))
+        .entry(TestEntry::stored("a.txt", "abc").with_sha256())
         .build();
     let plain = TestContainer::new()
         .entry(TestEntry::stored("a.txt", "abc"))
@@ -150,10 +150,21 @@ fn only_plain_zip_containers_carry_the_crc_32() -> TestResult {
         ("Data\\plain.socpak", Checksum::Crc32(0x3524_41C2)),
     ] {
         let opened = archive.open_container(entry(&archive, container)?)?;
+        let inner = entry(&opened, "a.txt")?;
         assert_eq!(
-            entry(&opened, "a.txt")?.checksum(),
+            inner.checksum(),
             expected,
             "{container}: CRC-32C or CRC-32 of abc"
+        );
+        if let Checksum::Crc32c(value) = expected {
+            assert_eq!(inner.crc32c(), Some(value), "decoded CRC in {container}");
+            assert!(inner.sha256().is_some(), "stored digest in {container}");
+        } else {
+            assert_eq!(inner.crc32c(), None, "plain ZIP uses a different CRC");
+        }
+        assert!(
+            format!("{inner:?}").contains(&format!("checksum: {expected:?}")),
+            "Entry diagnostics identify the directory CRC in {container}"
         );
     }
     Ok(())

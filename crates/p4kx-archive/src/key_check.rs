@@ -63,7 +63,7 @@ pub(crate) fn verify(source: &Source, entries: &[Entry], key: &ArchiveKey) -> Ve
     }
     match candidates.first() {
         Some(first) if !unreadable => Verdict::Wrong {
-            entry: first.path.clone(),
+            entry: first.path().to_owned(),
         },
         _ => Verdict::Unchecked,
     }

@@ -149,7 +149,7 @@ fn open_with<'a>(
         (true, Some(key)) => Some(key),
         (true, None) => {
             return Err(FormatError::KeyRequired {
-                entry: entry.path.clone(),
+                entry: entry.path().to_owned(),
             });
         }
         (false, _) => None,

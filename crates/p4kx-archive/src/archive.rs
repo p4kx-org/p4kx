@@ -143,7 +143,7 @@ impl Archive {
     pub fn open_container(&self, entry: &Entry) -> Result<Self, ArchiveError> {
         let mut location = OsString::from(self.location.as_os_str());
         location.push(MAIN_SEPARATOR_STR);
-        location.push(&entry.path);
+        location.push(entry.path());
         let location = PathBuf::from(location);
         let container = self.key_for(entry).and_then(|key| {
             self.read_container(entry, key.as_ref())
@@ -180,7 +180,7 @@ impl Archive {
             }),
             Err(error) => Err(ArchiveError::Container {
                 path: self.location.clone(),
-                entry: entry.path.clone(),
+                entry: entry.path().to_owned(),
                 source: Box::new(error),
             }),
         }

@@ -144,7 +144,7 @@ fn check_disjoint(
         // Header pairing needs the original central name before separator conversion.
         let data_offset = entry_extent::admit(source, entry, directory)?;
         if entry.path.contains('/') {
-            entry.path = entry.path.replace('/', "\\");
+            entry.path = entry.path.replace('/', "\\").into_boxed_str();
         }
         ranges.push((entry.data_offset, data_offset + entry.compressed_size));
     }

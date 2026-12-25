@@ -7,14 +7,14 @@ use crate::archive_metadata::ArchiveMetadata;
 use crate::encryption_declarations::{
     ENCRYPTION_BLOCK_LEN, EncryptionDeclarationsBuilder, StoredEncryptionDeclaration,
 };
-use crate::entry::stated_sha256;
+use crate::entry::{EntryCrc, stated_sha256};
 use crate::extra_block_header::ExtraBlockHeader;
 use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog, decode_path};
 use crate::metadata_range::MetadataRange;
 use crate::recovery_data_outside_file::{Zip64BoundOffsets, ZipBoundWords};
 use crate::{
-    Checksum, Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata, ObservedHashBlockSize,
+    Compression, DosTimestamp, Entry, EntryIssue, EntryMetadata, ObservedHashBlockSize,
     ZipHeaderMetadata,
 };
 
@@ -138,7 +138,7 @@ fn parse_entry_parts<'a>(
     let offset = reader.offset();
     let fixed = read_fixed_fields(reader, offset)?;
     let name = reader.read_bytes(fixed.name_len)?;
-    let path = decode_path(name, index, log).into_owned();
+    let path: Box<str> = decode_path(name, index, log).into();
     let extra_offset = reader.offset();
     let extra = reader.read_bytes(fixed.extra_len)?;
     let extra_len = extra.len() as u64;
@@ -162,7 +162,7 @@ fn parse_entry_parts<'a>(
         path,
         compressed_size: extra.compressed_size,
         uncompressed_size: extra.uncompressed_size,
-        checksum: Checksum::Crc32c(fixed.crc32c),
+        checksum: EntryCrc::Crc32c(fixed.crc32c),
         sha256: extra.sha256,
         sha256_checked: true,
         data_offset: extra.local_header_offset,
