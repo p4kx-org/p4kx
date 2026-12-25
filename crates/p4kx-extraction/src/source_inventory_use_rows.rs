@@ -4,7 +4,7 @@
 use std::borrow::{Borrow, Cow};
 use std::collections::btree_map;
 use std::fmt::{self, Debug, Formatter};
-use std::iter::Peekable;
+use std::iter::{self, Peekable};
 use std::slice;
 use std::sync::{Arc, OnceLock};
 
@@ -13,6 +13,29 @@ use serde::{Serialize, Serializer};
 use crate::source_packed_use::{PackedSourceUse, PackedUseTree};
 use crate::source_use::SourceUseDescription;
 
+pub(super) const ROWS_PER_PAGE: usize = 64;
+
+pub(super) type PackedRow<'inventory> = (&'inventory Arc<str>, &'inventory PackedSourceUse);
+type UsePage = OnceLock<Box<[SourceUseDescription]>>;
+pub(super) type UsePages = OnceLock<Box<[UsePage]>>;
+
+pub(super) fn page(pages: &UsePages, total: usize, offset: usize) -> Option<&UsePage> {
+    if offset >= total {
+        return None;
+    }
+    let pages = pages.get_or_init(|| {
+        iter::repeat_with(UsePage::new)
+            .take(total.div_ceil(ROWS_PER_PAGE))
+            .collect()
+    });
+    pages.get(offset / ROWS_PER_PAGE)
+}
+
+#[must_use]
+pub(super) fn restore((id, row): PackedRow<'_>) -> SourceUseDescription {
+    row.restore(id)
+}
+
 /// Sorted use rows with lazily expanded borrowed views.
 #[derive(Clone)]
 pub(super) struct FrozenUseRows(Arc<UseRows>);
@@ -20,7 +43,7 @@ pub(super) struct FrozenUseRows(Arc<UseRows>);
 struct UseRows {
     live: Vec<Arc<SourceUseDescription>>,
     packed: PackedUseRows,
-    expanded: OnceLock<Vec<SourceUseDescription>>,
+    expanded: UsePages,
     contiguous: OnceLock<Vec<SourceUseDescription>>,
 }
 
@@ -57,13 +80,14 @@ impl PackedUseRows {
     }
 }
 
+#[derive(Clone)]
 enum PackedUseIter<'a> {
     Snapshot(slice::Iter<'a, (Arc<str>, PackedSourceUse)>),
     Sealed(btree_map::Iter<'a, Arc<str>, PackedSourceUse>),
 }
 
 impl<'a> Iterator for PackedUseIter<'a> {
-    type Item = (&'a Arc<str>, &'a PackedSourceUse);
+    type Item = PackedRow<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
@@ -97,15 +121,19 @@ impl FrozenUseRows {
         }))
     }
 
+    #[cfg(test)]
+    #[must_use]
+    pub(super) fn cached_pages(&self) -> &UsePages {
+        &self.0.expanded
+    }
+
     pub(super) fn iter(&self) -> impl ExactSizeIterator<Item = &SourceUseDescription> {
-        let expanded = self.0.expanded.get_or_init(|| {
-            self.0
-                .packed
-                .iter()
-                .map(|(id, row)| row.restore(id))
-                .collect()
-        });
-        merge(self.0.live.iter().map(Arc::as_ref), expanded.iter())
+        InventoryUseIter {
+            rows: &self.0,
+            live: &self.0.live,
+            packed: self.0.packed.iter().peekable(),
+            current: &[],
+        }
     }
 
     #[must_use]
@@ -135,12 +163,97 @@ impl FrozenUseRows {
 
     pub(super) fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
         let live = self.0.live.iter().map(|row| Cow::Borrowed(row.as_ref()));
-        let packed = self
-            .0
-            .packed
-            .iter()
-            .map(|(id, row)| Cow::Owned(row.restore(id)));
+        let packed = self.0.packed.iter().map(restore).map(Cow::Owned);
         merge(live, packed)
+    }
+}
+
+struct InventoryUseIter<'inventory> {
+    rows: &'inventory UseRows,
+    live: &'inventory [Arc<SourceUseDescription>],
+    packed: Peekable<PackedUseIter<'inventory>>,
+    current: &'inventory [SourceUseDescription],
+}
+
+impl<'inventory> InventoryUseIter<'inventory> {
+    fn next_page(&mut self) -> Option<&'inventory [SourceUseDescription]> {
+        let total = self.rows.packed.len();
+        let slot = page(&self.rows.expanded, total, total - self.packed.len())?;
+        let mut chunk = self.packed.by_ref().take(ROWS_PER_PAGE);
+        let rows = slot.get_or_init(|| chunk.by_ref().map(restore).collect());
+        // A cache hit leaves the raw cursor at the start of this page.
+        if let Some(last) = chunk.len().checked_sub(1) {
+            chunk.nth(last)?;
+        }
+        Some(rows)
+    }
+}
+
+impl<'inventory> Iterator for InventoryUseIter<'inventory> {
+    type Item = &'inventory SourceUseDescription;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(live) = self.live.first() {
+            let packed_id = match self.current.first() {
+                Some(row) => Some(row.id().as_str()),
+                None => self.packed.peek().map(|(id, _)| id.as_ref()),
+            };
+            if packed_id.is_none_or(|id| live.id().as_str() <= id) {
+                return self.live.split_off_first().map(Arc::as_ref);
+            }
+        }
+        if self.current.is_empty() {
+            self.current = self.next_page()?;
+        }
+        self.current.split_off_first()
+    }
+
+    fn nth(&mut self, mut n: usize) -> Option<Self::Item> {
+        while n > 0 && !self.current.is_empty() {
+            self.next()?;
+            n -= 1;
+        }
+        loop {
+            let count = self.packed.len().min(ROWS_PER_PAGE);
+            if count == 0 || count > n {
+                break;
+            }
+            // The final packed identifier bounds the live rows interleaved with this page.
+            let mut after = self.packed.clone();
+            let (last, _) = after.nth(count - 1)?;
+            let live = self
+                .live
+                .partition_point(|row| row.id().as_str() <= last.as_ref());
+            if count + live > n {
+                break;
+            }
+            self.live.split_off(..live)?;
+            self.packed = after;
+            n -= count + live;
+        }
+        for _ in 0..n {
+            self.next()?;
+        }
+        self.next()
+    }
+
+    fn last(mut self) -> Option<Self::Item> {
+        self.nth(self.len().checked_sub(1)?)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let length = self.len();
+        (length, Some(length))
+    }
+
+    fn count(self) -> usize {
+        self.len()
+    }
+}
+
+impl ExactSizeIterator for InventoryUseIter<'_> {
+    fn len(&self) -> usize {
+        self.live.len() + self.current.len() + self.packed.len()
     }
 }
 

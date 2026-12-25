@@ -349,8 +349,9 @@ impl SourceInventory {
         self.uses.as_slice()
     }
 
-    /// Borrows the observed uses in stable identifier order, caching restored packed rows.
-    /// Use [`Self::visit_uses`] when references need only last for one callback.
+    /// Borrows observed uses in identifier order, restoring packed rows a page at a time.
+    /// `nth` skips whole pages but may cache a page to reach an interleaved live row.
+    /// A full traversal caches every packed row. Use [`Self::visit_uses`] for transient borrows.
     pub fn iter_uses(&self) -> impl ExactSizeIterator<Item = &SourceUseDescription> {
         self.uses.iter()
     }
