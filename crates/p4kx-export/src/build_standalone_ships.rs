@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{
@@ -20,9 +20,7 @@ use crate::playability_rules::{Evidence, ShipDependencies};
 use crate::record_observation::RecordObservation;
 use crate::ship_base::{ShipBase, ShipBaseError, ShipBaseEvidence, ShipBaseOptions};
 use crate::ship_pool::ShipPool;
-use crate::{
-    CatalogError, CatalogFailure, CatalogPhase, CatalogProgress, ExportAccountingError, Kind,
-};
+use crate::{CatalogError, CatalogFailure, ExportAccountingError, Kind};
 
 #[cfg(test)]
 #[path = "build_standalone_ships_tests.rs"]
@@ -113,14 +111,7 @@ impl<'source> Reader<'_, 'source> {
                         Ok(tree) => self.read_owner(record, &tree, evidence),
                         Err(failure) => Ok(Err(failure)),
                     };
-                    let finished = done.fetch_add(1, Ordering::Relaxed).saturating_add(1);
-                    if let Some(progress) = self.options.progress {
-                        progress(CatalogProgress {
-                            phase: CatalogPhase::Records,
-                            records_done: finished,
-                            records_total: records.len(),
-                        });
-                    }
+                    self.options.record_done(&done, records.len());
                     result
                 })
                 .collect();

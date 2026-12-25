@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use p4kx_dataforge::DataForge;
+use p4kx_dataforge::{DataForge, Record};
 
-use crate::entities::{self, is_entity};
+use crate::entities;
 use crate::resolver::LoadoutResolver;
 use crate::spec::EntitySpec;
 
@@ -16,20 +16,23 @@ pub(crate) enum VehicleRetention {
     Owner,
 }
 
-pub(crate) struct FleetVehicleClasses {
+#[derive(Debug)]
+pub(crate) struct UnprefixedVehicleClasses {
     unique: HashMap<Box<str>, Option<u32>>,
 }
 
-impl FleetVehicleClasses {
-    fn read(forge: &DataForge<'_>) -> Self {
+impl UnprefixedVehicleClasses {
+    pub(crate) fn read(forge: &DataForge<'_>) -> Self {
         let mut unique = HashMap::new();
-        for record in forge.records().filter(is_entity) {
+        let records = forge.records().filter(entities::is_entity);
+        for record in records {
             let Ok(name) = record.name() else {
                 continue;
             };
-            let key = vehicle_cache_class(name)
-                .to_ascii_lowercase()
-                .into_boxed_str();
+            if entities::class_name_of(name).is_some() {
+                continue;
+            }
+            let key = name.to_ascii_lowercase().into_boxed_str();
             match unique.entry(key) {
                 Entry::Vacant(first) => {
                     first.insert(Some(record.index()));
@@ -42,8 +45,12 @@ impl FleetVehicleClasses {
         Self { unique }
     }
 
-    pub(crate) fn is_unique(&self, index: u32, cache_class: &str) -> bool {
-        matches!(self.unique.get(cache_class), Some(Some(only)) if *only == index)
+    pub(crate) fn is_unique(&self, index: u32, cache_class: &str, prefixed: &[Record<'_>]) -> bool {
+        match (self.unique.get(cache_class), prefixed) {
+            (None, [only]) => only.index() == index,
+            (Some(Some(only)), []) => *only == index,
+            _ => false,
+        }
     }
 }
 
@@ -56,8 +63,8 @@ impl LoadoutResolver<'_> {
     /// Supply each physical root at most once and stop resolution at docked vehicles.
     #[doc(hidden)]
     #[must_use]
-    pub fn retiring_single_use_fleet_vehicles(mut self) -> Self {
-        self.fleet_vehicle_classes = Some(FleetVehicleClasses::read(self.entities.forge()));
+    pub const fn retiring_single_use_fleet_vehicles(mut self) -> Self {
+        self.root_vehicle_retention = VehicleRetention::Owner;
         self
     }
 
@@ -67,7 +74,7 @@ impl LoadoutResolver<'_> {
         is_root: bool,
     ) -> VehicleRetention {
         if self.stop_at_docked && is_root && spec.docked_vehicle {
-            VehicleRetention::Owner
+            self.root_vehicle_retention
         } else {
             VehicleRetention::Resolver
         }

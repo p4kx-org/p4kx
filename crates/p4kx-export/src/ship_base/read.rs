@@ -21,7 +21,7 @@ use super::model::{
 use crate::Kind;
 use crate::digest::Digest;
 use crate::paint_port::VehiclePorts;
-use crate::record_fields::{class_name, component, integer, number, structure, text};
+use crate::record_fields::{class_name, component, integer, structure, text};
 use crate::selection::{Exosuit, exosuit_control_supported, starts_with_folder};
 use crate::{CatalogFailure, CatalogReadFailure};
 
@@ -30,6 +30,29 @@ pub(crate) use aggregate::{PhysicalMeasurements, VehicleMeasurements};
 pub(crate) struct VehicleReadParts {
     pub(crate) totals: VehicleTotals,
     pub(crate) paint_ports: Option<VehiclePorts>,
+}
+
+pub(crate) struct ResolvedBase {
+    base: ShipBase,
+    node: EntityNode,
+    paint_ports: Option<VehiclePorts>,
+}
+
+impl ResolvedBase {
+    pub(crate) fn into_catalog(self, tree: &RecordTree<'_>) -> ShipRead {
+        let implementation = self
+            .node
+            .vehicle()
+            .and_then(|vehicle| vehicle.complete_structure_digest().ok())
+            .map(Digest::from_bytes);
+        ShipRead {
+            base: self.base,
+            implementation,
+            paint_ports: self
+                .paint_ports
+                .unwrap_or_else(|| read_paint_ports(tree, &self.node)),
+        }
+    }
 }
 
 const SIZE_FIELD: &str = "Components/SAttachableComponentParams/AttachDef/Size";
@@ -79,37 +102,30 @@ impl<'f> ShipReader<'f> {
         record: &Record<'f>,
         tree: &RecordTree<'f>,
     ) -> Result<ShipBase, CatalogFailure> {
-        self.read_with_digest(record, tree)
+        self.read_plain(record, tree)
             .map(|read| read.base)
             .map_err(CatalogReadFailure::into_interpreted)
     }
 
-    /// As [`read_tree`](Self::read_tree), with the digest of the vehicle implementation.
-    pub(crate) fn read_with_digest(
+    pub(crate) fn read_plain(
         &mut self,
         record: &Record<'f>,
         tree: &RecordTree<'f>,
-    ) -> Result<ShipRead, CatalogReadFailure<'f>> {
-        self.read_with_digest_using(
+    ) -> Result<ResolvedBase, CatalogReadFailure<'f>> {
+        self.read_using(
             record,
             tree,
             |vehicle| VehicleReadParts {
                 totals: vehicle.totals(),
                 paint_ports: None,
             },
-            || {
-                let physics = structure(
-                    component(tree, "SEntityPhysicsControllerParams"),
-                    "PhysType",
-                );
-                number(physics, "Mass")
-            },
+            || aggregate::physics_mass(tree),
             None,
             ShipLoadoutRead::Base(None),
         )
     }
 
-    pub(crate) fn read_with_digest_using(
+    pub(crate) fn read_using(
         &mut self,
         record: &Record<'f>,
         tree: &RecordTree<'f>,
@@ -117,7 +133,7 @@ impl<'f> ShipReader<'f> {
         physics_mass: impl FnOnce() -> Option<f32>,
         cargo_observation: Option<&mut Observation<'_, 'f>>,
         mut loadout_read: ShipLoadoutRead<'_, '_, 'f>,
-    ) -> Result<ShipRead, CatalogReadFailure<'f>> {
+    ) -> Result<ResolvedBase, CatalogReadFailure<'f>> {
         let node = self
             .resolver
             .resolve_tree(record, tree)
@@ -141,9 +157,6 @@ impl<'f> ShipReader<'f> {
         if let ShipLoadoutRead::Base(Some(capture)) = &mut loadout_read {
             capture.observe(&node, &entries);
         }
-        let digest = vehicle
-            .and_then(|vehicle| vehicle.complete_structure_digest().ok())
-            .map(Digest::from_bytes);
         let base = ShipBase {
             guid: record.guid(),
             class_name: class_name(tree).to_owned(),
@@ -159,13 +172,10 @@ impl<'f> ShipReader<'f> {
             loadout: loadout_read.placements(&entries),
             issues,
         };
-        let paint_ports = vehicle_read
-            .and_then(|read| read.paint_ports)
-            .unwrap_or_else(|| read_paint_ports(tree, &node));
-        Ok(ShipRead {
+        Ok(ResolvedBase {
             base,
-            implementation: digest,
-            paint_ports,
+            node,
+            paint_ports: vehicle_read.and_then(|read| read.paint_ports),
         })
     }
 

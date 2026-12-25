@@ -7,6 +7,8 @@ use p4kx_extraction::{
     SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue,
 };
 
+#[cfg(test)]
+use super::super::health_entry_metadata::count_optional_observation;
 use super::{AuthoredEntryPath, FileGraph};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{EntryCapture, EntryFrame, OriginalDatum, RecordSubject};
@@ -343,6 +345,8 @@ impl VehicleXmlInputs {
         role: SourceUseRole,
     ) -> Result<OriginalDatum<()>, CatalogError> {
         let original = self.payload.at(Self::payload_location(location), role)?;
+        #[cfg(test)]
+        count_optional_observation(role);
         Ok(OriginalDatum::observed(
             SourceValue::Present(()),
             vec![path, original],
@@ -370,6 +374,8 @@ impl VehicleXmlInputs {
             SourceValue::Present(()),
             location.is_some(),
         )?;
+        #[cfg(test)]
+        count_optional_observation(role);
         Ok(sources.origin_with_origins([path.origin(), original.origin()], true)?)
     }
 

@@ -149,11 +149,11 @@ pub mod ship_source_values;
 pub mod slot_owner;
 mod slot_values;
 pub(super) mod values_only;
+pub use crate::ship_base::{ShipBaseValue, ShipBaseValues};
 pub use values_only::{
     ArchiveValuesOnly, ClientProfileValues, OwnedRecordValues, RecordValues, ValueSelection,
     ValuesOnly,
 };
-
 #[path = "starmap_placement_query.rs"]
 pub mod starmap;
 #[path = "starmap_name_owner_scan.rs"]

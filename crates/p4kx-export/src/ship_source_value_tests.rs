@@ -4,10 +4,10 @@
 use super::fixture::{self, Fault, TestResult};
 use crate::catalog_queries::ship_source_values::ShipSourceValue;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    ArchiveValuesOnly, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use crate::resource_number::ResourceNumber;
-use crate::{CatalogError, MassBasis};
+use crate::{CatalogError, MassBasis, ShipBaseOptions};
 use p4kx_extraction::{
     Archive, CancelToken, EvidenceMode, EvidenceStatus, Language, SourceValueState,
 };
@@ -17,6 +17,7 @@ use p4kx_testkit::{
 };
 use std::error::Error;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 #[test]
 fn source_values_preserve_aliases_and_insurance_without_leaking_into_checked_queries() -> TestResult
@@ -224,6 +225,7 @@ fn physics_fallback_checks_the_declared_family() -> TestResult {
         .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
+    check_base_physics(&archive)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
@@ -241,6 +243,28 @@ fn physics_fallback_checks_the_declared_family() -> TestResult {
             Ok(())
         },
     )??;
+    Ok(())
+}
+
+fn check_base_physics(archive: &Archive) -> TestResult {
+    let options = ShipBaseOptions::new(UNIX_EPOCH);
+    let values = ArchiveValuesOnly::new(archive).read_ship_base(&options)?;
+    let checked = crate::build_ship_base(archive, &options)?;
+    let [valid, foreign] = values.rows.as_slice() else {
+        return Err("both physical owners".into());
+    };
+    let mass = valid.base.mass.as_ref().ok_or("derived physics fallback")?;
+    assert_eq!(
+        mass.kg.to_bits(),
+        25.0_f64.to_bits(),
+        "valid derived pointer"
+    );
+    assert!(
+        foreign.base.mass.is_none(),
+        "unrelated PhysType cannot supply mass"
+    );
+    let actual = values.rows.iter().map(|row| &row.base);
+    assert!(actual.eq(checked.ships()), "checked base parity");
     Ok(())
 }
 

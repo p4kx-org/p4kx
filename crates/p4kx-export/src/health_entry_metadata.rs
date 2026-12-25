@@ -26,7 +26,7 @@ impl EntryCapture<'_> {
 }
 
 #[cfg(test)]
-fn count_optional_observation(role: SourceUseRole) {
+pub(super) fn count_optional_observation(role: SourceUseRole) {
     if role != SourceUseRole::Attempted {
         OPTIONAL_OBSERVATIONS.update(|count| count + 1);
     }
