@@ -5,7 +5,7 @@ use crate::source_inventory::PhysicalSourceRef;
 use crate::source_use::{InputScope, LocationView, SourceLocation, SourceUseRole};
 use crate::source_use_ref_encoding;
 
-use super::RetainedLocation;
+use super::{LocationStorage, RetainedLocation};
 
 #[test]
 fn packed_dataforge_locations_keep_their_original_wire_coordinates()
@@ -37,7 +37,16 @@ fn packed_dataforge_locations_keep_their_original_wire_coordinates()
         );
         let retained = RetainedLocation::new(location.clone(), Some(&id), None);
         let packed = retained.pack_dataforge().ok_or("packed DataForge slot")?;
-        let restored = packed.retain(&id);
+        let restored = packed.retain(&id, LocationStorage::Deferred);
+        let inline = packed.retain(&id, LocationStorage::Inline);
+        assert_eq!(inline, retained, "inline and compact coordinates agree");
+        assert_eq!(restored, inline, "coordinate equality is symmetric");
+        assert_eq!(inline.original(), &location, "exact inline coordinate");
+        assert_eq!(
+            serde_json::to_vec(&inline)?,
+            serde_json::to_vec(&restored)?,
+            "inline and deferred coordinates serialize identically",
+        );
         assert_eq!(restored, retained, "the stored coordinate round trips");
         assert_eq!(
             serde_json::to_vec(&restored)?,

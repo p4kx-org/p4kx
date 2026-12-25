@@ -27,26 +27,17 @@ use crate::projection_schema;
 use crate::source_inventory::{PhysicalSourceRef, SourceEncryptionState};
 
 /// A document-local source-use identifier, independent of addresses or pointer values.
-#[derive(Clone, Serialize, JsonSchema)]
-#[serde(transparent)]
-pub struct SourceUseRef(#[schemars(with = "String")] ReferenceText);
+#[derive(Clone, JsonSchema)]
+#[schemars(transparent)]
+pub struct SourceUseRef(#[schemars(with = "String")] Arc<ReferenceText>);
 
-#[derive(Clone)]
+// Packed coordinates keep the original text allocation as proof of capture identity.
 enum ReferenceText {
     Registered(Arc<str>),
     Decoded(Box<str>),
 }
 
-impl ReferenceText {
-    fn as_str(&self) -> &str {
-        match self {
-            Self::Registered(text) => text,
-            Self::Decoded(text) => text,
-        }
-    }
-}
-
-impl Serialize for ReferenceText {
+impl Serialize for SourceUseRef {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
@@ -57,40 +48,41 @@ impl SourceUseRef {
         Self::from_registered(text.into())
     }
 
-    pub(crate) const fn from_registered(text: Arc<str>) -> Self {
-        Self(ReferenceText::Registered(text))
+    #[must_use]
+    pub(crate) fn from_registered(text: Arc<str>) -> Self {
+        Self(Arc::new(ReferenceText::Registered(text)))
     }
 
-    pub(crate) const fn registered_text(&self) -> Option<&Arc<str>> {
-        match &self.0 {
+    #[must_use]
+    pub(crate) fn reuse_registered(scratch: &mut Option<Self>, text: Arc<str>) -> Self {
+        // A visitor can retain a clone of the ID or its enclosing description.
+        if let Some(id) = scratch
+            && let Some(ReferenceText::Registered(previous)) = Arc::get_mut(&mut id.0)
+        {
+            *previous = text;
+            return id.clone();
+        }
+        scratch.insert(Self::from_registered(text)).clone()
+    }
+
+    pub(crate) fn registered_text(&self) -> Option<&Arc<str>> {
+        match self.0.as_ref() {
             ReferenceText::Registered(text) => Some(text),
             ReferenceText::Decoded(_) => None,
         }
     }
 
-    pub(crate) const fn decoded(text: Box<str>) -> Self {
-        Self(ReferenceText::Decoded(text))
+    #[must_use]
+    pub(crate) fn decoded(text: Box<str>) -> Self {
+        Self(Arc::new(ReferenceText::Decoded(text)))
     }
 
     /// Returns the stable document-local reference text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-/// A borrowed origin ID from a use description or a registration key.
-#[derive(Clone, Copy)]
-pub(crate) enum OriginUseId<'a> {
-    Description(&'a SourceUseRef),
-    Registered(&'a Arc<str>),
-}
-
-impl OriginUseId<'_> {
-    pub(crate) fn retain(self) -> SourceUseRef {
-        match self {
-            Self::Description(reference) => reference.clone(),
-            Self::Registered(text) => SourceUseRef::from_registered(Arc::clone(text)),
+        match self.0.as_ref() {
+            ReferenceText::Registered(text) => text,
+            ReferenceText::Decoded(text) => text,
         }
     }
 }
@@ -264,7 +256,7 @@ impl SourceUseDescription {
 
     /// Returns the retained source coordinate or its explicit omission.
     ///
-    /// A compact coordinate materializes its owned view on the first call.
+    /// Deferred coordinates materialize on first access. Cached selection pages own theirs.
     #[must_use]
     pub fn location(&self) -> &SourceLocation {
         self.location.original()

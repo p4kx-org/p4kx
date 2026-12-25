@@ -83,7 +83,10 @@ the first error stops the visit. Use `iter_uses` when you need longer-lived borr
 Creating the iterator, checking its length or counting the remaining rows restores
 no rows. Reading a packed row caches its page for the lifetime of the inventory or
 selection. Repeated and concurrent traversals borrow the same descriptions.
-A full traversal caches every packed row.
+A full traversal caches every packed row. A selection keeps one verified handle
+per distinct packed observation. Its cached pages own the coordinates inline,
+so reading a page can allocate coordinate text even when the caller inspects only
+identifiers. The streaming visitor leaves these pages unallocated.
 
 On a full inventory, `nth` skips complete packed pages without restoring them.
 If the requested live row falls between two packed rows in the same page,

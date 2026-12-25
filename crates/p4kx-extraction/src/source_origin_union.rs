@@ -35,14 +35,6 @@ impl SourceUses {
                 .uses
                 .contribution(reference)
                 .ok_or(SourceEvidenceError::ForeignEvidence)?;
-            let original = registered.id.retain();
-            let same_observation = original
-                .registered_text()
-                .zip(reference.registered_text())
-                .is_some_and(|(original, supplied)| Arc::ptr_eq(original, supplied));
-            if !same_observation {
-                return Err(SourceEvidenceError::ForeignEvidence);
-            }
             if registered.role != SourceUseRole::Attempted {
                 return Err(SourceEvidenceError::UnexpectedUseRole);
             }

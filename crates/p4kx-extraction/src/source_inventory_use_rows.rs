@@ -11,11 +11,12 @@ use std::sync::{Arc, OnceLock};
 use serde::{Serialize, Serializer};
 
 use crate::source_packed_use::{PackedSourceUse, PackedUseTree};
-use crate::source_use::SourceUseDescription;
+use crate::source_use::storage::LocationStorage;
+use crate::source_use::{SourceUseDescription, SourceUseRef};
 
 pub(super) const ROWS_PER_PAGE: usize = 64;
 
-pub(super) type PackedRow<'inventory> = (&'inventory Arc<str>, &'inventory PackedSourceUse);
+type PackedRow<'inventory> = (&'inventory Arc<str>, &'inventory PackedSourceUse);
 type UsePage = OnceLock<Box<[SourceUseDescription]>>;
 pub(super) type UsePages = OnceLock<Box<[UsePage]>>;
 
@@ -32,7 +33,7 @@ pub(super) fn page(pages: &UsePages, total: usize, offset: usize) -> Option<&Use
 }
 
 #[must_use]
-pub(super) fn restore((id, row): PackedRow<'_>) -> SourceUseDescription {
+fn restore((id, row): PackedRow<'_>) -> SourceUseDescription {
     row.restore(id)
 }
 
@@ -163,7 +164,11 @@ impl FrozenUseRows {
 
     pub(super) fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
         let live = self.0.live.iter().map(|row| Cow::Borrowed(row.as_ref()));
-        let packed = self.0.packed.iter().map(restore).map(Cow::Owned);
+        let mut scratch = None;
+        let packed = self.0.packed.iter().map(move |(text, row)| {
+            let id = SourceUseRef::reuse_registered(&mut scratch, Arc::clone(text));
+            Cow::Owned(row.restore_with_id(id, LocationStorage::Deferred))
+        });
         merge(live, packed)
     }
 }

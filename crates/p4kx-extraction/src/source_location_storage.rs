@@ -10,7 +10,7 @@ use super::{LocationView, SourceLocation, SourceUseRef, Subresource};
 
 #[path = "source_packed_dataforge_location.rs"]
 mod packed_dataforge_location;
-pub(crate) use self::packed_dataforge_location::PackedDataForgeLocation;
+pub(crate) use self::packed_dataforge_location::{LocationStorage, PackedDataForgeLocation};
 
 #[path = "source_reference_subresource_storage.rs"]
 mod reference_subresource;
@@ -184,10 +184,19 @@ impl StoredDataForgeField {
     }
 
     fn site(&self) -> DataForgeField<'_> {
+        Self::field_at(&self.reference, self.field_start, self.record_index)
+    }
+
+    #[must_use]
+    fn field_at(
+        reference: &SourceUseRef,
+        field_start: usize,
+        record_index: u32,
+    ) -> DataForgeField<'_> {
         // The offset is a verified UTF-8 boundary in this immutable reference.
-        let (_, field) = self.reference.as_str().split_at(self.field_start);
+        let (_, field) = reference.as_str().split_at(field_start);
         DataForgeField {
-            record_index: self.record_index,
+            record_index,
             field,
         }
     }
@@ -321,6 +330,16 @@ impl PartialEq for RetainedLocation {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Original(left), Self::Original(right)) => left == right,
+            (Self::Original(location), Self::DataForge(stored))
+            | (Self::DataForge(stored), Self::Original(location)) => {
+                DataForgeSite::from_original(location) == Some(stored.site)
+            }
+            (Self::Original(location), Self::DataForgeField(stored))
+            | (Self::DataForgeField(stored), Self::Original(location)) => {
+                let site = stored.site();
+                matches!(location, SourceLocation::DataForge { record_index, field }
+                    if *record_index == site.record_index && field == site.field)
+            }
             (Self::DataForge(left), Self::DataForge(right)) => left.site == right.site,
             (Self::DataForgeField(left), Self::DataForgeField(right)) => {
                 left.site() == right.site()

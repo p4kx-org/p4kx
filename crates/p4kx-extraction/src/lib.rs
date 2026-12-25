@@ -195,6 +195,7 @@ mod ui_render_bitmaps;
 mod ui_screen_texts;
 mod ui_service;
 mod ui_svg;
+mod use_key;
 mod verified_entry_payload;
 mod verify;
 mod watch;

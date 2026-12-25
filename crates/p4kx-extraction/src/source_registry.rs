@@ -39,6 +39,11 @@ pub(crate) struct RegisteredSource {
     pub(crate) metadata: SourceEncryptionState,
 }
 
+enum UseLocation<'observation> {
+    Original(SourceLocation),
+    Repeat(&'observation RetainedLocation),
+}
+
 pub(crate) enum InputIdentity {
     Archive {
         origin: ArchiveInputOrigin,
@@ -283,20 +288,13 @@ impl SourceRegistry {
         role: SourceUseRole,
         encryption: SourceEncryptionState,
     ) -> SourceUse {
-        let (id, full_start) =
-            self.use_references
-                .reference(source, scope, role, LocationView::Original(&location));
-        let compact = matches!(
-            self.use_references,
-            UseReferences::CompactCoordinates { .. }
-        );
-        self.retain_use(id, source, scope, role, encryption, |id| {
-            RetainedLocation::new(
-                location,
-                compact.then_some(id),
-                full_start.map(|start| (id, start)),
-            )
-        })
+        self.retain_use(
+            source,
+            scope,
+            role,
+            encryption,
+            UseLocation::Original(location),
+        )
     }
 
     pub(crate) fn repeat_use(
@@ -304,33 +302,39 @@ impl SourceRegistry {
         original: &SourceUseDescription,
         role: SourceUseRole,
     ) -> SourceUse {
-        let (id, full_start) = self.use_references.reference(
-            original.source(),
-            original.scope(),
-            role,
-            original.location.view(),
-        );
         self.retain_use(
-            id,
             original.source(),
             original.scope(),
             role,
             original.effective_encryption(),
-            |id| original.location.for_reference(id, full_start),
+            UseLocation::Repeat(&original.location),
         )
     }
 
     fn retain_use(
         &mut self,
-        id: SourceUseRef,
         source: &PhysicalSourceRef,
         scope: InputScope,
         role: SourceUseRole,
         encryption: SourceEncryptionState,
-        location: impl FnOnce(&SourceUseRef) -> RetainedLocation,
+        location: UseLocation<'_>,
     ) -> SourceUse {
+        let view = match &location {
+            UseLocation::Original(original) => LocationView::Original(original),
+            UseLocation::Repeat(retained) => retained.view(),
+        };
+        let key = self.use_references.key(source, scope, role, view);
+        let full_start = key.full_start();
+        let compact = key.is_compact_coordinate();
         let describe = |id| SourceUseDescription {
-            location: location(&id),
+            location: match location {
+                UseLocation::Original(original) => RetainedLocation::new(
+                    original,
+                    compact.then_some(&id),
+                    full_start.map(|start| (&id, start)),
+                ),
+                UseLocation::Repeat(retained) => retained.for_reference(&id, full_start),
+            },
             id,
             source: source.clone(),
             scope,
@@ -338,9 +342,9 @@ impl SourceRegistry {
             effective_encryption: encryption,
         };
         let description = if self.mode == ProvenanceMode::Full || role == SourceUseRole::Attempted {
-            self.uses.get_or_insert_with(id, describe)
+            self.uses.get_or_insert_with(key, describe)
         } else {
-            Arc::new(describe(id))
+            Arc::new(describe(key.into_registered()))
         };
         SourceUse {
             description,

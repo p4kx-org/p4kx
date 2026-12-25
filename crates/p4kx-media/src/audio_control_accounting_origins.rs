@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use p4kx_extraction::{Archive, OriginReaderLimits, SourceEncryption};
+use p4kx_extraction::{Archive, SourceEncryption};
 use serde::Deserialize;
 use serde::de::DeserializeSeed as _;
 
@@ -290,16 +290,7 @@ impl Origins {
 }
 
 fn read_row(line: &[u8]) -> io::Result<ReadRow> {
-    let available = line.len();
-    let limits = OriginReaderLimits {
-        fields: available,
-        metadata_bytes: available
-            .saturating_mul(1 + size_of::<p4kx_extraction::SourceUseRef>())
-            .saturating_add(size_of::<p4kx_extraction::FieldOrigin>()),
-        path_bytes: available,
-        field_uses: available,
-        reference_bytes: available,
-    };
+    let limits = crate::origin_read_policy::field_limits(line.len());
     let mut decoder = serde_json::Deserializer::from_slice(line);
     let row = RowSeed(limits).deserialize(&mut decoder)?;
     decoder.end()?;

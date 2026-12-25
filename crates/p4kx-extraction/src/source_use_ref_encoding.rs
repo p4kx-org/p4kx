@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::mem;
 
 use sha2::{Digest, Sha256};
 
@@ -11,6 +12,7 @@ use crate::source_use::{
     InputScope, LocationView, PhysicalXmlSite, SourceLocation, SourceUseRef, SourceUseRole,
     Subresource,
 };
+use crate::use_key::UseKey;
 
 pub(crate) const RECORD_PATH_TEXT_RANGES: &str = "dataforgeRecordPathTextRanges";
 
@@ -34,7 +36,7 @@ pub(crate) enum UseReferences {
 
 #[derive(Default)]
 pub(crate) struct CompactUseRefs {
-    aliases: HashMap<SourceUseRef, SourceUseRef>,
+    aliases: HashMap<Box<str>, SourceUseRef>,
     batch: Option<u64>,
 }
 
@@ -78,48 +80,47 @@ impl UseReferences {
         Ok(())
     }
 
-    pub(crate) fn reference(
+    #[must_use]
+    pub(crate) fn key(
         &mut self,
         source: &PhysicalSourceRef,
         scope: InputScope,
         role: SourceUseRole,
         location: LocationView<'_>,
-    ) -> (SourceUseRef, Option<usize>) {
+    ) -> UseKey<'_> {
         if let Self::CompactCoordinates { encoding, scratch } = self {
-            return (
-                encode_with(scratch, *encoding, source, scope, role, location),
-                None,
-            );
+            return encode_with(scratch, *encoding, source, scope, role, location);
         }
         let source = source.as_str();
         let location = location.key();
-        let id = SourceUseRef::registered(format!(
+        let text = format!(
             "u{}:{source}:{}:{}:{location}",
             source.len(),
             scope.key(),
             role.key()
-        ));
+        );
         let Self::CompactOrdinals(compact) = self else {
-            let location_start = id.as_str().len() - location.len();
-            return (id, Some(location_start));
+            let location_start = text.len() - location.len();
+            return UseKey::Full {
+                text,
+                location_start,
+            };
         };
+        if let Some(id) = compact.aliases.get(text.as_str()) {
+            return UseKey::Ordinal(id.clone());
+        }
         let ordinal = compact.aliases.len();
-        let batch = compact.batch;
-        let id = compact
-            .aliases
-            .entry(id)
-            .or_insert_with(|| {
-                SourceUseRef::registered(batch.map_or_else(
-                    || format!("u{ordinal}"),
-                    |batch| format!("u{batch}.{ordinal}"),
-                ))
-            })
-            .clone();
-        (id, None)
+        let id = SourceUseRef::registered(compact.batch.map_or_else(
+            || format!("u{ordinal}"),
+            |batch| format!("u{batch}.{ordinal}"),
+        ));
+        compact.aliases.insert(text.into_boxed_str(), id.clone());
+        UseKey::Ordinal(id)
     }
 }
 
 #[cfg(test)]
+#[must_use]
 pub(crate) fn encode(
     source: &PhysicalSourceRef,
     scope: InputScope,
@@ -134,16 +135,18 @@ pub(crate) fn encode(
         role,
         location,
     )
+    .into_registered()
 }
 
-fn encode_with(
-    key: &mut String,
+#[must_use]
+fn encode_with<'scratch>(
+    key: &'scratch mut String,
     encoding: CoordinateEncoding,
     source: &PhysicalSourceRef,
     scope: InputScope,
     role: SourceUseRole,
     location: LocationView<'_>,
-) -> SourceUseRef {
+) -> UseKey<'scratch> {
     let scope = match scope {
         InputScope::Payload => 'p',
         InputScope::ArchiveDirectoryMetadata => 'd',
@@ -170,11 +173,11 @@ fn encode_with(
         }
         LocationView::Subresource(site) => append_subresource(key, &site, encoding),
     }
-    let id = SourceUseRef::from_registered(key.as_str().into());
     if key.capacity() > MAX_RETAINED_KEY_BYTES {
-        *key = String::new();
+        UseKey::Owned(mem::take(key))
+    } else {
+        UseKey::Borrowed(key)
     }
-    id
 }
 
 fn append_dataforge(key: &mut String, record_index: u32, field: &str) {

@@ -6,10 +6,8 @@ use std::sync::Arc;
 
 use crate::field_origin::OriginContribution;
 use crate::source_inventory::{PhysicalSourceRef, SourceEncryptionState};
-use crate::source_use::storage::PackedDataForgeLocation;
-use crate::source_use::{
-    InputScope, OriginUseId, SourceUseDescription, SourceUseRef, SourceUseRole,
-};
+use crate::source_use::storage::{LocationStorage, PackedDataForgeLocation};
+use crate::source_use::{InputScope, SourceUseDescription, SourceUseRef, SourceUseRole};
 
 pub(crate) type PackedUseTree = BTreeMap<Arc<str>, PackedSourceUse>;
 
@@ -107,7 +105,16 @@ impl PackedSourceUse {
 
     pub(crate) fn restore(&self, text: &Arc<str>) -> SourceUseDescription {
         let id = SourceUseRef::from_registered(Arc::clone(text));
-        let location = self.location.retain(&id);
+        self.restore_with_id(id, LocationStorage::Deferred)
+    }
+
+    #[must_use]
+    pub(crate) fn restore_with_id(
+        &self,
+        id: SourceUseRef,
+        storage: LocationStorage,
+    ) -> SourceUseDescription {
+        let location = self.location.retain(&id, storage);
         let facts = self.location.extra();
         let (scope, effective_encryption) = facts.scope_encryption.into_parts();
         SourceUseDescription {
@@ -120,11 +127,12 @@ impl PackedSourceUse {
         }
     }
 
-    pub(crate) const fn contribution<'a>(&self, text: &'a Arc<str>) -> OriginContribution<'a> {
+    #[must_use]
+    pub(crate) const fn contribution<'a>(&self, id: &'a SourceUseRef) -> OriginContribution<'a> {
         let facts = self.location.extra();
         let (_, encryption) = facts.scope_encryption.into_parts();
         OriginContribution {
-            id: OriginUseId::Registered(text),
+            id,
             role: facts.role,
             encryption,
             opaque: false,
