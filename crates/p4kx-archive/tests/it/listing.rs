@@ -13,7 +13,15 @@ type TestResult = Result<(), Box<dyn Error>>;
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn directory_entries_fit_the_inline_memory_budget() {
-    const MAX_ENTRY_BYTES: usize = 200;
+    use p4kx_archive::EntryMetadata;
+
+    const MAX_ENTRY_BYTES: usize = 168;
+    const MAX_METADATA_BYTES: usize = 72;
+    let metadata_bytes = size_of::<EntryMetadata>();
+    assert!(
+        metadata_bytes <= MAX_METADATA_BYTES,
+        "each directory record retains {metadata_bytes} bytes of metadata"
+    );
     let bytes = size_of::<Entry>();
     assert!(
         bytes <= MAX_ENTRY_BYTES,

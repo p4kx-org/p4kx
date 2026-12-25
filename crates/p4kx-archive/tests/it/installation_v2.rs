@@ -79,6 +79,37 @@ fn a_complete_declaration_retains_flags_and_verified_bytes() -> TestResult {
 }
 
 #[test]
+fn counters_distinguish_entries_independently_of_directory_metadata() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut bytes = complete();
+    let full = write(dir.path(), &bytes)?
+        .entries()
+        .first()
+        .ok_or("complete Entry")?
+        .clone();
+    progress(&mut bytes, 0)?;
+    let archive = write(dir.path(), &bytes)?;
+    let empty = archive.entries().first().ok_or("empty Entry")?;
+    assert_eq!(
+        full.metadata(),
+        empty.metadata(),
+        "the installation table is outside the directory record"
+    );
+    assert_ne!(
+        &full, empty,
+        "entry equality includes installation counters"
+    );
+    let debug = format!("{empty:?}");
+    assert!(
+        debug.contains("original_directory_ordinal: Some(0)")
+            && debug.contains("header: P4kV2")
+            && debug.ends_with("local_header: false, installed_bytes: Some(0) }"),
+        "diagnostics retain the zero-based ordinal and zero progress"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_valid_payload_does_not_override_an_incomplete_declaration_or_recovery() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut bytes = complete();

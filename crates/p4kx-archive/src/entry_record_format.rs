@@ -10,3 +10,13 @@ pub enum EntryRecordFormat {
     /// A fixed P4K v2 directory record.
     P4kV2,
 }
+
+impl EntryRecordFormat {
+    #[must_use]
+    pub(crate) const fn installed_bytes(self, counter: u64) -> Option<u64> {
+        match self {
+            Self::ZipCentralDirectory => None,
+            Self::P4kV2 => Some(counter),
+        }
+    }
+}
