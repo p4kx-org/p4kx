@@ -14,14 +14,19 @@ use super::super::receipt::{self, Digest, ReadScope, Routes};
 
 pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
-    let snapshot = read(scope)?;
+    let snapshot = query(scope)?;
+    validate(scope, &snapshot)?;
     record(&snapshot, output, started)
 }
 
-pub(super) fn read(scope: &ReadScope<'_, '_>) -> TestResult<MiningLocationSnapshot> {
+pub(super) fn query(scope: &ReadScope<'_, '_>) -> TestResult<MiningLocationSnapshot> {
     let snapshot = scope
         .parsed
         .read_mining_locations(MiningLocationOptions::new(Language::English, scope.cancel))?;
+    Ok(snapshot)
+}
+
+pub(super) fn validate(scope: &ReadScope<'_, '_>, snapshot: &MiningLocationSnapshot) -> TestResult {
     if snapshot.build.as_ref() != Some(scope.build)
         || !snapshot.coverage.language_available
         || !snapshot.coverage.has_complete_placement_inventory()
@@ -32,8 +37,7 @@ pub(super) fn read(scope: &ReadScope<'_, '_>) -> TestResult<MiningLocationSnapsh
     {
         return Err("the Mining Location workload lacks readable source coverage".into());
     }
-    receipt::verify_markers(&snapshot.source_inventory)?;
-    Ok(snapshot)
+    receipt::verify_markers(&snapshot.source_inventory)
 }
 
 fn record(snapshot: &MiningLocationSnapshot, output: &mut Routes, started: Instant) -> TestResult {
