@@ -107,6 +107,11 @@ fn visiting_packed_and_live_uses_preserves_order_without_expanding() -> TestResu
     drop(live);
     for inventory in [&snapshot, &sealed] {
         let selected = inventory.select_uses(&references)?;
+        assert_eq!(
+            serde_json::to_vec(inventory)?,
+            serde_json::to_vec(&selected)?,
+            "streaming the full inventory preserves the ordered selection bytes"
+        );
         let mut full = Vec::new();
         origin_companion::write_origin_companion(&mut full, &stdout_binding()?, inventory, [])?;
         assert_eq!(

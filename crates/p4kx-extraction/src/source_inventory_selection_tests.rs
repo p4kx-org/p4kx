@@ -3,10 +3,11 @@
 
 use std::convert::Infallible;
 use std::error::Error;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::{io, ptr, thread};
 
 use super::{ROWS_PER_PAGE, SourceInventorySelection, UsePages};
+use crate::source_use::storage::RetainedLocation;
 use crate::{
     InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceLocation, SourceUse,
     SourceUseDescription, SourceUseRef, SourceUseRole, SourceUses,
@@ -195,6 +196,41 @@ fn sparse_inventory_reads_skip_whole_pages_and_preserve_concurrent_borrows() -> 
             "all warm pages match the wire order"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn selected_pages_share_verified_handles_and_own_their_locations_inline() -> TestResult {
+    let (inventory, ids) = mixed_inventory()?;
+    let id = ids.get(1).ok_or("missing first packed ID")?;
+    let text = id.registered_text().ok_or("registered packed ID")?;
+    let before = Arc::strong_count(text);
+    let selected = inventory.select_uses([id, id])?;
+    let row = selected.iter_uses().next().ok_or("selected row")?;
+    assert_eq!(
+        Arc::strong_count(text),
+        before,
+        "restoring a page shares the verified handle without wrapping its text again"
+    );
+    let RetainedLocation::Original(inline) = &row.location else {
+        return Err("expected an inline page coordinate".into());
+    };
+    assert!(ptr::eq(row.location(), inline), "no boxed location cache");
+    drop(ids);
+    selected.visit_uses(|transient| -> TestResult {
+        assert_eq!(row, transient, "stable and transient descriptions agree");
+        assert_eq!(
+            transient.location.compact_is_materialized(),
+            Some(false),
+            "comparing a transient view does not expand its coordinate"
+        );
+        assert_eq!(
+            transient.location(),
+            inline,
+            "stable location after dropping IDs"
+        );
+        Ok(())
+    })?;
     Ok(())
 }
 

@@ -10,6 +10,7 @@ use crate::field_origin::OriginContribution;
 use crate::source_inventory::PhysicalSourceRef;
 use crate::source_packed_use::{PackedSourceUse, PackedUseTree};
 use crate::source_use::{SourceUseDescription, SourceUseRef};
+use crate::use_key::UseKey;
 
 /// Sorted source-use rows indexed by their own immutable IDs.
 pub(crate) struct RegisteredUses {
@@ -55,32 +56,41 @@ impl RegisteredUses {
         self.storage.packed.len()
     }
 
+    #[must_use]
     pub(crate) fn get(&self, id: &SourceUseRef) -> Option<&Arc<SourceUseDescription>> {
-        self.storage
-            .live
-            .get(id.as_str())
-            .map(|registered| &registered.0)
+        self.live_use(id.as_str())
     }
 
-    pub(crate) fn contribution(&self, id: &SourceUseRef) -> Option<OriginContribution<'_>> {
+    #[must_use]
+    fn live_use(&self, key: &str) -> Option<&Arc<SourceUseDescription>> {
+        self.storage.live.get(key).map(|registered| &registered.0)
+    }
+
+    pub(crate) fn contribution<'a>(
+        &'a self,
+        id: &'a SourceUseRef,
+    ) -> Option<OriginContribution<'a>> {
+        let supplied = id.registered_text()?;
         if let Some(live) = self.get(id) {
-            return Some(OriginContribution::from(live.as_ref()));
+            return Arc::ptr_eq(supplied, live.id().registered_text()?)
+                .then(|| OriginContribution::from(live.as_ref()));
         }
-        let (id, packed) = self.storage.packed.get_key_value(id.as_str())?;
-        Some(packed.contribution(id))
+        let (original, packed) = self.storage.packed.get_key_value(supplied)?;
+        // The verified handle can be shared by all derived origins without rewrapping the key.
+        Arc::ptr_eq(supplied, original).then(|| packed.contribution(id))
     }
 
     pub(crate) fn get_or_insert_with(
         &mut self,
-        id: SourceUseRef,
+        key: UseKey<'_>,
         build: impl FnOnce(SourceUseRef) -> SourceUseDescription,
     ) -> Arc<SourceUseDescription> {
-        if let Some(registered) = self.get(&id) {
+        if let Some(registered) = self.live_use(key.as_str()) {
             return Arc::clone(registered);
         }
-        let row = match self.storage.packed.remove_entry(id.as_str()) {
+        let row = match self.storage.packed.remove_entry(key.as_str()) {
             Some((original, packed)) => packed.restore(&original),
-            None => build(id),
+            None => build(key.into_registered()),
         };
         if let Some(pending) = &mut self.pending_compaction
             && row.location.pack_dataforge().is_some()

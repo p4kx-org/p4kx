@@ -9,50 +9,15 @@ use crate::source_use::LocationView;
 use crate::{DecimalU64, InputScope, Language, SourceEvidenceError, SourceInput, SourceLocation};
 use crate::{SourceScope, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue};
 
-use super::{CoordinateEncoding, MAX_RETAINED_KEY_BYTES, UseReferences, encode};
+use super::encode;
+
+#[path = "source_use_key_tests.rs"]
+mod key_tests;
 
 #[path = "source_use_ref_encoding_physical_xml_tests.rs"]
 mod physical_xml;
 
 use physical_xml::physical_xml_locations;
-
-#[test]
-fn compact_keys_own_their_bytes_and_release_oversized_scratch() {
-    let source = PhysicalSourceRef::new("a0.1");
-    let mut references = UseReferences::coordinates(CoordinateEncoding::Standard);
-    let at = |refs: &mut UseReferences, site: &SourceLocation| {
-        let (id, offset) = refs.reference(
-            &source,
-            InputScope::Payload,
-            SourceUseRole::Selector,
-            LocationView::Original(site),
-        );
-        assert_eq!(offset, None);
-        id
-    };
-    let value = subresource("dataforgeValue", &[3, 7], "$value");
-    let first = at(&mut references, &value);
-    assert!(matches!(
-        &references,
-        UseReferences::CompactCoordinates { scratch, .. }
-            if (first.as_str().len()..=MAX_RETAINED_KEY_BYTES).contains(&scratch.capacity())
-    ));
-    let field = "é".repeat(MAX_RETAINED_KEY_BYTES);
-    let expected = format!("c4:a0.1psm{field}");
-    let long = at(&mut references, &SourceLocation::Metadata { field });
-    assert!(matches!(
-        &references,
-        UseReferences::CompactCoordinates { scratch, .. } if scratch.capacity() <= MAX_RETAINED_KEY_BYTES
-    ));
-    let next = at(
-        &mut references,
-        &SourceLocation::Metadata { field: "x".into() },
-    );
-    assert_eq!(next.as_str(), "c4:a0.1psmx");
-    assert_eq!(long.as_str(), expected);
-    assert_eq!(first.as_str(), "c4:a0.1pssv3.7.:$value");
-    assert_eq!(at(&mut references, &value), first);
-}
 
 #[test]
 fn compact_coordinates_distinguish_source_use_keys() {

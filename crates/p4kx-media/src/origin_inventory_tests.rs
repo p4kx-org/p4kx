@@ -3,11 +3,51 @@
 
 use std::fs;
 
-use serde_json::Value;
+use p4kx_extraction::{FieldOrigin, SourceUseRef};
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
+use crate::origin_fact_read::Fact;
+use crate::origin_read_policy::{self, InventoryBudget, OriginReadPolicy};
 use crate::origin_read_support::{Fixture, TestResult};
-use crate::{Index, hashing};
+use crate::{Index, MediaError, hashing};
+
+#[test]
+fn inventory_facts_charge_each_reference_as_owned_utf8_text() -> TestResult {
+    let references = ["a", "réf"];
+    let wire = json!({
+        "state": "present", "value": true, "containsEncryptedSource": null,
+        "sourceUsesRefs": references, "sourceSetComplete": true
+    })
+    .to_string();
+    let reference_bytes: usize = references
+        .iter()
+        .map(|id| size_of::<String>() + id.len())
+        .sum();
+    let mut policy = OriginReadPolicy {
+        line_bytes: u64::try_from(wire.len())?,
+        inventory_bytes: u64::try_from(size_of::<FieldOrigin>() + reference_bytes)?,
+        fields: origin_read_policy::field_limits(wire.len()),
+    };
+    let mut origins = Vec::new();
+    let mut capture = |policy: OriginReadPolicy| {
+        let fact: Fact<bool> = serde_json::from_str(&wire)?;
+        let mut budget = InventoryBudget::new(policy);
+        fact.capture_origin(policy.fields, &mut budget, &mut origins)
+    };
+    capture(policy)?;
+    policy.inventory_bytes -= 1;
+    assert!(
+        matches!(capture(policy), Err(MediaError::Destination(_))),
+        "one byte below the inventory charge fails with the same field allowance"
+    );
+    let [origin] = origins.as_slice() else {
+        return Err("only the exact budget may retain an origin".into());
+    };
+    let ids = origin.iter_source_use_refs().map(SourceUseRef::as_str);
+    assert!(ids.eq(references), "the exact budget retains both IDs");
+    Ok(())
+}
 
 #[test]
 fn current_shared_uses_require_captured_effective_encryption() -> TestResult {

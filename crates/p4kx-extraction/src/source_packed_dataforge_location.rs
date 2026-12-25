@@ -15,6 +15,12 @@ pub(crate) struct PackedDataForgeLocation<Extra = ()> {
     coordinate: PackedCoordinate<Extra>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum LocationStorage {
+    Deferred,
+    Inline,
+}
+
 #[derive(Debug, Clone, Copy)]
 #[repr(u8)]
 enum PackedCoordinate<Extra> {
@@ -82,19 +88,28 @@ impl<Extra: Copy> PackedDataForgeLocation<Extra> {
     }
 
     /// Restores the coordinate with the immutable source-use ID it was packed beside.
-    pub(crate) fn retain(&self, id: &SourceUseRef) -> RetainedLocation {
+    #[must_use]
+    pub(crate) fn retain(&self, id: &SourceUseRef, storage: LocationStorage) -> RetainedLocation {
         let site = match self.coordinate {
             PackedCoordinate::Field {
                 record_index,
                 field_start,
                 ..
             } => {
-                return RetainedLocation::DataForgeField(StoredDataForgeField {
-                    reference: id.clone(),
-                    field_start,
-                    record_index,
-                    original: OnceLock::new(),
-                });
+                return match storage {
+                    LocationStorage::Deferred => {
+                        RetainedLocation::DataForgeField(StoredDataForgeField {
+                            reference: id.clone(),
+                            field_start,
+                            record_index,
+                            original: OnceLock::new(),
+                        })
+                    }
+                    LocationStorage::Inline => RetainedLocation::Original(
+                        StoredDataForgeField::field_at(id, field_start, record_index)
+                            .to_owned_location(),
+                    ),
+                };
             }
             PackedCoordinate::Header {
                 record_index,
@@ -118,7 +133,14 @@ impl<Extra: Copy> PackedDataForgeLocation<Extra> {
                 field: field.name(),
             },
         };
-        RetainedLocation::DataForge(StoredDataForgeSite::new(site))
+        match storage {
+            LocationStorage::Deferred => {
+                RetainedLocation::DataForge(StoredDataForgeSite::new(site))
+            }
+            LocationStorage::Inline => {
+                RetainedLocation::Original(site.subresource().to_owned_location())
+            }
+        }
     }
 }
 

@@ -54,7 +54,7 @@ fn packed_use_storage_preserves_every_scope_role_and_encryption()
                         Arc::ptr_eq(id, restored.id().registered_text().ok_or("restored ID")?),
                         "restoration retains the canonical registered ID allocation",
                     );
-                    let contribution = packed.contribution(id);
+                    let contribution = packed.contribution(original.id());
                     assert_eq!(contribution.role, role, "packed role");
                     assert_eq!(
                         contribution.encryption, encryption,

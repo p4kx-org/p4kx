@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, OriginReaderLimits, SourceUseRef};
+use p4kx_extraction::{FieldOrigin, OriginReaderLimits};
 
 use crate::MediaError;
 use crate::origin_contract::OriginReceipts;
+
+// Logical storage charges each decoded reference as an owned string plus its UTF-8 bytes.
+pub(crate) const REFERENCE_OVERHEAD: usize = size_of::<String>();
 
 /// Finite consumer storage policy independent of producer admission.
 #[derive(Debug, Clone, Copy)]
@@ -27,21 +30,26 @@ impl OriginReadPolicy {
             .size
             .saturating_add(receipts.uses.size)
             .saturating_add(receipts.sets.size)
-            .saturating_mul((1 + size_of::<FieldOrigin>() + size_of::<SourceUseRef>()) as u64);
+            .saturating_mul((1 + size_of::<FieldOrigin>() + REFERENCE_OVERHEAD) as u64);
         let field_bytes = usize::try_from(line_bytes).unwrap_or(usize::MAX);
         Self {
             line_bytes,
             inventory_bytes,
-            fields: OriginReaderLimits {
-                fields: field_bytes,
-                metadata_bytes: field_bytes
-                    .saturating_mul(1 + size_of::<SourceUseRef>())
-                    .saturating_add(size_of::<FieldOrigin>()),
-                path_bytes: field_bytes,
-                field_uses: field_bytes,
-                reference_bytes: field_bytes,
-            },
+            fields: field_limits(field_bytes),
         }
+    }
+}
+
+#[must_use]
+pub(crate) const fn field_limits(bytes: usize) -> OriginReaderLimits {
+    OriginReaderLimits {
+        fields: bytes,
+        metadata_bytes: bytes
+            .saturating_mul(1 + REFERENCE_OVERHEAD)
+            .saturating_add(size_of::<FieldOrigin>()),
+        path_bytes: bytes,
+        field_uses: bytes,
+        reference_bytes: bytes,
     }
 }
 

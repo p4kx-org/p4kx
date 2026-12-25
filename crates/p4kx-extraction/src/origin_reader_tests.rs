@@ -6,8 +6,8 @@ use serde_json::json;
 
 use crate::{
     FieldOrigin, FieldOriginSeed, FieldOrigins, FieldOriginsSeed, FieldPath, FieldPathSeed,
-    InputScope, OriginReaderLimits, SourceInput, SourceLocation, SourceUseRole, SourceUses,
-    SourceValue, SourcedValueSeed,
+    InputScope, OriginReaderLimits, SourceEvidenceError, SourceInput, SourceLocation,
+    SourceUseRole, SourceUses, SourceValue, SourcedValueSeed,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -147,6 +147,45 @@ fn reader_path_and_reference_bounds_apply_only_to_each_explicit_policy() -> Test
         decoded.source_uses_refs()[0].as_str(),
         "four",
         "the exact reference-byte boundary is retained"
+    );
+    Ok(())
+}
+
+#[test]
+fn decoded_references_charge_owned_text_without_granting_registration() -> TestResult {
+    let sources = SourceUses::with_compact_use_refs();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let attempt = scope.at(
+        SourceLocation::Metadata {
+            field: "description".to_owned(),
+        },
+        SourceUseRole::Attempted,
+    )?;
+    let id = attempt.reference();
+    let wire = json!({
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [id],
+        "sourceSetComplete": false
+    });
+    let mut limits = OriginReaderLimits {
+        metadata_bytes: size_of::<FieldOrigin>() + size_of::<String>() + id.as_str().len(),
+        ..reader_limits()
+    };
+    let decoded = read_origin(wire.clone(), limits)?;
+    assert_eq!(
+        decoded.source_uses_refs(),
+        std::slice::from_ref(id),
+        "the exact metadata budget admits all UTF-8 bytes"
+    );
+    assert_eq!(
+        sources.verify_attempted_uses(decoded.source_uses_refs()),
+        Err(SourceEvidenceError::ForeignEvidence),
+        "the original capture rejects the decoded allocation"
+    );
+    limits.metadata_bytes -= 1;
+    assert!(
+        read_origin(wire, limits).is_err(),
+        "one byte below the logical reference charge must fail"
     );
     Ok(())
 }
