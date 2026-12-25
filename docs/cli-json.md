@@ -48,12 +48,12 @@ existing layout. Keep the requested mode with any stored result.
 
 | Behaviour with `values-only` | Commands |
 |---|---|
-| Return selected values and keep read failures | `list`, `search`, `info`, `grep`, `verify`, `coverage`, `dcb info`, `dcb refs`, `dcb fields`, `dcb tags`, `socpak list`, `socpak verify` |
+| Return selected values and keep read failures | `list`, `search`, `info`, `grep`, `verify`, `coverage`, `dcb info`, `dcb refs`, `dcb fields`, `dcb tags`, `socpak list`, `socpak verify`, `actionmap settings` |
 | Return selected values from game or standalone inputs | `loc languages`, `loc get`, `entity loadout`, `entity audio` without extraction, `prefab list`, `prefab dump`, `model info`, `chunks list`, `texture info`, `ui assets`, `ui screens`, `ui bindings`, `ui style`, `audio info`, `bnk list`, `bnk objects`, `wwise resolve`, `wwise events`, `chf diff` |
 | Return unassessed rows and physical selection diagnostics | `catalog part-index`, `catalog board-candidates`, `catalog item-storage`, `catalog ship-facilities`, `catalog spawn-loadout-presets` |
 | Keep plain streams or text when no receipt is requested | `dcb query` including ordinary output files, `cryxml` stdout, `loc export` stdout, `actionmap export` stdout, `compare` text without a report |
 | No optional game-field evidence | `check-update`, `channels`, `channels add`, `channels remove`, `key set`, `key show`, `key remove`, `armour bodies`, `media schema` |
-| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `actionmap settings`, `compare` JSON and reports |
+| Require a checked profile for the output contract | `catalog`, `catalog schema`, `catalog basetool`, `compare` JSON and reports |
 | Require a checked profile for publication or conversion | `extract`, `convert`, `dcb export`, `media export`, `ships`, `socpak extract`, `entity glb`, `entity package`, `entity audio` with extraction, `interior glb`, `interior package`, `interior source`, `character package`, `character source`, `armour glb`, `model glb`, `chf glb`, `chf to-json`, `chf from-json`, `chunks dump`, `texture merge`, `texture png`, `ui extract`, `ui render`, `ui hologram`, `audio wav`, `audio ogg`, `bnk extract`, `wwise extract` |
 
 Explicit receipts, companion files and checked-only operations reject the option
@@ -2150,10 +2150,14 @@ file. For stdout use `--origin-stderr` or `--origin-out <file>`. See
 
 ## `p4kx actionmap settings <archive>`
 
-The command writes the structured JSON [client profile report](client-profile-settings.md)
-to stdout. Both profiles preserve `settings.documents`, original XML positions and encryption
-markers, including on partial failure (exit 1). Pass `--provenance full` to add source references
-and their `provenance` inventory.
+The command writes the JSON [client profile report](client-profile-settings.md) to stdout.
+All modes preserve `settings.documents`, physical candidates, original XML positions and
+read outcomes, including on partial failure (exit 1). The default includes encryption markers.
+Pass `--provenance full` to add source references and their `provenance` inventory.
+
+With `--provenance values-only`, the report and each sourced cell carry
+`"evidence":"unassessed"`. The report omits encryption markers, source references,
+the source inventory and coverage. A confirmed missing profile still allows exit 0.
 
 ## `p4kx actionmap export <archive> [--format json|csv] [--csv-raw] [--language <language>] [--out <file>]`
 

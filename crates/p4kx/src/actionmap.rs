@@ -6,15 +6,15 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use p4kx_export::catalog_queries::ArchiveValuesOnly;
 use p4kx_export::{
     ActionMapCounts, ActionMapFormat, ActionMapLabels, ActionMapProfile, ClientProfileSettings,
-    ClientProfileWriteOutcome, action_map_summary_origins, read_action_maps,
-    read_client_profile_settings, write_action_maps, write_action_maps_with_origins,
-    write_client_profile_settings_with_origins,
+    ClientProfileWriteOutcome, action_map_summary_origins, read_action_maps, write_action_maps,
+    write_action_maps_with_origins,
 };
 use p4kx_extraction::{
-    Archive, ArchiveWriteProtection, CancelToken, FieldOrigins, LocalizationSet,
-    OriginArtifactBinding, OriginDigestWriter, ProvenanceMode, SourceInventory,
+    Archive, ArchiveWriteProtection, CancelToken, EvidenceStatus, FieldOrigins, LocalizationSet,
+    OriginArtifactBinding, OriginDigestWriter, SourceInventory,
 };
 use serde::Serialize;
 
@@ -55,33 +55,53 @@ pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceArg) -> R
             export(args, as_json)?;
             Ok(ExitCode::from(crate::exit::SUCCESS))
         }
-        ActionMapAction::Settings(args) => settings(&args.archive, mode.checked()?),
+        ActionMapAction::Settings(args) => settings(&args.archive, mode),
     }
 }
 
 #[derive(Serialize)]
-struct SettingsJson<'a> {
-    settings: &'a ClientProfileSettings,
+struct SettingsJson<'report> {
+    settings: &'report ClientProfileSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceStatus>,
 }
 
-fn settings(path: &Path, mode: ProvenanceMode) -> Result<ExitCode> {
+fn settings(path: &Path, mode: ProvenanceArg) -> Result<ExitCode> {
     let archive = crate::key::open(path)?;
-    if mode == ProvenanceMode::MarkersOnly {
-        let report = read_client_profile_settings(&archive, None)?;
-        let settings = report.settings();
-        json::print(&SettingsJson { settings })?;
-        return Ok(ExitCode::from(if settings.has_failed_inputs() {
-            crate::exit::PARTIAL_FAILURE
-        } else {
-            crate::exit::SUCCESS
-        }));
+    match mode {
+        ProvenanceArg::MarkersOnly => {
+            let report = p4kx_export::read_client_profile_settings(&archive, None)?;
+            print_settings(report.settings(), None)
+        }
+        ProvenanceArg::ValuesOnly => {
+            let report = ArchiveValuesOnly::new(&archive).read_client_profile_settings(None)?;
+            print_settings(&report.settings, Some(report.evidence))
+        }
+        ProvenanceArg::Full => {
+            let mut output = BufWriter::new(io::stdout().lock());
+            let outcome = p4kx_export::write_client_profile_settings_with_origins(
+                &archive,
+                None,
+                &mut output,
+            )?;
+            Ok(ExitCode::from(match outcome {
+                ClientProfileWriteOutcome::Complete => crate::exit::SUCCESS,
+                ClientProfileWriteOutcome::Partial => crate::exit::PARTIAL_FAILURE,
+            }))
+        }
     }
-    let mut output = BufWriter::new(io::stdout().lock());
-    let code = match write_client_profile_settings_with_origins(&archive, None, &mut output)? {
-        ClientProfileWriteOutcome::Complete => crate::exit::SUCCESS,
-        ClientProfileWriteOutcome::Partial => crate::exit::PARTIAL_FAILURE,
-    };
-    Ok(ExitCode::from(code))
+}
+
+fn print_settings(
+    settings: &ClientProfileSettings,
+    evidence: Option<EvidenceStatus>,
+) -> Result<ExitCode> {
+    json::print(&SettingsJson { settings, evidence })?;
+    Ok(ExitCode::from(if settings.has_failed_inputs() {
+        crate::exit::PARTIAL_FAILURE
+    } else {
+        crate::exit::SUCCESS
+    }))
 }
 
 fn export(args: &ActionMapExportArgs, as_json: bool) -> Result<()> {

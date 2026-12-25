@@ -473,9 +473,9 @@ See the [command matrix](cli-json.md#values-only-queries) and
   through `--origin-stderr` or `--origin-out <file>`. See [localisation origins](source-origin.md#localisation-tables).
   `--fallback en` is the usual choice; there is no default. `--json` gives the shapes in [docs/cli-json.md](cli-json.md).
 - `p4kx actionmap settings <archive>` reports the authored general and VR client profile
-  attribute files with ordered XML and encryption markers. Add `--provenance full` for exact
-  source references. See
-  [client profile settings](client-profile-settings.md).
+  attribute files with ordered XML and encryption markers by default. Add `--provenance full`
+  for exact source references or `--provenance values-only` for unassessed values.
+  Both options retain read failures. See [client profile settings](client-profile-settings.md).
 - `p4kx actionmap export <archive> [--format json|csv|csv-strict] [--csv-raw] [--language <language>]
   [--out <file>]` writes the action maps of `Data\Libs\Config\defaultProfile.xml`: every action with the
   localised label of its key and its default bindings for the keyboard, mouse, gamepad and
