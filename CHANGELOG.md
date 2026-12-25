@@ -10,6 +10,293 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-25
+
+### Added
+
+- The reduced Basetool catalog includes the arming and explosion settings of every bomb
+  Item as `configurations.bombs`, in the shape missiles have in `configurations.explosives`.
+- The reduced Basetool catalog includes the jurisdictions that starmap objects name as
+  `definitions.jurisdictions`, with their GUID and public name.
+- The reduced Basetool catalog includes the authored navigation icon of every starmap
+  object at `definitions.starmapObjects.rows[].navIcon`, with the same value and state
+  as the full catalog.
+- `p4kx catalog part-index` prints localized Item names, fit fields and read coverage in physical
+  Record order.
+- Texture readers can opt into streaming all surfaces of a single sibling part in one pass.
+  Archive-backed merges use this for split cubemaps and arrays with one external mip.
+- `Chf::read_character` validates a CHF file and returns the character without keeping a copy
+  of the compressed frame or its padding. `Chf::inspect` also retains the header flags for
+  comparisons, including observed field coordinates.
+- Reduced catalogs retain the delay, unit and repetition count of each weapon sequence
+  step. Combat formula version 3 describes how to estimate damage per second for the
+  whole sequence while preserving the nominal rate of each action.
+- `ParsedCatalogQueries::with_contract_summaries_and_ship_spawns` returns the Ship
+  encounters linked to each Contract summary and a shared table of referenced pools.
+- Parsed SDK queries can opt into bounded parallel inspection of Item port
+  declarations. Existing Loadout visitors keep serial inspection and preserve
+  owner order.
+- `ParsedCatalogQueries::with_ship_sources_and_store_slugs` resolves Store mappings from
+  the same Ship sources that provide insurance, mass and hull evidence.
+- `ArchiveValuesOnly::read_jump_inventory` reads jump endpoints, gate candidates
+  and operating configurations with unassessed evidence. Use the checked SDK
+  query to establish whether authored jump connections are absent.
+- Use `ArchiveValuesOnly::with_language_sources` to read localization metadata
+  and observed decoding issues without assessing origins or coverage. (#1329)
+- Read or visit Shops directly through `ArchiveValuesOnly`. DataForge is only
+  required when a selected Shop has a registry location. (#1329)
+- SDK callers can read climate assets, geology assets, creatures and planet
+  resources through `ArchiveValuesOnly`. Only selected definitions that refer
+  to DataForge records require `Game2.dcb`.
+- The SDK can read soil, terrain and particle definitions through
+  `ArchiveValuesOnly::new(&archive)` without opening DataForge. The view reports
+  unassessed evidence and retains physical read failures. Existing calls stay checked.
+- The SDK can read individual and batched Starmap object placements through
+  `ArchiveValuesOnly::new(&archive)`. These reads retain terrain radii, placement
+  statuses and physical failures, mark evidence as unassessed and withhold rows
+  when the system traversal is incomplete.
+- The SDK archive values-only view reads physical system roots, container and location
+  placements, and location physics descriptors. Both placement visitors retain traversal
+  order and report observed failures without certifying coverage.
+- Read General and VR client profiles through `ArchiveValuesOnly` without
+  optional evidence. Both methods retain physical candidates and document
+  failures. (#1329)
+- SDK callers can use `ArchiveValuesOnly` to read offline shop documents,
+  declarations and physical targets without assessing their sources or
+  dependencies. The existing queries remain checked.
+- Read material surfaces, flare libraries, radar audio and Subsumption events
+  through `ArchiveValuesOnly` without requesting source or coverage evidence.
+  Event-ID selection retains every matching document. Only checked reads
+  certify the lookup outcome. (#1329)
+- `EntityMaterialEffects::read_values` and `Assembly::entity_glow_values` return
+  authored declarations and geometry selections with unassessed evidence.
+  `ArchiveAnimationValues::from_folders` and `creature_animation_values` offer the
+  same choice for clips. Identity checks, unresolved selectors and read failures
+  remain visible. Package and GLB exports keep their checked reads. (#1329)
+- Read standalone DataForge crafting data with `read_crafting_values_only`.
+  It keeps selected recipes, reward chances, warnings and read failures
+  while leaving source evidence unassessed. (#1329)
+- SDK callers can read full ship base values from an Archive or its decoded
+  DataForge Entry through `ArchiveValuesOnly`. Rows keep physical Record indices,
+  measurements, Loadouts and technical source labels without assessing field
+  origins or dependencies. The checked ship base exports remain available.
+- The SDK values-only view supports Blueprint categories, category lists,
+  definitions, pools with or without localization and reward sources. The
+  queries keep physical aliases, target links, original weights, presentation
+  choices and read failures.
+- SDK callers can opt into `parsed.values_only()` for board candidates,
+  contract scenarios, Template contexts and Broker contexts. These queries
+  keep original values, links and observed failures. Template and Broker
+  context reads decode one owner at a time in both modes.
+- The SDK values-only view supports crafting stations, ship mounts, global
+  crafting settings, dismantle processes and harvestable provider presets.
+  It preserves physical selections, nested mount positions and original
+  field states without assessing field origins or dependency completeness.
+- `FieldOrigin::iter_source_use_refs` lets Rust callers read contributor references
+  in output order without allocating a contiguous copy.
+- Rust callers can use `FieldPathPool::compact` to share equal paths across
+  completed `FieldOrigins` maps. Checked standalone ship builds share these
+  paths across the fleet while retaining each field's own evidence.
+- The SDK values-only view supports original loadout assortments and
+  installed flight configurations for one ship or a fleet. It preserves
+  physical selections, attachment positions and readable siblings of
+  damaged components.
+- Six Loot SDK queries support `parsed.values_only()`. They preserve physical
+  selection, weighted views, preset warnings, container tag counts and reached
+  documents while leaving field origins and dependency coverage unassessed.
+- SDK callers can read climate assets, geology assets, creatures and planet
+  resources through `parsed.values_only()`. The queries retain physical matches,
+  linked candidates and observed read failures without assessing field origins
+  or selection completeness.
+- Rust callers can count and visit selected source uses with
+  `SourceInventorySelection::use_count` and `SourceInventorySelection::visit_uses`.
+  Full and selected origin companions stream packed rows without caching their
+  restored descriptions. On full inventories and selections, `iter_uses` restores
+  packed rows in pages as callers read them. Checking the iterator length
+  restores no rows.
+- Rust callers can reuse field contributions across related values with
+  `SourceUses::shared_origin_with_origins` and `SourceUses::origin_with_shared_origins`.
+  These methods preserve the original source references and completeness checks.
+- Rust callers can select field contributors and read attempts with
+  `SourceInventory::select_field_uses`. Standalone ship exports reuse checks
+  for shared contributors while preserving the ordered JSON and NDJSON evidence.
+- The SDK values-only view supports gameplay properties, law and security
+  definitions and NPC spawn definitions. It preserves physical selections,
+  referenced texts and unresolved links without assessing field origins.
+- The SDK values-only view supports location vocabulary, entity declarations
+  and inventories. It retains physical links, repeated slots, protected
+  delivery descriptions and observed read failures.
+- Values-only SDK queries read Ship facility placements and room coverage.
+  Fleet visits preserve physical Loadout links, streamed occurrences and
+  traversal findings without assessing field origins or dependencies.
+- The SDK values-only view supports localized Starmap definitions, navigation
+  targets, harvestable child placements and Ship resource topology. It
+  preserves physical candidates, unresolved links and observed failures.
+- The SDK values-only view supports physical Shop lookups and ordered visits.
+  A selected Shop batch shares its declaration scan and reads each needed
+  inventory once while preserving duplicate and missing positions.
+- The SDK values-only view supports exact Paint compatibility and visits
+  by owner, vehicle, logo or palette. Results preserve physical Ship links,
+  repeated palette slots and the indices of unreadable Paint inputs and
+  failed vehicle reads.
+- Values-only SDK queries preserve physical Contract Generator definitions,
+  typed interpretation failures, local settings and scenario references.
+- The values-only SDK view supports factions, faction identities and
+  contract scopes with their selected localizations.
+- Values-only SDK reads support mission types, definitions, properties and
+  flows. Both owner visitors preserve physical order for equal GUIDs,
+  source arenas and declaration links.
+- The SDK supports canonical Ship values with the same physical variant
+  targets for full and filtered queries.
+- Values-only weapon source reads and visits retain authored action slots,
+  ammunition bindings and mounted containers without assessing field origins
+  or attachment coverage.
+- Values-only SDK visits support canonical Items, fleet-wide default mounts
+  and Item storage with container links and Tag ancestry. They retain
+  physical read failures and mark derived measurements as unassessed.
+- The SDK values-only view supports resource groups and parents, commodities,
+  quality distributions, quantizations and their resource memberships.
+- The SDK values-only view supports Entity tags, Tag definitions, root arrays
+  and canonical tag paths. It preserves graph winners, authored references
+  and physical read failures without assessing field origins.
+- The SDK values-only view supports Loadout reads and owner visits, including
+  parallel resolution and survey. It retains nested ports, physical configuration
+  links and observed failures.
+- Mining location queries on `parsed.values_only()` retain localized rows,
+  logical locations and physical harvest routes. The preview reports observed
+  failures without certifying placement coverage.
+- Values-only SDK queries for mission location declarations preserve
+  normalized content, repeated occurrences and observed owner and tag errors.
+  Both single-owner and batch reads support this option.
+- Values-only weapon queries and visits retain magazine routes, ammunition
+  and combat modes with physical read failures and unassessed field origins.
+- The SDK's values-only view supports Player weapon animation graphs,
+  candidate queries and candidate visits. It retains verified XML reads,
+  ordered matches and failed Entry operations.
+- SDK callers can visit Item definitions, bounds, ports, attachment constraints,
+  interactions and declared equipment without optional evidence. Visits retain
+  physical order, empty owners and failures observed during selection.
+- The SDK values-only view supports `with_item_sources` and `with_items`.
+  Both preserve physical aliases and English classification. Canonical Items
+  retain variant decisions even when the base lies outside the selection.
+- Values-only SDK queries read Item definitions, attachment constraints, bounds,
+  ports, interactions, ammunition definitions and the selected recovery policy
+  with its notification texts.
+- Seven mining and resource queries support `parsed.values_only()`. They
+  retain scan signatures, observed group memberships, break overrides,
+  refining labels and exact mining parameters.
+- Values-only mission location templates preserve Tag paths, protected
+  translations and physical selection failures without assessing field origins.
+- Values-only SDK reads support reputation definitions, triggers, reward
+  amounts, mission localities, medical item tiers and cargo manifests.
+  Reputation lookups retain physical standing links and rank matches.
+- Manufacturer names and definitions support the SDK values-only view.
+- The SDK supports values-only reads for weapon action recoil, procedural
+  animations and clips, and actor recoil configurations and modifiers.
+  These queries preserve physical aliases and links without assessing field origins.
+- The SDK offers an explicit values-only view for resolved slots, standalone
+  Store slugs, the Ship index and Ship sources with or without Store slugs,
+  the part index, 19 component queries, 23 definition queries, 29 equipment
+  queries including facilities and physical cargo grids, and five Contract
+  queries. Contract details and summaries retain global winners and observed
+  failures, including summaries with Ship encounters. Ship sources
+  retain insurance and individual cargo grids. Both Ship views flag
+  unresolved Loadout branches.
+  It skips optional field origins and dependency assessment for that visit.
+  Existing calls keep their coverage checks.
+- Values-only slot visits can opt into a bounded parallel survey of Item
+  declarations. The existing visitor keeps its serial survey.
+- Use `--provenance values-only` with `catalog item-storage`, `catalog board-candidates`,
+  `catalog spawn-loadout-presets` and `catalog ship-facilities` for version 2
+  reports with unassessed evidence and physical read diagnostics. The default
+  remains the version 1 marker response. (#1331)
+- Use `actionmap settings --provenance values-only` to read general and VR
+  profile settings without source attribution. The unassessed report keeps
+  XML positions, physical candidates and read failures. (#1331)
+- Use `--provenance values-only` on CLI queries to skip optional source attribution
+  and dependency evidence. Existing defaults stay checked. Outputs with a required
+  receipt reject the option. (#1331)
+- Each MCP tool accepts a per-call evidence choice. Checked results remain
+  the default. Values-only reads skip optional source attribution and mark
+  game data as unassessed.
+- Values-only slot visits report unresolved attachments and loadout or
+  vehicle read issues per owner. The summary counts affected owners
+  separately from failed roots. These counts cannot certify completeness.
+- SDK callers can use `CatalogQuerySession::with_localized_queries` to share a
+  language index across compact queries in one callback. Each query retains its
+  own coverage and warnings. The default session still reads text on demand.
+- `catalog part-index --provenance values-only` returns unassessed part values
+  and physical selection diagnostics. The default checked output stays at version 1.
+- SDK field readers can opt out of source assessment per request. Unassessed
+  fields carry an explicit status and cannot certify a source inventory.
+
+### Changed
+
+- The reduced Basetool v1 catalog covers 90 paths and 79 completeness entries.
+  Update pinned strict validators before importing the expanded profile.
+- Compact catalog queries reuse part metadata, reserve slot storage per owner and track
+  the places needed to publish contract summaries. Mining surveys avoid reopening
+  containers for repeated missing entries.
+- MCP query pages copy only the requested range of record positions. Archive searches,
+  movie browsing and localization filters avoid repeated work on candidate matches.
+- Animation playback binds tracks through their ordered bone indices. The Blender
+  importer measures exposure without slicing each pixel.
+- Contract queries skip completed entries while resolving missing dependencies and publish
+  the full generator in source order.
+- Loadout queries release Item trees on the survey workers once the cache
+  stops accepting seeds. Owner order and coverage stay the same.
+- Parallel Loadout reads release the first evicted Record tree after unlocking
+  the shared cache. The cache keeps the same limits and eviction order.
+- Compact source references reuse a bounded formatting buffer for repeated catalog
+  reads. Source identifiers and their ordering are unchanged.
+- The archive index uses less memory per entry. The GUI can retain
+  more container entries within the same memory budget.
+- Large archives use less memory for directory records while retaining
+  source positions, installation counters and checksum verification.
+- Large SDK results retain one pointer per field origin. Fields with identical
+  markers share storage within the same source inventory. Full evidence keeps
+  its exact contributor references.
+- Full interaction snapshots reuse identical source fields and values within
+  one query. Repeated entries, original positions and encryption markers
+  remain present in each returned row.
+- Full Item and Item source queries decode at most 32 owner trees at a time
+  on the standard SDK path. Results retain their original ordering, aliases,
+  localization and selection diagnostics.
+- Multilingual SDK queries aggregate the encryption markers of completed
+  translations without retaining every temporary lookup across languages.
+  Full evidence still carries the individual contributor references.
+- Checked SDK queries share equivalent encryption markers for repeated
+  localisation keys while counting every lookup. Full evidence retains
+  each original contribution.
+- `SourceInventory::select_uses` checks each captured source use once per
+  selection, even when many fields reference it. IDs from independent
+  captures still fail validation when their text matches.
+- SDK snapshots reserve space for the actual source fields and array
+  entries they retain. This reduces unused memory in nested equipment
+  and interaction records.
+- The SDK uses less memory when a large set of fields references
+  the same sources. Selected observations retain their coordinates
+  directly when a caller requests stable references.
+
+### Fixed
+
+- `ShipReader::read` and `read_tree` ignore fallback mass from an unrelated
+  `PhysType` structure. Derived types in the declared family remain eligible.
+  (#1329)
+- Values-only SDK reads flag slot owners, parts and Store mappings as
+  unassessed on each row and on the result, including empty selections.
+  Part and Store rows retain this marker when serialized to JSON.
+- A ship reusing a cached XML loadout attributes the supplier file to
+  the current request when the path spelling matches. Other ships
+  requesting the same path no longer change that field's evidence.
+- `p4kx compare <old> <new> --diff <entry> --provenance values-only` skips the
+  second CryXml rendering pass for source attribution and preserves the text diff. (#1331)
+- Separate regular freight from workbench, fabricator and mining storage in
+  ship data. Only regular freight qualifies for autoload. The installed SCU
+  total remains available.
+- Keep freight, crafting and mining capacities in the reduced catalog when
+  an identified workbench or fabricator has no separate CargoGrid placement.
+
 ## [0.5.6] - 2026-12-22
 
 ### Added

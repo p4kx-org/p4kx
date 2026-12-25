@@ -24,7 +24,8 @@ packages and the evidence needed before publication.
 | 0.5.3 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.3) | Targeted SDK queries, hotfix identification, expanded Basetool data, ship materials and Blender import fixes |
 | 0.5.4 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.4) | The reduced Basetool catalog from the window's Export menu |
 | 0.5.5 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.5) | Blender presentation scenes, faster imports, character materials and Javelin interior fixes |
-| 0.5.6 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/26) | Planet and moon radii, Loadout port permissions, ship systems and combat formula version 2 |
+| 0.5.6 | [Released](https://github.com/p4kx-org/p4kx/releases/tag/v0.5.6) | Planet and moon radii, Loadout port permissions, ship systems and combat formula version 2 |
+| 0.5.7 | [In preparation](https://github.com/p4kx-org/p4kx/milestone/27) | Optional values-only reads in the SDK, CLI and MCP, faster catalog queries and searches, expanded Basetool data, combat formula v3 for weapon sequences, separate freight, crafting and mining capacities, texture streaming and character inspection |
 
 Each GitHub milestone tracks the remaining work for its release. The milestones M1 to M14
 below describe the completed v0.4.0 plan.
