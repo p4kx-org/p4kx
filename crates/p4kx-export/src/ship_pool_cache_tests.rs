@@ -21,6 +21,8 @@ use crate::{CatalogError, Kind};
 mod fixture;
 #[path = "ship_pool_cache_probe.rs"]
 mod probe;
+#[path = "ship_pool_supplier_tests.rs"]
+mod supplier;
 
 use probe::Probe;
 
