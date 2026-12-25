@@ -6,7 +6,7 @@
 use std::num::NonZeroUsize;
 
 use p4kx_assembly::{EntityNode, LoadoutError};
-use p4kx_extraction::{CancelToken, Guid};
+use p4kx_extraction::{CancelToken, EvidenceStatus, Guid};
 
 use super::read::{Query, ResolverInputs};
 use super::visit::parallel;
@@ -34,6 +34,8 @@ pub struct SlotValueOwner<'owner> {
     /// Problems seen during resolution, or none if the root failed.
     /// Zero reported issues does not certify complete dependencies.
     pub observed_issues: Option<SlotReadIssues>,
+    /// Field origins and dependency coverage are unassessed even if the root failed.
+    pub evidence: EvidenceStatus,
 }
 
 /// Physical selection and delivery counts without a dependency assessment.
@@ -53,6 +55,8 @@ pub struct SlotValueSummary {
     pub failed_roots: Vec<u32>,
     /// Successfully resolved owners with at least one reported issue.
     pub owners_with_issues: usize,
+    /// Field origins and dependency coverage are unassessed even for an empty selection.
+    pub evidence: EvidenceStatus,
 }
 
 #[cfg(test)]
@@ -133,6 +137,7 @@ fn read<E: From<CatalogError>>(
         missing_record_indices,
         failed_roots: Vec::new(),
         owners_with_issues: 0,
+        evidence: EvidenceStatus::Unassessed,
     };
     if wanted.is_empty() {
         return Ok(summary);
@@ -168,6 +173,7 @@ impl SlotValueSummary {
             slots: None,
             resolution_error: result.as_ref().err(),
             observed_issues: None,
+            evidence: EvidenceStatus::Unassessed,
         };
         let Ok(node) = result else {
             self.failed_roots.push(want.record_index);

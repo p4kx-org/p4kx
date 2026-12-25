@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use p4kx_extraction::{Build, CancelToken, Filter};
+use p4kx_extraction::{Build, CancelToken, EvidenceMode, EvidenceStatus, Filter};
 
 use super::{Plan, ShipStoreSlug, StoreSlugs};
 use crate::catalog_queries::{CatalogRecordSelection, ValueSelection, ValuesOnly};
@@ -24,6 +24,8 @@ pub struct ShipStoreSlugValues<'read> {
     pub filter: Option<&'read str>,
     /// Physical selection diagnostics for the requested Ship candidates.
     pub selection: ValueSelection,
+    /// Ship dependencies are unassessed even when no mapping resolves.
+    pub evidence: EvidenceStatus,
 }
 
 impl ValuesOnly<'_, '_> {
@@ -63,7 +65,8 @@ impl ValuesOnly<'_, '_> {
                 },
             )?;
             catalog_query_session::checkpoint(cancel)?;
-            let resolved = mapping.resolve_classes(&identities, filter.is_some());
+            let resolved =
+                mapping.resolve_classes(&identities, filter.is_some(), EvidenceMode::ValuesOnly);
             catalog_query_session::checkpoint(cancel)?;
             Ok(inspect(ShipStoreSlugValues {
                 build: archive.build(),
@@ -71,6 +74,7 @@ impl ValuesOnly<'_, '_> {
                 summary: &resolved.summary,
                 filter: filter.map(Filter::as_str),
                 selection: ValueSelection::physical(coverage),
+                evidence: EvidenceStatus::Unassessed,
             }))
         })
     }

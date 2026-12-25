@@ -3,15 +3,14 @@
 
 use anyhow::Result;
 use p4kx_export::catalog_queries::equipment::{EquipmentVisitSummary, ItemDefinitionSelection};
-use p4kx_export::catalog_queries::part_index::{PartIndexEntry, PartValueSummary};
+use p4kx_export::catalog_queries::part_index::PartIndexEntry;
 use p4kx_export::catalog_queries::{
-    CatalogQuerySession, CatalogRecordSelection, DatasetAvailability, QueryBuild,
+    CatalogQuerySession, CatalogRecordSelection, DatasetAvailability, QueryBuild, ValueSelection,
 };
-use p4kx_extraction::{CancelToken, EvidenceMode};
+use p4kx_extraction::{CancelToken, EvidenceMode, EvidenceStatus};
 use serde::Serialize;
 
 use super::query_output::{self, Rows, StagedJson};
-use crate::json::Unassessed;
 use crate::{catalog_input, exit};
 
 const CHECKED_VERSION: u8 = 1;
@@ -42,7 +41,17 @@ struct Checked {
 
 #[derive(Serialize)]
 struct Values {
-    items: PartValueSummary,
+    items: ItemCounts,
+    evidence: EvidenceStatus,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemCounts {
+    availability: DatasetAvailability,
+    owner_count: usize,
+    selection: ValueSelection,
+    missing_record_indices: Vec<u32>,
 }
 
 fn summary<'session, Report>(
@@ -124,10 +133,10 @@ fn stage_values(
     let items = parsed
         .values_only()
         .visit_part_index(selected(&selection), Some(cancel), |record_index, entry| {
-            rows.push(&Unassessed::new(Row {
+            rows.push(&Row {
                 record_index,
                 entry,
-            }))
+            })
         })
         .map_err(query_output::visitor_error)?;
     let failed = matches!(items.availability, DatasetAvailability::Unavailable)
@@ -137,7 +146,15 @@ fn stage_values(
     rows.finish(&summary(
         session,
         query_output::VALUES_VERSION,
-        Unassessed::new(Values { items }),
+        Values {
+            items: ItemCounts {
+                availability: items.availability,
+                owner_count: items.owner_count,
+                selection: items.selection,
+                missing_record_indices: items.missing_record_indices,
+            },
+            evidence: items.evidence,
+        },
     ))?;
     Ok(if failed {
         exit::PARTIAL_FAILURE

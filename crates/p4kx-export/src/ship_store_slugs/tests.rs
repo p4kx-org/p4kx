@@ -3,7 +3,7 @@
 
 use std::str::FromStr;
 
-use p4kx_extraction::Guid;
+use p4kx_extraction::{EvidenceMode, Guid};
 
 use super::{StoreScope, StoreSlugs};
 use crate::{CatalogError, ExportAccountingError};
@@ -45,7 +45,7 @@ fn late_identity_error_prevents_a_partial_resolution() -> Result<(), CatalogErro
         Err(CatalogError::Cancelled),
     ];
     let mut identities = ships.into_iter();
-    let result = slugs.try_resolve(&mut identities, StoreScope::Complete);
+    let result = slugs.try_resolve(&mut identities, StoreScope::Complete, EvidenceMode::Checked);
     assert!(
         matches!(
             result,

@@ -3,7 +3,7 @@
 
 //! Per-Record Item identities, fit labels and localized public names.
 
-use p4kx_extraction::{Guid, Language};
+use p4kx_extraction::{EvidenceStatus, Guid, Language};
 
 use super::{CanonicalText, PublicNameRef, ResourceNumber};
 use crate::catalog_v3::catalog_item_components::item_definition::part_index_read::PartIndexRow;
@@ -39,6 +39,9 @@ pub struct PartIndexEntry<'read, Name = CanonicalText<'read, PublicNameRef>> {
     pub tags: Option<&'read str>,
     /// Authored tags required of the receiving port.
     pub required_tags: Option<&'read str>,
+    /// Present when the visitor skipped field and translation assessments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceStatus>,
 }
 
 impl<'read> PartIndexEntry<'read> {
@@ -70,6 +73,7 @@ impl<'read> PartIndexEntry<'read> {
             grade: fields.and_then(|value| value.grade.value()),
             tags: fields.and_then(|value| value.tags.value().copied()),
             required_tags: fields.and_then(|value| value.required_tags.value().copied()),
+            evidence: None,
         })
     }
 

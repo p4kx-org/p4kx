@@ -210,11 +210,16 @@ fn values_preserve_physical_aliases_and_report_missing_indices() -> TestResult {
             .arg(&path)
             .args(selection)
             .output()?;
-        assert_eq!(std::str::from_utf8(&output.stdout)?.lines().count(), 1);
-        Ok((
-            output.status.code(),
-            serde_json::from_slice(&output.stdout)?,
-        ))
+        let text = std::str::from_utf8(&output.stdout)?;
+        assert_eq!(text.lines().count(), 1);
+        let report: Value = serde_json::from_str(text)?;
+        let rows = report["rows"].as_array().ok_or("part rows")?;
+        assert_eq!(
+            text.matches(r#""evidence":"unassessed""#).count(),
+            rows.len() + 1,
+            "one marker per row and one on the summary"
+        );
+        Ok((output.status.code(), report))
     };
     let (status, values) = run(&[])?;
     assert_eq!(status, Some(0));

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use p4kx_extraction::EvidenceStatus;
 use serde_json::{Value, json};
 
 use super::{
@@ -27,6 +28,8 @@ fn fields<N>(index: u32, part: &PartIndexEntry<'_, N>, name: Option<&Value>) -> 
 }
 
 fn checked(index: u32, part: &PartIndexEntry<'_>) -> Value {
+    assert!(part.evidence.is_none(), "checked part at {index}");
+    assert!(json!(part).get("evidence").is_none(), "checked row JSON");
     let name = part.name.map(|name| {
         let translations = name
             .translations()
@@ -46,6 +49,8 @@ fn checked(index: u32, part: &PartIndexEntry<'_>) -> Value {
 }
 
 fn plain(index: u32, part: &PartValue<'_>) -> Value {
+    assert!(matches!(part.evidence, Some(EvidenceStatus::Unassessed)));
+    assert_eq!(json!(part)["evidence"], "unassessed", "part at {index}");
     let name = part.name.map(|name| {
         let translations = name
             .translations
@@ -90,6 +95,8 @@ fn values_preserve_selection_aliases_locales_and_checked_retries() -> TestResult
                 })?;
             assert_eq!(rows, expected, "all values including requested languages");
             assert_eq!(summary.owner_count, 3, "physical owners");
+            assert!(matches!(summary.evidence, EvidenceStatus::Unassessed));
+            assert_eq!(json!(summary)["evidence"], "unassessed", "part summary");
             assert_eq!(summary.owner_count, control.row_count(), "selection");
             assert_eq!(
                 summary.missing_record_indices,
@@ -122,6 +129,21 @@ fn values_preserve_selection_aliases_locales_and_checked_retries() -> TestResult
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn unmatched_part_requests_report_unassessed_evidence() -> TestResult {
+    with_parts(&fixture::database(), &[], |parsed| {
+        let summary = parsed.values_only().visit_part_index(
+            ItemDefinitionSelection::RecordIndices(&[u32::MAX]),
+            None,
+            |_, _| -> TestResult { Err("unexpected part".into()) },
+        )?;
+        assert_eq!(summary.owner_count, 0, "no matching parts");
+        assert_eq!(summary.missing_record_indices, [u32::MAX]);
+        assert_eq!(json!(summary)["evidence"], "unassessed", "empty summary");
+        Ok(())
+    })
 }
 
 #[test]
