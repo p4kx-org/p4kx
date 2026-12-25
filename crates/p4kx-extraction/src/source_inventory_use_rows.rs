@@ -164,6 +164,16 @@ impl Serialize for FrozenUseRows {
     }
 }
 
+pub(super) fn visit<'rows, E>(
+    rows: impl IntoIterator<Item = Cow<'rows, SourceUseDescription>>,
+    mut visitor: impl FnMut(&SourceUseDescription) -> Result<(), E>,
+) -> Result<(), E> {
+    for row in rows {
+        visitor(row.as_ref())?;
+    }
+    Ok(())
+}
+
 pub(super) fn merge<Row, Left, Right>(
     left: Left,
     right: Right,

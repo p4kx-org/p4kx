@@ -22,11 +22,16 @@ pub struct SourceInventorySelection<'inventory> {
     uses: SelectedUses<'inventory>,
 }
 
+const ROWS_PER_PAGE: usize = 64;
+
+type PackedRow<'inventory> = (&'inventory Arc<str>, &'inventory PackedSourceUse);
+type UsePage = OnceLock<Box<[SourceUseDescription]>>;
+
 #[derive(Default)]
 struct SelectedUses<'inventory> {
     live: Vec<&'inventory SourceUseDescription>,
-    packed: Vec<(&'inventory Arc<str>, &'inventory PackedSourceUse)>,
-    expanded: OnceLock<Vec<SourceUseDescription>>,
+    packed: Vec<PackedRow<'inventory>>,
+    pages: OnceLock<Box<[UsePage]>>,
 }
 
 impl SourceInventorySelection<'_> {
@@ -35,17 +40,33 @@ impl SourceInventorySelection<'_> {
         self.sources.iter().copied()
     }
 
-    /// Borrows the selected observations in identifier order, caching selected packed rows.
+    /// Borrows selected observations in identifier order, restoring packed rows a page at a time.
+    /// A full traversal caches every packed row. Use [`Self::visit_uses`] for transient borrows.
     pub fn iter_uses(&self) -> impl ExactSizeIterator<Item = &SourceUseDescription> {
-        let expanded = self
-            .uses
-            .expanded
-            .get_or_init(|| self.uses.restore().collect());
-        use_rows::merge(self.uses.live.iter().copied(), expanded.iter())
+        SelectedUseIter {
+            uses: &self.uses,
+            live: &self.uses.live,
+            packed: &self.uses.packed,
+            current: &[],
+        }
     }
 
-    pub(crate) fn use_views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
-        self.uses.views()
+    /// Visits selected observations in identifier order without caching restored packed rows.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first error from the visitor and returns it unchanged.
+    pub fn visit_uses<E>(
+        &self,
+        visit: impl FnMut(&SourceUseDescription) -> Result<(), E>,
+    ) -> Result<(), E> {
+        use_rows::visit(self.uses.views(), visit)
+    }
+
+    /// Counts distinct selected observations without restoring packed rows.
+    #[must_use]
+    pub fn use_count(&self) -> usize {
+        self.uses.views().len()
     }
 }
 
@@ -56,13 +77,101 @@ impl<'inventory> SelectedUses<'inventory> {
         live.chain(packed)
     }
 
-    fn restore(&self) -> impl ExactSizeIterator<Item = SourceUseDescription> {
-        self.packed.iter().map(|(id, row)| row.restore(id))
+    fn pages(&self) -> &[UsePage] {
+        self.pages.get_or_init(|| {
+            self.packed
+                .chunks(ROWS_PER_PAGE)
+                .map(|_| UsePage::new())
+                .collect()
+        })
+    }
+
+    fn restored_page_from(&self, offset: usize) -> Option<&[SourceUseDescription]> {
+        let index = offset / ROWS_PER_PAGE;
+        let page = self.pages().get(index)?;
+        let chunk = self.packed.chunks(ROWS_PER_PAGE).nth(index)?;
+        page.get_or_init(|| restore(chunk).collect())
+            .get(offset % ROWS_PER_PAGE..)
     }
 
     fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
         let live = self.live.iter().copied().map(Cow::Borrowed);
-        use_rows::merge(live, self.restore().map(Cow::Owned))
+        use_rows::merge(live, restore(&self.packed).map(Cow::Owned))
+    }
+}
+
+fn restore(rows: &[PackedRow<'_>]) -> impl ExactSizeIterator<Item = SourceUseDescription> {
+    rows.iter().map(|(id, row)| row.restore(id))
+}
+
+struct SelectedUseIter<'selection> {
+    uses: &'selection SelectedUses<'selection>,
+    live: &'selection [&'selection SourceUseDescription],
+    packed: &'selection [PackedRow<'selection>],
+    current: &'selection [SourceUseDescription],
+}
+
+impl<'selection> Iterator for SelectedUseIter<'selection> {
+    type Item = &'selection SourceUseDescription;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let Some(((id, _), rest)) = self.packed.split_first() else {
+            return self.live.split_off_first().copied();
+        };
+        if self
+            .live
+            .first()
+            .is_some_and(|row| row.id().as_str() <= id.as_ref())
+        {
+            return self.live.split_off_first().copied();
+        }
+        if self.current.is_empty() {
+            let offset = self.uses.packed.len() - self.packed.len();
+            self.current = self.uses.restored_page_from(offset)?;
+        }
+        self.packed = rest;
+        self.current.split_off_first()
+    }
+
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        let skipped = n.min(self.len());
+        let mut min_live = skipped.saturating_sub(self.packed.len());
+        let mut max_live = skipped.min(self.live.len());
+        while min_live < max_live {
+            let candidate = min_live.midpoint(max_live);
+            let live = self.live.get(candidate)?;
+            // A live row belongs to the skipped prefix if it precedes the packed row it displaces.
+            let (id, _) = self.packed.get(skipped - candidate - 1)?;
+            if live.id().as_str() <= id.as_ref() {
+                min_live = candidate + 1;
+            } else {
+                max_live = candidate;
+            }
+        }
+        let packed = skipped - min_live;
+        self.live.split_off(..min_live)?;
+        self.packed.split_off(..packed)?;
+        self.current = self.current.get(packed..).unwrap_or_default();
+        self.next()
+    }
+
+    fn last(mut self) -> Option<Self::Item> {
+        self.nth(self.len().checked_sub(1)?)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let length = self.len();
+        (length, Some(length))
+    }
+
+    fn count(self) -> usize {
+        self.len()
+    }
+}
+
+impl ExactSizeIterator for SelectedUseIter<'_> {
+    fn len(&self) -> usize {
+        self.live.len() + self.packed.len()
     }
 }
 
@@ -139,3 +248,7 @@ impl SourceInventory {
         Ok(selected.into_values().collect())
     }
 }
+
+#[cfg(test)]
+#[path = "source_inventory_selection_tests.rs"]
+mod tests;
