@@ -73,7 +73,16 @@ Each value still serializes its complete sorted, deduplicated `sourceUsesRefs` a
 and the marker derived from that union. For a single pass, prefer
 `FieldOrigin::iter_source_use_refs` over `FieldOrigin::source_uses_refs`. The iterator
 streams shared and local references in wire order without materializing a contiguous
-slice for each value. Standalone ship exports use it to select each document's provenance.
+slice for each value. Requesting slices for every field retains each expanded array
+as long as its shared origin remains alive.
+
+Standalone ship exports use `SourceInventory::select_field_uses` for the whole JSON
+document or for each NDJSON row. Within one selection the reader can reuse checks
+for the same immutable group of contributors. It checks every local addition and
+read attempt, even if a different inventory supplied an identifier with equal text.
+To inspect a fleet with bounded temporary storage, iterate each field's references
+and call `visit_uses` on the selection. Release the input Archive and DataForge
+Entry before retaining expanded lists if the inputs are no longer needed.
 
 `SourceInventory::select_uses` checks the references and retains the distinct uses
 and their physical ancestry. On both `SourceInventory` and `SourceInventorySelection`,

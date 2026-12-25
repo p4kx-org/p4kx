@@ -11,6 +11,7 @@ use serde::{Serialize, Serializer};
 
 use super::use_rows::{self, ROWS_PER_PAGE, UsePages};
 use super::{PhysicalSource, PhysicalSourceRef, SourceInventory};
+use crate::FieldOrigin;
 use crate::source_evidence_error::SourceEvidenceError;
 use crate::source_packed_use::PackedSourceUse;
 use crate::source_use::storage::LocationStorage;
@@ -189,6 +190,19 @@ impl Serialize for SelectedUses<'_> {
 }
 
 impl SourceInventory {
+    /// Selects field contributors, additional references and their ancestry in identifier order.
+    /// This checks membership. Callers verify any required roles for additional references.
+    ///
+    /// # Errors
+    /// Returns an error for a foreign use reference or missing source ancestry.
+    pub fn select_field_uses<'evidence>(
+        &self,
+        origins: impl IntoIterator<Item = &'evidence FieldOrigin>,
+        additional: impl IntoIterator<Item = &'evidence SourceUseRef>,
+    ) -> Result<SourceInventorySelection<'_>, SourceEvidenceError> {
+        self.select_uses(FieldOrigin::selection_refs(origins).chain(additional))
+    }
+
     /// Selects registered uses and their physical ancestry in stable identifier order.
     ///
     /// # Errors

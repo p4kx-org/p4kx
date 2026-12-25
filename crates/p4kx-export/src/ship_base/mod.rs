@@ -141,8 +141,16 @@ impl BuiltShipBase {
     /// # Errors
     /// Returns an error if an emitted source reference cannot be verified.
     pub fn provenance(&self) -> Result<SourceInventorySelection<'_>, ShipBaseError> {
-        let references = self.evidence.iter().flat_map(ShipBaseEvidence::references);
-        Ok(self.source_inventory.select_uses(references)?)
+        self.provenance_for(&self.evidence)
+    }
+
+    fn provenance_for(
+        &self,
+        rows: &[ShipBaseEvidence],
+    ) -> Result<SourceInventorySelection<'_>, ShipBaseError> {
+        let origins = rows.iter().flat_map(ShipBaseEvidence::origins);
+        let attempts = rows.iter().flat_map(ShipBaseEvidence::attempts);
+        Ok(self.source_inventory.select_field_uses(origins, attempts)?)
     }
 
     /// Returns the ships that could not be read; they are left out.

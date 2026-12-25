@@ -209,14 +209,16 @@ impl ShipBaseEvidence {
         &self.field_read_attempts
     }
 
-    pub(super) fn references(&self) -> impl Iterator<Item = &SourceUseRef> {
+    pub(super) fn origins(&self) -> impl Iterator<Item = &FieldOrigin> {
         self.field_origins
             .iter()
             .map(|(_, origin)| origin)
             .chain(std::iter::once(self.playability.origin()))
             .chain(self.cargo_by_use.origins())
-            .flat_map(FieldOrigin::iter_source_use_refs)
-            .chain(self.field_read_attempts.values().flatten())
+    }
+
+    pub(super) fn attempts(&self) -> impl Iterator<Item = &SourceUseRef> {
+        self.field_read_attempts.values().flatten()
     }
 }
 

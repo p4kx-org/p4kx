@@ -138,6 +138,28 @@ impl<'a> Iterator for RefIter<'a> {
 impl ExactSizeIterator for RefIter<'_> {}
 
 impl FieldOrigin {
+    pub(crate) fn selection_refs<'fields>(
+        origins: impl IntoIterator<Item = &'fields Self>,
+    ) -> impl Iterator<Item = &'fields SourceUseRef> {
+        let mut last_basis = None;
+        origins.into_iter().flat_map(move |origin| {
+            let (basis, additions) = match &origin.fields.source_uses_refs {
+                OriginRefs::Basis(basis) => (basis, [].as_slice()),
+                OriginRefs::Shared(refs) => (&refs.basis, refs.additions.as_ref()),
+                refs => return refs.iter(),
+            };
+            // Only the same immutable allocation proves that every reference was checked.
+            if last_basis
+                .replace(basis)
+                .is_some_and(|last| Arc::ptr_eq(last, basis))
+            {
+                RefIter::new(&[], additions)
+            } else {
+                RefIter::new(basis, additions)
+            }
+        })
+    }
+
     pub(crate) fn with_shared<'a>(
         shared: &SharedFieldOrigin,
         uses: impl IntoIterator<Item = &'a SourceUse>,
