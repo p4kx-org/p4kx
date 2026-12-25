@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::io;
 use std::sync::Arc;
+use std::{io, iter};
 
 use serde_json::Value;
 
@@ -15,6 +15,8 @@ use crate::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+const REPEATS: usize = 1_024;
+
 #[test]
 fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory() -> TestResult {
     let sources = SourceUses::with_compact_coordinates();
@@ -24,6 +26,9 @@ fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory
     observe(&scope, 3)?;
     let packed_ref = packed.reference().clone();
     let live_ref = live.reference().clone();
+    let restored = SourceUseRef::from_registered(Arc::clone(
+        packed_ref.registered_text().ok_or("registered packed ID")?,
+    ));
     let mut expected = [
         (
             packed_ref.as_str(),
@@ -43,7 +48,8 @@ fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory
     let snapshot = sources.freeze()?;
     let sealed = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
     for inventory in [&snapshot, &sealed] {
-        let chosen = inventory.select_uses([&live_ref, &packed_ref, &live_ref])?;
+        let requests = [&live_ref, &packed_ref, live.reference(), &restored];
+        let chosen = inventory.select_uses(iter::repeat_n(requests, REPEATS).flatten())?;
         let wire = serde_json::to_value(&chosen)?;
         assert_eq!(
             wire.get("uses"),
@@ -55,26 +61,24 @@ fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory
             1,
             "only the selected physical source"
         );
-        assert_eq!(
-            chosen.use_count(),
-            2,
-            "repeated requests reuse the same use"
-        );
-        let mut borrowed = chosen.iter_uses();
-        chosen.visit_uses(|used| -> TestResult {
-            assert_eq!(borrowed.next(), Some(used), "visits follow borrowed rows");
-            Ok(())
-        })?;
-        assert!(
-            borrowed.next().is_none(),
-            "visits cover the entire selection"
-        );
+        assert_eq!(chosen.use_count(), 2, "one row per captured use");
+        assert_borrowed_order(&chosen)?;
         assert!(
             inventory.uses.0.expanded.get().is_none()
                 && inventory.uses.0.contiguous.get().is_none(),
             "a keyed selection never expands unrelated packed rows",
         );
     }
+    Ok(())
+}
+
+fn assert_borrowed_order(selection: &SourceInventorySelection<'_>) -> TestResult {
+    let mut borrowed = selection.iter_uses();
+    selection.visit_uses(|used| -> TestResult {
+        assert_eq!(borrowed.next(), Some(used), "visits follow borrowed rows");
+        Ok(())
+    })?;
+    assert!(borrowed.next().is_none(), "visit covered every row");
     Ok(())
 }
 
@@ -149,32 +153,6 @@ fn assert_visit(inventory: &SourceInventory, expected: &[Value]) -> TestResult {
     assert!(
         inventory.uses.0.expanded.get().is_none() && inventory.uses.0.contiguous.get().is_none(),
         "callback visitation never fills either owning materialization cache"
-    );
-    Ok(())
-}
-
-#[test]
-fn foreign_use_with_the_same_text_is_rejected_even_after_a_valid_reference() -> TestResult {
-    let sources = SourceUses::with_compact_coordinates();
-    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
-    let actual = observe(&scope, 7)?;
-    let foreign = SourceUses::with_compact_coordinates();
-    let foreign_scope = foreign.observe(SourceInput::Unknown, InputScope::Payload)?;
-    let forged = observe(&foreign_scope, 7)?;
-    assert_eq!(
-        actual.reference(),
-        forged.reference(),
-        "the authorities reuse the same wire text"
-    );
-    let actual_ref = actual.reference().clone();
-    drop(actual);
-    let inventory = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
-    assert!(
-        matches!(
-            inventory.select_uses([&actual_ref, forged.reference()]),
-            Err(SourceEvidenceError::ForeignEvidence)
-        ),
-        "deduplication cannot admit a foreign use with the same wire ID",
     );
     Ok(())
 }
@@ -365,7 +343,7 @@ fn assert_selected_rows(
 }
 
 #[test]
-fn selection_rejects_decoded_ids_even_after_matching_live_and_packed_ids() -> TestResult {
+fn selection_rejects_foreign_and_decoded_duplicates_of_live_and_packed_ids() -> TestResult {
     let sources = SourceUses::with_compact_coordinates();
     let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
     let packed = observe(&scope, 1)?;
@@ -373,15 +351,37 @@ fn selection_rejects_decoded_ids_even_after_matching_live_and_packed_ids() -> Te
     let packed_id = packed.reference().clone();
     drop(packed);
     let inventory = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
-    for id in [&packed_id, live.reference()] {
+    assert_eq!(
+        inventory.uses.0.packed.len(),
+        1,
+        "only the released use is packed"
+    );
+    let foreign = SourceUses::with_compact_coordinates();
+    let foreign_scope = foreign.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let pairs = [
+        (&packed_id, observe(&foreign_scope, 1)?),
+        (live.reference(), observe(&foreign_scope, 2)?),
+    ];
+    for (id, other) in pairs {
+        assert_eq!(id, other.reference(), "both captures have the same wire ID");
         let decoded = SourceUseRef::decoded(id.as_str().into());
-        assert!(
-            matches!(
-                inventory.select_uses([id, &decoded]),
-                Err(SourceEvidenceError::ForeignEvidence)
-            ),
-            "a decoded duplicate has no original allocation"
-        );
+        for invalid in [other.reference(), &decoded] {
+            assert!(
+                matches!(
+                    inventory.select_uses([invalid, id]),
+                    Err(SourceEvidenceError::ForeignEvidence)
+                ),
+                "a later genuine capture cannot authorize the first ID"
+            );
+            let repeated = iter::repeat_n(id, REPEATS).chain([invalid]);
+            assert!(
+                matches!(
+                    inventory.select_uses(repeated),
+                    Err(SourceEvidenceError::ForeignEvidence)
+                ),
+                "repeated captures cannot authorize another ID with the same text"
+            );
+        }
     }
     Ok(())
 }
