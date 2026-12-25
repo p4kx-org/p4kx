@@ -3,12 +3,15 @@
 
 use std::path::Path;
 
-use p4kx_export::VariantTarget;
+use p4kx_assembly::{ArchiveFiles, LoadoutError, LoadoutResolver};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use p4kx_extraction::{Archive, EntryIssue, OpenOptions, SourceValueState, SourcedValue};
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry};
+use p4kx_export::{VariantCounts, VariantTarget};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, EntryIssue, OpenOptions, SourceValueState, SourcedValue,
+};
+use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout};
 
 use super::fixture::{self, Case};
 use crate::commodity_v3_fixture::TestResult;
@@ -189,6 +192,117 @@ fn repaired_cryxml_does_not_supply_a_comparison_digest() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+fn variant_archive(path: &Path) -> TestResult<Archive> {
+    let mut database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
+    for (guid, class, vehicle, modification, loadout) in [
+        (1, "Base", "Fleet", "", None),
+        (2, "Zulu", "Fleet", "", Some("broken.xml")),
+        (3, "Bravo", "Fleet", "", Some("missing.xml")),
+        (4, "Incomplete", "Fleet", "Broken", None),
+        (5, "Repaired", "Repaired", "", None),
+        (6, "RepairedPeer", "Repaired", "", None),
+    ] {
+        let mut entity = TestEntity::new(
+            guid,
+            class,
+            format!("libs/foundry/records/entities/spaceships/{class}.xml"),
+        )
+        .attach_type("NOITEM_Vehicle")
+        .vehicle(format!("{VEHICLES}/{vehicle}.xml"), modification);
+        if let Some(file) = loadout {
+            entity = entity.loadout(TestLoadout::Xml(file.to_owned()));
+        }
+        database = database.record(entity.record());
+    }
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
+        .entry(TestEntry::stored("Data/broken.xml", b"<broken>"))
+        .entry(TestEntry::stored(
+            format!("Data/{VEHICLES}/Fleet.xml"),
+            fixture::BAD_PATCH,
+        ))
+        .entry(TestEntry::stored(
+            format!("Data/{VEHICLES}/Repaired.xml"),
+            fixture::repaired(true)?,
+        ))
+        .write_to(path)?;
+    Ok(Archive::open(path)?)
+}
+
+fn assert_loadout_errors(broken: &[LoadoutError], missing: &[LoadoutError]) {
+    assert!(
+        broken
+            .iter()
+            .any(|issue| matches!(issue, LoadoutError::XmlLoadout { .. })),
+        "the full resolver encounters the malformed loadout"
+    );
+    assert!(
+        missing
+            .iter()
+            .any(|issue| matches!(issue, LoadoutError::MissingXmlLoadout { .. })),
+        "the full resolver encounters the missing loadout"
+    );
+}
+
+#[test]
+fn variant_groups_follow_full_vehicle_resolution_despite_unrelated_loadout_failures() -> TestResult
+{
+    let folder = tempfile::tempdir()?;
+    let archive = variant_archive(&folder.path().join("Data.p4k"))?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let records: Vec<_> = forge.records().collect();
+    let [base, broken, missing, incomplete, repaired, peer] = records.as_slice() else {
+        return Err("expected six physical ships".into());
+    };
+    let files = ArchiveFiles::new(&archive);
+    let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
+    let broken_node = resolver.resolve(broken)?;
+    let missing_node = resolver.resolve(missing)?;
+    assert_loadout_errors(broken_node.issues(), missing_node.issues());
+    let partial = resolver.resolve(incomplete)?;
+    let vehicle = partial.vehicle().ok_or("base vehicle with missing patch")?;
+    let original = resolver.resolve(base)?;
+    let original = original.vehicle().ok_or("base vehicle")?;
+    assert_eq!(
+        vehicle.structure_digest(),
+        original.structure_digest(),
+        "same unpatched structure"
+    );
+    assert!(
+        vehicle.complete_structure_digest().is_err(),
+        "missing selected patch"
+    );
+    let repaired_node = resolver.resolve(repaired)?;
+    let repaired_vehicle = repaired_node.vehicle().ok_or("repaired implementation")?;
+    assert!(
+        repaired_vehicle.complete_structure_digest().is_ok(),
+        "full resolution accepts repaired XML"
+    );
+
+    let groups = p4kx_export::read_variant_groups(&archive, &forge, &|| false).ok_or("stopped")?;
+    assert_eq!(
+        groups.summary().ships,
+        VariantCounts {
+            groups: 2,
+            variants: 3
+        },
+        "only complete implementations group"
+    );
+    assert_eq!(
+        groups.variants_of(base.guid()),
+        [broken.guid(), missing.guid()],
+        "physical peer order"
+    );
+    assert_eq!(groups.base_of(incomplete.guid()), None, "missing patch");
+    assert_eq!(
+        groups.base_of(peer.guid()),
+        Some(repaired.guid()),
+        "repaired XML"
+    );
     Ok(())
 }
 

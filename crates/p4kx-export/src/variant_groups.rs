@@ -4,16 +4,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use p4kx_assembly::{ArchiveFiles, Entities};
+use p4kx_assembly::{ArchiveFiles, Entities, LoadoutResolver};
 use p4kx_extraction::{Archive, DataForge, DataForgeError, Guid, Record, TreeBuilder};
-use rayon::prelude::*;
 
-use crate::entity_selection::{Selected, select};
+use crate::digest::Digest;
+use crate::entity_selection::{self, Selected};
 use crate::guid_text::CatalogGuid;
 use crate::item_variant::{self, ItemKey};
 use crate::playability_rules::{self, Evidence};
-use crate::record_fields::{class_name, component, text};
-use crate::ship_pool::ShipPool;
+use crate::record_fields;
 use crate::variants::{self, Candidate, ShipKey, VariantMember};
 use crate::{Kind, VariantSummary, item, item_stats, ship};
 
@@ -73,17 +72,21 @@ enum Pick<'f> {
 
 struct Stopped;
 
+// A job keeps its decoded vehicle implementations until its resolver is dropped.
+const MAX_RECORDS_PER_JOB: usize = 256;
+
 /// Reads the variant groups of the ships and items of `forge` in parallel.
 ///
-/// A ship or item is grouped like the catalog groups it, the vehicle implementations of the ships
-/// come from `archive`. A Record that cannot be read is left out. Returns `None` once `stop`
-/// returns `true`.
+/// Reads vehicle implementations from `archive` and skips unreadable Records. Repaired XML
+/// can supply a grouping key even when the checked catalog rejects it. Returns `None` on stop.
 #[must_use]
 pub fn read_variant_groups(
     archive: &Archive,
     forge: &DataForge<'_>,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Option<VariantGroups> {
+    use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+
     if stop() {
         return None;
     }
@@ -94,21 +97,26 @@ pub fn read_variant_groups(
         return None;
     }
     let (evidence, _unreadable) = Evidence::read(&records);
-    let ships = ShipPool::new(entities, &files);
-    let picked: Result<Vec<Option<Pick<'_>>>, Stopped> = records
+    let readers = || {
+        let vehicles = LoadoutResolver::with_entities(Arc::clone(&entities)).with_files(&files);
+        (TreeBuilder::new(), vehicles)
+    };
+    let picked: Result<Vec<Pick<'_>>, Stopped> = records
         .par_iter()
-        .map_init(TreeBuilder::new, |trees, record| {
+        .with_max_len(MAX_RECORDS_PER_JOB)
+        .map_init(readers, |(trees, vehicles), record| {
             if stop() {
                 return Err(Stopped);
             }
-            Ok(pick(forge, (&ships, &evidence), trees, record)
+            Ok(pick(forge, &evidence, trees, vehicles, record)
                 .ok()
                 .flatten())
         })
+        .filter_map(Result::transpose)
         .collect();
     let mut ship_candidates = Vec::new();
     let mut item_candidates = Vec::new();
-    for pick in picked.ok()?.into_iter().flatten() {
+    for pick in picked.ok()? {
         match pick {
             Pick::Ship(candidate) => ship_candidates.push(candidate),
             Pick::Item(candidate) => item_candidates.push(candidate),
@@ -125,38 +133,45 @@ pub fn read_variant_groups(
 
 fn pick<'f>(
     forge: &'f DataForge<'f>,
-    (ships, evidence): (&ShipPool<'f>, &Evidence),
+    evidence: &Evidence,
     trees: &mut TreeBuilder<'f>,
+    vehicles: &mut LoadoutResolver<'f>,
     record: &Record<'f>,
 ) -> Result<Option<Pick<'f>>, DataForgeError> {
-    let Some(Selected::Entity(kind @ (Kind::Ships | Kind::Items))) = select(record, None)? else {
+    let Some(Selected::Entity(kind @ (Kind::Ships | Kind::Items))) =
+        entity_selection::select(record, None)?
+    else {
         return Ok(None);
     };
     let tree = trees.build(record)?;
+    let member = VariantMember {
+        guid: CatalogGuid(tree.guid()),
+        record_index: tree.record_index(),
+    };
+    let class_name = record_fields::class_name(&tree);
     if kind == Kind::Ships {
-        let vehicle = component(&tree, ship::VEHICLE_COMPONENT);
-        return Ok(ships.read(record, &tree).ok().map(|read| {
-            Pick::Ship(Candidate {
-                member: VariantMember {
-                    guid: CatalogGuid(tree.guid()),
-                    record_index: tree.record_index(),
-                },
-                class_name: class_name(&tree),
-                playability: playability_rules::ship(&tree, vehicle, evidence),
-                key: ShipKey::from_read(text(vehicle, "vehicleDefinition"), read.implementation),
-            })
-        }));
+        let Ok(Some(implementation)) = vehicles.read_vehicle_tree(record, &tree) else {
+            return Ok(None);
+        };
+        let Ok(digest) = implementation.complete_structure_digest() else {
+            return Ok(None);
+        };
+        let vehicle = record_fields::component(&tree, ship::VEHICLE_COMPONENT);
+        let definition = record_fields::text(vehicle, "vehicleDefinition");
+        return Ok(Some(Pick::Ship(Candidate {
+            member,
+            class_name,
+            playability: playability_rules::ship(&tree, vehicle, evidence),
+            key: ShipKey::from_read(definition, Some(Digest::from_bytes(digest))),
+        })));
     }
     let key = item_variant::component_key(&tree).and_then(|components| {
         let stats = item_stats::read(&tree, forge, trees);
         components.with_stats(stats.as_ref())
     });
     Ok(Some(Pick::Item(Candidate {
-        member: VariantMember {
-            guid: CatalogGuid(tree.guid()),
-            record_index: tree.record_index(),
-        },
-        class_name: class_name(&tree),
+        member,
+        class_name,
         playability: item::playability(&tree),
         key,
     })))

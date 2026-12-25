@@ -93,27 +93,6 @@ impl<'f> ShipPool<'f> {
     }
 
     pub(crate) fn read_base(&self, record: &Record<'f>) -> Result<ShipBase, CatalogFailure> {
-        self.with_plain_reader(record, |reader| reader.read(record))
-    }
-
-    pub(crate) fn read(
-        &self,
-        record: &Record<'f>,
-        tree: &RecordTree<'f>,
-    ) -> Result<ShipRead, CatalogFailure> {
-        self.with_plain_reader(record, |reader| {
-            reader
-                .read_plain(record, tree)
-                .map(|read| read.into_catalog(tree))
-                .map_err(CatalogReadFailure::into_interpreted)
-        })
-    }
-
-    fn with_plain_reader<T>(
-        &self,
-        record: &Record<'f>,
-        read: impl FnOnce(&mut ShipReader<'f>) -> Result<T, CatalogFailure>,
-    ) -> Result<T, CatalogFailure> {
         let idle = || {
             self.idle
                 .lock()
@@ -128,7 +107,7 @@ impl<'f> ShipPool<'f> {
                 None => reader,
             }
         });
-        let result = read(&mut reader);
+        let result = reader.read(record);
         idle()?.push(reader);
         result
     }

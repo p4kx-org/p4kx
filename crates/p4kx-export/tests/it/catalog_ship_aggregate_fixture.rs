@@ -20,7 +20,7 @@ const DEFINITION: &str = "Scripts/Entities/Vehicles/Implementations/Xml/Aggregat
 const RECORD: &str = "libs/foundry/records/entities/spaceships/aggregate.xml";
 const PARTS: &[u8] = br#"<Vehicle><Parts><Part name="hull" mass="12" damageMax="8"><Parts><Part name="skip" mass="100" damageMax="100" skipPart="true"/></Parts></Part><Part name="hidden" damageMax="40"><ItemPort flags="$uneditable"/></Part></Parts></Vehicle>"#;
 const EMPTY: &[u8] = br#"<Vehicle><Parts><Part name="empty"/></Parts></Vehicle>"#;
-const BAD_PATCH: &[u8] = br#"<Vehicle><Parts><Part name="empty"/></Parts><Modifications><Modification name="Broken" patchFile="Modifications/aggregate_bad"/></Modifications></Vehicle>"#;
+pub(super) const BAD_PATCH: &[u8] = br#"<Vehicle><Parts><Part name="empty"/></Parts><Modifications><Modification name="Broken" patchFile="Modifications/aggregate_bad"/></Modifications></Vehicle>"#;
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
@@ -170,7 +170,7 @@ pub(super) fn catalog(archive: &Archive) -> TestResult<Value> {
     Ok(serde_json::from_slice(built.json())?)
 }
 
-fn repaired(mass: bool) -> TestResult<Vec<u8>> {
+pub(super) fn repaired(mass: bool) -> TestResult<Vec<u8>> {
     let mut part = TestElement::new("Part");
     if mass {
         part = part.attribute("mass", "2");
