@@ -31,6 +31,50 @@ immediately before replacing the destination. A changed Build or cancellation pr
 prior file and reports any separate cleanup failure. A generic `Write` sink leaves staging
 and rollback with the caller.
 
+## Choose the evidence for a read
+
+Existing calls keep their checked defaults. Opt in on the call that needs
+values without optional field attribution or dependency coverage. The choice
+does not change other callers, including the next read on the same session.
+
+| Input | How to request values |
+| --- | --- |
+| Direct Archive readers for XML, terrain, Shops and Starmap placements | Use `catalog_queries::ArchiveValuesOnly::new(&archive)` and the corresponding method. The method reads the inputs required by that selection. |
+| Session queries, including harvest and facility placements | Choose languages when opening the [session](#reuse-an-archive-session). Use `let parsed = session.parsed(cancel)?;` and call the method on `parsed.values_only()`. |
+| Decoded DataForge Entry for a standalone `_from` query | Start with `CatalogQuerySession::from_entry` for the same Archive and Entry, then use the parsed view. An unrelated Entry is rejected. |
+| General and VR client settings | Call `read_client_profile_settings` or `read_client_profile_settings_for` on the Archive view. |
+
+For a free function that delegates to a session, use its session method name
+on the values view. The following shorter module names and their `_from`
+forms all use `CatalogLanguageSelection::Selected(&[])`. Keep the same
+selection and cancellation token. The callback receives the values type.
+
+| Function in `catalog_queries` | Method on `parsed.values_only()` |
+| --- | --- |
+| `quality::with_distributions` | `with_quality_distributions` |
+| `quality::with_quantizations` | `with_quality_quantizations` |
+| `quality::with_quantization_resources` | `with_quality_quantization_resources` |
+| `crafting::with_global_params` | `with_crafting_global_params` |
+| `crafting::with_pools` | `with_blueprint_pools` |
+| `crafting::with_reward_sources` | `with_blueprint_reward_sources` |
+
+Values results carry `unassessed`. Check the terminal result and the reported
+read failures before consuming staged rows. An empty failure list gives no
+assurance about completeness or the absence of encrypted input. A caller
+that needs either assurance must use the checked read.
+
+`catalog_language_policy` returns the supported language policy.
+`ship_store_pledges` parses the bundled snapshot. Neither examines Archive
+fields. Likewise, `read_variant_groups` uses vehicle structure, crew and tag
+data to decide group membership and ranking. These are inputs to the answer.
+None of these operations collects optional field origins.
+
+Catalog files, reduced Basetool uploads, versioned ship exports and origin
+receipts require their prescribed checks. A values result cannot supply
+those checks. See [ADR 0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md),
+the [CLI reference](cli-json.md#values-only-queries) and the
+[MCP options](commands.md#mcp-server).
+
 ## Export a reduced Basetool file
 
 `write_basetool_catalog_file` builds the fixed Basetool scope from one opened
