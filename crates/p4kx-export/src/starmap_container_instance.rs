@@ -12,6 +12,7 @@ use crate::catalog_read::original::{
 };
 use crate::schema_fields::every_field_required;
 use crate::starmap::millimetres;
+use crate::starmap_parse::DescriptorScope;
 use crate::starmap_transform::Transform;
 use crate::starmap_xml::AuthoredPose;
 use crate::{CatalogError, HealthText};
@@ -37,7 +38,7 @@ impl ContainerFile {
     pub(crate) fn from_xml(
         xml: &EntryXml<'_, '_, '_>,
         capture: &EntryCapture<'_>,
-        evidence: EvidenceMode,
+        scope: DescriptorScope,
     ) -> Result<Self, CatalogError> {
         let receipt = xml.containing_entry()?;
         let sources = capture.source_uses();
@@ -45,9 +46,10 @@ impl ContainerFile {
             reference: receipt.physical_reference(capture)?.into_cell(sources),
             path: receipt.physical_path()?.into_cell(sources),
             root: xml.node_source(xml.root())?,
-            terrain: (evidence == EvidenceMode::Checked)
-                .then(|| Terrain::read(xml))
-                .transpose()?,
+            terrain: (scope.placement_evidence() == EvidenceMode::Checked
+                || matches!(scope, DescriptorScope::ObjectValues))
+            .then(|| Terrain::read(xml, scope.placement_evidence()))
+            .transpose()?,
             location_physics: crate::location_physics::GridRead::Unavailable,
         })
     }

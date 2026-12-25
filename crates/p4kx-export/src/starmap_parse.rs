@@ -71,12 +71,17 @@ pub(crate) struct Child {
     pub(crate) record: Option<Guid>,
     /// The path of the external container the Child names.
     pub(crate) external: Option<AuthoredEntryPath>,
-    lossless_shop_selector: bool,
+    lossless_selector: bool,
     pub(crate) unresolved_external: Option<Arc<UnresolvedChild>>,
     pub(crate) deferred_external: Option<Box<crate::starmap_containers::unresolved::DeferredChild>>,
-    pub(crate) origins: Option<Arc<ChildOrigins>>,
+    details: ChildDetails,
     pub(crate) location: Option<Arc<ChildLocation>>,
     pub(crate) below: Level,
+}
+
+enum ChildDetails {
+    Route(Option<Arc<ChildOrigins>>),
+    Object(Option<Arc<str>>),
 }
 
 impl Child {
@@ -86,7 +91,7 @@ impl Child {
         path: &AuthoredEntryPath,
         candidates: &[usize],
     ) -> bool {
-        if self.lossless_shop_selector {
+        if self.lossless_selector {
             return candidates.is_empty()
                 && archive.root_directory_entry_count().is_some()
                 && crate::export_archive_health::inventory(archive).is_none()
@@ -101,11 +106,22 @@ impl Child {
             .is_some_and(|declaration| declaration.proves_missing_target(archive, path, candidates))
     }
 
+    pub(crate) const fn origins(&self) -> Option<&Arc<ChildOrigins>> {
+        match &self.details {
+            ChildDetails::Route(origins) => origins.as_ref(),
+            ChildDetails::Object(_) => None,
+        }
+    }
+
+    pub(crate) fn shared_entity_name(&self) -> Option<&Arc<str>> {
+        match &self.details {
+            ChildDetails::Route(origins) => origins.as_deref().and_then(ChildOrigins::entity_name),
+            ChildDetails::Object(name) => name.as_ref(),
+        }
+    }
+
     pub(crate) fn entity_name(&self) -> &str {
-        self.origins
-            .as_deref()
-            .and_then(ChildOrigins::entity_name)
-            .unwrap_or_default()
+        self.shared_entity_name().map_or("", AsRef::as_ref)
     }
 }
 

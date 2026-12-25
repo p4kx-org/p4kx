@@ -4917,6 +4917,18 @@ Both methods leave the checked view on `parsed` unchanged.
 
 ## Starmap object placement
 
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` with
+`read_starmap_object_placement(record_index, budget, cancel)` or
+`read_starmap_object_placements(selection, budget, cancel)` to omit
+attribution and dependency coverage. Both retain physical Record selection,
+world positions, radius states and ambiguous placements. Identical names
+can share storage across visits to the same physical Child.
+
+Check `selection` for Record failures and `traversal` for route failures.
+A failed descriptor or an exhausted route budget can change the winner,
+so the query withholds the affected traversal's rows. The evidence status
+remains `unassessed` even if the traversal encountered no failures.
+
 For several objects, call `starmap::read_starmap_object_placements` with the
 Archive, a `CatalogRecordSelection`, the traversal budget and cancellation
 token. `All` reads the admitted objects in one system traversal. Each result

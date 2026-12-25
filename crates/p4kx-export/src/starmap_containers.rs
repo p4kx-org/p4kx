@@ -128,7 +128,7 @@ pub(crate) struct PlacementSpools {
 pub(crate) struct Placements {
     pub(crate) ledger: ExportLedger,
     by_record: HashMap<Guid, Placement>,
-    ambiguous: HashMap<Guid, Arc<[PlacementProof; 2]>>,
+    ambiguous: HashMap<Guid, Option<Arc<[PlacementProof; 2]>>>,
     pub(crate) counts: ContainerCounts,
     pub(crate) placement_routes_incomplete: bool,
     pub(crate) name_coverage: name_coverage::PlacementNameCoverage,
@@ -238,9 +238,14 @@ impl Placements {
         self.by_record.get(&record)
     }
 
+    pub(crate) fn is_ambiguous(&self, record: Guid) -> bool {
+        self.ambiguous.contains_key(&record)
+    }
+
     pub(crate) fn ambiguity_proof(&self, record: Guid) -> Option<PlacementEvidence> {
         self.ambiguous
             .get(&record)
+            .and_then(Option::as_ref)
             .map(|proof| PlacementEvidence::Ambiguous(Arc::clone(proof)))
     }
 
@@ -357,9 +362,11 @@ impl Placements {
         };
         let moved = apart(held.get().position, placement.position);
         if moved {
-            self.ambiguous
-                .entry(record)
-                .or_insert_with(|| Arc::new([held.get().proof.clone(), placement.proof.clone()]));
+            self.ambiguous.entry(record).or_insert_with(|| {
+                let first = held.get().proof.as_ref()?;
+                let second = placement.proof?;
+                Some(Arc::new([first.clone(), second]))
+            });
         }
         if self.report.repeated.len() < 100 {
             self.report.repeated.push(format!(

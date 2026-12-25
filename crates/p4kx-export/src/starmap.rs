@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForge, RecordTree, SourcedValue, TreeBuilder, Value};
+use p4kx_extraction::{DataForge, RecordTree, SourceValue, SourcedValue, TreeBuilder, Value};
 
 use crate::catalog_text_contract::GameTextRef;
 
@@ -62,6 +62,7 @@ pub(crate) fn starmap_object<'f>(
         entity_name: placement.entity_name,
         placed_under_guid: placement.placed_under_guid,
         position: placement.position,
+        planet_radius: placement.planet_radius,
         placement_proof: placement.proof,
         mining_claim: tree.field("description").is_some_and(is_mining_claim),
         location_origin: None,
@@ -74,6 +75,7 @@ pub(crate) struct ObjectPlacement {
     pub(crate) entity_name: Option<String>,
     pub(crate) placed_under_guid: Option<CatalogGuid>,
     pub(crate) position: Option<[f64; 3]>,
+    pub(crate) planet_radius: SourceValue<f64>,
     pub(crate) proof: Option<PlacementEvidence>,
 }
 
@@ -83,16 +85,18 @@ impl ObjectPlacement {
         Self {
             system: placement.map(|placement| placement.system.to_string()),
             entity_name: placement
-                .map(|placement| placement.entity_name.as_str())
+                .map(|placement| placement.entity_name.as_ref())
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned),
             placed_under_guid: placement
                 .and_then(|placement| placement.placed_under)
                 .map(CatalogGuid),
             position: placement.map(|placement| placement.position.map(millimetres)),
-            proof: placement
-                .map(|placement| PlacementEvidence::Selected(placement.proof.clone()))
-                .or_else(|| placements.ambiguity_proof(guid.0)),
+            planet_radius: placement.map_or(SourceValue::Absent, |row| row.planet_radius.clone()),
+            proof: placement.map_or_else(
+                || placements.ambiguity_proof(guid.0),
+                |row| row.proof.clone().map(PlacementEvidence::Selected),
+            ),
         }
     }
 }

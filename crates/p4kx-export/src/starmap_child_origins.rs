@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::{
     EvidenceMode, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
 };
@@ -16,7 +18,7 @@ use crate::{CatalogError, ExportAccountingError};
 #[derive(Debug)]
 pub(crate) struct ChildOrigins {
     pub(super) node: XmlNodeSource,
-    entity_name: Option<String>,
+    entity_name: Option<Arc<str>>,
     label: Option<String>,
     proof: Option<ChildProof>,
     jump: Option<Box<JumpFields>>,
@@ -57,7 +59,7 @@ impl ChildOrigins {
         });
         Ok(Self {
             node: xml.node_source(child)?,
-            entity_name: starmap_xml::attribute(child, "entityName").map(str::to_owned),
+            entity_name: starmap_xml::attribute(child, "entityName").map(Arc::from),
             label: starmap_xml::attribute(child, "label").map(str::to_owned),
             proof: (evidence == EvidenceMode::Checked)
                 .then(|| {
@@ -129,15 +131,15 @@ impl ChildOrigins {
 
     fn project_entity(&self, sources: &SourceUses) -> Result<SourcedValue<String>, CatalogError> {
         project_text(
-            self.entity_name(),
+            self.entity_name.as_deref(),
             self.proof.as_ref().map(|proof| &proof.entity),
             sources,
             self.complete(),
         )
     }
 
-    pub(crate) fn entity_name(&self) -> Option<&str> {
-        self.entity_name.as_deref()
+    pub(crate) const fn entity_name(&self) -> Option<&Arc<str>> {
+        self.entity_name.as_ref()
     }
 }
 

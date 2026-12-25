@@ -130,7 +130,7 @@ impl WalkPath {
     };
 
     fn child(&self, child: &Child, pose: Option<AuthoredPose>, transform: Transform) -> Self {
-        let route = child.origins.as_ref().map(|origins| {
+        let route = child.origins().map(|origins| {
             Arc::new(PlacementStep {
                 preceding: self.route.clone(),
                 via: self.via.clone(),
@@ -153,7 +153,7 @@ impl WalkPath {
     fn external(&self, via: &AuthoredEntryPath) -> Self {
         Self {
             external: self.external + 1,
-            via: Some(via.clone()),
+            via: self.route.as_ref().map(|_| via.clone()),
             ..self.clone()
         }
     }
@@ -349,34 +349,47 @@ impl System<'_, '_> {
         if !self.rows.records_object(record) {
             return Ok(());
         }
-        let last = path
-            .route
-            .as_ref()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         self.seen[1] = self.seen[1]
             .checked_add(1)
             .ok_or(ExportAccountingError::CounterOverflow)?;
+        let mode = self.capture.source_uses().evidence_mode();
+        let values = mode == EvidenceMode::ValuesOnly;
+        let radius = if values
+            && matches!(
+                self.rows,
+                PlacementRows::Harvest(_) | PlacementRows::ShopNames(_)
+            ) {
+            Radius::ABSENT
+        } else {
+            Radius::resolve(child, self.archive, self.index, self.bodies, mode)?
+        };
+        let proof = if values
+            && self.endpoints.is_none()
+            && matches!(
+                self.rows,
+                PlacementRows::Object(ObjectSelection::Records(_))
+            ) {
+            None
+        } else {
+            let last = path
+                .route
+                .as_ref()
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            Some(PlacementProof {
+                root: Arc::clone(&self.root),
+                last: Arc::clone(last),
+                radius: radius.proof,
+            })
+        };
         self.read.placed.push((
             record,
             Placement {
                 system: Arc::clone(&self.name),
                 position: path.transform.position,
-                entity_name: child.entity_name().to_owned(),
+                entity_name: child.shared_entity_name().cloned().unwrap_or_default(),
                 placed_under: under,
-                proof: PlacementProof {
-                    root: Arc::clone(&self.root),
-                    last: Arc::clone(last),
-                    radius: if matches!(
-                        self.rows,
-                        PlacementRows::Harvest(_) | PlacementRows::ShopNames(_)
-                    ) && self.capture.source_uses().evidence_mode()
-                        == EvidenceMode::ValuesOnly
-                    {
-                        None
-                    } else {
-                        Radius::resolve(child, self.archive, self.index, self.bodies)?.map(Arc::new)
-                    },
-                },
+                planet_radius: radius.value,
+                proof,
             },
         ));
         Ok(())

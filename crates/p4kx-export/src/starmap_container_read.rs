@@ -64,6 +64,9 @@ impl PlacementStorage<'_> {
                 evidence,
             },
             Self::Object(ObjectSelection::Loot(_)) => DescriptorScope::LootPlacements,
+            Self::Object(ObjectSelection::Records(_)) if evidence == EvidenceMode::ValuesOnly => {
+                DescriptorScope::ObjectValues
+            }
             Self::OpenedContainers | Self::Object(ObjectSelection::Records(_)) => {
                 DescriptorScope::OpenedContainers
             }

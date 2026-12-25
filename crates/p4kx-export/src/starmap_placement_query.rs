@@ -48,6 +48,9 @@ mod jump_inventory;
 #[path = "starmap_object_placement_query.rs"]
 mod object_placements;
 
+#[path = "starmap_object_placement_values.rs"]
+mod object_values;
+
 #[path = "starmap_system_root_inventory.rs"]
 mod system_roots;
 
@@ -126,6 +129,9 @@ pub use object_placements::{
     StarmapObjectPlacement, StarmapObjectPlacementCoverage, StarmapObjectPlacementSnapshot,
     StarmapObjectPlacementStatus, StarmapObjectPlacementsSnapshot, read_starmap_object_placement,
     read_starmap_object_placements,
+};
+pub use object_values::{
+    StarmapObjectPlacementObservations, StarmapObjectPlacementValues, StarmapObjectPlacementsValues,
 };
 
 pub use container_visit::{

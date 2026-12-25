@@ -10,7 +10,7 @@ use p4kx_extraction::{CancelToken, EvidenceMode, Guid, SourceUses};
 
 use super::entxml::{self, EntXmlIndex};
 use super::hcd::HcdReader;
-use super::{Bounds, CHILD, CHILDREN, Child, DescriptorScope, Level, Pose};
+use super::{Bounds, CHILD, CHILDREN, Child, ChildDetails, DescriptorScope, Level, Pose};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryXml, XmlNodeSource};
 use crate::export_ledger::ExportLedger;
 use crate::starmap_containers::location_declaration::ChildLocation;
@@ -133,9 +133,7 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             || !below.children.is_empty()
             || location.is_some();
         let evidence = self.bounds.scope.placement_evidence();
-        let origins = named
-            .then(|| ChildOrigins::capture(xml, list, child, self.bounds.scope).map(Arc::new))
-            .transpose()?;
+        let details = self.details(child, list, named)?;
         let unresolved_external = external
             .as_ref()
             .filter(|_| {
@@ -153,16 +151,13 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
         Ok(Child {
             pose,
             record,
-            lossless_shop_selector: external.is_some()
-                && matches!(
-                    self.bounds.scope,
-                    DescriptorScope::ShopNames(EvidenceMode::ValuesOnly)
-                )
+            lossless_selector: external.is_some()
+                && self.bounds.scope.checks_missing_without_origins()
                 && !xml.is_lossy(),
             external,
             unresolved_external,
             deferred_external,
-            origins,
+            details,
             location: location.map(Arc::new),
             below,
         })
@@ -186,6 +181,22 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             }
         }
         Ok(location)
+    }
+
+    fn details(
+        &self,
+        child: Root<'_>,
+        list: &XmlNodeSource,
+        named: bool,
+    ) -> Result<ChildDetails, CatalogError> {
+        if matches!(self.bounds.scope, DescriptorScope::ObjectValues) {
+            let name = named.then(|| attribute(child, "entityName")).flatten();
+            return Ok(ChildDetails::Object(name.map(Arc::from)));
+        }
+        let origins = named
+            .then(|| ChildOrigins::capture(self.xml, list, child, self.bounds.scope).map(Arc::new))
+            .transpose()?;
+        Ok(ChildDetails::Route(origins))
     }
 
     fn defer_external(

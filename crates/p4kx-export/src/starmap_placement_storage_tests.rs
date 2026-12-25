@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Limits, external_at, guid, open, read, root, system};
-use crate::catalog_read::original::with_entry_capture;
+use crate::catalog_read::original;
 use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::catalog_table::CatalogTable;
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
@@ -26,6 +26,38 @@ mod route_collision;
 mod unresolved;
 
 const REPEATED_TILES: usize = 8;
+
+#[test]
+fn object_values_resolve_positions_without_retaining_routes() -> Result<(), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let system_xml = root(vec![
+        super::child("1,2,3", 1),
+        external_at("tile", "10,0,0"),
+        external_at("tile", "20,0,0"),
+    ]);
+    let tile = root(vec![super::child("1,0,0", 2)]);
+    let archive = open(directory.path(), system(&system_xml, &[("tile", tile)]));
+    let selected = guid(1);
+    let conflict = guid(2);
+    let mut guids = [selected, conflict];
+    guids.sort_unstable();
+    let placements = original::with_entry_values(&archive, |capture| {
+        Placements::read_for_placement_records(&archive, None, Limits::default(), capture, &guids)
+    })?;
+    assert!(
+        placements.ledger.entries.is_empty(),
+        "healthy object reads retain no Entry receipts"
+    );
+    let placed = placements.get(selected).ok_or("selected placement")?;
+    assert_eq!(placed.position, [1.0, 2.0, 3.0], "selected position");
+    assert!(placed.proof.is_none(), "no retained placement proof");
+    assert!(placements.is_ambiguous(conflict), "conflicting positions");
+    assert!(
+        placements.ambiguity_proof(conflict).is_none(),
+        "no retained proof pair"
+    );
+    Ok(())
+}
 
 #[test]
 fn repeated_container_occurrences_share_only_source_owned_data() -> Result<(), Box<dyn Error>> {
@@ -174,7 +206,7 @@ fn catalog_spool_replays_the_original_order_and_every_row_origin() -> Result<(),
     let dir = tempfile::tempdir()?;
     let scratch = tempfile::tempdir_in(dir.path())?;
     let archive = open(dir.path(), spool_entries());
-    let (mut spooled, mut typed, inventory) = with_entry_capture(&archive, |capture| {
+    let (mut spooled, mut typed, inventory) = original::with_entry_capture(&archive, |capture| {
         let scope = PlacementScope::RecordSelection;
         let spooled = Placements::read_for_catalog(
             &archive,
