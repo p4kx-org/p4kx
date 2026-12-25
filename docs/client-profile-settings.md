@@ -13,6 +13,11 @@ and physical positions. Pass `--provenance full` to add per-value source referen
 report's `provenance` inventory. This form uses `write_client_profile_settings_with_origins`.
 Full Catalog references use the Catalog's shared inventory.
 
+Use `p4kx actionmap settings <archive> --provenance values-only` to skip source attribution.
+The report and its sourced cells carry `"evidence":"unassessed"`. Document order,
+candidates, XML positions and read failures remain available. This mode makes no claim
+about encryption or coverage.
+
 The `documents` array places the general client profile first and the VR client profile second.
 A single-profile SDK call retains both selection outcomes and marks the sibling
 `filtered` using directory evidence. An ambiguous profile lists every physical
@@ -34,7 +39,7 @@ elements use the same representation, including repeated settings and explicit e
 The `value` cell retains the decoded string. A `lexeme` cell is present when a text XML
 spelling differs from that string. Element `content` carries direct text values and their
 original positions. For CryXml, the location addresses the original content or attribute
-table slot. Each value carries `containsEncryptedSource`. Full provenance adds
+table slot. In checked modes each value carries `containsEncryptedSource`. Full provenance adds
 `sourceUsesRefs` and `sourceSetComplete` for its actual Archive evidence.
 
 These documents describe the defaults authored in shipping client profiles. Effective

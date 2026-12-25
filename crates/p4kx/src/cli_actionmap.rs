@@ -24,7 +24,10 @@ pub(crate) enum ActionMapAction {
     /// bindings per device as JSON or CSV.
     #[command(after_help = EXIT_CODES_HELP)]
     Export(ActionMapExportArgs),
-    /// Reports authored general and VR client-profile settings with encryption markers.
+    /// Reports authored general and VR client profile settings as JSON.
+    ///
+    /// Encryption markers are the default. Use --provenance full for source references or
+    /// --provenance values-only to skip source attribution and keep read failures.
     #[command(after_help = EXIT_CODES_HELP)]
     Settings(ActionMapSettingsArgs),
 }
