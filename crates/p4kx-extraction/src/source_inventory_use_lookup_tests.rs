@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io;
 use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::origin_companion::{self, OriginArtifactBinding};
 use crate::{
-    InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceInventorySelection,
-    SourceLocation, SourceScope, SourceUse, SourceUseRef, SourceUseRole, SourceUses,
+    InputScope, OriginDigestWriter, SourceEvidenceError, SourceInput, SourceInventory,
+    SourceInventorySelection, SourceLocation, SourceScope, SourceUse, SourceUseRef, SourceUseRole,
+    SourceUses,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -53,9 +56,18 @@ fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory
             "only the selected physical source"
         );
         assert_eq!(
-            chosen.iter_uses().len(),
+            chosen.use_count(),
             2,
             "repeated requests reuse the same use"
+        );
+        let mut borrowed = chosen.iter_uses();
+        chosen.visit_uses(|used| -> TestResult {
+            assert_eq!(borrowed.next(), Some(used), "visits follow borrowed rows");
+            Ok(())
+        })?;
+        assert!(
+            borrowed.next().is_none(),
+            "visits cover the entire selection"
         );
         assert!(
             inventory.uses.0.expanded.get().is_none()
@@ -81,6 +93,7 @@ fn visiting_packed_and_live_uses_preserves_order_without_expanding() -> TestResu
     for used in ordered {
         expected.push(serde_json::to_value(used.description())?);
     }
+    let references = observations.each_ref().map(|used| used.reference().clone());
     let [first, live, last] = observations;
     drop([first, last]);
     sources.compact_record_uses(|| Ok::<(), SourceEvidenceError>(()))?;
@@ -93,6 +106,15 @@ fn visiting_packed_and_live_uses_preserves_order_without_expanding() -> TestResu
     let sealed = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
     drop(live);
     for inventory in [&snapshot, &sealed] {
+        let selected = inventory.select_uses(&references)?;
+        let mut full = Vec::new();
+        origin_companion::write_origin_companion(&mut full, &stdout_binding()?, inventory, [])?;
+        assert_eq!(
+            full,
+            selected_companion(&selected)?,
+            "selecting every use preserves the complete companion bytes",
+        );
+        assert_short_write(inventory, &selected, &full)?;
         assert_visit(inventory, &expected)?;
     }
     Ok(())
@@ -189,10 +211,16 @@ fn selection_borrows_packed_rows_until_iteration() -> TestResult {
         );
         let wire = serde_json::to_vec(&selected)?;
         assert_selected_companion(&selected, &wire)?;
+        assert_selected_stop(&selected, &live);
         assert_eq!(
             Arc::strong_count(selected_id),
             before,
-            "serialization drops transient rows"
+            "counting, writing and stopping early release all restored rows"
+        );
+        assert!(
+            inventory.uses.0.expanded.get().is_none()
+                && inventory.uses.0.contiguous.get().is_none(),
+            "selected visits leave both inventory caches empty"
         );
         assert_selected_rows(&selected, &references, &live)?;
         assert_eq!(
@@ -209,17 +237,76 @@ fn selection_borrows_packed_rows_until_iteration() -> TestResult {
     Ok(())
 }
 
-fn assert_selected_companion(selected: &SourceInventorySelection<'_>, wire: &[u8]) -> TestResult {
-    use crate::OriginArtifactBinding;
-    use crate::origin_companion;
+fn assert_selected_stop(selected: &SourceInventorySelection<'_>, live: &SourceUse) {
+    let mut calls = 0;
+    let stopped = selected.visit_uses(|used| {
+        calls += 1;
+        if std::ptr::eq(used, live.description()) {
+            return Err("stop");
+        }
+        Ok(())
+    });
+    assert_eq!(
+        stopped,
+        Err("stop"),
+        "the selected visitor error is preserved"
+    );
+    assert_eq!(
+        calls, 2,
+        "the error on the live row skips the final packed row"
+    );
+}
 
+fn stdout_binding() -> io::Result<OriginArtifactBinding> {
+    Ok(OriginArtifactBinding::Stdout {
+        digest: OriginDigestWriter::new(io::sink()).finish()?,
+    })
+}
+
+fn assert_short_write(
+    inventory: &SourceInventory,
+    selected: &SourceInventorySelection<'_>,
+    wire: &[u8],
+) -> TestResult {
+    let field = br#""sourceUse":"#;
+    let limit = wire
+        .windows(field.len())
+        .position(|value| value == field)
+        .ok_or("expected a source use")?
+        + field.len();
+    let mut buffer = vec![0; limit];
+    let binding = stdout_binding()?;
+    let full =
+        origin_companion::write_origin_companion(buffer.as_mut_slice(), &binding, inventory, []);
+    let subset = origin_companion::write_selected_origin_companion(
+        buffer.as_mut_slice(),
+        &binding,
+        selected,
+        [],
+    );
+    for result in [full, subset] {
+        assert_eq!(
+            result.expect_err("the use cannot fit").kind(),
+            io::ErrorKind::WriteZero,
+            "a failed use write stops the companion",
+        );
+    }
+    Ok(())
+}
+
+fn selected_companion(selected: &SourceInventorySelection<'_>) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     origin_companion::write_selected_origin_companion(
         &mut bytes,
-        &OriginArtifactBinding::Directory,
+        &stdout_binding()?,
         selected,
         [],
     )?;
+    Ok(bytes)
+}
+
+fn assert_selected_companion(selected: &SourceInventorySelection<'_>, wire: &[u8]) -> TestResult {
+    let bytes = selected_companion(selected)?;
     let rows = serde_json::Deserializer::from_slice(&bytes)
         .into_iter::<Value>()
         .collect::<Result<Vec<_>, _>>()?;

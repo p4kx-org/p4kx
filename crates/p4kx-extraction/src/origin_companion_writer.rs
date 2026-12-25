@@ -4,7 +4,10 @@
 use std::io::{self, Write};
 
 use super::{OriginArtifactBinding, OriginCompanionRow, OriginOutputAddress};
-use crate::{DecimalU64, FieldOrigin, PhysicalSource, SourceInventory, SourceInventorySelection};
+use crate::{
+    DecimalU64, FieldOrigin, PhysicalSource, SourceInventory, SourceInventorySelection,
+    SourceUseDescription,
+};
 
 /// Writes a complete versioned field-origin companion to a prepared sink.
 ///
@@ -30,17 +33,12 @@ pub(crate) fn write_selected_origin_companion<'receipt>(
 ) -> io::Result<()> {
     row(&mut writer, &OriginCompanionRow::header(binding))?;
     write_sources(&mut writer, inventory.iter_sources())?;
-    let views = inventory.use_views();
-    let use_count = views.len();
-    for view in views {
-        let source_use = view.as_ref();
-        row(&mut writer, &OriginCompanionRow::SourceUse { source_use })?;
-    }
+    inventory.visit_uses(source_use_writer(&mut writer))?;
     let count = write_fields(&mut writer, fields)?;
     write_end_counts(
         &mut writer,
         inventory.iter_sources().len() as u64,
-        use_count as u64,
+        inventory.use_count() as u64,
         count,
     )
 }
@@ -69,10 +67,13 @@ pub(crate) fn write_inventory(
     inventory: &SourceInventory,
 ) -> io::Result<()> {
     write_sources(writer, inventory.iter_sources())?;
-    for source_use in inventory.iter_uses() {
-        row(writer, &OriginCompanionRow::SourceUse { source_use })?;
-    }
-    Ok(())
+    inventory.visit_uses(source_use_writer(writer))
+}
+
+fn source_use_writer(
+    writer: &mut impl Write,
+) -> impl FnMut(&SourceUseDescription) -> io::Result<()> {
+    move |source_use| row(writer, &OriginCompanionRow::SourceUse { source_use })
 }
 
 pub(crate) fn write_sources<'source>(

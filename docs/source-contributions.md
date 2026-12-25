@@ -70,10 +70,21 @@ this order. Entry receipts identify any individual physical occurrences returned
 `SourceUses::shared_origin` captures the original contributors common to several values.
 `value_with_shared_origin` adds each value's own contributors from the same inventory.
 Each value still serializes its complete sorted, deduplicated `sourceUsesRefs` array
-and the marker derived from that union. `FieldOrigin::iter_source_use_refs` streams the
-shared and local references in the same order as the writer. Standalone ship exports
-use this iterator to select each document's provenance. Calling
-`FieldOrigin::source_uses_refs` materializes a contiguous slice for that value.
+and the marker derived from that union. For a single pass, prefer
+`FieldOrigin::iter_source_use_refs` over `FieldOrigin::source_uses_refs`. The iterator
+streams shared and local references in wire order without materializing a contiguous
+slice for each value. Standalone ship exports use it to select each document's provenance.
+
+`SourceInventory::select_uses` checks the references and retains the distinct uses
+and their physical ancestry. On both `SourceInventory` and `SourceInventorySelection`,
+`use_count` counts rows without restoring them. Use `visit_uses` to process packed
+rows one at a time in identifier order. Each borrow lasts for one callback, and
+the first error stops the visit. Use `iter_uses` when you need longer-lived borrows.
+The inventory caches all its packed rows when you call `iter_uses`. On a selection,
+creating the iterator or checking its length restores no rows. Reading a packed
+row caches its page for the lifetime of the selection. Repeated and concurrent
+traversals borrow the same descriptions. A full traversal caches every selected
+packed row.
 
 For existing field origins, call `SourceUses::shared_origin_with_origins` once for
 the contributors common to the group. Call `origin_with_shared_origins` for each
