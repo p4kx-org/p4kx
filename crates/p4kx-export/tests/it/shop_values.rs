@@ -6,17 +6,63 @@
 use std::error::Error;
 use std::io;
 
-use p4kx_export::catalog_queries::shops::ShopRegistrySelection;
+use p4kx_export::catalog_queries::shops::{
+    self, Shop, ShopRegistrySelection, ShopRowVisitSummary, ShopRowsSnapshot, ShopRowsValues,
+    ShopVisitValues,
+};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
+    ArchiveValuesOnly, CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
 };
 use p4kx_export::{CatalogError, StarmapTraversalBudget};
-use p4kx_extraction::{Archive, CancelToken, EvidenceStatus};
+use p4kx_extraction::{Archive, CancelToken, DataForgeLoadError, EvidenceStatus};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
 use super::{DISTINCT, REGISTRY, Route, TestResult, batch};
-use crate::{sdk_marker_values, shop_items_fixture, shop_items_rest_fixture, starmap_fixture};
+use crate::{
+    sdk_marker_values, shop_items_fixture, shop_items_rest_fixture, shops_fixture, starmap_fixture,
+};
+
+#[test]
+fn only_selected_located_shops_require_dataforge() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("located.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(REGISTRY, shops_fixture::registry()))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let [first, _, duplicate] = batch::physical_registry_nodes(&archive)?;
+    let missing = ShopRegistrySelection::new(first.entry_index, u32::MAX);
+    let values = ArchiveValuesOnly::new(&archive);
+    let budget = StarmapTraversalBudget::new();
+    let misses = values.read_shops(&[duplicate, missing], budget, None)?;
+    assert!(
+        misses.rows.iter().all(|row| row.row.is_none()),
+        "no admitted rows"
+    );
+    assert!(
+        misses.observations.names.is_none(),
+        "no survey for rejected rows"
+    );
+    assert_eq!(
+        misses.observations.duplicate_keys, 1,
+        "duplicate location excluded"
+    );
+    for error in [
+        shops::read_shop(&archive, first, budget, None).err(),
+        values.read_shop(first, budget, None).err(),
+        values.read_shops(&[missing, first], budget, None).err(),
+        values
+            .visit_shops::<CatalogError>(budget, None, |_| Ok(()))
+            .err(),
+    ] {
+        assert!(
+            matches!(error, Some(CatalogError::Load(DataForgeLoadError::Missing))),
+            "an admitted location needs DataForge"
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn selected_shops_share_reads_and_retain_positions() -> TestResult {
@@ -30,9 +76,16 @@ fn selected_shops_share_reads_and_retain_positions() -> TestResult {
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
-    let values = parsed.values_only();
     let budget = StarmapTraversalBudget::new();
-    let selected = values.read_shops(&selections, budget, None)?;
+    let checked = parsed.read_shops(&selections, budget, None)?;
+    let reused = parsed.values_only().read_shops(&selections, budget, None)?;
+    check_batch(&checked, &reused)?;
+    let direct = ArchiveValuesOnly::new(&archive).read_shops(&selections, budget, None)?;
+    check_batch(&checked, &direct)?;
+    missing_positions(&parsed, &[wrong, duplicate, absent])
+}
+
+fn check_batch(checked: &ShopRowsSnapshot, selected: &ShopRowsValues) -> TestResult {
     assert_eq!(
         selected.observations.inventory_payloads, 1,
         "one read for a repeated target"
@@ -53,11 +106,10 @@ fn selected_shops_share_reads_and_retain_positions() -> TestResult {
         selected.observations.malformed_rows, 1,
         "global malformed row"
     );
-    let checked = parsed.read_shops(&selections, budget, None)?;
     assert_eq!(selected.build, checked.build, "Archive build");
     assert_eq!(
         selected.rows.len(),
-        selections.len(),
+        checked.rows.len(),
         "all requested positions"
     );
     for (row, expected) in selected.rows.iter().zip(&checked.rows) {
@@ -73,7 +125,7 @@ fn selected_shops_share_reads_and_retain_positions() -> TestResult {
         );
         sdk_marker_values::check(expected.row.as_slice(), row.row.as_slice())?;
     }
-    missing_positions(&parsed, &[wrong, duplicate, absent])
+    Ok(())
 }
 
 fn missing_positions(
@@ -164,19 +216,34 @@ fn inventory_values_use_the_last_physical_file_and_preserve_json_failures() -> T
     Ok(())
 }
 
-fn visit_parity(parsed: &ParsedCatalogQueries<'_>, budget: StarmapTraversalBudget) -> TestResult {
-    let mut checked: Vec<Value> = Vec::new();
-    let expected = parsed.visit_shops::<CatalogError>(budget, None, |shop| {
-        checked.push(serde_json::to_value(shop).map_err(CatalogError::Json)?);
+fn visit_parity(
+    archive: &Archive,
+    parsed: &ParsedCatalogQueries<'_>,
+    budget: StarmapTraversalBudget,
+) -> TestResult {
+    let collect = |rows: &mut Vec<Value>, shop: &Shop| -> TestResult {
+        rows.push(serde_json::to_value(shop)?);
         Ok(())
-    })?;
-    let mut rows: Vec<Value> = Vec::new();
-    let actual = parsed
+    };
+    let mut checked = Vec::new();
+    let expected = parsed.visit_shops(budget, None, |shop| collect(&mut checked, shop))?;
+    let mut rows = Vec::new();
+    let reused = parsed
         .values_only()
-        .visit_shops::<CatalogError>(budget, None, |shop| {
-            rows.push(serde_json::to_value(shop).map_err(CatalogError::Json)?);
-            Ok(())
-        })?;
+        .visit_shops(budget, None, |shop| collect(&mut rows, shop))?;
+    check_visit(&expected, &checked, &reused, &rows)?;
+    rows.clear();
+    let direct = ArchiveValuesOnly::new(archive)
+        .visit_shops(budget, None, |shop| collect(&mut rows, shop))?;
+    check_visit(&expected, &checked, &direct, &rows)
+}
+
+fn check_visit(
+    expected: &ShopRowVisitSummary,
+    checked: &[Value],
+    actual: &ShopVisitValues,
+    rows: &[Value],
+) -> TestResult {
     assert_eq!(actual.build, expected.build, "Archive build");
     assert!(
         matches!(actual.evidence, EvidenceStatus::Unassessed),
@@ -202,7 +269,7 @@ fn visit_parity(parsed: &ParsedCatalogQueries<'_>, budget: StarmapTraversalBudge
         expected.coverage.names.is_some(),
         "same survey demand"
     );
-    if let (Some(observed), Some(names)) = (actual.observations.names, expected.coverage.names) {
+    if let (Some(observed), Some(names)) = (&actual.observations.names, &expected.coverage.names) {
         assert_eq!(
             observed.unreadable_headers, names.records.unreadable_headers,
             "header failures"
@@ -220,7 +287,7 @@ fn visit_parity(parsed: &ParsedCatalogQueries<'_>, budget: StarmapTraversalBudge
             "placement interruptions"
         );
     }
-    sdk_marker_values::check(&checked, &rows)
+    sdk_marker_values::check(checked, rows)
 }
 
 #[test]
@@ -238,7 +305,7 @@ fn visits_keep_names_aliases_unreadable_inputs_and_traversal_limits() -> TestRes
         let session =
             CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        visit_parity(&parsed, StarmapTraversalBudget::new())?;
+        visit_parity(&archive, &parsed, StarmapTraversalBudget::new())?;
     }
     let folder = tempfile::tempdir()?;
     let path = shop_items_fixture::write_archive(folder.path())?;
@@ -252,7 +319,7 @@ fn visits_keep_names_aliases_unreadable_inputs_and_traversal_limits() -> TestRes
         budget.with_source_children(1),
         budget.with_placed_children_per_system(0),
     ] {
-        visit_parity(&parsed, limit)?;
+        visit_parity(&archive, &parsed, limit)?;
     }
     Ok(())
 }
@@ -273,7 +340,11 @@ fn missing_invalid_and_empty_registries_are_distinct() -> TestResult {
         let archive = Archive::open(path)?;
         let session =
             CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
-        visit_parity(&session.parsed(None)?, StarmapTraversalBudget::new())?;
+        visit_parity(
+            &archive,
+            &session.parsed(None)?,
+            StarmapTraversalBudget::new(),
+        )?;
     }
     Ok(())
 }

@@ -17,6 +17,8 @@ use crate::starmap_fixture;
 
 #[path = "shop_inventory_ambiguous_targets.rs"]
 mod ambiguous_targets;
+#[path = "shop_archive_values.rs"]
+mod archive_values;
 #[path = "shop_inventory_duplicate_physical.rs"]
 mod duplicate_physical;
 #[path = "shop_inventory_empty_source.rs"]

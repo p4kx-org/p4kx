@@ -131,7 +131,7 @@ impl ArchiveValuesOnly<'_> {
         selection: ShopInventorySelection<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<ShopInventoryValues, CatalogError> {
-        self.read_inventory_values(cancel, |capture| {
+        self.with_shop_values(cancel, |capture| {
             let (table, observed) = read_selection(self.archive, selection, capture, cancel)?;
             Ok(ShopInventoryValues {
                 build: self.archive.build().cloned(),
@@ -153,12 +153,12 @@ impl ArchiveValuesOnly<'_> {
         selection: ShopResolutionSelection<'_>,
         cancel: Option<&CancelToken>,
     ) -> Result<ShopInventoryResolutionValues, CatalogError> {
-        self.read_inventory_values(cancel, |capture| {
+        self.with_shop_values(cancel, |capture| {
             crate::shops::resolution_scope::values(self.archive, selection, capture, cancel)
         })
     }
 
-    fn read_inventory_values<T>(
+    pub(super) fn with_shop_values<T>(
         &self,
         cancel: Option<&CancelToken>,
         read: impl FnOnce(&EntryCapture<'_>) -> Result<T, CatalogError>,

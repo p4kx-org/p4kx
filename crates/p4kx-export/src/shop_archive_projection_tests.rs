@@ -9,16 +9,47 @@ use p4kx_testkit::{TestElement, TestEntry};
 use super::{
     BARE, CONFLICT, FIRST, INVENTORY, SECOND, TestResult, UNOWNED, compare, declaration, registry,
 };
-use crate::ExportAccountingError;
 use crate::catalog_queries::ArchiveValuesOnly;
 use crate::catalog_queries::shops::{
     self, InventoryCandidate, ResolutionStatus, ShopResolutionSelection,
 };
+use crate::catalog_read::original::EntryCapture;
 use crate::export_ledger::ExportLedger;
 use crate::shop_containers::{Component, Containers};
 use crate::shop_inventories::Inventories;
 use crate::shop_inventory_path::DeclarationRead;
 use crate::shop_prefabs::Prefabs;
+use crate::{CatalogError, ExportAccountingError, StarmapTraversalBudget};
+
+#[test]
+fn archive_shop_visits_skip_optional_field_observations() -> TestResult {
+    let entries = vec![
+        registry(FIRST),
+        declaration("offlineInventoryJSON", INVENTORY),
+    ];
+    compare(entries, |archive, _, _| {
+        let budget = StarmapTraversalBudget::new();
+        let before = EntryCapture::optional_observation_count();
+        let values = ArchiveValuesOnly::new(archive).visit_shops::<CatalogError>(
+            budget,
+            None,
+            |_| Ok(()),
+        )?;
+        assert_eq!(values.row_count, 1, "one admitted Shop");
+        assert_eq!(
+            EntryCapture::optional_observation_count(),
+            before,
+            "no field observations for Shop values"
+        );
+        let checked = shops::visit_shops::<CatalogError>(archive, budget, None, |_| Ok(()))?;
+        assert_eq!(checked.row_count, values.row_count, "same Shop selection");
+        assert!(
+            EntryCapture::optional_observation_count() > before,
+            "checked reads retain field observations"
+        );
+        Ok(())
+    })
+}
 
 #[test]
 fn resolution_retains_each_blank_attribute_and_bare_component() -> TestResult {
