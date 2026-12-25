@@ -76,7 +76,7 @@ pub(super) enum Outcome {
     Placeholder,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lookup {
     Placeholder,
     Projected([Outcome; CATALOG_LANGUAGES.len()]),

@@ -83,7 +83,7 @@ impl<'source> CatalogProjection<'_, 'source> {
         let mut all_uses = (uses.provenance_mode() == ProvenanceMode::Full).then(Vec::new);
         let mut translations = BTreeMap::new();
         let looked_up = match row.lookup {
-            PendingLookup::Checked(lookup) => lookup.was_projected(),
+            PendingLookup::Checked { lookup, .. } => lookup.was_projected(),
             PendingLookup::Unassessed { looked_up } => looked_up,
         };
         for language in CATALOG_LANGUAGES {
