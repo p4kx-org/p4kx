@@ -207,7 +207,7 @@ impl<'a> UiMovie<'a> {
         match &self.origin {
             Origin::File(path) => path
                 .file_name()
-                .map_or_else(|| Cow::Borrowed(self.name.as_str()), OsStr::to_string_lossy),
+                .map_or(Cow::Borrowed(self.name.as_str()), OsStr::to_string_lossy),
             Origin::Entry(_) => Cow::Borrowed(&self.name),
         }
     }

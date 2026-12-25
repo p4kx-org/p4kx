@@ -71,7 +71,7 @@ impl Rewards {
         })
     }
 
-    pub(super) fn owner_count(&self) -> usize {
+    pub(super) const fn owner_count(&self) -> usize {
         self.rows.len()
     }
 

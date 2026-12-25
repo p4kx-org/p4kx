@@ -182,10 +182,9 @@ impl Walk<'_, '_, '_, '_> {
                 continue;
             }
             for item in &active.items {
-                let hit = item.target.map_or_else(
-                    || active.root == index,
-                    |target| canvas.target_index(target) == Some(index),
-                );
+                let hit = item.target.map_or(active.root == index, |target| {
+                    canvas.target_index(target) == Some(index)
+                });
                 if hit {
                     merge(style, &item.modifiers);
                 }

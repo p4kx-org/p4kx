@@ -127,7 +127,7 @@ impl Clips {
         )
     }
 
-    pub(crate) fn remaining(&self) -> usize {
+    pub(crate) const fn remaining(&self) -> usize {
         self.0.len()
     }
 }

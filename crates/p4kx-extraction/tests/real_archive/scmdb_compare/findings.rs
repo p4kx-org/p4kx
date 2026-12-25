@@ -229,12 +229,12 @@ impl Findings {
     }
 
     /// Returns whether any compared value or required input disagreed.
-    pub(crate) fn has_mismatches(&self) -> bool {
+    pub(crate) const fn has_mismatches(&self) -> bool {
         !self.mismatches.is_empty()
     }
 
     /// Returns whether no disagreement or uncomparable occurrence was recorded.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         !self.has_mismatches() && self.uncompared.is_empty()
     }
 

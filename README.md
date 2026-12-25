@@ -226,8 +226,9 @@ P4KX only reads the game folders and refuses to write into a Star Citizen instal
 
 ## Build
 
-The repository pins Rust 1.100.1 in [rust-toolchain.toml](rust-toolchain.toml).
-Rustup selects it automatically. The minimum supported Rust version is also 1.100.1.
+P4KX and applications using the [Rust Catalog SDK](docs/catalog-sdk.md) require Rust 1.101.0
+or later. Rustup automatically selects the exact version pinned in
+[rust-toolchain.toml](rust-toolchain.toml) for development, CI and release builds.
 The native v0.5.0 target and verification contract covers Windows and Linux on AMD64 and ARM64,
 and macOS 26 or later on Apple Silicon. See [native platforms and release verification](docs/supported-platforms.md).
 

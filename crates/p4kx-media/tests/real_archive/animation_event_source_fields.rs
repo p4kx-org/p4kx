@@ -47,7 +47,7 @@ impl<'source> ExpectedEvents<'source> {
         Ok(expected)
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(super) const fn is_empty(&self) -> bool {
         self.timelines.is_empty() && self.events.is_empty() && self.attributes.is_empty()
     }
 

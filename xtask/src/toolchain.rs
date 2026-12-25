@@ -50,14 +50,10 @@ fn validate_pins(toolchain: &str, nextest: &str, workspace: &str) -> Result<()> 
         .and_then(|value| value.get("rust-version"))
         .and_then(toml::Value::as_str)
         .context("workspace has no rust-version")?;
-    let padded = if minimum.split('.').count() == 2 {
-        format!("{minimum}.0")
-    } else {
-        minimum.to_owned()
-    };
-    let minimum = exact_version(&padded).context("invalid workspace rust-version")?;
-    if compiler < minimum {
-        bail!("the pinned compiler is older than the workspace rust-version");
+    let minimum =
+        exact_version(minimum).context("workspace rust-version must be MAJOR.MINOR.PATCH")?;
+    if compiler != minimum {
+        bail!("the pinned compiler must match the workspace rust-version");
     }
     Ok(())
 }
@@ -147,19 +143,27 @@ mod tests {
         ] {
             assert_eq!(exact_version(value), None, "{value}");
         }
-        assert_eq!(exact_version("1.100.1"), Some([1, 100, 1]));
+        assert_eq!(exact_version("1.101.0"), Some([1, 101, 0]));
         assert_eq!(exact_version("0.9.151"), Some([0, 9, 151]));
     }
 
     #[test]
-    fn compiler_pin_must_satisfy_workspace_minimum() {
-        let workspace = "[workspace.package]\nrust-version = \"1.100.1\"";
-        let older = "[toolchain]\nchannel = \"1.99.1\"";
-        let previous_patch = "[toolchain]\nchannel = \"1.100.0\"";
-        let current = "[toolchain]\nchannel = \"1.100.1\"";
-        assert!(validate_pins(older, "0.9.151", workspace).is_err());
-        assert!(validate_pins(previous_patch, "0.9.151", workspace).is_err());
+    fn compiler_pin_must_match_workspace_minimum() {
+        let workspace = "[workspace.package]\nrust-version = \"1.101.0\"";
+        let current = "[toolchain]\nchannel = \"1.101.0\"";
         assert!(validate_pins(current, "0.9.151", workspace).is_ok());
+        for version in ["1.100.1", "1.101.1", "1.101", "stable"] {
+            let toolchain = format!("[toolchain]\nchannel = \"{version}\"");
+            let manifest = format!("[workspace.package]\nrust-version = \"{version}\"");
+            assert!(
+                validate_pins(&toolchain, "0.9.151", workspace).is_err(),
+                "accepted compiler {version}"
+            );
+            assert!(
+                validate_pins(current, "0.9.151", &manifest).is_err(),
+                "accepted workspace minimum {version}"
+            );
+        }
         assert!(validate_pins(current, "latest", workspace).is_err());
         assert!(validate_pins("", "0.9.151", workspace).is_err());
         assert!(validate_pins(current, "0.9.151", "").is_err());

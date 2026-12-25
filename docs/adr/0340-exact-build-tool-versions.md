@@ -8,20 +8,22 @@ The minimal `install-rust` composite action reads these files, installs the sele
 compares the reported versions with the pins. Build jobs, nextest archive consumers, package jobs
 and SBOM generation use that action; the build-setup action delegates installation to it.
 
-The compiler pin satisfies the workspace minimum Rust version. The nextest installer selects the
-native host asset rather than encoding an AMD64 download. Per-process test isolation is retained.
+The compiler pin matches the workspace minimum Rust version exactly. The nextest installer
+selects the native host asset. Each test runs in its own process.
 
-`cargo xtask toolchain`, also included in the default checks, rejects floating or malformed pins,
-a compiler older than the minimum, direct workflow installer bypasses and missing version checks.
+`cargo xtask toolchain` runs in the default checks. It rejects floating or malformed pins,
+a mismatch between the compiler and workspace minimum, workflows that bypass the shared
+installer and missing version checks.
 Exact tool releases do not imply immutable runner images or reproducible binary output.
 
 ## Updating
 
-Update the compiler channel and nextest pin deliberately, retaining full patch versions. Run the
-configuration checks, version verification, workspace tests, doctests, clippy and repository
-checks on the supported native targets. Nextest archive producers and consumers use the same
-repository revision and pins. Target routing, target-specific cache/archive isolation and native
-runtime evidence belong to the shared platform contract, rather than another matrix here.
+Update the compiler channel and workspace minimum together. Use full patch versions for both
+Rust and nextest. On each supported native target, verify the installed versions and run
+the configuration checks, workspace tests, doctests, Clippy and repository checks.
+Nextest archive producers and consumers use the same repository revision and pins.
+The shared platform contract defines target routing, cache and archive isolation and
+native runtime evidence.
 
 ## Sources
 

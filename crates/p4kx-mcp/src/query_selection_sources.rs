@@ -88,7 +88,7 @@ impl Survey {
         self.sources.iter().copied().take(sources)
     }
 
-    pub(crate) fn complete(&self, mode: SurveyMode) -> bool {
+    pub(crate) const fn complete(&self, mode: SurveyMode) -> bool {
         !self.omitted && (matches!(mode, SurveyMode::Complete) || self.sources.len() <= 1)
     }
 }

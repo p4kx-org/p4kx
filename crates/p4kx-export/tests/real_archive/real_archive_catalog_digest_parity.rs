@@ -41,7 +41,7 @@ pub(crate) struct DigestedTable {
 }
 
 impl DigestedTable {
-    pub(crate) fn dependency_count(&self) -> usize {
+    pub(crate) const fn dependency_count(&self) -> usize {
         self.rows.len() - self.direct_rows
     }
 }

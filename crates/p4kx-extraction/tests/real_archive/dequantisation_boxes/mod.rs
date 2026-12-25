@@ -155,8 +155,11 @@ impl Mesh<'_> {
                 }
             }
         }
+        if count == 0 {
+            return None;
+        }
         #[expect(clippy::cast_precision_loss, reason = "a sample count far below 2^24")]
-        (count > 0).then(|| sum / count as f32)
+        Some(sum / count as f32)
     }
 }
 
