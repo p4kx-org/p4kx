@@ -4,8 +4,8 @@
 use p4kx_assembly::{SocGeometryTarget, resolve_soc_geometry_path};
 use p4kx_extraction::model::{SocPhysicsField, SocSourceValue};
 use p4kx_extraction::{
-    CancelToken, EntryOrigin, InputScope, PathIndex, SourceInput, SourceUse, SourceUses,
-    SourceValue, SourcedValue, directory_path_uses,
+    CancelToken, EntryOrigin, EvidenceMode, InputScope, PathIndex, SourceInput, SourceUse,
+    SourceUses, SourceValue, SourcedValue, directory_path_uses,
 };
 
 use super::LocationVoxelTarget;
@@ -15,6 +15,8 @@ use crate::{CatalogError, ExportAccountingError};
 
 pub(super) struct Directories<'index, 'archive> {
     pub(super) paths: &'index [PathIndex<'archive>],
+    pub(super) local_available: bool,
+    pub(super) root_available: bool,
     pub(super) local_proof: Option<SourceUse>,
     pub(super) root_proof: Option<&'index SourceUse>,
     pub(super) cancel: Option<&'index CancelToken>,
@@ -42,8 +44,7 @@ impl Directories<'_, '_> {
                 if tier.depth == 0
         );
         let invalid = matches!(result, SocGeometryTarget::InvalidSelector);
-        let complete =
-            invalid || (self.local_proof.is_some() && (local || self.root_proof.is_some()));
+        let complete = invalid || (self.local_available && (local || self.root_available));
         let state = if !complete && matches!(result, SocGeometryTarget::Missing) {
             LocationVoxelTarget::Unavailable
         } else {
@@ -91,8 +92,10 @@ fn physical(
         SourceInput::Archive(entry),
         InputScope::ArchiveDirectoryMetadata,
     )?;
-    let (path, _) = directory_path_uses(&scope, entry.ancestors().len(), true)?;
-    uses.extend(path);
+    if sources.evidence_mode() == EvidenceMode::Checked {
+        let (path, _) = directory_path_uses(&scope, entry.ancestors().len(), true)?;
+        uses.extend(path);
+    }
     Ok(PhysicalEntryRef {
         input_ref: scope.source_ref().clone(),
         entry_index: entry.binding().entry_index(),

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::EvidenceMode;
+
 use crate::catalog_row::{CatalogRows, ExcludedCatalogRow};
 use crate::export_diagnostic::{ExportDiagnosticSeverity, ExportSourceRole};
 use crate::export_field_inspection::FieldInspection;
@@ -32,6 +34,7 @@ impl ArchiveInventoryProblem {
 /// Production observations collected independently of output rows and compatibility summaries.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ExportLedger {
+    pub(crate) entry_evidence: EvidenceMode,
     pub(crate) archive_inventory_problem: Option<ArchiveInventoryProblem>,
     pub(crate) entries: Vec<crate::export_entry_ledger::ArchiveEntryObservation>,
     pub(crate) inventories: Vec<Kind>,
@@ -48,6 +51,27 @@ pub(crate) struct ExportLedger {
 }
 
 impl ExportLedger {
+    /// Values-only readers retain failed operations without successful dependencies or receipts.
+    pub(crate) fn for_entry_reads(entry_evidence: EvidenceMode) -> Self {
+        Self {
+            entry_evidence,
+            ..Self::default()
+        }
+    }
+
+    /// Combines Entry-only reads from the same observation mode.
+    pub(crate) fn merge_entry_reads(&mut self, other: Self) {
+        debug_assert_eq!(
+            self.entry_evidence, other.entry_evidence,
+            "merged ledgers must record the same Entry evidence"
+        );
+        if self.entry_evidence == EvidenceMode::ValuesOnly {
+            self.entries.extend(other.entries);
+        } else {
+            self.merge(other);
+        }
+    }
+
     /// Records an actual Archive Entry read or projection in Entry units.
     pub(crate) fn entry(
         &mut self,

@@ -30,7 +30,7 @@ pub(crate) struct Read {
 impl Read {
     fn new(scope: DescriptorScope, directory: Option<&SourceUse>, mode: EvidenceMode) -> Self {
         Self {
-            ledger: ExportLedger::default(),
+            ledger: ExportLedger::for_entry_reads(scope.entry_evidence()),
             bodies: HashMap::new(),
             #[cfg(test)]
             parsed: 0,
@@ -60,7 +60,7 @@ impl Read {
                 survey.observe(inputs);
             }
             self.bodies.insert(entry, descriptor.body);
-            self.ledger.merge(descriptor.ledger);
+            self.ledger.merge_entry_reads(descriptor.ledger);
         }
     }
 }
@@ -116,12 +116,8 @@ pub(crate) fn read_all_scoped(
         capture.source_uses().evidence_mode(),
     );
     let mut pending = HashSet::new();
-    let mut frontier: Vec<usize> = roots
-        .iter()
-        .copied()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let distinct_roots: HashSet<_> = roots.iter().copied().collect();
+    let mut frontier: Vec<_> = distinct_roots.into_iter().collect();
     let ordered = matches!(
         scope,
         DescriptorScope::Harvest { .. } | DescriptorScope::ShopNames(_)

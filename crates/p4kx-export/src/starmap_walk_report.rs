@@ -9,7 +9,7 @@ const REPORT_LINES: usize = 300;
 /// The longest line the report keeps.
 const LINE_LEN: usize = 300;
 
-impl System<'_> {
+impl System<'_, '_> {
     /// Keeps `line` in the report of the issues while there is room.
     pub(super) fn issue(&mut self, line: &str) {
         if self.read.report.issues.len() < REPORT_LINES {

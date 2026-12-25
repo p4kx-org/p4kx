@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, ProvenanceMode, SourceInventory};
+use p4kx_extraction::{
+    Archive, ArchiveWatch, CancelToken, EvidenceMode, ProvenanceMode, SourceInventory,
+};
 
 use super::coverage::{compile_entry_counts, descriptor_inventory_complete, entry_counts_complete};
 use super::system_roots::{self, RootChoice};
 use super::{
-    ContainerInstance, ContainerSystemRootInventory, DatasetAvailability, ExportEntryCounts,
-    UnresolvedContainerLink,
+    ContainerInstance, ContainerSystemRoot, ContainerSystemRootInventory, DatasetAvailability,
+    ExportEntryCounts, UnresolvedContainerLink,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::with_entry_capture_mode;
 use crate::export_ledger::ExportLedger;
 use crate::starmap_containers::finish_route_coverage;
 use crate::starmap_index::{Index, SystemRootCandidates};
-use crate::starmap_parse::{self, DescriptorScope, Read};
-use crate::starmap_walk::{PlacementRows, System, SystemRead};
+use crate::starmap_parse::DescriptorScope;
+use crate::starmap_walk::{ContainerPlacementSink, PlacementRows, SystemRead};
 use crate::{CatalogError, ExportAccountingError, StarmapTraversalBudget};
 
 /// One row or original root completion event from the full container placement visit.
@@ -51,7 +53,7 @@ impl ContainerPlacementRowCounts {
         Ok(())
     }
 
-    fn add(self, other: Self) -> Result<Self, CatalogError> {
+    pub(super) fn add(self, other: Self) -> Result<Self, CatalogError> {
         Ok(Self {
             instances: add_count(self.instances, other.instances)?,
             unresolved_links: add_count(self.unresolved_links, other.unresolved_links)?,
@@ -184,20 +186,28 @@ pub fn visit_container_placements(
     })
 }
 
-struct Containers<'visit, Visit> {
-    visit: &'visit mut Visit,
+impl ContainerPlacementSink for Containers<'_> {
+    fn instance(&mut self, row: &ContainerInstance) -> Result<(), CatalogError> {
+        (self.visit)(ContainerPlacementEvent::Instance(row))
+    }
+
+    fn unresolved(&mut self, row: &UnresolvedContainerLink) -> Result<(), CatalogError> {
+        (self.visit)(ContainerPlacementEvent::UnresolvedLink(row))
+    }
+}
+
+struct Containers<'visit> {
+    visit: &'visit mut dyn FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
     complete: bool,
     visited_roots: usize,
     rows: ContainerPlacementRowCounts,
 }
 
-impl<Visit: FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>> RootOutput
-    for Containers<'_, Visit>
-{
-    const SCOPE: DescriptorScope = DescriptorScope::ContainerRows;
+impl RootOutput for Containers<'_> {
+    const SCOPE: DescriptorScope = DescriptorScope::ContainerRows(EvidenceMode::Checked);
 
     fn rows(&mut self) -> PlacementRows<'_> {
-        PlacementRows::ContainerVisitor(self.visit)
+        PlacementRows::ContainerVisitor(self)
     }
 
     fn complete(&mut self, root: RootRead) -> Result<(), CatalogError> {
@@ -238,7 +248,34 @@ pub(super) fn visit_roots(
     let index = Index::new(archive);
     let choices = system_roots::choose_roots(&index, cancel)?;
     let inventory = system_roots::capture_roots(archive, &index, &choices, cancel)?;
-    for (choice, root) in choices.iter().zip(&inventory.roots) {
+    for_each_root(
+        &choices,
+        &inventory.roots,
+        cancel,
+        |choice, position, entry| {
+            let completed = visit_root(
+                archive,
+                &index,
+                (choice, position, entry),
+                inventory.directory_complete(),
+                cancel,
+                output,
+            )?;
+            watch.check()?;
+            output.complete(completed)
+        },
+    )?;
+    watch.check()?;
+    Ok(inventory)
+}
+
+pub(super) fn for_each_root(
+    choices: &[RootChoice<'_>],
+    roots: &[ContainerSystemRoot],
+    cancel: Option<&CancelToken>,
+    mut visit: impl FnMut(&RootChoice<'_>, usize, u32) -> Result<(), CatalogError>,
+) -> Result<(), CatalogError> {
+    for (choice, root) in choices.iter().zip(roots) {
         checkpoint(cancel)?;
         let SystemRootCandidates::Unique(position) = &choice.candidates else {
             continue;
@@ -246,20 +283,9 @@ pub(super) fn visit_roots(
         let entry = root
             .selected_entry()
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let completed = visit_root(
-            archive,
-            &index,
-            (choice, **position, entry.entry_index()),
-            inventory.directory_complete(),
-            cancel,
-            output,
-        )?;
-        watch.check()?;
-        output.complete(completed)?;
+        visit(choice, **position, entry.entry_index())?;
     }
-    checkpoint(cancel)?;
-    watch.check()?;
-    Ok(inventory)
+    checkpoint(cancel)
 }
 
 fn visit_root<Output: RootOutput>(
@@ -271,26 +297,20 @@ fn visit_root<Output: RootOutput>(
     output: &mut Output,
 ) -> Result<RootRead, CatalogError> {
     with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
-        let Read { bodies, ledger, .. } = starmap_parse::read_all_scoped(
+        let super::RootRead {
+            attempted_descriptors,
+            system: read,
+            observations: ledger,
+            ..
+        } = super::read_root(
             archive,
             index,
-            &[position],
-            cancel,
-            (None, Output::SCOPE),
             capture,
-        )?;
-        checkpoint(cancel)?;
-        let attempted_descriptors = bodies.len();
-        let read = System::run_with_output(
-            index,
-            &bodies,
-            &choice.system,
-            position,
             cancel,
             StarmapTraversalBudget::new(),
-            (archive, capture, None, output.rows()),
+            (&choice.system, position),
+            (Output::SCOPE, output.rows()),
         )?;
-        drop(bodies);
         checkpoint(cancel)?;
         let coverage = ContainerPlacementRootCoverage::measure(
             directory_complete,
@@ -315,7 +335,7 @@ pub(super) fn availability(inventory: &ContainerSystemRootInventory) -> DatasetA
     )
 }
 
-fn add_count(left: usize, right: usize) -> Result<usize, CatalogError> {
+pub(super) fn add_count(left: usize, right: usize) -> Result<usize, CatalogError> {
     Ok(left
         .checked_add(right)
         .ok_or(ExportAccountingError::CounterOverflow)?)

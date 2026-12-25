@@ -11,9 +11,10 @@ pub(crate) enum DescriptorScope {
     Catalog {
         jump_endpoints: bool,
     },
-    ContainerPlacements,
-    ContainerRows,
-    LocationPlacements,
+    ContainerPlacements(EvidenceMode),
+    ContainerRows(EvidenceMode),
+    LocationPlacements(EvidenceMode),
+    LocationRows(EvidenceMode),
     ShopNames(EvidenceMode),
     Harvest {
         read_presets: bool,
@@ -26,7 +27,22 @@ pub(crate) enum DescriptorScope {
 impl DescriptorScope {
     pub(crate) const fn placement_evidence(self) -> EvidenceMode {
         match self {
-            Self::Harvest { evidence, .. } | Self::ShopNames(evidence) => evidence,
+            Self::Harvest { evidence, .. }
+            | Self::ShopNames(evidence)
+            | Self::ContainerPlacements(evidence)
+            | Self::ContainerRows(evidence)
+            | Self::LocationPlacements(evidence)
+            | Self::LocationRows(evidence) => evidence,
+            _ => EvidenceMode::Checked,
+        }
+    }
+
+    pub(super) const fn entry_evidence(self) -> EvidenceMode {
+        match self {
+            Self::ContainerPlacements(mode)
+            | Self::ContainerRows(mode)
+            | Self::LocationPlacements(mode)
+            | Self::LocationRows(mode) => mode,
             _ => EvidenceMode::Checked,
         }
     }
@@ -39,13 +55,17 @@ impl DescriptorScope {
         matches!(
             self,
             Self::Catalog { .. }
-                | Self::LocationPlacements
+                | Self::LocationPlacements(_)
+                | Self::LocationRows(_)
                 | Self::ShopNames(EvidenceMode::Checked)
         )
     }
 
     pub(super) const fn reads_location_companions(self) -> bool {
-        matches!(self, Self::Catalog { .. } | Self::LocationPlacements)
+        matches!(
+            self,
+            Self::Catalog { .. } | Self::LocationPlacements(_) | Self::LocationRows(_)
+        )
     }
 
     pub(super) const fn resolves_placements(self) -> bool {
@@ -56,7 +76,10 @@ impl DescriptorScope {
     }
 
     pub(super) const fn reads_location_physics(self) -> bool {
-        matches!(self, Self::Catalog { .. } | Self::ContainerPlacements)
+        matches!(
+            self,
+            Self::Catalog { .. } | Self::ContainerPlacements(_) | Self::LocationRows(_)
+        )
     }
 
     pub(super) const fn reads_jump_endpoints(self) -> bool {

@@ -135,18 +135,14 @@ fn read_root_inventory(
     let directory_complete =
         directory.is_some() && export_archive_health::inventory(archive).is_none();
     let directory_origin = sources.origin(directory.as_slice(), directory_complete);
-    let mut roots = Vec::with_capacity(choices.len());
-    for choice in choices {
-        checkpoint(cancel)?;
-        roots.push(read_root(
-            capture,
-            archive,
-            index,
-            choice,
-            (directory.as_slice(), directory_complete),
-            cancel,
-        )?);
-    }
+    let roots = collect(
+        capture,
+        archive,
+        index,
+        choices,
+        (directory.as_slice(), directory_complete),
+        cancel,
+    )?;
     let source_inventory = sources.finish_with(|| checkpoint(cancel))?;
     Ok(ContainerSystemRootInventory {
         build: archive.build().cloned(),
@@ -154,6 +150,23 @@ fn read_root_inventory(
         directory_origin,
         source_inventory,
     })
+}
+
+pub(super) fn collect(
+    capture: &EntryCapture<'_>,
+    archive: &Archive,
+    index: &Index<'_>,
+    choices: &[RootChoice<'_>],
+    directory: (&[SourceUse], bool),
+    cancel: Option<&CancelToken>,
+) -> Result<Vec<ContainerSystemRoot>, CatalogError> {
+    choices
+        .iter()
+        .map(|choice| {
+            checkpoint(cancel)?;
+            read_root(capture, archive, index, choice, directory, cancel)
+        })
+        .collect()
 }
 
 fn read_root(
@@ -215,8 +228,7 @@ mod tests {
     };
 
     #[test]
-    fn full_root_evidence_preserves_the_directory_range_and_candidate_coordinates()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn full_root_evidence_preserves_coordinates() -> Result<(), Box<dyn std::error::Error>> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("Data.p4k");
         ArchiveBuilder::new()

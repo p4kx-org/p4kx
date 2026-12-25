@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{SourceUse, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -13,7 +13,7 @@ use crate::schema_fields::every_field_required;
 use crate::starmap::millimetres;
 use crate::starmap_containers::instance::{ContainerFile, ContainerInstanceKey};
 use crate::starmap_containers::location_declaration::ChildLocation;
-use crate::starmap_containers::proof::PlacementStep;
+use crate::starmap_containers::proof::{PlacementStep, RouteInputs};
 use crate::starmap_transform::Transform;
 use crate::starmap_xml::AuthoredPose;
 
@@ -125,19 +125,9 @@ impl LocationOccurrence<'_> {
         capture: &EntryCapture<'_>,
     ) -> Result<LocationInstance, CatalogError> {
         let sources = capture.source_uses();
-        let mut inputs = self.root_inputs.to_vec();
-        let mut complete = true;
-        for step in self.route.steps() {
-            complete &= step.selection(&mut inputs)?;
-        }
-        let shared = sources.shared_origin(&inputs, complete);
-        let position = self.route.position(SourceUseRole::Payload)?;
-        let rotation = self.route.rotation(SourceUseRole::Payload)?;
-        let world_rotations = self
-            .route
-            .steps()
-            .map(|step| step.rotation(SourceUseRole::Conversion))
-            .collect::<Result<Vec<_>, _>>()?;
+        let transform =
+            RouteInputs::observe(sources, self.root_inputs, Some(self.route), None, None)?;
+        let shared = sources.shared_origin(&transform.selection, transform.complete);
         let route_key = |route| ContainerInstanceKey::from_route(self.root_entry, route);
         Ok(LocationInstance {
             instance_id: sources.value_with_shared_origin(
@@ -161,18 +151,26 @@ impl LocationOccurrence<'_> {
                 true,
             )?,
             container: file.reference().clone(),
-            local_position: sources.value(state(self.local.position), &[position], true),
-            local_rotation: sources.value(state(self.local.rotation), &[rotation], true),
+            local_position: sources.value(
+                state(self.local.position),
+                transform.local_position.as_slice(),
+                true,
+            ),
+            local_rotation: sources.value(
+                state(self.local.rotation),
+                transform.local_rotation.as_slice(),
+                true,
+            ),
             world_position: sources.value_with_shared_origin(
                 SourceValue::Present(self.world.position.map(millimetres)),
                 &shared,
-                &self.route.position_uses()?,
+                &transform.world_position,
                 true,
             )?,
             world_rotation: sources.value_with_shared_origin(
                 SourceValue::Present(self.world.rotation.parts()),
                 &shared,
-                &world_rotations,
+                &transform.world_rotation,
                 true,
             )?,
             declaration: Arc::clone(location),

@@ -4,13 +4,14 @@
 use std::sync::{Arc, OnceLock};
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, ProvenanceMode, SourceInventory, SourceUse,
-    SourceValue, SourcedValue,
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceMode, EvidenceStatus, ProvenanceMode,
+    SourceInventory, SourceUse, SourceValue, SourcedValue,
 };
 use serde::Serialize;
 
 use super::{GridRead, LocationPhysicsGrid};
 use crate::catalog_query_session::checkpoint;
+use crate::catalog_read::original;
 use crate::catalog_read::original::{
     EntryCapture, EntryRead, EntryXml, PhysicalEntryRef, with_entry_capture_mode,
 };
@@ -70,6 +71,47 @@ pub struct LocationPhysicsDescriptorSnapshot {
     pub source_inventory: SourceInventory,
 }
 
+/// The observed descriptor and grid without source or dependency assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct LocationPhysicsDescriptorValues {
+    /// Build of the watched Archive.
+    pub build: Option<Build>,
+    /// Outcome of the physical descriptor lookup.
+    pub status: LocationPhysicsDescriptorStatus,
+    /// Original descriptor when a physical entry was admitted.
+    pub descriptor: Option<SourcedValue<PhysicalEntryRef>>,
+    /// Observed grid presence or the lookup failure state.
+    pub present: SourcedValue<bool>,
+    /// Grid authored by the selected descriptor.
+    pub grid: Option<Arc<LocationPhysicsGrid>>,
+    /// Source and dependency checks skipped for this read.
+    pub evidence: EvidenceStatus,
+}
+
+pub(crate) fn read_descriptor_values(
+    archive: &Archive,
+    selection: LocationPhysicsDescriptorSelection,
+    cancel: Option<&CancelToken>,
+) -> Result<LocationPhysicsDescriptorValues, CatalogError> {
+    checkpoint(cancel)?;
+    let watch = ArchiveWatch::new(archive);
+    original::with_entry_values(archive, |capture| {
+        let response = read(archive, selection, capture, cancel)?;
+        checkpoint(cancel)?;
+        watch.check()?;
+        Ok(LocationPhysicsDescriptorValues {
+            build: archive.build().cloned(),
+            status: response.status,
+            descriptor: response.descriptor,
+            present: response.present,
+            grid: response.grid,
+            evidence: EvidenceStatus::Unassessed,
+        })
+    })
+}
+
 /// Reads one physical location grid descriptor without walking system placements.
 ///
 /// # Errors
@@ -126,36 +168,18 @@ fn read(
     capture: &EntryCapture<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<Read, CatalogError> {
-    let directory = capture
-        .source_uses()
-        .observe_root_directory_paths(archive)?;
+    let sources = capture.source_uses();
+    let directory = match sources.evidence_mode() {
+        EvidenceMode::Checked => sources.observe_root_directory_paths(archive)?,
+        EvidenceMode::ValuesOnly => None,
+    };
     let Some(entry) = archive.entries().iter().find(|entry| {
         entry.index() == (selection.container as usize)
             && crate::starmap_index::key(entry.path()).ends_with(".socpak")
     }) else {
-        let complete =
-            directory.is_some() && crate::export_archive_health::inventory(archive).is_none();
-        let (status, value) = if complete {
-            (
-                LocationPhysicsDescriptorStatus::NotFound,
-                SourceValue::Absent,
-            )
-        } else {
-            (
-                LocationPhysicsDescriptorStatus::Unavailable,
-                SourceValue::Unreadable,
-            )
-        };
-        return Ok(Read {
-            status,
-            descriptor: None,
-            present: capture
-                .source_uses()
-                .value(value, directory.as_slice(), complete),
-            grid: None,
-        });
+        return Ok(missing_container(archive, capture, directory.as_slice()));
     };
-    let mut ledger = ExportLedger::default();
+    let mut ledger = ExportLedger::for_entry_reads(sources.evidence_mode());
     let Ok(main) = crate::starmap_read::main_xml(archive, entry, capture, &mut ledger)? else {
         let physical = EntrySource::outer(capture, archive, entry)?
             .receipt()
@@ -184,6 +208,32 @@ fn read(
         &files,
         directory.as_ref(),
     )
+}
+
+fn missing_container(
+    archive: &Archive,
+    capture: &EntryCapture<'_>,
+    directory: &[SourceUse],
+) -> Read {
+    let complete = archive.root_directory_entry_count().is_some()
+        && crate::export_archive_health::inventory(archive).is_none();
+    let (status, value) = if complete {
+        (
+            LocationPhysicsDescriptorStatus::NotFound,
+            SourceValue::Absent,
+        )
+    } else {
+        (
+            LocationPhysicsDescriptorStatus::Unavailable,
+            SourceValue::Unreadable,
+        )
+    };
+    Read {
+        status,
+        descriptor: None,
+        present: capture.source_uses().value(value, directory, complete),
+        grid: None,
+    }
 }
 
 fn read_main(
@@ -225,9 +275,12 @@ fn read_main(
     {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
+    let document = (sources.evidence_mode() == EvidenceMode::Checked)
+        .then(|| xml.document_source())
+        .transpose()?;
     let present = sources.value(
         SourceValue::Present(grid.is_some()),
-        &[xml.document_source()?],
+        document.as_slice(),
         true,
     );
     Ok(Read {

@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry as MapEntry;
 
 use p4kx_extraction::{
-    Archive, CancelToken, Entry, Guid, InputScope, SourceInput, SourceLocation, SourceUse,
-    SourceUseRole, SourceUses, SourceValue, SourcedValue,
+    Archive, CancelToken, Entry, Guid, SourceUse, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::companion_inputs::{self, Directory};
 use crate::catalog_read::original::{
     EntryCapture, EntryDiagnosis, EntryRead, EntryXml, PhysicalEntryRef,
 };
@@ -20,7 +21,7 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::schema_fields::every_field_required;
 use crate::starmap_index::key;
 use crate::starmap_xml::Root;
-use crate::{CatalogError, ExportAccountingError, Kind};
+use crate::{CatalogError, Kind};
 
 #[path = "starmap_hcd_document.rs"]
 mod document;
@@ -77,7 +78,7 @@ pub enum HcdSelectionFailure {
 enum HcdPayload {
     Readable {
         document: Box<HcdDocument>,
-        root: SourceUse,
+        root: Option<SourceUse>,
         complete: bool,
     },
     Unreadable,
@@ -109,7 +110,7 @@ struct HcdFiles<'archive, 'capture, 'input> {
 
 struct HcdDirectory<'archive> {
     entries: HashMap<Guid, Vec<&'archive Entry>>,
-    selection: SourceUse,
+    selection: Directory,
 }
 
 impl<'archive, 'capture, 'input> HcdReader<'archive, 'capture, 'input> {
@@ -147,10 +148,12 @@ impl<'archive, 'capture, 'input> HcdReader<'archive, 'capture, 'input> {
         if matches!(target, HcdLookup::InvalidFlag) {
             return Ok(selection.invalid());
         }
-        let source = xml.attribute_source(child, GUID)?;
-        selection
-            .uses
-            .push(source.observe(SourceUseRole::Conversion)?);
+        selection.uses.extend(companion_inputs::attribute(
+            xml,
+            child,
+            GUID,
+            SourceUseRole::Conversion,
+        )?);
         let HcdLookup::Guid(guid) = target else {
             return Ok(selection.invalid());
         };
@@ -158,7 +161,9 @@ impl<'archive, 'capture, 'input> HcdReader<'archive, 'capture, 'input> {
             Some(directory) => directory,
             slot @ None => slot.insert(self.files.read_directory(xml)?),
         };
-        selection.uses.push(directory.selection.clone());
+        selection
+            .uses
+            .extend(directory.selection.proof.iter().cloned());
         let entries = directory.entries.get(&guid).map_or(&[][..], Vec::as_slice);
         let candidates = entries
             .iter()
@@ -194,10 +199,9 @@ impl<'source> Selection<'source> {
     ) -> Result<Self, CatalogError> {
         Ok(Self {
             sources,
-            uses: vec![
-                xml.attribute_source(child, FLAG)?
-                    .observe(SourceUseRole::Selector)?,
-            ],
+            uses: companion_inputs::attribute(xml, child, FLAG, SourceUseRole::Selector)?
+                .into_iter()
+                .collect(),
             complete: !xml.is_lossy(),
         })
     }
@@ -248,7 +252,7 @@ impl<'source> Selection<'source> {
                 root,
                 complete,
             } => {
-                self.uses.push(root.clone());
+                self.uses.extend(root.iter().cloned());
                 self.complete &= complete;
                 SourceValue::Present(document.as_ref().clone())
             }
@@ -277,7 +281,8 @@ impl<'archive> HcdFiles<'archive, '_, '_> {
         &self,
         xml: &EntryXml<'_, '_, '_>,
     ) -> Result<HcdDirectory<'archive>, CatalogError> {
-        let selection = self.directory_survey(xml)?;
+        let selection =
+            Directory::bind(self.archive, self.outer, self.container, self.capture, xml)?;
         let mut entries = HashMap::<Guid, Vec<&Entry>>::new();
         for entry in self.container.entries() {
             if self.cancel.is_some_and(CancelToken::is_cancelled) {
@@ -288,44 +293,6 @@ impl<'archive> HcdFiles<'archive, '_, '_> {
             }
         }
         Ok(HcdDirectory { entries, selection })
-    }
-    fn check_owner(&self, xml: &EntryXml<'_, '_, '_>) -> Result<(), CatalogError> {
-        let authored = xml.containing_entry()?.physical_reference(self.capture)?;
-        let selected = EntrySource::outer(self.capture, self.archive, self.outer)?;
-        let original = selected.receipt().physical_reference(self.capture)?;
-        if authored.value() != original.value() {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
-        Ok(())
-    }
-
-    fn directory_survey(&self, xml: &EntryXml<'_, '_, '_>) -> Result<SourceUse, CatalogError> {
-        self.check_owner(xml)?;
-        let entry = self
-            .archive
-            .observed_entry(self.outer)
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let scope = self
-            .capture
-            .source_uses()
-            .observe(SourceInput::ArchiveView(entry), InputScope::Payload)?;
-        let admitted = self
-            .container
-            .container_input_origin()
-            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        if !admitted.binding().is_same_entry(&entry.binding()) {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
-        let count = u64::try_from(self.container.entries().len())
-            .map_err(|_| ExportAccountingError::CounterOverflow)?;
-        Ok(scope.at(
-            SourceLocation::Subresource {
-                namespace: "containerDirectory".to_owned(),
-                indices: vec![0, count],
-                field: "paths".to_owned(),
-            },
-            SourceUseRole::Selector,
-        )?)
     }
 
     fn candidate(

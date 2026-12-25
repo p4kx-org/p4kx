@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_assembly::LoadoutFileRead;
-use p4kx_extraction::{Archive, Entry};
+use p4kx_extraction::{Archive, Entry, EvidenceMode};
 
 use crate::catalog_read::original::{
     AuthoredEntryPath, EntryCapture, EntryDiagnosis, EntryRead, EntryReceipt, LoadoutBodyReceipt,
@@ -159,7 +159,11 @@ impl EntrySource {
         disposition: SourceDisposition,
         diagnosis: EntryDiagnosis,
     ) {
-        ledger.entry(self.observation(kind, disposition, diagnosis));
+        if ledger.entry_evidence == EvidenceMode::ValuesOnly && !disposition.failed() {
+            return;
+        }
+        let observed = self.observe(kind, disposition, diagnosis, ledger.entry_evidence);
+        ledger.entry(observed);
     }
 
     pub(crate) fn observation(
@@ -167,6 +171,16 @@ impl EntrySource {
         kind: Kind,
         disposition: SourceDisposition,
         diagnosis: EntryDiagnosis,
+    ) -> ArchiveEntryObservation {
+        self.observe(kind, disposition, diagnosis, EvidenceMode::Checked)
+    }
+
+    fn observe(
+        self,
+        kind: Kind,
+        disposition: SourceDisposition,
+        diagnosis: EntryDiagnosis,
+        mode: EvidenceMode,
     ) -> ArchiveEntryObservation {
         ArchiveEntryObservation {
             kind,
@@ -177,7 +191,7 @@ impl EntrySource {
             disposition,
             diagnosis,
             operation: self.operation,
-            receipt: Some(Arc::new(self.receipt)),
+            receipt: (mode == EvidenceMode::Checked).then(|| Arc::new(self.receipt)),
         }
     }
 }

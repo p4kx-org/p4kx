@@ -12,6 +12,7 @@ use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture};
 use crate::container_read::SocLookup;
 use crate::entry_source::EntrySource;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
+use crate::location_physics::GridRead;
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_containers::jump_gate::JumpGate;
 use crate::starmap_containers::location_declaration::ChildLocation;
@@ -24,6 +25,7 @@ use crate::{CatalogError, Kind};
 #[path = "starmap_children.rs"]
 mod children;
 
+mod companion_inputs;
 mod descriptor_scope;
 pub(crate) use descriptor_scope::DescriptorScope;
 
@@ -190,7 +192,7 @@ fn parse(
     bounds: &Bounds<'_>,
     capture: &EntryCapture<'_>,
 ) -> Result<DescriptorRead, CatalogError> {
-    let mut ledger = ExportLedger::default();
+    let mut ledger = ExportLedger::for_entry_reads(bounds.scope.entry_evidence());
     let mut observations = DescriptorObservations::new(
         bounds.scope.captures_loot_survey()
             && capture.source_uses().evidence_mode() == EvidenceMode::Checked,
@@ -290,10 +292,7 @@ fn parse_descriptor(
     observations.name_inputs_complete = observed_name_inputs && !loss.projection;
     observations.observe_payload(&main.bytes, survey_document)?;
     let grid_failed = bounds.scope.reads_location_physics()
-        && matches!(
-            file.location_physics,
-            crate::location_physics::GridRead::Unavailable
-        );
+        && matches!(file.location_physics, GridRead::Unavailable);
     record_projection(ledger, main.source, &loss, grid_failed);
     let soc_lookup = match bounds.scope {
         DescriptorScope::Harvest {

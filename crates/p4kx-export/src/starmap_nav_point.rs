@@ -9,9 +9,8 @@ use p4kx_extraction::{Entry, Guid, SourceUse, SourceUses, SourceValue, SourcedVa
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{EntXmlFiles, EntXmlRequest};
+use super::{Directory, EntXmlFiles, EntXmlRequest, companion_inputs};
 use crate::catalog_read::original::{EntryDiagnosis, EntryRead, EntryXml};
-use crate::entry_source::EntrySource;
 use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::schema_fields::every_field_required;
@@ -82,12 +81,12 @@ pub(super) struct Markers {
 impl Markers {
     pub(super) fn read(xml: &EntryXml<'_, '_, '_>, child: Root<'_>) -> Result<Self, CatalogError> {
         let mut count = 0_u32;
-        let mut selectors = vec![xml.node_source(child)?.selected()?];
+        let mut selectors: Vec<_> = companion_inputs::node(xml, child)?.into_iter().collect();
         for scope in child
             .children()
             .filter(|node| node.name().eq_ignore_ascii_case("InstanceMetadata"))
         {
-            selectors.push(xml.node_source(scope)?.selected()?);
+            selectors.extend(companion_inputs::node(xml, scope)?);
             for marker in scope
                 .children()
                 .filter(|node| node.name().eq_ignore_ascii_case(COMPONENT))
@@ -95,7 +94,7 @@ impl Markers {
                 count = count
                     .checked_add(1)
                     .ok_or(ExportAccountingError::CounterOverflow)?;
-                selectors.push(xml.node_source(marker)?.selected()?);
+                selectors.extend(companion_inputs::node(xml, marker)?);
             }
         }
         Ok(Self { count, selectors })
@@ -135,14 +134,7 @@ impl Survey {
         {
             return Ok(());
         }
-        let source = EntrySource::inner(
-            files.capture,
-            files.archive,
-            files.outer,
-            files.container,
-            entry,
-        )?
-        .dependency();
+        let source = files.dependency(entry)?;
         let Ok(bytes) = EntryRead::read_verified(
             source.receipt().clone(),
             files.container,
@@ -185,7 +177,7 @@ impl Survey {
     pub(super) fn link(
         &self,
         request: &EntXmlRequest,
-        directory: Option<&SourceUse>,
+        directory: Option<&Directory>,
         repeated: bool,
         sources: &SourceUses,
     ) -> NavigationLink {
@@ -196,8 +188,8 @@ impl Survey {
             request.complete,
         );
         let mut selectors = request.markers.selectors.clone();
-        selectors.push(request.selector.clone());
-        selectors.extend(directory.cloned());
+        selectors.extend(request.selector.iter().cloned());
+        selectors.extend(directory.and_then(|survey| survey.proof.clone()));
         let inventory_complete = request.complete && !self.incomplete && directory.is_some();
         let Some(id) = request.guid else {
             return NavigationLink {

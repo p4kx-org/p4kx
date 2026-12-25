@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRole, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{EvidenceMode, SourceUseRole, SourceUses, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{HcdPayload, PRESET, ROOT, parse_guid};
+use super::{HcdPayload, PRESET, ROOT, companion_inputs, parse_guid};
 use crate::catalog_read::original::{EntryCapture, EntryXml};
 use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::guid_text::CatalogGuid;
@@ -86,10 +86,10 @@ impl HcdDocument {
         capture: &EntryCapture<'_>,
     ) -> Result<(HcdPayload, Option<ExportDiagnosticCode>), CatalogError> {
         let node = xml.root();
-        let root = xml.node_source(node)?.selected()?;
+        let root = companion_inputs::node(xml, node)?;
         if !node.name().eq_ignore_ascii_case(ROOT) {
             return Ok((
-                HcdPayload::Invalid { root: Some(root) },
+                HcdPayload::Invalid { root },
                 Some(ExportDiagnosticCode::UnsupportedValue),
             ));
         }
@@ -99,7 +99,7 @@ impl HcdDocument {
             sources: capture.source_uses(),
         };
         let preset = attribute(node, PRESET);
-        let source = xml.attribute_source(node, PRESET)?;
+        let source = companion_inputs::attribute(xml, node, PRESET, SourceUseRole::Conversion)?;
         let parsed = preset.map_or(SourceValue::Absent, |text| {
             parse_guid(text).map_or(SourceValue::Invalid, |guid| {
                 SourceValue::Present(CatalogGuid(guid))
@@ -115,11 +115,7 @@ impl HcdDocument {
             HcdPayload::Readable {
                 document: Box::new(Self {
                     version: fields.text("__version")?,
-                    preset_guid: fields.sources.value(
-                        parsed,
-                        &[source.observe(SourceUseRole::Conversion)?],
-                        complete,
-                    ),
+                    preset_guid: fields.sources.value(parsed, source.as_slice(), complete),
                     preset_text: fields.text(PRESET)?,
                     preset_record_name: fields.text("presetRecordName")?,
                     attributes: fields.extra_attributes(capture)?,
@@ -143,12 +139,11 @@ impl HcdFields<'_, '_, '_, '_, '_> {
         let state = attribute(self.node, name).map_or(SourceValue::Absent, |value| {
             SourceValue::Present(value.to_owned())
         });
-        let source = self.xml.attribute_source(self.node, name)?;
-        Ok(self.sources.value(
-            state,
-            &[source.observe(SourceUseRole::Payload)?],
-            !self.xml.is_lossy(),
-        ))
+        let source =
+            companion_inputs::attribute(self.xml, self.node, name, SourceUseRole::Payload)?;
+        Ok(self
+            .sources
+            .value(state, source.as_slice(), !self.xml.is_lossy()))
     }
 
     fn extra_attributes(
@@ -163,7 +158,19 @@ impl HcdFields<'_, '_, '_, '_, '_> {
                     .iter()
                     .any(|known| name.eq_ignore_ascii_case(known))
             })
-            .map(|(ordinal, (name, _))| {
+            .map(|(ordinal, (name, value))| {
+                if self.sources.evidence_mode() == EvidenceMode::ValuesOnly {
+                    return Ok(HcdAttribute {
+                        name: self
+                            .sources
+                            .value(SourceValue::Present(name.to_owned()), &[], false),
+                        value: self.sources.value(
+                            SourceValue::Present(value.to_owned()),
+                            &[],
+                            false,
+                        ),
+                    });
+                }
                 let original = self
                     .xml
                     .attribute_at(self.node, ordinal)?

@@ -127,21 +127,7 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             pose,
             node: child,
         } = authored;
-        let mut location = if self.bounds.scope.reads_location_declarations() {
-            ChildLocation::read(xml, child, xml.capture())?
-        } else {
-            None
-        };
-        if self.bounds.scope.reads_location_companions() {
-            if let Some(location) = &mut location {
-                location.read_context(self.hcd, xml, child, self.companions)?;
-                if let Some(guid) = location.request_entity(xml, child)? {
-                    *self.entity_guids.entry(guid).or_default() += 1;
-                }
-            } else if let Some(guid) = entxml::child_guid(child) {
-                *self.untyped_guids.entry(guid).or_default() += 1;
-            }
-        }
+        let location = self.location(child)?;
         let named = record.is_some()
             || external.is_some()
             || !below.children.is_empty()
@@ -152,7 +138,9 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             .transpose()?;
         let unresolved_external = external
             .as_ref()
-            .filter(|_| evidence == EvidenceMode::Checked)
+            .filter(|_| {
+                evidence == EvidenceMode::Checked || self.bounds.scope.resolves_placements()
+            })
             .filter(|path| {
                 let candidates = self.index.candidates(path.as_str());
                 candidates.is_empty()
@@ -179,6 +167,27 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             below,
         })
     }
+
+    fn location(&mut self, child: Root<'_>) -> Result<Option<ChildLocation>, CatalogError> {
+        let xml = self.xml;
+        let mut location = if self.bounds.scope.reads_location_declarations() {
+            ChildLocation::read(xml, child, xml.capture())?
+        } else {
+            None
+        };
+        if self.bounds.scope.reads_location_companions() {
+            if let Some(location) = &mut location {
+                location.read_context(self.hcd, xml, child, self.companions)?;
+                if let Some(guid) = location.request_entity(xml, child)? {
+                    *self.entity_guids.entry(guid).or_default() += 1;
+                }
+            } else if let Some(guid) = entxml::child_guid(child) {
+                *self.untyped_guids.entry(guid).or_default() += 1;
+            }
+        }
+        Ok(location)
+    }
+
     fn defer_external(
         &self,
         node: Root<'_>,
@@ -346,9 +355,19 @@ fn external_name(
     child: Root<'_>,
     xml: &EntryXml<'_, '_, '_>,
 ) -> Result<Option<AuthoredEntryPath>, CatalogError> {
-    Ok(xml
-        .attribute(child, "name")?
-        .filter(|path| !path.as_str().is_empty()))
+    let path = match xml.capture().source_uses().evidence_mode() {
+        EvidenceMode::Checked => xml.attribute(child, "name")?,
+        EvidenceMode::ValuesOnly => {
+            let Some(ordinal) = child
+                .attributes()
+                .position(|(name, _)| name.eq_ignore_ascii_case("name"))
+            else {
+                return Ok(None);
+            };
+            xml.projected_attribute_at(child, ordinal)?
+        }
+    };
+    Ok(path.filter(|path| !path.as_str().is_empty()))
 }
 
 fn child_pose(child: Root<'_>) -> Pose {

@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, ArchiveWatch, Build, CancelToken, ProvenanceMode, SourceInventory};
+use p4kx_extraction::{
+    Archive, ArchiveWatch, Build, CancelToken, EvidenceMode, ProvenanceMode, SourceInventory,
+};
 
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::{EntryCapture, with_entry_capture_mode};
@@ -52,6 +54,20 @@ mod system_roots;
 #[path = "starmap_container_placement_visit.rs"]
 mod container_visit;
 
+#[path = "starmap_placement_values.rs"]
+mod placement_values;
+pub use placement_values::{
+    ContainerPlacementValues, ContainerSystemRootValues, LocationPlacementValues,
+    PlacementEntryFailure, PlacementObservations,
+};
+
+#[path = "starmap_placement_value_visits.rs"]
+mod value_visits;
+pub use value_visits::{
+    ContainerPlacementRootValues, ContainerPlacementValueEvent, ContainerPlacementValueVisit,
+    LocationPlacementValueVisit,
+};
+
 #[path = "starmap_location_placement_visit.rs"]
 mod location_visit;
 
@@ -67,9 +83,9 @@ pub use crate::export_entry_counts::ExportEntryCounts;
 pub use crate::guid_text::CatalogGuid;
 pub use crate::location_physics::{
     LocationPhysicsDeclaration, LocationPhysicsDescriptorSelection,
-    LocationPhysicsDescriptorSnapshot, LocationPhysicsDescriptorStatus, LocationPhysicsFields,
-    LocationPhysicsGrid, LocationPhysicsGridControls, LocationVoxelTarget,
-    read_location_physics_descriptor,
+    LocationPhysicsDescriptorSnapshot, LocationPhysicsDescriptorStatus,
+    LocationPhysicsDescriptorValues, LocationPhysicsFields, LocationPhysicsGrid,
+    LocationPhysicsGridControls, LocationVoxelTarget, read_location_physics_descriptor,
 };
 pub use crate::starmap_containers::instance::{ContainerInstance, ContainerInstanceKey};
 pub use crate::starmap_containers::jump_endpoint::JumpEndpoint;
@@ -219,13 +235,20 @@ pub(super) fn read_placements(
     let watch = ArchiveWatch::new(archive);
     let (root_entry_index, mut rows) = selection.selected_rows(table);
     with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
-        let coverage = read_selected(
+        let selected = read_selected(
             archive,
             root_entry_index,
             budget,
             cancel,
             capture,
             &mut rows,
+        )?;
+        let coverage = ContainerPlacementCoverage::measure(
+            selected.status,
+            export_archive_health::inventory(archive).is_none(),
+            selected.attempted_descriptors,
+            &selected.system,
+            selected.observations,
         )?;
         checkpoint(cancel)?;
         let source_inventory = capture.source_uses().freeze()?;
@@ -246,66 +269,61 @@ fn read_selected(
     cancel: Option<&CancelToken>,
     capture: &EntryCapture<'_>,
     rows: &mut SelectedPlacementRows,
-) -> Result<ContainerPlacementCoverage, CatalogError> {
+) -> Result<RootRead, CatalogError> {
     let index = Index::new(archive);
-    let directory_complete = export_archive_health::inventory(archive).is_none();
-    let mut ledger = ExportLedger::default();
-    let _directory = capture
-        .source_uses()
-        .observe_root_directory_paths(archive)?;
+    let mode = capture.source_uses().evidence_mode();
+    let mut ledger = ExportLedger::for_entry_reads(mode);
+    if mode == EvidenceMode::Checked {
+        capture
+            .source_uses()
+            .observe_root_directory_paths(archive)?;
+    }
     let Some(root_candidate) = candidate(&index, root_entry_index) else {
-        let root = if directory_complete {
+        let root = if export_archive_health::inventory(archive).is_none() {
             ContainerRootStatus::Absent
         } else {
             ContainerRootStatus::Unavailable
         };
-        return ContainerPlacementCoverage::measure(
-            root,
-            directory_complete,
-            0,
-            &SystemRead::default(),
-            ledger,
-        );
+        return Ok(RootRead::empty(root, ledger));
     };
     let admitted =
         unique_system_roots(archive, &index, capture, vec![root_candidate], &mut ledger)?;
     let [(name, position)] = admitted.as_slice() else {
-        return ContainerPlacementCoverage::measure(
-            ContainerRootStatus::Ambiguous,
-            directory_complete,
-            0,
-            &SystemRead::default(),
-            ledger,
-        );
+        return Ok(RootRead::empty(ContainerRootStatus::Ambiguous, ledger));
     };
-    let RootRead {
-        attempted_descriptors,
-        mut system,
-        observations,
-    } = read_root(
+    let scope = match rows.table {
+        PlacementTable::Containers => DescriptorScope::ContainerPlacements(mode),
+        PlacementTable::Locations => DescriptorScope::LocationPlacements(mode),
+    };
+    let mut read = read_root(
         archive,
         &index,
         capture,
         cancel,
         budget,
         (name, *position),
-        rows,
+        (scope, PlacementRows::Selected(rows)),
     )?;
-    ledger.merge(observations);
-    rows.location_physics = std::mem::take(&mut system.location_physics);
-    ContainerPlacementCoverage::measure(
-        ContainerRootStatus::Selected,
-        directory_complete,
-        attempted_descriptors,
-        &system,
-        ledger,
-    )
+    rows.location_physics = std::mem::take(&mut read.system.location_physics);
+    Ok(read)
 }
 
 struct RootRead {
+    status: ContainerRootStatus,
     attempted_descriptors: usize,
     system: SystemRead,
     observations: ExportLedger,
+}
+
+impl RootRead {
+    fn empty(status: ContainerRootStatus, observations: ExportLedger) -> Self {
+        Self {
+            status,
+            observations,
+            attempted_descriptors: 0,
+            system: SystemRead::default(),
+        }
+    }
 }
 
 fn read_root(
@@ -315,12 +333,8 @@ fn read_root(
     cancel: Option<&CancelToken>,
     budget: StarmapTraversalBudget,
     (name, position): (&Arc<str>, usize),
-    rows: &mut SelectedPlacementRows,
+    (scope, rows): (DescriptorScope, PlacementRows<'_>),
 ) -> Result<RootRead, CatalogError> {
-    let scope = match rows.table {
-        PlacementTable::Containers => DescriptorScope::ContainerPlacements,
-        PlacementTable::Locations => DescriptorScope::LocationPlacements,
-    };
     let Read {
         bodies,
         ledger: observations,
@@ -341,9 +355,10 @@ fn read_root(
         position,
         cancel,
         budget,
-        (archive, capture, None, PlacementRows::Selected(rows)),
+        (archive, capture, None, rows),
     )?;
     Ok(RootRead {
+        status: ContainerRootStatus::Selected,
         attempted_descriptors: bodies.len(),
         system,
         observations,

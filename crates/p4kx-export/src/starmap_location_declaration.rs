@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Guid, SourceUse, SourceUseRole, SourceUses, SourceValue, SourceValueState, SourcedValue,
+    EvidenceMode, Guid, SourceUse, SourceUseRole, SourceUses, SourceValue, SourceValueState,
+    SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -236,7 +237,9 @@ impl LocationFields<'_, '_, '_, '_, '_> {
     fn text(&self, name: &'static str) -> Result<SourcedValue<String>, CatalogError> {
         let raw = attribute(self.child, name).map(str::to_owned);
         let source = self.origin(name, SourceUseRole::Payload)?;
-        Ok(self.sources.value(state(raw), &[source], self.complete))
+        Ok(self
+            .sources
+            .value(state(raw), source.as_slice(), self.complete))
     }
 
     fn typed<T>(
@@ -261,25 +264,31 @@ impl LocationFields<'_, '_, '_, '_, '_> {
                         self.sources,
                         name,
                         raw.to_owned(),
-                        name_use,
-                        value_use,
+                        name_use.as_slice(),
+                        value_use.as_slice(),
                         self.complete,
                     ));
                     SourceValue::Invalid
                 }
             }
         };
-        Ok(self.sources.value(value, &[source], self.complete))
+        Ok(self.sources.value(value, source.as_slice(), self.complete))
     }
 
-    fn origin(&self, name: &'static str, role: SourceUseRole) -> Result<SourceUse, CatalogError> {
-        self.xml.attribute_source(self.child, name)?.observe(role)
+    fn origin(
+        &self,
+        name: &'static str,
+        role: SourceUseRole,
+    ) -> Result<Option<SourceUse>, CatalogError> {
+        (self.sources.evidence_mode() == EvidenceMode::Checked)
+            .then(|| self.xml.attribute_source(self.child, name)?.observe(role))
+            .transpose()
     }
 
     fn tags(&self) -> Result<LocationTags, CatalogError> {
         let text = self.text("tags")?;
         let source = self.origin("tags", SourceUseRole::Conversion)?;
-        let selection = std::slice::from_ref(&source);
+        let selection = source.as_slice();
         let parsed = attribute(self.child, "tags").map_or(SourceValue::Absent, |raw| {
             let mut tags = Vec::new();
             if !raw.is_empty() {
@@ -377,13 +386,13 @@ impl LocationAttribute {
         sources: &SourceUses,
         name: &str,
         value: String,
-        name_use: SourceUse,
-        value_use: SourceUse,
+        name_use: &[SourceUse],
+        value_use: &[SourceUse],
         complete: bool,
     ) -> Self {
         Self {
-            name: sources.value(SourceValue::Present(name.to_owned()), &[name_use], complete),
-            value: sources.value(SourceValue::Present(value), &[value_use], complete),
+            name: sources.value(SourceValue::Present(name.to_owned()), name_use, complete),
+            value: sources.value(SourceValue::Present(value), value_use, complete),
         }
     }
 }

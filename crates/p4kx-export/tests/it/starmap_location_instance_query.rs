@@ -161,7 +161,7 @@ fn a_non_root_entry_is_outside_the_physical_selection() -> TestResult {
     Ok(())
 }
 
-fn source() -> TestResult<Fixture> {
+pub(super) fn source() -> TestResult<Fixture> {
     let root = format!(
         r#"<ObjectContainer><ChildObjectContainers>
             <Child locationType="1" class="FixtureRoot" external="1" name="{TILE}" pos="2,0,0"/>

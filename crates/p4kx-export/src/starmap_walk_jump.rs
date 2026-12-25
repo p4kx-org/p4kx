@@ -14,7 +14,7 @@ use crate::starmap_parse::{Body, Child};
 use crate::starmap_transform::Transform;
 use crate::{CatalogError, ExportAccountingError};
 
-impl System<'_> {
+impl System<'_, '_> {
     pub(super) fn record_jump(
         &mut self,
         child: &Child,

@@ -70,6 +70,20 @@ p4kx dcb export Data.p4k --filter 'starmap/starmapobjecttypes' --format ndjson -
 
 ## Targeted SDK
 
+To read observed locations without source attribution or dependency coverage,
+use `catalog_queries::ArchiveValuesOnly::new(archive)`. Its
+`read_container_system_roots`, `read_container_placements`,
+`read_location_instances`, `visit_container_placements` and
+`visit_location_placements` methods use the same physical routes and
+companions as the checked queries. They retain unresolved links, malformed
+children and observed read failures. Check `observations.failed_entries` for
+physical descriptor and companion failures, even if the traversal budget
+stopped before the corresponding occurrence. The values-only container visit
+emits `ContainerPlacementValueEvent` and reports those failures at
+`RootCompleted`. Each sourced field and summary reports
+`unassessed`. An empty result cannot establish that the traversal was complete.
+Use checked queries for a coverage decision.
+
 Select a physical root with `read_container_system_roots` and
 `selected_entry().entry_index()` after checking uniqueness. Query a whole
 root for parent walks. A narrower route can omit ancestors. For multiple

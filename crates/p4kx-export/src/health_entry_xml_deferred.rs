@@ -81,16 +81,19 @@ impl DeferredXmlNode {
             .iter()
             .enumerate()
             .find(|(_, (name, _))| name.eq_ignore_ascii_case(field));
-        let (value, slot) = match original {
-            Some((ordinal, (name, raw))) => (
-                parse(raw).map_or(SourceValue::Invalid, SourceValue::Present),
-                XmlAttributeSlot::Present {
-                    ordinal: u64::try_from(ordinal)
-                        .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?,
-                    name: Cow::Owned(name.clone()),
-                },
-            ),
-            None => (SourceValue::Absent, XmlAttributeSlot::Absent(field)),
+        let value = original.map_or(SourceValue::Absent, |(_, (_, raw))| {
+            parse(raw).map_or(SourceValue::Invalid, SourceValue::Present)
+        });
+        if !self.source.entry.collects_evidence() {
+            return Ok(capture.source_uses().value(value, &[], false));
+        }
+        let slot = match original {
+            Some((ordinal, (name, _))) => XmlAttributeSlot::Present {
+                ordinal: u64::try_from(ordinal)
+                    .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?,
+                name: Cow::Owned(name.clone()),
+            },
+            None => XmlAttributeSlot::Absent(field),
         };
         let source = XmlAttributeSource {
             node: self.source.clone(),

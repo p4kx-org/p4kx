@@ -42,7 +42,7 @@ pub(super) fn read(
         files.capture,
         files.cancel,
     );
-    let mut companions = ExportLedger::default();
+    let mut companions = ExportLedger::for_entry_reads(ledger.entry_evidence);
     let mut reader = children::ChildReader::new(bounds, &xml, &mut hcd, index, &mut companions);
     let root = reader.level(xml.root())?;
     let pending_external = reader.pending_external;
@@ -50,7 +50,7 @@ pub(super) fn read(
     let guids = reader.into_requested_guids();
     let entities = files.scan(&guids, truncated, &xml, &mut companions)?;
     let name_inputs_complete = name_coverage::descriptor_inputs_complete(ledger);
-    ledger.merge(companions);
+    ledger.merge_entry_reads(companions);
     let (gate, gate_proof) = if bounds.scope.reads_jump_endpoints() {
         let readers = GateFiles {
             archive: files.archive,
@@ -66,16 +66,7 @@ pub(super) fn read(
     } else {
         (None, None)
     };
-    let mut file = ContainerFile::from_xml(&xml, files.capture, bounds.scope.placement_evidence())?;
-    if bounds.scope.reads_location_physics() {
-        file.location_physics = crate::location_physics::read(
-            read,
-            &xml,
-            files,
-            &bounds.location_grid_paths,
-            bounds.directory.as_ref(),
-        )?;
-    }
+    let file = read_file(read, &xml, bounds, files)?;
     let survey_document = (bounds.scope.captures_loot_survey()
         && files.capture.source_uses().evidence_mode() == EvidenceMode::Checked
         && !xml.is_lossy())
@@ -91,4 +82,23 @@ pub(super) fn read(
         name_inputs_complete,
         survey_document,
     }))
+}
+
+fn read_file(
+    read: &EntryRead,
+    xml: &EntryXml<'_, '_, '_>,
+    bounds: &Bounds<'_>,
+    files: &entxml::EntXmlFiles<'_, '_>,
+) -> Result<ContainerFile, CatalogError> {
+    let mut file = ContainerFile::from_xml(xml, files.capture, bounds.scope.placement_evidence())?;
+    if bounds.scope.reads_location_physics() {
+        file.location_physics = crate::location_physics::read(
+            read,
+            xml,
+            files,
+            &bounds.location_grid_paths,
+            bounds.directory.as_ref(),
+        )?;
+    }
+    Ok(file)
 }
