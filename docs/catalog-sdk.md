@@ -907,7 +907,12 @@ expose the same visitor. A standalone visit with no located shops needs no DataF
 An exhaustive Archive directory with no registry yields `Absent` in this query.
 The complete catalog producer can require the registry when exporting Starmap data.
 
-Call `parsed.values_only().read_shop`, `read_shops` or `visit_shops` with the
+Use `catalog_queries::ArchiveValuesOnly::new(&archive)` for a standalone
+read. The visitor can deliver unlocated Shops before the first located Shop
+requires DataForge. Treat callbacks as provisional until the visit succeeds.
+
+Call `read_shop`, `read_shops` or `visit_shops` on this view or
+`parsed.values_only()` with the
 same arguments to skip field origins and dependency assessment. The batch shares one
 registry scan, opens declarations only for admitted selections and reads the last
 matching physical inventory once per requested stem. Its observations cover the

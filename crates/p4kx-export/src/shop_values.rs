@@ -6,12 +6,12 @@
 use std::collections::HashMap;
 use std::slice;
 
-use p4kx_extraction::{Build, CancelToken, EvidenceStatus};
+use p4kx_extraction::{Archive, Build, CancelToken, EvidenceStatus};
 
 use super::shops::{Shop, ShopRegistrySelection};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::starmap_name_owners::NameInput;
-use crate::catalog_queries::{DatasetAvailability, ValueSelection, ValuesOnly};
+use crate::catalog_queries::{ArchiveValuesOnly, DatasetAvailability, ValueSelection, ValuesOnly};
 use crate::catalog_query_session;
 use crate::catalog_read::original::EntryCapture;
 use crate::export_entry_counts::ExportEntryCounts;
@@ -120,6 +120,70 @@ pub struct ShopVisitValues {
     pub evidence: EvidenceStatus,
 }
 
+impl ArchiveValuesOnly<'_> {
+    /// Looks up a physical Shop, opening DataForge only for a selected Shop with a location.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn read_shop(
+        &self,
+        selection: ShopRegistrySelection,
+        budget: StarmapTraversalBudget,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ShopRowValues, CatalogError> {
+        self.read_shops(slice::from_ref(&selection), budget, cancel)?
+            .into_single()
+    }
+
+    /// Reads Shops in request order, sharing one location survey if any selected Shop needs it.
+    ///
+    /// # Errors
+    /// Returns input, Archive change or cancellation errors.
+    pub fn read_shops(
+        &self,
+        selections: &[ShopRegistrySelection],
+        budget: StarmapTraversalBudget,
+        cancel: Option<&CancelToken>,
+    ) -> Result<ShopRowsValues, CatalogError> {
+        self.with_shop_values(cancel, |capture| {
+            if selections.is_empty() {
+                return Ok(ShopRowsValues::empty(self.archive));
+            }
+            read_selected(
+                self.archive,
+                selections,
+                budget,
+                NameInput::Standalone,
+                capture,
+                cancel,
+            )
+        })
+    }
+
+    /// Visits Shops in canonical key order, opening DataForge at the first Shop with a location.
+    /// Callback results are provisional until the visit succeeds.
+    ///
+    /// # Errors
+    /// Returns visitor errors directly and converts input, Archive change and cancellation errors.
+    pub fn visit_shops<E: From<CatalogError>>(
+        &self,
+        budget: StarmapTraversalBudget,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&Shop) -> Result<(), E>,
+    ) -> Result<ShopVisitValues, E> {
+        self.with_shop_values(cancel, |capture| {
+            Ok(visit_all(
+                self.archive,
+                budget,
+                NameInput::Standalone,
+                capture,
+                cancel,
+                visit,
+            ))
+        })?
+    }
+}
+
 impl ValuesOnly<'_, '_> {
     /// Looks up a physical Shop without establishing absence or dependency completeness.
     ///
@@ -131,18 +195,8 @@ impl ValuesOnly<'_, '_> {
         budget: StarmapTraversalBudget,
         cancel: Option<&CancelToken>,
     ) -> Result<ShopRowValues, CatalogError> {
-        let mut batch = self.read_shops(slice::from_ref(&selection), budget, cancel)?;
-        let (Some(result), Some(availability)) = (batch.rows.pop(), batch.availability) else {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        };
-        Ok(ShopRowValues {
-            build: batch.build,
-            selection: result.selection,
-            availability,
-            row: result.row,
-            observations: batch.observations,
-            evidence: result.evidence,
-        })
+        self.read_shops(slice::from_ref(&selection), budget, cancel)?
+            .into_single()
     }
 
     /// Reads selected Shops in request order with shared declaration and name surveys.
@@ -156,31 +210,19 @@ impl ValuesOnly<'_, '_> {
         cancel: Option<&CancelToken>,
     ) -> Result<ShopRowsValues, CatalogError> {
         self.parsed.project(cancel, |archive, entry, forge| {
-            let mut batch = ShopRowsValues {
-                build: archive.build().cloned(),
-                availability: None,
-                rows: Vec::new(),
-                observations: ShopReadObservations::default(),
-                evidence: EvidenceStatus::Unassessed,
-            };
             if selections.is_empty() {
-                return Ok(batch);
+                return Ok(ShopRowsValues::empty(archive));
             }
-            let positions = batch.request(selections, cancel)?;
             let origins = entry.record_values(archive)?;
             let input = OriginalCatalogInput::new(forge, &origins);
-            let result = row_query::rows(
+            read_selected(
                 archive,
+                selections,
                 budget,
                 NameInput::Parsed(entry.entry(), forge),
                 &EntryCapture::for_input(&input),
                 cancel,
-                Selection::Requested(&positions),
-                |indices, shop| batch.assign(indices, shop, cancel),
-            )?;
-            batch.availability = Some(result.availability);
-            batch.observations = ShopReadObservations::observed(result);
-            Ok(batch)
+            )
         })
     }
 
@@ -192,33 +234,99 @@ impl ValuesOnly<'_, '_> {
         &self,
         budget: StarmapTraversalBudget,
         cancel: Option<&CancelToken>,
-        mut visit: impl FnMut(&Shop) -> Result<(), E>,
+        visit: impl FnMut(&Shop) -> Result<(), E>,
     ) -> Result<ShopVisitValues, E> {
         self.parsed
             .project_fallible(cancel, |archive, entry, forge| {
                 let origins = entry.record_values(archive)?;
                 let input = OriginalCatalogInput::new(forge, &origins);
-                let result = row_query::rows(
+                visit_all(
                     archive,
                     budget,
                     NameInput::Parsed(entry.entry(), forge),
                     &EntryCapture::for_input(&input),
                     cancel,
-                    Selection::All,
-                    |_, shop| visit(&shop),
-                )?;
-                Ok(ShopVisitValues {
-                    build: archive.build().cloned(),
-                    availability: result.availability,
-                    row_count: result.row_count,
-                    observations: ShopReadObservations::observed(result),
-                    evidence: EvidenceStatus::Unassessed,
-                })
+                    visit,
+                )
             })
     }
 }
 
+fn read_selected(
+    archive: &Archive,
+    selections: &[ShopRegistrySelection],
+    budget: StarmapTraversalBudget,
+    names: NameInput<'_, '_>,
+    capture: &EntryCapture<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<ShopRowsValues, CatalogError> {
+    let mut batch = ShopRowsValues::empty(archive);
+    let positions = batch.request(selections, cancel)?;
+    let result = row_query::rows(
+        archive,
+        budget,
+        names,
+        capture,
+        cancel,
+        Selection::Requested(&positions),
+        |indices, shop| batch.assign(indices, shop, cancel),
+    )?;
+    batch.availability = Some(result.availability);
+    batch.observations = ShopReadObservations::observed(result);
+    Ok(batch)
+}
+
+fn visit_all<E: From<CatalogError>>(
+    archive: &Archive,
+    budget: StarmapTraversalBudget,
+    names: NameInput<'_, '_>,
+    capture: &EntryCapture<'_>,
+    cancel: Option<&CancelToken>,
+    mut visit: impl FnMut(&Shop) -> Result<(), E>,
+) -> Result<ShopVisitValues, E> {
+    let result = row_query::rows(
+        archive,
+        budget,
+        names,
+        capture,
+        cancel,
+        Selection::All,
+        |_, shop| visit(&shop),
+    )?;
+    Ok(ShopVisitValues {
+        build: archive.build().cloned(),
+        availability: result.availability,
+        row_count: result.row_count,
+        observations: ShopReadObservations::observed(result),
+        evidence: EvidenceStatus::Unassessed,
+    })
+}
+
 impl ShopRowsValues {
+    fn empty(archive: &Archive) -> Self {
+        Self {
+            build: archive.build().cloned(),
+            availability: None,
+            rows: Vec::new(),
+            observations: ShopReadObservations::default(),
+            evidence: EvidenceStatus::Unassessed,
+        }
+    }
+
+    fn into_single(mut self) -> Result<ShopRowValues, CatalogError> {
+        let (Some(result), Some(availability)) = (self.rows.pop(), self.availability) else {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        };
+        Ok(ShopRowValues {
+            build: self.build,
+            selection: result.selection,
+            availability,
+            row: result.row,
+            observations: self.observations,
+            evidence: result.evidence,
+        })
+    }
+
     fn request(
         &mut self,
         selections: &[ShopRegistrySelection],
