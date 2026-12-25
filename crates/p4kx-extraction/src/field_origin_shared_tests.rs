@@ -20,6 +20,8 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 #[path = "field_origin_large_union_tests.rs"]
 mod large_union;
+#[path = "field_origin_selection_tests.rs"]
+mod selection;
 #[path = "field_origin_shared_union_tests.rs"]
 mod shared_union;
 #[path = "field_origin_single_union_tests.rs"]

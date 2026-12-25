@@ -261,6 +261,7 @@ impl FieldOrigin {
     }
 
     /// Returns the exact contributing use references in the full evidence profile.
+    /// Shared origins cache expanded lists. Use [`Self::iter_source_use_refs`] for one pass.
     #[must_use]
     pub fn source_uses_refs(&self) -> &[SourceUseRef] {
         self.fields.source_uses_refs.as_slice()
