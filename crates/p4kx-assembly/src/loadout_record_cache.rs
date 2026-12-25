@@ -107,7 +107,18 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
         let Some(original) = self.forge.record(index) else {
             return Ok(None);
         };
-        let tree = Arc::new(original.tree()?);
+        Ok(Some(self.cache_built(Arc::new(original.tree()?), drop)))
+    }
+}
+
+impl<'source> LoadoutRecordCache<'source> {
+    fn cache_built(
+        &self,
+        tree: Arc<RecordTree<'source>>,
+        release: impl FnOnce(Arc<RecordTree<'source>>),
+    ) -> Arc<RecordTree<'source>> {
+        let index = tree.record_index();
+        let mut first_evicted = None;
         #[cfg(feature = "verification")]
         let mut counted = false;
         if let Some(bytes) = retained_bytes(&tree)
@@ -119,11 +130,14 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
                     profile.built(index, true);
                     profile.concurrent();
                 }
-                return Ok(Some(Arc::clone(tree)));
+                return Arc::clone(tree);
             }
             #[cfg(feature = "verification")]
             let before = entries.len();
-            let inserted = entries.insert(index, bytes, Arc::clone(&tree));
+            let inserted =
+                entries.insert_with_first_eviction(index, bytes, Arc::clone(&tree), |old| {
+                    first_evicted = Some(old);
+                });
             #[cfg(feature = "verification")]
             if inserted && let Some(profile) = self.profile.get() {
                 profile.built(index, true);
@@ -133,11 +147,14 @@ impl LoadoutRecordReader for LoadoutRecordCache<'_> {
             #[cfg(not(feature = "verification"))]
             let _ = inserted;
         }
+        if let Some(old) = first_evicted {
+            release(old);
+        }
         #[cfg(feature = "verification")]
         if !counted && let Some(profile) = self.profile.get() {
             profile.built(index, false);
         }
-        Ok(Some(tree))
+        tree
     }
 }
 

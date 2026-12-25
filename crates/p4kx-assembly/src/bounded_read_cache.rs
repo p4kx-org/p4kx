@@ -57,17 +57,32 @@ impl<K: Copy + Eq + Hash, V> BoundedReadCache<K, V> {
 
     /// Reports admission after evicting the oldest entries as needed.
     pub(crate) fn insert(&mut self, key: K, bytes: usize, value: V) -> bool {
+        self.insert_with_first_eviction(key, bytes, value, drop)
+    }
+
+    /// Passes the first evicted value to the caller and drops any further evictions in place.
+    pub(crate) fn insert_with_first_eviction(
+        &mut self,
+        key: K,
+        bytes: usize,
+        value: V,
+        on_first_eviction: impl FnOnce(V),
+    ) -> bool {
         if bytes > self.max_bytes || self.values.contains_key(&key) {
             return false;
         }
+        let mut on_first_eviction = Some(on_first_eviction);
         while self.values.len() >= self.max_entries.get()
             || self.retained_bytes > self.max_bytes - bytes
         {
             let Some(oldest) = self.insertion_order.pop_front() else {
                 return false;
             };
-            if let Some((old_bytes, _)) = self.values.remove(&oldest) {
+            if let Some((old_bytes, old_value)) = self.values.remove(&oldest) {
                 self.retained_bytes -= old_bytes;
+                if let Some(release) = on_first_eviction.take() {
+                    release(old_value);
+                }
             }
         }
         self.values.insert(key, (bytes, value));
@@ -80,6 +95,7 @@ impl<K: Copy + Eq + Hash, V> BoundedReadCache<K, V> {
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
+    use std::sync::Arc;
 
     use super::BoundedReadCache;
 
@@ -100,5 +116,64 @@ mod tests {
         assert_eq!(cache.get(2), None, "byte limit evicts multiple entries");
         assert_eq!(cache.get(3), None);
         assert_eq!(cache.get(5), Some(&"five"));
+    }
+
+    #[test]
+    fn only_the_first_evicted_value_outlives_insertion() {
+        let mut cache = BoundedReadCache::new(NonZeroUsize::MIN.saturating_add(1), 8);
+        let first = Arc::new(1);
+        let second = Arc::new(2);
+        let oldest = Arc::downgrade(&first);
+        let newer = Arc::downgrade(&second);
+        cache.insert(1, 2, first);
+        cache.insert(2, 2, second);
+
+        let mut deferred = None;
+        let inserted =
+            cache.insert_with_first_eviction(3, 7, Arc::new(3), |old| deferred = Some(old));
+        assert!(inserted, "the replacement fits after two evictions");
+        assert!(
+            cache.get(1).is_none(),
+            "the entry limit evicts the oldest key"
+        );
+        assert!(
+            cache.get(2).is_none(),
+            "the byte limit requires a second eviction"
+        );
+        assert_eq!(cache.spare_payload_bytes(), Some(1));
+        assert!(
+            oldest.upgrade().is_some(),
+            "the caller owns the oldest value"
+        );
+        assert!(
+            newer.upgrade().is_none(),
+            "the cache drops further evictions immediately"
+        );
+        drop(deferred);
+        assert!(
+            oldest.upgrade().is_none(),
+            "the cache released its ownership"
+        );
+    }
+
+    #[test]
+    fn fresh_and_rejected_inserts_do_not_report_evictions() {
+        let mut cache = BoundedReadCache::new(NonZeroUsize::MIN, 8);
+        let mut evicted = None;
+        let mut capture = |old| evicted = Some(old);
+        assert!(
+            cache.insert_with_first_eviction(1, 8, "one", &mut capture),
+            "first entry fits"
+        );
+        assert!(
+            !cache.insert_with_first_eviction(1, 1, "duplicate", &mut capture),
+            "duplicate key"
+        );
+        assert!(
+            !cache.insert_with_first_eviction(2, 9, "oversized", capture),
+            "over budget"
+        );
+        assert_eq!(evicted, None);
+        assert_eq!(cache.get(1), Some(&"one"));
     }
 }

@@ -177,6 +177,29 @@ fn seeding_keeps_original_trees_without_evicting_at_either_limit() -> TestResult
     Ok(())
 }
 
+#[test]
+fn first_eviction_releases_the_tree_after_unlocking() -> TestResult {
+    let bytes = alias_fixture::database();
+    let forge = DataForge::open(&bytes)?;
+    let first = forge.record(0).ok_or("seed")?;
+    let second = forge.record(1).ok_or("replacement")?;
+    let mut cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
+    assert!(cache.try_seed(first.tree()?), "seed fits");
+
+    let mut released = false;
+    let replacement = cache.cache_built(Arc::new(second.tree()?), |old| {
+        assert!(old.is_from(&first), "only the seed is displaced");
+        assert!(
+            cache.entries.try_lock().is_ok(),
+            "another reader can lock the cache before the old tree is freed"
+        );
+        released = true;
+    });
+    assert!(released, "the reader releases the first eviction");
+    assert!(replacement.is_from(&second), "the new tree is returned");
+    Ok(())
+}
+
 #[cfg(feature = "verification")]
 #[test]
 fn seeded_hits_stop_after_physical_eviction() -> TestResult {
@@ -187,8 +210,16 @@ fn seeded_hits_stop_after_physical_eviction() -> TestResult {
     let mut cache = LoadoutRecordCache::new(&forge, NonZeroUsize::MIN, usize::MAX);
     let _initial = cache.take_read_counts();
     assert!(cache.try_seed(first.tree()?), "seed fits");
-    cache.read(&first)?.ok_or("seed hit")?;
+    let seed = Arc::downgrade(&cache.read(&first)?.ok_or("seed hit")?);
+    assert!(
+        seed.upgrade().is_some(),
+        "the cache owns the seed after a hit"
+    );
     cache.read(&second)?.ok_or("other tree")?;
+    assert!(
+        seed.upgrade().is_none(),
+        "the read releases the displaced seed before returning"
+    );
     cache.read(&first)?.ok_or("new tree")?;
     cache.read(&first)?.ok_or("regular hit")?;
     let counts = cache.take_read_counts();
