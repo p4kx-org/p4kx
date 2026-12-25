@@ -134,7 +134,7 @@ impl NameSurvey {
                 entity_name: self
                     .placements
                     .get(owner.guid.get())
-                    .map(|placed| placed.entity_name.as_str()),
+                    .map(|placed| placed.entity_name.as_ref()),
                 header: Some(&owner.header),
                 placement: proof.as_ref(),
             }),

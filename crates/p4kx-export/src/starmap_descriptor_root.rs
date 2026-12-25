@@ -90,7 +90,7 @@ fn read_file(
     bounds: &Bounds<'_>,
     files: &entxml::EntXmlFiles<'_, '_>,
 ) -> Result<ContainerFile, CatalogError> {
-    let mut file = ContainerFile::from_xml(xml, files.capture, bounds.scope.placement_evidence())?;
+    let mut file = ContainerFile::from_xml(xml, files.capture, bounds.scope)?;
     if bounds.scope.reads_location_physics() {
         file.location_physics = crate::location_physics::read(
             read,

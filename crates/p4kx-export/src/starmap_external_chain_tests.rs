@@ -2,15 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::error::Error;
+use std::sync::Arc;
 
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, EvidenceMode};
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
 
 use super::{Limits, child, external, external_at, guid, open, read, root, socpak, system};
-use crate::catalog_read::original::with_entry_capture;
+use crate::catalog_read::original::{self, EntryCapture};
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_index::Index;
-use crate::starmap_parse::read_all;
+use crate::starmap_parse::{self, DescriptorScope};
 use crate::starmap_walk::{ObjectSelection, PlacementRows, System, SystemRead};
 use crate::{ExportDiagnosticCode, ExportDiagnosticStage, Kind};
 
@@ -45,7 +46,13 @@ fn external_container_routes_reach_original_placements_beyond_32_edges() -> Test
         "each original external transform contributes to the terminal position",
     );
     assert_eq!(
-        assigned.proof.last.steps().count(),
+        assigned
+            .proof
+            .as_ref()
+            .ok_or("terminal placement proof")?
+            .last
+            .steps()
+            .count(),
         usize::from(EDGES + 1),
         "every actual external Child and the terminal Child remains in the route",
     );
@@ -109,12 +116,17 @@ fn a_shared_container_keeps_each_route_and_only_its_active_cycle_is_skipped() ->
         result.unreadable, 0,
         "a repeated occurrence remains readable"
     );
+    verify_distinct_roots(&result)
+}
+
+fn verify_distinct_roots(result: &SystemRead) -> TestResult {
     let root_slots = result
         .placed
         .iter()
         .filter(|(id, _)| *id == guid(1))
         .map(|(_, row)| {
             row.proof
+                .as_ref()?
                 .last
                 .steps()
                 .last()
@@ -283,10 +295,64 @@ fn object_only_walk_keeps_physical_membership_without_occurrence_storage() -> Te
     Ok(())
 }
 
+#[test]
+fn repeated_object_routes_share_one_physical_entity_name() -> TestResult {
+    const ROUTES: usize = 128;
+    const NAME_BYTES: usize = 64 * 1024;
+    let directory = tempfile::tempdir()?;
+    let name = "x".repeat(NAME_BYTES);
+    let records = [guid(1)];
+    let leaf = TestElement::new("Child")
+        .attribute("starMapRecord", records[0].to_string())
+        .attribute("entityName", name.as_str());
+    let paths = (0..ROUTES)
+        .map(|index| external_at("tile", &format!("{index},0,0")))
+        .collect();
+    let entries = system(&root(paths), &[("tile", root(vec![leaf]))]);
+    let archive = open(directory.path(), entries);
+    for scope in [
+        DescriptorScope::ObjectValues,
+        DescriptorScope::OpenedContainers,
+    ] {
+        let selection = ObjectSelection::Records(&records);
+        let result = walk_scoped(&archive, Some(selection), None, scope)?;
+        assert_eq!(
+            result.placed.len(),
+            ROUTES,
+            "all occurrences before reduction"
+        );
+        let (_, first) = result.placed.first().ok_or("first placement")?;
+        assert_eq!(first.entity_name.as_ref(), name, "exact authored text");
+        for (_, placed) in &result.placed {
+            assert!(
+                Arc::ptr_eq(&first.entity_name, &placed.entity_name),
+                "one immutable name buffer per original Child"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn walk(
     archive: &Archive,
     selection: Option<ObjectSelection<'_>>,
     endpoints: Option<&JumpEndpointRecords>,
+) -> TestResult<SystemRead> {
+    walk_scoped(
+        archive,
+        selection,
+        endpoints,
+        DescriptorScope::Catalog {
+            jump_endpoints: false,
+        },
+    )
+}
+
+fn walk_scoped(
+    archive: &Archive,
+    selection: Option<ObjectSelection<'_>>,
+    endpoints: Option<&JumpEndpointRecords>,
+    scope: DescriptorScope,
 ) -> TestResult<SystemRead> {
     let index = Index::new(archive);
     let systems = index.systems();
@@ -294,13 +360,13 @@ fn walk(
         .first()
         .ok_or("the real synthetic system root is admitted")?;
     let limits = Limits::default();
-    Ok(with_entry_capture(archive, |capture| {
-        let sources = read_all(
+    let run = |capture: &EntryCapture<'_>| {
+        let sources = starmap_parse::read_all_scoped(
             archive,
             &index,
             &[*root],
             None,
-            limits.source_children,
+            (limits.source_children, scope),
             capture,
         )?;
         assert_eq!(sources.parsed, 2, "each physical container is parsed once");
@@ -314,5 +380,9 @@ fn walk(
             limits,
             (archive, capture, endpoints, rows),
         )
-    })?)
+    };
+    Ok(match scope.placement_evidence() {
+        EvidenceMode::Checked => original::with_entry_capture(archive, run)?,
+        EvidenceMode::ValuesOnly => original::with_entry_values(archive, run)?,
+    })
 }

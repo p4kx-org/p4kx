@@ -46,6 +46,7 @@ impl StarmapPlacement {
                 entity_name: object.entity_name,
                 placed_under_guid: object.placed_under_guid,
                 position: object.position,
+                planet_radius: object.planet_radius,
                 proof: object.placement_proof,
             },
             origins,
@@ -72,7 +73,7 @@ impl StarmapPlacement {
             entity_name: proof.cell(placement.entity_name, PlacementField::Entity)?,
             placed_under_guid: proof.cell(placement.placed_under_guid, PlacementField::Parent)?,
             position: proof.cell(placement.position, PlacementField::Position)?,
-            planet_radius: proof.planet_radius()?,
+            planet_radius: proof.planet_radius(placement.planet_radius)?,
         })
     }
 
@@ -162,18 +163,16 @@ impl<'catalog> PlacementBinding<'catalog> {
         Ok(Self { sources, placed })
     }
 
-    fn planet_radius(&self) -> Result<SourcedValue<f64>, CatalogError> {
+    fn planet_radius(&self, value: SourceValue<f64>) -> Result<SourcedValue<f64>, CatalogError> {
         let Some((evidence, common)) = &self.placed else {
-            return Ok(self.sources.value(SourceValue::Absent, &[], false));
+            return Ok(self.sources.value(value, &[], false));
         };
         let mut inputs = Vec::new();
-        let mut value = SourceValue::Absent;
         let mut complete = true;
         if let PlacementEvidence::Selected(proof) = evidence {
             inputs.push(proof.last.child.external_selector()?);
             if let Some(radius) = &proof.radius {
                 inputs.extend_from_slice(&radius.inputs);
-                value = radius.value.clone();
                 complete = radius.complete;
             } else {
                 inputs.extend(proof.last.child.unusable_external_name()?);

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use p4kx_extraction::{EvidenceMode, SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses};
 
-use super::terrain::Radius;
+use super::terrain::RadiusProof;
 use crate::CatalogError;
 use crate::catalog_read::original::AuthoredEntryPath;
 
@@ -166,7 +166,7 @@ impl RouteInputs {
 pub(crate) struct PlacementProof {
     pub(crate) root: Arc<[SourceUse]>,
     pub(crate) last: Arc<PlacementStep>,
-    pub(crate) radius: Option<Arc<Radius>>,
+    pub(crate) radius: Option<Arc<RadiusProof>>,
 }
 
 #[derive(Debug)]

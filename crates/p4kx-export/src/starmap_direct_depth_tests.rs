@@ -50,7 +50,7 @@ fn assert_placements(
         [f64::from(depth + 2), 0.0, 0.0],
         "external transform"
     );
-    assert_routes(terminal, external, depth, document_element_index);
+    assert_routes(terminal, external, depth, document_element_index)?;
     assert_eq!(
         placements
             .ledger
@@ -114,14 +114,15 @@ fn assert_routes(
     external: &Placement,
     depth: u16,
     document_element_index: u32,
-) {
+) -> Result<(), Box<dyn Error>> {
+    let terminal = terminal.proof.as_ref().ok_or("inline placement proof")?;
+    let external = external.proof.as_ref().ok_or("external placement proof")?;
     let original_nodes: Vec<_> = (1..=u32::from(depth))
         .rev()
         .map(|level| document_element_index + level * 2)
         .collect();
     assert_eq!(
         terminal
-            .proof
             .last
             .steps()
             .map(PlacementStep::child_index)
@@ -129,7 +130,7 @@ fn assert_routes(
         original_nodes,
         "all original main XML Child coordinates are kept in leaf-to-root order",
     );
-    let mut steps = external.proof.last.steps().map(PlacementStep::child_index);
+    let mut steps = external.last.steps().map(PlacementStep::child_index);
     assert_eq!(
         steps.next(),
         Some(document_element_index + 2),
@@ -141,7 +142,8 @@ fn assert_routes(
         "the external occurrence retains the original inline route"
     );
     assert!(
-        external.proof.last.via.is_some(),
+        external.last.via.is_some(),
         "the final step holds the original external path selector"
     );
+    Ok(())
 }

@@ -42,6 +42,25 @@ fn opened(
 }
 
 #[test]
+fn object_values_report_corrupt_roots_without_retaining_receipts() -> TestResult {
+    let (_folder, archive) = opened(vec![TestEntry::stored(ROOT, b"broken")])?;
+    let index = Index::new(&archive);
+    let read = with_entry_values(&archive, |capture| {
+        let limits = (None, DescriptorScope::ObjectValues);
+        super::read_all_scoped(&archive, &index, &[0], None, limits, capture)
+    })?;
+    let [failed] = read.ledger.entries.as_slice() else {
+        return Err("expected a single descriptor failure".into());
+    };
+    assert!(failed.disposition.failed(), "failure is retained");
+    assert!(
+        failed.receipt.is_none(),
+        "failed reads retain no optional proof"
+    );
+    Ok(())
+}
+
+#[test]
 fn placement_values_retain_only_failed_operations_without_receipts() -> TestResult {
     let descriptor = r#"<ObjectContainer><ChildObjectContainers>
         <Child pos="1,2,3" locationType="1" guid="00000000-0000-4000-8000-000000000001"/>
