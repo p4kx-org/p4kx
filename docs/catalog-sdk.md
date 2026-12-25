@@ -1615,6 +1615,21 @@ Nested sourced values preserve their value states and serialize with
 `"evidence": "unassessed"`. Relative field-origin maps are empty. Use the
 checked methods on `parsed` when you need origin markers or coverage.
 
+### Standalone Ship base values
+
+Use `catalog_queries::ArchiveValuesOnly::new(&archive).read_ship_base(&options)`
+to read the full base measurements and default Loadout. With a decoded
+DataForge Entry from the same Archive, use `read_ship_base_from(&entry, &options)`.
+Both accept the filter, cancellation token and progress callback from
+`ShipBaseOptions`. Export time and public patches apply only to publication.
+
+Each `ShipBaseValue` includes the physical Record index and the measured
+`ShipBase`. Technical file and field labels remain part of the measurement
+model. The row and its `ShipBaseValues` result carry `unassessed`. Inspect
+read failures and the skipped count separately. Use `build_ship_base` or
+`build_ship_base_from` when you need the original field evidence, a
+completeness decision or a versioned Ship file.
+
 ### Ship index values
 
 Use `parsed.values_only().with_ship_index(selection, cancel, inspect)` to

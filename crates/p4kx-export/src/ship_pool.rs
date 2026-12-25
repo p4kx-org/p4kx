@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use p4kx_assembly::{ArchiveFiles, Entities, VehicleImplementation};
 use p4kx_extraction::{CancelToken, Record, RecordTree};
@@ -12,7 +12,7 @@ use crate::export_ledger::ExportLedger;
 use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins, VehicleProjection};
 use crate::paint_port::VehiclePorts;
 use crate::ship_base::{
-    ShipCargoObservation, ShipCargoSource, ShipLoadoutRead, ShipRead, ShipReader,
+    ShipBase, ShipCargoObservation, ShipCargoSource, ShipLoadoutRead, ShipRead, ShipReader,
     StandaloneLoadoutCapture, VehicleReadParts,
 };
 use crate::{CatalogError, CatalogFailure, CatalogReadFailure, ExportAccountingError};
@@ -27,6 +27,7 @@ pub(crate) struct ShipPool<'f> {
     entities: Arc<Entities<'f>>,
     files: &'f ArchiveFiles<'f>,
     idle: Mutex<Vec<ShipReader<'f>>>,
+    plain_stop: Option<&'f (dyn Fn() -> bool + Sync)>,
     observed: Mutex<Vec<ObservedReader<'f>>>,
     single_pass_fleet: bool,
     standalone_loadout: bool,
@@ -51,6 +52,7 @@ impl<'f> ShipPool<'f> {
             entities,
             files,
             idle: Mutex::new(Vec::new()),
+            plain_stop: None,
             observed: Mutex::new(Vec::new()),
             single_pass_fleet: false,
             standalone_loadout: false,
@@ -62,7 +64,7 @@ impl<'f> ShipPool<'f> {
         entities: Arc<Entities<'f>>,
         files: &'f ArchiveFiles<'f>,
     ) -> Self {
-        let mut pool = Self::new(entities, files);
+        let mut pool = Self::for_sdk_fleet(entities, files);
         pool.standalone_loadout = true;
         pool
     }
@@ -85,26 +87,58 @@ impl<'f> ShipPool<'f> {
         self.vehicle_paint_ports
     }
 
+    pub(crate) const fn with_plain_stop(mut self, stop: &'f (dyn Fn() -> bool + Sync)) -> Self {
+        self.plain_stop = Some(stop);
+        self
+    }
+
+    pub(crate) fn read_base(&self, record: &Record<'f>) -> Result<ShipBase, CatalogFailure> {
+        self.with_plain_reader(record, |reader| reader.read(record))
+    }
+
     pub(crate) fn read(
         &self,
         record: &Record<'f>,
         tree: &RecordTree<'f>,
     ) -> Result<ShipRead, CatalogFailure> {
-        let taken = self
-            .idle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop();
-        let mut reader = taken
-            .unwrap_or_else(|| ShipReader::with_entities(Arc::clone(&self.entities), self.files));
-        let result = reader
-            .read_with_digest(record, tree)
-            .map_err(CatalogReadFailure::into_interpreted);
-        self.idle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(reader);
+        self.with_plain_reader(record, |reader| {
+            reader
+                .read_plain(record, tree)
+                .map(|read| read.into_catalog(tree))
+                .map_err(CatalogReadFailure::into_interpreted)
+        })
+    }
+
+    fn with_plain_reader<T>(
+        &self,
+        record: &Record<'f>,
+        read: impl FnOnce(&mut ShipReader<'f>) -> Result<T, CatalogFailure>,
+    ) -> Result<T, CatalogFailure> {
+        let idle = || {
+            self.idle
+                .lock()
+                .map_err(|error| CatalogFailure::of(record, &error))
+        };
+        let taken = idle()?.pop();
+        let mut reader = taken.unwrap_or_else(|| {
+            let reader = ShipReader::with_entities(Arc::clone(&self.entities), self.files);
+            let reader = self.configure_fleet(reader);
+            match self.plain_stop {
+                Some(stop) => reader.with_stop(stop),
+                None => reader,
+            }
+        });
+        let result = read(&mut reader);
+        idle()?.push(reader);
         result
+    }
+
+    fn configure_fleet(&self, reader: ShipReader<'f>) -> ShipReader<'f> {
+        if self.single_pass_fleet {
+            reader.retiring_single_use_fleet_vehicles()
+        } else {
+            reader
+        }
     }
 
     fn acquire_reader(
@@ -134,12 +168,10 @@ impl<'f> ShipPool<'f> {
                 self.files,
                 Arc::clone(&capture),
             );
-            let reader = if self.single_pass_fleet {
-                reader.retiring_single_use_fleet_vehicles()
-            } else {
-                reader
-            };
-            ObservedReader { reader, capture }
+            ObservedReader {
+                reader: self.configure_fleet(reader),
+                capture,
+            }
         });
         observed.capture.check_input(input)?;
         observed.capture.seed_proofs(sources)?;
@@ -190,17 +222,20 @@ impl<'f> ShipPool<'f> {
         let mut standalone_loadout = self
             .standalone_loadout
             .then(|| StandaloneLoadoutCapture::new(&observed.capture));
-        let mut read = observed.reader.read_with_digest_using(
-            record,
-            tree,
-            |vehicle| self.measure_vehicle(&observed.capture, record.index(), vehicle),
-            || {
-                physics_used = true;
-                operands.physics.value().copied()
-            },
-            Some(&mut cargo),
-            ShipLoadoutRead::for_catalog(standalone_loadout.as_mut()),
-        );
+        let mut read = observed
+            .reader
+            .read_using(
+                record,
+                tree,
+                |vehicle| self.measure_vehicle(&observed.capture, record.index(), vehicle),
+                || {
+                    physics_used = true;
+                    operands.physics.value().copied()
+                },
+                Some(&mut cargo),
+                ShipLoadoutRead::for_catalog(standalone_loadout.as_mut()),
+            )
+            .map(|read| read.into_catalog(tree));
         let loadout_origins = standalone_loadout
             .map(StandaloneLoadoutCapture::finish)
             .transpose()?;

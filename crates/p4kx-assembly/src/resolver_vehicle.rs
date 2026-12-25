@@ -232,9 +232,10 @@ impl<'f> LoadoutResolver<'f> {
             capture_paint,
         };
         let release = matches!(retention, VehicleRetention::Owner)
-            && record_index
-                .zip(self.fleet_vehicle_classes.as_ref())
-                .is_some_and(|(index, classes)| classes.is_unique(index, &key.class_name));
+            && record_index.is_some_and(|index| {
+                self.entities
+                    .is_unique_vehicle_class(index, &key.class_name)
+            });
         let caller = vehicle_request(source);
         let observation = self.observation.as_deref();
         let loaded = match self.vehicles.entry(key) {

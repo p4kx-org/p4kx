@@ -3,10 +3,12 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::OnceLock;
 
 use p4kx_dataforge::{DataForge, Guid, Record};
 
 use crate::EntityLookupError;
+use crate::vehicle_cache_lifetime::UnprefixedVehicleClasses;
 
 /// The type of every Entity Record.
 pub const ENTITY_TYPE: &str = "EntityClassDefinition";
@@ -22,6 +24,7 @@ const NAME_PREFIX: &str = "EntityClassDefinition.";
 pub struct Entities<'f> {
     forge: &'f DataForge<'f>,
     classes: HashMap<Box<str>, Vec<Record<'f>>>,
+    unprefixed: OnceLock<UnprefixedVehicleClasses>,
 }
 
 impl<'f> Entities<'f> {
@@ -39,7 +42,19 @@ impl<'f> Entities<'f> {
                 }
             }
         }
-        Self { forge, classes }
+        Self {
+            forge,
+            classes,
+            unprefixed: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn is_unique_vehicle_class(&self, index: u32, cache_class: &str) -> bool {
+        let unprefixed = self
+            .unprefixed
+            .get_or_init(|| UnprefixedVehicleClasses::read(self.forge));
+        let classes = self.classes.get(cache_class).map_or_default(Vec::as_slice);
+        unprefixed.is_unique(index, cache_class, classes)
     }
 
     /// Finds physical Records of one exact class without building the complete class index.

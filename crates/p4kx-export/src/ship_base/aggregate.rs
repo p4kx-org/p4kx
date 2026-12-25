@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashSet;
+
 use p4kx_assembly::{VehicleImplementation, VehicleSums, VehicleTotals};
-use p4kx_extraction::RecordTree;
+use p4kx_extraction::{DataType, RecordTree, Value};
 
 use super::{
     Hull, Mass, MassBasis, PARTS_DAMAGE, PARTS_MASS, PHYSICS_MASS_FIELD, Source, SourceKind,
     SourceShare, VehicleKind, VehicleKindPath, partial, rounded, shares, thresholds, unreadable,
 };
+use crate::record_fields;
 
 /// Measurements defined by the effective Vehicle and the original Physics fallback.
 pub(crate) struct VehicleMeasurements {
@@ -41,6 +44,37 @@ impl VehicleMeasurements {
                 .and_then(|(vehicle, totals)| hull(vehicle, totals)),
         }
     }
+}
+
+pub(super) fn physics_mass(tree: &RecordTree<'_>) -> Option<f32> {
+    let owner = record_fields::component(tree, "SEntityPhysicsControllerParams")?;
+    let field = owner
+        .fields()
+        .iter()
+        .find(|field| field.name() == "PhysType")?;
+    let storage = field.storage();
+    let Value::Struct(physics) = field.value() else {
+        return None;
+    };
+    if storage.is_array()
+        || !matches!(
+            storage.data_type(),
+            DataType::Class | DataType::StrongPointer
+        )
+    {
+        return None;
+    }
+    let declared = tree.struct_at(u32::from(storage.target()))?;
+    declared.name().ok()?;
+    let mut actual = tree.struct_at(physics.struct_index())?;
+    let mut seen = HashSet::new();
+    while actual.index() != declared.index() {
+        if storage.data_type() != DataType::StrongPointer || !seen.insert(actual.index()) {
+            return None;
+        }
+        actual = actual.parent()?;
+    }
+    record_fields::number(Some(physics), "Mass")
 }
 
 fn mass(

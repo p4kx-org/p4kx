@@ -22,7 +22,7 @@ pub use client_profile_values::ClientProfileValues;
 /// A borrowed Archive view that skips optional evidence on each read.
 #[must_use]
 pub struct ArchiveValuesOnly<'archive> {
-    pub(super) archive: &'archive Archive,
+    pub(crate) archive: &'archive Archive,
 }
 
 impl<'archive> ArchiveValuesOnly<'archive> {

@@ -135,6 +135,38 @@ fn one_use_fleet_owner_releases_successful_and_partial_vehicle_payloads() -> Tes
 }
 
 #[test]
+fn shared_fleet_index_retires_unique_plain_and_observed_roots() -> TestResult {
+    let roots = [
+        ship(1, "First", "first", Case::Complete),
+        ship(2, "Second", "second", Case::Complete),
+        ship(3, "Shared", "shared", Case::Complete),
+        TestRecord::new(4, ENTITY_TYPE, "SHARED", "synthetic/alias.xml"),
+    ];
+    with_fleet(Case::Complete, roots, |observed, forge, _| {
+        let files = observed.files.ok_or("fixture vehicle files")?;
+        let mut plain = LoadoutResolver::with_entities(Arc::clone(&observed.entities))
+            .with_files(files)
+            .stopping_at_docked_vehicles()
+            .retiring_single_use_fleet_vehicles();
+        let first = resolve(&mut plain, forge, 0)?;
+        let second = resolve(observed, forge, 1)?;
+        assert!(
+            first.vehicle().is_some() && second.vehicle().is_some(),
+            "both readers deliver their original payloads"
+        );
+        assert!(plain.vehicles.is_empty(), "unique plain root released");
+        assert!(
+            observed.vehicles.is_empty(),
+            "unique observed root released"
+        );
+        let alias = resolve(&mut plain, forge, 2)?;
+        assert!(alias.vehicle().is_some(), "shared root resolved");
+        assert_eq!(plain.vehicles.len(), 1, "bare alias preserves reuse");
+        Ok(())
+    })
+}
+
+#[test]
 fn duplicate_physical_vehicle_keys_keep_exact_success_and_failure_operations() -> TestResult {
     for case in [
         Case::Complete,

@@ -23,6 +23,7 @@ mod measurement_evidence;
 mod model;
 mod read;
 mod select;
+mod ship_base_values;
 mod threshold_evidence;
 mod write;
 
@@ -30,14 +31,13 @@ use std::time::SystemTime;
 
 use p4kx_channels::PublicPatches;
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, DataForgeLoadError, Filter, Record, SourceInventory,
+    Archive, CancelToken, DataForgeEntry, DataForgeLoadError, Filter, SourceInventory,
     SourceInventorySelection,
 };
 use serde_json::Value;
 
 use crate::ArchiveKeyUse;
 use crate::build::source;
-use crate::guid_text::CatalogGuid;
 use crate::{CatalogFailure, CatalogProgress};
 
 pub(crate) use cargo::{GridValues, Observation as ShipCargoObservation};
@@ -60,6 +60,7 @@ pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
 pub(crate) use read::{PhysicalMeasurements, VehicleKindPath, VehicleReadParts};
+pub use ship_base_values::{ShipBaseValue, ShipBaseValues};
 pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 
@@ -206,16 +207,13 @@ pub fn build_ship_base_from(
     options: &ShipBaseOptions<'_>,
 ) -> Result<BuiltShipBase, ShipBaseError> {
     let forge = entry.open().map_err(ShipBaseError::DataForge)?;
-    let records: Vec<Record<'_>> = forge.records().collect();
-    let selection = select::ships(&records, options);
+    let mut selection = select::ships(&forge, options);
     let observed =
         crate::build::standalone_ships::read(archive, entry, &forge, &selection.ships, options)?;
     let mut rows = observed.rows;
-    rows.sort_by_key(|(ship, _)| CatalogGuid(ship.guid).text());
+    selection.failures.extend(observed.failures);
+    selection.order(&mut rows, |(ship, _)| ship);
     let (ships, evidence) = rows.into_iter().unzip();
-    let mut failures = selection.failures;
-    failures.extend(observed.failures);
-    failures.sort_by(|a, b| a.record_path.cmp(&b.record_path).then(a.guid.cmp(&b.guid)));
     let archive_key = ArchiveKeyUse::of(archive);
     let source = serde_json::to_value(source(
         archive,
@@ -227,7 +225,7 @@ pub fn build_ship_base_from(
         ships,
         evidence,
         source_inventory: observed.provenance,
-        failures,
+        failures: selection.failures,
         skipped: selection.skipped,
         source,
         archive_key,
