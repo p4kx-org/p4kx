@@ -44,9 +44,9 @@ struct Pending<'source> {
     lookup: PendingLookup,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PendingLookup {
-    Checked(Lookup),
+    Checked { owner: TextOwner, lookup: Lookup },
     Unassessed { looked_up: bool },
 }
 
@@ -318,15 +318,19 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
             let lookup = if placeholder {
                 Lookup::Placeholder
             } else {
-                let PendingLookup::Checked(lookup) = row.lookup else {
+                let PendingLookup::Checked { lookup, .. } = row.lookup else {
                     return Err(ExportAccountingError::ConflictingSourceDatum.into());
                 };
                 lookup
             };
             lookup.recount(self.texts);
             coverage.record(owner, lookup);
-            row.payloads.push(payload);
-            row.selectors.push(selector);
+            row.register(
+                &self.origins().uses,
+                PendingLookup::Checked { owner, lookup },
+                payload,
+                selector,
+            );
             return Ok(());
         }
         drop(state);
@@ -361,6 +365,7 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
             .ok_or(ExportAccountingError::UnscopedCatalogText)?;
 
         state.coverage.record(owner, lookup);
+        let lookup = PendingLookup::Checked { owner, lookup };
         let row = state
             .pending
             .entry((domain, key))
@@ -368,10 +373,9 @@ impl<'context, 'source> CatalogProjection<'context, 'source> {
                 key,
                 payloads: Vec::new(),
                 selectors: Vec::new(),
-                lookup: PendingLookup::Checked(lookup),
+                lookup,
             });
-        row.payloads.push(payload);
-        row.selectors.push(selector);
+        row.register(&self.origins().uses, lookup, payload, selector);
         drop(state);
         Ok(())
     }
