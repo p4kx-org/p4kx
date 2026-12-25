@@ -5,8 +5,8 @@ use std::convert::Infallible;
 use std::io::{self, Read};
 
 use p4kx_extraction::{
-    AnimationChoice, AnimationSet, ArchiveAnimationRead, ArchivePositionedAnimation,
-    ConversionError, Entry, EntryOrigin, ObservedEntryBinding,
+    AnimationChoice, AnimationSet, ArchiveAnimationRead, ArchiveAnimationValues,
+    ArchivePositionedAnimation, ConversionError, Entry, EntryOrigin, ObservedEntryBinding,
 };
 use p4kx_extraction::{PathIndex, PathIndexBuildError};
 
@@ -75,9 +75,21 @@ impl<'archive> ArchiveModels<'archive> {
         choice: &AnimationChoice,
         extra: &[String],
     ) -> Result<ArchiveAnimationRead, ConversionError> {
-        let paths = archive_folders(folders);
-        let folders: Vec<&str> = paths.iter().map(String::as_str).collect();
-        AnimationSet::from_folders_with_archive_sources(&self.index, &folders, choice, extra)
+        with_archive_folders(folders, |paths| {
+            AnimationSet::from_folders_with_archive_sources(&self.index, paths, choice, extra)
+        })
+    }
+
+    pub(crate) fn animation_values(
+        &self,
+        folders: &[&str],
+        choice: &AnimationChoice,
+        extra: &[String],
+    ) -> Result<AnimationSet, ConversionError> {
+        with_archive_folders(folders, |paths| {
+            ArchiveAnimationValues::from_folders(&self.index, paths, choice, extra)
+                .map(|values| values.set)
+        })
     }
 
     pub(crate) fn animations_with_clip_evidence(
@@ -86,9 +98,9 @@ impl<'archive> ArchiveModels<'archive> {
         choice: &AnimationChoice,
         extra: &[String],
     ) -> Result<ArchiveAnimationRead, ConversionError> {
-        let paths = archive_folders(folders);
-        let folders: Vec<&str> = paths.iter().map(String::as_str).collect();
-        AnimationSet::from_folders_with_clip_evidence(&self.index, &folders, choice, extra)
+        with_archive_folders(folders, |paths| {
+            AnimationSet::from_folders_with_clip_evidence(&self.index, paths, choice, extra)
+        })
     }
 
     pub(crate) fn animations_of(
@@ -214,11 +226,13 @@ pub fn archive_entry_candidates(path: &str) -> [String; 2] {
     [format!("Data/{path}"), path.to_owned()]
 }
 
-fn archive_folders(folders: &[&str]) -> Vec<String> {
-    folders
+fn with_archive_folders<T>(folders: &[&str], read: impl FnOnce(&[&str]) -> T) -> T {
+    let paths: Vec<String> = folders
         .iter()
         .map(|folder| format!("Data/{}", folder.trim_start_matches(['/', '\\'])))
-        .collect()
+        .collect();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    read(&paths)
 }
 
 impl super::ProvidedModel {

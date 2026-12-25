@@ -7,15 +7,45 @@ use p4kx_archive::EntryOrigin;
 use p4kx_model::{Animation, AnimationClipCoordinates, PositionedAnimation};
 
 use super::positioned_unread_animation::UnreadClipEvidence;
-use super::{open_entry, with_extras};
 use crate::animation_load::load_with_positions;
 use crate::animation_select::{self, Gathered, ReadEvidence};
 use crate::animation_set::{folder_entries, source_of};
 use crate::{
-    AnimationBounds, AnimationChoice, AnimationSet, CancelToken, ConversionError, FieldOrigin,
-    InputScope, PathIndex, PositionedUnreadAnimation, SourceCoordinateOmission,
+    AnimationBounds, AnimationChoice, AnimationSet, CancelToken, ConversionError, EvidenceStatus,
+    FieldOrigin, InputScope, PathIndex, PositionedUnreadAnimation, SourceCoordinateOmission,
     SourceEvidenceError, SourceInput, SourceUseRole, SourceUses,
 };
+
+/// Selected animation values without physical source assessment.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ArchiveAnimationValues {
+    /// Ordered animations, source path labels, unread rows and file count.
+    pub set: AnimationSet,
+    /// Source and dependency assessment status.
+    pub evidence: EvidenceStatus,
+}
+
+impl ArchiveAnimationValues {
+    /// Reads the selected clips without recording physical Entry or track locations.
+    ///
+    /// # Errors
+    /// As [`AnimationSet::from_folders`].
+    pub fn from_folders(
+        index: &PathIndex<'_>,
+        folders: &[&str],
+        choice: &AnimationChoice,
+        extra: &[String],
+    ) -> Result<Self, ConversionError> {
+        let sources = AnimationSet::folder_sources(index, folders);
+        let sources = super::with_extras(index, sources, choice, extra)?;
+        let clips = animation_select::read_values(index, sources, choice)?;
+        Ok(Self {
+            set: clips.into(),
+            evidence: EvidenceStatus::Unassessed,
+        })
+    }
+}
 
 /// The selected animations and their bound Archive reads.
 #[derive(Debug, Clone, Default)]
@@ -42,11 +72,11 @@ impl ArchiveAnimationRead {
             .into_iter()
             .map(source_of)
             .collect();
-        let sources = with_extras(index, sources, choice, extra)?;
+        let sources = super::with_extras(index, sources, choice, extra)?;
         animation_select::read_observing(
             sources,
             choice,
-            |label, failed| open_entry(index, label, None, Some(failed)),
+            |label, failed| super::open_entry(index, label, None, Some(failed)),
             |file, label, kind, _| load_with_positions(file, label, kind),
             ReadEvidence::SelectedAndUnread,
             |_, _| {},

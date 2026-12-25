@@ -4,10 +4,11 @@
 use std::ops::Range;
 
 use p4kx_extraction::{
-    DataForge, DataForgeEntry, EntityMaterialEffects, EntityMaterialEffectsError, FieldOrigins,
-    FieldPath, FieldPathError, ModelArchiveSource,
+    Assessment, DataForge, DataForgeEntry, DataForgeOrigin, EntityMaterialEffectValues,
+    EntityMaterialEffects, EntityMaterialEffectsError, EvidenceMode, EvidenceStatus,
+    FieldPathError, ModelArchiveSource,
 };
-use p4kx_model::{MaterialStatus, Model, ModelFile};
+use p4kx_model::{MaterialStatus, Model, ModelFile, ModelNodeSources};
 use thiserror::Error;
 
 use crate::{Assembly, Part};
@@ -31,6 +32,18 @@ pub struct EntityGlow<'a> {
     pub links: Vec<EntityGlowLink>,
     /// Original archive model and companion reads behind geometry coordinates.
     pub model_sources: &'a [ModelArchiveSource],
+}
+
+/// Authored Glow declarations and geometry selections without source attribution.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct EntityGlowValues {
+    /// Ordered material-effect declarations of the selected Entity.
+    pub authored: EntityMaterialEffectValues,
+    /// Independent tag and trigger links in authored order.
+    pub links: Vec<EntityGlowLink<EvidenceStatus>>,
+    /// Source and dependency assessment status, including empty selections.
+    pub evidence: EvidenceStatus,
 }
 
 /// An Entity owner, declaration or selector could not be read.
@@ -70,6 +83,53 @@ impl Assembly {
         entry: &DataForgeEntry,
         forge: &DataForge<'_>,
     ) -> Result<EntityGlow<'_>, EntityGlowBindingError> {
+        let (owner, record) = self.glow_owner(part, entry, forge)?;
+        let authored = EntityMaterialEffects::read(entry, forge, record, owner.guid())?;
+        let binding = Binding::for_part(owner);
+        Ok(EntityGlow {
+            links: links::read(
+                &authored.components,
+                &binding,
+                links::origin,
+                EvidenceMode::Checked,
+            )?,
+            authored,
+            model_sources: binding.model_sources,
+        })
+    }
+
+    /// Resolves Glow links without collecting field, selector or geometry origins.
+    /// Named selectors still require original model node observations.
+    ///
+    /// # Errors
+    /// Returns an owner identity or declaration read error as in [`Self::entity_glow`].
+    pub fn entity_glow_values(
+        &self,
+        part: usize,
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+    ) -> Result<EntityGlowValues, EntityGlowBindingError> {
+        let (owner, record) = self.glow_owner(part, entry, forge)?;
+        let authored = EntityMaterialEffects::read_values(entry, forge, record, owner.guid())?;
+        let links = links::read(
+            &authored.components,
+            &Binding::for_part(owner),
+            |_, _, _, _| Ok(EvidenceStatus::Unassessed),
+            EvidenceMode::ValuesOnly,
+        )?;
+        Ok(EntityGlowValues {
+            authored,
+            links,
+            evidence: EvidenceStatus::Unassessed,
+        })
+    }
+
+    fn glow_owner(
+        &self,
+        part: usize,
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+    ) -> Result<(&Part, u32), EntityGlowBindingError> {
         let owner = self
             .parts()
             .get(part)
@@ -78,20 +138,12 @@ impl Assembly {
             .entity_record_index()
             .ok_or(EntityGlowBindingError::MissingEntity(part))?;
         let origin = entry.origin_of(forge).filter(|origin| {
-            !matches!(origin, p4kx_extraction::DataForgeOrigin::Unknown)
-                && self.forge_origin() == Some(origin)
+            !matches!(origin, DataForgeOrigin::Unknown) && self.forge_origin() == Some(origin)
         });
         if origin.is_none() {
             return Err(EntityGlowBindingError::SourceIdentity);
         }
-        let authored = EntityMaterialEffects::read(entry, forge, record, owner.guid())?;
-        let model_sources = owner.model_archive_sources();
-        let binding = Binding::of(owner.model(), owner.materials(), model_sources);
-        Ok(EntityGlow {
-            links: links::read(&authored, &binding)?,
-            authored,
-            model_sources,
-        })
+        Ok((owner, record))
     }
 }
 
@@ -128,8 +180,9 @@ pub struct GlowSubset {
     pub lod: u32,
     /// Model node ordinal in original model order.
     pub node: usize,
-    /// Physical original node chunk ordinal and half-open name range.
+    /// Original chunk and name range when checked. Use [`Self::node_name_evidence`] for the status.
     pub node_name_source: Option<(usize, Range<u64>)>,
+    mode: EvidenceMode,
     /// Original node ID carried by this subset.
     pub source_node_id: u16,
     /// Subset ordinal in the node's mesh.
@@ -138,6 +191,19 @@ pub struct GlowSubset {
     pub indices: Range<usize>,
     /// Original material slot and material resolution from the actual selected library.
     pub material: GlowSubsetMaterial,
+}
+
+impl GlowSubset {
+    /// Distinguishes an unavailable checked name range from an unassessed preview.
+    #[must_use]
+    pub const fn node_name_evidence(&self) -> Assessment<Option<&(usize, Range<u64>)>> {
+        match self.mode {
+            EvidenceMode::Checked => Assessment::Checked(self.node_name_source.as_ref()),
+            EvidenceMode::ValuesOnly => Assessment::Skipped {
+                evidence: EvidenceStatus::Unassessed,
+            },
+        }
+    }
 }
 
 /// Material selection of a drawable original subset.
@@ -161,6 +227,14 @@ struct Binding<'a> {
 }
 
 impl<'a> Binding<'a> {
+    fn for_part(owner: &'a Part) -> Self {
+        Self::of(
+            owner.model(),
+            owner.materials(),
+            owner.model_archive_sources(),
+        )
+    }
+
     const fn of(
         model: Option<&'a Model>,
         materials: &'a MaterialStatus,
@@ -173,7 +247,7 @@ impl<'a> Binding<'a> {
         }
     }
 
-    fn select(&self, selector: Option<&str>) -> GlowSelection {
+    fn select(&self, selector: Option<&str>, mode: EvidenceMode) -> GlowSelection {
         let Some(selector) = selector else {
             return GlowSelection::Absent;
         };
@@ -189,7 +263,7 @@ impl<'a> Binding<'a> {
             Ok(nodes) => nodes,
             Err(selection) => return selection,
         };
-        let subsets = self.subsets(model, &nodes, observed);
+        let subsets = self.subsets(model, &nodes, observed, mode);
         if subsets.is_empty() {
             GlowSelection::NoDrawableSubsets
         } else {
@@ -201,7 +275,8 @@ impl<'a> Binding<'a> {
         &self,
         model: &Model,
         nodes: &TargetNodes,
-        observed: Option<&p4kx_model::ModelNodeSources>,
+        observed: Option<&ModelNodeSources>,
+        mode: EvidenceMode,
     ) -> Vec<GlowSubset> {
         let mut result = Vec::new();
         for lod in &model.lods {
@@ -213,9 +288,6 @@ impl<'a> Binding<'a> {
                     if mesh.submesh_indices(row).is_none() {
                         continue;
                     }
-                    let observed = observed.and_then(|input| input.node(mesh.node));
-                    let node_name_source =
-                        observed.and_then(|input| Some((input.chunk(), input.name()?)));
                     let Some(end) = row.first_index.checked_add(row.index_count) else {
                         continue;
                     };
@@ -223,7 +295,11 @@ impl<'a> Binding<'a> {
                     result.push(GlowSubset {
                         lod: lod.level,
                         node: mesh.node,
-                        node_name_source,
+                        node_name_source: match mode {
+                            EvidenceMode::Checked => node_name_source(observed, mesh.node),
+                            EvidenceMode::ValuesOnly => None,
+                        },
+                        mode,
                         source_node_id: row.node_id,
                         subset,
                         indices: row.first_index..end,
@@ -266,10 +342,18 @@ impl TargetNodes {
     }
 }
 
+fn node_name_source(
+    observed: Option<&ModelNodeSources>,
+    node: usize,
+) -> Option<(usize, Range<u64>)> {
+    let input = observed?.node(node)?;
+    Some((input.chunk(), input.name()?))
+}
+
 fn target_nodes(
     selector: &str,
     model: &Model,
-    observed: Option<&p4kx_model::ModelNodeSources>,
+    observed: Option<&ModelNodeSources>,
 ) -> Result<TargetNodes, GlowSelection> {
     if matches!(selector, "" | "*") {
         return Ok(TargetNodes::All);

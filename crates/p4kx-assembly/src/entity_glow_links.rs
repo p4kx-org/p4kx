@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{EntityMaterialEffects, FieldOrigin};
+use p4kx_extraction::{
+    EntityMaterialEffectsComponent, EvidenceMode, FieldOrigin, FieldOrigins, FieldPath,
+    FieldPathError,
+};
 use serde_json::Value;
 
-use super::{Binding, FieldOrigins, FieldPath, FieldPathError, GlowSelection};
+use super::{Binding, GlowSelection};
 
 /// The original array holding an authored Glow effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +31,7 @@ impl GlowEffectKind {
 /// One original Glow property link and its independent geometry resolution.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct EntityGlowLink {
+pub struct EntityGlowLink<Origin = Option<FieldOrigin>> {
     /// Original component slot.
     pub component: usize,
     /// Original tag or trigger effect array.
@@ -43,18 +46,20 @@ pub struct EntityGlowLink {
     pub effect_enabled: Option<bool>,
     /// Exact selector string when authored as text.
     pub selector: Option<String>,
-    /// Sourced selector pointer relative to its retained component declaration.
-    pub selector_origin: Option<FieldOrigin>,
+    /// Selector origin relative to its declaration or the explicit unassessed status.
+    pub selector_origin: Origin,
     /// Source geometry disposition, independent of dynamic effect conditions.
     pub selection: GlowSelection,
 }
 
-pub(super) fn read(
-    source: &EntityMaterialEffects,
+pub(super) fn read<Fields, Origin>(
+    components: &[EntityMaterialEffectsComponent<Fields>],
     binding: &Binding<'_>,
-) -> Result<Vec<EntityGlowLink>, FieldPathError> {
+    selector_origin: impl Fn(&Fields, GlowEffectKind, usize, usize) -> Result<Origin, FieldPathError>,
+    mode: EvidenceMode,
+) -> Result<Vec<EntityGlowLink<Origin>>, FieldPathError> {
     let mut links = Vec::new();
-    for component in &source.components {
+    for component in components {
         for kind in [GlowEffectKind::Tag, GlowEffectKind::Trigger] {
             let effects = array(&component.declaration, kind.field());
             for (effect, value) in effects.iter().enumerate() {
@@ -68,7 +73,7 @@ pub(super) fn read(
                     let selection = if raw_selector.is_some() && selector.is_none() {
                         GlowSelection::InvalidSelector
                     } else {
-                        binding.select(selector)
+                        binding.select(selector, mode)
                     };
                     links.push(EntityGlowLink {
                         component: component.component,
@@ -78,7 +83,12 @@ pub(super) fn read(
                         group_enabled: enabled(&component.declaration),
                         effect_enabled: enabled(value),
                         selector: selector.map(str::to_owned),
-                        selector_origin: origin(&component.field_origins, kind, effect, link)?,
+                        selector_origin: selector_origin(
+                            &component.field_origins,
+                            kind,
+                            effect,
+                            link,
+                        )?,
                         selection,
                     });
                 }
@@ -98,7 +108,7 @@ fn enabled(row: &Value) -> Option<bool> {
     row.get("enabled").and_then(Value::as_bool)
 }
 
-fn origin(
+pub(super) fn origin(
     fields: &FieldOrigins,
     kind: GlowEffectKind,
     effect: usize,

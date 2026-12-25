@@ -3,7 +3,9 @@
 
 use std::error::Error;
 
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{
+    Archive, Assessment, DataForge, DataForgeEntry, EvidenceMode, EvidenceStatus,
+};
 use p4kx_model::MaterialStatus;
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestModel, TestNode, TestRecord,
@@ -12,7 +14,9 @@ use p4kx_testkit::{
 
 use crate::{ArchiveModels, Assembly, AssemblyOptions, LoadoutResolver, ModelProvider};
 
-use super::{Binding, EntityGlowBindingError, GlowEffectKind, GlowSelection};
+use super::{
+    Binding, EntityGlow, EntityGlowBindingError, EntityGlowValues, GlowEffectKind, GlowSelection,
+};
 
 const MODEL: &str = "Objects/Test/glow.cgf";
 const ENTITY: &str = "EntityClassDefinition";
@@ -71,15 +75,85 @@ fn exact_source_binding_retains_disabled_links_duplicate_node_names_and_original
         "no merging separate contributions"
     );
     verify_named_subset(&tag.selection)?;
+    let values = assembly.entity_glow_values(0, &entry, &forge)?;
+    verify_values(&values, &glow)?;
     let another_entry = DataForgeEntry::read(&archive)?;
+    verify_identity(&assembly, &another_entry, &forge);
+    Ok(())
+}
+
+fn verify_values(values: &EntityGlowValues, glow: &EntityGlow<'_>) -> TestResult {
+    assert!(
+        matches!(values.evidence, EvidenceStatus::Unassessed),
+        "no model source report"
+    );
+    assert_eq!(
+        values.links.len(),
+        glow.links.len(),
+        "all independent links"
+    );
+    for (plain, checked) in values.links.iter().zip(&glow.links) {
+        assert_eq!(plain.kind, checked.kind, "same authored array");
+        assert_eq!(plain.selector, checked.selector, "same selector");
+        assert_eq!(
+            plain.group_enabled, checked.group_enabled,
+            "same group flag"
+        );
+        assert_eq!(
+            plain.effect_enabled, checked.effect_enabled,
+            "same effect flag"
+        );
+        assert!(
+            matches!(plain.selector_origin, EvidenceStatus::Unassessed),
+            "no selector attribution"
+        );
+        let (GlowSelection::Bound(rows), GlowSelection::Bound(expected)) =
+            (&plain.selection, &checked.selection)
+        else {
+            return Err("both selectors must bind".into());
+        };
+        assert_eq!(rows.len(), expected.len(), "same selected subsets");
+        for (row, selected) in rows.iter().zip(expected) {
+            assert!(
+                matches!(
+                    row.node_name_evidence(),
+                    Assessment::Skipped {
+                        evidence: EvidenceStatus::Unassessed
+                    }
+                ),
+                "no name attribution"
+            );
+            assert_eq!(row.node, selected.node, "same node selection");
+            assert_eq!(row.indices, selected.indices, "same index range");
+            assert_eq!(row.material, selected.material, "same material selection");
+        }
+    }
+    Ok(())
+}
+
+fn verify_identity(assembly: &Assembly, another_entry: &DataForgeEntry, forge: &DataForge<'_>) {
     assert!(
         matches!(
-            assembly.entity_glow(0, &another_entry, &forge),
+            assembly.entity_glow_values(0, another_entry, forge),
+            Err(EntityGlowBindingError::SourceIdentity)
+        ),
+        "unassessed reads must check the assembly owner"
+    );
+    assert!(
+        matches!(
+            assembly.entity_glow(0, another_entry, forge),
             Err(EntityGlowBindingError::SourceIdentity)
         ),
         "matching decoded bytes do not authorize a different input owner"
     );
-    Ok(())
+}
+
+#[test]
+fn checked_selection_needs_no_type_context() {
+    use crate::GlowSelection::Bound;
+
+    let fallback = GlowSelection::Absent;
+    assert!(!matches!(fallback, Bound(_)), "no selector");
 }
 
 #[test]
@@ -104,26 +178,29 @@ fn repeated_original_names_remain_ambiguous_even_when_one_has_no_subsets() -> Te
         &loaded.archive_sources,
     );
     assert_eq!(
-        binding.select(Some("DRAWABLE")),
+        binding.select(Some("DRAWABLE"), EvidenceMode::Checked),
         GlowSelection::Ambiguous { nodes: vec![1, 2] },
         "matching node identities stay distinct",
     );
     assert!(
-        matches!(binding.select(Some("*")), GlowSelection::Bound(_)),
+        matches!(
+            binding.select(Some("*"), EvidenceMode::Checked),
+            GlowSelection::Bound(_)
+        ),
         "wildcard addresses the direct owner"
     );
     assert_eq!(
-        binding.select(Some("missing")),
+        binding.select(Some("missing"), EvidenceMode::Checked),
         GlowSelection::Unmatched,
         "no fuzzy match"
     );
     assert_eq!(
-        binding.select(None),
+        binding.select(None, EvidenceMode::Checked),
         GlowSelection::Absent,
         "absence remains explicit"
     );
     assert_eq!(
-        binding.select(Some("root")),
+        binding.select(Some("root"), EvidenceMode::Checked),
         GlowSelection::NoDrawableSubsets,
         "a named empty root cannot supply geometry"
     );
@@ -139,6 +216,10 @@ fn verify_named_subset(selection: &GlowSelection) -> TestResult {
         assert_eq!(row.node, 1, "observed owning node");
         assert_eq!(row.lod, 0, "selected model level");
         assert_eq!(row.subset, index, "physical subset position");
+        assert!(
+            matches!(row.node_name_evidence(), Assessment::Checked(Some(_))),
+            "checked name range"
+        );
         assert!(
             row.node_name_source.is_some(),
             "retained original NMC name coordinates"

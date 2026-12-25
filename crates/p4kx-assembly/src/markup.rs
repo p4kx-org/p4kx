@@ -273,7 +273,7 @@ pub(crate) fn too_deep() -> String {
 
 /// Reads the root element within the supplied budget without source-authorship claims.
 pub(crate) fn parse(bytes: &[u8], budget: &mut Budget) -> Result<Element, String> {
-    crate::loadout_xml::parse_unbound(bytes, |root, scope| from_node(root, scope, 0, budget))
+    crate::loadout_xml::parse_unbound(bytes, |root, _| from_node(root, None, 0, budget))
 }
 
 pub(crate) fn parse_with_source<T>(
@@ -282,7 +282,7 @@ pub(crate) fn parse_with_source<T>(
     project: impl FnOnce(Element, Node<'_, '_>, &Scope<'_, '_>) -> Result<T, String>,
 ) -> Result<T, String> {
     crate::loadout_xml::parse_unbound(bytes, |root, scope| {
-        project(from_node(root, scope, 0, budget)?, root, scope)
+        project(from_node(root, None, 0, budget)?, root, scope)
     })
 }
 
@@ -293,13 +293,13 @@ pub(crate) fn parse_observed<T>(
     project: impl FnOnce(Element, Node<'_, '_>, &Scope<'_, '_>) -> Result<T, String>,
 ) -> Result<T, String> {
     crate::loadout_xml::parse(document, observation, |root, scope| {
-        project(from_node(root, scope, 0, budget)?, root, scope)
+        project(from_node(root, Some(scope), 0, budget)?, root, scope)
     })
 }
 
 fn from_node(
     node: Node<'_, '_>,
-    scope: &Scope<'_, '_>,
+    vehicle: Option<&Scope<'_, '_>>,
     depth: usize,
     budget: &mut Budget,
 ) -> Result<Element, String> {
@@ -317,10 +317,11 @@ fn from_node(
     })?;
     let mut children = Vec::new();
     node.try_for_each_child(|child| {
-        children.push(from_node(child, scope, depth.saturating_add(1), budget)?);
+        children.push(from_node(child, vehicle, depth.saturating_add(1), budget)?);
         Ok(())
     })?;
-    let port_name = if scope.observes_port_names()
+    let port_name = if let Some(scope) = vehicle
+        && scope.observes_port_names()
         && (node.name().eq_ignore_ascii_case("Part") || node.attribute_ascii("id").is_some())
         && let Some((attribute, _)) = node.attribute_ascii("name")
     {
@@ -329,11 +330,12 @@ fn from_node(
         None
     };
     let light_bone = if node.name() == "AttachmentPoint" {
-        scope.attribute_ascii_position(node, "bone")
+        vehicle.and_then(|scope| scope.attribute_ascii_position(node, "bone"))
     } else {
         None
     };
-    let origins = vehicle_sources::original_sites(node, scope, &attributes);
+    let origins =
+        vehicle.map_or_default(|scope| vehicle_sources::original_sites(node, scope, &attributes));
     Ok(Element {
         port_name,
         light_bone,

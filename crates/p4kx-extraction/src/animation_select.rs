@@ -4,13 +4,17 @@
 use std::collections::HashSet;
 
 use p4kx_archive::EntryOrigin;
+use p4kx_model::Animation;
 
 use rayon::prelude::*;
 
 use crate::animation_load::{self, Described, Kind, Loaded, kind};
-use crate::animation_set::{ADDITIVE_REASON, Source, names, normalised, stem};
+use crate::animation_set::{
+    ADDITIVE_REASON, MAX_ANIMATION_FILE_LEN, Source, names, normalised, stem,
+};
 use crate::{
-    AnimationChoice, ChunkSource, ConversionError, PositionedUnreadAnimation, UnreadAnimation,
+    AnimationChoice, ChunkSource, ConversionError, EvidenceMode, PathIndex,
+    PositionedUnreadAnimation, UnreadAnimation,
 };
 
 /// What a read of animation sources found, before it takes the shape of a front-end's type.
@@ -41,7 +45,7 @@ impl<T> Default for Gathered<T> {
 pub(crate) struct Wanted<'a> {
     specs: Vec<&'a str>,
     by_name: bool,
-    evidence: ReadEvidence,
+    evidence: Option<ReadEvidence>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,11 +61,13 @@ impl<'a> Wanted<'a> {
     const fn captures_unread(&self) -> bool {
         matches!(
             self.evidence,
-            ReadEvidence::UnreadClips | ReadEvidence::SelectedAndUnread | ReadEvidence::Counts
+            Some(
+                ReadEvidence::UnreadClips | ReadEvidence::SelectedAndUnread | ReadEvidence::Counts
+            )
         )
     }
 
-    fn of(choice: &'a AnimationChoice, evidence: ReadEvidence) -> Self {
+    fn of(choice: &'a AnimationChoice, evidence: Option<ReadEvidence>) -> Self {
         match choice {
             AnimationChoice::Named(specs) => Self {
                 specs: specs.iter().map(String::as_str).collect(),
@@ -124,12 +130,46 @@ pub(crate) fn read<T: Described + Send>(
     )
 }
 
+pub(crate) fn read_values(
+    index: &PathIndex<'_>,
+    sources: Vec<Source>,
+    choice: &AnimationChoice,
+) -> Result<Gathered<Animation>, ConversionError> {
+    collect(
+        sources,
+        choice,
+        |label, _| {
+            ChunkSource::from_index_with_evidence(
+                index,
+                label,
+                MAX_ANIMATION_FILE_LEN,
+                EvidenceMode::ValuesOnly,
+                None,
+            )
+        },
+        |file, label, kind, _| animation_load::load(file, label, kind),
+        None,
+        |_, _| {},
+    )
+}
+
 pub(crate) fn read_observing<T: Described + Send>(
-    mut sources: Vec<Source>,
+    sources: Vec<Source>,
     choice: &AnimationChoice,
     open: impl Fn(&str, &mut Option<EntryOrigin>) -> Result<ChunkSource, ConversionError> + Sync,
     load: impl Fn(&ChunkSource, &str, Kind, bool) -> Result<Loaded<T>, ConversionError> + Sync,
     evidence: ReadEvidence,
+    observe: impl FnMut(Option<&EntryOrigin>, &Loaded<T>),
+) -> Result<Gathered<T>, ConversionError> {
+    collect(sources, choice, open, load, Some(evidence), observe)
+}
+
+fn collect<T: Described + Send>(
+    mut sources: Vec<Source>,
+    choice: &AnimationChoice,
+    open: impl Fn(&str, &mut Option<EntryOrigin>) -> Result<ChunkSource, ConversionError> + Sync,
+    load: impl Fn(&ChunkSource, &str, Kind, bool) -> Result<Loaded<T>, ConversionError> + Sync,
+    evidence: Option<ReadEvidence>,
     mut observe: impl FnMut(Option<&EntryOrigin>, &Loaded<T>),
 ) -> Result<Gathered<T>, ConversionError> {
     merge_sources(&mut sources);
@@ -224,13 +264,15 @@ fn keep<'a, T: Described>(
             );
             set.unread.push(row.with_origin(origin));
         } else if source.whole || !wanted.by_name || !hits.is_empty() {
-            if matches!(wanted.evidence, ReadEvidence::MatchedSpecs) {
+            if matches!(wanted.evidence, Some(ReadEvidence::MatchedSpecs)) {
                 set.matched_specs
                     .push(hits.iter().map(|spec| (*spec).to_owned()).collect());
             }
             matched.extend(hits);
             set.origins.push(source.label.clone());
-            set.archive_sources.push(origin.cloned());
+            if wanted.evidence.is_some() {
+                set.archive_sources.push(origin.cloned());
+            }
             set.animations.push(animation);
         }
     }
