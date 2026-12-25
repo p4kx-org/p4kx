@@ -24,13 +24,44 @@ pub(crate) fn tiers<'read, 'source>(
     unknown: &mut Vec<&'source str>,
     cancel: Option<&CancelToken>,
 ) -> Result<Vec<InterpretedTier<'read, 'source>>, CatalogError> {
+    collect(blueprint, cancel, |original, source| {
+        let mut costs = Vec::new();
+        let tier = tier(source, tree, unknown, cancel, Some(&mut costs))?;
+        Ok(InterpretedTier {
+            tier,
+            original,
+            costs,
+        })
+    })
+}
+
+/// Reads the semantic tiers without retaining original tier or cost slots.
+pub(crate) fn values<'source>(
+    blueprint: Option<&StructValue<'source>>,
+    tree: &RecordTree<'source>,
+    unknown: &mut Vec<&'source str>,
+    cancel: Option<&CancelToken>,
+) -> Result<Vec<Tier<'source>>, CatalogError> {
+    collect(blueprint, cancel, |_, source| {
+        tier(source, tree, unknown, cancel, None)
+    })
+}
+
+fn collect<'read, 'source, T, F>(
+    blueprint: Option<&'read StructValue<'source>>,
+    cancel: Option<&CancelToken>,
+    mut read: F,
+) -> Result<Vec<T>, CatalogError>
+where
+    F: FnMut(&'read Value<'source>, &'read StructValue<'source>) -> Result<T, CatalogError>,
+{
     let mut tiers = Vec::new();
     for original in record_fields::elements(blueprint, "tiers") {
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
         }
         if let Value::Struct(source) = original {
-            tiers.push(tier(source, original, tree, unknown, cancel)?);
+            tiers.push(read(original, source)?);
         }
     }
     Ok(tiers)
@@ -38,14 +69,17 @@ pub(crate) fn tiers<'read, 'source>(
 
 fn tier<'read, 'source>(
     source: &'read StructValue<'source>,
-    original: &'read Value<'source>,
     tree: &RecordTree<'source>,
     unknown: &mut Vec<&'source str>,
     cancel: Option<&CancelToken>,
-) -> Result<InterpretedTier<'read, 'source>, CatalogError> {
+    originals: Option<&mut Vec<&'read Value<'source>>>,
+) -> Result<Tier<'source>, CatalogError> {
     let recipe = record_fields::structure(Some(source), "recipe");
     let costs = record_fields::structure(recipe, "costs");
-    let mut arena = RecipeCosts::default();
+    let mut arena = RecipeCosts {
+        values: Vec::new(),
+        originals,
+    };
     let mandatory = costs
         .and_then(|costs| costs.field("mandatoryCost"))
         .map(|cost| arena.read(cost, unknown, cancel))
@@ -58,15 +92,11 @@ fn tier<'read, 'source>(
         }
     }
     let time = blueprint::craft_time(record_fields::structure(costs, "craftTime"));
-    Ok(InterpretedTier {
-        tier: Tier::new(
-            time,
-            mandatory,
-            optional,
-            arena.values,
-            crafting_research::read(source, tree),
-        ),
-        original,
-        costs: arena.originals,
-    })
+    Ok(Tier::new(
+        time,
+        mandatory,
+        optional,
+        arena.values,
+        crafting_research::read(source, tree),
+    ))
 }

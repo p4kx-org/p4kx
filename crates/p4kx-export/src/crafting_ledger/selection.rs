@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForgeError, Filter, Record};
+use p4kx_extraction::{DataForgeError, Filter, Record, RecordTree, TreeBuilder};
 
 use crate::crafting_quantization::{QUANTIZATIONS, RESOURCE_TYPES};
 use crate::crafting_records::{
@@ -54,6 +54,17 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    pub(super) fn build<'source>(
+        self,
+        trees: &mut TreeBuilder<'source>,
+        record: &Record<'source>,
+    ) -> Result<Option<RecordTree<'source>>, DataForgeError> {
+        match self.policy {
+            ReadPolicy::SkipBefore => Ok(None),
+            ReadPolicy::Read | ReadPolicy::SkipAfter => trees.build(record).map(Some),
+        }
+    }
+
     pub(super) fn observation(
         self,
         admission: &RecordObservation<'_, '_>,

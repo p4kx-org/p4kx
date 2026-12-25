@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, Guid, RecordTree, StructValue, Value};
+use p4kx_extraction::{CancelToken, EvidenceMode, Guid, RecordTree, StructValue, Value};
 
 use crate::CatalogError;
 use crate::blueprint::{as_struct, craft_time};
@@ -13,7 +13,7 @@ use crate::crafting_types::{
 use crate::quality_curve_read;
 use crate::record_fields::{class_name, elements, locale_key, number, reference, structure};
 use crate::selection::{Kind, KindRule, starts_with_folder};
-use crate::source_fields::{self, FieldError, Fields};
+use crate::source_fields::{self, FieldError, Fields, ReferenceShape};
 
 const ROOT: &str = "libs/foundry/records/crafting/";
 pub(crate) const DISMANTLE_PROCESS: &str = "GenericCraftingProcess_Dismantle";
@@ -40,13 +40,17 @@ pub(crate) fn is_crafting_path(record_path: &str) -> bool {
 pub(crate) fn blueprint<'source>(
     tree: &RecordTree<'source>,
     cancel: Option<&CancelToken>,
+    mode: EvidenceMode,
 ) -> Result<BlueprintTiers<'source>, CatalogError> {
     let source = blueprint_source(tree);
     let mut unknown = Vec::new();
-    let tiers = crafting_tier::tiers(source, tree, &mut unknown, cancel)?
-        .into_iter()
-        .map(|tier| tier.tier)
-        .collect();
+    let tiers = match mode {
+        EvidenceMode::Checked => crafting_tier::tiers(source, tree, &mut unknown, cancel)?
+            .into_iter()
+            .map(|tier| tier.tier)
+            .collect(),
+        EvidenceMode::ValuesOnly => crafting_tier::values(source, tree, &mut unknown, cancel)?,
+    };
     Ok(blueprint_metadata(tree, source, tiers, unknown))
 }
 
@@ -98,43 +102,35 @@ pub(crate) fn property<'f>(tree: &RecordTree<'f>) -> GameplayProperty<'f> {
     }
 }
 
-pub(crate) struct DistributionRead<'source> {
-    pub(crate) value: QualityDistribution<'source>,
-    pub(crate) notes: Vec<FieldError>,
-}
-
 pub(crate) fn distribution<'source>(
     tree: &RecordTree<'source>,
-) -> Result<DistributionRead<'source>, FieldError> {
+    mut notes: Option<&mut Vec<FieldError>>,
+) -> Result<QualityDistribution<'source>, FieldError> {
     let fields = Fields::new(tree.root(), "");
-    let mut notes = Vec::new();
     let distribution = fields
         .structure("qualityDistribution")?
-        .map(|source| quality_curve_read::read(source, "qualityDistribution", &mut notes))
+        .map(|source| quality_curve_read::read(source, "qualityDistribution", notes.as_deref_mut()))
         .transpose()?;
     let overrides = fields
         .structure("locationOverride")?
-        .map(|source| quality_overrides(source, &mut notes))
+        .map(|source| quality_overrides(source, notes))
         .transpose()?
         .unwrap_or_default();
-    Ok(DistributionRead {
-        value: QualityDistribution {
-            guid: tree.guid(),
-            class_name: class_name(tree),
-            record_path: tree.record_path(),
-            distribution,
-            overrides,
-        },
-        notes,
+    Ok(QualityDistribution {
+        guid: tree.guid(),
+        class_name: class_name(tree),
+        record_path: tree.record_path(),
+        distribution,
+        overrides,
     })
 }
 
 fn quality_overrides<'source>(
     source: &StructValue<'source>,
-    notes: &mut Vec<FieldError>,
+    mut notes: Option<&mut Vec<FieldError>>,
 ) -> Result<Vec<LocationOverride<'source>>, FieldError> {
     let fields = Fields::new(source, "locationOverride");
-    fields.check(&["locationOverrideList"], notes);
+    fields.check(&["locationOverrideList"], notes.as_deref_mut());
     let mut overrides = Vec::new();
     for (index, value) in fields
         .array("locationOverrideList")?
@@ -151,15 +147,24 @@ fn quality_overrides<'source>(
             )
         })?;
         let entry_fields = Fields::new(entry, &path);
-        entry_fields.check(&["location", "qualityDistribution"], notes);
+        entry_fields.check(&["location", "qualityDistribution"], notes.as_deref_mut());
         let distribution = entry_fields
             .structure("qualityDistribution")?
             .map(|source| {
-                quality_curve_read::read(source, &format!("{path}.qualityDistribution"), notes)
+                quality_curve_read::read(
+                    source,
+                    &format!("{path}.qualityDistribution"),
+                    notes.as_deref_mut(),
+                )
             })
             .transpose()?;
         overrides.push(LocationOverride {
-            location: entry_fields.reference("location")?.map(|link| link.guid.0),
+            location: entry_fields
+                .reference_view("location")?
+                .map(|link| match link {
+                    ReferenceShape::Resolved(target) => target.guid(),
+                    ReferenceShape::Unresolved { guid, .. } => guid,
+                }),
             distribution,
         });
     }

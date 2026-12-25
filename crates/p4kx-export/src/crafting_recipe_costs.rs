@@ -10,11 +10,10 @@ use crate::crafting_types::{Cost, CostIndex};
 use crate::record_fields;
 use crate::{CatalogError, ExportAccountingError};
 
-/// One tier's semantic costs and the exact source occurrence of each node.
-#[derive(Default)]
-pub(super) struct RecipeCosts<'read, 'source> {
+/// A tier's semantic costs and optional original slots in the same depth-first order.
+pub(super) struct RecipeCosts<'slots, 'read, 'source> {
     pub(super) values: Vec<Cost<'source>>,
-    pub(super) originals: Vec<&'read Value<'source>>,
+    pub(super) originals: Option<&'slots mut Vec<&'read Value<'source>>>,
 }
 
 struct Node<'read, 'source> {
@@ -36,7 +35,7 @@ impl<'read, 'source> Node<'read, 'source> {
     }
 }
 
-impl<'read, 'source> RecipeCosts<'read, 'source> {
+impl<'read, 'source> RecipeCosts<'_, 'read, 'source> {
     pub(super) fn read(
         &mut self,
         value: &'read Value<'source>,
@@ -79,7 +78,9 @@ impl<'read, 'source> RecipeCosts<'read, 'source> {
             .then(|| record_fields::elements(Some(source), "options").iter());
         let index = CostIndex::new(self.values.len());
         self.values.push(cost);
-        self.originals.push(value);
+        if let Some(originals) = &mut self.originals {
+            originals.push(value);
+        }
         Some(Node { index, options })
     }
 
