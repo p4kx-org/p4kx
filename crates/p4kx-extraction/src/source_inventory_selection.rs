@@ -5,13 +5,13 @@ use std::borrow::Cow;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::{self, Debug, Formatter};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
-use super::{PhysicalSource, PhysicalSourceRef, SourceInventory, use_rows};
+use super::use_rows::{self, PackedRow, ROWS_PER_PAGE, UsePages};
+use super::{PhysicalSource, PhysicalSourceRef, SourceInventory};
 use crate::source_evidence_error::SourceEvidenceError;
-use crate::source_packed_use::PackedSourceUse;
 use crate::source_use::{SourceUseDescription, SourceUseRef};
 
 /// Selected observations and physical ancestry from one frozen source inventory.
@@ -22,16 +22,11 @@ pub struct SourceInventorySelection<'inventory> {
     uses: SelectedUses<'inventory>,
 }
 
-const ROWS_PER_PAGE: usize = 64;
-
-type PackedRow<'inventory> = (&'inventory Arc<str>, &'inventory PackedSourceUse);
-type UsePage = OnceLock<Box<[SourceUseDescription]>>;
-
 #[derive(Default)]
 struct SelectedUses<'inventory> {
     live: Vec<&'inventory SourceUseDescription>,
     packed: Vec<PackedRow<'inventory>>,
-    pages: OnceLock<Box<[UsePage]>>,
+    pages: UsePages,
 }
 
 impl SourceInventorySelection<'_> {
@@ -77,31 +72,24 @@ impl<'inventory> SelectedUses<'inventory> {
         live.chain(packed)
     }
 
-    fn pages(&self) -> &[UsePage] {
-        self.pages.get_or_init(|| {
-            self.packed
-                .chunks(ROWS_PER_PAGE)
-                .map(|_| UsePage::new())
-                .collect()
-        })
-    }
-
     fn restored_page_from(&self, offset: usize) -> Option<&[SourceUseDescription]> {
         let index = offset / ROWS_PER_PAGE;
-        let page = self.pages().get(index)?;
+        let page = use_rows::page(&self.pages, self.packed.len(), offset)?;
         let chunk = self.packed.chunks(ROWS_PER_PAGE).nth(index)?;
-        page.get_or_init(|| restore(chunk).collect())
+        page.get_or_init(|| chunk.iter().copied().map(use_rows::restore).collect())
             .get(offset % ROWS_PER_PAGE..)
     }
 
     fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
         let live = self.live.iter().copied().map(Cow::Borrowed);
-        use_rows::merge(live, restore(&self.packed).map(Cow::Owned))
+        let packed = self
+            .packed
+            .iter()
+            .copied()
+            .map(use_rows::restore)
+            .map(Cow::Owned);
+        use_rows::merge(live, packed)
     }
-}
-
-fn restore(rows: &[PackedRow<'_>]) -> impl ExactSizeIterator<Item = SourceUseDescription> {
-    rows.iter().map(|(id, row)| row.restore(id))
 }
 
 struct SelectedUseIter<'selection> {

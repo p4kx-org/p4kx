@@ -80,11 +80,15 @@ and their physical ancestry. On both `SourceInventory` and `SourceInventorySelec
 `use_count` counts rows without restoring them. Use `visit_uses` to process packed
 rows one at a time in identifier order. Each borrow lasts for one callback, and
 the first error stops the visit. Use `iter_uses` when you need longer-lived borrows.
-The inventory caches all its packed rows when you call `iter_uses`. On a selection,
-creating the iterator or checking its length restores no rows. Reading a packed
-row caches its page for the lifetime of the selection. Repeated and concurrent
-traversals borrow the same descriptions. A full traversal caches every selected
-packed row.
+Creating the iterator, checking its length or counting the remaining rows restores
+no rows. Reading a packed row caches its page for the lifetime of the inventory or
+selection. Repeated and concurrent traversals borrow the same descriptions.
+A full traversal caches every packed row.
+
+On a full inventory, `nth` skips complete packed pages without restoring them.
+If the requested live row falls between two packed rows in the same page,
+reaching it can cache that page. On a selection, `nth` restores a page only
+when the requested row is packed.
 
 For existing field origins, call `SourceUses::shared_origin_with_origins` once for
 the contributors common to the group. Call `origin_with_shared_origins` for each
