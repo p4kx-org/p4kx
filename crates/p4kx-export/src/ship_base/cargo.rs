@@ -18,6 +18,8 @@ use cargo_container::{ContainerInput, MeasuredCapacity};
 
 #[path = "cargo_capacity_origin.rs"]
 mod cargo_capacity_origin;
+#[path = "cargo_gaps.rs"]
+mod cargo_gaps;
 #[path = "cargo_geometry_origin.rs"]
 pub(super) mod cargo_geometry_origin;
 #[path = "cargo_observed.rs"]

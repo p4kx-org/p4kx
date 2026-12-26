@@ -18,8 +18,8 @@ use super::cargo_geometry_origin::GeometryOrigin;
 
 #[path = "cargo_mount_source.rs"]
 mod cargo_mount_source;
+use super::cargo_gaps::{CargoGaps, unresolved};
 use crate::build::original_input;
-use crate::catalog_v3::cargo_source;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
@@ -68,7 +68,7 @@ impl ShipCargoSource {
     }
 
     /// Returns whether each reached grid has a unique measured inventory and each cargo port resolved.
-    /// An unresolved untyped port remains a Loadout diagnostic.
+    /// With no mounts, any unresolved attachment prevents a confirmed zero.
     #[must_use]
     pub const fn scu_complete(&self) -> bool {
         self.scu_complete
@@ -101,12 +101,12 @@ pub(crate) struct Observation<'read, 'source> {
     cells_visited: usize,
     error: Option<CatalogError>,
     root: Option<SourcedValue<u32>>,
-    unresolved_loadout: bool,
-    unresolved_cargo: bool,
+    gaps: CargoGaps,
+    ambiguous_inventory: bool,
 }
 
 impl<'read, 'source> Observation<'read, 'source> {
-    pub(crate) const fn new(capture: &'read Capture<'source>) -> Self {
+    pub(crate) fn new(capture: &'read Capture<'source>) -> Self {
         Self {
             capture,
             mounts: Vec::new(),
@@ -115,8 +115,8 @@ impl<'read, 'source> Observation<'read, 'source> {
             cells_visited: 0,
             error: None,
             root: None,
-            unresolved_loadout: false,
-            unresolved_cargo: false,
+            gaps: CargoGaps::default(),
+            ambiguous_inventory: false,
         }
     }
 
@@ -130,7 +130,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             Ok(index) => self.root = Some(index),
             Err(error) => self.error = Some(error),
         }
-        (self.unresolved_loadout, self.unresolved_cargo) = unresolved_ports(root, entries);
+        self.gaps = CargoGaps::assess(root, entries);
     }
 
     fn root_index(
@@ -181,7 +181,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             && let Some(inventory) = node.inventory_container()
         {
             let (input, _) = self.capture.cargo_context()?;
-            self.unresolved_cargo |= input.forge().records_by_guid(inventory).nth(1).is_some();
+            self.ambiguous_inventory |= input.forge().records_by_guid(inventory).nth(1).is_some();
         }
         if self.capture.observes_standalone_loadout() && !matches!(admission, CargoAdmission::Grid)
         {
@@ -232,7 +232,7 @@ impl<'read, 'source> Observation<'read, 'source> {
         let inventory = self.capture.cargo_port_inventory(root_index)?;
         Ok(input.origins().uses.origin_with_origins(
             [comparisons, root.origin(), &inventory],
-            !self.unresolved_loadout && !self.unresolved_cargo,
+            !self.gaps.unresolved_loadout && !self.ambiguous_inventory,
         )?)
     }
 
@@ -272,7 +272,12 @@ impl<'read, 'source> Observation<'read, 'source> {
                 uses.value_with_origins(SourceValue::Unreadable, &[grids_with_issue.origin()])?
             }
         };
-        let scu_complete = cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo;
+        let unresolved = if self.mounts.is_empty() {
+            self.gaps.may_hide_grid
+        } else {
+            self.gaps.incomplete_mounts || self.ambiguous_inventory
+        };
+        let scu_complete = cargo.scu.is_some() && issue_count == 0 && !unresolved;
         let purposes = self.mounts.iter().map(|mount| mount.purpose().origin());
         let split =
             uses.origin_with_shared_origins(&membership, capacities.chain(purposes), true)?;
@@ -291,33 +296,9 @@ impl<'read, 'source> Observation<'read, 'source> {
             grids_with_issue,
             mounts: self.mounts,
             cells,
-            unresolved_loadout: self.unresolved_loadout,
+            unresolved_loadout: self.gaps.unresolved_loadout,
         })
     }
-}
-
-pub(super) fn unresolved_ports(root: &EntityNode, entries: &[LoadoutEntry<'_>]) -> (bool, bool) {
-    let mut loadout = unresolved(root);
-    let mut cargo = loadout;
-    for entry in entries {
-        if entry.entity().is_none_or(unresolved) {
-            loadout = true;
-            cargo |= entry.entity().is_some() || declared_cargo_port(entry);
-        }
-    }
-    (loadout, cargo)
-}
-
-fn unresolved(node: &EntityNode) -> bool {
-    !node.issues().is_empty() || !node.notes().is_empty()
-}
-
-fn declared_cargo_port(entry: &LoadoutEntry<'_>) -> bool {
-    entry.port().constraints().is_some_and(|constraints| {
-        constraints.types().iter().any(|kind| {
-            cargo_source::is_grid(kind.name()) || kind.name().eq_ignore_ascii_case("Cargo")
-        })
-    })
 }
 
 pub(super) fn capacity<'source>(

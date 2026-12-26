@@ -876,6 +876,14 @@ Check `byUse.complete` before using the split for route planning. If a
 cargo port remains unresolved, amounts describe only observed mounts.
 A missing mount capacity or undecided role leaves the split unreadable.
 
+With no reached grids, a fully resolved default Loadout gives zero in all
+three roles. A vehicle implementation error alone can leave
+`unresolvedLoadout` true and still allow this zero. Vehicle XML adds empty
+port declarations. The installed items come from Loadout entries and Record
+defaults. An unreadable Loadout, undecided assortment or missing attachment
+can hide a nested grid. In that case the split stays unreadable, even if
+`gridsWithIssue.value` is zero.
+
 The classifier checks the mounted grid's class for a whole underscore-delimited
 `FPSCraftingBench`, `CraftingBench`, `Workbench`, `ItemFabricator` or `Fabricator`
 token, ignoring ASCII case. A conflicting mining-only flag invalidates the role.

@@ -249,7 +249,14 @@ fn a_lower_bound_is_flagged_by_the_grids_with_an_issue() -> TestResult {
 fn a_ship_without_cargo_grids_has_zero_scu() -> TestResult {
     let built = build()?;
     let ground = ship(&built, GROUND)?;
-    assert_eq!(cargo(&built, ground)?["scu"]["value"], 0.0);
+    for (row, unresolved) in [(ground, false), (ship(&built, BROKEN)?, true)] {
+        let empty = cargo(&built, row)?;
+        assert_eq!(empty["unresolvedLoadout"], unresolved);
+        assert_eq!(empty["scu"]["value"], 0.0);
+        assert_eq!(empty["scuComplete"], true);
+        assert_eq!(empty["byUse"]["complete"], true);
+        assert_eq!(empty["byUse"]["freightScu"]["value"], 0.0);
+    }
     assert_eq!(ground["mass"]["value"], 5400.0);
     assert_eq!(ground["massBasis"]["value"], "physics");
     assert!(ground["hullHealth"]["value"].is_null());

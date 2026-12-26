@@ -28,6 +28,70 @@ mod fixture;
 use fixture::{GRID_RECORD, database};
 
 #[test]
+fn empty_cargo_requires_resolved_attachments_in_both_ship_queries() -> TestResult {
+    use p4kx_extraction::EvidenceStatus;
+    use p4kx_testkit::{DataForgeBuilder, TestEntity, TestLoadout, TestLoadoutEntry};
+
+    const HOST: u128 = 1;
+    const MODULE: u128 = 2;
+    let missing = TestLoadoutEntry::class("nested", "MissingEntity");
+    for (loadout, expected) in [
+        (TestLoadout::Manual(Vec::new()), Some(0.0)),
+        (TestLoadout::Xml("missing.xml".to_owned()), None),
+        (TestLoadout::Manual(vec![missing]), None),
+    ] {
+        let module = TestEntity::new(
+            MODULE,
+            "Fixture_Module",
+            "libs/foundry/records/entities/scitem/ships/module.xml",
+        )
+        .loadout(loadout);
+        let host = TestEntity::new(
+            HOST,
+            "Fixture_Host",
+            "libs/foundry/records/entities/spaceships/host.xml",
+        )
+        .vehicle("unavailable.xml", "")
+        .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
+            "module", MODULE,
+        )]));
+        let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+            .record(module.record())
+            .record(host.record());
+        let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let parsed = session.parsed(None)?;
+        parsed.with_ship_sources_and_store_slugs(None, |snapshot, _, _| -> TestResult {
+            let [ship] = snapshot.rows() else {
+                return Err("one checked ship".into());
+            };
+            let cargo = ship.cargo();
+            assert!(cargo.mounts().is_empty());
+            assert!(cargo.has_unresolved_loadout());
+            assert_eq!(cargo.grids_with_issue().value(), Some(&0));
+            assert_eq!(cargo.by_use().is_complete(), expected.is_some());
+            assert_eq!(cargo.by_use().freight_scu().value().copied(), expected);
+            assert!(!cargo.scu().origin().source_set_complete());
+            Ok(())
+        })??;
+        parsed.values_only().with_ship_sources_and_store_slugs(
+            None,
+            |snapshot, _, _| -> TestResult {
+                let [ship] = snapshot.rows.as_slice() else {
+                    return Err("one values-only ship".into());
+                };
+                assert!(matches!(ship.evidence, EvidenceStatus::Unassessed));
+                assert!(ship.cargo.has_unresolved_loadout);
+                assert_eq!(ship.cargo.freight_scu, expected);
+                Ok(())
+            },
+        )??;
+    }
+    Ok(())
+}
+
+#[test]
 fn ship_cargo_uses_the_first_physical_duplicate_for_each_mount() -> TestResult {
     for (first, second, expected) in [(125, 975, 2.5), (975, 125, 19.5)] {
         let database = database(first, second, false);
