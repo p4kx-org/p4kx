@@ -10,6 +10,18 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-26
+
+### Changed
+
+- Building P4KX or an application that uses the Rust Catalog SDK requires Rust 1.101.0 or later.
+
+### Fixed
+
+- Ship cargo reports zero for an empty hold when only the vehicle implementation
+  is unavailable. An unresolved attachment that could hide a grid leaves the
+  capacity split unknown.
+
 ## [0.5.7] - 2026-12-25
 
 ### Added
