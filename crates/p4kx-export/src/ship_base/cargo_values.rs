@@ -7,6 +7,7 @@ use std::collections::hash_map::Entry;
 use p4kx_assembly::{EntityNode, LoadoutEntry};
 use p4kx_extraction::{CancelToken, Guid, SourceValue, SourcedValue, TreeBuilder};
 
+use super::cargo_gaps::CargoGaps;
 use super::{CargoAdmission, ContainerInput, installed_scu};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
@@ -108,9 +109,8 @@ impl<'source> GridValues<'source> {
             }
             totals.invalidate();
         }
-        let (has_unresolved_loadout, unresolved_cargo) =
-            super::cargo_observed::unresolved_ports(root, &entries);
-        if grids == 0 && unresolved_cargo {
+        let gaps = CargoGaps::assess(root, &entries);
+        if grids == 0 && gaps.may_hide_grid {
             totals.invalidate();
         }
         Ok(ShipCargoValues {
@@ -119,7 +119,7 @@ impl<'source> GridValues<'source> {
             crafting_scu: totals.amount(CargoPurpose::Crafting),
             mining_scu: totals.amount(CargoPurpose::Mining),
             grids_with_issue: issues,
-            has_unresolved_loadout,
+            has_unresolved_loadout: gaps.unresolved_loadout,
         })
     }
 

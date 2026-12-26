@@ -247,26 +247,39 @@ fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports()
 }
 
 #[test]
-fn unresolved_cargo_without_a_grid_has_no_observed_lower_bound() -> TestResult {
-    let scratch = tempfile::tempdir()?;
-    let ship = TestEntity::new(
-        MIXED,
-        "FixtureHost",
-        "libs/foundry/records/entities/spaceships/fixture_host.xml",
-    )
-    .vehicle("", "")
-    .port(TestPort::new("missing").item_type::<&str>("CargoGrid", []))
-    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
-        "missing",
-        "MissingEntity",
-    )]));
-    let database = cargo_grid_facility_database().record(ship.record());
-    let staged = stage(scratch.path(), database.build())?;
-    let facts = serde_json::to_value(&staged.ship_base_facts)?;
-    let freight = &mixed_ship(&facts)?["cargo"]["freight"];
-    assert_eq!(freight["complete"], false);
-    assert_eq!(freight.get("observedScu"), Some(&Value::Null));
-    assert_eq!(freight.get("scu"), Some(&Value::Null));
+fn empty_cargo_distinguishes_missing_vehicle_xml_from_missing_attachments() -> TestResult {
+    for missing in [None, Some("CargoGrid"), Some("Module")] {
+        let scratch = tempfile::tempdir()?;
+        let mut ship = TestEntity::new(
+            MIXED,
+            "FixtureHost",
+            "libs/foundry/records/entities/spaceships/fixture_host.xml",
+        )
+        .vehicle("unavailable.xml", "");
+        if let Some(kind) = missing {
+            ship = ship
+                .port(TestPort::new("missing").item_type::<&str>(kind, []))
+                .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+                    "missing",
+                    "MissingEntity",
+                )]));
+        }
+        let database = cargo_grid_facility_database().record(ship.record());
+        let staged = stage(scratch.path(), database.build())?;
+        let facts = serde_json::to_value(&staged.ship_base_facts)?;
+        let cargo = &mixed_ship(&facts)?["cargo"];
+        assert_eq!(cargo["unresolvedLoadout"], true);
+        let expected = if missing.is_none() {
+            Value::from(0.0)
+        } else {
+            Value::Null
+        };
+        for role in ["freight", "crafting", "mining"] {
+            assert_eq!(cargo[role]["complete"], missing.is_none(), "{role}");
+            assert_eq!(cargo[role].get("observedScu"), Some(&expected), "{role}");
+            assert_eq!(cargo[role].get("scu"), Some(&expected), "{role}");
+        }
+    }
     Ok(())
 }
 
