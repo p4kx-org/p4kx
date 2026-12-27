@@ -10,6 +10,14 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-27
+
+### Fixed
+
+- The full and reduced catalogs report 0 SCU for the GRIN ROC when its mining laser
+  refers back to itself without adding any Loadout entries. The cycle remains visible
+  in the Loadout diagnostics.
+
 ## [0.5.8] - 2026-12-26
 
 ### Changed
