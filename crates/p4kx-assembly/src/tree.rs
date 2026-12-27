@@ -242,13 +242,13 @@ impl EntityNode {
     /// first in port order. Ports that hold nothing are left out; [`Self::walk`] lists them.
     #[must_use]
     pub fn loadout(&self) -> Vec<LoadoutEntry<'_>> {
-        LoadoutEntry::collect(self.ports(), false)
+        LoadoutEntry::collect(self, false)
     }
 
     /// Returns default Loadout entries with their physical nested port positions.
     #[must_use]
     pub fn loadout_with_port_positions(&self) -> Vec<LoadoutEntry<'_>> {
-        LoadoutEntry::collect(self.ports(), true)
+        LoadoutEntry::collect(self, true)
     }
 
     /// Returns every port in the tree that cannot be resolved, with its path of port names

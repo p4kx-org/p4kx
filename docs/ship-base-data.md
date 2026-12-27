@@ -232,9 +232,11 @@ Cargo that the Loadout does not reach (other containers, interior storage) is no
 In the catalog and SDK, `cargo.scuComplete` checks the reached grid capacities,
 the uniqueness of their inventory Records and
 resolution of occupied ports that declare `CargoGrid` or `Cargo`. When no grid is
-reached, any unresolved attachment or undecided Loadout branch prevents a
-confirmed zero. A vehicle implementation error alone leaves the empty total
-complete because the implementation supplies no installed items.
+reached, an unresolved attachment or undecided Loadout branch prevents a
+confirmed zero if it could hide a grid. A cycle without nested entries can
+repeat a fully resolved ancestor without adding a grid. A vehicle
+implementation error alone leaves the empty total complete because the
+implementation supplies no installed items.
 `cargo.unresolvedLoadout` retains the broader diagnostics in either case. A complete SCU
 measurement can still have unknown freight eligibility when a grid lacks a
 mining classification.

@@ -10,6 +10,7 @@ use crate::{LoadoutClassSelection, LoadoutError, LoadoutReferenceSelection, Load
 pub struct Unresolved {
     pub(crate) target: Target,
     pub(crate) error: LoadoutError,
+    pub(crate) leaf_cycle_record: Option<u32>,
     pub(crate) reference: Option<LoadoutReferenceSelection>,
     pub(crate) class: Option<Box<UnresolvedClass>>,
 }
@@ -22,7 +23,9 @@ pub(crate) struct UnresolvedClass {
 
 impl PartialEq for Unresolved {
     fn eq(&self, other: &Self) -> bool {
-        self.target == other.target && self.error == other.error
+        self.target == other.target
+            && self.error == other.error
+            && self.leaf_cycle_record == other.leaf_cycle_record
     }
 }
 

@@ -266,19 +266,21 @@ fn empty_cargo_distinguishes_missing_vehicle_xml_from_missing_attachments() -> T
         }
         let database = cargo_grid_facility_database().record(ship.record());
         let staged = stage(scratch.path(), database.build())?;
-        let facts = serde_json::to_value(&staged.ship_base_facts)?;
-        let cargo = &mixed_ship(&facts)?["cargo"];
-        assert_eq!(cargo["unresolvedLoadout"], true);
-        let expected = if missing.is_none() {
-            Value::from(0.0)
-        } else {
-            Value::Null
-        };
-        for role in ["freight", "crafting", "mining"] {
-            assert_eq!(cargo[role]["complete"], missing.is_none(), "{role}");
-            assert_eq!(cargo[role].get("observedScu"), Some(&expected), "{role}");
-            assert_eq!(cargo[role].get("scu"), Some(&expected), "{role}");
-        }
+        assert_empty_cargo(&staged, missing.is_none())?;
+    }
+    Ok(())
+}
+
+fn assert_empty_cargo(staged: &ship_equipment::ShipEquipment, complete: bool) -> TestResult {
+    let facts = serde_json::to_value(&staged.ship_base_facts)?;
+    let cargo = &mixed_ship(&facts)?["cargo"];
+    assert_eq!(cargo["unresolvedLoadout"], true);
+    assert_eq!(cargo["scuComplete"], complete);
+    let expected = Value::from(complete.then_some(0.0));
+    for role in ["freight", "crafting", "mining"] {
+        assert_eq!(cargo[role]["complete"], complete, "{role}");
+        assert_eq!(cargo[role].get("observedScu"), Some(&expected), "{role}");
+        assert_eq!(cargo[role].get("scu"), Some(&expected), "{role}");
     }
     Ok(())
 }

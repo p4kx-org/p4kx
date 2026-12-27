@@ -23,8 +23,8 @@ impl CargoGaps {
             } else {
                 gaps.unresolved_loadout = true;
                 gaps.incomplete_mounts |= declared_cargo_port(entry);
-                // Even a non-cargo attachment can carry a nested grid.
-                gaps.may_hide_grid = true;
+                // The walk already covers the repeated ancestor and its other branches.
+                gaps.may_hide_grid |= entry.leaf_cycle_ancestor().is_none_or(unresolved);
             }
         }
         gaps
