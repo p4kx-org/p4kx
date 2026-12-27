@@ -244,22 +244,24 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     assert_eq!(
         cargo_mounts(&node),
         0,
-        "the two actual overrides and the dock boundary leave no mounts"
+        "the overrides and the dock boundary leave no mounts"
     );
     let effects = lock(&probe.effects);
-    let [override_, default] = effects.as_slice() else {
-        return Err("one inline overwrite and one declared default suppression".into());
+    let [first, repeated, default] = effects.as_slice() else {
+        return Err("two displaced entries and one declared default suppression".into());
     };
-    assert_eq!(
-        override_.as_ref().map_err(String::as_str)?,
-        &Effect::Override {
-            owner: 2,
-            ordinal: 0,
-            displaced: port(2, "pad", false),
-            winner: port(HOST_RECORD, "PAD", false),
-        },
-        "the chosen Record override retains both original owners and spellings"
-    );
+    for (ordinal, effect, name) in [(0, first, "pad"), (1, repeated, "Pad")] {
+        assert_eq!(
+            effect.as_ref().map_err(String::as_str)?,
+            &Effect::Override {
+                owner: 2,
+                ordinal,
+                displaced: port(2, name, false),
+                winner: port(HOST_RECORD, "PAD", false),
+            },
+            "each displaced occurrence keeps its original owner, ordinal and spelling"
+        );
+    }
     assert_eq!(
         default.as_ref().map_err(String::as_str)?,
         &Effect::SuppressDefault {
@@ -272,14 +274,10 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     drop(effects);
 
     let control = resolver.resolve(&forge.record(CONTROL_RECORD).ok_or("control ship")?)?;
-    assert_eq!(
-        cargo_mounts(&control),
-        2,
-        "both original plain choices contribute without masking"
-    );
+    assert_eq!(cargo_mounts(&control), 3, "all unmasked mounts contribute");
     assert_eq!(
         lock(&probe.effects).len(),
-        2,
+        3,
         "docked or unmasked ports introduce no effect receipt"
     );
     Ok(())
@@ -364,9 +362,10 @@ fn database() -> Vec<u8> {
         .record(entity(INERT, "Inert").attach_type("WeaponGun").record())
         .record(
             entity(CARRIER, "Carrier")
-                .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
-                    "pad", GRID,
-                )]))
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("pad", GRID),
+                    TestLoadoutEntry::reference("Pad", GRID),
+                ]))
                 .record(),
         )
         .record(

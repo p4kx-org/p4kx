@@ -279,6 +279,52 @@ fn an_entry_loadout_overrides_the_attached_entity_s_own_per_port() -> TestResult
 }
 
 #[test]
+fn nested_overrides_displace_all_defaults_only_at_the_named_ports() -> TestResult {
+    let builder = database(&[
+        entity(A, "Ship").loadout(manual(vec![
+            TestLoadoutEntry::reference("turret", B).loadout(manual(vec![
+                TestLoadoutEntry::class("gun", "Laser"),
+                TestLoadoutEntry::empty("socket"),
+            ])),
+        ])),
+        entity(B, "Turret")
+            .port(TestPort::new("Socket").default_item(C))
+            .loadout(manual(vec![
+                TestLoadoutEntry::reference("Gun", C),
+                TestLoadoutEntry::reference("rail", C),
+                TestLoadoutEntry::reference("GUN", C),
+                TestLoadoutEntry::reference("Socket", C),
+                TestLoadoutEntry::reference("RAIL", C),
+                TestLoadoutEntry::reference("SOCKET", C),
+            ])),
+        entity(C, "Cannon"),
+        entity(0x4000, "Laser"),
+    ]);
+    let turret = child(&resolve(&builder, "Ship")?, "turret")?;
+    let ports: Vec<_> = turret
+        .ports()
+        .iter()
+        .map(|port| (port.name(), port.source()))
+        .collect();
+    assert_eq!(
+        ports,
+        [
+            ("gun", PortSource::Override),
+            ("rail", PortSource::Loadout),
+            ("socket", PortSource::Override),
+            ("RAIL", PortSource::Loadout),
+        ],
+        "each override takes the first matching position and leaves unrelated entries in order"
+    );
+    assert_eq!(child(&turret, "gun")?.class_name(), "Laser");
+    assert_eq!(
+        turret.ports().get(2).map(|port| port.attachment()),
+        Some(&Attachment::Empty)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_port_no_loadout_names_holds_its_default_item() -> TestResult {
     let builder = database(&[
         entity(A, "Table")

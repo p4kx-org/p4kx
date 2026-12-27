@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::merge::{merge_by_port, merge_by_port_observed};
+use crate::merge;
 use crate::spec::{EntitySpec, EntrySpec, LoadoutSpec};
 use crate::vehicle_cache_lifetime::VehicleRetention;
 use crate::{
@@ -112,28 +112,21 @@ impl LoadoutResolver<'_> {
                         (observation, spec.record_index)
                     {
                         let include_xml = observation.observes_xml_port_replacements();
-                        merge_by_port_observed(
-                            &mut entries,
-                            given,
-                            |(entry, _)| &entry.port,
-                            |ordinal, (displaced, _), (winner, _)| {
-                                if let (Some(displaced), Some(winner)) = (
-                                    RecordPortSelection::entry(displaced, include_xml),
-                                    RecordPortSelection::entry(winner, include_xml),
-                                ) {
-                                    observation.record_loadout_effect(
-                                        &RecordLoadoutEffect::Override {
-                                            owner_record_index,
-                                            ordinal,
-                                            displaced,
-                                            winner,
-                                        },
-                                    );
-                                }
-                            },
-                        );
+                        merge::merge_by_port(&mut entries, given, |ordinal, displaced, winner| {
+                            if let (Some(displaced), Some(winner)) = (
+                                RecordPortSelection::entry(displaced, include_xml),
+                                RecordPortSelection::entry(winner, include_xml),
+                            ) {
+                                observation.record_loadout_effect(&RecordLoadoutEffect::Override {
+                                    owner_record_index,
+                                    ordinal,
+                                    displaced,
+                                    winner,
+                                });
+                            }
+                        });
                     } else {
-                        merge_by_port(&mut entries, given, |(entry, _)| &entry.port);
+                        merge::merge_by_port(&mut entries, given, |_, _, _| {});
                     }
                 }
                 Err(error) => issues.push(error),
