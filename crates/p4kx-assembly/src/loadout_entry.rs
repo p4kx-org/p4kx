@@ -10,20 +10,22 @@ use crate::{Attachment, EntityNode, PortNode, Target};
 pub struct LoadoutEntry<'n> {
     pub(crate) path: String,
     pub(crate) port: &'n PortNode,
+    leaf_cycle_ancestor: Option<&'n EntityNode>,
     pub(crate) port_ordinals: Option<Box<[usize]>>,
 }
 
 impl<'n> LoadoutEntry<'n> {
-    pub(crate) fn collect(ports: &'n [PortNode], positions: bool) -> Vec<Self> {
+    pub(crate) fn collect(root: &'n EntityNode, positions: bool) -> Vec<Self> {
         use std::convert::Infallible;
         let mut entries = Vec::new();
-        match crate::tree_walk::try_visit_indexed(ports, |path, route, ordinals| {
-            if let Some(&port) = route.last()
+        match root.try_visit_indexed_ports(|path, route, ordinals| {
+            if let Some((&port, parents)) = route.split_last()
                 && !matches!(port.attachment, Attachment::Empty)
             {
                 entries.push(Self {
                     path: path.to_owned(),
                     port,
+                    leaf_cycle_ancestor: repeated_ancestor(root, parents, port),
                     port_ordinals: positions.then(|| ordinals.into()),
                 });
             }
@@ -38,6 +40,12 @@ impl<'n> LoadoutEntry<'n> {
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Borrows the repeated physical ancestor when a cycle has no nested Loadout entries.
+    #[must_use]
+    pub const fn leaf_cycle_ancestor(&self) -> Option<&'n EntityNode> {
+        self.leaf_cycle_ancestor
     }
 
     /// Borrows the physical route through sibling port arrays when requested.
@@ -88,4 +96,24 @@ impl<'n> LoadoutEntry<'n> {
             Attachment::Empty => None,
         }
     }
+}
+
+fn repeated_ancestor<'n>(
+    root: &'n EntityNode,
+    parents: &[&'n PortNode],
+    port: &PortNode,
+) -> Option<&'n EntityNode> {
+    let Attachment::Unresolved(missing) = port.attachment() else {
+        return None;
+    };
+    let index = missing.leaf_cycle_record?;
+    // The cycle guard compares GUIDs, which can alias distinct physical Records.
+    for parent in parents.iter().rev() {
+        if let Attachment::Entity(node) = parent.attachment()
+            && node.record_index() == Some(index)
+        {
+            return Some(node);
+        }
+    }
+    (root.record_index() == Some(index)).then_some(root)
 }

@@ -1,9 +1,46 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_testkit::{TestEntity, TestLoadout, TestLoadoutEntry};
 use serde_json::Value;
 
-use super::{MINING, MIXED_GUID, SPARE, STANDARD, TestResult};
+use super::{MINING, MIXED, MIXED_GUID, SPARE, STANDARD, TestResult};
+
+#[test]
+fn empty_cargo_requires_a_cycle_to_repeat_the_same_physical_record() -> TestResult {
+    for (target, complete) in [("Laser", true), ("Other", false)] {
+        let scratch = tempfile::tempdir()?;
+        let ship = TestEntity::new(
+            MIXED,
+            "FixtureHost",
+            "libs/foundry/records/entities/spaceships/fixture_host.xml",
+        )
+        .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+            "tool", "Laser",
+        )]));
+        let laser = TestEntity::new(
+            SPARE,
+            "Laser",
+            "libs/foundry/records/entities/scitem/laser.xml",
+        )
+        .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+            "laser", target,
+        )]));
+        let other = TestEntity::new(
+            SPARE,
+            "Other",
+            "libs/foundry/records/entities/scitem/other.xml",
+        )
+        .attach_type("CargoGrid");
+        let database = p4kx_testkit::cargo_grid_facility_database()
+            .record(ship.record())
+            .record(laser.record())
+            .record(other.record());
+        let staged = super::stage(scratch.path(), database.build())?;
+        super::assert_empty_cargo(&staged, complete)?;
+    }
+    Ok(())
+}
 
 #[test]
 fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_freight() -> TestResult

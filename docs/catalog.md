@@ -880,9 +880,11 @@ With no reached grids, a fully resolved default Loadout gives zero in all
 three roles. A vehicle implementation error alone can leave
 `unresolvedLoadout` true and still allow this zero. Vehicle XML adds empty
 port declarations. The installed items come from Loadout entries and Record
-defaults. An unreadable Loadout, undecided assortment or missing attachment
-can hide a nested grid. In that case the split stays unreadable, even if
-`gridsWithIssue.value` is zero.
+defaults. A cycle that repeats the same physical ancestor without nested
+entries also allows zero if the ancestor resolved without gaps. The cycle
+still sets `unresolvedLoadout`. An unreadable Loadout, undecided assortment
+or missing attachment can hide a nested grid. In that case the split stays
+unreadable, even if `gridsWithIssue.value` is zero.
 
 The classifier checks the mounted grid's class for a whole underscore-delimited
 `FPSCraftingBench`, `CraftingBench`, `Workbench`, `ItemFabricator` or `Fabricator`

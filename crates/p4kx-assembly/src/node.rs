@@ -156,7 +156,7 @@ impl LoadoutResolver<'_> {
         words: &[&str],
         refinement: Option<Refinement<'_>>,
     ) -> Attachment {
-        let failure = |named, error| unresolved(named, error, target, xml_use);
+        let failure = |named, error| unresolved(named, error, target, xml_use, None);
         if self.observation_stopped() {
             return failure(Target::Unreadable, LoadoutError::ObservationStopped);
         }
@@ -174,7 +174,17 @@ impl LoadoutResolver<'_> {
         };
         let refinement = refinement.filter(|choice| choice.record_index == record.index());
         if let Some(error) = self.attachment_limit(walk, &selected, xml_use, refinement.is_some()) {
-            return failure(named, error);
+            let leaf_cycle = matches!(error, LoadoutError::Cycle { .. })
+                && loadout.is_none_or(
+                    |spec| matches!(spec, LoadoutSpec::Manual(entries) if entries.is_empty()),
+                );
+            return unresolved(
+                named,
+                error,
+                target,
+                xml_use,
+                leaf_cycle.then_some(record.index()),
+            );
         }
         let source = self.spec_record(&record);
         let spec = match source.as_ref() {
@@ -367,6 +377,7 @@ fn unresolved(
     error: LoadoutError,
     source: &TargetSpec,
     xml_use: Option<&LoadoutXmlClassUse>,
+    leaf_cycle_record: Option<u32>,
 ) -> Attachment {
     let error = match source {
         TargetSpec::Reference(reference) => error.with_reference(reference),
@@ -385,6 +396,7 @@ fn unresolved(
     Attachment::Unresolved(Unresolved {
         target,
         error,
+        leaf_cycle_record,
         reference,
         class,
     })

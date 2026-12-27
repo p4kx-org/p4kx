@@ -1380,9 +1380,11 @@ An incomplete split can show amounts for observed mounts. A missing
 value leaves the amount undecided.
 
 When there are no mounts, the checked split can confirm zero despite an
-unavailable vehicle implementation. An unresolved attachment or unreadable
-Loadout can hide a grid, even under a non-cargo port. Keep missing amounts
-unknown. Neither the installed sum nor a zero grid issue count proves absence.
+unavailable vehicle implementation or a cycle that only repeats a fully
+resolved ancestor. Nested entries on a refused cycle remain unchecked.
+An unresolved attachment or unreadable Loadout can hide a grid, even under
+a non-cargo port. Keep missing amounts unknown. Neither the installed sum
+nor a zero grid issue count proves absence.
 The values-only API reports amounts without certifying completeness.
 
 `row.cargo_scu()` retains the total of all installed grids. The source's

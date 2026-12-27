@@ -30,34 +30,26 @@ use fixture::{GRID_RECORD, database};
 #[test]
 fn empty_cargo_requires_resolved_attachments_in_both_ship_queries() -> TestResult {
     use p4kx_extraction::EvidenceStatus;
-    use p4kx_testkit::{DataForgeBuilder, TestEntity, TestLoadout, TestLoadoutEntry};
+    use p4kx_testkit::{TestLoadout, TestLoadoutEntry};
 
-    const HOST: u128 = 1;
-    const MODULE: u128 = 2;
-    let missing = TestLoadoutEntry::class("nested", "MissingEntity");
+    let missing = || TestLoadoutEntry::class("nested", "MissingEntity");
+    let cycle = || TestLoadoutEntry::reference("laser", fixture::MODULE);
+    let nested = |loadout| TestLoadout::Manual(vec![cycle().loadout(loadout)]);
     for (loadout, expected) in [
         (TestLoadout::Manual(Vec::new()), Some(0.0)),
+        (TestLoadout::Manual(vec![cycle()]), Some(0.0)),
+        (nested(TestLoadout::Manual(Vec::new())), Some(0.0)),
+        (nested(TestLoadout::Manual(vec![missing()])), None),
+        (nested(TestLoadout::Xml("unread.xml".to_owned())), None),
+        (
+            TestLoadout::Manual(vec![TestLoadoutEntry::reference("ship", fixture::HOST)]),
+            None,
+        ),
         (TestLoadout::Xml("missing.xml".to_owned()), None),
-        (TestLoadout::Manual(vec![missing]), None),
+        (TestLoadout::Manual(vec![missing()]), None),
+        (TestLoadout::Manual(vec![cycle(), missing()]), None),
     ] {
-        let module = TestEntity::new(
-            MODULE,
-            "Fixture_Module",
-            "libs/foundry/records/entities/scitem/ships/module.xml",
-        )
-        .loadout(loadout);
-        let host = TestEntity::new(
-            HOST,
-            "Fixture_Host",
-            "libs/foundry/records/entities/spaceships/host.xml",
-        )
-        .vehicle("unavailable.xml", "")
-        .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
-            "module", MODULE,
-        )]));
-        let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
-            .record(module.record())
-            .record(host.record());
+        let database = fixture::empty_ship(loadout);
         let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
         let session =
             CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
@@ -70,8 +62,11 @@ fn empty_cargo_requires_resolved_attachments_in_both_ship_queries() -> TestResul
             assert!(cargo.mounts().is_empty());
             assert!(cargo.has_unresolved_loadout());
             assert_eq!(cargo.grids_with_issue().value(), Some(&0));
+            assert_eq!(cargo.scu_complete(), expected.is_some());
             assert_eq!(cargo.by_use().is_complete(), expected.is_some());
             assert_eq!(cargo.by_use().freight_scu().value().copied(), expected);
+            assert_eq!(cargo.by_use().crafting_scu().value().copied(), expected);
+            assert_eq!(cargo.by_use().mining_scu().value().copied(), expected);
             assert!(!cargo.scu().origin().source_set_complete());
             Ok(())
         })??;
@@ -84,6 +79,8 @@ fn empty_cargo_requires_resolved_attachments_in_both_ship_queries() -> TestResul
                 assert!(matches!(ship.evidence, EvidenceStatus::Unassessed));
                 assert!(ship.cargo.has_unresolved_loadout);
                 assert_eq!(ship.cargo.freight_scu, expected);
+                assert_eq!(ship.cargo.crafting_scu, expected);
+                assert_eq!(ship.cargo.mining_scu, expected);
                 Ok(())
             },
         )??;

@@ -68,7 +68,7 @@ impl ShipCargoSource {
     }
 
     /// Returns whether each reached grid has a unique measured inventory and each cargo port resolved.
-    /// With no mounts, any unresolved attachment prevents a confirmed zero.
+    /// With no mounts, zero is confirmed only when no Loadout gap can hide a grid.
     #[must_use]
     pub const fn scu_complete(&self) -> bool {
         self.scu_complete
