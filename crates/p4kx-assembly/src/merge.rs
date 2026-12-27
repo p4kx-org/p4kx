@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::LoadoutError;
 use crate::manual_loadout::{self, ManualLoadout};
 use crate::resolver::{Entries, EntriesResult, LoadoutResolver};
 use crate::spec::{EntrySpec, LoadoutSpec, TargetSpec};
+use crate::{LoadoutError, PortSource};
 
 /// Returns the key a port name is matched by: the name in ASCII lower case.
 #[must_use]
@@ -49,23 +49,51 @@ pub(crate) fn overlay(entries: &mut Vec<EntrySpec>, over: impl IntoIterator<Item
     }
 }
 
-/// Replaces the first item of each port `overrides` names, ignoring ASCII case, and appends the
-/// rest in order; `port` returns the port name of an item.
-pub(crate) fn merge_by_port<T>(
-    items: &mut Vec<T>,
-    overrides: impl IntoIterator<Item = T>,
-    port: impl Fn(&T) -> &str,
-) {
-    PortMergeIndex::of(items, &port).merge(items, overrides, port);
+struct RepeatedPort {
+    ordinal: usize,
+    first: usize,
 }
 
-pub(crate) fn merge_by_port_observed<T>(
-    items: &mut Vec<T>,
-    overrides: impl IntoIterator<Item = T>,
-    port: impl Fn(&T) -> &str,
-    replace: impl FnMut(usize, &T, &T),
+/// Applies each override at the first matching slot and suppresses further defaults on that port.
+pub(crate) fn merge_by_port(
+    items: &mut Vec<(EntrySpec, PortSource)>,
+    overrides: impl IntoIterator<Item = (EntrySpec, PortSource)>,
+    mut replace: impl FnMut(usize, &EntrySpec, &EntrySpec),
 ) {
-    PortMergeIndex::of(items, &port).merge_observed(items, overrides, port, replace);
+    let mut index = PortMergeIndex(HashMap::with_capacity(items.len()));
+    let mut repeats = Vec::new();
+    for (ordinal, (entry, _)) in items.iter().enumerate() {
+        let first = *index.0.entry(port_key(&entry.port)).or_insert(ordinal);
+        if first != ordinal {
+            repeats.push(RepeatedPort { ordinal, first });
+        }
+    }
+    index.merge_observed(
+        items,
+        overrides,
+        |(entry, _)| &entry.port,
+        |ordinal, (old, _), (new, _)| replace(ordinal, old, new),
+    );
+
+    // Report displaced entries at their original ordinals before compacting the port list.
+    repeats.retain(|&RepeatedPort { ordinal, first }| {
+        let (Some((old, _)), Some((winner, PortSource::Override))) =
+            (items.get(ordinal), items.get(first))
+        else {
+            return false;
+        };
+        replace(ordinal, old, winner);
+        true
+    });
+    if !repeats.is_empty() {
+        let mut removed = repeats.into_iter().peekable();
+        let mut ordinal = 0;
+        items.retain(|_| {
+            let keep = removed.next_if(|port| port.ordinal == ordinal).is_none();
+            ordinal += 1;
+            keep
+        });
+    }
 }
 
 /// Tracks the first occurrence of each normalized port across ordered merges.
@@ -73,14 +101,6 @@ pub(crate) fn merge_by_port_observed<T>(
 pub(crate) struct PortMergeIndex(HashMap<String, usize>);
 
 impl PortMergeIndex {
-    fn of<T>(items: &[T], port: impl Fn(&T) -> &str) -> Self {
-        let mut index = HashMap::with_capacity(items.len());
-        for (at, item) in items.iter().enumerate() {
-            index.entry(port_key(port(item))).or_insert(at);
-        }
-        Self(index)
-    }
-
     pub(crate) fn merge<T>(
         &mut self,
         items: &mut Vec<T>,

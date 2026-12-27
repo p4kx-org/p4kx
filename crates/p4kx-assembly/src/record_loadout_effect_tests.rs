@@ -241,25 +241,28 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     );
 
     let node = resolver.resolve(&masked)?;
-    assert_eq!(
-        cargo_mounts(&node),
-        0,
-        "the two actual overrides and the dock boundary leave no mounts"
+    assert_eq!(cargo_mounts(&node), 0, "all cargo mounts are masked");
+    assert!(
+        node.loadout()
+            .iter()
+            .any(|entry| entry.path() == "bay/rail")
     );
     let effects = lock(&probe.effects);
-    let [override_, default] = effects.as_slice() else {
-        return Err("one inline overwrite and one declared default suppression".into());
+    let [first, second, third, default] = effects.as_slice() else {
+        return Err("three displaced entries and one declared default suppression".into());
     };
-    assert_eq!(
-        override_.as_ref().map_err(String::as_str)?,
-        &Effect::Override {
-            owner: 2,
-            ordinal: 0,
-            displaced: port(2, "pad", false),
-            winner: port(HOST_RECORD, "PAD", false),
-        },
-        "the chosen Record override retains both original owners and spellings"
-    );
+    for (ordinal, effect, name) in [(0, first, "pad"), (1, second, "Pad"), (3, third, "pAD")] {
+        assert_eq!(
+            effect.as_ref().map_err(String::as_str)?,
+            &Effect::Override {
+                owner: 2,
+                ordinal,
+                displaced: port(2, name, false),
+                winner: port(HOST_RECORD, "PAD", false),
+            },
+            "each displaced occurrence keeps its original owner, ordinal and spelling"
+        );
+    }
     assert_eq!(
         default.as_ref().map_err(String::as_str)?,
         &Effect::SuppressDefault {
@@ -272,15 +275,11 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     drop(effects);
 
     let control = resolver.resolve(&forge.record(CONTROL_RECORD).ok_or("control ship")?)?;
-    assert_eq!(
-        cargo_mounts(&control),
-        2,
-        "both original plain choices contribute without masking"
-    );
+    assert_eq!(cargo_mounts(&control), 4, "all unmasked mounts contribute");
     assert_eq!(
         lock(&probe.effects).len(),
-        2,
-        "docked or unmasked ports introduce no effect receipt"
+        4,
+        "no effects for unmasked ports"
     );
     Ok(())
 }
@@ -364,9 +363,12 @@ fn database() -> Vec<u8> {
         .record(entity(INERT, "Inert").attach_type("WeaponGun").record())
         .record(
             entity(CARRIER, "Carrier")
-                .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
-                    "pad", GRID,
-                )]))
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("pad", GRID),
+                    TestLoadoutEntry::reference("Pad", GRID),
+                    TestLoadoutEntry::reference("rail", INERT),
+                    TestLoadoutEntry::reference("pAD", GRID),
+                ]))
                 .record(),
         )
         .record(
