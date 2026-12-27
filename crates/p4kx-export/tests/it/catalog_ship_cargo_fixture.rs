@@ -9,29 +9,6 @@ const UNUSED_INVENTORY: u128 = 0x7a14;
 const UNSIZED_GRID: u128 = 0x7a15;
 pub(super) const SHIP: u128 = 0x7a16;
 pub(super) const GRID_RECORD: u32 = 2;
-pub(super) const HOST: u128 = 1;
-pub(super) const MODULE: u128 = 2;
-
-pub(super) fn empty_ship(loadout: TestLoadout) -> DataForgeBuilder {
-    let module = TestEntity::new(
-        MODULE,
-        "Fixture_Module",
-        "libs/foundry/records/entities/scitem/ships/module.xml",
-    )
-    .loadout(loadout);
-    let host = TestEntity::new(
-        HOST,
-        "Fixture_Host",
-        "libs/foundry/records/entities/spaceships/host.xml",
-    )
-    .vehicle("unavailable.xml", "")
-    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
-        "module", MODULE,
-    )]));
-    p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
-        .record(module.record())
-        .record(host.record())
-}
 
 pub(super) fn database(first: i32, second: i32, add_unresolved_capacity: bool) -> DataForgeBuilder {
     let grid = item(GRID, "Fixture_WordGrid").container(INVENTORY);
