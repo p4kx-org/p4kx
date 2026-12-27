@@ -241,16 +241,17 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     );
 
     let node = resolver.resolve(&masked)?;
-    assert_eq!(
-        cargo_mounts(&node),
-        0,
-        "the overrides and the dock boundary leave no mounts"
+    assert_eq!(cargo_mounts(&node), 0, "all cargo mounts are masked");
+    assert!(
+        node.loadout()
+            .iter()
+            .any(|entry| entry.path() == "bay/rail")
     );
     let effects = lock(&probe.effects);
-    let [first, repeated, default] = effects.as_slice() else {
-        return Err("two displaced entries and one declared default suppression".into());
+    let [first, second, third, default] = effects.as_slice() else {
+        return Err("three displaced entries and one declared default suppression".into());
     };
-    for (ordinal, effect, name) in [(0, first, "pad"), (1, repeated, "Pad")] {
+    for (ordinal, effect, name) in [(0, first, "pad"), (1, second, "Pad"), (3, third, "pAD")] {
         assert_eq!(
             effect.as_ref().map_err(String::as_str)?,
             &Effect::Override {
@@ -274,11 +275,11 @@ fn direct_masking_observes_only_the_used_record_override_and_empty_default_shado
     drop(effects);
 
     let control = resolver.resolve(&forge.record(CONTROL_RECORD).ok_or("control ship")?)?;
-    assert_eq!(cargo_mounts(&control), 3, "all unmasked mounts contribute");
+    assert_eq!(cargo_mounts(&control), 4, "all unmasked mounts contribute");
     assert_eq!(
         lock(&probe.effects).len(),
-        3,
-        "docked or unmasked ports introduce no effect receipt"
+        4,
+        "no effects for unmasked ports"
     );
     Ok(())
 }
@@ -365,6 +366,8 @@ fn database() -> Vec<u8> {
                 .loadout(TestLoadout::Manual(vec![
                     TestLoadoutEntry::reference("pad", GRID),
                     TestLoadoutEntry::reference("Pad", GRID),
+                    TestLoadoutEntry::reference("rail", INERT),
+                    TestLoadoutEntry::reference("pAD", GRID),
                 ]))
                 .record(),
         )

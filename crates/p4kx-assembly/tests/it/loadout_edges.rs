@@ -8,7 +8,7 @@ use std::error::Error;
 
 use p4kx_assembly::{
     Attachment, EntityNode, LoadoutError, LoadoutOrigin, LoadoutResolver, MAX_LOADOUT_DEPTH,
-    PortSource,
+    PortNode, PortSource,
 };
 use p4kx_dataforge::DataForge;
 use p4kx_testkit::{
@@ -318,7 +318,7 @@ fn nested_overrides_displace_all_defaults_only_at_the_named_ports() -> TestResul
     );
     assert_eq!(child(&turret, "gun")?.class_name(), "Laser");
     assert_eq!(
-        turret.ports().get(2).map(|port| port.attachment()),
+        turret.ports().get(2).map(PortNode::attachment),
         Some(&Attachment::Empty)
     );
     Ok(())
