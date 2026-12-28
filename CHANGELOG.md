@@ -10,6 +10,13 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-28
+
+### Fixed
+
+- A nested Loadout replaces every default entry on the ports it names, even when a port
+  occurs with several spellings. Explicitly cleared ports stay empty.
+
 ## [0.5.9] - 2026-12-27
 
 ### Fixed
