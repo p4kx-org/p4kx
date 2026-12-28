@@ -25,6 +25,27 @@ fn enabling_a_template_limit_only_caps_at_zero_for_an_explicit_zero() -> TestRes
 }
 
 #[test]
+fn proportional_limits_follow_the_bounded_other_axis() -> TestResult {
+    for widget in [
+        TestWidget::display("wide")
+            .max_width(TestDim::Fixed(20.0))
+            .max_height(TestDim::OfWidth(0.5)),
+        TestWidget::display("tall")
+            .max_height(TestDim::Fixed(10.0))
+            .max_width(TestDim::OfHeight(2.0)),
+    ] {
+        let widget = widget
+            .size(TestDim::Fixed(80.0), TestDim::Fixed(60.0))
+            .background(RED);
+        let image = render_with(&canvas(80.0, 60.0).widget(widget), tags())?;
+        assert!(red_at(&image, 19, 9));
+        assert!(empty_at(&image, 20, 5));
+        assert!(empty_at(&image, 5, 10));
+    }
+    Ok(())
+}
+
+#[test]
 fn styled_limits_use_their_own_units_and_switches() -> TestResult {
     let entry = TestStyleEntry::new("cap")
         .when(TestCondition::Tag(MARK_TAG))

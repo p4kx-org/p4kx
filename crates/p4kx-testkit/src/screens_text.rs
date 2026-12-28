@@ -20,6 +20,7 @@ pub const SCREEN_TEXT_STYLE: u128 = 0x93b0_2d6e_f1a7_48c4_a5e9_0c37_b8d1_6f42;
 pub const SCREEN_DEFAULT_STYLE: u128 = 0x6c1e_95a3_0d47_4b82_91fa_e3b8_5720_c4d6;
 
 const SCREEN_TEXT_TAG: u128 = 0xd2f4_7a18_6b93_4e0d_8c51_a9e3_f720_14b6;
+const PADDED_TAG: u128 = 0xd2f4_7a18_6b93_4e0d_8c51_a9e3_f720_14b7;
 const FONT_STYLES: &str = "libs/foundry/records/ui/buildingblocks/fontstyles/";
 const RED: TestColour = TestColour::Solid([255, 0, 0, 255]);
 const GREEN: TestColour = TestColour::Solid([0, 255, 0, 255]);
@@ -136,6 +137,10 @@ fn aligned(widget: TestWidget, horizontal: &'static str) -> TestWidget {
 }
 
 fn canvas() -> TestCanvas {
+    let padded = TestStyleEntry::new("padded")
+        .when(TestCondition::Tag(PADDED_TAG))
+        .set(TestModifier::Number("PaddingLeft", 10.0))
+        .set(TestModifier::Number("PaddingRight", 10.0));
     let styled = TestStyleEntry::new("styled")
         .when(TestCondition::Tag(SCREEN_TEXT_TAG))
         .set(TestModifier::FontSize(20.0))
@@ -161,7 +166,8 @@ fn canvas() -> TestCanvas {
         text("capped", "AA AA", (0.0, 0.0), (60.0, 10.0))
             .parent("column")
             .size(TestDim::Fixed(60.0), TestDim::Auto)
-            .max_width(TestDim::Fixed(20.0))
+            .max_width(TestDim::Fixed(40.0))
+            .tag(PADDED_TAG)
             .with("wordWrap", TestValue::Bool(true)),
         TestWidget::display("below")
             .parent("column")
@@ -186,7 +192,9 @@ fn canvas() -> TestCanvas {
     ]
     .into_iter()
     .fold(
-        TestCanvas::new(SCREEN_TEXT_CANVAS, "text_sample", 200.0, 100.0).embedded(styled),
+        TestCanvas::new(SCREEN_TEXT_CANVAS, "text_sample", 200.0, 100.0)
+            .embedded(styled)
+            .embedded(padded),
         TestCanvas::widget,
     )
 }
@@ -202,5 +210,6 @@ pub fn screens_text_sample() -> DataForgeBuilder {
         .record(font_style())
         .record(default_font_style())
         .record(tag_record(SCREEN_TEXT_TAG, "Styled"))
+        .record(tag_record(PADDED_TAG, "Padded"))
         .record(canvas().record())
 }
