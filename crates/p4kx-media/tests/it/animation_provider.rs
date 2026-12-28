@@ -22,6 +22,57 @@ const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const FLAGS: u32 = 0x8000_0023;
 
 #[test]
+fn loose_aim_exports_compact_timing_and_bone_tracks_beside_caf() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let animation = TestAnimation::new("pose", 24)
+        .additive()
+        .track(TestTrack::new(17).positions(&[(0, [0.0; 3]), (20, [1.0; 3])]));
+    let path = temporary.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("pose.caf", animation.caf()))
+        .entry(TestEntry::stored("pose.AIM", animation.aim()))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    let output = temporary.path().join("out");
+    let index = support::published(p4kx_media::export(&archive, &output, &options())?)?;
+    let rows = support::records(&output, &index, STREAM)?;
+    validate(&rows)?;
+    for (owner, length) in [(0, 48), (1, 16)] {
+        let (_, clip) = find(&rows, owner, "animation-clip", &[0])?;
+        assert_eq!(
+            clip.data
+                .pointer("/payload/metadata_bytes")
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(length)
+        );
+        assert_value(&clip.data, "/payload/timing/additive", &json!(true));
+        assert_value(&clip.data, "/payload/timing/frames_per_second", &json!(24));
+        assert_value(&clip.data, "/payload/timing/end_frame", &json!(20));
+        let (_, track) = find(&rows, owner, "animation-controller", &[0, 0])?;
+        assert_eq!(track.status, Status::Complete);
+    }
+    Ok(())
+}
+
+#[test]
+fn truncated_aim_timing_is_partial_without_fabricated_clips() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let aim = TestChunkFile::ivo()
+        .chunk(0x1BBC_4103, 0x901, [0; 15])
+        .bytes();
+    let archive = support::archive_with(temporary.path(), [TestEntry::stored("short.aim", aim)])?;
+    let output = temporary.path().join("out");
+    let index = support::published(p4kx_media::export(&archive, &output, &options())?)?;
+    let rows = support::records(&output, &index, STREAM)?;
+    validate(&rows)?;
+    let (_, entry) = find(&rows, 0, "animation-entry", &[])?;
+    assert_eq!(entry.status, Status::Partial);
+    assert!(find(&rows, 0, "animation-clip", &[0]).is_err());
+    Ok(())
+}
+
+#[test]
 fn animation_exports_raw_and_decoded_data_in_the_shared_contract() -> TestResult {
     let temporary = tempfile::tempdir()?;
     let animation = TestAnimation::new("demo.caf", 30)

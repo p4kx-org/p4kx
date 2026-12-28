@@ -18,6 +18,7 @@ const RECORDS: &[(&str, &str, usize)] = &[
     (wire::BINARY_TEXT, "binary-text", 1),
     (wire::LINK, "link", 2),
     (wire::NAMED_CAF, "named-caf", 2),
+    (wire::NAMED_AIM, "named-aim", 2),
     (wire::WILDCARD, "wildcard", 2),
     (wire::WILDCARD_EXPANSION, "wildcard-expansion", 2),
     (wire::WILDCARD_CANDIDATE, "wildcard-candidate", 3),

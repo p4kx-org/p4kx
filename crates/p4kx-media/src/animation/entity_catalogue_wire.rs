@@ -186,6 +186,10 @@ pub(super) enum Link {
     Database {
         source: usize,
     },
+    NamedAim {
+        source: usize,
+        filepath_parameter: Option<usize>,
+    },
     NamedCaf {
         source: usize,
         filepath_parameter: Option<usize>,

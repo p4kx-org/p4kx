@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use p4kx_extraction::Archive;
-use p4kx_testkit::{
-    ArchiveBuilder, TestAnimation, TestChunkFile, TestContainer, TestDba, TestEntry, TestTrack,
-};
+use p4kx_testkit::{ArchiveBuilder, TestAnimation, TestContainer, TestDba, TestEntry, TestTrack};
 
 use super::rows::{Family, Totals};
 use super::{TestResult, require};
@@ -34,8 +32,8 @@ pub(super) const EXPECTED: [Expected; 3] = [
     Expected {
         family: Family::Aim,
         entries: 1,
-        clips: 0,
-        keys: 0,
+        clips: 1,
+        keys: 2,
     },
 ];
 
@@ -57,6 +55,7 @@ pub(super) fn complete(path: &Path) -> TestResult<Archive> {
     let clip = TestAnimation::new("duplicate.caf", 30)
         .track(TestTrack::new(7).positions(&[(1, [0.0; 3]), (7, [1.0, 2.0, 3.0])]));
     let caf = clip.caf();
+    let aim = clip.aim();
     let dba = TestDba::new()
         .animation(clip.clone())
         .animation(clip)
@@ -65,13 +64,10 @@ pub(super) fn complete(path: &Path) -> TestResult<Archive> {
         .entry(TestEntry::stored("duplicate.caf", caf.as_slice()))
         .entry(TestEntry::stored("pair.dba", dba))
         .build();
-    let aim = TestChunkFile::ivo()
-        .chunk(0x0BAD_BEEF, 0x900, b"opaque")
-        .bytes();
     ArchiveBuilder::new()
         .entry(TestEntry::stored("duplicate.caf", caf))
         .entry(TestEntry::stored("nested.pak", nested))
-        .entry(TestEntry::stored("opaque.aim", aim))
+        .entry(TestEntry::stored("duplicate.aim", aim))
         .write_to(path)?;
     Ok(Archive::open(path)?)
 }

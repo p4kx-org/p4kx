@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::NamedCafSelector;
+use p4kx_extraction::NamedClipSelector;
 use p4kx_extraction::cryxml::{SourceAttribute, SourceDocument, SourceElement, SourceReadOptions};
 
 use super::wildcard_match::{Rule, Scope};
@@ -136,7 +136,7 @@ fn target<'source>(
             _ => Target::Reference(path),
         });
     }
-    if let Some(selector) = NamedCafSelector::new(name, authored) {
+    if let Some(selector) = NamedClipSelector::loose(name, authored) {
         let folder = match folder {
             Scope::Authored(path) => Some(path),
             _ => None,

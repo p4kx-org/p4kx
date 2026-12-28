@@ -194,7 +194,7 @@ fn expected_target(name: &str, path: &str, folder: Option<&str>) -> Option<Expec
     if pattern(name, path) {
         return wildcard_target(name, path, folder).map(Expected::Wildcard);
     }
-    if !extension.eq_ignore_ascii_case("caf") {
+    if !(extension.eq_ignore_ascii_case("caf") || extension.eq_ignore_ascii_case("aim")) {
         return None;
     }
     let root = path.split_once(['/', '\\']).map(|(root, _)| root);
@@ -232,6 +232,7 @@ fn wildcard_target(name: &str, path: &str, folder: Option<&str>) -> Option<Wildc
     }
     let family = match extension.to_ascii_lowercase().as_str() {
         "caf" => Family::Caf,
+        "aim" => Family::Aim,
         "bspace" => Family::BlendSpace,
         "comb" => Family::CombinedSpace,
         _ => return None,

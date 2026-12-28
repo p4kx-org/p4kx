@@ -4,13 +4,14 @@
 use std::error::Error;
 
 use p4kx_extraction::SourceUseRole;
-use p4kx_extraction::chunks::ChunkFile;
+use p4kx_extraction::chunks::{ChunkFile, ivo};
 use p4kx_extraction::model::{AnimationError, AnimationSource};
 
 use super::image_projection;
 use super::origin::{self as proof, AnimationOrigins};
 use super::payload::{self as wire, AnimationPayload, Entry, EntryLayout, Family};
 use super::skeleton_selection::{self, SelectedSkeleton};
+use crate::origin_contributions::OriginContributions;
 use crate::{
     Capability, FieldGroup, MediaError, MediaIssue, MediaKind, MediaWriter, Projection, Provider,
     Severity, SourceContext, Status, Subresource, required_reader,
@@ -27,13 +28,17 @@ impl Provider for AnimationProvider {
         let mut capability = Capability::new(
             MediaKind::Animation,
             "p4kx.animation.source",
-            "1.12.0",
+            "1.13.0",
             "Exact animation and image Entry bytes with positioned source data and separate decoded sample chunks.",
         );
         capability.field_groups = vec![
             FieldGroup::new(
                 "chunk-table",
                 "Every original chunk type, version and source extent.",
+            ),
+            FieldGroup::new(
+                "aim-clips",
+                "Compact loose AIM metadata and decoded controller samples.",
             ),
             FieldGroup::new(
                 "caf-and-dba-clips",
@@ -45,7 +50,7 @@ impl Provider for AnimationProvider {
             ),
             FieldGroup::new_with_unsupported_projection(
                 "aim-pose-semantics",
-                "AIM retains original bytes and chunk table without interpreting poses.",
+                "AIM controller samples retain their stored values without directional pose synthesis.",
             ),
             FieldGroup::new(
                 "animation-images",
@@ -114,9 +119,13 @@ pub(super) fn project_with<B: AsRef<[u8]>>(
         }
     };
     super::projection::table(&file, &origins, writer)?;
+    if matches!(family, Family::Aim) && !recognized_aim(&file) {
+        entry(family, Some(&file), None, size, &origins, writer)?;
+        return Ok(Projection::Written);
+    }
     let skeleton = match family {
-        Family::Caf | Family::Dba => skeleton_selection::selected(context, writer)?,
-        Family::Aim | Family::CafImage | Family::DirectionalBlendImage => None,
+        Family::Caf | Family::Dba | Family::Aim => skeleton_selection::selected(context, writer)?,
+        Family::CafImage | Family::DirectionalBlendImage => None,
     };
     if let Some(skeleton) = skeleton {
         skeleton.write(&origins, writer)?;
@@ -129,14 +138,7 @@ pub(super) fn project_with<B: AsRef<[u8]>>(
         (None, Some(cause)) => Some(cause as &dyn Error),
         (None, None) => None,
     };
-    entry(
-        family,
-        Some(file.chunks().len()),
-        issue,
-        size,
-        &origins,
-        writer,
-    )?;
+    entry(family, Some(&file), issue, size, &origins, writer)?;
     Ok(Projection::Written)
 }
 
@@ -148,20 +150,28 @@ fn clips(
     skeleton: Option<&SelectedSkeleton>,
     writer: &mut MediaWriter<'_>,
 ) -> Result<Option<AnimationError>, MediaError> {
-    match family {
-        Family::Aim | Family::CafImage | Family::DirectionalBlendImage => {}
-        Family::Caf => match AnimationSource::read_caf(name, file) {
-            Ok(clip) => super::projection::clip(file, clip, origins, skeleton, writer)?,
-            Err(error) => return Ok(Some(error)),
-        },
+    let source = match family {
+        Family::CafImage | Family::DirectionalBlendImage => return Ok(None),
+        Family::Caf => AnimationSource::read_caf(name, file),
+        Family::Aim => AnimationSource::read_aim(name, file),
         Family::Dba => return super::dba_projection::clips(name, file, origins, skeleton, writer),
+    };
+    match source {
+        Ok(clip) => {
+            super::projection::clip(file, clip, origins, skeleton, writer)?;
+            Ok(None)
+        }
+        Err(error) => Ok(Some(error)),
     }
-    Ok(None)
+}
+
+fn recognized_aim(file: &ChunkFile<&[u8]>) -> bool {
+    file.chunks_of(ivo::SKELETON).next().is_some() || file.chunks_of(ivo::BSHAPES).next().is_some()
 }
 
 fn entry(
     family: Family,
-    chunk_count: Option<usize>,
+    file: Option<&ChunkFile<&[u8]>>,
     failure: Option<&dyn Error>,
     size: u64,
     origins: &AnimationOrigins<'_>,
@@ -188,25 +198,14 @@ fn entry(
     } else {
         Status::Complete
     };
-    let layout = match (chunk_count, family) {
+    let chunk_count = file.map(|file| file.chunks().len());
+    let layout = match (file, family) {
         (None, _) => EntryLayout::InvalidContainer,
-        (Some(_), Family::Aim) => EntryLayout::OpaqueAim,
+        (Some(file), Family::Aim) if !recognized_aim(file) => EntryLayout::OpaqueAim,
         (Some(_), Family::CafImage | Family::DirectionalBlendImage) => EntryLayout::ImageIndex,
         (Some(_), _) => EntryLayout::ClipInventory,
     };
-    let layout_source = if chunk_count.is_some() {
-        let mut layout = writer.capture_origins();
-        layout.include_original(&extension)?;
-        layout.include_original(&origins.payload(
-            0..4,
-            "containerSignature",
-            SourceUseRole::Selector,
-            writer,
-        )?)?;
-        layout.finish()
-    } else {
-        origins.unknown()
-    };
+    let layout_source = layout_origin(file, family, &extension, origins, writer)?;
     proof::at(&mut prepared, "/data/payload/layout", layout_source, writer)?;
     let count = if chunk_count.is_some() {
         origins.payload(8..12, "chunkCount", SourceUseRole::Payload, writer)?
@@ -225,6 +224,35 @@ fn entry(
         }),
         &issues,
     )
+}
+
+fn layout_origin(
+    file: Option<&ChunkFile<&[u8]>>,
+    family: Family,
+    extension: &OriginContributions,
+    origins: &AnimationOrigins<'_>,
+    writer: &MediaWriter<'_>,
+) -> Result<OriginContributions, MediaError> {
+    let Some(file) = file else {
+        return Ok(origins.unknown());
+    };
+    let mut layout = writer.capture_origins();
+    layout.include_original(extension)?;
+    layout.include_original(&origins.payload(
+        0..4,
+        "containerSignature",
+        SourceUseRole::Selector,
+        writer,
+    )?)?;
+    if matches!(family, Family::Aim) && !file.chunks().is_empty() {
+        layout.include_original(&origins.payload(
+            file.table_range(),
+            "chunkExtentTable",
+            SourceUseRole::Selector,
+            writer,
+        )?)?;
+    }
+    Ok(layout.finish())
 }
 
 fn structure_issue(

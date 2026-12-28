@@ -9,20 +9,20 @@ nested Archive traversal and atomic publication follow the [media export contrac
 | --- | --- | --- |
 | `animation-entry` | none | Filename family, disposition and chunk count |
 | `animation-chunk` | original chunk table ordinal | Numeric type, known type name, layout version, byte order, nullable chunk ID and Entry-relative extent |
-| `animation-clip` | original clip ordinal, zero for CAF | Original 44 or 48 metadata bytes, full flag word, interpreted timing, physical ranges and DBA name |
+| `animation-clip` | original clip ordinal, zero for CAF and AIM | Original 16, 44 or 48 metadata bytes, full flag word, interpreted timing, physical ranges and DBA name |
 | `animation-controller` | clip ordinal, controller ordinal | Original ID and both 12-byte channel declarations, with independent sample outcomes |
 | `animation-dba-metadata` | original clip ordinal | Uncovered DBA metadata and name with explicitly unavailable controller data |
 | `animation-image-index` | original chunk table ordinal | Global image extent and layout disposition with the CAF prefix, record count and trailer when proved |
 | `animation-image-record` | original chunk table ordinal, original record ordinal | Physical CAF record and path field ranges, original path text or lexical error, and the independent loose Entry lookup |
 | `animation-image-directional-path` | original chunk table ordinal, observed path ordinal | Count-reconciled fixed-width AIM path field with the exact source span and independent loose Entry lookup |
 
-Both clip and uncovered metadata rows keep the exact record length. DBA metadata
+Both clip and uncovered metadata rows keep the exact record length. Loose AIM uses 16 bytes. DBA metadata
 version 0x901 uses 44 bytes. DBA 0x902 and loose CAF 0x901 use 48. See the
 [record offsets](model-animations.md#clip-metadata) for the location of the end frame.
 
 All ranges are half-open and relative to the original retained Entry. IVO chunk extents come
 from the validated directory and may include padding. Metadata and controller tables
-must fit in their own chunks. CAF and DBA key offsets may reach a shared pool beyond
+must fit in their own chunks. CAF, AIM and DBA key offsets may reach a shared pool beyond
 the data chunk. The name interval includes the original
 NUL byte. Invalid UTF-8 leaves its text view null while the raw name remains recoverable.
 Duplicate or empty controller rows retain their own physical ordinals.
@@ -43,7 +43,8 @@ The original packed descriptor word has the time encoding in its low byte. Addit
 marks the stored clip semantics. The default inventory describes source clips independently.
 Additive composition is outside this export.
 
-AIM keeps its raw bytes and chunk table with the `opaque-aim` disposition. An invalid container,
+The animation provider 1.13.0 reads the compact timing and controller chunks of a loose AIM.
+An AIM with neither recognised chunk stays `opaque-aim`. A partial pair, an invalid container,
 malformed clip or unreadable declared channel produces an explicit issue. A readable sibling
 channel and subsequent structurally identifiable clips remain in a diagnostic generation.
 `--diagnostic` preserves those rows without replacing a complete index. The provider processes
@@ -168,7 +169,7 @@ header budget refusals. [Acceptance evidence](https://github.com/p4kx-org/p4kx/i
 | PTU `13201184` | DBA | 546 | 1,115 | 15,921 | 72,882,184 |
 | PTU `13201184` | AIM | 551 | 1,107 | 0 | 0 |
 
-The AIM census verifies the physical Entry and chunk inventory. Each nonzero key count
+The AIM rows in this census predate clip decoding and count physical Entries and chunks only. Each nonzero key count
 agrees independently with the original declaration and the decoded stream.
 
 The separate global-image export replay selects the two original root image families and
@@ -189,7 +190,7 @@ cargo test --locked -p p4kx-media --test real_archive global_animation_image_exp
 ## Optional skeleton bindings
 
 `p4kx media export Data.p4k --kind animation --animation-skeleton Data/Objects/Rig.chr --out export`
-requests one exact relative Entry path in each selected CAF or DBA's immediately owning
+requests one exact relative Entry path in each selected CAF, AIM or DBA's immediately owning
 Archive. The lookup uses the Archive's normal path matching and keeps physical duplicates
 ambiguous. A nested Archive resolves the same path independently. The command reads an
 include-filtered dependency when it proves one usable candidate. Explicit exclusions keep the
@@ -222,9 +223,9 @@ DataForge and animation inputs follow the ordinary Media filters. Use a fresh ou
 `--conflict overwrite` for a different entity after a complete export.
 
 The entity catalogue, rig, parameter and source-link rows preserve the resolved Loadout order,
-each original parameter occurrence and the outcome of each independent lookup. A concrete CAF
+each original parameter occurrence and the outcome of each independent lookup. A concrete CAF or AIM
 may use a previous same-list folder selector. A folder links independently observed physical
-CAF and DBA candidates in Archive order. Named DBA selectors do not depend on the ordering of
+CAF, AIM and DBA candidates in Archive order. Named DBA selectors do not depend on the ordering of
 loose CAF clips. Unexpanded rules remain visible as authored declarations. Filtered physical
 inputs keep their identities and selection status without byte-derived fields.
 

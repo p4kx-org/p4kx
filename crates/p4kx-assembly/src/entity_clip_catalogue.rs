@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use p4kx_extraction::animation_headers::{AnimationHeaderError, AnimationSourceHeaders};
-use p4kx_extraction::{Entry, NamedCafSelector, archive_animation_path};
+use p4kx_extraction::{Entry, NamedClipSelector, archive_animation_path};
 
 use crate::entity_rig_catalogue::{
     ArchiveRigInputs, RigEntry, discover_entity_rigs_using, read_rig_entry,
@@ -66,7 +66,7 @@ pub struct ClipSourceLink {
 pub enum ClipSourceSelection {
     /// Archive candidates below an authored folder. This does not evaluate wildcard directives.
     Folder {
-        /// Physical CAF and DBA source rows below the folder, including partial reads.
+        /// Physical CAF, AIM and DBA source rows below the folder, including partial reads.
         sources: Arc<[usize]>,
     },
     /// The authored folder has no matching Archive directory.
@@ -80,6 +80,15 @@ pub enum ClipSourceSelection {
     DatabaseUnavailable {
         /// Why no physical source can be selected.
         reason: ClipDatabaseUnavailable,
+    },
+    /// A loose AIM registration and its physical selection.
+    NamedAim {
+        /// Preceding folder used by a relative path.
+        filepath_parameter: Option<usize>,
+        /// Normalized full archive path when the selector is usable.
+        archive_path: Option<String>,
+        /// Selected physical source or its diagnostic.
+        target: NamedCafTarget,
     },
     /// A concrete CAF alias and its physical selection, even when the file could not be located.
     NamedCaf {
@@ -213,9 +222,9 @@ impl Inventory<'_, '_> {
                 self.folder(&row.path, inputs)?
             } else if row.name.eq_ignore_ascii_case("$TracksDatabase") {
                 self.database(&row.path, inputs)?
-            } else if let Some(caf) = NamedCafSelector::new(&row.name, &row.path) {
-                self.named_caf(
-                    caf,
+            } else if let Some(clip) = NamedClipSelector::loose(&row.name, &row.path) {
+                self.named_clip(
+                    clip,
                     folder.filter(|(_, scope)| scope.list == row.list),
                     inputs,
                 )?
@@ -230,9 +239,9 @@ impl Inventory<'_, '_> {
         Ok(links)
     }
 
-    fn named_caf<I: RigInputs>(
+    fn named_clip<I: RigInputs>(
         &mut self,
-        selector: NamedCafSelector<'_>,
+        selector: NamedClipSelector<'_>,
         folder: Option<(usize, &RigParameter)>,
         inputs: &mut I,
     ) -> Result<ClipSourceSelection, I::Error> {
@@ -252,10 +261,19 @@ impl Inventory<'_, '_> {
         } else {
             NamedCafTarget::InvalidPath
         };
-        Ok(ClipSourceSelection::NamedCaf {
-            filepath_parameter: scope.map(|(parameter, _)| parameter),
-            archive_path,
-            target,
+        let filepath_parameter = scope.map(|(parameter, _)| parameter);
+        Ok(if selector.is_aim() {
+            ClipSourceSelection::NamedAim {
+                filepath_parameter,
+                archive_path,
+                target,
+            }
+        } else {
+            ClipSourceSelection::NamedCaf {
+                filepath_parameter,
+                archive_path,
+                target,
+            }
         })
     }
 
@@ -341,7 +359,7 @@ impl PhysicalSources {
 }
 
 fn is_animation_file(path: &str) -> bool {
-    has_extension(path, "caf") || has_extension(path, "dba")
+    has_extension(path, "caf") || has_extension(path, "aim") || has_extension(path, "dba")
 }
 
 fn has_extension(path: &str, wanted: &str) -> bool {

@@ -45,30 +45,47 @@ pub fn animation_bank_path_crc32(path: &str) -> Option<u32> {
     Some(hash.finalize())
 }
 
-/// A concrete `AnimationList` CAF alias with its original path spelling.
+/// A CAF selector with the original CAF-only constructor.
+pub type NamedCafSelector<'a> = NamedClipSelector<'a>;
+
+/// A concrete loose clip alias with its original path spelling.
 #[derive(Debug, Clone, Copy)]
-pub struct NamedCafSelector<'a> {
+pub struct NamedClipSelector<'a> {
     path: &'a str,
     rooted: bool,
+    aim: bool,
 }
 
-impl<'a> NamedCafSelector<'a> {
+impl<'a> NamedClipSelector<'a> {
     /// Identifies a concrete CAF alias without expanding wildcards or directives.
     #[must_use]
     pub fn new(name: &str, path: &'a str) -> Option<Self> {
+        Self::loose(name, path).filter(|selector| !selector.is_aim())
+    }
+
+    /// Identifies a concrete CAF or AIM registration.
+    #[must_use]
+    pub fn loose(name: &str, path: &'a str) -> Option<Self> {
         let (_, extension) = path.rsplit_once('.')?;
+        let aim = extension.eq_ignore_ascii_case("aim");
         if name.is_empty()
             || name.starts_with(['#', '$'])
             || name.contains(['*', '?'])
             || path.contains(['*', '?'])
-            || !extension.eq_ignore_ascii_case("caf")
+            || !(aim || extension.eq_ignore_ascii_case("caf"))
         {
             return None;
         }
         let rooted = path.split_once(['/', '\\']).is_some_and(|(first, _)| {
             first.eq_ignore_ascii_case("animations") || first.eq_ignore_ascii_case("data")
         });
-        Some(Self { path, rooted })
+        Some(Self { path, rooted, aim })
+    }
+
+    /// Returns whether this alias names a loose AIM.
+    #[must_use]
+    pub const fn is_aim(self) -> bool {
+        self.aim
     }
 
     /// Whether resolution uses the preceding folder of this `AnimationList`.

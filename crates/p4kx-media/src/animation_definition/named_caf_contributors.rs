@@ -38,6 +38,16 @@ pub(super) fn observe(
             .entries()
             .get(entry.entry_index)
             .ok_or_else(origin_error::foreign)?;
+        let entry = entry.entry_index;
+        let (kind, target) = if physical
+            .path()
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("aim"))
+        {
+            (AliasKind::NamedAim, Target::Aim { entry })
+        } else {
+            (AliasKind::NamedCaf, Target::Caf { entry })
+        };
         let target_proof = origins::physical_path(directory, physical, writer)?;
         let mut proof = writer.capture_origins();
         proof.include_original(selector)?;
@@ -49,11 +59,9 @@ pub(super) fn observe(
                     indices,
                 },
                 ordinal: ordinal as u64,
-                kind: AliasKind::NamedCaf,
+                kind,
                 name,
-                target: Target::Caf {
-                    entry: entry.entry_index,
-                },
+                target,
                 origins: AliasProofs {
                     occurrence: &proof.finish(),
                     name: name_proof,

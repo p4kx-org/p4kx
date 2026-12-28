@@ -83,7 +83,7 @@ pub(crate) struct MediaExportArgs {
     /// Converts this zero-based DDS mip to PNG or OpenEXR, according to the source encoding.
     #[arg(long, value_name = "MIP")]
     pub(crate) texture_mip: Option<u32>,
-    /// Exact skeleton Entry path within each selected CAF or DBA's owning Archive.
+    /// Exact skeleton Entry path within each selected CAF, AIM or DBA's owning Archive.
     #[arg(long = "animation-skeleton", value_name = "ENTRY")]
     pub(crate) animation_skeleton: Option<String>,
     /// Selects a root Archive Entity by class, GUID or Record path.
