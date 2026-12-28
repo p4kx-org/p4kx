@@ -6,6 +6,91 @@ use crate::bone_extend::rotate;
 use crate::{AimDefinition, AimError, AimFrame, AimMotion, AimPose, AimTarget, BoneTransform};
 use p4kx_testkit::aim::tracking_parameters;
 
+#[test]
+fn aim_binds_both_hands_after_unrelated_and_duplicate_limb_entries() -> TestResult {
+    use std::fmt::Write as _;
+
+    let mut skeleton = bones().to_vec();
+    skeleton.last_mut().ok_or("tip")?.parent = Some(0);
+    let mut joints = String::new();
+    for side in ["left", "right"] {
+        for name in ["shoulder", "arm", "elbow", "hand", "goal", "weight"] {
+            let [mut bone, _] = bones();
+            bone.name = format!("{side}_{name}");
+            bone.controller_id = u32::try_from(skeleton.len())? + 1;
+            bone.parent = Some(match name {
+                "shoulder" | "goal" | "weight" => 1,
+                _ => skeleton.len() - 1,
+            });
+            write!(
+                joints,
+                r#"<Joint JointName="{}" Rotation="Override" Position="Override"/>"#,
+                bone.name
+            )?;
+            skeleton.push(bone);
+        }
+    }
+    let limbs = r#"<LimbIK_Definition>
+        <IK Solver="IK1P" Root="other" EndEffector="none" IKTarget="none"/>
+        <IK Solver="IK1P" Root="left_shoulder" EndEffector="left_hand" IKTarget="left_goal"/>
+        <IK Solver="IK1P" Root="left_shoulder" EndEffector="left_hand" IKTarget="left_goal"/>
+        <IK Solver="IK1P" Root="right_shoulder" EndEffector="right_hand" IKTarget="right_goal"/>
+        <IK Solver="3BAS" Root="left_shoulder" EndEffector="left_hand" Handle="other"/>
+        <IK Solver="3BAS" Root="left_shoulder" EndEffector="left_hand" Handle="L"/>
+        <IK Solver="3BAS" Root="right_shoulder" EndEffector="right_hand" Handle="R"/>
+    </LimbIK_Definition>
+    <Animation_Driven_IK_Targets>
+        <ADIKTarget Handle="L" Target="left_goal" Weight="left_weight"/>
+        <ADIKTarget Handle="R" Target="right_goal" Weight="right_weight"/>
+    </Animation_Driven_IK_Targets>"#;
+    let xml = tracking_parameters()
+        .replace("</JointList>", &format!("{joints}</JointList>"))
+        .replace("</IK_Definition>", &format!("{limbs}</IK_Definition>"));
+    let definition = AimDefinition::read(xml.as_bytes(), &skeleton).ok_or("parameters")?;
+    let rig = definition.rig.ok_or("rig")?;
+    let [left, right] = rig.arms.as_slice() else {
+        return Err("both hands expected".into());
+    };
+    assert_eq!(left.weight.controller, 8);
+    assert_eq!(right.weight.controller, 14);
+    Ok(())
+}
+
+#[test]
+fn aim_subframe_damping_tracks_a_fast_turn_within_one_frame() -> TestResult {
+    let pose = fixture()?;
+    let mut walk = walking();
+    walk.end_frame = 30;
+    let mut target = AimTarget::new([0.0, 0.01, 0.0], Some([-10.0, 0.01, 0.0]));
+    target.smooth_ms = 1;
+    let mut frame = AimFrame::new(&pose, Some(&walk))?;
+    frame.update(&pose, Some(&walk), AimMotion::Tracking(target), 1.0)?;
+    let [yaw, _] = frame.sample().0.degrees();
+    assert!(yaw > 88.0, "{yaw}");
+    Ok(())
+}
+
+#[test]
+fn aim_damping_transitions_between_distinct_rear_poses() -> TestResult {
+    let pose = fixture()?;
+    let walk = walking();
+    let mut target = AimTarget::new([-0.01, -10.0, 0.0], Some([1.0, -10.0, 0.0]));
+    target.smooth_ms = 200;
+    let mut frame = AimFrame::new(&pose, Some(&walk))?;
+    let mut previous = 180.0;
+    for at in [0.0, 1.0, 2.0] {
+        frame.update(&pose, Some(&walk), AimMotion::Tracking(target), at)?;
+        let [yaw, _] = frame.sample().0.degrees();
+        assert!(
+            yaw < previous && previous - yaw < 60.0,
+            "{previous} to {yaw}"
+        );
+        previous = yaw;
+    }
+    assert!(previous < 150.0);
+    Ok(())
+}
+
 fn fixture() -> Result<AimPose, Box<dyn std::error::Error>> {
     let [mut root, mut tip] = bones();
     root.relative = BoneTransform::IDENTITY;

@@ -39,15 +39,20 @@ fn dot([x, y, z]: Vector, [other_x, other_y, other_z]: Vector) -> f32 {
         .clamp(-1.0, 1.0)
 }
 
+fn perpendicular([x, y, z]: Vector) -> Option<Vector> {
+    direction(if x.abs() > z.abs() {
+        [-y, x, 0.0]
+    } else {
+        [0.0, -z, y]
+    })
+}
+
 fn arc([x, y, z]: Vector, [other_x, other_y, other_z]: Vector) -> Option<Rotation> {
     let scalar = 1.0 + dot([x, y, z], [other_x, other_y, other_z]);
     if scalar < f32::EPSILON {
         // Opposite directions have no preferred turn axis.
-        return unit(if x.abs() > z.abs() {
-            [-y, x, 0.0, 0.0]
-        } else {
-            [0.0, -z, y, 0.0]
-        });
+        let [axis_x, axis_y, axis_z] = perpendicular([x, y, z])?;
+        return Some([axis_x, axis_y, axis_z, 0.0]);
     }
     unit([
         y.mul_add(other_z, -z * other_y),
@@ -211,16 +216,59 @@ impl Layer<'_> {
                 if length(difference(goal, tip)) <= HAND_TOLERANCE {
                     return self.orient(arm, slerp(hand.rotation, target.rotation, weight));
                 }
-                let chain = arm.hand.get(..=at)?;
-                let pivot = self.world(chain)?.translation;
-                if let Some(from) = direction(difference(tip, pivot))
-                    && let Some(to) = direction(difference(goal, pivot))
-                {
-                    self.turn(chain, arc(from, to)?)?;
-                }
+                self.point(arm.hand.get(..=at)?, tip, goal)?;
             }
         }
+        self.bend(&arm.hand, goal)?;
         self.orient(arm, slerp(hand.rotation, target.rotation, weight))
+    }
+
+    // Collinear contractions give no turn axis to coordinate descent.
+    fn bend(&mut self, chain: &[Link], goal: Vector) -> Option<()> {
+        let (_, elbow_chain) = chain.split_last()?;
+        let (_, upper_chain) = elbow_chain.split_last()?;
+        let upper = self.world(upper_chain)?;
+        let elbow = self.world(elbow_chain)?.translation;
+        let tip = self.world(chain)?.translation;
+        let arm = difference(elbow, upper.translation);
+        let reach = difference(goal, upper.translation);
+        let distance = length(reach);
+        let first = length(arm);
+        let second = length(difference(tip, elbow));
+        if distance < (first - second).abs() || distance > first + second {
+            return Some(());
+        }
+        let (Some(axis), Some(from)) = (direction(reach), direction(arm)) else {
+            return Some(());
+        };
+        let projection = dot(from, axis);
+        let pole = difference(from, axis.map(|v| v * projection));
+        let bend_axis = if length(pole) > MIN_ANGLE {
+            direction(pole)?
+        } else {
+            let local = rotate(inverse(upper.rotation), axis);
+            rotate(upper.rotation, perpendicular(local)?)
+        };
+        let cosine = (((-second).mul_add(second, first.mul_add(first, distance * distance)))
+            / (2.0 * first * distance))
+            .clamp(-1.0, 1.0);
+        let sine = (-cosine).mul_add(cosine, 1.0).sqrt();
+        let mut wanted = axis.map(|v| v * cosine);
+        for (value, offset) in wanted.iter_mut().zip(bend_axis) {
+            *value = sine.mul_add(offset, *value);
+        }
+        self.turn(upper_chain, arc(from, wanted)?)?;
+        self.point(elbow_chain, self.world(chain)?.translation, goal)
+    }
+
+    fn point(&mut self, chain: &[Link], tip: Vector, goal: Vector) -> Option<()> {
+        let pivot = self.world(chain)?.translation;
+        if let Some(from) = direction(difference(tip, pivot))
+            && let Some(to) = direction(difference(goal, pivot))
+        {
+            self.turn(chain, arc(from, to)?)?;
+        }
+        Some(())
     }
 
     fn orient(&mut self, arm: &Arm, rotation: Rotation) -> Option<()> {
@@ -303,6 +351,14 @@ mod tests {
         layer.arm(&arm).ok_or("zero weight")?;
         assert_eq!(layer.world(&arm.hand), Some(before));
         arm.weight.bind.translation = [1.0, 0.0, 0.0];
+        arm.target.first_mut().ok_or("target")?.bind.translation = [2.5, 0.0, 0.0];
+        layer.arm(&arm).ok_or("retract")?;
+        let [x, y, z] = layer.world(&arm.hand).ok_or("wrist")?.translation;
+        assert!((x - 2.5).abs() < 1e-5 && y.abs() < 1e-5 && z.abs() < 1e-5);
+        for track in &mut *layer.tracks {
+            track.rotations = Some(single(BoneTransform::IDENTITY.rotation));
+        }
+        arm.target.first_mut().ok_or("target")?.bind.translation = [2.0, 1.0, 0.0];
         layer.arm(&arm).ok_or("solve")?;
         let hand = layer.world(&arm.hand).ok_or("hand")?;
         let [x, y, z] = hand.translation;

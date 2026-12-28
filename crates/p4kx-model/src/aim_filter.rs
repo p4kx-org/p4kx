@@ -22,7 +22,8 @@ impl Filter {
         let x = frequency * dt;
         // Cubic approximation of exp(-x) for a critically damped spring.
         let decay = 1.0 / 0.235_f32.mul_add(x, 0.48).mul_add(x, 1.0).mul_add(x, 1.0);
-        let limit = MAX_SPEED * time;
+        // Sub-frame damping times must still allow one source step of movement.
+        let limit = MAX_SPEED * time.max(dt);
         let [yaw, pitch] = goal.degrees();
         let [horizontal, vertical] = &mut self.angles;
         let [turn, tilt] = &mut self.rates;
@@ -32,20 +33,13 @@ impl Filter {
             *rate = (-frequency).mul_add(shift, *rate) * decay;
             *value = (error + shift).mul_add(decay, *value - error);
         };
-        let difference = wrap(*horizontal - yaw);
+        // Left and right limits are distinct body poses, even behind the actor.
+        let difference = *horizontal - yaw;
         advance(horizontal, turn, difference);
-        *horizontal = wrap(*horizontal);
+        *horizontal = horizontal.clamp(-180.0, 180.0);
         let difference = *vertical - pitch;
         advance(vertical, tilt, difference);
         *vertical = vertical.clamp(-90.0, 90.0);
-    }
-}
-
-fn wrap(angle: f32) -> f32 {
-    if angle.abs() <= 180.0 {
-        angle
-    } else {
-        (angle + 180.0).rem_euclid(360.0) - 180.0
     }
 }
 

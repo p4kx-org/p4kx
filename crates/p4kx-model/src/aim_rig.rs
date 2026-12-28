@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -89,24 +89,8 @@ impl Skeleton<'_> {
         Some(chain)
     }
 
-    fn arm<'a, E: XmlElement<'a>>(&self, entry: E, limbs: E, driven: E) -> Option<Arm> {
-        let target_name = entry.attribute("IKTarget")?;
-        let root = entry.attribute("Root")?;
-        let end = entry.attribute("EndEffector")?;
-        let solver = limbs.children().find(|ik| {
-            ik.name() == "IK"
-                && ik.attribute("Solver") == Some("3BAS")
-                && ik.attribute("Root") == Some(root)
-                && ik.attribute("EndEffector") == Some(end)
-                && ik.attribute("EndEffectorChild").is_none()
-        })?;
-        let handle = solver.attribute("Handle")?;
-        let binding = driven.children().find(|node| {
-            node.name() == "ADIKTarget"
-                && node.attribute("Handle") == Some(handle)
-                && node.attribute("Target") == Some(target_name)
-        })?;
-        let weight = self.link(unique_bone(self.bones, binding.attribute("Weight")?)?);
+    fn arm(&self, [root, end, target_name]: [&str; 3], weight: &str) -> Option<Arm> {
+        let weight = self.link(unique_bone(self.bones, weight)?);
         self.joints.get(weight.slot?)?.position?;
         let target = self.path(target_name)?;
         self.joints.get(target.last()?.slot?)?.position?;
@@ -132,21 +116,57 @@ impl Skeleton<'_> {
     fn arms<'a, E: XmlElement<'a>>(&self, ik: E) -> Option<Vec<Arm>> {
         let limbs = child(ik, "LimbIK_Definition")?;
         let driven = child(ik, "Animation_Driven_IK_Targets")?;
-        let mut arms = Vec::new();
+        let mut weights = bindings(limbs, driven);
         let mut used = HashSet::new();
-        for entry in limbs
-            .children()
-            .filter(|node| node.name() == "IK" && node.attribute("Solver") == Some("IK1P"))
-            .take(2)
-        {
-            if let Some(arm) = self.arm(entry, limbs, driven)
-                && used.insert(arm.hand.last()?.controller)
-            {
-                arms.push(arm);
-            }
-        }
-        Some(arms)
+        Some(
+            limbs
+                .children()
+                .filter(|node| node.name() == "IK" && node.attribute("Solver") == Some("IK1P"))
+                .filter_map(|entry| {
+                    let key = [
+                        entry.attribute("Root")?,
+                        entry.attribute("EndEffector")?,
+                        entry.attribute("IKTarget")?,
+                    ];
+                    self.arm(key, weights.remove(&key)?)
+                })
+                .filter(|arm| {
+                    arm.hand
+                        .last()
+                        .is_some_and(|joint| used.insert(joint.controller))
+                })
+                .take(2)
+                .collect(),
+        )
     }
+}
+
+fn bindings<'a, E: XmlElement<'a>>(limbs: E, driven: E) -> HashMap<[&'a str; 3], &'a str> {
+    let solvers: HashMap<_, _> = limbs
+        .children()
+        .filter(|node| {
+            node.name() == "IK"
+                && node.attribute("Solver") == Some("3BAS")
+                && node.attribute("EndEffectorChild").is_none()
+        })
+        .filter_map(|node| {
+            Some((
+                node.attribute("Handle")?,
+                (node.attribute("Root")?, node.attribute("EndEffector")?),
+            ))
+        })
+        .collect();
+    driven
+        .children()
+        .filter(|node| node.name() == "ADIKTarget")
+        .filter_map(|entry| {
+            let &(root, end) = solvers.get(entry.attribute("Handle")?)?;
+            Some((
+                [root, end, entry.attribute("Target")?],
+                entry.attribute("Weight")?,
+            ))
+        })
+        .collect()
 }
 
 impl Rig {

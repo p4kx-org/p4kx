@@ -102,11 +102,13 @@ graph, weapon offsets, inertia, contacts or camera state. The exported motion is
 baked result in model space. It cannot respond to a new target after export.
 
 1. With `--aim-smooth-ms 200`, initialise the two angles at frame zero with zero
-   angular velocity. Follow the shortest yaw path and damp yaw and pitch separately
-   with a critically damped spring. Limit the input error to the damping time in
-   seconds times 3600 degrees per second. Advance on the source frame clock. Preview
-   subframes use a temporary step. Seeking backwards or changing the path replays
-   from frame zero, so the result does not depend on the display refresh rate.
+   angular velocity. Damp yaw and pitch separately with a critically damped spring.
+   The left and right limits of the grid can contain distinct poses. Move through
+   the grid when crossing behind the actor. Limit the input error to 3600 degrees
+   per second times the longer of the damping time and the current time step.
+   Advance on the source frame clock. Preview subframes use a temporary step.
+   Seeking backwards or changing the path replays from frame zero, so the result
+   does not depend on the display refresh rate.
 2. Sample the directional grid and layer its active channels over the base.
 3. With `--aim-ik`, walk from the parameter joint towards the root by
    `AimAdjust.ParaJointNeckLength` and use the next `SpineLength` joints starting
@@ -117,8 +119,10 @@ baked result in model space. It cannot respond to a new target after export.
 4. For compatible three-segment arms, match the `IK1P` target with the `3BAS` limb
    and its `ADIKTarget` binding. The weight joint's local X, clamped to 0–1, blends
    the hand position and orientation towards the target. Rotate from the forearm
-   back to the shoulder for up to eight passes, stopping within 0.5 mm. Keep bone
-   lengths unchanged. Missing or inactive chains and zero weights leave the local
+   back to the shoulder for up to eight passes, stopping within 0.5 mm. For a
+   remaining gap within reach, use the two arm lengths to solve the elbow angle.
+   A straight arm uses a perpendicular axis in the upper arm's local frame.
+   Keep bone lengths unchanged. Missing or inactive chains and zero weights leave the local
    arm pose alone. Unreachable targets can leave a gap.
 
 ## Entity rig input discovery
