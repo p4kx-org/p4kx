@@ -133,6 +133,8 @@ pub enum TestModifier {
     SvgPath(&'static str),
     /// `EnableColorOverlay`.
     ColourOverlay(bool),
+    /// A named boolean field.
+    Boolean(&'static str, bool),
     /// Any numeric field by its name, e.g. `AnchorX`, `SizeX` or `OrientationZ`.
     Number(&'static str, f32),
     /// An enumerated field: the kind, e.g. `WidthBehavior` or `FlexDirection`, and the option.
@@ -156,6 +158,7 @@ impl TestModifier {
             Shape::Typed("RecordRef", inner.to_owned(), TestValue::Reference(guid))
         };
         match self {
+            Self::Boolean(field, value) => Shape::Field("Boolean", field, TestValue::Bool(value)),
             Self::Number(field, value) => Shape::Field("Number", field, TestValue::Single(value)),
             Self::Background(colour) => Shape::Field("Color", "BackgroundColor", colour.value()),
             Self::Fill(colour) => Shape::Field("Color", "FillColor", colour.value()),

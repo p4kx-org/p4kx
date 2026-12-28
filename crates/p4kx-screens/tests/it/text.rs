@@ -67,6 +67,14 @@ fn texts_align_left_right_and_centre_in_their_box() -> TestResult {
 }
 
 #[test]
+fn capped_wrapping_text_reserves_both_lines_in_a_column() -> TestResult {
+    let raster = composed()?.rasterize(&stage())?;
+    assert!(near(pixel(&raster.image, 132, 14), RED, 2));
+    assert!(near(pixel(&raster.image, 132, 22), GREEN, 2));
+    Ok(())
+}
+
+#[test]
 fn a_wrapping_text_breaks_after_the_last_space_that_fits() -> TestResult {
     let raster = composed()?.rasterize(&stage())?;
     let image = &raster.image;

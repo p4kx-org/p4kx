@@ -129,15 +129,26 @@ pub(crate) struct Bounds {
     pub(crate) max: [Option<Dim>; 2],
 }
 
-impl Bounds {
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct AuthoredBounds {
+    min: [Limit; 2],
+    max: [Limit; 2],
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Limit {
+    enabled: bool,
+    dim: Option<Dim>,
+}
+
+impl AuthoredBounds {
     pub(crate) fn parse(sizing: Option<&StructValue<'_>>) -> Self {
         let Some(sizing) = sizing else {
             return Self::default();
         };
-        let bound = |enable, name| {
-            flag(sizing, enable)
-                .unwrap_or(false)
-                .then(|| Dim::parse(child(sizing, name)))
+        let bound = |enable, name| Limit {
+            enabled: flag(sizing, enable).unwrap_or(false),
+            dim: child(sizing, name).map(|dim| Dim::parse(Some(dim))),
         };
         Self {
             min: [
@@ -197,33 +208,42 @@ fn pick<const N: usize>(base: [f32; N], over: [Option<f32>; N]) -> [f32; N] {
     out
 }
 
-fn bound_with(bound: Option<Dim>, amount: Option<f32>) -> Option<Dim> {
-    limited(amount).map_or(bound, |amount| {
-        Some(bound.unwrap_or(Dim::Fixed(0.0)).with_amount(amount))
-    })
+fn styled(dim: Dim, amount: Option<f32>, behaviour: Option<Behaviour>) -> Dim {
+    match (behaviour, amount) {
+        (Some(behaviour), amount) => {
+            Dim::with_behaviour(behaviour, amount.unwrap_or_else(|| dim.amount()))
+        }
+        (None, Some(amount)) => dim.with_amount(amount),
+        (None, None) => dim,
+    }
 }
 
 fn sized(base: [Dim; 2], over: &GeometryModifiers) -> [Dim; 2] {
     let mut out = base;
     for ((dim, amount), behaviour) in out.iter_mut().zip(over.size).zip(over.behaviour) {
-        let amount = limited(amount);
-        *dim = match (behaviour, amount) {
-            (Some(behaviour), amount) => {
-                Dim::with_behaviour(behaviour, amount.unwrap_or_else(|| dim.amount()))
-            }
-            (None, Some(amount)) => dim.with_amount(amount),
-            (None, None) => *dim,
-        };
+        *dim = styled(*dim, limited(amount), behaviour);
     }
     out
 }
 
-fn bounded(base: [Option<Dim>; 2], over: [Option<f32>; 2]) -> [Option<Dim>; 2] {
-    let mut out = base;
-    for (slot, amount) in out.iter_mut().zip(over) {
-        *slot = bound_with(*slot, amount);
+fn bounded(
+    base: [Limit; 2],
+    over: [Option<f32>; 2],
+    enabled: [Option<bool>; 2],
+    behaviour: [Option<Behaviour>; 2],
+) -> [Option<Dim>; 2] {
+    let mut bounds = [None; 2];
+    let axes = base.into_iter().zip(over).zip(enabled).zip(behaviour);
+    for (slot, (((limit, value), switch), unit)) in bounds.iter_mut().zip(axes) {
+        let amount = limited(value);
+        let dim = limit.dim.unwrap_or(Dim::Auto);
+        let active = limit.enabled || amount.is_some();
+        // A disabled zero is a template placeholder unless a style supplies a value.
+        if switch.unwrap_or(active) && (active || dim.amount() != 0.0) {
+            *slot = Some(styled(dim, amount, unit));
+        }
     }
-    out
+    bounds
 }
 
 fn padded(base: Edges, [top, right, bottom, left]: [Option<f32>; 4]) -> Edges {
@@ -261,8 +281,18 @@ impl Geometry {
             shrink,
             size: sized(widget.size, over),
             bounds: Bounds {
-                min: bounded(widget.bounds.min, over.min),
-                max: bounded(widget.bounds.max, over.max),
+                min: bounded(
+                    widget.bounds.min,
+                    over.min,
+                    over.min_enabled,
+                    over.min_behaviour,
+                ),
+                max: bounded(
+                    widget.bounds.max,
+                    over.max,
+                    over.max_enabled,
+                    over.max_behaviour,
+                ),
             },
             offset: [position[0] + shift[0], position[1] + shift[1]],
             padding: padded(widget.padding, over.padding),

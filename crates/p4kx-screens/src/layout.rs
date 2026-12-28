@@ -66,12 +66,23 @@ pub(crate) fn size_of(
         bound(max_width, parent_width, resolved_height, f32::INFINITY),
         bound(max_height, parent_height, resolved_width, f32::INFINITY),
     ];
+    let mut size = [
+        flex::limit(resolved_width, min[0], max[0]),
+        flex::limit(resolved_height, min[1], max[1]),
+    ];
+    // Resolve a dependent dimension only once, after bounding its source.
+    match (width, height) {
+        (Dim::OfHeight(factor), Dim::Fixed(_) | Dim::Percent(_)) => {
+            size[0] = flex::limit(size[1] * factor, min[0], max[0]);
+        }
+        (Dim::Fixed(_) | Dim::Percent(_), Dim::OfWidth(factor)) => {
+            size[1] = flex::limit(size[0] * factor, min[1], max[1]);
+        }
+        _ => {}
+    }
     let fell_back = |dim: Dim, own: Option<f32>| dim == Dim::Auto && own.is_none() && has_children;
     Sized {
-        size: [
-            flex::limit(resolved_width, min[0], max[0]),
-            flex::limit(resolved_height, min[1], max[1]),
-        ],
+        size,
         auto: fell_back(width, content[0]) || fell_back(height, content[1]),
         min,
         max,

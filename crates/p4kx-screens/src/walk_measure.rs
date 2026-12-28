@@ -8,6 +8,7 @@ use p4kx_dataforge::Guid;
 use crate::canvas::Canvas;
 use crate::flex;
 use crate::geometry::{Dim, Geometry};
+use crate::layout;
 use crate::look::Look;
 use crate::paint::Area;
 use crate::style::Modifiers;
@@ -134,11 +135,21 @@ impl Walk<'_, '_, '_, '_> {
         let font = self.font_of(widget, probe.style);
         let mut look = Look::of(widget, probe.style, self.pixel, font);
         look.bound_text = self.bound_text(probe.canvas, probe.index);
-        let shaped = self.cx.texts.shape(widget, &look, parent);
+        let available = layout::size_of(
+            probe.geometry,
+            [parent.width, parent.height],
+            false,
+            [Some(parent.width), None],
+        );
+        let area = Area {
+            width: (available.size[0] - edges(probe.geometry, 0).0).max(0.0),
+            ..parent
+        };
+        let shaped = self.cx.texts.shape(widget, &look, area);
         let Some(prepared) = shaped.prepared.as_ref() else {
             return [None; 2];
         };
-        let Some([width, height]) = self.cx.texts.measure(prepared, parent) else {
+        let Some([width, height]) = self.cx.texts.measure(prepared, area) else {
             return [None; 2];
         };
         if let (Some(inputs), Some(input)) = (self.cx.inputs.as_mut(), prepared.input.as_ref()) {

@@ -141,14 +141,6 @@ fn canvas() -> TestCanvas {
         .set(TestModifier::FontSize(20.0))
         .set(TestModifier::Fill(GREEN))
         .set(TestModifier::Horizontal("Right"));
-    let key = TestWidget::new("BuildingBlocks_WidgetText", "key")
-        .parent("root")
-        .size(TestDim::Fixed(100.0), TestDim::Fixed(20.0))
-        .offset(0.0, 60.0)
-        .with("locString", TestValue::text("@test_hello"))
-        .with("fontStyle", TestValue::Reference(SCREEN_TEXT_STYLE))
-        .with("fontSize", TestValue::Single(10.0))
-        .with("color", RED.value());
     [
         TestWidget::display("root"),
         text("left", "AB", (0.0, 0.0), (100.0, 20.0)),
@@ -156,11 +148,25 @@ fn canvas() -> TestCanvas {
         aligned(text("centre", "A", (0.0, 40.0), (100.0, 20.0)), "Center"),
         text("wrapped", "AA AA", (100.0, 0.0), (20.0, 40.0))
             .with("wordWrap", TestValue::Bool(true)),
-        key,
+        text("key", "@test_hello", (0.0, 60.0), (100.0, 20.0)),
         text("missing", "Z", (100.0, 50.0), (20.0, 20.0)),
         text("styled", "A", (0.0, 80.0), (100.0, 20.0))
             .tag(SCREEN_TEXT_TAG)
             .with("fontSize", TestValue::Single(10.0)),
+        TestWidget::display("column")
+            .parent("root")
+            .size(TestDim::Fixed(60.0), TestDim::Fixed(60.0))
+            .offset(130.0, 0.0)
+            .flex("Column", "Start", "Start", 0.0),
+        text("capped", "AA AA", (0.0, 0.0), (60.0, 10.0))
+            .parent("column")
+            .size(TestDim::Fixed(60.0), TestDim::Auto)
+            .max_width(TestDim::Fixed(20.0))
+            .with("wordWrap", TestValue::Bool(true)),
+        TestWidget::display("below")
+            .parent("column")
+            .size(TestDim::Fixed(6.0), TestDim::Fixed(6.0))
+            .background(GREEN),
         TestWidget::display("row")
             .parent("root")
             .size(TestDim::Fixed(60.0), TestDim::Fixed(20.0))

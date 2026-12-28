@@ -9,7 +9,7 @@ use crate::button_component::ButtonComponent;
 use crate::colour::ColorSpec;
 use crate::corners::Corner;
 use crate::flex::{Flex, parse_flex};
-use crate::geometry::{Bounds, Dim, Edges, Overflow};
+use crate::geometry::{AuthoredBounds, Dim, Edges, Overflow};
 use crate::picture::Picture;
 use crate::reader::{as_struct, child, flag, float, int, items, reference, text};
 use crate::rest::RestParams;
@@ -69,7 +69,7 @@ pub(crate) struct Widget {
     pub(crate) inherits_turn: bool,
     pub(crate) pose: Pose,
     pub(crate) size: [Dim; 2],
-    pub(crate) bounds: Bounds,
+    pub(crate) bounds: AuthoredBounds,
     pub(crate) padding: Edges,
     pub(crate) margin: Edges,
     pub(crate) overflow: Overflow,
@@ -216,7 +216,7 @@ impl Widget {
                 .all(|name| flag(structure, name).unwrap_or(true)),
             pose: Pose::parse(structure),
             size: [dim("width"), dim("height")],
-            bounds: Bounds::parse(sizing),
+            bounds: AuthoredBounds::parse(sizing),
             padding: Edges::parse(child(structure, "padding")),
             margin: Edges::parse(child(structure, "margin")),
             overflow: Overflow::parse(structure),

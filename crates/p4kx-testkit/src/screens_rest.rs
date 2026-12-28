@@ -155,6 +155,10 @@ fn enumerated_structs() -> impl Iterator<Item = TestStruct> {
     [
         "WidthBehavior",
         "HeightBehavior",
+        "MinWidthBehavior",
+        "MinHeightBehavior",
+        "MaxWidthBehavior",
+        "MaxHeightBehavior",
         "FlexDirection",
         "FlexAxisJustification",
         "FlexCrossAxisJustification",
