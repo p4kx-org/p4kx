@@ -68,8 +68,12 @@ could not be tested, say so explicitly.
 
 ### Window (if affected)
 
-- [ ] Colours, sizes, spacing, radii and type come from `p4kx_gui::theme` and match `docs/design/`.
-- [ ] Every new string is in the Fluent files for `de-DE` and `en-GB`.
+- [ ] I checked the Flieder UI API and followed the [window review](../docs/development.md#window-review).
+- [ ] New or changed UI behaviour was implemented, tested and documented in Flieder UI first, even for widgets and variants used only by P4KX.
+- [ ] I recorded the package, API and separate library and P4KX test results above. No local widget copy or override bypasses Flieder UI.
+- [ ] Features awaiting an admissible library version remain isolated from the shipped window.
+- [ ] The P4KX profile supplies colours, sizes, spacing, radii and type from `p4kx_gui::theme` in line with `docs/design/`.
+- [ ] New P4KX strings are in the Fluent files for `de-DE` and `en-GB`. Shared labels come from Flieder UI.
 - [ ] Screenshots of the change are attached below.
 
 ### Documentation (if affected)

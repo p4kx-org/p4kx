@@ -100,7 +100,7 @@ spread between processes, so "no separate switch" (ADR-0034) stays.
 
 ## Real-Archive tests
 
-Use the [real-Archive setup](../CLAUDE.md#real-test-data) and select the relevant check.
+Use the [real-Archive setup](../AGENTS.md#real-test-data) and select the relevant check.
 
 - `p4kx-archive` verifies a sample of each compression and encryption kind with
   `Archive::open_entry_verified` (CRC-32C and SHA-256). This check needs the configured Archive key.

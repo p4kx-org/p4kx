@@ -24,7 +24,7 @@ null, empty, dangling, unreadable and non-finite owned values.
 
 Run only when the installed-Archive acceptance has been authorised for the current session.
 Use an isolated absolute P4KX_FOLDERS_ROOT and task-local TMP/TEMP as described in
-[profile-folders.md](profile-folders.md) and CLAUDE.md. Set P4KX_DATA_P4K to the primary Archive
+[profile-folders.md](profile-folders.md) and AGENTS.md. Set P4KX_DATA_P4K to the primary Archive
 and optionally P4KX_DATA_P4K_B to a second Archive. The existing real_archive_key helper reads
 the configured key; do not put a key in the command, fixture or report.
 
