@@ -141,13 +141,46 @@ fn aim_rear_crossing_is_continuous_between_source_frames() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn aim_ik_retains_the_filtered_ray_during_motion_and_seeking() -> TestResult {
+fn neutral_root() -> Result<AimPose, Box<dyn std::error::Error>> {
     let mut pose = fixture()?;
     // Isolate the target spring from the fixture's additive turn at the root.
     for sample in &mut pose.poses {
         *sample.rotations.first_mut().ok_or("root")? = BoneTransform::IDENTITY.rotation;
     }
+    Ok(pose)
+}
+
+#[test]
+fn aim_damping_preserves_a_target_at_the_sight() -> TestResult {
+    let pose = neutral_root()?;
+    let eps = f32::EPSILON;
+    for [x, y, z] in [[0.0, -2.0, 0.0], [4.0 * eps, -6.0 * eps, 2.0]] {
+        let mut walk = walking();
+        let [root, tip, _] = walk.tracks.as_mut_slice() else {
+            return Err("tracks".into());
+        };
+        root.translations
+            .as_mut()
+            .ok_or("root")?
+            .values
+            .fill([0.0; 3]);
+        tip.translations
+            .as_mut()
+            .ok_or("tip")?
+            .values
+            .fill([x - 1.0, y, z]);
+        let mut target = AimTarget::new([x, y, z], None);
+        target.procedural = true;
+        let direct = pose.bake(Some(&walk), AimMotion::Tracking(target))?;
+        target.smooth_ms = 200;
+        assert_eq!(pose.bake(Some(&walk), AimMotion::Tracking(target))?, direct);
+    }
+    Ok(())
+}
+
+#[test]
+fn aim_ik_retains_the_filtered_ray_during_motion_and_seeking() -> TestResult {
+    let pose = neutral_root()?;
     let walk = walking();
     let mut target = AimTarget::new([0.0, 100.0, 0.0], Some([5.0, 100.0, 5.0]));
     target.procedural = true;

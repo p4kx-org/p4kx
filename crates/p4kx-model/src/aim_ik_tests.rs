@@ -27,27 +27,24 @@ fn aim_spine_avoids_overshooting_a_near_target() -> Result<(), &'static str> {
         spine: 1..2,
         arms: Vec::new(),
     };
-    let mut tracks = [Track {
-        controller_id: 0,
-        rotations: Some(aim::single(BoneTransform::IDENTITY.rotation)),
-        translations: None,
-    }];
-    let mut layer = Layer {
-        mask: 2,
-        current: &Current::default(),
-        tracks: &mut tracks,
-    };
-    let before = layer.world(&rig.sight).ok_or("sight")?;
-    layer.spine(&rig, [0.001, 1.01, 0.0]).ok_or("solve")?;
-    assert_eq!(layer.world(&rig.sight), Some(before));
-    layer
-        .spine(&rig, [0.025, 1.25, 0.0])
-        .ok_or("shorter step")?;
-    let after = layer.world(&rig.sight).ok_or("new sight")?;
-    let [x, y, _] = crate::bone_extend::rotate(after.rotation, super::FORWARD);
-    let [tx, ty, _] = after.translation;
-    let residual = (0.025 - tx).atan2(1.25 - ty) - x.atan2(y);
-    assert!(residual.abs() < 0.01, "nearby residual {residual}");
+    for [x, y] in [[0.001, 1.01], [0.025, 1.25], [0.24, 1.970], [0.24, 1.972]] {
+        let mut tracks = [Track {
+            controller_id: 0,
+            rotations: Some(aim::single(BoneTransform::IDENTITY.rotation)),
+            translations: None,
+        }];
+        let mut candidate = Layer {
+            mask: 2,
+            current: &Current::default(),
+            tracks: &mut tracks,
+        };
+        candidate.spine(&rig, [x, y, 0.0]).ok_or("shorter step")?;
+        let after = candidate.world(&rig.sight).ok_or("new sight")?;
+        let [right, forward, _] = crate::bone_extend::rotate(after.rotation, super::FORWARD);
+        let [tx, ty, _] = after.translation;
+        let residual = (x - tx).atan2(y - ty) - right.atan2(forward);
+        assert!(residual.abs() < 0.01, "target {x}, {y} residual {residual}");
+    }
     Ok(())
 }
 

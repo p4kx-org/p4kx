@@ -183,6 +183,10 @@ impl AimPose {
         aim: AimDirection,
     ) -> Option<[f32; 3]> {
         let basis = self.target_basis(current)?;
+        // A polar round trip can turn a point at the sight into a sideways offset.
+        if Self::target_angles(basis, target)? == aim {
+            return Some(target);
+        }
         let [tx, ty, tz] = target;
         let [ox, oy, oz] = basis.translation;
         let range = (tx - ox).hypot(ty - oy).hypot(tz - oz);
@@ -206,12 +210,13 @@ impl AimPose {
         if let AimMotion::Angles(direction) = motion {
             return Some(direction);
         }
-        let basis = self.target_basis(current)?;
+        Self::target_angles(self.target_basis(current)?, motion.target(fraction)?)
+    }
+
+    fn target_angles(basis: BoneTransform, target: [f32; 3]) -> Option<AimDirection> {
         let [x, y, z, w] = basis.rotation;
-        let origin = basis.translation;
-        let target = motion.target(fraction)?;
         let [tx, ty, tz] = target;
-        let [ox, oy, oz] = origin;
+        let [ox, oy, oz] = basis.translation;
         let offset = [tx - ox, ty - oy, tz - oz];
         let [right, forward, up] = rotate([-x, -y, -z, w], offset);
         if ![right, forward, up].into_iter().all(f32::is_finite) {

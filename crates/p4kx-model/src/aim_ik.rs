@@ -139,8 +139,12 @@ impl Layer<'_> {
         Some(())
     }
 
-    fn try_turn(&mut self, rig: &Rig, turn: Rotation, target: Vector, error: f32) -> Option<bool> {
-        let mut next = [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
+    fn turned_sight(
+        &self,
+        rig: &Rig,
+        turn: Rotation,
+        next: &mut [Rotation],
+    ) -> Option<BoneTransform> {
         let mut world = BoneTransform::IDENTITY;
         for (i, link) in rig.sight.iter().enumerate() {
             let mut local = self.local(link);
@@ -152,24 +156,15 @@ impl Layer<'_> {
             world = world.then(&local);
             world.rotation = unit(world.rotation)?;
         }
-        // A nearby target can move behind the sight as the spine turns.
-        let Some(want) = direction(difference(target, world.translation)) else {
-            return Some(false);
-        };
-        if dot(rotate(world.rotation, FORWARD), want).acos() >= error {
-            return Some(false);
-        }
-        for (joint, rotation) in rig.sight.get(rig.spine.clone())?.iter().zip(next) {
-            let track = self.tracks.get_mut(active(self.mask, joint)?)?;
-            *track.rotations.as_mut()?.values.first_mut()? = rotation;
-        }
-        Some(true)
+        Some(world)
     }
 
     fn spine(&mut self, rig: &Rig, target: Vector) -> Option<()> {
         let count = f32::from(u8::try_from(rig.spine.len()).ok()?);
         let mut remaining = MAX_SPINE_TURN.min(count * MAX_BONE_TURN);
-        'solve: for _ in 0..PASSES {
+        let mut next = &mut [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
+        let mut best = &mut [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
+        for _ in 0..PASSES {
             let camera = self.world(&rig.sight)?;
             let Some(want) = direction(difference(target, camera.translation)) else {
                 break;
@@ -183,20 +178,48 @@ impl Layer<'_> {
                 break;
             }
             let correction = arc(forward, want)?;
+            let [axis_x, axis_y, axis_z, _] = correction;
+            let mut best_error = error;
+            let mut accepted = 0.0;
             for _ in 0..STEP_ATTEMPTS {
                 let turn = slerp(
                     BoneTransform::IDENTITY.rotation,
                     correction,
                     step / error / count,
                 );
-                if self.try_turn(rig, turn, target, error)? {
-                    remaining -= step;
-                    continue 'solve;
+                let sight = self.turned_sight(rig, turn, next)?;
+                let Some(goal) = direction(difference(target, sight.translation)) else {
+                    step *= 0.5;
+                    continue;
+                };
+                let heading = rotate(sight.rotation, FORWARD);
+                let residual = dot(heading, goal).acos();
+                if residual < best_error {
+                    best_error = residual;
+                    accepted = step;
+                    (best, next) = (next, best);
                 }
-                // A short lever to the target can make the full step overshoot.
-                step *= 0.5;
+                if residual < MIN_ANGLE {
+                    break;
+                }
+                let [x, y, z, _] = arc(heading, goal)?;
+                if dot([axis_x, axis_y, axis_z], [x, y, z]) < 0.0 {
+                    // Interpolate across a sign change before spending the turn budget.
+                    step *= error / (error + residual);
+                } else if accepted > 0.0 {
+                    break;
+                } else {
+                    step *= 0.5;
+                }
             }
-            break;
+            if accepted == 0.0 {
+                break;
+            }
+            remaining -= accepted;
+            for (joint, &rotation) in rig.sight.get(rig.spine.clone())?.iter().zip(best.iter()) {
+                let track = self.tracks.get_mut(active(self.mask, joint)?)?;
+                *track.rotations.as_mut()?.values.first_mut()? = rotation;
+            }
         }
         Some(())
     }

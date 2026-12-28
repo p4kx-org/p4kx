@@ -123,8 +123,10 @@ baked result in model space. It cannot respond to a new target after export.
    per bone across all passes. These are preview and export limits. They do not
    describe in-game joint constraints. Taper the correction towards zero at 180°
    where the turn axis becomes ambiguous. Recompute the sight position after
-   each candidate turn. If the error does not decrease, halve the step up to
-   three times before stopping. Only AIM records with the whole spine active
+   each candidate turn. When the correction would overshoot, interpolate between
+   the two directions of error. Halve a step that otherwise fails to improve
+   alignment. Keep the best of up to four trials per pass and charge only that
+   turn to the budget. Only AIM records with the whole spine active
    support this option. Large turns and nearby points can leave a residual angle.
 4. For compatible three-segment arms, match the `IK1P` target with the `3BAS` limb
    and its `ADIKTarget` binding. The weight joint's local X, clamped to 0–1, blends
