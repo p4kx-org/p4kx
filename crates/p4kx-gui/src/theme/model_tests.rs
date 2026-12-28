@@ -22,6 +22,7 @@ fn the_model_preview_metrics_match_the_desktop_spec() {
         ("viewMinHeight", m::MODEL_VIEW_MIN_HEIGHT),
         ("overlayGap", m::MODEL_OVERLAY_GAP),
         ("hintMinWidth", m::MODEL_HINT_MIN_WIDTH),
+        ("aimMinWidth", m::MODEL_AIM_MIN_WIDTH),
         ("animationListWidth", m::MODEL_ANIMATIONS_WIDTH),
         ("boneStroke", m::MODEL_BONE_STROKE),
         ("barHeight", m::MODEL_BAR_HEIGHT),

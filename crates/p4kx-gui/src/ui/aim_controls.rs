@@ -14,6 +14,33 @@ use p4kx_extraction::model::{AimDirection, AimMotion};
 const DEFAULT_TARGET: [f32; 3] = [0.0, 5.0, 1.6];
 const METRES: f32 = 10.0;
 
+/// Keep the list and the controls reachable on narrow work surfaces.
+pub(super) fn with_room<R>(ui: &mut Ui, playback: &Playback, view: impl FnOnce(&mut Ui) -> R) -> R {
+    use crate::theme::model_metrics::{
+        MODEL_AIM_MIN_WIDTH, MODEL_ANIMATIONS_WIDTH, MODEL_OVERLAY_GAP,
+    };
+    use egui::scroll_area::{DragScroll, ScrollSource};
+
+    let width = MODEL_AIM_MIN_WIDTH + MODEL_OVERLAY_GAP + MODEL_ANIMATIONS_WIDTH;
+    if playback.choices() == playback.animations().len() || ui.available_width() >= width {
+        return view(ui);
+    }
+    let height = (ui.available_height() - ui.spacing().scroll.allocated_width()).max(1.0);
+    egui::ScrollArea::horizontal()
+        .id_salt("aim-view")
+        .auto_shrink(false)
+        .scroll_source(ScrollSource {
+            drag: DragScroll::Never,
+            ..ScrollSource::default()
+        })
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.set_height(height);
+            view(ui)
+        })
+        .inner
+}
+
 pub(super) fn show(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
     let motion = playback.aim_motion()?;

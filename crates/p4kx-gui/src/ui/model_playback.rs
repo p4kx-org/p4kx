@@ -58,6 +58,18 @@ pub(super) fn view(
             control: None,
         };
     };
+    aim_controls::with_room(ui, playback, |ui| {
+        interactive(ui, texts, path, (scene, camera), playback)
+    })
+}
+
+fn interactive(
+    ui: &mut Ui,
+    texts: &Texts,
+    path: &str,
+    (scene, camera): (&Arc<Scene>, &Camera),
+    playback: &Playback,
+) -> ViewerAsk {
     let look = Look {
         pose: Some(Arc::clone(playback.pose())),
         bones: playback

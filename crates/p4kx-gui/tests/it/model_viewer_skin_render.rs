@@ -333,8 +333,28 @@ fn aim_target_controls_render_beside_timed_playback() -> TestResult {
         window.harness.get_by_label(label).click();
         window.harness.run_steps(3);
     }
+    window.harness.get_by_label("Skelett").click();
+    window.harness.run_steps(3);
+    assert!(
+        !window
+            .harness
+            .state_mut()
+            .viewer_playback_mut()
+            .ok_or("playback")?
+            .shows_skeleton()
+    );
     let image = rendered(&mut window, "aim-tracking.png")?;
     assert!(orange(&image, view_pixels(&window.harness)) > 8);
     assert!(window.harness.query_by_label("Endpunkt").is_some());
+    window.harness.set_size(egui::vec2(640.0, 800.0));
+    window.harness.run_steps(4);
+    rendered(&mut window, "aim-narrow.png")?;
+    for label in ["X", "Y", "Z"] {
+        let slider = window.harness.get_by_label(label);
+        assert!(
+            slider.rect().width() >= p4kx_gui::theme::desktop::SLIDER_HIT_HEIGHT,
+            "{label}"
+        );
+    }
     Ok(())
 }

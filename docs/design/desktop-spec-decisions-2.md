@@ -454,7 +454,9 @@ stehen dann in einer zusätzlichen Zeile (`barHeight`) über der Zeitsteuerung.
 für X, Y und Z von −10 bis 10 m (Schritte 0,1 m und 1 m). „Bewegen" aktiviert beim
 Clip einen linearen Zielpfad. „Endpunkt" wechselt zwischen Start und Ende.
 Ein Ring mit Mittelpunkt in der Primärfarbe markiert das Ziel in der 3D-Ansicht
-(Radius `overlayGap`, Strich wie beim Skelett). „Gier (+links)" und
+(Radius `overlayGap`, Strich wie beim Skelett). Mit AIM-Auswahl bleibt die
+Ansicht neben der Liste mindestens `aimMinWidth` (768 px) breit. Bei Platzmangel
+rollt der Bereich aus Ansicht, Reglern und Liste horizontal. „Gier (+links)" und
 „Nick (+unten)" zeigen den Winkel in Grad in Schriftgröße und Farbe der Zeitanzeige.
 Pfeiltasten ändern den Wert um ein Grad, Bild auf und ab um zehn Grad. Rechts bleibt
 „Skelett". Der GLB-Dialog bietet „Angezeigte AIM-Pose schreiben" als eigenes, anfangs
