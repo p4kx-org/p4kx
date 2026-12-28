@@ -136,6 +136,70 @@ fn archive_notices_keep_their_meaning_in_each_profile() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+fn pickers(catalogue: &Catalogue) -> Harness<'_, Settings> {
+    Harness::builder()
+        .with_context_setup(setup_context)
+        .build_ui_state(
+            |ui, settings: &mut Settings| {
+                theme_picker::show(ui, Id::unique("theme"), &mut settings.theme, None, |key| {
+                    catalogue.label(key)
+                });
+                mode_picker::show(ui, Id::unique("mode"), &mut settings.mode, |key| {
+                    catalogue.label(key)
+                });
+            },
+            Settings {
+                theme: Theme::Orange,
+                mode: Preference::System,
+            },
+        )
+}
+
+#[test]
+fn keyboard_reaches_every_localised_choice() -> Result<(), Box<dyn Error>> {
+    use egui::Key;
+    use egui_kittest::kittest::Queryable;
+
+    for language in Language::ALL {
+        let catalogue = messages(language)?;
+        let mut picker = pickers(&catalogue);
+        let initial_mode = Preference::Fixed(Mode::Dark);
+        picker.state_mut().mode = initial_mode;
+        picker.run();
+        let mut last_theme = picker.state().theme;
+        let mut activate = |message, key| {
+            let label = catalogue.label(message);
+            picker.key_press(Key::Tab);
+            picker.run();
+            assert!(
+                picker.get_by_label(label).is_focused(),
+                "{label} receives Tab"
+            );
+            picker.key_press(key);
+            picker.run();
+            (picker.state().theme, picker.state().mode)
+        };
+        for theme in Theme::BUILT_INS {
+            last_theme = theme;
+            assert_eq!(
+                activate(theme.label(), Key::Enter),
+                (theme, initial_mode),
+                "{theme:?}"
+            );
+        }
+        let preferences =
+            std::iter::once(Preference::System).chain(Mode::ALL.map(Preference::Fixed));
+        for mode in preferences {
+            assert_eq!(
+                activate(Message::for_preference(mode), Key::Space),
+                (last_theme, mode),
+                "{mode:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn shared_fluent_labels_drive_the_independent_pickers() -> Result<(), Box<dyn Error>> {
     use egui_kittest::kittest::Queryable;
@@ -151,22 +215,7 @@ fn shared_fluent_labels_drive_the_independent_pickers() -> Result<(), Box<dyn Er
                 message.id(),
             );
         }
-        let mut picker = Harness::builder()
-            .with_context_setup(setup_context)
-            .build_ui_state(
-                |ui, settings: &mut Settings| {
-                    theme_picker::show(ui, Id::unique("theme"), &mut settings.theme, None, |key| {
-                        catalogue.label(key)
-                    });
-                    mode_picker::show(ui, Id::unique("mode"), &mut settings.mode, |key| {
-                        catalogue.label(key)
-                    });
-                },
-                Settings {
-                    theme: Theme::Orange,
-                    mode: Preference::System,
-                },
-            );
+        let mut picker = pickers(&catalogue);
         picker
             .get_by_label(catalogue.label(Message::Violet))
             .click_accesskit();
@@ -197,15 +246,29 @@ fn shared_fluent_labels_drive_the_independent_pickers() -> Result<(), Box<dyn Er
 #[test]
 fn archive_counts_preserve_the_local_plural_and_preformatted_number() -> Result<(), Box<dyn Error>>
 {
-    for (language, singular, plural) in [
-        (Language::German, "1 Eintrag", "2 Einträge"),
-        (Language::BritishEnglish, "1 Entry", "2 Entries"),
+    for (language, singular, plural, grouped, many) in [
+        (
+            Language::German,
+            "1 Eintrag",
+            "2 Einträge",
+            "1.234",
+            "1.234 Einträge",
+        ),
+        (
+            Language::BritishEnglish,
+            "1 Entry",
+            "2 Entries",
+            "1,234",
+            "1,234 Entries",
+        ),
     ] {
         let catalogue = messages(language)?;
-        for (number, expected) in [(1, singular), (2, plural)] {
+        for (number, display, expected) in
+            [(1, "1", singular), (2, "2", plural), (1234, grouped, many)]
+        {
             let mut args = FluentArgs::new();
             args.set("count", number);
-            args.set("number", number.to_string());
+            args.set("number", display);
             assert_eq!(
                 catalogue.format("status-entries", Some(&args))?,
                 expected,

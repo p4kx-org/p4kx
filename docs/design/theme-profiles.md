@@ -111,7 +111,9 @@ FTL-Dateien. Die Prüfung umfasst die Beschriftungen beider Auswahlfelder sowie 
 und Mehrzahl der Archiveinträge mit den von P4KX formatierten Zahlen.
 
 [Die Tests](profile-check/profiles.rs) prüfen 32 Kombinationen aus vier Modi, vier Themes
-und beiden Sprachen. Bei 150 % Skalierung prüfen sie Umbruch und AccessKit-Rollen zweier
+und beiden Sprachen. Tab erreicht jede Akzent- und Moduswahl. Eingabe und Leertaste
+lösen die Auswahl aus. Die Prüfung kontrolliert auch die Tausendertrennzeichen in
+beiden Sprachen. Bei 150 % Skalierung prüfen sie Umbruch und AccessKit-Rollen zweier
 Fluent-Meldungen sowie Zeilenhöhe, Lato-Textstile und Arbeitsfläche. Der Arbeitsordner kann
 nach der Prüfung entfernt werden. Die P4KX-Pakete und Einstellungen bleiben unverändert.
 
