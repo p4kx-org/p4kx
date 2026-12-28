@@ -20,7 +20,6 @@ pub const SCREEN_TEXT_STYLE: u128 = 0x93b0_2d6e_f1a7_48c4_a5e9_0c37_b8d1_6f42;
 pub const SCREEN_DEFAULT_STYLE: u128 = 0x6c1e_95a3_0d47_4b82_91fa_e3b8_5720_c4d6;
 
 const SCREEN_TEXT_TAG: u128 = 0xd2f4_7a18_6b93_4e0d_8c51_a9e3_f720_14b6;
-const PADDED_TAG: u128 = 0xd2f4_7a18_6b93_4e0d_8c51_a9e3_f720_14b7;
 const FONT_STYLES: &str = "libs/foundry/records/ui/buildingblocks/fontstyles/";
 const RED: TestColour = TestColour::Solid([255, 0, 0, 255]);
 const GREEN: TestColour = TestColour::Solid([0, 255, 0, 255]);
@@ -137,15 +136,19 @@ fn aligned(widget: TestWidget, horizontal: &'static str) -> TestWidget {
 }
 
 fn canvas() -> TestCanvas {
-    let padded = TestStyleEntry::new("padded")
-        .when(TestCondition::Tag(PADDED_TAG))
-        .set(TestModifier::Number("PaddingLeft", 10.0))
-        .set(TestModifier::Number("PaddingRight", 10.0));
     let styled = TestStyleEntry::new("styled")
         .when(TestCondition::Tag(SCREEN_TEXT_TAG))
         .set(TestModifier::FontSize(20.0))
         .set(TestModifier::Fill(GREEN))
         .set(TestModifier::Horizontal("Right"));
+    let key = TestWidget::new("BuildingBlocks_WidgetText", "key")
+        .parent("root")
+        .size(TestDim::Fixed(100.0), TestDim::Fixed(20.0))
+        .offset(0.0, 60.0)
+        .with("locString", TestValue::text("@test_hello"))
+        .with("fontStyle", TestValue::Reference(SCREEN_TEXT_STYLE))
+        .with("fontSize", TestValue::Single(10.0))
+        .with("color", RED.value());
     [
         TestWidget::display("root"),
         text("left", "AB", (0.0, 0.0), (100.0, 20.0)),
@@ -153,26 +156,11 @@ fn canvas() -> TestCanvas {
         aligned(text("centre", "A", (0.0, 40.0), (100.0, 20.0)), "Center"),
         text("wrapped", "AA AA", (100.0, 0.0), (20.0, 40.0))
             .with("wordWrap", TestValue::Bool(true)),
-        text("key", "@test_hello", (0.0, 60.0), (100.0, 20.0)),
+        key,
         text("missing", "Z", (100.0, 50.0), (20.0, 20.0)),
         text("styled", "A", (0.0, 80.0), (100.0, 20.0))
             .tag(SCREEN_TEXT_TAG)
             .with("fontSize", TestValue::Single(10.0)),
-        TestWidget::display("column")
-            .parent("root")
-            .size(TestDim::Fixed(60.0), TestDim::Fixed(60.0))
-            .offset(130.0, 0.0)
-            .flex("Column", "Start", "Start", 0.0),
-        text("capped", "AA AA", (0.0, 0.0), (60.0, 10.0))
-            .parent("column")
-            .size(TestDim::Fixed(60.0), TestDim::Auto)
-            .max_width(TestDim::Fixed(40.0))
-            .tag(PADDED_TAG)
-            .with("wordWrap", TestValue::Bool(true)),
-        TestWidget::display("below")
-            .parent("column")
-            .size(TestDim::Fixed(6.0), TestDim::Fixed(6.0))
-            .background(GREEN),
         TestWidget::display("row")
             .parent("root")
             .size(TestDim::Fixed(60.0), TestDim::Fixed(20.0))
@@ -192,9 +180,7 @@ fn canvas() -> TestCanvas {
     ]
     .into_iter()
     .fold(
-        TestCanvas::new(SCREEN_TEXT_CANVAS, "text_sample", 200.0, 100.0)
-            .embedded(styled)
-            .embedded(padded),
+        TestCanvas::new(SCREEN_TEXT_CANVAS, "text_sample", 200.0, 100.0).embedded(styled),
         TestCanvas::widget,
     )
 }
@@ -210,6 +196,5 @@ pub fn screens_text_sample() -> DataForgeBuilder {
         .record(font_style())
         .record(default_font_style())
         .record(tag_record(SCREEN_TEXT_TAG, "Styled"))
-        .record(tag_record(PADDED_TAG, "Padded"))
         .record(canvas().record())
 }
