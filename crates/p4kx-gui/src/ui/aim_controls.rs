@@ -9,7 +9,7 @@ use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::toggle::checkbox;
 use crate::{Control, ModelText, Playback, Texts};
 use egui::{Sense, Ui, vec2};
-use p4kx_extraction::model::{AimDirection, AimMotion};
+use p4kx_extraction::model::{AimDirection, AimMotion, AimTarget};
 
 const DEFAULT_TARGET: [f32; 3] = [0.0, 5.0, 1.6];
 const METRES: f32 = 10.0;
@@ -44,7 +44,7 @@ pub(super) fn with_room<R>(ui: &mut Ui, playback: &Playback, view: impl FnOnce(&
 pub(super) fn show(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
     let motion = playback.aim_motion()?;
-    let mut tracking = matches!(motion, AimMotion::Target { .. });
+    let mut tracking = motion.tracking().is_some();
     if playback.can_track()
         && checkbox(ui, &mut tracking, &texts.get(ModelText::TrackTarget)).changed()
     {
@@ -54,25 +54,44 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Co
             Control::Aim(AimDirection::default())
         });
     }
-    match motion {
-        AimMotion::Angles(direction) => angles(ui, texts, direction),
-        AimMotion::Target { start, end } => target(ui, texts, playback.can_play(), start, end),
-        _ => None,
+    if let AimMotion::Angles(direction) = motion {
+        return angles(ui, texts, direction);
     }
+    if !playback.can_play()
+        && let Some(control) = processing(ui, texts, playback)
+    {
+        return Some(control);
+    }
+    target(ui, texts, playback.can_play(), motion.tracking()?)
 }
 
-fn target(
-    ui: &mut Ui,
-    texts: &Texts,
-    timed: bool,
-    start: [f32; 3],
-    end: Option<[f32; 3]>,
-) -> Option<Control> {
+pub(super) fn processing(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
+    const SMOOTH_MS: u16 = 200;
+    let mut target = playback.aim_motion()?.tracking()?;
+    if playback.can_correct()
+        && checkbox(ui, &mut target.procedural, &texts.get(ModelText::AimIk)).changed()
+    {
+        return Some(Control::Track(target));
+    }
+    let mut smooth = target.smooth_ms > 0;
+    if playback.can_play()
+        && checkbox(ui, &mut smooth, &texts.get(ModelText::SmoothTarget)).changed()
+    {
+        target.smooth_ms = if smooth { SMOOTH_MS } else { 0 };
+        return Some(Control::Track(target));
+    }
+    None
+}
+
+fn target(ui: &mut Ui, texts: &Texts, timed: bool, mut path: AimTarget) -> Option<Control> {
+    let start = path.start;
+    let end = path.end;
     let id = ui.scope_id().with("aim-end");
     let mut moving = end.is_some();
     if timed && checkbox(ui, &mut moving, &texts.get(ModelText::MoveTarget)).changed() {
         ui.data_mut(|data| data.insert_temp(id, moving));
-        return Some(Control::Target(start, moving.then_some(start)));
+        path.end = moving.then_some(start);
+        return Some(Control::Track(path));
     }
     let mut edit_end = moving && ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true);
     if moving && checkbox(ui, &mut edit_end, &texts.get(ModelText::EndPoint)).changed() {
@@ -87,11 +106,12 @@ fn target(
             changed = true;
         }
     }
-    changed.then_some(if edit_end {
-        Control::Target(start, Some(point))
+    if edit_end {
+        path.end = Some(point);
     } else {
-        Control::Target(point, end)
-    })
+        path.start = point;
+    }
+    changed.then_some(Control::Track(path))
 }
 
 fn angles(ui: &mut Ui, texts: &Texts, direction: AimDirection) -> Option<Control> {

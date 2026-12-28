@@ -219,6 +219,7 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
                 if checkbox_if(ui, &mut looping, &labels.looping, enabled).changed() {
                     control = Some(Control::Loop(looping));
                 }
+                control = aim_controls::processing(ui, texts, playback).or(control);
                 let named = (labels.position.as_ref(), time.text());
                 let steps = steps(playback.duration());
                 let width = ui.available_width();

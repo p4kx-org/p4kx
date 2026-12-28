@@ -329,7 +329,14 @@ fn aim_target_controls_render_beside_timed_playback() -> TestResult {
         return Ok(());
     };
     select(&mut window.harness, "actor.chr")?;
-    for label in ["walk", "test_aimposes.aim", "Ziel verfolgen", "Bewegen"] {
+    for label in [
+        "walk",
+        "test_aimposes.aim",
+        "Ziel verfolgen",
+        "Bewegen",
+        "Glätten (200 ms)",
+        "AIM-IK",
+    ] {
         window.harness.get_by_label(label).click();
         window.harness.run_steps(3);
     }

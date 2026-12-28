@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui_kittest::kittest::Queryable;
-use p4kx_extraction::model::AimDirection;
+use p4kx_extraction::model::{AimDirection, AimMotion};
 use p4kx_gui::{Control, Language};
 use p4kx_testkit::{TestChunkFile, TestEntry, TestSkeleton, aim, check_glb};
 
@@ -17,7 +17,10 @@ pub(crate) fn site() -> Site {
     Site {
         entries: vec![
             TestEntry::zstd("Data/Objects/actor.chr", chr),
-            TestEntry::zstd("Data/Objects/actor.chrparams", aim::PARAMETERS.as_bytes()),
+            TestEntry::zstd(
+                "Data/Objects/actor.chrparams",
+                aim::tracking_parameters().as_bytes(),
+            ),
             TestEntry::zstd("Data/Animations/DirectionalBlends.img", aim::image()),
         ],
         installation: false,
@@ -158,6 +161,80 @@ fn check_motion(file: &std::path::Path, midpoint: f32) -> TestResult {
     for (offset, expected) in [(0, 1.0), (15 * 3, midpoint), (30 * 3, 2.0)] {
         let actual = *values.get(offset).ok_or("sample")?;
         assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+    }
+    Ok(())
+}
+
+#[test]
+fn aim_processed_target_is_captured_at_export_and_matches_the_paused_frame() -> TestResult {
+    let (folder, mut harness) =
+        opened_at(Language::BritishEnglish, ready(), moving(), |builder| {
+            builder
+        })?;
+    select(&mut harness, "actor.chr")?;
+    for label in [
+        "walk",
+        "Pause",
+        "test_aimposes.aim",
+        "Track target",
+        "Smooth (200 ms)",
+        "AIM IK",
+        "Move",
+    ] {
+        harness.get_by_label(label).click();
+        harness.run_steps(3);
+    }
+    let player = harness.state_mut().viewer_playback_mut().ok_or("clip")?;
+    let path = player
+        .aim_motion()
+        .and_then(AimMotion::tracking)
+        .ok_or("path")?;
+    assert!(path.procedural && path.smooth_ms == 200 && path.end.is_some());
+    player.apply(Control::Seek(0.5));
+    player.tick(0.0);
+    let [x, y, z, w] = *player
+        .sampled_aim()
+        .ok_or("preview")?
+        .1
+        .tracks
+        .last()
+        .and_then(|track| track.rotations.as_ref())
+        .and_then(|keys| keys.values.first())
+        .ok_or("tip")?;
+    assert!(x.abs() + y.abs() + z.abs() > 0.001);
+    let file = folder.path().join("processed.glb");
+    assert!(start(&mut harness, &file)?);
+    harness
+        .state_mut()
+        .viewer_playback_mut()
+        .ok_or("clip")?
+        .apply(Control::ClearAim);
+    finished(&mut harness)?;
+    check_processed_export(&file, [x, y, z, w])
+}
+
+fn check_processed_export(file: &std::path::Path, [x, y, z, w]: [f32; 4]) -> TestResult {
+    let glb = check_glb(&std::fs::read(file)?)?;
+    let mixed = glb
+        .document
+        .animations()
+        .find(|clip| clip.name() == Some("walk + test_aimposes"))
+        .ok_or("combined")?;
+    let rotation = mixed
+        .channels()
+        .find(|channel| {
+            channel.target().node().name() == Some("tip")
+                && glb.floats(&channel.sampler().output()).len() == 31 * 4
+        })
+        .ok_or("rotation")?;
+    let values = glb.floats(&rotation.sampler().output());
+    for (got, expected) in values
+        .get(60..64)
+        .ok_or("midpoint")?
+        .iter()
+        .zip([x, z, -y, w])
+    {
+        assert!((got - expected).abs() < 1e-5, "{got} vs {expected}");
     }
     Ok(())
 }

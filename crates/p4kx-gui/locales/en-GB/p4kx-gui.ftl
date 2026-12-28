@@ -1003,6 +1003,8 @@ model-aim-pitch = Pitch (+down)
 model-aim-track = Track target
 model-aim-move = Move
 model-aim-end = Edit end
+model-aim-ik = AIM IK
+model-aim-smooth = Smooth (200 ms)
 model-aim-failed = Cannot apply AIM to this clip.
 model-export-aim = Include the displayed AIM pose
 
