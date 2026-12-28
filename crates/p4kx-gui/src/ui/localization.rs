@@ -3,14 +3,14 @@
 
 use egui::text_selection::LabelSelectionState;
 use egui::{Align, Event, Label, Layout, Margin, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::localization_laid::Laid;
 use super::localization_table::{self, Picked};
 use super::search::{eyebrow, field};
 use super::{empty, list_footer};
 use crate::theme::desktop::{SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
@@ -106,11 +106,9 @@ fn body(ui: &mut Ui, model: &Model) -> Option<Picked> {
     let texts = model.texts();
     match model.localization().status() {
         LocalizationStatus::Idle | LocalizationStatus::Loading => loading(ui, texts),
-        LocalizationStatus::NoTexts => message(
-            ui,
-            texts.get(LocalizationText::NoTexts),
-            palette::GRAY_2_TEXT,
-        ),
+        LocalizationStatus::NoTexts => {
+            message(ui, texts.get(LocalizationText::NoTexts), ink::muted());
+        }
         LocalizationStatus::Failed(Some(reason)) => {
             let text = texts.format(
                 LocalizationText::Failed,
@@ -156,25 +154,20 @@ fn ready(ui: &mut Ui, model: &Model, table: &LocalizationTable) -> Option<Picked
         .then(|| texts.get(LocalizationText::Searching));
     list_footer::show(ui, "localization-footer", |ui| {
         ui.add(
-            Label::new(plain(count, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT))
-                .selectable(false),
+            Label::new(plain(count, FS_SM, Weight::Regular).color(ink::muted())).selectable(false),
         );
         if let Some(searching) = searching {
             ui.add_space(TOOLBAR_PADDING);
             indicator::spinner(ui, SPINNER_INLINE);
             ui.add(
-                Label::new(plain(searching, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT))
+                Label::new(plain(searching, FS_SM, Weight::Regular).color(ink::muted()))
                     .selectable(false),
             );
         }
     });
     if tab.shown_len() == 0 {
         if !tab.is_searching() {
-            message(
-                ui,
-                texts.get(LocalizationText::NoMatch),
-                palette::GRAY_2_TEXT,
-            );
+            message(ui, texts.get(LocalizationText::NoMatch), ink::muted());
         }
         return None;
     }
@@ -210,7 +203,7 @@ fn loading(ui: &mut Ui, texts: &Texts) {
         ui.add(
             Label::new(
                 plain(texts.get(LocalizationText::Loading), FS_SM, Weight::Regular)
-                    .color(palette::GRAY_1),
+                    .color(ink::text()),
             )
             .selectable(false),
         );

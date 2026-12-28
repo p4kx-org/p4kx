@@ -12,9 +12,9 @@ use super::text::caps;
 use crate::theme::desktop::{
     ALERT_DANGER_FILL, BUTTON_HEIGHT, BUTTON_PADDING_X, BUTTON_TRACKING, BUTTON_XS_HEIGHT,
     BUTTON_XS_PADDING_X, BUTTON_XS_SIZE, DISABLED_OPACITY, FOCUS_OFFSET, FOCUS_WIDTH, GHOST_HOVER,
-    OUTLINE_HOVER, QUIET_DANGER_HOVER, TRANSITION,
+    OUTLINE_HOVER, QUIET_DANGER_HOVER,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{CORNER_CONTROL, FS_XS, GLOW_PRIMARY, GLOW_PRIMARY_LG, Weight};
 
 /// A rung of the theme's action hierarchy.
@@ -60,45 +60,45 @@ pub(crate) struct Look {
 }
 
 /// Returns the colours of `kind` in `phase`, after the desktop spec.
-pub(crate) const fn look(kind: Kind, phase: Phase) -> Look {
+pub(crate) fn look(kind: Kind, phase: Phase) -> Look {
     let none = Color32::TRANSPARENT;
     match (kind, phase) {
         (Kind::Cta, phase) => cta(phase),
         (Kind::Outline, Phase::Rest) => Look {
             fill: none,
             tint: none,
-            border: palette::PRIMARY,
-            text: palette::PRIMARY,
+            border: ink::accent(),
+            text: ink::accent(),
             glow: None,
         },
         (Kind::Outline, Phase::Hover) => Look {
             fill: none,
-            tint: OUTLINE_HOVER,
-            border: palette::ACCENT_LIGHT,
-            text: palette::ACCENT_LIGHT,
+            tint: ink::tint(OUTLINE_HOVER, ink::accent()),
+            border: ink::accent_hover(),
+            text: ink::accent_hover(),
             glow: None,
         },
         (Kind::Ghost, Phase::Rest) => Look {
-            fill: palette::CONTROL_BG,
+            fill: ink::control(),
             tint: none,
-            border: palette::CONTROL_BORDER,
-            text: palette::CONTROL_FG,
+            border: ink::border(),
+            text: ink::text(),
             glow: None,
         },
         (Kind::Ghost, Phase::Hover) => Look {
             fill: none,
-            tint: GHOST_HOVER,
-            border: palette::PRIMARY,
-            text: palette::ACCENT_LIGHT,
+            tint: ink::tint(GHOST_HOVER, ink::accent()),
+            border: ink::accent(),
+            text: ink::accent_hover(),
             glow: None,
         },
         (Kind::QuietDanger, phase) => quiet_danger(phase),
         (Kind::Danger, phase) => danger(phase),
         (Kind::Outline | Kind::Ghost, Phase::Pressed) => Look {
-            fill: palette::CONTROL_BG,
-            tint: palette::CONTROL_SELECTED_BG,
-            border: palette::PRIMARY,
-            text: palette::CONTROL_SELECTED_FG,
+            fill: ink::control(),
+            tint: ink::selected(),
+            border: ink::accent(),
+            text: ink::strong(),
             glow: None,
         },
     }
@@ -106,71 +106,71 @@ pub(crate) const fn look(kind: Kind, phase: Phase) -> Look {
 
 /// Returns the colours of a chosen button: the selected background, border and text of the
 /// controls.
-const fn chosen_look() -> Look {
+fn chosen_look() -> Look {
     Look {
-        fill: palette::CONTROL_SELECTED_BG,
+        fill: ink::selected(),
         tint: Color32::TRANSPARENT,
-        border: palette::CONTROL_SELECTED_BORDER,
-        text: palette::CONTROL_SELECTED_FG,
+        border: ink::accent(),
+        text: ink::strong(),
         glow: None,
     }
 }
 
 /// Returns the colours of `.btn-cta` in `phase`.
-const fn cta(phase: Phase) -> Look {
+fn cta(phase: Phase) -> Look {
     let (fill, glow) = match phase {
-        Phase::Rest => (palette::PRIMARY, Some(GLOW_PRIMARY)),
-        Phase::Hover => (palette::ACCENT_LIGHT, Some(GLOW_PRIMARY_LG)),
-        Phase::Pressed => (palette::ACCENT_DARK, None),
+        Phase::Rest => (ink::accent_fill(), Some(ink::glow(GLOW_PRIMARY))),
+        Phase::Hover => (ink::fill_highlight(0.25), Some(ink::glow(GLOW_PRIMARY_LG))),
+        Phase::Pressed => (ink::fill_highlight(0.1), None),
     };
     Look {
         fill,
         tint: Color32::TRANSPARENT,
-        border: Color32::TRANSPARENT,
-        text: palette::BLACK,
+        border: ink::accent(),
+        text: ink::on_accent(),
         glow,
     }
 }
 
 /// Returns the colours of `.btn-danger` in `phase`: `color-danger` with white text, the hover fill
 /// while hovered or pressed.
-const fn danger(phase: Phase) -> Look {
+fn danger(phase: Phase) -> Look {
     let fill = match phase {
-        Phase::Rest => palette::DANGER,
-        Phase::Hover | Phase::Pressed => palette::DANGER_HOVER,
+        Phase::Rest => ink::danger_fill(),
+        Phase::Hover | Phase::Pressed => ink::danger_hover(),
     };
     Look {
         fill,
         tint: Color32::TRANSPARENT,
-        border: fill,
-        text: palette::WHITE,
+        border: ink::error(),
+        text: Color32::WHITE,
         glow: None,
     }
 }
 
 /// Returns the colours of `.btn-quiet-danger` in `phase`.
-const fn quiet_danger(phase: Phase) -> Look {
+fn quiet_danger(phase: Phase) -> Look {
     let none = Color32::TRANSPARENT;
     match phase {
         Phase::Rest => Look {
-            fill: palette::CONTROL_BG,
+            fill: ink::control(),
             tint: none,
-            border: palette::CONTROL_BORDER,
-            text: palette::GRAY_2_TEXT,
+            border: ink::border(),
+            text: ink::muted(),
             glow: None,
         },
         Phase::Hover => Look {
-            fill: palette::CONTROL_BG,
-            tint: QUIET_DANGER_HOVER,
-            border: palette::DANGER,
-            text: palette::DANGER_TEXT,
+            fill: ink::control(),
+            tint: ink::status_fill(QUIET_DANGER_HOVER, ink::error()),
+            border: ink::error(),
+            text: ink::error(),
             glow: None,
         },
         Phase::Pressed => Look {
-            fill: palette::CONTROL_BG,
-            tint: ALERT_DANGER_FILL,
-            border: palette::DANGER,
-            text: palette::DANGER_TEXT,
+            fill: ink::control(),
+            tint: ink::status_fill(ALERT_DANGER_FILL, ink::error()),
+            border: ink::error(),
+            text: ink::error(),
             glow: None,
         },
     }
@@ -276,9 +276,11 @@ pub(super) fn button_state(
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let hover =
-        ui.ctx()
-            .animate_bool_with_time(response.id, enabled && response.hovered(), TRANSITION);
+    let hover = ui.ctx().animate_bool_with_time(
+        response.id,
+        enabled && response.hovered(),
+        ui.style().animation_time,
+    );
     let mut colours = if enabled && response.is_pointer_button_down_on() {
         look(kind, Phase::Pressed)
     } else if selected == Some(true) {
@@ -296,9 +298,9 @@ pub(super) fn button_state(
     ui.painter().galley(text_at, galley, colours.text);
     if response.has_focus() {
         let ring = if matches!(kind, Kind::Cta | Kind::Danger) {
-            palette::WHITE
+            ink::strong()
         } else {
-            palette::PRIMARY
+            ink::accent()
         };
         focus_ring(ui, rect, ring, FOCUS_OFFSET);
     }
@@ -335,7 +337,7 @@ pub(crate) fn ghost_icon(ui: &Ui, response: &Response, label: &str, icon: impl F
     paint(ui, response.rect, colours);
     icon(colours.text);
     if response.has_focus() {
-        focus_ring(ui, response.rect, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring(ui, response.rect, ink::accent(), FOCUS_OFFSET);
     }
 }
 /// Paints the fill, tint, border and glow of `look` over `rect` with the control radius.
@@ -352,52 +354,4 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, look: Look) {
         Stroke::new(1.0, look.border),
         StrokeKind::Inside,
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Kind, Phase, look};
-    use crate::theme::desktop::GHOST_HOVER;
-    use crate::theme::palette;
-    use crate::theme::tokens::{GLOW_PRIMARY, GLOW_PRIMARY_LG};
-
-    #[test]
-    fn the_cta_is_filled_orange_with_black_text_and_a_bloom() {
-        let rest = look(Kind::Cta, Phase::Rest);
-        let hover = look(Kind::Cta, Phase::Hover);
-
-        assert_eq!(rest.fill, palette::PRIMARY, "fill");
-        assert_eq!(rest.text, palette::BLACK, "text");
-        assert_eq!(rest.glow, Some(GLOW_PRIMARY), "bloom");
-        assert_eq!(hover.fill, palette::ACCENT_LIGHT, "hover fill");
-        assert_eq!(hover.glow, Some(GLOW_PRIMARY_LG), "hover bloom");
-        assert_eq!(
-            look(Kind::Cta, Phase::Pressed).fill,
-            palette::ACCENT_DARK,
-            "pressed"
-        );
-    }
-
-    #[test]
-    fn a_ghost_has_a_control_fill_and_a_grey_border_that_turn_orange_on_hover() {
-        let rest = look(Kind::Ghost, Phase::Rest);
-        let hover = look(Kind::Ghost, Phase::Hover);
-
-        assert_eq!(rest.fill, palette::CONTROL_BG, "fill");
-        assert_eq!(rest.border, palette::CONTROL_BORDER, "border");
-        assert_eq!(rest.text, palette::CONTROL_FG, "text");
-        assert_eq!(hover.fill.a(), 0, "hover replaces the fill");
-        assert_eq!(hover.tint, GHOST_HOVER, "hover tint");
-        assert_eq!(hover.border, palette::PRIMARY, "hover border");
-        assert_eq!(hover.text, palette::ACCENT_LIGHT, "hover text");
-    }
-
-    #[test]
-    fn an_outline_is_unfilled_and_orange() {
-        let rest = look(Kind::Outline, Phase::Rest);
-
-        assert_eq!(rest.fill.a(), 0, "no fill");
-        assert_eq!(rest.border, palette::PRIMARY, "border");
-        assert_eq!(rest.text, palette::PRIMARY, "text");
-    }
 }

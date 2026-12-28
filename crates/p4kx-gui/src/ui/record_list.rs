@@ -8,7 +8,7 @@ use super::record_rows::{Cell, RecordRowCache, kind_look, shown_path, shown_row}
 use super::regions;
 use super::table::{head_fill, sort_header};
 use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, RECORD_TYPE_COLUMN, ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
 use crate::widgets::rows::{RowState, focus_inside, row_weight};
@@ -205,5 +205,5 @@ fn empty_note(ui: &Ui, texts: &Texts, filtered: bool, top_left: Pos2) {
     );
     let response = ui.interact(rect, ui.scope_id().with("records-empty"), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, texts.get(text)));
-    paint_left(ui, rect, galley, palette::GRAY_2_TEXT);
+    paint_left(ui, rect, galley, ink::muted());
 }

@@ -5,12 +5,11 @@ use egui::{Frame, Panel, Rect, Ui, vec2};
 use p4kx_extraction::DEFAULT_WATCH_INTERVAL;
 
 use crate::theme::desktop::NOTICE_ICON;
-use crate::theme::palette;
-use crate::theme::tokens::{FS_SM, SPACE_3, Weight};
+use crate::theme::ink;
+use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
 use crate::widgets::indicator::warning_icon;
-use crate::widgets::text::plain;
 use crate::{Extraction, Model, Text};
 
 fn archive_path(model: &Model) -> String {
@@ -33,7 +32,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let running = model.extraction().is_some_and(Extraction::is_running);
     let mut reload = false;
     Panel::top("archive-changed")
-        .frame(Frame::NONE.fill(palette::SURFACE_PANEL))
+        .frame(Frame::NONE.fill(ink::panel()))
         .show_separator_line(false)
         .show(ui, |ui| {
             frames::warning_alert(ui, |ui| {
@@ -44,7 +43,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                     warning_icon(
                         ui,
                         Rect::from_min_size(icon.min, icon.size()),
-                        palette::WARNING,
+                        ink::warning(),
                     );
                     let path = archive_path(model);
                     let texts = model.texts();
@@ -62,8 +61,13 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                         reload = button::button(ui, Kind::Outline, Size::Compact, &label, !running)
                             .clicked();
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            let text = plain(notice, FS_SM, Weight::Regular).color(palette::GRAY_1);
-                            ui.add(egui::Label::new(text).wrap());
+                            super::warning_notice::live(
+                                ui,
+                                "changed",
+                                &notice,
+                                flieder_egui::Severity::Warning,
+                                ink::text(),
+                            );
                         });
                     });
                 });

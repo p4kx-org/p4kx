@@ -4,14 +4,14 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Align, Color32, Label, Layout, Margin, Role, Sense, Ui, WidgetInfo, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::search::field;
 use super::tags_cache::{Cache, Labels, Laid, memo};
 use super::tags_table::{self, Action};
 use super::{empty, list_footer};
 use crate::theme::desktop::{SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
@@ -97,7 +97,7 @@ fn toolbar(ui: &mut Ui, model: &mut Model, labels: &Labels) {
 fn label(ui: &mut Ui, laid: &Laid) -> egui::Id {
     let (rect, response) = ui.allocate_exact_size(laid.galley.size(), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*laid.text));
-    paint_left(ui, rect, laid.galley.clone(), palette::GRAY_2_TEXT);
+    paint_left(ui, rect, laid.galley.clone(), ink::muted());
     response.id
 }
 
@@ -105,7 +105,7 @@ fn body(ui: &mut Ui, model: &Model, cache: &Mutex<Cache>) -> Option<Action> {
     let texts = model.texts();
     match model.tags().status() {
         TagsStatus::Idle | TagsStatus::Loading => loading(ui, texts),
-        TagsStatus::NoTags => message(ui, texts.get(TagsText::NoTags), palette::GRAY_2_TEXT),
+        TagsStatus::NoTags => message(ui, texts.get(TagsText::NoTags), ink::muted()),
         TagsStatus::Failed(Some(reason)) => {
             let text = texts.format(TagsText::Failed, &[("reason", reason.to_owned().into())]);
             frames::danger_alert(ui, |ui| {
@@ -148,10 +148,10 @@ fn ready(ui: &mut Ui, texts: &Texts, view: &TagsView, cache: &Mutex<Cache>) -> O
     list_footer::show(ui, "tags-footer", |ui| {
         let (rect, response) = ui.allocate_exact_size(counted.galley.size(), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*counted.text));
-        paint_left(ui, rect, counted.galley.clone(), palette::GRAY_2_TEXT);
+        paint_left(ui, rect, counted.galley.clone(), ink::muted());
     });
     if view.shown_len() == 0 {
-        message(ui, texts.get(TagsText::NoMatch), palette::GRAY_2_TEXT);
+        message(ui, texts.get(TagsText::NoMatch), ink::muted());
         return None;
     }
     tags_table::show(ui, texts, view, cache)
@@ -174,7 +174,7 @@ fn counted(ui: &Ui, cache: &Mutex<Cache>, texts: &Texts, (shown, total): (usize,
         Laid {
             galley: line(
                 ui,
-                plain(&text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+                plain(&text, FS_SM, Weight::Regular).color(ink::muted()),
                 f32::INFINITY,
             ),
             text: text.into(),
@@ -222,7 +222,7 @@ fn loading(ui: &mut Ui, texts: &Texts) {
         indicator::spinner(ui, SPINNER_INLINE);
         ui.add(
             Label::new(
-                plain(texts.get(TagsText::Loading), FS_SM, Weight::Regular).color(palette::GRAY_1),
+                plain(texts.get(TagsText::Loading), FS_SM, Weight::Regular).color(ink::text()),
             )
             .selectable(false),
         );

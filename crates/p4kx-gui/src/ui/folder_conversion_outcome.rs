@@ -4,13 +4,13 @@
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Progress;
 
 use super::extraction::number;
 use super::extraction_outcome::{decorate, lists, outcome_window, ratio};
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -55,7 +55,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 None => texts.format(T::Stopped, &[("path", input.into())]),
             };
             outcome_window(ui, texts, (T::FailedTitle, Tone::Danger), &mut open, |ui| {
-                ui.colored_label(palette::DANGER_TEXT, text);
+                ui.colored_label(ink::error(), text);
             });
         }
     }

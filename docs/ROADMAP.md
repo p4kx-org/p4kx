@@ -40,7 +40,7 @@ below describe the completed v0.4.0 plan.
 | Distribution | v0.5.0 requires per-user MSI and portable ZIP for Windows, tar.gz, AppImage, deb and Flatpak for Linux, a DMG for macOS, and one architecture-independent Blender add-on ZIP. [Windows packages](windows-packages.md) and [Linux packages](linux-packages.md) give installation details. |
 | Licence | `MIT OR Apache-2.0`; the repository `p4kx-org/p4kx` is public |
 | UI languages | German (`de-DE`) and British English (`en-GB`) via Fluent, chosen from the system locale, switchable |
-| Look | P4KX uses a dark egui theme with Lato (ADR-0006). On Windows DWM tints the window frame. |
+| Look | P4KX uses Noto Sans with four display modes and selectable accents (ADR-0421). On Windows DWM tints the window frame. |
 | State | Settings and the stored key follow [platform profile locations](profile-folders.md). Windows uses known folders, Linux uses XDG, and macOS uses Application Support. |
 | Channel detection | Read-only launcher logs, platform-specific install and Wine roots, and manually added folders or Archives. The [discovery contract](channel-discovery.md) covers Proton, Bottles, Lutris and CrossOver, plus the exact files read. |
 | Network | Only an optional, switchable check for new GitHub releases, off by default (ADR-0007); no telemetry, no crash reports |

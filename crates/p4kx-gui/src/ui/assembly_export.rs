@@ -10,8 +10,8 @@ use super::assembly_export_picks::picks;
 use super::extraction::{foot, group_label, path_field, refusal_notice};
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
-use crate::theme::tokens::{FS_SM, FS_XS, Weight};
+use crate::theme::ink;
+use crate::theme::tokens::{FS_SM, FS_XS, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
@@ -101,13 +101,13 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Optio
         T::Entity
     };
     let subject = texts.format(subject, &[("name", setup.name().to_owned().into())]);
-    ui.label(plain(subject, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+    ui.label(plain(subject, FS_XS, Weight::Regular).color(ink::muted()));
     if !setup.is_container() {
         loadout_line(ui, texts, setup);
-        ui.add_space(MODAL_GROUP_GAP);
+        ui.add_space(SPACE_2);
         picks(ui, texts, setup);
     }
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| form(ui, texts, setup));
         ui.add_space(MODAL_GROUP_GAP);
@@ -115,18 +115,18 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Optio
     });
     if setup.form() == AssemblyExportForm::Package {
         let note = plain(texts.get(T::FormPackageNote), FS_XS, Weight::Regular);
-        ui.add(egui::Label::new(note.color(palette::GRAY_2_TEXT)).wrap());
+        ui.add(egui::Label::new(note.color(ink::muted())).wrap());
     }
     materials(ui, texts, setup);
     if setup.has_interior() {
-        ui.add_space(MODAL_GROUP_GAP);
+        ui.add_space(SPACE_2);
         group_label(ui, &texts.get(T::InteriorHeading));
         let mut interior = setup.interior();
         if toggle::checkbox(ui, &mut interior, &texts.get(T::Interior)).changed() {
             setup.set_interior(interior);
         }
     }
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     let action = if setup.form() == AssemblyExportForm::Package {
         let texts_of = (T::FolderHeading, T::ChooseFolder, T::FolderNone);
         let pressed = target_row(ui, texts, texts_of, setup.package_folder());
@@ -213,18 +213,18 @@ pub(super) fn folder_notice(
         Some(PackageProblem::NotAPackage) => {
             frames::danger_alert(ui, |ui| {
                 let text = plain(texts.get(T::PackageNotAPackage), FS_SM, Weight::Regular);
-                ui.add(egui::Label::new(text.color(palette::GRAY_1)).wrap());
+                ui.add(egui::Label::new(text.color(ink::text())).wrap());
             });
         }
         Some(PackageProblem::NoFolderName) => {
             frames::danger_alert(ui, |ui| {
                 let text = plain(texts.get(T::PackageNoName), FS_SM, Weight::Regular);
-                ui.add(egui::Label::new(text.color(palette::GRAY_1)).wrap());
+                ui.add(egui::Label::new(text.color(ink::text())).wrap());
             });
         }
         None if replaces => {
             let text = plain(texts.get(T::PackageReplaces), FS_SM, Weight::Regular);
-            ui.add(egui::Label::new(text.color(palette::WARNING)).wrap());
+            ui.add(egui::Label::new(text.color(ink::warning())).wrap());
         }
         Some(PackageProblem::Protected(_)) | None => {}
     }
@@ -246,13 +246,13 @@ fn loadout_line(ui: &mut Ui, texts: &Texts, setup: &AssemblyExportSetup) {
             ],
         )
     };
-    ui.label(plain(changes, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+    ui.label(plain(changes, FS_XS, Weight::Regular).color(ink::muted()));
 }
 
 fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     let package = setup.form() == AssemblyExportForm::Package;
     if !package {
-        ui.add_space(MODAL_GROUP_GAP);
+        ui.add_space(SPACE_2);
         group_label(ui, &texts.get(T::MaterialsHeading));
         for materials in ASSEMBLY_MATERIALS {
             let label = texts.get(match materials {
@@ -264,7 +264,7 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
             }
         }
     }
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     group_label(ui, &texts.get(T::TextureMipHeading));
     let mips = package || setup.materials() == ModelMaterials::Textures;
     let labels = MODEL_TEXTURE_MIPS.map(|mip| {
@@ -284,7 +284,7 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     if let Some(mip) = chosen.and_then(|at| MODEL_TEXTURE_MIPS.get(at)) {
         setup.set_texture_mip(*mip);
     }
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     let mut colours = setup.vertex_colours();
     if toggle::checkbox(ui, &mut colours, &texts.get(T::VertexColours)).changed() {
         setup.set_vertex_colours(colours);
@@ -295,7 +295,7 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
             &mut setup.blender.game_shaders,
             &texts.get(T::GameShaders),
         );
-        ui.add_space(MODAL_GROUP_GAP);
+        ui.add_space(SPACE_2);
         group_label(ui, &texts.get(T::Sky));
         let skies = [None, Some("Stanton"), Some("Pyro"), Some("Nyx")];
         let labels = skies.map(|sky| sky.map_or_else(|| texts.get(T::Studio), str::to_owned));

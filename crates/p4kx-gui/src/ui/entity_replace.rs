@@ -8,7 +8,7 @@ use p4kx_extraction::Guid;
 use super::search::{eyebrow, field};
 use crate::theme::assembly_metrics::{REPLACE_HEAD_GAP, REPLACE_LIST_HEIGHT};
 use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, ROW_HEIGHT, TREE_PADDING_LEFT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
@@ -108,7 +108,7 @@ fn takes(ui: &mut Ui, texts: &Texts, chooser: &ReplaceChooser) {
             }
         },
     );
-    ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(palette::GRAY_1)).wrap());
+    ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(ink::text())).wrap());
 }
 
 fn types_text(constraints: &PortConstraints) -> String {
@@ -147,14 +147,14 @@ fn counts(ui: &mut Ui, texts: &Texts, chooser: &ReplaceChooser) {
         ],
     );
     ui.add(Label::new(
-        plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(text, FS_SM, Weight::Regular).color(ink::muted()),
     ));
 }
 
 fn list(ui: &mut Ui, texts: &Texts, chooser: &ReplaceChooser) -> Option<Guid> {
     if chooser.shown_len() == 0 {
-        let text = plain(texts.get(EntityText::ReplaceNone), FS_SM, Weight::Regular)
-            .color(palette::GRAY_2_TEXT);
+        let text =
+            plain(texts.get(EntityText::ReplaceNone), FS_SM, Weight::Regular).color(ink::muted());
         ui.add(Label::new(text));
         return None;
     }
@@ -185,11 +185,11 @@ fn list(ui: &mut Ui, texts: &Texts, chooser: &ReplaceChooser) -> Option<Guid> {
 fn row(ui: &mut Ui, texts: &Texts, name: &str, (facts, fits): (&ItemFacts, bool)) -> bool {
     let facts_line = facts_text(texts, facts);
     let (detail_text, detail_colour) = if fits {
-        (facts_line, palette::GRAY_2_TEXT)
+        (facts_line, ink::muted())
     } else {
         (
             texts.format(EntityText::ReplaceMisfit, &[("facts", facts_line.into())]),
-            palette::WARNING,
+            ink::warning(),
         )
     };
     let (rect, response) =
@@ -208,7 +208,7 @@ fn row(ui: &mut Ui, texts: &Texts, name: &str, (facts, fits): (&ItemFacts, bool)
     let colour = if fits || response.hovered() {
         hovered
     } else {
-        palette::GRAY_2_TEXT
+        ink::muted()
     };
     let inner = Rect::from_min_max(
         pos2(rect.left() + TREE_PADDING_LEFT + SPACE_2, rect.top()),

@@ -6,14 +6,14 @@ use std::time::Duration;
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Id, InnerResponse, Response, ScrollArea, Sense, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Progress;
 
 use super::extraction::number;
 use crate::theme::desktop::{
     MODAL_WIDE_WIDTH, MODAL_WIDTH, ROW_HEIGHT, SECTION_LIST_HEIGHT, SPINNER_INLINE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, SPACE_3, Weight, font};
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -80,7 +80,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 None => texts.format(T::Stopped, &[("path", path.into())]),
             };
             outcome_window(ui, texts, (T::FailedTitle, Tone::Danger), &mut open, |ui| {
-                ui.colored_label(palette::DANGER_TEXT, text);
+                super::warning_notice::failure(ui, "extraction-failed", &text, ink::error());
             });
         }
     }
@@ -177,7 +177,7 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, comparison_
         } else {
             texts.get(T::SummaryChanged)
         };
-        ui.colored_label(palette::WARNING, note);
+        ui.colored_label(ink::warning(), note);
     }
     let mut counts = vec![
         ("extracted", number(texts, summary.extracted())),
@@ -197,7 +197,7 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary, comparison_
             ("number", number(texts, parts)),
         ];
         let note = texts.format(T::SummaryExcludedParts, &args);
-        ui.colored_label(palette::GRAY_2_TEXT, note);
+        ui.colored_label(ink::muted(), note);
     }
     super::extraction_record_lists::counts(ui, texts, summary);
     let target = summary.target().display().to_string();
@@ -372,14 +372,14 @@ pub(super) fn list_row_response(ui: &mut Ui, text: &str, reason: Option<usize>) 
         .unwrap_or((text, ""));
     let mut job = LayoutJob::default();
     let font = font(FS_XS, Weight::Regular);
-    for (part, colour) in [(path, palette::GRAY_1), (cause, palette::DANGER_TEXT)] {
+    for (part, colour) in [(path, ink::text()), (cause, ink::error())] {
         job.append(part, 0.0, TextFormat::simple(font.clone(), colour));
     }
     job.wrap.max_width = inner.width();
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    paint_left(ui, inner, galley, palette::GRAY_1);
+    paint_left(ui, inner, galley, ink::text());
     paint_divider(ui.painter(), rect);
     response
 }

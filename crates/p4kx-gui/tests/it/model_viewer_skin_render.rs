@@ -13,7 +13,6 @@ use crate::rendering::{
 use crate::viewing::{TestResult, model_preview, select};
 
 use egui_kittest::kittest::Queryable;
-use p4kx_gui::theme::palette::PRIMARY;
 use p4kx_gui::{Language, ModelPreview};
 
 type Image = (u32, u32, Vec<u8>);
@@ -43,12 +42,13 @@ fn differing(first: &Image, second: &Image, view: [u32; 4]) -> usize {
 
 fn orange(image: &Image, view: [u32; 4]) -> usize {
     let [left, top, right, bottom] = view;
+    let accent = p4kx_gui::theme::style().visuals.hyperlink_color;
     let near = |value: u8, want: u8| value.abs_diff(want) <= 8;
     (top..bottom)
         .flat_map(|row| (left..right).map(move |column| (column, row)))
         .filter(|&(column, row)| {
             let [red, green, blue] = pixel(&image.2, image.0, column, row);
-            near(red, PRIMARY.r()) && near(green, PRIMARY.g()) && near(blue, PRIMARY.b())
+            near(red, accent.r()) && near(green, accent.g()) && near(blue, accent.b())
         })
         .count()
 }

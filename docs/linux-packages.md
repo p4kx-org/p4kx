@@ -95,7 +95,7 @@ Die Paketprüfung protokolliert CLI, MCP und GUI je CPU und zeichnet Frames mit 
 und lavapipe. Die native CI prüft zusätzlich X11- und HiDPI-Wayland-Frames. Auf beiden
 Linux-CPUs stehen physische Prüfungen für Hardware-GPU, hörbare Wiedergabe,
 Dateidialoge, Zwischenablage, Drag-and-drop, den interaktiven 3D-Viewer sowie das
-Erscheinungsbild von Theme und Lato-Schrift aus. Physische Desktop-Tests sind auf
+Erscheinungsbild von Theme und Noto Sans-Schrift aus. Physische Desktop-Tests sind auf
 allen Plattformen optional.
 [Native Prüfungen](#required-native-checks)
 
@@ -281,7 +281,7 @@ Audio previews use ALSA. A native desktop needs a configured default ALSA device
 PipeWire/PulseAudio ALSA bridge. Flatpak uses its runtime and PulseAudio socket. Hosted Linux
 checks cover software-rendered frames and synthetic file grants on both CPUs. Physical Linux
 checks remain open for audible playback, interactive file choosers, clipboard use, drag and
-drop, the interactive 3D viewer, theme and Lato appearance, and hardware GPU behaviour.
+drop, the interactive 3D viewer, theme and Noto Sans appearance, and hardware GPU behaviour.
 Physical desktop checks are optional on all platforms.
 [Desktop audio verification](supported-platforms.md#desktop-audio-verification)
 

@@ -107,6 +107,16 @@ pub(crate) fn window_on(
     }))
 }
 
+pub(crate) fn count_colour(image: &[u8], colour: egui::Color32) -> usize {
+    let rgba = colour.to_array();
+    image
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| **pixel == rgba)
+        .count()
+}
+
 pub(crate) fn pixel(image: &[u8], width: u32, column: u32, row: u32) -> [u8; 3] {
     let at = (row as usize * width as usize + column as usize) * 4;
     match image.get(at..at + 3) {

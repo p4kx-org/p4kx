@@ -23,6 +23,9 @@ pub const MAX_SETTINGS_SIZE: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The window appearance, independent of the game UI preview.
+    #[serde(skip_serializing_if = "crate::Appearance::is_default")]
+    pub appearance: crate::Appearance,
     /// The interface language as a BCP 47 tag such as `de-DE`, or `None` to follow the system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,

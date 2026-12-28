@@ -298,7 +298,7 @@ Außenabstand unten des `.alert` (`margin-bottom: 1.5rem`, `SPACE_6`). Darunter 
 (`.segmented`, D.1) mit einer Quelle je Segment und der Trefferzahl als `.segmented__count`:
 eigener Text im Segment in 700, `color-gray-2-text` (im gewählten Segment `control-selected-fg`),
 ohne Klammern, mit „+" hinter der Zahl bei weiteren Treffern, getrennt vom Namen durch 0,5 rem
-(`SEGMENT_COUNT_GAP`); die Ziffern von Lato sind tabellarisch. Die Segmente tragen den Namen und
+(`SEGMENT_COUNT_GAP`); die Ziffern verwenden Noto Sans. Die Segmente tragen den Namen und
 die Zahl auch als zugänglichen Namen, „Records 2". Die Segmentleiste wählt die Quelle, deren
 Treffer die Liste zeigt, anfangs die erste mit Treffern; hat die gewählte Quelle keinen Treffer,
 steht statt der Liste „Diese Quelle hat keinen Treffer."
@@ -309,9 +309,8 @@ in 700 `color-white` (Daten sind weiß, Orange bleibt Aktion und Identität). Di
 trägt den orangen Balken von D.2; die Liste ist eine fokussierbare Scrollfläche (D.24) mit dem
 Namen „Suchtreffer". Der Fuß (`.list-panel__footer`) nennt Trefferzahl und Dauer. Texte aus dem
 Archiv (Pfade, Schlüssel, Feldnamen, Ausschnitte) laufen durch denselben Filter wie die Ausgabe
-der CLI: Steuer- und Bidi-Zeichen werden durch U+FFFD ersetzt. Lato hat für U+FFFD kein Glyph;
-das Fenster zeigt das Ersatzzeichen wie jedes Zeichen ohne Glyph als Ersatzkästchen der
-Schriftenkette und zeichnet kein eigenes Zeichen dafür. Die Zeilen der Liste werden einmal je
+der CLI: Steuer- und Bidi-Zeichen werden durch U+FFFD ersetzt. Das Fenster überlässt die
+Darstellung des Ersatzzeichens der Schriftenkette. Die Zeilen der Liste werden einmal je
 Liste, Sprache, Breite und Skalierung gesetzt und beim Scrollen wiederverwendet.
 
 Ein Klick auf einen Treffer öffnet ihn: ein Record wird im Record-Baum gewählt (die Vorschau

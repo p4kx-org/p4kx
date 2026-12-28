@@ -7,12 +7,12 @@ use egui::{
     Align, EventFilter, Layout, PointerButton, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::viewer_input::{self, Moves};
 use crate::theme::desktop::FACTS_PADDING_X;
+use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_HINT_MIN_WIDTH, MODEL_OVERLAY_GAP, MODEL_VIEW_MIN_HEIGHT};
-use crate::theme::palette;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::{Look, Subject, paint_callback};
 use crate::widgets::button::{self, Kind, Size};
@@ -47,7 +47,7 @@ pub(super) fn facts(ui: &mut Ui, texts: &Texts, scene: &Scene) {
     .widget_info(|| WidgetInfo::labeled(Role::Label, true, hint_text.as_str()));
     if area.width() >= MODEL_HINT_MIN_WIDTH {
         let galley = line(ui, plain(&hint_text, FS_XS, Weight::Regular), area.width());
-        paint_right(ui, area, galley, palette::GRAY_2_TEXT);
+        paint_right(ui, area, galley, ink::muted());
     }
 }
 
@@ -161,12 +161,8 @@ pub(super) fn canvas(
     if let Some(position) = target {
         target_marker(ui, rect, &uniforms, position);
     }
-    ui.painter().rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0, palette::GRAY_3),
-        StrokeKind::Inside,
-    );
+    ui.painter()
+        .rect_stroke(rect, 0.0, Stroke::new(1.0, ink::rule()), StrokeKind::Inside);
     focus_inside(ui.painter(), rect, &response);
     if reset_button(ui, texts, rect, !framed.is_home()) {
         framed.reset(aspect);
@@ -200,7 +196,7 @@ fn target_marker(ui: &Ui, rect: Rect, uniforms: &Uniforms, [x, y, z]: [f32; 3]) 
     if rect.contains(centre) {
         let stroke = Stroke::new(
             crate::theme::model_metrics::MODEL_BONE_STROKE,
-            palette::PRIMARY,
+            ink::accent(),
         );
         let painter = ui.painter().with_clip_rect(rect);
         painter.circle_stroke(centre, MODEL_OVERLAY_GAP, stroke);

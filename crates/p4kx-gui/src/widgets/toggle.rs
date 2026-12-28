@@ -10,7 +10,7 @@ use super::text::{centred, line, paint_left, plain};
 use crate::theme::desktop::{
     CHECKBOX_RADIUS, DISABLED_OPACITY, RADIO_DOT, ROW_HEIGHT, TOGGLE_GAP, TOGGLE_SIZE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, GLOW_PRIMARY, Weight};
 
 /// The state of a checkbox.
@@ -22,11 +22,11 @@ pub(crate) enum Check {
 }
 
 /// Returns the fill, border and mark colour of a toggle that is `on`.
-pub(crate) const fn colours(on: bool, hovered: bool) -> (Color32, Color32, Color32) {
+pub(crate) fn colours(on: bool, hovered: bool) -> (Color32, Color32, Color32) {
     match (on, hovered) {
-        (true, _) => (palette::PRIMARY, palette::PRIMARY, palette::BLACK),
-        (false, true) => (palette::CONTROL_BG, palette::PRIMARY, palette::BLACK),
-        (false, false) => (palette::CONTROL_BG, palette::CONTROL_BORDER, palette::BLACK),
+        (true, _) => (ink::accent_fill(), ink::accent(), ink::on_accent()),
+        (false, true) => (ink::control(), ink::accent(), ink::on_accent()),
+        (false, false) => (ink::control(), ink::border(), ink::on_accent()),
     }
 }
 
@@ -38,7 +38,7 @@ pub(crate) fn checkbox_cell(ui: &mut Ui, check: Check, label: &str) -> bool {
     let selected = check == Check::On;
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, selected, label));
     let box_rect = Rect::from_min_size(centred(rect, TOGGLE_SIZE), vec2(TOGGLE_SIZE, TOGGLE_SIZE));
-    bloom(
+    focus(
         ui,
         box_rect,
         CornerRadius::same(CHECKBOX_RADIUS),
@@ -59,7 +59,7 @@ pub(crate) fn checkbox_if(ui: &mut Ui, checked: &mut bool, text: &str, enabled: 
     let (rect, box_rect, mut response) = allocate(ui, text, enabled);
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, *checked, text));
     let check = if *checked { Check::On } else { Check::Off };
-    bloom(
+    focus(
         ui,
         box_rect,
         CornerRadius::same(CHECKBOX_RADIUS),
@@ -86,7 +86,7 @@ pub(crate) fn radio(ui: &mut Ui, selected: bool, text: &str, enabled: bool) -> R
             colour.gamma_multiply(DISABLED_OPACITY)
         }
     };
-    bloom(
+    focus(
         ui,
         dot_rect,
         CornerRadius::same(RADIO_CORNER),
@@ -109,11 +109,12 @@ pub(crate) fn radio(ui: &mut Ui, selected: bool, text: &str, enabled: bool) -> R
 
 const RADIO_CORNER: u8 = 10;
 
-/// Paints the `glow-primary` bloom around a focused checkbox or radio at `rect`: the design
-/// system gives `input:focus` a bloom and no outline.
-fn bloom(ui: &Ui, rect: Rect, corner: CornerRadius, focused: bool) {
+fn focus(ui: &Ui, rect: Rect, corner: CornerRadius, focused: bool) {
     if focused {
-        ui.painter().add(GLOW_PRIMARY.as_shape(rect, corner));
+        let offset = crate::theme::desktop::FOCUS_OFFSET;
+        ui.painter()
+            .add(ink::glow(GLOW_PRIMARY).as_shape(rect, corner));
+        super::focus::focus_ring_rounded(ui, rect, ink::accent(), offset, corner.nw);
     }
 }
 
@@ -137,9 +138,9 @@ fn label(ui: &Ui, rect: Rect, text: &str, enabled: bool) {
     let galley = line(ui, plain(text, FS_SM, Weight::Regular), f32::INFINITY);
     let text_rect = rect.with_min_x(rect.left() + TOGGLE_SIZE + TOGGLE_GAP);
     let colour = if enabled {
-        palette::GRAY_1
+        ink::text()
     } else {
-        palette::GRAY_1.gamma_multiply(DISABLED_OPACITY)
+        ink::text().gamma_multiply(DISABLED_OPACITY)
     };
     paint_left(ui, text_rect, galley, colour);
 }
@@ -192,20 +193,20 @@ fn paint_checkbox(ui: &Ui, rect: Rect, check: Check, hovered: bool, enabled: boo
 #[cfg(test)]
 mod tests {
     use super::colours;
-    use crate::theme::palette;
+    use crate::theme::ink;
 
     #[test]
     fn a_toggle_turns_orange_with_a_black_mark_when_on() {
         assert_eq!(
             colours(true, false),
-            (palette::PRIMARY, palette::PRIMARY, palette::BLACK),
+            (ink::accent_fill(), ink::accent(), ink::on_accent()),
             "on"
         );
         assert_eq!(
             colours(false, false).1,
-            palette::CONTROL_BORDER,
+            ink::border(),
             "Grau 2 border when off"
         );
-        assert_eq!(colours(false, true).1, palette::PRIMARY, "orange on hover");
+        assert_eq!(colours(false, true).1, ink::accent(), "orange on hover");
     }
 }

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Response, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use crate::ui::extraction_outcome::list_row_response;
 use crate::ui::record_export_outcome;

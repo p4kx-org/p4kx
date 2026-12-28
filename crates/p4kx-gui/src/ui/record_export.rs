@@ -11,7 +11,7 @@ use super::filter_text::problem_text;
 use super::search::filter_field;
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
@@ -202,7 +202,7 @@ fn target_details(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup, new
             ExtractionText::TargetNewName,
             &[("name", new_folder.to_owned().into())],
         );
-        ui.label(plain(hint, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+        ui.label(plain(hint, FS_XS, Weight::Regular).color(ink::muted()));
         return;
     }
     ui.add_space(MODAL_GROUP_GAP);

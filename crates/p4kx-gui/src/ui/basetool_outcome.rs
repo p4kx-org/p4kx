@@ -8,7 +8,7 @@ use std::sync::Arc;
 use egui::{Id, Ui};
 
 use super::record_export_outcome::outcome_window;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames::Tone;
 use crate::{BasetoolExportSummary, BasetoolText as B, CatalogText, Language, Texts, format};
 
@@ -28,7 +28,7 @@ pub(super) fn finished_window(
         (OUTCOME, B::SummaryTitle.into(), Tone::Normal),
         |ui| {
             for line in &lines.lines {
-                ui.colored_label(palette::GRAY_1, line);
+                ui.colored_label(ink::text(), line);
             }
         },
     )
@@ -43,7 +43,7 @@ pub(super) fn refused_window(ui: &Ui, texts: &Texts, reason: &str) -> bool {
         texts,
         (OUTCOME, B::RefusedTitle.into(), Tone::Danger),
         |ui| {
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
         },
     )
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use crate::theme::ink;
 use std::sync::Arc;
 
 use egui::scroll_area::ScrollAreaOutput;
@@ -201,7 +202,7 @@ fn head_cell(ui: &Ui, laid: &Laid, column: usize, left: f32) {
         .galley(
             pos2(inner.left(), inner.center().y - galley.size().y / 2.0),
             galley,
-            crate::theme::palette::GRAY_1,
+            ink::text(),
         );
 }
 

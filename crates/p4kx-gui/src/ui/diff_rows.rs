@@ -8,7 +8,7 @@ use egui::{
     Color32, CornerRadius, Galley, Id, Painter, Rect, Role, ScrollArea, Sense, Stroke, Ui,
     WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_comparison::LineKind;
 
 use crate::shown_line::display;
@@ -16,7 +16,7 @@ use crate::theme::desktop::{
     ACTIVE_BAR, DIFF_ADDED_FILL, DIFF_FONT, DIFF_GUTTER_PADDING_X, DIFF_MARKER_GAP,
     DIFF_REMOVED_FILL, DIFF_ROW_HEIGHT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::scroll_region;
 use crate::{
@@ -108,7 +108,7 @@ pub(super) fn show(ui: &mut Ui, rows: &Rows<'_>) {
                 ui.painter().vline(
                     x,
                     (origin.y + viewport.min.y)..=(origin.y + viewport.max.y),
-                    Stroke::new(1.0, palette::GRAY_3),
+                    Stroke::new(1.0, ink::rule()),
                 );
             })
         },
@@ -167,16 +167,16 @@ fn paint_row(
     match (row, galleys) {
         (DiffRow::Hunk(hunk), RowGalleys::Hunk { regular, bold }) => {
             let rect = frame.column(0, top).union(frame.column(1, top));
-            painter.rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+            painter.rect_filled(rect, CornerRadius::ZERO, ink::bar());
             let current = rows.current == Some(hunk as usize);
             if current {
                 let bar = rect.with_max_x(rect.left() + ACTIVE_BAR);
-                painter.rect_filled(bar, CornerRadius::ZERO, palette::PRIMARY);
+                painter.rect_filled(bar, CornerRadius::ZERO, ink::accent());
             }
             let (ranges, colour) = if current {
-                (bold, palette::WHITE)
+                (bold, ink::strong())
             } else {
-                (regular, palette::GRAY_2_TEXT)
+                (regular, ink::muted())
             };
             for (side, range) in ranges.iter().enumerate() {
                 let cell = frame.column(side, top);
@@ -222,18 +222,18 @@ fn paint_cell(
     (rect, number, text): (Rect, &Arc<Galley>, &Arc<Galley>),
 ) {
     let (fill, tint, marker) = match cell.kind {
-        LineKind::Context => (None, palette::GRAY_2_TEXT, None),
-        LineKind::Removed => (Some(DIFF_REMOVED_FILL), palette::DANGER_TEXT, Some(0)),
-        LineKind::Added => (Some(DIFF_ADDED_FILL), palette::SUCCESS_TEXT, Some(1)),
+        LineKind::Context => (None, ink::muted(), None),
+        LineKind::Removed => (Some(DIFF_REMOVED_FILL), ink::error(), Some(0)),
+        LineKind::Added => (Some(DIFF_ADDED_FILL), ink::success(), Some(1)),
     };
     if let Some(fill) = fill {
-        painter.rect_filled(rect, CornerRadius::ZERO, fill);
+        painter.rect_filled(rect, CornerRadius::ZERO, ink::status_fill(fill, tint));
     }
     let number_right = rect.left() + cache.gutter - DIFF_GUTTER_PADDING_X;
     painter.galley(
         pos2(number_right - number.size().x, centre(rect, number)),
         Arc::clone(number),
-        palette::GRAY_2_TEXT,
+        ink::muted(),
     );
     if let (Some(marker), Some(markers)) = (marker, &cache.markers)
         && let Some(galley) = markers.get(marker)
@@ -245,7 +245,7 @@ fn paint_cell(
     let at = pos2(text_rect.left() - frame.scroll, centre(rect, text));
     painter
         .with_clip_rect(text_rect.intersect(painter.clip_rect()))
-        .galley(at, Arc::clone(text), palette::GRAY_1);
+        .galley(at, Arc::clone(text), ink::text());
 }
 
 fn centre(rect: Rect, galley: &Galley) -> f32 {
@@ -318,11 +318,7 @@ fn layout_line(ui: &Ui, bytes: &[u8]) -> Arc<Galley> {
 
 impl RowCache {
     fn load(ui: &Ui, rows: &Rows<'_>) -> Self {
-        let key = Id::unique((
-            rows.texts.language(),
-            rows.generation,
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique((rows.texts.language(), rows.generation, ink::layout_key(ui)));
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id())));
         if cache.key != Some(key) {

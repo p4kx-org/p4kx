@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Galley, Id, Key, Role, Sense, Ui, WidgetInfo, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::audio_preview::AudioAction;
 use super::search::eyebrow;
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, SLIDER_HIT_HEIGHT, SLIDER_LABEL_GAP, SLIDER_WIDTH};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::slider::{Steps, slider};
@@ -50,7 +50,7 @@ pub(super) fn controls(
         if button::button(ui, Kind::Outline, Size::Compact, toggle, true).clicked() {
             action = Some(AudioAction::Toggle);
         }
-        galley(ui, &time, time_width, palette::GRAY_1);
+        galley(ui, &time, time_width, ink::text());
         let rest = labels.volume.size().x + SLIDER_LABEL_GAP + SLIDER_WIDTH + AUDIO_CONTROL_GAP;
         let width = (ui.available_width() - rest).max(SLIDER_WIDTH);
         let named = (labels.position.as_ref(), time.text());
@@ -60,12 +60,7 @@ pub(super) fn controls(
             action = Some(AudioAction::Seek(fraction));
         }
         ui.spacing_mut().item_spacing.x = SLIDER_LABEL_GAP;
-        galley(
-            ui,
-            &labels.volume,
-            labels.volume.size().x,
-            palette::GRAY_2_TEXT,
-        );
+        galley(ui, &labels.volume, labels.volume.size().x, ink::muted());
         let named = (labels.volume_name.as_ref(), labels.volume_name.as_ref());
         let (loudness, chosen) = slider(ui, named, volume, VOLUME, SLIDER_WIDTH);
         own[1] = Some(loudness.id);
@@ -82,7 +77,7 @@ pub(super) fn controls(
     if let Some(reason) = player.failure() {
         let reason = ("reason", FluentValue::from(reason.to_owned()));
         let text = texts.format(AudioText::OutputFailed, &[reason]);
-        ui.colored_label(palette::DANGER_TEXT, text);
+        ui.colored_label(ink::error(), text);
     }
     if player.is_playing() {
         ui.ctx().request_repaint_after(POSITION_REFRESH);

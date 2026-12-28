@@ -12,7 +12,7 @@ use crate::theme::desktop::{
     BUTTON_XS_HEIGHT, HEADER_PADDING_X, MODAL_TOP_EDGE, MODAL_WIDE_WIDTH, MODAL_WIDTH,
     NOTICE_PADDING_Y, PREVIEW_PADDING_X, SCRIM, TITLE_SIZE, TITLE_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{
     CORNER_BOX, CORNER_TILE, GLOW_DANGER_LG, GLOW_PRIMARY_LG, RADIUS_BOX_POINTS, SPACE_3, SPACE_4,
     Weight,
@@ -36,10 +36,10 @@ pub(crate) enum Tone {
 }
 
 impl Tone {
-    const fn accent(self) -> Color32 {
+    fn accent(self) -> Color32 {
         match self {
-            Self::Normal => palette::PRIMARY,
-            Self::Danger => palette::DANGER,
+            Self::Normal => ink::accent(),
+            Self::Danger => ink::error(),
         }
     }
 }
@@ -57,9 +57,9 @@ pub(crate) const fn px(value: f32) -> i8 {
     value as i8
 }
 
-/// The frame of the header: the bar surface, its padding and room for the 2 point orange rule.
+/// The frame of the header: the bar surface, its padding and room for the two-point accent rule.
 pub(crate) fn header() -> Frame {
-    Frame::NONE.fill(palette::SURFACE_BAR).inner_margin(Margin {
+    Frame::NONE.fill(ink::bar()).inner_margin(Margin {
         left: px(HEADER_PADDING_X),
         right: px(HEADER_PADDING_X),
         top: 1,
@@ -67,28 +67,28 @@ pub(crate) fn header() -> Frame {
     })
 }
 
-/// Paints the 2 point orange rule under the header at `rect`.
+/// Paints the two-point accent rule under the header at `rect`.
 pub(crate) fn header_rule(ui: &Ui, rect: Rect) {
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+        .rect_filled(rule, CornerRadius::ZERO, ink::accent());
 }
 
 /// The frame of the status bar.
 pub(crate) fn footer() -> Frame {
     Frame::NONE
-        .fill(palette::SURFACE_BAR)
+        .fill(ink::bar())
         .inner_margin(margin(SPACE_4, 0.0))
 }
 
 /// The frame of the sidebar.
 pub(crate) fn sidebar() -> Frame {
-    Frame::NONE.fill(palette::SURFACE_PANEL)
+    Frame::NONE.fill(ink::panel())
 }
 
 /// The frame of the canvas around the work surface.
 pub(crate) fn canvas() -> Frame {
-    Frame::NONE.fill(palette::SURFACE_CANVAS)
+    Frame::NONE.fill(ink::canvas())
 }
 
 /// The frame of the work surface under the tab bar: the gap the panels sit in as cards.
@@ -99,8 +99,8 @@ pub(crate) fn inset() -> Frame {
 /// The work-panel frame and its protected inner edge.
 pub(crate) fn panel() -> Frame {
     Frame::NONE
-        .fill(palette::SURFACE_PANEL)
-        .stroke(Stroke::new(1.0, palette::GRAY_3))
+        .fill(ink::panel())
+        .stroke(Stroke::new(1.0, ink::rule()))
         .corner_radius(CORNER_BOX)
         .inner_margin(Margin::same(px(PANEL_INSET)))
 }
@@ -130,12 +130,26 @@ pub(crate) const fn alert_text_width(outer: f32) -> f32 {
 
 /// Shows an `.alert.alert-warning` with `body` inside.
 pub(crate) fn warning_alert<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
-    alert(ui, (ALERT_WARNING_FILL, palette::WARNING), body)
+    alert(
+        ui,
+        (
+            ink::status_fill(ALERT_WARNING_FILL, ink::warning()),
+            ink::warning(),
+        ),
+        body,
+    )
 }
 
 /// Shows an `.alert.alert-danger` with `body` inside.
 pub(crate) fn danger_alert<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
-    alert(ui, (ALERT_DANGER_FILL, palette::DANGER), body)
+    alert(
+        ui,
+        (
+            ink::status_fill(ALERT_DANGER_FILL, ink::error()),
+            ink::error(),
+        ),
+        body,
+    )
 }
 
 fn alert<R>(ui: &mut Ui, (fill, accent): (Color32, Color32), body: impl FnOnce(&mut Ui) -> R) -> R {
@@ -161,13 +175,13 @@ fn alert<R>(ui: &mut Ui, (fill, accent): (Color32, Color32), body: impl FnOnce(&
 
 pub(super) fn modal_frame(tone: Tone) -> Frame {
     let glow = if tone == Tone::Danger {
-        GLOW_DANGER_LG
+        ink::glow(GLOW_DANGER_LG)
     } else {
-        GLOW_PRIMARY_LG
+        ink::glow(GLOW_PRIMARY_LG)
     };
     Frame::NONE
-        .fill(palette::BG_DARK_GRAY)
-        .stroke(Stroke::new(1.0, palette::GRAY_3))
+        .fill(ink::panel())
+        .stroke(Stroke::new(1.0, ink::rule()))
         .corner_radius(CORNER_BOX)
         .shadow(glow)
         .inner_margin(margin(SPACE_4, MODAL_PADDING_Y))
@@ -180,9 +194,9 @@ pub(crate) fn modal_title(title: &str, tone: Tone) -> egui::RichText {
 
 fn title_colour(tone: Tone) -> Color32 {
     if tone == Tone::Danger {
-        palette::DANGER_TEXT
+        ink::error()
     } else {
-        palette::TITLE
+        ink::title()
     }
 }
 
@@ -215,7 +229,7 @@ pub(crate) fn head(
     ui.painter().hline(
         rect.expand2(vec2(SPACE_4, 0.0)).x_range(),
         y,
-        Stroke::new(1.0, palette::GRAY_3),
+        Stroke::new(1.0, ink::rule()),
     );
     ui.add_space(SPACE_3 + SPACE_4);
     closed
@@ -228,7 +242,7 @@ pub(crate) fn foot_rule(ui: &mut Ui) {
     ui.painter().hline(
         ui.max_rect().expand2(vec2(SPACE_4, 0.0)).x_range(),
         top,
-        Stroke::new(1.0, palette::GRAY_3),
+        Stroke::new(1.0, ink::rule()),
     );
     ui.add_space(SPACE_3);
 }

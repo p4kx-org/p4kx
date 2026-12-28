@@ -18,7 +18,7 @@ use super::extraction::{group_label, number};
 use super::extraction_outcome::list_row;
 use super::record_export_outcome::{list_rows, outcome_window};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::frames::{self, Tone};
 use crate::{
@@ -55,7 +55,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, wording.cancelled_title, Tone::Normal),
                 |ui| {
-                    ui.colored_label(palette::WARNING, texts.get(wording.cancelled));
+                    ui.colored_label(ink::warning(), texts.get(wording.cancelled));
                 },
             );
         }
@@ -97,13 +97,13 @@ fn finished_window(
     let laid = Laid::get(ui, texts, (run.id(), summary));
     outcome_window(ui, texts, (OUTCOME, title.into(), Tone::Normal), |ui| {
         if diagnostic {
-            ui.colored_label(palette::WARNING, texts.get(T::DiagnosticNotice));
+            ui.colored_label(ink::warning(), texts.get(T::DiagnosticNotice));
             ui.add_space(SPACE_3);
         }
         if summary.summary().export_health().is_complete() {
             ui.label(texts.get(T::HealthComplete));
         } else {
-            ui.colored_label(palette::WARNING, texts.get(T::HealthIncomplete));
+            ui.colored_label(ink::warning(), texts.get(T::HealthIncomplete));
         }
         ui.add_space(SPACE_3);
         catalog_health::show_entry_diagnostics(ui, texts, summary.summary().export_health());
@@ -117,7 +117,7 @@ fn incomplete_window(ui: &Ui, texts: &Texts, health: &ExportHealth) -> bool {
         texts,
         (OUTCOME, T::FailedTitle.into(), Tone::Danger),
         |ui| {
-            ui.colored_label(palette::DANGER_TEXT, texts.get(T::Incomplete));
+            ui.colored_label(ink::error(), texts.get(T::Incomplete));
             catalog_health::show_entry_diagnostics(ui, texts, health);
         },
     )
@@ -131,7 +131,7 @@ fn failure_window(ui: &Ui, texts: &Texts, wording: Wording, text: String) -> boo
         texts,
         (OUTCOME, wording.failed_title, Tone::Danger),
         |ui| {
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
         },
     )
 }
@@ -247,7 +247,7 @@ impl Laid {
 fn finished(ui: &mut Ui, laid: &Laid, texts: &Texts, summary: &CatalogSummary) {
     for (warning, level) in &laid.warnings {
         let body = |ui: &mut Ui| {
-            ui.colored_label(palette::GRAY_1, warning);
+            ui.colored_label(ink::text(), warning);
         };
         match level {
             SizeWarning::NearLimit => frames::warning_alert(ui, body),
@@ -257,9 +257,9 @@ fn finished(ui: &mut Ui, laid: &Laid, texts: &Texts, summary: &CatalogSummary) {
     }
     for notice in &laid.notices {
         frames::warning_alert(ui, |ui| {
-            ui.colored_label(palette::GRAY_1, &notice.text);
+            ui.colored_label(ink::text(), &notice.text);
             for detail in &notice.details {
-                ui.colored_label(palette::GRAY_2_TEXT, detail);
+                ui.colored_label(ink::muted(), detail);
             }
         });
         ui.add_space(MODAL_GROUP_GAP);
@@ -299,5 +299,5 @@ fn lines(ui: &mut Ui, lines: &[String]) {
 }
 
 fn note(ui: &mut Ui, text: &str) {
-    ui.colored_label(palette::GRAY_1, text);
+    ui.colored_label(ink::text(), text);
 }

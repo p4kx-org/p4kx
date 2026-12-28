@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align, Frame, Label, Layout, Margin, Sense, Ui, Vec2, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::dataforge_summary::message;
 use super::extraction;
@@ -12,7 +12,7 @@ use super::search::filter_field;
 use super::wrapped_actions;
 use crate::texts::RecordSearchText;
 use crate::theme::desktop::{SEARCH_WIDTH, SPINNER_INLINE, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator::spinner;
 use crate::widgets::text::hairline_below;
@@ -101,7 +101,7 @@ fn progress(ui: &mut Ui, texts: &Texts, browser: &Browser, laid: &Laid) {
         Note::Count
     };
     let galley = laid.note(ui, note, || match (searching, matches) {
-        (true, _) => (texts.get(Text::StatusSearching), palette::PRIMARY),
+        (true, _) => (texts.get(Text::StatusSearching), ink::accent()),
         (false, Some(matches)) => {
             let count = u64::try_from(matches.len()).unwrap_or(u64::MAX);
             let text = texts.format(
@@ -111,9 +111,9 @@ fn progress(ui: &mut Ui, texts: &Texts, browser: &Browser, laid: &Laid) {
                     ("number", format::number(count, texts.language()).into()),
                 ],
             );
-            (text, palette::GRAY_2_TEXT)
+            (text, ink::muted())
         }
-        (false, None) => (String::new(), palette::GRAY_2_TEXT),
+        (false, None) => (String::new(), ink::muted()),
     });
     ui.add(Label::new(galley).selectable(false));
     if searching {
@@ -137,18 +137,15 @@ fn body(
             return record_results::show(ui, tree, laid, matches);
         }
         Some(_) => laid.note(ui, Note::NoMatches, || {
-            (texts.get(RecordSearchText::NoMatches), palette::GRAY_2_TEXT)
+            (texts.get(RecordSearchText::NoMatches), ink::muted())
         }),
         None if loading => laid.note(ui, Note::Status, || {
             let path = ("path", tree.entry_path().to_owned().into());
-            (
-                texts.format(DataForgeText::Loading, &[path]),
-                palette::GRAY_1,
-            )
+            (texts.format(DataForgeText::Loading, &[path]), ink::text())
         }),
         None => laid.note(ui, Note::Prompt, || {
             message(texts, tree.entry_path(), tree.status())
-                .unwrap_or_else(|| (texts.get(RecordSearchText::Prompt), palette::GRAY_2_TEXT))
+                .unwrap_or_else(|| (texts.get(RecordSearchText::Prompt), ink::muted()))
         }),
     };
     frames::preview_body().show(ui, |ui| {

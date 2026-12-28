@@ -11,7 +11,7 @@ use crate::theme::desktop::{
     AUDIO_CONTROL_GAP, BUTTON_XS_HEIGHT, MODAL_GROUP_GAP, ROW_FONT, ROW_HEIGHT, SPINNER_INLINE,
     TREE_PADDING_LEFT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_1, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
@@ -98,7 +98,7 @@ fn heading(ui: &mut Ui, texts: &Texts, text: impl Into<crate::Text>) {
 }
 
 fn muted(ui: &mut Ui, text: String) {
-    ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT)).wrap());
+    ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(ink::muted())).wrap());
 }
 
 fn body(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
@@ -145,7 +145,7 @@ fn head(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
     }
     if let Some(reason) = tab.head_failure() {
         let text = texts.format(T::HeadFailed, &[("reason", reason.to_owned().into())]);
-        ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(palette::DANGER_TEXT)).wrap());
+        ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(ink::error())).wrap());
     }
     let listed = tab
         .sources()
@@ -244,7 +244,7 @@ fn piece_row(ui: &mut Ui, texts: &Texts, name: &str) -> bool {
         plain(name, ROW_FONT, Weight::Regular),
         inner.width().max(0.0),
     );
-    paint_left(ui, inner, galley, palette::GRAY_1);
+    paint_left(ui, inner, galley, ink::text());
     removed
 }
 
@@ -295,7 +295,7 @@ fn expressions(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
         T::ExpressionStrength,
         &[("percent", percent.clone().into())],
     );
-    ui.label(plain(label.as_str(), FS_XS, Weight::Regular).color(palette::GRAY_1));
+    ui.label(plain(label.as_str(), FS_XS, Weight::Regular).color(ink::text()));
     let width = ui.available_width();
     let (_, picked) = slider(
         ui,

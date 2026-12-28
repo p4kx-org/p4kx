@@ -5,12 +5,12 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use egui::{Color32, Galley, Id, Response, Role, Sense, TextStyle, TextWrapMode, Ui, WidgetInfo};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_search::Source;
 
 use super::search::eyebrow;
 use crate::theme::desktop::{PREVIEW_PADDING_X, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Size};
 use crate::widgets::frames::alert_text_width;
@@ -69,7 +69,7 @@ impl Notes {
         texts.language().hash(&mut hasher);
         tab.serial().hash(&mut hasher);
         width.to_bits().hash(&mut hasher);
-        ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
+        ink::layout_key(ui).hash(&mut hasher);
         let key = hasher.finish();
         let id = Id::unique("p4kx-content-search-notes");
         if let Some(notes) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
@@ -109,8 +109,7 @@ fn button_label(ui: &Ui, texts: &Texts, text: ContentSearchText, size: Size) -> 
 fn body(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, width: f32) -> Body {
     let message_width = PREVIEW_PADDING_X.mul_add(-2.0, width - PANEL_BORDER);
     let alert_width = alert_text_width(TOOLBAR_PADDING.mul_add(-2.0, width - PANEL_BORDER));
-    let message =
-        |text: String| Body::Message(wrapped(ui, text, palette::GRAY_2_TEXT, message_width));
+    let message = |text: String| Body::Message(wrapped(ui, text, ink::muted(), message_width));
     match tab.status() {
         ContentSearchStatus::Idle => message(texts.get(ContentSearchText::Prompt)),
         ContentSearchStatus::Running => Body::Searching(line(
@@ -120,7 +119,7 @@ fn body(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, width: f32) -> Body {
                 FS_SM,
                 Weight::Regular,
             )
-            .color(palette::GRAY_1),
+            .color(ink::text()),
             f32::INFINITY,
         )),
         ContentSearchStatus::Cancelled => message(texts.get(ContentSearchText::Cancelled)),
@@ -134,12 +133,12 @@ fn body(ui: &Ui, texts: &Texts, tab: &ContentSearchTab, width: f32) -> Body {
                     )
                 },
             );
-            Body::Danger(wrapped(ui, text, palette::GRAY_1, alert_width))
+            Body::Danger(wrapped(ui, text, ink::text(), alert_width))
         }
         ContentSearchStatus::ArchiveChanged => Body::Warning(wrapped(
             ui,
             texts.get(ContentSearchText::ArchiveChanged),
-            palette::GRAY_1,
+            ink::text(),
             alert_width,
         )),
         ContentSearchStatus::Finished(result) => Body::Finished(Box::new(finished(
@@ -173,12 +172,12 @@ fn finished(
     );
     let hits = line(
         ui,
-        plain(hits, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(hits, FS_SM, Weight::Regular).color(ink::muted()),
         f32::INFINITY,
     );
     let notes = notes(texts, result)
         .into_iter()
-        .map(|text| wrapped(ui, text, palette::GRAY_1, alert_width))
+        .map(|text| wrapped(ui, text, ink::text(), alert_width))
         .collect();
     let stats = result.stats();
     let key = (stats.entries_key_required > 0).then(|| {
@@ -190,7 +189,7 @@ fn finished(
             ],
         );
         (
-            wrapped(ui, text, palette::GRAY_1, alert_width),
+            wrapped(ui, text, ink::text(), alert_width),
             button_label(ui, texts, ContentSearchText::KeyButton, Size::Compact),
         )
     });
@@ -209,7 +208,7 @@ fn finished(
         notes,
         key,
         segments,
-        message: message.map(|text| wrapped(ui, text, palette::GRAY_2_TEXT, message_width)),
+        message: message.map(|text| wrapped(ui, text, ink::muted(), message_width)),
     }
 }
 
@@ -279,6 +278,6 @@ pub(super) fn labelled(ui: &mut Ui, (name, galley): &(Arc<str>, Arc<Galley>)) ->
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &**name));
     ui.painter()
-        .galley(rect.min, Arc::clone(galley), palette::GRAY_2_TEXT);
+        .galley(rect.min, Arc::clone(galley), ink::muted());
     response
 }

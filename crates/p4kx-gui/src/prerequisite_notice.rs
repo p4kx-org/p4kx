@@ -4,7 +4,7 @@
 use egui::{Align, Layout, Margin, Ui, vec2};
 
 use crate::theme::desktop::{MODAL_WIDE_WIDTH, TITLE_SIZE, TITLE_TRACKING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_3, SPACE_6, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
@@ -20,7 +20,7 @@ pub struct PrerequisiteNotice {
 impl PrerequisiteNotice {
     /// Creates the notice without opening profiles, Archives or an operational model.
     #[must_use]
-    pub fn new(language: Language) -> Self {
+    pub const fn new(language: Language) -> Self {
         Self {
             texts: Texts::new(language),
         }
@@ -45,7 +45,7 @@ impl PrerequisiteNotice {
                                 Weight::Bold,
                                 TITLE_TRACKING,
                             )
-                            .color(palette::DANGER_TEXT),
+                            .color(ink::error()),
                         );
                         ui.add_space(SPACE_3);
                         frames::danger_alert(ui, |ui| {
@@ -56,7 +56,7 @@ impl PrerequisiteNotice {
                                         FS_SM,
                                         Weight::Regular,
                                     )
-                                    .color(palette::GRAY_1),
+                                    .color(ink::text()),
                                 )
                                 .wrap(),
                             );

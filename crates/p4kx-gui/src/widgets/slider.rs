@@ -4,9 +4,9 @@
 use egui::{Color32, EventFilter, Id, Key, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::theme::desktop::{
-    DISABLED_OPACITY, FOCUS_OFFSET, PROGRESS_HEIGHT, SLIDER_HEIGHT, SLIDER_HIT_HEIGHT, TRANSITION,
+    DISABLED_OPACITY, FOCUS_OFFSET, PROGRESS_HEIGHT, SLIDER_HEIGHT, SLIDER_HIT_HEIGHT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 
 use super::focus::focus_ring;
 use super::indicator::track;
@@ -18,11 +18,7 @@ pub(crate) struct Steps {
     pub(crate) page: f32,
 }
 
-/// Shows an `input[type="range"]` in the accent orange at `fraction`, named `label` with the
-/// accessible value `value`, `width` wide inside a [`SLIDER_HIT_HEIGHT`] row: the track of the
-/// progress bar filled up to a round thumb. A click or drag sets it, the arrow keys and Page
-/// Up and Page Down move it by `steps`, Home and End go to the ends. Returns its response and
-/// the fraction chosen in this frame.
+/// Returns the slider response and the fraction chosen by pointer or keyboard.
 pub(crate) fn slider(
     ui: &mut Ui,
     named: (&str, &str),
@@ -95,22 +91,22 @@ pub(crate) fn slider_if(
         ui,
         bar,
         (thumb_x - bar.left()) / bar.width().max(1.0),
-        dim(palette::PRIMARY),
+        dim(ink::accent()),
     );
     let hover = ui.ctx().animate_bool_with_time(
         response.id,
         enabled && response.hovered() && !response.dragged(),
-        TRANSITION,
+        ui.style().animation_time,
     );
     let thumb = Rect::from_center_size(
         pos2(thumb_x, range.center().y),
         vec2(SLIDER_HEIGHT, SLIDER_HEIGHT),
     );
-    let colour = dim(palette::PRIMARY.lerp_to_gamma(palette::ACCENT_LIGHT, hover));
+    let colour = dim(ink::accent().lerp_to_gamma(ink::accent_hover(), hover));
     ui.painter()
         .circle_filled(thumb.center(), SLIDER_HEIGHT / 2.0, colour);
     if enabled && response.has_focus() {
-        focus_ring(ui, range, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring(ui, range, ink::accent(), FOCUS_OFFSET);
     }
     (response, chosen)
 }

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, SLIDER_HIT_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::slider::{Steps, slider};
 use crate::widgets::text::{line, paint_left, plain};
@@ -170,7 +170,7 @@ fn adjust(
         page: 10.0 * step / span,
     };
     let (rect, _) = ui.allocate_exact_size(vec2(reserved, SLIDER_HIT_HEIGHT), Sense::hover());
-    paint_left(ui, rect, galley, palette::GRAY_1);
+    paint_left(ui, rect, galley, ink::text());
     let (_, chosen) = slider(
         ui,
         (label, &value_text),

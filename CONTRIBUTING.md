@@ -331,11 +331,11 @@ Use [the window review](docs/development.md#window-review) to check the integrat
 
 Follow the [desktop profiles](docs/design/theme-profiles.md) and
 [ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md). Preserve the dark orange
-profile, logo, Lato and desktop geometry when adopting Flieder UI. New shared
-profiles use Noto Sans Regular and SemiBold with the optional `noto-sans` feature. Keep
+default, logo and desktop geometry. All profiles use Noto Sans Regular and SemiBold
+through the `noto-sans` feature. Keep
 `p4kx_gui::theme`, the desktop specification and fixtures in sync. Verify visual changes with
 renders at minimum and default sizes and attach screenshots. For adapter changes run the
-[offline profile check](docs/design/theme-profiles.md#lokale-prüfung).
+[profile check](docs/design/theme-profiles.md#lokale-prüfung).
 
 ### Strings
 

@@ -8,14 +8,14 @@ use egui::{
     Color32, CornerRadius, Galley, Id, Popup, PopupKind, Rect, RectAlign, Response, Role,
     ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::query::Completion;
 
 use crate::theme::desktop::{
     COMBOBOX_NOTICE_PADDING, COMPLETION_MAX_HEIGHT, DROPDOWN_ITEM_PADDING_X, DROPDOWN_MIN_WIDTH,
     ROW_HEIGHT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, SPACE_3, Weight, font};
 use crate::widgets::rows::paint_divider;
 use crate::widgets::text::{line, plain};
@@ -29,8 +29,7 @@ struct Laid {
     width: f32,
 }
 
-/// Shows the `.combobox__listbox` of `completion` under `caret`, `active` filled orange;
-/// returns the candidate clicked.
+/// Shows completions below the caret and returns the clicked candidate.
 pub(super) fn show(
     ui: &Ui,
     editor: &Response,
@@ -106,14 +105,22 @@ fn option(
     let label = candidate.map_or("", |candidate| candidate.name());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, active, label));
     let (fill, text, muted) = if active {
-        (palette::PRIMARY, palette::BLACK, palette::BLACK)
+        (ink::accent_fill(), ink::on_accent(), ink::on_accent())
     } else if response.hovered() {
-        (palette::GRAY_3, palette::PRIMARY, palette::GRAY_2_TEXT)
+        (ink::hover(), ink::accent(), ink::muted())
     } else {
-        (Color32::TRANSPARENT, palette::GRAY_1, palette::GRAY_2_TEXT)
+        (Color32::TRANSPARENT, ink::text(), ink::muted())
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::ZERO, fill);
+    if active {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            egui::Stroke::new(crate::theme::desktop::FOCUS_WIDTH, ink::accent()),
+            egui::StrokeKind::Inside,
+        );
+    }
     let inner = rect.shrink2(vec2(DROPDOWN_ITEM_PADDING_X, 0.0));
     let y = |galley: &Galley| inner.center().y - galley.size().y / 2.0;
     painter.galley(pos2(inner.left(), y(name)), Arc::clone(name), text);
@@ -142,8 +149,7 @@ fn notice_row(ui: &mut Ui, notice: &Arc<Galley>) {
         rect.left() + COMBOBOX_NOTICE_PADDING,
         rect.top() + COMBOBOX_NOTICE_PADDING,
     );
-    ui.painter()
-        .galley(at, Arc::clone(notice), palette::GRAY_2_TEXT);
+    ui.painter().galley(at, Arc::clone(notice), ink::muted());
 }
 
 /// Returns the laid-out candidates and whether they were laid out again this frame.

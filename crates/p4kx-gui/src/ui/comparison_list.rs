@@ -9,7 +9,7 @@ use super::comparison_summary::kind_look;
 use super::regions;
 use super::table::{head_fill, sort_header};
 use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, CHANGE_SIZE_COLUMN, ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
 use crate::widgets::rows::{RowState, focus_inside, row_weight};
@@ -157,11 +157,7 @@ fn show_row(
         row.col(|ui| {
             if let Some((galley, present)) = size {
                 let cell = ui.max_rect().shrink2(vec2(CELL_PADDING_X, 0.0));
-                let tint = if present {
-                    colour
-                } else {
-                    palette::GRAY_2_TEXT
-                };
+                let tint = if present { colour } else { ink::muted() };
                 paint_right(ui, cell, galley, tint);
             }
         });
@@ -224,5 +220,5 @@ fn empty_note(ui: &Ui, texts: &Texts, view: &ComparisonView, top_left: egui::Pos
     );
     let response = ui.interact(rect, ui.scope_id().with("changes-empty"), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, texts.get(text)));
-    paint_left(ui, rect, galley, palette::GRAY_2_TEXT);
+    paint_left(ui, rect, galley, ink::muted());
 }

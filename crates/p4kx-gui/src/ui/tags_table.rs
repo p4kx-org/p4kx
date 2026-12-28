@@ -16,7 +16,7 @@ use super::tree::{rails, toggle};
 use crate::theme::desktop::{
     CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tags_metrics::{TAGS_GUID_WIDTH, TAGS_LEGACY_WIDTH, TAGS_NAME_MIN_WIDTH};
 use crate::theme::tokens::Weight;
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row, row_weight};
@@ -114,8 +114,7 @@ pub(super) fn show(
     outcome.action
 }
 
-/// Paints the head cell of `column`: the fill and the orange rule, the label in capitals; the
-/// legacy ID is a number and its head is right-aligned.
+/// Paints the column heading, right-aligning the numeric legacy ID.
 fn head_cell(
     ui: &Ui,
     (column, head, laid, fit): (usize, TagsText, &Laid, &mut ForWidth<Arc<Galley>>),
@@ -137,9 +136,9 @@ fn head_cell(
         Arc::clone(memo(fit, width.to_bits(), || line(ui, head, width)))
     };
     if head == TagsText::ColumnLegacy {
-        paint_right(ui, inner, galley, palette::GRAY_1);
+        paint_right(ui, inner, galley, ink::text());
     } else {
-        paint_left(ui, inner, galley, palette::GRAY_1);
+        paint_left(ui, inner, galley, ink::text());
     }
     ui.interact(
         rect,
@@ -201,7 +200,7 @@ impl Cell<'_, '_> {
         let muted = if self.row.is_selected() {
             colour
         } else {
-            palette::GRAY_2_TEXT
+            ink::muted()
         };
         let toggled = match self.column {
             0 => self.name(ui, texts, cells, &response, colour),

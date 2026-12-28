@@ -13,7 +13,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, QUERY_COLUMN_MIN_WIDTH, QUERY_COLUMN_WIDTH, ROW_FONT, ROW_HEIGHT,
     TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::rows::{RowState, paint_divider, paint_table_row};
 use crate::widgets::text::{caps, line, paint_left, paint_right, plain};
@@ -227,8 +227,8 @@ fn show_row(
             let galley = laid.cell(ui, (position, column), text, inner.width());
             let colour = match result.look(position, column) {
                 CellLook::Value => colour,
-                CellLook::Error => palette::DANGER_TEXT,
-                CellLook::Null => palette::GRAY_2_TEXT,
+                CellLook::Error => ink::error(),
+                CellLook::Null => ink::muted(),
             };
             let numeric = column
                 .checked_sub(1)

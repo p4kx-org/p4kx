@@ -5,14 +5,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_assembly::audio::ExportReport;
 
 use super::extraction::number;
 use super::extraction_outcome::{decorate, ratio};
 use super::record_export_outcome::{list, outcome_window};
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -83,7 +83,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 ("sounds-export-outcome", T::FailedTitle.into(), Tone::Danger),
                 |ui| {
-                    ui.colored_label(palette::DANGER_TEXT, text);
+                    ui.colored_label(ink::error(), text);
                 },
             );
         }
@@ -141,7 +141,7 @@ fn finished(
     (report, undefined, cancelled): (&ExportReport, &[String], bool),
 ) {
     if cancelled {
-        ui.colored_label(palette::WARNING, texts.get(T::SummaryCancelled));
+        ui.colored_label(ink::warning(), texts.get(T::SummaryCancelled));
     }
     ui.label(texts.format(
         T::SummaryCounts,

@@ -25,14 +25,10 @@ pub const FS_XS: f32 = 0.8 * REM;
 /// `fs-2xs`, chip labels and overlines.
 pub const FS_2XS: f32 = 0.7 * REM;
 
-/// `fw-thin`, Lato Light.
-pub const FW_THIN: u16 = 300;
-/// `fw-regular`, Lato Regular.
+/// Regular UI text.
 pub const FW_REGULAR: u16 = 400;
-/// `fw-bold`, Lato Bold.
-pub const FW_BOLD: u16 = 700;
-/// `fw-black`, Lato Black.
-pub const FW_BLACK: u16 = 900;
+/// Emphasised UI text.
+pub const FW_BOLD: u16 = 600;
 
 /// `tracking-display`, the headline tracking in em.
 pub const TRACKING_DISPLAY: f32 = 0.05;
@@ -125,11 +121,9 @@ const fn glow(y: i8, blur: u8, color: Color32) -> Shadow {
     }
 }
 
-/// A weight of Lato the window ships.
+/// A weight of the shared UI typeface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Weight {
-    /// `fw-thin`, for prose at 16 points or more.
-    Light,
     /// `fw-regular`, for text below 16 points and inputs.
     Regular,
     /// `fw-bold`, for labels, buttons and headings.
@@ -141,7 +135,6 @@ impl Weight {
     #[must_use]
     pub const fn value(self) -> u16 {
         match self {
-            Self::Light => FW_THIN,
             Self::Regular => FW_REGULAR,
             Self::Bold => FW_BOLD,
         }
@@ -151,14 +144,13 @@ impl Weight {
     #[must_use]
     pub fn family(self) -> FontFamily {
         match self {
-            Self::Light => FontFamily::Name(super::LIGHT_FAMILY.into()),
             Self::Regular => FontFamily::Proportional,
-            Self::Bold => FontFamily::Name(super::BOLD_FAMILY.into()),
+            Self::Bold => FontFamily::Name(flieder_egui::typography::SEMIBOLD.into()),
         }
     }
 }
 
-/// Returns Lato at `size` points in `weight`.
+/// Returns Noto Sans at `size` points in `weight`.
 #[must_use]
 pub fn font(size: f32, weight: Weight) -> FontId {
     FontId::new(size, weight.family())

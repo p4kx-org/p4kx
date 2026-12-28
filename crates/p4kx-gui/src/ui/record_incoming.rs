@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use egui::{Color32, Galley, Id, Response, TextStyle, TextWrapMode, Ui, WidgetText};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::preview::path_line;
 use super::record_lines::{self, List};
 use super::record_preview::{RecordStep, heading};
 use super::source_origin;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
@@ -33,7 +33,7 @@ const HEADS: [Text; 2] = [
 struct NoteKey {
     generation: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
     width: f32,
     state: u8,
 }
@@ -58,7 +58,7 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
                     let path = FluentValue::from(path.to_owned());
                     (
                         texts.format(IncomingText::Loading, &[("path", path)]),
-                        palette::GRAY_1,
+                        ink::text(),
                     )
                 };
                 note(ui, (texts, generation, 0), text);
@@ -74,12 +74,12 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
                         texts.format(IncomingText::Failed, &[path.clone(), reason])
                     },
                 );
-                (text, palette::DANGER_TEXT)
+                (text, ink::error())
             };
             note(ui, (texts, generation, 1), text);
         }
         IncomingStatus::ArchiveChanged => {
-            let text = || (texts.get(IncomingText::ArchiveChanged), palette::WARNING);
+            let text = || (texts.get(IncomingText::ArchiveChanged), ink::warning());
             note(ui, (texts, generation, 2), text);
         }
         IncomingStatus::Ready(_) => {}
@@ -91,13 +91,13 @@ fn ready(ui: &mut Ui, texts: &Texts, view: &IncomingView, generation: u64) -> Op
     let empty = view.lines().is_empty();
     frames::preview_body().show(ui, |ui| {
         if empty {
-            let none = || (texts.get(IncomingText::None), palette::GRAY_2_TEXT);
+            let none = || (texts.get(IncomingText::None), ink::muted());
             let response = note(ui, (texts, generation, 3), none);
             count_origin(response, texts, view);
             return;
         }
         let counts = note(ui, (texts, generation, 4), || {
-            (summary(texts, view), palette::GRAY_1)
+            (summary(texts, view), ink::text())
         });
         count_origin(counts, texts, view);
         if view.is_truncated() {
@@ -106,7 +106,7 @@ fn ready(ui: &mut Ui, texts: &Texts, view: &IncomingView, generation: u64) -> Op
                 let total = ("total", count(texts, view.references()).into());
                 (
                     texts.format(IncomingText::Truncated, &[shown, total]),
-                    palette::GRAY_2_TEXT,
+                    ink::muted(),
                 )
             });
         }
@@ -115,7 +115,7 @@ fn ready(ui: &mut Ui, texts: &Texts, view: &IncomingView, generation: u64) -> Op
         frames::preview_body().show(ui, |ui| {
             frames::warning_alert(ui, |ui| {
                 note(ui, (texts, generation, 6), || {
-                    (texts.get(IncomingText::Incomplete), palette::GRAY_1)
+                    (texts.get(IncomingText::Incomplete), ink::text())
                 });
             });
         });
@@ -144,7 +144,7 @@ fn note(
     let key = NoteKey {
         generation,
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
         width: ui.available_width(),
         state,
     };

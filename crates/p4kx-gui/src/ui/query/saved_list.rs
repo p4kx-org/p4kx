@@ -13,7 +13,7 @@ use p4kx_settings::SavedQueries;
 use crate::theme::desktop::{
     CHANNEL_GAP, ROW_HEIGHT, SAVED_LIST_HEIGHT, SAVED_NAME_MAX_WIDTH, SIDEBAR_PADDING_X,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row, section_header};
@@ -119,16 +119,12 @@ fn saved_row(ui: &mut Ui, index: usize, row: &Row, laid: &Laid) -> Option<SavedA
     let left = body.left() + SIDEBAR_PADDING_X;
     let y = |galley: &Galley| rect.center().y - galley.size().y / 2.0;
     let painter = ui.painter().with_clip_rect(body);
-    painter.galley(
-        pos2(left, y(&row.name)),
-        Arc::clone(&row.name),
-        palette::GRAY_1,
-    );
+    painter.galley(pos2(left, y(&row.name)), Arc::clone(&row.name), ink::text());
     let text_left = left + row.name.size().x + CHANNEL_GAP;
     painter.galley(
         pos2(text_left, y(&row.text)),
         Arc::clone(&row.text),
-        palette::GRAY_2_TEXT,
+        ink::muted(),
     );
     focus_inside(ui.painter(), rect, &response);
     paint_divider(ui.painter(), rect);
@@ -211,7 +207,7 @@ fn laid(ui: &Ui, saved: &SavedQueries, texts: &Texts, key: u64) -> Arc<Laid> {
         title: texts.get(QueryText::SavedTitle),
         none: line(
             ui,
-            plain(none, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+            plain(none, FS_SM, Weight::Regular).color(ink::muted()),
             ui.available_width(),
         ),
         rename,

@@ -13,7 +13,7 @@ use egui::{
 
 use crate::shown_line::display;
 use crate::theme::desktop::{XML_FONT, XML_GUTTER_PADDING_X, XML_ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::scroll_region::{self, Jump};
 use crate::{RecordXmlFieldProvenance, Texts, XmlDocument, XmlText};
@@ -126,7 +126,7 @@ fn paint_row(
     painter.galley(
         pos2(number_right - number.size().x, centre(rect, &number)),
         number,
-        palette::GRAY_2_TEXT,
+        ink::muted(),
     );
     let text_rect = rect.with_min_x(rect.left() + cache.gutter);
     let at = pos2(text_rect.left() - scroll, centre(rect, &text));
@@ -134,7 +134,7 @@ fn paint_row(
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text.text()));
     painter
         .with_clip_rect(text_rect.intersect(painter.clip_rect()))
-        .galley(at, text, palette::GRAY_1);
+        .galley(at, text, ink::text());
     response
 }
 
@@ -173,11 +173,7 @@ fn layout_line(ui: &Ui, bytes: &[u8]) -> Arc<Galley> {
 impl RowCache {
     /// Returns the cache of `document` and whether it was laid out anew.
     fn load(ui: &Ui, cache_id: Id, document: &XmlDocument) -> (Self, bool) {
-        let key = Id::unique((
-            "xml-view",
-            document.serial(),
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique(("xml-view", document.serial(), ink::layout_key(ui)));
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id)));
         let fresh = cache.key != Some(key);

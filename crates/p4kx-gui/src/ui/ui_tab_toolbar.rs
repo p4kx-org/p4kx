@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Color32, Label, ScrollArea, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::regions;
 use super::search::eyebrow;
@@ -10,7 +10,7 @@ use super::source_origin;
 use super::ui_tab_variables;
 use super::{Dialog, Requests};
 use crate::theme::desktop::{SEGMENT_PADDING_X, SPINNER_INLINE, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::theme::ui_metrics::UI_TOOLBAR_MAX_SHARE;
 use crate::widgets::button::{self, Kind, Size};
@@ -309,10 +309,7 @@ fn done_line(texts: &Texts, file: &str, summary: &UiExportSummary) -> (String, C
     ];
     let mut all = with_file(file, &size);
     if summary.left_out == 0 {
-        return (
-            texts.format(UiText::ExportDone, &all),
-            palette::SUCCESS_TEXT,
-        );
+        return (texts.format(UiText::ExportDone, &all), ink::success());
     }
     let count = u64::try_from(summary.left_out).unwrap_or(u64::MAX);
     all.push(("count", FluentValue::from(count)));
@@ -322,7 +319,7 @@ fn done_line(texts: &Texts, file: &str, summary: &UiExportSummary) -> (String, C
     ));
     (
         texts.format(UiText::ExportDoneIncomplete, &all),
-        palette::WARNING,
+        ink::warning(),
     )
 }
 
@@ -331,7 +328,7 @@ fn status_line(texts: &Texts, export: &UiExport) -> (String, Color32, bool) {
     match export.status() {
         UiExportStatus::Running => (
             texts.format(UiText::ExportRunning, &with_file(&file, &[])),
-            palette::GRAY_1,
+            ink::text(),
             true,
         ),
         UiExportStatus::Done(summary) => {
@@ -340,22 +337,18 @@ fn status_line(texts: &Texts, export: &UiExport) -> (String, Color32, bool) {
         }
         UiExportStatus::DoneArchiveChanged(_) => (
             texts.format(UiText::ExportWrittenArchiveChanged, &with_file(&file, &[])),
-            palette::WARNING,
+            ink::warning(),
             false,
         ),
         UiExportStatus::Refused(refused) => (
             crate::installation::message(texts, refused),
-            palette::DANGER_TEXT,
+            ink::error(),
             false,
         ),
-        UiExportStatus::IsArchive => (
-            texts.get(UiText::ExportIsArchive),
-            palette::DANGER_TEXT,
-            false,
-        ),
+        UiExportStatus::IsArchive => (texts.get(UiText::ExportIsArchive), ink::error(), false),
         UiExportStatus::ArchiveChanged => (
             texts.get(UiText::ExportArchiveChanged),
-            palette::WARNING,
+            ink::warning(),
             false,
         ),
         UiExportStatus::Failed(Some(reason)) => (
@@ -363,13 +356,9 @@ fn status_line(texts: &Texts, export: &UiExport) -> (String, Color32, bool) {
                 UiText::ExportFailed,
                 &[("reason", reason.to_owned().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
             false,
         ),
-        UiExportStatus::Failed(None) => (
-            texts.get(UiText::ExportStopped),
-            palette::DANGER_TEXT,
-            false,
-        ),
+        UiExportStatus::Failed(None) => (texts.get(UiText::ExportStopped), ink::error(), false),
     }
 }

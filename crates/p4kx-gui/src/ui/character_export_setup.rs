@@ -7,7 +7,7 @@ use super::assembly_export::{folder_notice, form_choice, target_row};
 use super::extraction::{foot, group_label, refusal_notice};
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
@@ -94,7 +94,7 @@ fn choices(
         T::ExportSetupName,
         &[("name", setup.name().to_owned().into())],
     );
-    ui.label(plain(subject, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+    ui.label(plain(subject, FS_XS, Weight::Regular).color(ink::muted()));
     ui.add_space(MODAL_GROUP_GAP);
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
@@ -117,7 +117,7 @@ fn choices(
     let package = setup.form() == AssemblyExportForm::Package;
     if package {
         let note = plain(texts.get(T::ExportPackageNote), FS_XS, Weight::Regular);
-        ui.add(egui::Label::new(note.color(palette::GRAY_2_TEXT)).wrap());
+        ui.add(egui::Label::new(note.color(ink::muted())).wrap());
     }
     ui.add_space(MODAL_GROUP_GAP);
     let action = if package {
@@ -136,7 +136,7 @@ fn choices(
     refusal_notice(ui, texts, setup.refusal());
     if busy {
         let text = plain(texts.get(T::ExportBusy), FS_SM, Weight::Regular);
-        ui.add(egui::Label::new(text.color(palette::WARNING)).wrap());
+        ui.add(egui::Label::new(text.color(ink::warning())).wrap());
     }
     action
 }

@@ -68,8 +68,8 @@ current when the build, architecture or rules change.
 - [ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md) defines four modes and
   shared themes, focus and accessibility. Obtain the theme list and Fluent runtime from
   Flieder UI through `flieder-egui`. Keep the P4KX Fluent sources and arguments local.
-  Preserve the dark orange profile and Lato. New shared profiles use Noto Sans Regular and SemiBold with
-  the optional `noto-sans` feature. Read [the profile contract](docs/design/theme-profiles.md)
+  Preserve the dark orange default. All profiles use Noto Sans Regular and SemiBold from
+  the `noto-sans` feature. Read [the profile contract](docs/design/theme-profiles.md)
   before changing an adapter. Report separately what the shipped window supports.
 - Read `p4kx_gui::theme` and [the desktop specification](docs/design/desktop-spec.md) fresh for
   every GUI change and review, including windows, dialogs, views, icons and About. Pass these

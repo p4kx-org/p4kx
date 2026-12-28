@@ -9,7 +9,7 @@ use crate::theme::desktop::{
     CHANNEL_GAP, CHEVRON, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN, TREE_GAP,
     TREE_INDENT, TREE_PADDING_LEFT, TREE_RAIL_OFFSET,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
 use crate::widgets::focus::focus_ring_square;
 use crate::widgets::rows::{RowState, chevron, focus_inside, paint_row, row_weight};
@@ -182,7 +182,7 @@ pub(super) fn rails(ui: &Ui, rect: Rect, depth: usize) -> Rect {
             rect.left() + TREE_PADDING_LEFT + TREE_RAIL_OFFSET,
         );
         ui.painter()
-            .vline(x, rect.y_range(), Stroke::new(1.0, palette::GRAY_3));
+            .vline(x, rect.y_range(), Stroke::new(1.0, ink::rule()));
     }
     let chevron_left = f32::from(levels).mul_add(TREE_INDENT, rect.left() + TREE_PADDING_LEFT);
     Rect::from_min_size(
@@ -211,10 +211,10 @@ pub(super) fn toggle(
         WidgetInfo::labeled(Role::Button, true, &label)
     });
     let centre = pos2(rect.left() + CHEVRON / 2.0, rect.center().y);
-    chevron(ui.painter(), centre, CHEVRON, expanded, palette::PRIMARY);
+    chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));
-        focus_ring_square(ui, mark, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring_square(ui, mark, ink::accent(), FOCUS_OFFSET);
     }
     response.clicked()
 }

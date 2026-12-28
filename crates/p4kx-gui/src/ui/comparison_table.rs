@@ -12,7 +12,7 @@ use super::filter_text::filter_problem;
 use super::search::{eyebrow, filter_field};
 use super::{Dialog, Requests};
 use crate::theme::desktop::{SEARCH_WIDTH, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, TOUCH_TARGET, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::px;
@@ -91,7 +91,7 @@ impl ToolbarCache {
             cache.save = texts.get(ComparisonText::SaveReport);
             cache.extract = comparison_extraction::labels(texts, view);
             let shown = plain(shown_note(texts, view), FS_XS, Weight::Regular);
-            cache.shown = Some(line(ui, shown.color(palette::GRAY_2_TEXT), f32::INFINITY));
+            cache.shown = Some(line(ui, shown.color(ink::muted()), f32::INFINITY));
             cache.note = report_note(texts, view).map(|(note, colour)| {
                 let note = plain(note, FS_XS, Weight::Regular).color(colour);
                 line(ui, note, f32::INFINITY)
@@ -223,18 +223,18 @@ fn report_note(texts: &Texts, view: &ComparisonView) -> Option<(String, egui::Co
     Some(match view.report_status()? {
         ReportStatus::Saving(at) => (
             texts.format(ComparisonText::ReportSaving, &[path(at)]),
-            palette::PRIMARY,
+            ink::accent(),
         ),
         ReportStatus::Saved(at) => (
             texts.format(ComparisonText::ReportSaved, &[path(at)]),
-            palette::GRAY_2_TEXT,
+            ink::muted(),
         ),
         ReportStatus::Failed(at, reason) => (
             texts.format(
                 ComparisonText::ReportFailed,
                 &[path(at), ("reason", reason.clone().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         ),
     })
 }

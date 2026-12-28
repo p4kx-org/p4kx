@@ -4,14 +4,14 @@
 use std::borrow::Cow;
 
 use egui::{Label, Margin, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::list_footer;
 use super::model_export_outcome::no_record;
 use super::search::{eyebrow, field};
 use super::ui_tab::{danger, loading, message, warning};
 use crate::theme::desktop::{ROW_FONT, SCROLLBAR_THIN, TOOLBAR_PADDING, TREE_PADDING_LEFT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_ROW_HEIGHT;
 use crate::widgets::frames::px;
@@ -216,8 +216,7 @@ fn footer(
     };
     list_footer::show(ui, id, |ui| {
         ui.add(
-            Label::new(plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT))
-                .selectable(false),
+            Label::new(plain(text, FS_SM, Weight::Regular).color(ink::muted())).selectable(false),
         );
     });
 }
@@ -272,7 +271,7 @@ fn paint(ui: &mut Ui, row: &RowData<'_>) -> bool {
         plain(&*row.secondary, ROW_FONT, row_weight(false)),
         (inner.width() - SPACE_2).max(0.0),
     );
-    paint_left(ui, lower, second, palette::GRAY_2_TEXT);
+    paint_left(ui, lower, second, ink::muted());
     focus_inside(ui.painter(), rect, &response);
     tooltip::hover(response.clone(), |ui| {
         tooltip::line(ui, &*row.tip);

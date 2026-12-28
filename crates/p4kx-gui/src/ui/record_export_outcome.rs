@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Id, ScrollArea, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::extraction::number;
 use super::extraction_outcome::{decorate, list_row, ratio};
@@ -16,7 +16,7 @@ use crate::texts::describe_rename;
 use crate::theme::desktop::{
     MODAL_WIDE_WIDTH, MODAL_WIDTH, ROW_HEIGHT, SECTION_LIST_HEIGHT, SPINNER_INLINE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, SPACE_3};
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -84,7 +84,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, T::FailedTitle.into(), Tone::Danger),
                 |ui| {
-                    ui.colored_label(palette::DANGER_TEXT, text);
+                    ui.colored_label(ink::error(), text);
                 },
             );
         }
@@ -263,13 +263,10 @@ fn notes(texts: &Texts, summary: &RecordExportSummary) -> Vec<Note> {
     if summary.was_cancelled() {
         notes.push(Note::Message(
             texts.get(T::SummaryCancelled),
-            palette::WARNING,
+            ink::warning(),
         ));
     } else if summary.selected() == 0 {
-        notes.push(Note::Message(
-            texts.get(T::SummaryNoMatch),
-            palette::GRAY_2_TEXT,
-        ));
+        notes.push(Note::Message(texts.get(T::SummaryNoMatch), ink::muted()));
     }
     let counts = [
         ("written", number(texts, summary.written())),
@@ -284,7 +281,7 @@ fn notes(texts: &Texts, summary: &RecordExportSummary) -> Vec<Note> {
     ];
     notes.push(Note::Message(
         texts.format(T::SummaryErrors, &errors),
-        palette::GRAY_1,
+        ink::text(),
     ));
     let Some(target) = summary
         .file()
@@ -300,12 +297,12 @@ fn notes(texts: &Texts, summary: &RecordExportSummary) -> Vec<Note> {
         ];
         notes.push(Note::Message(
             texts.format(T::SummaryFileFailed, &args),
-            palette::DANGER_TEXT,
+            ink::error(),
         ));
     }
     notes.push(Note::Message(
         texts.format(T::SummaryTarget, &[("path", target.into())]),
-        palette::GRAY_1,
+        ink::text(),
     ));
     notes
 }
@@ -314,7 +311,7 @@ fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid, summary: &RecordExportSumma
     for note in &laid.notes {
         match note {
             Note::Counts(note) => {
-                let response = ui.colored_label(palette::GRAY_1, note);
+                let response = ui.colored_label(ink::text(), note);
                 if summary.written() != 0 {
                     let proof = summary.provenance().and_then(Result::ok);
                     tooltip::hover(response, |ui| {

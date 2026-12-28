@@ -111,7 +111,7 @@ pub(super) fn facts(rows: &Rows<'_>, info: &ModelInfo) -> (f32, Vec<Fact>) {
         .into_iter()
         .zip(facts)
         .map(|(key, (name, value))| {
-            let value_text = plain(&value, DETAIL_VALUE_SIZE, Weight::Light);
+            let value_text = plain(&value, DETAIL_VALUE_SIZE, Weight::Regular);
             let galley = line(rows.ui, value_text, value_width);
             Fact {
                 name,

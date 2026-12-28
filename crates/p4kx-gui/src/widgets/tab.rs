@@ -15,7 +15,7 @@ use crate::theme::desktop::{
     ACTIVE_BAR, FOCUS_WIDTH, SEGMENT_FOCUS_OFFSET, SEGMENT_HEIGHT, SEGMENT_PADDING_X,
     TAB_BAR_PADDING_LEFT, TAB_COUNT_GAP, TAB_PADDING_X, TAB_SIZE, TAB_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{
     CORNER_CONTROL, CORNER_NONE, FS_XS, RADIUS_CONTROL_POINTS, SPACE_2, TOUCH_TARGET, Weight,
 };
@@ -94,11 +94,11 @@ pub(crate) fn tabs_reserving(
     let width = ui.available_width();
     let (bar, _) = ui.allocate_exact_size(vec2(width, TOUCH_TARGET), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(bar, CORNER_NONE, palette::SURFACE_BAR);
+    painter.rect_filled(bar, CORNER_NONE, ink::bar());
     painter.hline(
         bar.x_range(),
         bar.bottom() - 0.5,
-        Stroke::new(1.0, palette::GRAY_3),
+        Stroke::new(1.0, ink::rule()),
     );
     let strip = Rect::from_min_max(
         bar.min,
@@ -134,11 +134,11 @@ fn paint_tab(
     (active, response): (bool, &Response),
 ) {
     let colour = if active {
-        palette::WHITE
+        ink::strong()
     } else if response.hovered() {
-        palette::GRAY_1
+        ink::text()
     } else {
-        palette::GRAY_2_TEXT
+        ink::muted()
     };
     let label_left = rect.left() + TAB_PADDING_X;
     let centre = |galley: &Galley| rect.center().y - galley.size().y / 2.0;
@@ -149,9 +149,9 @@ fn paint_tab(
     );
     if let Some(count) = &tab.count {
         let count_colour = if active {
-            palette::ACCENT_LIGHT
+            ink::accent_hover()
         } else {
-            palette::GRAY_1
+            ink::text()
         };
         let at = pos2(
             label_left + tab.label.size().x + TAB_COUNT_GAP,
@@ -161,10 +161,10 @@ fn paint_tab(
     }
     if active {
         let underline = Rect::from_min_max(pos2(rect.left(), rect.bottom() - ACTIVE_BAR), rect.max);
-        painter.rect_filled(underline, CORNER_NONE, palette::PRIMARY);
+        painter.rect_filled(underline, CORNER_NONE, ink::accent());
     }
     if response.has_focus() {
-        focus_ring_square(ui, rect.intersect(strip), palette::PRIMARY, -FOCUS_WIDTH);
+        focus_ring_square(ui, rect.intersect(strip), ink::accent(), -FOCUS_WIDTH);
     }
 }
 /// Returns how far the tabs of `strip` are scrolled to the left: kept from the last frame, moved
@@ -280,7 +280,7 @@ fn group(
     ui.painter().rect_stroke(
         group,
         CORNER_CONTROL,
-        Stroke::new(1.0, palette::CONTROL_BORDER),
+        Stroke::new(1.0, ink::border()),
         StrokeKind::Inside,
     );
     clicked
@@ -320,24 +320,24 @@ fn segment(
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, pressed, item));
     let hovered = response.hovered() && !pressed;
     let (fill, text) = if pressed {
-        (palette::CONTROL_SELECTED_BG, palette::CONTROL_SELECTED_FG)
+        (ink::selected(), ink::strong())
     } else if hovered {
-        (palette::CONTROL_BG_HOVER, palette::WHITE)
+        (ink::hover(), ink::strong())
     } else {
-        (palette::CONTROL_BG, palette::CONTROL_FG)
+        (ink::control(), ink::text())
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, place.corner(), palette::CONTROL_BG);
+    painter.rect_filled(rect, place.corner(), ink::control());
     painter.rect_filled(rect, place.corner(), fill);
     if !place.first {
         painter.vline(
             rect.left() + 0.5,
             rect.y_range(),
-            Stroke::new(1.0, palette::CONTROL_BORDER),
+            Stroke::new(1.0, ink::border()),
         );
     }
     if pressed {
-        let border = palette::CONTROL_SELECTED_BORDER;
+        let border = ink::accent();
         painter.rect_stroke(
             rect,
             place.corner(),
@@ -351,11 +351,7 @@ fn segment(
     let name_width = galley.size().x;
     paint_left(ui, inner, galley, text);
     if let Some(count) = count {
-        let colour = if pressed {
-            palette::CONTROL_SELECTED_FG
-        } else {
-            palette::GRAY_2_TEXT
-        };
+        let colour = if pressed { ink::strong() } else { ink::muted() };
         let room = Rect::from_min_max(
             pos2(inner.left() + name_width + SEGMENT_COUNT_GAP, inner.top()),
             inner.max,
@@ -364,9 +360,9 @@ fn segment(
     }
     if response.has_focus() {
         let colour = if pressed {
-            palette::CONTROL_SELECTED_FG
+            ink::strong()
         } else {
-            palette::PRIMARY
+            ink::accent()
         };
         focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
     }

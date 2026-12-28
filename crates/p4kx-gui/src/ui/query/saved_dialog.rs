@@ -7,7 +7,7 @@ use p4kx_settings::{NameProblem, SavedQueries};
 use super::super::Requests;
 use super::super::search::eyebrow;
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::field;
@@ -103,9 +103,9 @@ fn body(
         submit = name_field(ui, texts, name, first);
         if let Some(text) = note_text(texts, note) {
             let colour = if note == NameNote::Replaces {
-                palette::GRAY_2_TEXT
+                ink::muted()
             } else {
-                palette::DANGER_TEXT
+                ink::error()
             };
             ui.add_space(SPACE_3);
             ui.add(Label::new(

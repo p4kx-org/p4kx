@@ -14,9 +14,9 @@ use super::record_tree::status_code;
 use super::search::eyebrow;
 use crate::texts::RecordSearchText;
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, ZEBRA,
+    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row, row_weight};
 use crate::widgets::text::{caps, line, paint_left, plain};
@@ -32,7 +32,7 @@ struct Key {
     status: u8,
     language: Language,
     width: f32,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// A line of text the Record search shows besides the matches.
@@ -81,7 +81,7 @@ impl Laid {
             status: status_code(tree.status()),
             language: texts.language(),
             width: ui.available_width(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         let mut cache = laid.lock();
         if cache.key != Some(key) || cache.cells.len() > MAX_CACHED {
@@ -113,7 +113,7 @@ impl Laid {
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
         ui.painter()
-            .galley(rect.min, Arc::clone(galley), palette::GRAY_2_TEXT);
+            .galley(rect.min, Arc::clone(galley), ink::muted());
         drop(cache);
         response
     }
@@ -194,13 +194,13 @@ pub(super) fn show(
     let width = ui.available_width();
     let (head, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(head, CornerRadius::ZERO, palette::SURFACE_INPUT);
+    painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
-    painter.rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+    painter.rect_filled(rule, CornerRadius::ZERO, ink::accent());
     for (step, (name, galley)) in (0_u8..).zip(&laid.lock().heads) {
         let rect = cell(head, step).with_max_y(head.bottom() - 2.0);
         labelled(ui, ("record-head", step), name, rect);
-        paint_left(ui, rect, Arc::clone(galley), palette::GRAY_1);
+        paint_left(ui, rect, Arc::clone(galley), ink::text());
     }
     let selected = tree
         .selected()
@@ -259,7 +259,8 @@ impl Row<'_> {
         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
         let state = RowState::of(self.active, false, ui.rect_contains_pointer(rect));
         if state == RowState::Rest && self.odd {
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, ink::stripe());
         }
         paint_row(ui.painter(), rect, state);
         paint_divider(ui.painter(), rect);

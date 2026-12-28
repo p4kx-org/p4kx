@@ -9,7 +9,7 @@ use egui::{
 };
 
 use crate::theme::desktop::{FOCUS_OFFSET, FOCUS_WIDTH};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight, font};
 
 /// Returns `text` in upper case at `size` in `weight`, tracked by `tracking` em.
@@ -52,9 +52,9 @@ pub(crate) fn link(ui: &mut Ui, text: &str, url: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
     let hovered = response.hovered();
     let color = if hovered {
-        palette::ACCENT_LIGHT
+        ink::accent_hover()
     } else {
-        palette::PRIMARY
+        ink::accent()
     };
     ui.painter().galley(rect.min, galley, color);
     if hovered {
@@ -62,11 +62,11 @@ pub(crate) fn link(ui: &mut Ui, text: &str, url: &str) -> Response {
         ui.painter().hline(
             rect.x_range(),
             y,
-            Stroke::new(FOCUS_WIDTH / 2.0, palette::ACCENT_LIGHT),
+            Stroke::new(FOCUS_WIDTH / 2.0, ink::accent_hover()),
         );
     }
     if response.has_focus() {
-        super::focus::focus_ring_square(ui, rect, palette::PRIMARY, FOCUS_OFFSET);
+        super::focus::focus_ring_square(ui, rect, ink::accent(), FOCUS_OFFSET);
     }
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     if response.clicked() {
@@ -80,7 +80,7 @@ pub(crate) fn hairline_below(ui: &Ui, rect: Rect) {
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(1.0, palette::GRAY_3),
+        Stroke::new(1.0, ink::rule()),
     );
 }
 

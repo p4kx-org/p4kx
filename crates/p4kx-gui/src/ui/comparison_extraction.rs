@@ -6,7 +6,7 @@ use p4kx_extraction::Archive;
 
 use super::extraction::number;
 use crate::comparison::side_archive;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::text::plain;
@@ -72,7 +72,7 @@ pub(super) fn scope(ui: &mut Ui, model: &Model, side: ComparisonSide) {
         .map_or("", |view| view.filter_text());
     if !filter.is_empty() {
         let note = texts.format(T::ScopeFiltered, &[("filter", filter.to_owned().into())]);
-        ui.label(plain(note, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+        ui.label(plain(note, FS_XS, Weight::Regular).color(ink::muted()));
     }
 }
 

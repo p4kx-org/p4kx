@@ -23,6 +23,7 @@ pub(super) fn show(ui: &egui::Ui, model: &mut Model, requests: &mut Requests) {
     catalog_outcome::show(ui, model);
     sounds_export::setup(ui, model, requests);
     sounds_outcome::show(ui, model);
+    super::appearance::show(ui, model, requests);
     licence::show(ui, model);
     about::show(ui, model);
     archive_key::show(ui, model);

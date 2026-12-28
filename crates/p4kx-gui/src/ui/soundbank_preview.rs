@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Ui;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::audio_preview::{self, AudioAction, Named};
 use super::soundbank_table;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::{
@@ -80,13 +80,13 @@ pub(super) fn show(
                 },
             );
             frames::preview_body().show(ui, |ui| {
-                ui.colored_label(palette::DANGER_TEXT, text);
+                ui.colored_label(ink::error(), text);
             });
             None
         }
         SoundbankStatus::ArchiveChanged => {
             frames::preview_body().show(ui, |ui| {
-                ui.colored_label(palette::WARNING, texts.get(Text::PreviewArchiveChanged));
+                ui.colored_label(ink::warning(), texts.get(Text::PreviewArchiveChanged));
             });
             None
         }
@@ -132,7 +132,7 @@ fn selected(
         };
         let note = texts.format(text, &[("id", id.into())]);
         frames::preview_body().show(ui, |ui| {
-            ui.colored_label(palette::WARNING, note);
+            ui.colored_label(ink::warning(), note);
         });
         return None;
     }

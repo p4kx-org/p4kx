@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::catalog_wording::Wording;
 use super::extraction::number;

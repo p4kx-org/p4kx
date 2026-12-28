@@ -4,7 +4,7 @@
 use egui::{Align, Layout, Ui};
 
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::indicator;
@@ -29,8 +29,8 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> bool
         texts.get(EntityText::NoChanges)
     };
     let reset = texts.get(EntityText::Reset);
-    let name = plain(session.name(), FS_SM, Weight::Bold).color(palette::WHITE);
-    let note = plain(changes, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT);
+    let name = plain(session.name(), FS_SM, Weight::Bold).color(ink::strong());
+    let note = plain(changes, FS_SM, Weight::Regular).color(ink::muted());
     let gap = ui.spacing().item_spacing.x;
     let one_line = fits_on_one_line(
         gap,

@@ -12,6 +12,47 @@ use super::{App, remember};
 use crate::{ChannelList, Language, Model, RecordTextChoice, TextLanguage};
 
 #[test]
+fn the_window_restores_the_original_accent_across_modes() -> Result<(), Box<dyn std::error::Error>>
+{
+    use p4kx_settings::{Accent, Appearance, DisplayMode};
+
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("settings.toml");
+    std::fs::write(&file, "language = 'de-DE'\n")?;
+    let mut settings = Settings::load(&file)?;
+    assert_eq!(settings.appearance, Appearance::default(), "legacy desktop");
+    for mode in [
+        DisplayMode::System,
+        DisplayMode::Dark,
+        DisplayMode::Light,
+        DisplayMode::DarkContrast,
+        DisplayMode::LightContrast,
+    ] {
+        let violet = flieder_egui::design::Rgb::VIOLET;
+        for accent in [
+            Accent::Product,
+            Accent::Custom,
+            Accent::Preset([violet.red, violet.green, violet.blue]),
+        ] {
+            let choice = Appearance {
+                mode,
+                accent,
+                custom: Some([10, 20, 30]),
+                reduce_motion: true,
+            };
+            let mut model = Model::new(Language::German);
+            model.set_appearance(choice);
+            remember(&mut settings, &model, false, None);
+            settings.save(&file)?;
+            let stored = Settings::load(&file)?;
+            assert_eq!(stored.appearance, choice, "restore {mode:?}");
+            assert_eq!(stored.language.as_deref(), Some("de-DE"), "language");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_language_stays_unset_until_the_user_chooses_one() {
     let mut settings = Settings::default();
 

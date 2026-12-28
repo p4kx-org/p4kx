@@ -6,13 +6,13 @@ use std::sync::Arc;
 use egui::{
     Color32, Id, Rect, Role, ScrollArea, Sense, TextureId, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::FieldOrigin;
 
 use super::search::eyebrow;
 use super::source_origin;
 use crate::theme::desktop::{IMAGE_LABEL_GAP, IMAGE_SELECTOR_GAP, ROW_HEIGHT, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::scroll_region;
@@ -73,17 +73,17 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, path: &str, image: &ImagePreview)
                 None
             }
             ImageStatus::Failed(reason) => {
-                ui.colored_label(palette::DANGER_TEXT, failure(texts, path, reason));
+                ui.colored_label(ink::error(), failure(texts, path, reason));
                 None
             }
             ImageStatus::ArchiveChanged => {
-                ui.colored_label(palette::WARNING, texts.get(Text::PreviewArchiveChanged));
+                ui.colored_label(ink::warning(), texts.get(Text::PreviewArchiveChanged));
                 None
             }
             ImageStatus::Opened(info, _) if !info.is_decodable() => {
                 let format = ("format", FluentValue::from(info.format().to_owned()));
                 let text = texts.format(ImageText::Unsupported, &[format, path_arg()]);
-                ui.colored_label(palette::DANGER_TEXT, text);
+                ui.colored_label(ink::error(), text);
                 None
             }
             ImageStatus::Opened(info, mip) => {
@@ -108,7 +108,7 @@ fn mip_body(
         MipStatus::Unchosen if info.first_showable_level(max_side(ui)).is_none() => {
             let path = ("path", FluentValue::from(path.to_owned()));
             let text = texts.format(ImageText::Unshowable, &[path]);
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
             None
         }
         MipStatus::Unchosen => {
@@ -124,7 +124,7 @@ fn mip_body(
             None
         }
         MipStatus::Failed(_, reason) => {
-            ui.colored_label(palette::DANGER_TEXT, failure(texts, path, reason));
+            ui.colored_label(ink::error(), failure(texts, path, reason));
             None
         }
         MipStatus::Decoded(level, Some(texture)) => {

@@ -14,7 +14,7 @@ use super::table::{cell_text, head_fill};
 use crate::theme::desktop::{
     CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::sound_metrics::{
     SOUND_CODEC_COLUMN, SOUND_COLUMN_MIN, SOUND_DURATION_COLUMN, SOUND_ID_COLUMN,
 };
@@ -286,7 +286,7 @@ fn head_cell(ui: &Ui, label: &str, left: f32) {
         .galley(
             pos2(inner.left(), inner.center().y - galley.size().y / 2.0),
             galley,
-            palette::GRAY_1,
+            ink::text(),
         );
 }
 
@@ -296,7 +296,7 @@ fn show_row(mut row: TableRow<'_, '_>, texts: &Row, state: RowState) -> Response
     let active = state == RowState::Active;
     let weight = row_weight(active);
     let index = row.index();
-    let tint = |muted: bool| if muted { palette::GRAY_2_TEXT } else { colour };
+    let tint = |muted: bool| if muted { ink::muted() } else { colour };
     let mut slots = None;
     row.col(|ui| {
         slots = Some(RowSlots::reserve(ui));

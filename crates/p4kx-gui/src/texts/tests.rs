@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use fluent_syntax::ast;
 use p4kx_export::{CraftingWarning, Kind};
 
@@ -256,25 +256,18 @@ fn every_warning_kind_has_a_sentence_in_both_languages() {
 
 #[test]
 fn every_text_formats_without_errors_in_every_language() {
-    let texts = Texts::new(Language::German);
+    use flieder_egui::i18n::FluentArgs;
+
     for language in Language::ALL {
-        let bundle = texts.bundle(language);
-        let mut args = fluent_bundle::FluentArgs::new();
+        let catalogue = super::bundle_format::catalogue(language).expect("valid catalogue");
+        let mut args = FluentArgs::new();
         for (name, value) in sample_args() {
             args.set(name, value);
         }
         for text in Text::all() {
-            let pattern = bundle
-                .get_message(text.id())
-                .and_then(|message| message.value())
-                .unwrap_or_else(|| panic!("{} has no value in {language:?}", text.id()));
-            let mut errors = Vec::new();
-            let _formatted = bundle.format_pattern(pattern, Some(&args), &mut errors);
-            assert!(
-                errors.is_empty(),
-                "{} in {language:?}: {errors:?}",
-                text.id()
-            );
+            let _formatted = catalogue
+                .format(text.id(), Some(&args))
+                .unwrap_or_else(|error| panic!("{} in {language:?}: {error}", text.id()));
         }
     }
 }

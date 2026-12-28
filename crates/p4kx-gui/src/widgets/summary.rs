@@ -14,7 +14,7 @@ use crate::theme::desktop::{
     FACT_VALUE_MIN_CHARS, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y,
     KPI_PADDING_X, KPI_PADDING_Y, KPI_VALUE_SIZE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, CORNER_TILE, RADIUS_SM, SPACE_1, Weight};
 
 /// One fact of a `.facts-bar`: an upper-case key and a value.
@@ -24,7 +24,7 @@ pub(crate) struct Fact<'a> {
     pub(crate) value: &'a str,
 }
 
-/// Shows a `.facts-bar` with `old` and `new`, an orange chevron between them for the direction.
+/// Shows a `.facts-bar` with `old` and `new`, an accent chevron between them for the direction.
 pub(crate) fn facts_bar(ui: &mut Ui, old: Fact<'_>, new: Fact<'_>) {
     let key = |text: &str| caps(text, FACT_KEY_SIZE, Weight::Bold, FACT_KEY_TRACKING);
     let value = |text: &str| plain(text, FACT_VALUE_SIZE, Weight::Bold);
@@ -49,17 +49,17 @@ pub(crate) fn facts_bar(ui: &mut Ui, old: Fact<'_>, new: Fact<'_>) {
     let mut left = rect.left() + FACTS_PADDING_X;
     let [old_key, old_value, new_key, new_value] = galleys;
     for (index, (galley, colour)) in [
-        (old_key, palette::GRAY_2_TEXT),
-        (old_value, palette::WHITE),
-        (new_key, palette::GRAY_2_TEXT),
-        (new_value, palette::WHITE),
+        (old_key, ink::muted()),
+        (old_value, ink::strong()),
+        (new_key, ink::muted()),
+        (new_value, ink::strong()),
     ]
     .into_iter()
     .enumerate()
     {
         if index == 2 {
             let centre = pos2(left + CHEVRON / 2.0, rect.center().y);
-            chevron(ui.painter(), centre, CHEVRON, false, palette::PRIMARY);
+            chevron(ui.painter(), centre, CHEVRON, false, ink::accent());
             left += CHEVRON + FACTS_GAP;
         }
         let width = galley.size().x;
@@ -77,11 +77,11 @@ pub(crate) fn facts_bar(ui: &mut Ui, old: Fact<'_>, new: Fact<'_>) {
 /// where the corners begin.
 fn paint_bar(ui: &Ui, rect: Rect) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CORNER_SM, palette::SURFACE_BAR);
+    painter.rect_filled(rect, CORNER_SM, ink::bar());
     painter.hline(
         rect.x_range().shrink(RADIUS_SM),
         rect.bottom() - 0.5,
-        Stroke::new(1.0, palette::GRAY_3),
+        Stroke::new(1.0, ink::rule()),
     );
 }
 
@@ -147,22 +147,17 @@ impl FactsStrip {
             if room < FACT_VALUE_SIZE * FACT_VALUE_MIN_CHARS {
                 let more = line(ui, plain("…", FACT_VALUE_SIZE, Weight::Bold), f32::INFINITY);
                 let at = left.min(limit - more.size().x);
-                paint_left(ui, rect.with_min_x(at), more, palette::GRAY_2_TEXT);
+                paint_left(ui, rect.with_min_x(at), more, ink::muted());
                 break;
             }
-            paint_left(
-                ui,
-                rect.with_min_x(left),
-                Arc::clone(key),
-                palette::GRAY_2_TEXT,
-            );
+            paint_left(ui, rect.with_min_x(left), Arc::clone(key), ink::muted());
             let value = if value.size().x > room {
                 line(ui, plain(value.text(), FACT_VALUE_SIZE, Weight::Bold), room)
             } else {
                 Arc::clone(value)
             };
             let value_width = value.size().x;
-            paint_left(ui, rect.with_min_x(after_key), value, palette::WHITE);
+            paint_left(ui, rect.with_min_x(after_key), value, ink::strong());
             left = after_key + value_width + FACTS_GAP;
         }
         rect
@@ -184,12 +179,12 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
     painter.rect(
         rect,
         CORNER_TILE,
-        palette::SURFACE_CARD,
-        Stroke::new(1.0, palette::GRAY_3),
+        ink::card(),
+        Stroke::new(1.0, ink::rule()),
         StrokeKind::Inside,
     );
     let bar = Rect::from_min_size(rect.min, vec2(ACCENT_BAR, rect.height()));
-    accent_edge(painter, (rect, CORNER_TILE), bar, palette::PRIMARY);
+    accent_edge(painter, (rect, CORNER_TILE), bar, ink::accent());
     let inner = rect.shrink2(vec2(KPI_PADDING_X, KPI_PADDING_Y));
     chip::paint(
         ui,
@@ -200,7 +195,7 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
     ui.painter().galley(
         pos2(inner.left(), inner.top() + chip_height + SPACE_1 / 2.0),
         value_galley,
-        palette::WHITE,
+        ink::strong(),
     );
 }
 

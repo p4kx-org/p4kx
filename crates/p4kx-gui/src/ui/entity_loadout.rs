@@ -12,7 +12,7 @@ use crate::theme::desktop::{
     CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN, SPINNER,
     TOGGLE_SIZE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, SPACE_3, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::chip::{self, Tone};
@@ -40,8 +40,8 @@ enum Action {
 pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let texts = model.texts();
     let Some(session) = model.entities().loadout() else {
-        let text = plain(texts.get(EntityText::LoadoutNone), FS_SM, Weight::Regular)
-            .color(palette::GRAY_2_TEXT);
+        let text =
+            plain(texts.get(EntityText::LoadoutNone), FS_SM, Weight::Regular).color(ink::muted());
         ui.add(Label::new(text));
         return;
     };
@@ -98,7 +98,7 @@ fn body(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> Option<Action> 
                     FS_SM,
                     Weight::Regular,
                 )
-                .color(palette::GRAY_1),
+                .color(ink::text()),
             );
         }
         return None;
@@ -110,7 +110,7 @@ fn body(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> Option<Action> 
             FS_SM,
             Weight::Regular,
         )
-        .color(palette::GRAY_2_TEXT);
+        .color(ink::muted());
         ui.add(Label::new(text));
         return None;
     }
@@ -210,11 +210,7 @@ fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) 
 
 fn names(ui: &Ui, rect: Rect, row: &LoadoutRow) {
     let dim = row.change() == RowChange::Excluded;
-    let port_colour = if dim {
-        palette::GRAY_3
-    } else {
-        palette::GRAY_2_TEXT
-    };
+    let port_colour = if dim { ink::rule() } else { ink::muted() };
     let port = line(
         ui,
         plain(row.port(), ROW_FONT, Weight::Regular),
@@ -224,11 +220,7 @@ fn names(ui: &Ui, rect: Rect, row: &LoadoutRow) {
     paint_left(ui, rect, port, port_colour);
     if let Some(entity) = row.entity() {
         let tail = rect.with_min_x(port_right + SPACE_3);
-        let colour = if dim {
-            palette::GRAY_2_TEXT
-        } else {
-            palette::WHITE
-        };
+        let colour = if dim { ink::muted() } else { ink::strong() };
         let galley = line(
             ui,
             plain(entity, ROW_FONT, Weight::Bold),
@@ -351,10 +343,10 @@ fn expander(
         WidgetInfo::labeled(Role::Button, true, &name)
     });
     let centre = pos2(cell.left() + CHEVRON / 2.0, cell.center().y);
-    chevron(ui.painter(), centre, CHEVRON, open, palette::PRIMARY);
+    chevron(ui.painter(), centre, CHEVRON, open, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));
-        focus_ring_square(ui, mark, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring_square(ui, mark, ink::accent(), FOCUS_OFFSET);
     }
     response.clicked()
 }

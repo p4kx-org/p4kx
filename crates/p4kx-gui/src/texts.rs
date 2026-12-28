@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use fluent_bundle::{FluentBundle, FluentResource, FluentValue};
+use flieder_egui::i18n::FluentValue;
 
 mod bundle_format;
-use bundle_format::{bundle, format_in};
+pub(crate) use bundle_format::catalogue;
 
 mod about_text;
 mod archive_key_text;
@@ -124,6 +124,12 @@ pub enum Text {
     LanguageName(Language),
     /// The help menu.
     MenuHelp,
+    /// Red component of a custom accent.
+    AccentRed,
+    /// Green component of a custom accent.
+    AccentGreen,
+    /// Blue component of a custom accent.
+    AccentBlue,
     /// The action and window that show the font licence.
     FontLicence,
     /// The switch of the check for a newer Release at start.
@@ -323,30 +329,17 @@ pub enum Text {
 const GERMAN: &str = include_str!("../locales/de-DE/p4kx-gui.ftl");
 const BRITISH_ENGLISH: &str = include_str!("../locales/en-GB/p4kx-gui.ftl");
 
-/// The interface texts of every language, with one of them current.
+/// The active language for the shared, immutable desktop catalogues.
+#[derive(Debug)]
 pub struct Texts {
     language: Language,
-    german: FluentBundle<FluentResource>,
-    british_english: FluentBundle<FluentResource>,
-}
-
-impl std::fmt::Debug for Texts {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Texts")
-            .field("language", &self.language)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Texts {
-    /// Loads the Fluent files of every language and makes `language` current.
+    /// Selects the initial language.
     #[must_use]
-    pub fn new(language: Language) -> Self {
-        Self {
-            language,
-            german: bundle(Language::German, GERMAN),
-            british_english: bundle(Language::BritishEnglish, BRITISH_ENGLISH),
-        }
+    pub const fn new(language: Language) -> Self {
+        Self { language }
     }
 
     /// Returns the current language.
@@ -360,6 +353,16 @@ impl Texts {
         self.language = language;
     }
 
+    pub(crate) fn shared(&self, key: flieder_egui::design::Message) -> &'static str {
+        match catalogue(self.language) {
+            Ok(messages) => messages.label(key),
+            Err(error) => {
+                log::error!("Invalid language catalogue: {error}");
+                key.resolve(self.language.tag(), None)
+            }
+        }
+    }
+
     /// Returns `text` without arguments in the current language.
     #[must_use]
     pub fn get(&self, text: impl Into<Text>) -> String {
@@ -370,15 +373,7 @@ impl Texts {
     /// its id.
     #[must_use]
     pub fn format(&self, text: impl Into<Text>, args: &[(&str, FluentValue<'_>)]) -> String {
-        let text = text.into();
-        format_in(self.bundle(self.language), text, args).unwrap_or_else(|| text.id().to_owned())
-    }
-
-    const fn bundle(&self, language: Language) -> &FluentBundle<FluentResource> {
-        match language {
-            Language::German => &self.german,
-            Language::BritishEnglish => &self.british_english,
-        }
+        bundle_format::format_in(self.language, text.into(), args)
     }
 }
 

@@ -4,7 +4,7 @@
 use egui::{Label, Ui};
 
 use super::search::eyebrow;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::frames;
 use crate::widgets::text::plain;
@@ -22,7 +22,7 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
         }
         if issues.is_empty() && replaced.is_empty() {
             let text = plain(texts.get(T::ReportAll), FS_SM, Weight::Regular);
-            ui.add(Label::new(text.color(palette::GRAY_2_TEXT)));
+            ui.add(Label::new(text.color(ink::muted())));
             return;
         }
         let count = format::number(
@@ -38,9 +38,9 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
                 ("reason", issue.reason.clone().into()),
             ];
             let (text, colour) = if issue.skipped {
-                (texts.format(T::ReportSkipped, &args), palette::WARNING)
+                (texts.format(T::ReportSkipped, &args), ink::warning())
             } else {
-                (texts.format(T::ReportNote, &args), palette::GRAY_1)
+                (texts.format(T::ReportNote, &args), ink::text())
             };
             ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(colour)).selectable(true));
         }
@@ -54,7 +54,7 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
                 FS_SM,
                 Weight::Regular,
             );
-            ui.add(Label::new(text.color(palette::GRAY_1)).selectable(true));
+            ui.add(Label::new(text.color(ink::text())).selectable(true));
         }
     });
 }

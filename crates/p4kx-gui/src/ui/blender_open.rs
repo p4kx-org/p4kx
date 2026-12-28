@@ -7,7 +7,7 @@ use std::path::Path;
 
 use egui::Ui;
 
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::button::{self, Kind, Size};
 use crate::{AssemblyExportText as T, Texts, blender_launch};
 
@@ -20,10 +20,10 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, folder: &Path) {
             .map(|error| error.to_string());
         ui.data_mut(|data| data.insert_temp(id, error));
     }
-    ui.colored_label(palette::GRAY_1, texts.get(T::BlenderHint));
+    ui.colored_label(ink::text(), texts.get(T::BlenderHint));
     if let Some(Some(reason)) = ui.data(|data| data.get_temp::<Option<String>>(id)) {
         ui.colored_label(
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(T::BlenderFailed, &[("reason", reason.into())]),
         );
     }

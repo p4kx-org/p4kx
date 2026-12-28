@@ -35,7 +35,7 @@ bytemuck.workspace = true
 eframe = { workspace = true, features = ["links"] }
 egui.workspace = true
 egui_extras.workspace = true
-fluent-bundle.workspace = true
+flieder-egui.workspace = true
 log.workspace = true
 pollster.workspace = true
 rayon.workspace = true
@@ -44,7 +44,6 @@ rodio.workspace = true
 sys-locale.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true
-unic-langid.workspace = true
 
 [target.'cfg(any(unix, windows))'.dependencies]
 eframe = { workspace = true, features = ["clipboard"] }

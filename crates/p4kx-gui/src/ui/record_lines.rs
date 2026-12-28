@@ -16,9 +16,9 @@ use super::record_value::{spoken_value, value_text};
 use super::table::head_fill;
 use crate::theme::desktop::{
     CELL_PADDING_X, FOCUS_OFFSET, HAIRLINE, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE,
-    TABLE_HEAD_TRACKING, TREE_INDENT, TREE_RAIL_OFFSET, ZEBRA,
+    TABLE_HEAD_TRACKING, TREE_INDENT, TREE_RAIL_OFFSET,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
 use crate::widgets::focus::focus_ring_square;
 use crate::widgets::rows::paint_divider;
@@ -69,12 +69,7 @@ struct LineCache {
 
 impl LineCache {
     fn load(ui: &Ui, texts: &Texts, generation: u64, list: &List<'_>) -> Self {
-        let key = Id::unique((
-            list.salt,
-            texts.language(),
-            generation,
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique((list.salt, texts.language(), generation, ink::layout_key(ui)));
         let mut cache: Self = ui.data_mut(|data| {
             std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id(list.salt)))
         });
@@ -224,7 +219,7 @@ fn heads(ui: &mut Ui, cache: &LineCache) {
     for (index, head) in (0_u8..).zip(&cache.heads) {
         let left = f32::from(index).mul_add(width, rect.left());
         let at = pos2(left + CELL_PADDING_X, rect.center().y - head.size().y / 2.0);
-        ui.painter().galley(at, Arc::clone(head), palette::GRAY_1);
+        ui.painter().galley(at, Arc::clone(head), ink::text());
     }
 }
 
@@ -246,9 +241,10 @@ fn row(
     );
     if response.hovered() {
         ui.painter()
-            .rect_filled(rect, CornerRadius::ZERO, palette::CONTROL_BG);
+            .rect_filled(rect, CornerRadius::ZERO, ink::control());
     } else if index % 2 == 1 {
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::ZERO, ink::stripe());
     }
     paint_divider(ui.painter(), rect);
     let name_cell = Rect::from_min_max(rect.min, pos2(rect.left() + width, rect.bottom()))
@@ -320,11 +316,11 @@ fn name(ui: &Ui, cell: Rect, depth: u16, galley: &Arc<Galley>) {
     for level in 0..depth {
         let x = f32::from(level).mul_add(TREE_INDENT, cell.left() + TREE_RAIL_OFFSET);
         ui.painter()
-            .vline(x, cell.y_range(), Stroke::new(1.0, palette::GRAY_3));
+            .vline(x, cell.y_range(), Stroke::new(1.0, ink::rule()));
     }
     let indent = f32::from(depth) * TREE_INDENT;
     let text = cell.with_min_x((cell.left() + indent).min(cell.right()));
-    paint_left(ui, text, Arc::clone(galley), palette::GRAY_1);
+    paint_left(ui, text, Arc::clone(galley), ink::text());
 }
 
 /// Shows the value of a link line in `cell` as a link named by `label`, the target's type after it;
@@ -347,8 +343,8 @@ fn link_cell(
         .on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, label()));
     let hovered = response.hovered();
-    let shown = if hovered && *colour == palette::PRIMARY {
-        palette::ACCENT_LIGHT
+    let shown = if hovered && *colour == ink::accent() {
+        ink::accent_hover()
     } else {
         *colour
     };
@@ -358,7 +354,7 @@ fn link_cell(
             .hline(link.x_range(), link.bottom(), Stroke::new(HAIRLINE, shown));
     }
     if response.has_focus() {
-        focus_ring_square(ui, link, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring_square(ui, link, ink::accent(), FOCUS_OFFSET);
     }
     if let Some(trailer) = &laid.trailer {
         trailer.paint(

@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Ui;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::xml_view;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::scroll_region::Jump;
@@ -47,10 +47,10 @@ pub(super) fn show(
                     texts.format(XmlText::Failed, &[path_arg(), reason])
                 },
             );
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
         }
         XmlStatus::ArchiveChanged => {
-            ui.colored_label(palette::WARNING, texts.get(Text::PreviewArchiveChanged));
+            ui.colored_label(ink::warning(), texts.get(Text::PreviewArchiveChanged));
         }
         XmlStatus::Ready(document) => {
             if document.is_truncated() {
@@ -63,7 +63,7 @@ pub(super) fn show(
                         ("limit", format::size(limit, language).into()),
                     ],
                 );
-                ui.colored_label(palette::WARNING, note);
+                ui.colored_label(ink::warning(), note);
             }
             xml_view::show(ui, texts, document, jump);
         }

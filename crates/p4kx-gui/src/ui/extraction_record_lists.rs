@@ -8,7 +8,7 @@ use super::extraction_outcome::{list, record_lines};
 use super::record_line::record_line;
 use super::source_origin;
 use crate::texts::describe_rename;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::tooltip;
 use crate::{ExtractionSummary, ExtractionText as T, RecordExportText, RenameText, Texts};
 
@@ -42,7 +42,7 @@ pub(super) fn counts(ui: &mut Ui, texts: &Texts, summary: &ExtractionSummary) {
                 T::SummaryRecordCountOriginFailed,
                 &[("reason", error.to_string().into())],
             );
-            ui.colored_label(palette::WARNING, text);
+            ui.colored_label(ink::warning(), text);
         }
         None => {}
     }

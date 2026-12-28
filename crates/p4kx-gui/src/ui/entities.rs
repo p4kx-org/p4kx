@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align, Label, Layout, Margin, Panel, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::entity_list;
 use super::entity_loadout;
@@ -15,7 +15,7 @@ use crate::theme::assembly_metrics::{
 use crate::theme::desktop::{
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
@@ -211,8 +211,7 @@ fn footer(ui: &mut Ui, texts: &Texts, list: &EntityList, (filter, query): (Entit
     };
     list_footer::show(ui, "entities-footer", |ui| {
         ui.add(
-            Label::new(plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT))
-                .selectable(false),
+            Label::new(plain(text, FS_SM, Weight::Regular).color(ink::muted())).selectable(false),
         );
     });
 }
@@ -227,8 +226,7 @@ fn loading(ui: &mut Ui, texts: &Texts) {
         indicator::spinner(ui, SPINNER_INLINE);
         ui.add(
             Label::new(
-                plain(texts.get(EntityText::Loading), FS_SM, Weight::Regular)
-                    .color(palette::GRAY_1),
+                plain(texts.get(EntityText::Loading), FS_SM, Weight::Regular).color(ink::text()),
             )
             .selectable(false),
         );
@@ -238,7 +236,7 @@ fn loading(ui: &mut Ui, texts: &Texts) {
 fn message(ui: &mut Ui, text: String) {
     frames::preview_body().show(ui, |ui| {
         ui.add(Label::new(
-            plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+            plain(text, FS_SM, Weight::Regular).color(ink::muted()),
         ));
     });
 }

@@ -5,17 +5,17 @@ use egui::{Frame, Margin, Popup, PopupKind, Response, RichText, Stroke, TextStyl
 
 use super::frames::px;
 use crate::theme::desktop::{
-    TOOLTIP_FILL, TOOLTIP_LINE_HEIGHT, TOOLTIP_PADDING_X, TOOLTIP_PADDING_Y, TOOLTIP_SIZE,
+    TOOLTIP_LINE_HEIGHT, TOOLTIP_PADDING_X, TOOLTIP_PADDING_Y, TOOLTIP_SIZE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{GLOW_TOOLTIP, Weight, font};
 
-/// The frame of a `.scu-hint__bubble`: on the control fill with an orange hairline and glow.
+/// The tooltip frame with a thin accent border.
 pub(crate) fn frame() -> Frame {
     Frame::NONE
-        .fill(TOOLTIP_FILL)
-        .stroke(Stroke::new(1.0, palette::PRIMARY))
-        .shadow(GLOW_TOOLTIP)
+        .fill(ink::control())
+        .stroke(Stroke::new(1.0, ink::accent()))
+        .shadow(ink::glow(GLOW_TOOLTIP))
         .inner_margin(Margin::symmetric(
             px(TOOLTIP_PADDING_X.round()),
             px(TOOLTIP_PADDING_Y),
@@ -68,8 +68,8 @@ mod tests {
     use egui_kittest::Harness;
 
     use super::{frame, line};
-    use crate::theme::desktop::{TOOLTIP_FILL, TOOLTIP_LINE_HEIGHT, TOOLTIP_SIZE};
-    use crate::theme::palette;
+    use crate::theme::desktop::{TOOLTIP_LINE_HEIGHT, TOOLTIP_SIZE};
+    use crate::theme::ink;
     use crate::theme::tokens::GLOW_TOOLTIP;
 
     #[test]
@@ -77,9 +77,9 @@ mod tests {
         let frame = frame();
 
         assert_eq!(frame.corner_radius, CornerRadius::ZERO, "square");
-        assert_eq!(frame.fill, TOOLTIP_FILL, "fill");
-        assert_eq!(frame.stroke.color, palette::PRIMARY, "hairline");
-        assert_eq!(frame.shadow, GLOW_TOOLTIP, "glow");
+        assert_eq!(frame.fill, ink::control(), "fill");
+        assert_eq!(frame.stroke.color, ink::accent(), "hairline");
+        assert_eq!(frame.shadow, ink::glow(GLOW_TOOLTIP), "glow");
     }
 
     #[test]
