@@ -175,7 +175,7 @@ mod track_sample;
 mod transform;
 mod vector;
 
-pub use aim::{AimDirection, AimError, AimFrame, AimMotion, AimPose};
+pub use aim::{AimDirection, AimError, AimFrame, AimMotion, AimPose, AimTarget};
 pub use aim_definition::AimDefinition;
 pub use animation::{Animation, BoundTracks, Keys, Track};
 pub use animation_clip_coordinates::{

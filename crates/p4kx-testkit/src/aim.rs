@@ -24,6 +24,15 @@ pub const PARAMETERS: &str = r##"<Params>
 </DirectionalIK_Definition></IK_Definition>
 </Params>"##;
 
+/// Returns a two-joint tracking rig with one adjustable rotation above the root.
+#[must_use]
+pub fn tracking_parameters() -> String {
+    PARAMETERS.replace(
+        r#"ParameterJoint="root"/>"#,
+        r#"ParameterJoint="tip"/><AimAdjust ParaJointNeckLength="0" SpineLength="1"/>"#,
+    )
+}
+
 /// Returns a directional definition and image for the synthetic male body.
 #[must_use]
 pub fn male_entries() -> [crate::TestEntry; 2] {

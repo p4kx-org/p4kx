@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use super::motion::{Current, index};
+use super::AimFrame;
 use super::{AimError, AimMotion, AimPose, Animation, Keys, Track};
 use crate::MAX_ANIMATION_KEYS;
 use crate::track_sample::dot4;
@@ -61,17 +61,13 @@ impl AimPose {
     /// # Errors
     /// Rejects unusable base timing, oversized clips, missing target chains and degenerate blends.
     pub fn bake(&self, base: Option<&Animation>, motion: AimMotion) -> Result<Animation, AimError> {
+        let mut layer = AimFrame::prepare(self, base)?;
         let Some(base) = base else {
-            if matches!(motion, AimMotion::Target { end: Some(_), .. }) {
-                return Err(AimError::Base);
-            }
-            let direction = self
-                .direction(&Current::default(), motion, 0.0)
-                .ok_or(AimError::Target)?;
-            return self.sample(direction).ok_or(AimError::Blend);
+            layer.update(self, None, motion, 0.0)?;
+            return Ok(std::sync::Arc::unwrap_or_clone(layer.clip));
         };
-        let indices = index(Some(base));
-        let last = self.check_base(base, &indices)?;
+        let last = layer.last;
+        let indices = &layer.indices;
         let mut output = base.clone();
         let mut slots = Vec::new();
         for (i, joint) in self.joints.iter().enumerate() {
@@ -95,17 +91,21 @@ impl AimPose {
             slots.push(at);
         }
         for frame in 0..=last {
-            let current = Current::new(Some(base), &indices, f32::from(frame));
-            let fraction = f32::from(frame) / f32::from(last);
-            let direction = self
-                .direction(&current, motion, fraction)
-                .ok_or(AimError::Target)?;
-            let mut active = slots.iter();
-            self.visit(direction, &current, |_, q, t| {
-                let track = output.tracks.get_mut(*active.next()?)?;
-                append(track, frame, q, t)
-            })
-            .ok_or(AimError::Blend)?;
+            layer.update(self, Some(base), motion, f32::from(frame))?;
+            for (&slot, sampled) in slots.iter().zip(&layer.clip.tracks) {
+                let track = output.tracks.get_mut(slot).ok_or(AimError::Blend)?;
+                let q = sampled
+                    .rotations
+                    .as_ref()
+                    .and_then(|keys| keys.values.first())
+                    .ok_or(AimError::Blend)?;
+                let t = sampled
+                    .translations
+                    .as_ref()
+                    .and_then(|keys| keys.values.first())
+                    .copied();
+                append(track, frame, *q, t).ok_or(AimError::Blend)?;
+            }
         }
         let stem = self
             .path

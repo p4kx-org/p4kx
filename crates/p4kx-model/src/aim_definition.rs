@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "aim_rig.rs"]
+mod rig;
+pub(crate) use rig::{Arm, Link, Reference, Rig};
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -20,6 +24,7 @@ pub struct AimDefinition {
     pub(crate) joints: Arc<[Joint]>,
     pub(crate) positions: usize,
     pub(crate) reference: Option<Arc<Reference>>,
+    pub(crate) rig: Option<Arc<Rig>>,
 }
 
 #[derive(Debug)]
@@ -72,7 +77,8 @@ impl AimDefinition {
         if paths.is_empty() {
             return None;
         }
-        let ik = child(child(root, "IK_Definition")?, "DirectionalIK_Definition")?;
+        let setup = child(root, "IK_Definition")?;
+        let ik = child(setup, "DirectionalIK_Definition")?;
         let tokens = child(ik, "Tokens")?;
         let mut joints = Vec::new();
         let mut ids = HashSet::new();
@@ -104,10 +110,14 @@ impl AimDefinition {
         if joints.is_empty() {
             return None;
         }
+        let reference = Reference::read(ik, bones, &joints).map(Arc::new);
+        let rig = reference
+            .as_ref()
+            .and_then(|r| Rig::read(setup, ik, bones, &joints, &r.parameter))
+            .map(Arc::new);
         Some(Self {
-            reference: child(ik, "Joints")
-                .and_then(|node| Reference::read(node, bones))
-                .map(Arc::new),
+            reference,
+            rig,
             paths,
             aim: token(tokens.attribute("AimposeToken")?),
             look: token(tokens.attribute("LookposeToken")?),
@@ -134,37 +144,6 @@ impl AimDefinition {
 
 fn child<'a, E: XmlElement<'a>>(parent: E, name: &str) -> Option<E> {
     parent.children().find(|element| element.name() == name)
-}
-
-#[derive(Debug)]
-pub(crate) struct Reference {
-    pub(crate) start: Vec<(u32, BoneTransform)>,
-    pub(crate) parameter: Vec<(u32, BoneTransform)>,
-}
-
-impl Reference {
-    fn read<'a>(node: impl XmlElement<'a>, bones: &[Bone]) -> Option<Self> {
-        let chain = |name| {
-            let mut bone = unique_bone(bones, name)?;
-            let mut path = Vec::new();
-            let mut ids = HashSet::new();
-            loop {
-                if !ids.insert(bone.controller_id) {
-                    return None;
-                }
-                path.push((bone.controller_id, bone.relative));
-                let Some(parent) = bone.parent else { break };
-                let ancestor = bones.get(parent)?;
-                bone = unique_bone(bones, &ancestor.name)?;
-            }
-            path.reverse();
-            Some(path)
-        };
-        Some(Self {
-            start: chain(node.attribute("StartJoint")?)?,
-            parameter: chain(node.attribute("ParameterJoint")?)?,
-        })
-    }
 }
 
 fn token(text: &str) -> u32 {

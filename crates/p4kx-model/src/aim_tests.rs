@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "aim_processing_tests.rs"]
+mod processing;
+
 use std::error::Error;
 
 use p4kx_testkit::aim::{PARAMETERS, PATH, image};

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use super::{AimDirection, AimPose, Animation, Mode, multiply_quaternions, unit};
+use crate::aim_definition::Link;
 use crate::bone_extend::rotate;
 use crate::track_sample::lerp;
 use crate::{BoneTransform, Track};
@@ -14,6 +15,8 @@ use std::sync::Arc;
 pub enum AimMotion {
     /// A constant direction relative to the moving rig.
     Angles(AimDirection),
+    /// A target with optional processing.
+    Tracking(AimTarget),
     /// A fixed point or a segment traversed over the duration of a clip.
     Target {
         /// Initial XYZ position, Z up.
@@ -23,16 +26,51 @@ pub enum AimMotion {
     },
 }
 
+/// Model-space tracking controls shared between preview and GLB output.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct AimTarget {
+    /// Initial point in model metres.
+    pub start: [f32; 3],
+    /// Optional final point reached at the last source frame.
+    pub end: Option<[f32; 3]>,
+    /// Damping time in milliseconds. Zero disables smoothing.
+    pub smooth_ms: u16,
+    /// Correct the spine and solve compatible hand targets.
+    pub procedural: bool,
+}
+
+impl AimTarget {
+    /// Returns an unfiltered target path.
+    #[must_use]
+    pub const fn new(start: [f32; 3], end: Option<[f32; 3]>) -> Self {
+        Self {
+            start,
+            end,
+            smooth_ms: 0,
+            procedural: false,
+        }
+    }
+}
+
 impl AimMotion {
+    /// Returns the target and its processing settings, if any.
+    #[must_use]
+    pub const fn tracking(self) -> Option<AimTarget> {
+        match self {
+            Self::Angles(_) => None,
+            Self::Target { start, end } => Some(AimTarget::new(start, end)),
+            Self::Tracking(target) => Some(target),
+        }
+    }
+
     /// Returns the model-space target at a normalised playback position.
     #[must_use]
     pub fn target(self, fraction: f32) -> Option<[f32; 3]> {
-        match self {
-            Self::Angles(_) => None,
-            Self::Target { start, end } => {
-                Some(end.map_or(start, |point| lerp(start, point, fraction.clamp(0.0, 1.0))))
-            }
-        }
+        let target = self.tracking()?;
+        Some(target.end.map_or(target.start, |point| {
+            lerp(target.start, point, fraction.clamp(0.0, 1.0))
+        }))
     }
 }
 
@@ -49,6 +87,9 @@ pub enum AimError {
     /// The target cannot be transformed to the neutral frame.
     #[error("invalid AIM target or missing directional reference joints")]
     Target,
+    /// The record has no supported active correction chain.
+    #[error("procedural AIM requires an active spine chain and compatible AimAdjust metadata")]
+    Rig,
     /// The directional record has no usable sample.
     #[error("degenerate AIM blend")]
     Blend,
@@ -99,22 +140,15 @@ impl AimPose {
         self.reference.is_some() && self.correction.is_some()
     }
 
-    fn neutral(
-        &self,
-        chain: &[(u32, BoneTransform)],
-        current: &Current<'_>,
-    ) -> Option<BoneTransform> {
+    fn neutral(&self, chain: &[Link], current: &Current<'_>) -> Option<BoneTransform> {
         let middle = self.poses.get(self.poses.len() / 2)?;
         let mut world = BoneTransform::IDENTITY;
-        for &(id, bind) in chain {
-            let mut local = current.local(id, bind);
-            if let Some((i, joint)) = self
-                .joints
-                .iter()
-                .enumerate()
-                .find(|(_, j)| j.controller == id)
+        for link in chain {
+            let mut local = current.local(link.controller, link.bind);
+            if let Some(i) = link.slot
                 && self.active & (1 << i) != 0
             {
+                let joint = self.joints.get(i)?;
                 if matches!(joint.rotation, Mode::Override) {
                     local.rotation = unit(*middle.rotations.get(i)?)?;
                 }
@@ -138,8 +172,13 @@ impl AimPose {
             return Some(direction);
         }
         let reference = self.reference.as_ref()?;
-        let origin = self.neutral(&reference.start, current)?.translation;
-        let orientation = self.neutral(&reference.parameter, current)?.rotation;
+        let parameter = self.neutral(&reference.parameter, current)?;
+        let origin = if Arc::ptr_eq(&reference.start, &reference.parameter) {
+            parameter.translation
+        } else {
+            self.neutral(&reference.start, current)?.translation
+        };
+        let orientation = parameter.rotation;
         let [x, y, z, w] = unit(multiply_quaternions(orientation, self.correction?))?;
         let target = motion.target(fraction)?;
         let [tx, ty, tz] = target;
@@ -168,10 +207,11 @@ impl AimPose {
 /// A reusable sparse overlay for the viewer. Bind its single-key tracks once.
 #[derive(Debug)]
 pub struct AimFrame {
-    indices: HashMap<u32, usize>,
-    clip: Arc<Animation>,
+    pub(super) indices: HashMap<u32, usize>,
+    pub(super) filter: Option<super::filter::Filter>,
+    pub(super) clip: Arc<Animation>,
     direction: AimDirection,
-    last: u16,
+    pub(super) last: u16,
 }
 
 impl AimFrame {
@@ -180,12 +220,19 @@ impl AimFrame {
     /// # Errors
     /// Fails for unsupported base timing or an invalid neutral sample.
     pub fn new(pose: &AimPose, base: Option<&Animation>) -> Result<Self, AimError> {
+        let mut layer = Self::prepare(pose, base)?;
+        layer.update(pose, base, AimMotion::Angles(AimDirection::default()), 0.0)?;
+        Ok(layer)
+    }
+
+    pub(super) fn prepare(pose: &AimPose, base: Option<&Animation>) -> Result<Self, AimError> {
         let indices = index(base);
         let last = base.map_or(Ok(1), |base| pose.check_base(base, &indices))?;
         let direction = AimDirection::default();
-        let clip = Arc::new(pose.sample(direction).ok_or(AimError::Blend)?);
+        let clip = Arc::new(pose.channels());
         Ok(Self {
             indices,
+            filter: None,
             clip,
             direction,
             last,
@@ -203,16 +250,26 @@ impl AimFrame {
         motion: AimMotion,
         frame: f32,
     ) -> Result<(), AimError> {
-        if base.is_none() && matches!(motion, AimMotion::Target { end: Some(_), .. }) {
+        if !frame.is_finite() {
+            return Err(AimError::Target);
+        }
+        let frame = frame.clamp(0.0, f32::from(self.last));
+        let fraction = frame / f32::from(self.last);
+        let target = motion.tracking();
+        if base.is_none() && target.is_some_and(|t| t.end.is_some() || t.smooth_ms > 0) {
             return Err(AimError::Base);
         }
+        self.direction = if let Some(t) = target.filter(|t| t.smooth_ms > 0) {
+            self.filtered(pose, base.ok_or(AimError::Base)?, t, frame)?
+        } else {
+            self.filter = None;
+            let current = Current::new(base, &self.indices, frame);
+            pose.direction(&current, motion, fraction)
+                .ok_or(AimError::Target)?
+        };
         let current = Current::new(base, &self.indices, frame);
-        let fraction = frame / f32::from(self.last);
-        self.direction = pose
-            .direction(&current, motion, fraction.clamp(0.0, 1.0))
-            .ok_or(AimError::Target)?;
         let clip = Arc::make_mut(&mut self.clip);
-        if base.is_none() {
+        if base.is_none() || clip.name.is_empty() {
             clip.name = pose.label(self.direction).ok_or(AimError::Blend)?;
         }
         let mut tracks = clip.tracks.iter_mut();
@@ -224,7 +281,15 @@ impl AimFrame {
             }
             Some(())
         })
-        .ok_or(AimError::Blend)
+        .ok_or(AimError::Blend)?;
+        if target.is_some_and(|t| t.procedural) {
+            pose.correct(
+                &current,
+                clip,
+                motion.target(fraction).ok_or(AimError::Target)?,
+            )?;
+        }
+        Ok(())
     }
 
     /// Returns the last solved direction and the local overlay channels.
