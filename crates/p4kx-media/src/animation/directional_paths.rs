@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::ops::Range;
+pub(super) use p4kx_extraction::model::directional::DirectionalPath;
+use p4kx_extraction::model::directional::{PATH_LENGTH, path_text};
 
 use crate::{MediaError, MediaWriter, SourceContext};
 
 const COUNT_LENGTH: usize = size_of::<u32>();
 const FIRST_PATH: usize = 12;
-pub(super) const PATH_LENGTH: usize = 256;
 const ALIGNMENT: usize = size_of::<u32>();
-const ROOT: &[u8] = b"Animations";
 
 pub(super) struct DirectionalPaths<'a> {
     bytes: &'a [u8],
     start: u64,
-}
-
-pub(super) struct DirectionalPath<'a> {
-    pub(super) text: &'a str,
-    pub(super) range: Range<u64>,
 }
 
 impl<'a> DirectionalPaths<'a> {
@@ -69,22 +63,4 @@ impl<'a> DirectionalPaths<'a> {
             range: from..from + PATH_LENGTH as u64,
         })
     }
-}
-
-pub(super) fn path_text(field: &[u8; PATH_LENGTH]) -> Option<&str> {
-    let (root, tail) = field.split_first_chunk::<{ ROOT.len() }>()?;
-    if !root.eq_ignore_ascii_case(ROOT) || !matches!(tail.first(), Some(b'/' | b'\\')) {
-        return None;
-    }
-    let nul = field.iter().position(|byte| *byte == 0)?;
-    let (text, padding) = field.split_at_checked(nul)?;
-    if !padding.iter().all(|byte| *byte == 0) {
-        return None;
-    }
-    let text = std::str::from_utf8(text).ok()?;
-    let (path, extension) = text.rsplit_once('.')?;
-    (path.len() > ROOT.len() + 1
-        && extension.eq_ignore_ascii_case("aim")
-        && !path.chars().any(char::is_control))
-    .then_some(text)
 }

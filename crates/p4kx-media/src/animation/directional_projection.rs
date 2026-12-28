@@ -5,12 +5,12 @@ use p4kx_extraction::SourceUseRole;
 use p4kx_extraction::model::CafImagePath;
 
 use super::super::directional_paths::{DirectionalPath, DirectionalPaths};
-use super::super::directional_records::{DirectionalRecord, DirectionalRecords};
 use super::super::image_payload::{ImageDirectionalPath, ImageDirectionalRecord};
 use super::super::origin as proof;
 use super::super::payload::{self as wire, AnimationPayload};
 use super::{ImageSource, Layout};
 use crate::{MediaError, MediaWriter, Status, Subresource};
+use p4kx_extraction::model::directional::{DirectionalRecord, DirectionalRecords};
 
 #[path = "directional_pose_projection.rs"]
 mod pose_projection;

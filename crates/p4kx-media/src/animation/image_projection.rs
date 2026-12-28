@@ -20,7 +20,6 @@ use p4kx_extraction::chunks::{ChunkFile, Container};
 use p4kx_extraction::model::{CafImage, CafImageError, CafImagePath};
 
 use super::directional_paths::DirectionalPaths;
-use super::directional_records::DirectionalRecords;
 use super::image_payload::{ImageIndex, ImageLayout, ImagePath};
 use super::origin::{self as proof, AnimationOrigins};
 use super::payload::{self as wire, AnimationPayload, Family};
@@ -30,10 +29,11 @@ use crate::origin_contributions::OriginContributions;
 use crate::{
     MediaError, MediaIssue, MediaKind, MediaWriter, Severity, SourceContext, Status, Subresource,
 };
+use p4kx_extraction::model::directional::{
+    DIRECTIONAL_IMAGE_TYPE, DIRECTIONAL_IMAGE_VERSION, DirectionalRecords,
+};
 use std::cell::OnceCell;
 
-const DIRECTIONAL_IMAGE_TYPE: u32 = 0x6B8D_F259;
-const DIRECTIONAL_IMAGE_VERSION: u32 = 0x901;
 const FIELD: &str = "/data/payload/";
 
 pub(super) fn write(

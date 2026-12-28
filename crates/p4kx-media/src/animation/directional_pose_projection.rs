@@ -5,10 +5,6 @@ use std::ops::Range;
 
 use p4kx_extraction::SourceUseRole;
 
-use super::super::super::directional_pose_blocks::{
-    DirectionalPoseBlock, DirectionalPoseBlocks, PoseArray,
-};
-use super::super::super::directional_records::DirectionalRecord;
 use super::super::super::image_payload::{
     ImageDirectionalPoseArray, ImageDirectionalPoseBlock, ImageDirectionalPoseIndex,
 };
@@ -17,6 +13,8 @@ use super::super::super::payload::{self as wire, AnimationPayload};
 use super::ImageSource;
 use crate::origin_prepared::PreparedRecordOrigins;
 use crate::{MediaError, MediaWriter, Status, Subresource};
+use p4kx_extraction::model::directional::DirectionalRecord;
+use p4kx_extraction::model::directional::{DirectionalPoseBlock, DirectionalPoseBlocks, PoseArray};
 
 impl ImageSource<'_, '_> {
     pub(super) fn write_directional_poses(

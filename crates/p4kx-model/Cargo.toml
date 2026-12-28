@@ -13,6 +13,7 @@ layer = "format"
 builds-on = ["p4kx-chunks", "p4kx-cryxml"]
 
 [dependencies]
+crc32fast.workspace = true
 half.workspace = true
 p4kx-chunks.workspace = true
 p4kx-cryxml.workspace = true

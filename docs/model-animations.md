@@ -18,6 +18,54 @@ animation holds 425,242 keys, the largest database 6,751,431. 1,475 `.caf` files
 animations of databases are additive (see below). The five channels of the Archive hold the same
 numbers within a few hundred files.
 
+## Directional poses
+
+The model and Character viewers and their GLB writers share one sampler. It takes two
+angles in neutral aim space. Yaw is positive towards the left, pitch positive down.
+Both default to zero. On the command line, for example,
+
+```text
+p4kx model glb Data.p4k Data/Objects/Actor/actor.chr --aim ready_aimposes --aim-yaw 30 --aim-pitch -15 --out ready.glb
+```
+
+The example paths are illustrative. Select a unique stem, file name or path registered
+by the skeleton's sibling `.chrparams`. The selection uses the compiled poses from
+`Data/Animations/DirectionalBlends.img`. The loose AIM file is unnecessary for sampling.
+The viewer omits incompatible records. A missing or ambiguous explicit selection fails
+before the GLB is opened. Timed clip counts and `--anim all` cover CAF and DBA only.
+
+The image has one `#ivo` chunk of type `0x6B8DF259`, version `0x901`. Each length-prefixed
+record starts with two words. Relative to the 256-byte path, the following offsets apply.
+
+| Offset | Meaning |
+|---|---|
+| 256 | CRC-32 of the path relative to Data |
+| 260 | Last source pose index as a float |
+| 264 | CRC-32 of the lowercase aim or look token |
+| 272 | Little-endian 128-bit mask in rotation order |
+| 288 | Two orientation quaternions |
+| 320 | 17 × 9 row-major polar grid |
+| 2156 | Pose count, extension count and a header word |
+| 2168 | Counted local XYZW rotations and XYZ positions for each pose |
+
+Grid nodes are 22.5° apart. The neutral node is column 8, row 4, counting from zero.
+Clamp just inside the extreme angles by 0.01 radians. Each of the four surrounding nodes
+supplies four byte indices and four signed 16-bit coefficients scaled by 8192. Combine
+repeated indices and bilinearly weight the nodes. Invalid indices, non-unit coefficient
+sums outside a tolerance of 0.001 and incompatible array counts disqualify the record.
+
+The directional joint list defines the order of the rotations. Positions omit joints with
+`Position="Excluded"`. Clear mask bits and `SkipInLookpose` on a look leave those joints at
+rest without changing the order. Blend quaternion components with their stored signs,
+then normalise. Overrides replace the local component. Additive components use the
+middle source pose as their reference, applying the rotation as
+`bind × inverse(middle) × sample` and the translation as `bind + sample − middle`.
+
+The result is a named animation with one key per affected component at zero seconds.
+Explicit angles are already in neutral space. The sampler does not solve a world-space
+target, smooth a moving target, run live IK or layer a pose over a playing clip.
+The orientation and extension fields remain available in the source projection.
+
 ## Entity rig input discovery
 
 Assembly's `discover_entity_rigs` visits a resolved Loadout's root, attached entities and landing
@@ -73,8 +121,8 @@ the chunk payload. Each NUL-terminated name belongs to the record at the same or
 The loose AIM header ends after the last frame at byte offset 12. Its first 16 bytes use
 the DBA 0x901 offsets below. Its `0xF5C6EB5B` chunk at version 0x900 contains a `#caf`
 controller block. These type IDs have other meanings in model files. Only loose AIM
-discovery and Media export interpret them as animation chunks. Skeleton playback and
-GLB animation selection continue to use CAF and DBA.
+discovery and Media export interpret them as animation chunks. Directional sampling uses the image and
+the registered skeleton as described above.
 
 The short DBA layout has no alignment gap before the names. The following offsets are
 relative to each record. The reader rejects a zero frame rate. It retains the pose bytes
