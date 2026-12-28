@@ -5,7 +5,7 @@ use p4kx_extraction::animation_headers::AnimationSourceHeaders;
 use p4kx_extraction::{Archive, OpenOptions, PathKeys};
 use p4kx_testkit::{ArchiveBuilder, TestAnimation, TestDba, TestEntry, test_key};
 
-use super::{CAF, PROTECTED, TestResult, resolve_tree, synthetic_archive, track};
+use super::{AIM, CAF, PROTECTED, TestResult, resolve_tree, synthetic_archive, track};
 use crate::{ArchiveModels, ClipSourceSelection, discover_entity_clips_with};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ fn checked_entity_discovery_retains_physical_folder_order() -> TestResult {
         .filter_map(|&slot| checked.sources.get(slot))
         .map(|source| source.file.path.as_str())
         .collect();
-    assert_eq!(paths, [CAF, PROTECTED], "use original physical order");
+    assert_eq!(paths, [CAF, AIM, PROTECTED], "use original physical order");
     let interrupted = discover_entity_clips_with(&models, &tree, &mut || Err(Interrupted));
     assert!(matches!(interrupted, Err(Interrupted)));
     Ok(())

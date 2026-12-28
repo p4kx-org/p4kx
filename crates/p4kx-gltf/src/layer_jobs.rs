@@ -8,6 +8,7 @@ use p4kx_model::Material;
 use crate::layer_plan::{Layered, export_layers};
 use crate::surface_finish::SurfaceFinish;
 use crate::texture_assemble::Wish;
+use crate::texture_loader::TextureLoader;
 use crate::texture_pixels::Tints;
 use crate::texture_plan::{Job, Key, LayerUse};
 use crate::texture_report::TextureRole;
@@ -175,10 +176,18 @@ pub(crate) fn layer_jobs(
     found: &Sources,
     tints: Tints,
     layers: LayerUse,
+    loader: &dyn TextureLoader,
 ) -> LayerJobs {
     let Some(mut layered) = export_layers(material, found.diffuse.as_ref()) else {
         return (None, None, None, Vec::new());
     };
+    for layer in &mut layered.layers {
+        if layer.gloss.is_empty()
+            && let Some((normal, _)) = &mut layer.normal
+        {
+            normal.select_split_gloss(loader);
+        }
+    }
     if layers == LayerUse::Primary {
         let finish = primary_finish(material, &layered);
         layered.layers.truncate(1);

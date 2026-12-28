@@ -11,7 +11,7 @@ pub(super) fn paint(
     cx: &mut Context<'_>,
     widget: &Widget,
     look: &Look<'_>,
-    area: Area,
+    content: Area,
     alpha: f32,
 ) {
     if !cx.texts.is_enabled() {
@@ -19,11 +19,5 @@ pub(super) fn paint(
         unsupported::note(cx, widget);
         return;
     }
-    let content = area.inset(
-        widget.padding.top,
-        widget.padding.right,
-        widget.padding.bottom,
-        widget.padding.left,
-    );
     cx.text(widget, look, content, alpha);
 }

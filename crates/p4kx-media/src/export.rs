@@ -44,7 +44,7 @@ pub struct ExportOptions {
     pub audio_output: AudioOutput,
     /// Mip to convert to native PNG or OpenEXR; omission requests metadata only.
     pub texture_mip: Option<u32>,
-    /// Exact skeleton Entry path within each selected CAF or DBA's owning Archive.
+    /// Exact skeleton Entry path within each selected CAF, AIM or DBA's owning Archive.
     pub animation_skeleton: Option<String>,
     /// Entity selector in the root Archive's preferred DataForge for clip discovery.
     pub animation_entity: Option<String>,

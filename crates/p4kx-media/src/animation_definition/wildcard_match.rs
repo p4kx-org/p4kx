@@ -10,6 +10,7 @@ use serde::Serialize;
 #[schemars(rename = "AnimationWildcardFamily")]
 pub(crate) enum Family {
     Caf,
+    Aim,
     BlendSpace,
     CombinedSpace,
 }
@@ -18,6 +19,8 @@ impl Family {
     const fn of(extension: &str) -> Option<Self> {
         if extension.eq_ignore_ascii_case("caf") {
             Some(Self::Caf)
+        } else if extension.eq_ignore_ascii_case("aim") {
+            Some(Self::Aim)
         } else if extension.eq_ignore_ascii_case("bspace") {
             Some(Self::BlendSpace)
         } else if extension.eq_ignore_ascii_case("comb") {
@@ -252,6 +255,16 @@ mod tests {
         assert!(!rule.includes_folder("data/animations/human/testfolder/deeper/"));
         assert!(rule.capture("HighJump_02.BSPACE").is_none());
         assert!(rule.capture("highJUMPing.caf").is_none());
+    }
+
+    #[test]
+    fn loose_aim_registration_keeps_the_extension_distinct() {
+        let rule = Rule::parse("*", "*/*.aim", Scope::Authored("Animations/Actor"))
+            .expect("recursive pose pattern");
+        assert_eq!(rule.family(), Family::Aim);
+        assert!(rule.includes_folder("data/animations/actor/poses/"));
+        assert_eq!(rule.capture("Pose.AIM"), Some("Pose"));
+        assert_eq!(rule.capture("Pose.caf"), None);
     }
 
     #[test]

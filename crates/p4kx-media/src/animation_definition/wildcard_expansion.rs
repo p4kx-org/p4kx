@@ -207,6 +207,7 @@ fn observe_candidate(
 ) -> Result<(), MediaError> {
     let target = match family {
         Family::Caf => Target::Caf { entry },
+        Family::Aim => Target::Aim { entry },
         Family::BlendSpace => Target::BlendSpace { entry },
         Family::CombinedSpace => Target::CombinedSpace { entry },
     };

@@ -1,4 +1,4 @@
-# Animations: `.caf` files and `.dba` databases
+# Animations in `.caf`, `.aim` and `.dba` files
 
 What the reader of `p4kx-model` assumes about the animation files and what the real Archives say
 about it. The tests are `crates/p4kx-extraction/tests/real_archive/animations/` (`#[ignore]`d, run
@@ -29,10 +29,10 @@ failure. Encryption is unknown for a request whose bytes could not be read, and 
 observed input and its Archive ancestry after a successful read. Unread or invalid root inputs
 leave child and gear discovery available.
 
-The Rust `discover_entity_clips` API inventories CAF and DBA header declarations under the
+The Rust `discover_entity_clips` API inventories CAF, AIM and DBA header declarations under the
 resolved rig positions. Tracks-database links preserve the actual source read or why it could
-not be selected. A folder directive links the physical CAF and DBA candidates in its subtree.
-Candidates shared by different placements refer to the same inventoried Entry. A concrete CAF
+not be selected. A folder directive links the physical CAF, AIM and DBA candidates in its subtree.
+Candidates shared by different placements refer to the same inventoried Entry. A concrete CAF or AIM
 alias resolves by its rooted path or its preceding folder in the same AnimationList. A relative
 alias records the folder as a separate selector. Wildcards remain in the authored parameters.
 Each folder orders candidates by their physical Archive Entry position. All requested folders
@@ -66,10 +66,17 @@ the chunk payload. Each NUL-terminated name belongs to the record at the same or
 | Chunk | First record | Bytes per record | First name |
 |---|---:|---:|---|
 | CAF `AnimInfo` 0x901 | 0 | 48 | Use the file path |
+| AIM `0x1BBC4103` 0x901 | 0 | 16 | Use the file path |
 | DBA `DbaMetadata` 0x901 | 4 | 44 | `4 + 44 × count` |
 | DBA `DbaMetadata` 0x902 | 8 | 48 | `8 + 48 × count` |
 
-The short layout has no alignment gap before the names. The following offsets are
+The loose AIM header ends after the last frame at byte offset 12. Its first 16 bytes use
+the DBA 0x901 offsets below. Its `0xF5C6EB5B` chunk at version 0x900 contains a `#caf`
+controller block. These type IDs have other meanings in model files. Only loose AIM
+discovery and Media export interpret them as animation chunks. Skeleton playback and
+GLB animation selection continue to use CAF and DBA.
+
+The short DBA layout has no alignment gap before the names. The following offsets are
 relative to each record. The reader rejects a zero frame rate. It retains the pose bytes
 without applying a start pose to the keys.
 

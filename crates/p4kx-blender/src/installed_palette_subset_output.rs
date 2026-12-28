@@ -166,7 +166,11 @@ fn publish_package(
         classification: None,
     };
     let item = item(view.model, view.sources, view.loaded, view.palette);
-    preflight(&item, view.loaded, options, request, context)?;
+    let sources = crate::collect::Sources {
+        models: view.loaded,
+        textures,
+    };
+    preflight(&item, sources, options, request, context)?;
     let scene = write::Scene {
         entity,
         items: vec![item],
@@ -218,14 +222,14 @@ fn item<'a>(
 
 fn preflight(
     item: &Item<'_>,
-    loaded: &Loaded,
+    sources: crate::collect::Sources<'_>,
     options: &GlbOptions,
     request: &Request,
     context: &PackageWriteContext<'_>,
 ) -> Check {
     let one = std::slice::from_ref(item);
     let plan = crate::plan::MeshPlan::of(one);
-    let collected = crate::collect::Collected::of(one, &plan, options.lod, loaded, None, context)?;
+    let collected = crate::collect::Collected::of(one, &plan, options.lod, sources, None, context)?;
     if !collected.refused.is_empty()
         || collected.wanted.iter().any(|row| {
             !request

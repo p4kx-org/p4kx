@@ -10,6 +10,7 @@ use p4kx_model::{
 
 pub(crate) use self::blend::{shared_reflection_diffuse, shares_blend_specular};
 use crate::material_alpha::is_hair_cards;
+use crate::texture_loader::TextureLoader;
 use crate::texture_report::TextureRole;
 
 pub(crate) const REFUSED: &str = "the path is not a safe texture path";
@@ -47,6 +48,10 @@ pub(crate) struct Source {
 }
 
 impl Source {
+    pub(crate) fn select_split_gloss(&mut self, loader: &dyn TextureLoader) {
+        self.gloss = self.gloss || loader.has_split_alpha(&self.path);
+    }
+
     /// Returns the path folded to lower case, the identity of the texture.
     pub(crate) fn identity(&self) -> String {
         self.path.to_ascii_lowercase()

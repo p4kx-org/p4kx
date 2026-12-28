@@ -103,7 +103,35 @@ impl<'a> AnimationMetadata<'a> {
         .map_err(|source| corrupt(file_name, "AnimInfo", source))
     }
 
-    /// Returns 44 bytes for DBA 0x901 or 48 bytes for CAF 0x901 and DBA 0x902.
+    /// Reads the compact timing record of a loose AIM.
+    ///
+    /// # Errors
+    /// Returns an error for a missing, unsupported or truncated timing chunk.
+    pub fn read_aim<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &'a ChunkFile<B>,
+    ) -> Result<Self, AnimationError> {
+        // AIM reuses the skeleton type ID for a compact timing record.
+        let metadata = SourceChunk::read(
+            file_name,
+            file,
+            ivo::SKELETON,
+            &[ANIM_INFO_VERSION],
+            "AimInfo",
+        )?;
+        let record = metadata
+            .prefix::<{ RecordLayout::Aim.len() }>()
+            .map_err(|source| corrupt(file_name, "AimInfo", source))?;
+        Self::of(
+            metadata.index,
+            RecordLayout::Aim.at(metadata.at),
+            metadata.version,
+            record,
+        )
+        .map_err(|source| corrupt(file_name, "AimInfo", source))
+    }
+
+    /// Returns the original metadata record without padding.
     #[must_use]
     pub const fn bytes(&self) -> &'a [u8] {
         self.bytes
@@ -150,7 +178,7 @@ impl<'a> AnimationMetadata<'a> {
     }
 }
 
-/// The original metadata and controller table of a CAF or DBA clip.
+/// The original metadata and controller table of a loose or database clip.
 #[derive(Debug, Clone, Copy)]
 pub struct AnimationSource<'a> {
     ordinal: usize,
@@ -187,7 +215,19 @@ impl<'a> AnimationSource<'a> {
         file: &'a ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
         let metadata = AnimationMetadata::read_caf(file_name, file)?;
-        Self::read_caf_data(file_name, file, metadata)
+        Self::read_loose_data(file_name, file, metadata)
+    }
+
+    /// Reads a loose AIM clip with its original controller table.
+    ///
+    /// # Errors
+    /// Returns an error for missing, unsupported or malformed chunks.
+    pub fn read_aim<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &'a ChunkFile<B>,
+    ) -> Result<Self, AnimationError> {
+        let metadata = AnimationMetadata::read_aim(file_name, file)?;
+        Self::read_loose_data(file_name, file, metadata)
     }
 
     pub(crate) fn timed_caf<B: AsRef<[u8]>>(
@@ -198,27 +238,25 @@ impl<'a> AnimationSource<'a> {
         let timing = metadata
             .timing()
             .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
-        Ok((Self::read_caf_data(file_name, file, metadata)?, timing))
+        Ok((Self::read_loose_data(file_name, file, metadata)?, timing))
     }
 
     pub(crate) const fn key_pool(&self) -> AnimationChunk<'a> {
         self.data.key_pool()
     }
 
-    fn read_caf_data<B: AsRef<[u8]>>(
+    fn read_loose_data<B: AsRef<[u8]>>(
         file_name: &str,
         file: &'a ChunkFile<B>,
         metadata: AnimationMetadata<'a>,
     ) -> Result<Self, AnimationError> {
-        let data = SourceChunk::read(
-            file_name,
-            file,
-            ivo::CAF_DATA,
-            &[CAF_DATA_VERSION],
-            "CafData",
-        )?;
+        let (kind, name) = match metadata.position.layout {
+            RecordLayout::Aim => (ivo::BSHAPES, "AimData"),
+            RecordLayout::CafOrDba902 | RecordLayout::Dba901 => (ivo::CAF_DATA, "CafData"),
+        };
+        let data = SourceChunk::read(file_name, file, kind, &[CAF_DATA_VERSION], name)?;
         let block = read_block(data.bytes, 0, CAF_SIGNATURE)
-            .map_err(|err| corrupt(file_name, "CafData", err))?;
+            .map_err(|err| corrupt(file_name, name, err))?;
         Ok(Self::of(0, metadata, None, data, block))
     }
 

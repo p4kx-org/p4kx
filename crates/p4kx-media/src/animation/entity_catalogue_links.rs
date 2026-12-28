@@ -130,7 +130,7 @@ impl Rows<'_, '_> {
             scope.at("source", selection, writer)?;
         }
         match &link {
-            Link::NamedCaf { .. } | Link::Unable { .. } => {
+            Link::NamedCaf { .. } | Link::NamedAim { .. } | Link::Unable { .. } => {
                 scope.at("filepath_parameter", proof, writer)?;
             }
             _ => {}
@@ -194,6 +194,7 @@ impl Link {
     const fn source_position(&self) -> Option<usize> {
         match self {
             Self::NamedCaf { source, .. }
+            | Self::NamedAim { source, .. }
             | Self::Database { source }
             | Self::FolderCandidate { source } => Some(*source),
             _ => None,
@@ -201,7 +202,10 @@ impl Link {
     }
     const fn folder_parameter(&self) -> Option<usize> {
         match self {
-            Self::NamedCaf {
+            Self::NamedAim {
+                filepath_parameter, ..
+            }
+            | Self::NamedCaf {
                 filepath_parameter, ..
             }
             | Self::Unable {
@@ -221,11 +225,26 @@ const fn link_of(selection: Option<&ClipSourceSelection>) -> Link {
             reason: database_failure(reason),
             filepath_parameter: None,
         },
-        Some(ClipSourceSelection::NamedCaf {
-            filepath_parameter,
-            target,
-            ..
-        }) => match target {
+        Some(
+            ClipSourceSelection::NamedAim {
+                filepath_parameter,
+                target,
+                ..
+            }
+            | ClipSourceSelection::NamedCaf {
+                filepath_parameter,
+                target,
+                ..
+            },
+        ) => match target {
+            NamedCafTarget::File(source)
+                if matches!(selection, Some(ClipSourceSelection::NamedAim { .. })) =>
+            {
+                Link::NamedAim {
+                    source: *source,
+                    filepath_parameter: *filepath_parameter,
+                }
+            }
             NamedCafTarget::File(source) => Link::NamedCaf {
                 source: *source,
                 filepath_parameter: *filepath_parameter,

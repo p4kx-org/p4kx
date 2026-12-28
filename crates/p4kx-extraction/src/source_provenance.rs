@@ -116,7 +116,7 @@ pub use crate::write::{ExtractedFileArtifact, RawEntryArtifact};
 pub use crate::xml_receipt::{EmbeddedXml, XmlReceipt};
 
 pub use archive_animation_path::{
-    NamedCafSelector, animation_bank_path_crc32, archive_animation_path,
+    NamedCafSelector, NamedClipSelector, animation_bank_path_crc32, archive_animation_path,
 };
 pub use archive_layout_origins::{ArchiveLayoutOriginError, ArchiveLayoutOrigins};
 pub(crate) use chunk_table_evidence::ChunkHeaderField;

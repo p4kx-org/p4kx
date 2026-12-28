@@ -118,6 +118,33 @@ impl AnimationHeader {
         positions: bool,
     ) -> Result<PositionedAnimationHeader, AnimationError> {
         let (source, record) = AnimationSource::timed_caf(file_name, file)?;
+        Self::loose_header(file_name, file, source, record, positions, "CafData")
+    }
+
+    /// Reads an AIM header and counts its declared keys without decoding samples.
+    ///
+    /// # Errors
+    /// Returns an error for invalid timing, malformed chunks or excessive key counts.
+    pub fn read_aim<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &ChunkFile<B>,
+    ) -> Result<Self, AnimationError> {
+        let source = AnimationSource::read_aim(file_name, file)?;
+        let timing = source
+            .metadata()
+            .timing()
+            .map_err(|cause| corrupt(file_name, "AimInfo", cause))?;
+        Self::loose_header(file_name, file, source, timing, false, "AimData").map(|row| row.header)
+    }
+
+    fn loose_header<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &ChunkFile<B>,
+        source: AnimationSource<'_>,
+        record: AnimationTiming,
+        positions: bool,
+        chunk: &'static str,
+    ) -> Result<PositionedAnimationHeader, AnimationError> {
         let info = source.metadata();
         let data = source.key_pool();
         let block = source.block;
@@ -126,7 +153,7 @@ impl AnimationHeader {
                 check_budget(count, MAX_ANIMATION_KEYS)?;
                 listed_tracks(data.bytes, &block)
             })
-            .map_err(|source| corrupt(file_name, "CafData", source))?;
+            .map_err(|source| corrupt(file_name, chunk, source))?;
         let mut header = Self::of(stem(file_name).to_owned(), file_name.to_owned(), record);
         header.controller_ids = ids;
         header.keys = keys;

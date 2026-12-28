@@ -116,6 +116,10 @@ impl ArchiveTextureReads<'_, '_> {
 }
 
 impl TextureLoader for ArchiveTextureReads<'_, '_> {
+    fn has_split_alpha(&self, path: &str) -> bool {
+        self.textures.has_split_alpha(path)
+    }
+
     fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
         self.textures.dds_directory_digest(path)
     }

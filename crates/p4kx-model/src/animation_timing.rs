@@ -13,6 +13,7 @@ const RATE_END: usize = RATE_OFFSET + size_of::<u16>();
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum RecordLayout {
+    Aim,
     Dba901,
     CafOrDba902,
 }
@@ -20,6 +21,7 @@ pub(crate) enum RecordLayout {
 impl RecordLayout {
     pub(crate) const fn len(self) -> usize {
         match self {
+            Self::Aim => 16,
             Self::Dba901 => 44,
             Self::CafOrDba902 => 48,
         }
@@ -27,7 +29,7 @@ impl RecordLayout {
 
     const fn end_frame_offset(self) -> usize {
         match self {
-            Self::Dba901 => 12,
+            Self::Aim | Self::Dba901 => 12,
             Self::CafOrDba902 => 16,
         }
     }

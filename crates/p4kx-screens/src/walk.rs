@@ -300,7 +300,9 @@ impl<'s, 'a, 'f, 't> Walk<'s, 'a, 'f, 't> {
         let widget = sibling.widget;
         #[cfg(test)]
         self.trace_begin();
-        elements::paint(self.cx, widget, look, area, alpha);
+        let padding = sibling.geometry.padding;
+        let content = area.inset(padding.top, padding.right, padding.bottom, padding.left);
+        elements::paint(self.cx, widget, look, area, content, alpha);
         #[cfg(test)]
         self.trace_painted(widget, look, alpha);
         #[cfg(test)]
@@ -309,7 +311,7 @@ impl<'s, 'a, 'f, 't> Walk<'s, 'a, 'f, 't> {
         if clipped {
             self.cx.painter.push_clip(area);
         }
-        self.descend(canvas, sibling, area, alpha, depth);
+        self.descend(canvas, sibling, content, alpha, depth);
         #[cfg(test)]
         self.trace_leave();
         if clipped {
@@ -321,13 +323,11 @@ impl<'s, 'a, 'f, 't> Walk<'s, 'a, 'f, 't> {
         &mut self,
         canvas: &Canvas,
         sibling: &Sibling<'_>,
-        area: Area,
+        content: Area,
         alpha: f32,
         depth: usize,
     ) {
         let widget = sibling.widget;
-        let padding = sibling.geometry.padding;
-        let content = area.inset(padding.top, padding.right, padding.bottom, padding.left);
         let place = (sibling.position, sibling.kids.as_slice());
         let subject = self.subject_of(canvas, (sibling.index, widget), place);
         self.push_subject(&subject, sibling.position);

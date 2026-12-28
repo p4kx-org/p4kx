@@ -3,7 +3,7 @@
 
 use std::collections::hash_map::Entry;
 
-use p4kx_gltf::{DrawnMaterial, texture_path};
+use p4kx_gltf::{DrawnMaterial, TextureLoader, texture_path};
 use p4kx_model::{Material, TextureSlot};
 
 use crate::TextureUse;
@@ -13,12 +13,33 @@ use crate::textures::Wanted;
 
 use super::{Collected, Refused};
 
+pub(super) fn split_source<'a>(
+    material: &Material,
+    drawn: Option<&mut DrawnMaterial>,
+    loader: &'a dyn TextureLoader,
+    context: &'a crate::PackageWriteContext<'_>,
+) -> Option<&'a dyn TextureLoader> {
+    let explicit = material.textures.iter().any(|slot| {
+        classify_in(material, &slot.map, &slot.file) == TextureUse::Gloss
+            && texture_path(&slot.file).is_some()
+    });
+    if explicit {
+        return None;
+    }
+    let loader = context.texture_source.map_or(loader, |source| source);
+    if let Some(normal) = drawn.and_then(|d| d.normal.as_mut()) {
+        normal.gloss = normal.gloss || loader.has_split_alpha(&normal.path);
+    }
+    Some(loader)
+}
+
 impl Collected {
     pub(super) fn want_textures(
         &mut self,
         material: &Material,
         drawn: Option<&DrawnMaterial>,
         emission: Option<&crate::PackageMaterialEmission>,
+        split: Option<&dyn TextureLoader>,
     ) -> Vec<Option<usize>> {
         let display = material.display_emission_map();
         material
@@ -56,7 +77,14 @@ impl Collected {
                 }
                 let mode = drawn
                     .and_then(|drawn| drawn_mode(drawn, &path, role))
-                    .unwrap_or_else(|| TextureMode::of(role, has_smoothness(&slot.file)));
+                    .unwrap_or_else(|| {
+                        let smoothness = has_smoothness(&slot.file)
+                            || (role == TextureUse::Normal
+                                && (slot.map.eq_ignore_ascii_case("TexSlot2")
+                                    || slot.map.eq_ignore_ascii_case("TexSlot3"))
+                                && split.is_some_and(|loader| loader.has_split_alpha(&path)));
+                        TextureMode::of(role, smoothness)
+                    });
                 Some(self.want(&path, &slot.file, mode, &material.name))
             })
             .collect()
@@ -167,7 +195,10 @@ mod tests {
             let library = MaterialLibrary::parse("paint", xml.as_bytes())?;
             let material = library.materials.first().ok_or("paint")?;
             let mut collected = Collected::default();
-            assert_eq!(collected.want_textures(material, None, None), [Some(0)]);
+            assert_eq!(
+                collected.want_textures(material, None, None, None),
+                [Some(0)]
+            );
             assert_eq!(
                 collected.wanted.first().ok_or("image")?.mode,
                 expected,
@@ -191,7 +222,7 @@ mod tests {
             let material = library.materials.first().ok_or("paint")?;
             let mut collected = Collected::default();
             assert_eq!(
-                collected.want_textures(material, None, None),
+                collected.want_textures(material, None, None, None),
                 [Some(0), Some(1)]
             );
             assert!(
@@ -222,7 +253,7 @@ mod tests {
             let library = MaterialLibrary::parse("layer", xml.as_bytes())?;
             let material = library.materials.first().ok_or("tile")?;
             let mut collected = Collected::default();
-            let positions = collected.want_textures(material, None, None);
+            let positions = collected.want_textures(material, None, None, None);
             assert_eq!(positions, [Some(0)]);
             assert_eq!(collected.wanted.first().ok_or("image")?.mode, expected);
         }

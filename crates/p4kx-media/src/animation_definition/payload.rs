@@ -34,6 +34,7 @@ pub(super) const DECLARATION: &str = "animation-definition-declaration";
 pub(super) const CONTENT: &str = "animation-definition-content";
 pub(super) const BINARY_TEXT: &str = "animation-definition-binary-text";
 pub(super) const LINK: &str = "animation-definition-link";
+pub(super) const NAMED_AIM: &str = "animation-definition-named-aim";
 pub(super) const NAMED_CAF: &str = "animation-definition-named-caf";
 pub(super) const WILDCARD: &str = "animation-definition-wildcard";
 pub(super) const WILDCARD_EXPANSION: &str = "animation-definition-wildcard-expansion";
@@ -104,7 +105,8 @@ pub(super) enum DefinitionPayload<'source> {
     Content(AtlContent<'source>),
     BinaryText(AtlBinaryText<'source>),
     Link(DefinitionLink<'source>),
-    NamedCaf(NamedCaf<'source>),
+    NamedCaf(NamedClip<'source>),
+    NamedAim(NamedClip<'source>),
     Wildcard(Wildcard<'source>),
     WildcardExpansion(WildcardExpansion),
     WildcardCandidate(WildcardCandidate<'source>),
@@ -169,7 +171,7 @@ pub(super) enum LinkKind {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct NamedCaf<'source> {
+pub(super) struct NamedClip<'source> {
     pub(super) name: &'source str,
     pub(super) authored_path: &'source str,
     pub(super) filepath_scope: Option<&'source str>,

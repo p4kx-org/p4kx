@@ -70,6 +70,7 @@ pub(crate) fn paint(
     widget: &Widget,
     look: &Look<'_>,
     area: Area,
+    content: Area,
     alpha: f32,
 ) {
     display::paint(cx, widget, look, area, alpha);
@@ -77,7 +78,7 @@ pub(crate) fn paint(
         DISPLAY => vector::paint_fill(cx, widget, look, area, alpha),
         CIRCLE => circle::paint(cx, widget, look, area, alpha),
         POLYGON => polygon::paint(cx, widget, look, area, alpha),
-        TEXT | TEXT_FIELD => text::paint(cx, widget, look, area, alpha),
+        TEXT | TEXT_FIELD => text::paint(cx, widget, look, content, alpha),
         IMAGE => image::paint(cx, widget, look, area, alpha),
         CUSTOM_SHAPE | ICON => vector::paint(cx, widget, look, area, alpha),
         FOREGROUND_OVERLAY | BODY_BACKGROUND => overlay::paint(cx, widget, look, area, alpha),

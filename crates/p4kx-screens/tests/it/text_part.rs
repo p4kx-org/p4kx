@@ -59,6 +59,40 @@ pub(crate) fn render(canvas: &TestCanvas) -> Result<RgbaImage, Box<dyn std::erro
     Ok(composed.rasterize(&stage())?.image)
 }
 
+#[test]
+fn capped_wrapping_text_reserves_both_lines_in_a_column() -> TestResult {
+    let padded = TestStyleEntry::new("padded")
+        .when(TestCondition::Tag(PART))
+        .set(TestModifier::Number("PaddingLeft", 10.0))
+        .set(TestModifier::Number("PaddingRight", 10.0))
+        .set(TestModifier::FontStyle(SCREEN_TEXT_STYLE))
+        .set(TestModifier::FontSize(10.0))
+        .set(TestModifier::Fill(RED));
+    let canvas = TestCanvas::new(SCREEN, "wrapped_column", 60.0, 60.0)
+        .embedded(padded)
+        .widget(TestWidget::display("column").flex("Column", "Start", "Start", 0.0))
+        .widget(
+            TestWidget::new("BuildingBlocks_WidgetText", "capped")
+                .parent("column")
+                .tag(PART)
+                .size(TestDim::Fixed(60.0), TestDim::Auto)
+                .max_width(TestDim::Fixed(40.0))
+                .with("locString", TestValue::text("AA AA"))
+                .with("wordWrap", TestValue::Bool(true)),
+        )
+        .widget(
+            TestWidget::display("below")
+                .parent("column")
+                .size(TestDim::Fixed(6.0), TestDim::Fixed(6.0))
+                .background(GREEN),
+        );
+    let image = render(&canvas)?;
+    assert_eq!(pixel(&image, 2, 4), [0; 4]);
+    assert!(near(pixel(&image, 12, 14), [255, 0, 0, 255], 2));
+    assert!(near(pixel(&image, 2, 22), [0, 255, 0, 255], 2));
+    Ok(())
+}
+
 fn canvas() -> TestCanvas {
     let untyped = TestStyleEntry::new("untyped").set(TestModifier::Fill(GREEN));
     let part = TestStyleEntry::new("part")

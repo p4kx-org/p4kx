@@ -26,6 +26,13 @@ fn bound(dim: Option<Dim>, parent: f32, other: f32, fallback: f32) -> f32 {
         .unwrap_or(fallback)
 }
 
+fn limits(min: Option<Dim>, max: Option<Dim>, parent: f32, other: f32) -> [f32; 2] {
+    [
+        bound(min, parent, other, 0.0),
+        bound(max, parent, other, f32::INFINITY),
+    ]
+}
+
 pub(crate) fn size_of(
     geometry: &Geometry,
     parent: [f32; 2],
@@ -58,20 +65,32 @@ pub(crate) fn size_of(
     });
     let [min_width, min_height] = geometry.bounds.min;
     let [max_width, max_height] = geometry.bounds.max;
-    let min = [
-        bound(min_width, parent_width, resolved_height, 0.0),
-        bound(min_height, parent_height, resolved_width, 0.0),
-    ];
-    let max = [
-        bound(max_width, parent_width, resolved_height, f32::INFINITY),
-        bound(max_height, parent_height, resolved_width, f32::INFINITY),
+    let width_limits = |other| limits(min_width, max_width, parent_width, other);
+    let height_limits = |other| limits(min_height, max_height, parent_height, other);
+    // One simultaneous pass bounds the sources without iterating cyclic constraints.
+    let [low, high] = width_limits(resolved_height);
+    let bounded_width = flex::limit(resolved_width, low, high);
+    let [low, high] = height_limits(resolved_width);
+    let bounded_height = flex::limit(resolved_height, low, high);
+    let [min_x, max_x] = width_limits(bounded_height);
+    let [min_y, max_y] = height_limits(bounded_width);
+    let width_value = match width {
+        Dim::OfHeight(factor) if fixed_height.is_some() => bounded_height * factor,
+        _ => resolved_width,
+    };
+    let height_value = match height {
+        Dim::OfWidth(factor) if fixed_width.is_some() => bounded_width * factor,
+        _ => resolved_height,
+    };
+    let min = [min_x, min_y];
+    let max = [max_x, max_y];
+    let size = [
+        flex::limit(width_value, min_x, max_x),
+        flex::limit(height_value, min_y, max_y),
     ];
     let fell_back = |dim: Dim, own: Option<f32>| dim == Dim::Auto && own.is_none() && has_children;
     Sized {
-        size: [
-            flex::limit(resolved_width, min[0], max[0]),
-            flex::limit(resolved_height, min[1], max[1]),
-        ],
+        size,
         auto: fell_back(width, content[0]) || fell_back(height, content[1]),
         min,
         max,

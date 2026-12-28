@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use p4kx_extraction::chunks::ChunkFile;
+use p4kx_extraction::chunks::{ChunkFile, ivo};
 use p4kx_extraction::model::{
     AnimationController, AnimationSource, CorruptAnimation, DbaAnimationSources,
     DbaMetadataRecords, DecodedAnimationChannel,
@@ -87,7 +87,10 @@ impl AnimationRows<'_> {
             )?;
             self.totals.chunks += 1;
         }
-        if matches!(family, Family::Aim) {
+        if matches!(family, Family::Aim)
+            && file.chunks_of(ivo::SKELETON).next().is_none()
+            && file.chunks_of(ivo::BSHAPES).next().is_none()
+        {
             return self.summary(family, "opaque-aim", Some(count), Status::Complete);
         }
         let before = (self.totals.clips, self.totals.declared, self.totals.partial);
@@ -110,7 +113,10 @@ impl AnimationRows<'_> {
                 Err(_) => return Ok(false),
             },
             Family::Dba => return self.dba(name, file),
-            Family::Aim => return Err("AIM does not produce clip rows".into()),
+            Family::Aim => match AnimationSource::read_aim(name, file) {
+                Ok(clip) => self.clip(&clip)?,
+                Err(_) => return Ok(false),
+            },
         }
         Ok(true)
     }

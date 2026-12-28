@@ -646,6 +646,20 @@
               "type": "null"
             },
             "metadata_bytes": {
+              "maxItems": 16,
+              "minItems": 16
+            },
+            "metadata_chunk_version": {
+              "const": 2305
+            }
+          }
+        },
+        {
+          "properties": {
+            "database_name": {
+              "type": "null"
+            },
+            "metadata_bytes": {
               "maxItems": 48,
               "minItems": 48
             },
@@ -1144,10 +1158,27 @@
           "additionalProperties": false,
           "properties": {
             "payload": {
-              "$ref": "#/$defs/NamedCaf"
+              "$ref": "#/$defs/NamedClip"
             },
             "record_type": {
               "const": "named-caf",
+              "type": "string"
+            }
+          },
+          "required": [
+            "record_type",
+            "payload"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "payload": {
+              "$ref": "#/$defs/NamedClip"
+            },
+            "record_type": {
+              "const": "named-aim",
               "type": "string"
             }
           },
@@ -1981,6 +2012,34 @@
           "required": [
             "disposition",
             "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "disposition": {
+              "const": "named-aim",
+              "type": "string"
+            },
+            "filepath_parameter": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "source": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "disposition",
+            "source",
+            "filepath_parameter"
           ],
           "type": "object"
         },
@@ -3288,6 +3347,7 @@
     "AnimationWildcardFamily": {
       "enum": [
         "caf",
+        "aim",
         "blend-space",
         "combined-space"
       ],
@@ -8906,6 +8966,7 @@
     "ClipContributorAliasKind": {
       "enum": [
         "named-caf",
+        "named-aim",
         "named-dba",
         "wildcard"
       ],
@@ -8968,6 +9029,23 @@
     },
     "ClipContributorTarget": {
       "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entry_index": {
+              "$ref": "#/$defs/DecimalU64"
+            },
+            "kind": {
+              "const": "aim",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "entry_index"
+          ],
+          "type": "object"
+        },
         {
           "additionalProperties": false,
           "properties": {
@@ -16886,7 +16964,7 @@
       ],
       "title": "MusicTransitionRulePayload"
     },
-    "NamedCaf": {
+    "NamedClip": {
       "additionalProperties": false,
       "properties": {
         "archive_path": {
@@ -48576,6 +48654,61 @@
                 "properties": {
                   "record_type": {
                     "const": "named-caf"
+                  }
+                },
+                "required": [
+                  "record_type"
+                ]
+              }
+            ]
+          },
+          "subresource": {
+            "properties": {
+              "indices": {
+                "maxItems": 2,
+                "minItems": 2
+              }
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "animation-definition"
+          },
+          "subresource": {
+            "properties": {
+              "namespace": {
+                "const": "animation-definition-named-aim"
+              }
+            },
+            "required": [
+              "namespace"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "subresource"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/AnimationDefinitionPayload"
+              },
+              {
+                "properties": {
+                  "record_type": {
+                    "const": "named-aim"
                   }
                 },
                 "required": [

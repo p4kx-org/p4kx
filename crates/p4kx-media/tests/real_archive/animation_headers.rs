@@ -35,7 +35,10 @@ pub(super) fn verify(
                 keys: declarations.keys,
             })
         }
-        Family::Aim => return Err("AIM does not have decoded headers".into()),
+        Family::Aim => AnimationHeader::read_aim(name, file).map(|header| Counts {
+            clips: 1,
+            keys: header.keys as u64,
+        }),
     };
     let observed = Counts {
         clips: totals.clips - clips_before,

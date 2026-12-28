@@ -88,7 +88,7 @@ impl Provider for AnimationDefinitionProvider {
         let mut capability = Capability::new(
             MediaKind::AnimationDefinition,
             "p4kx.animation-definition",
-            "1.12.0",
+            "1.13.0",
             "Original character parameters, animation event definitions and Mannequin XML source.",
         );
         capability.field_groups = field_groups();

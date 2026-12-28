@@ -175,16 +175,20 @@ fn database_layout(schema: &mut Schema) {
 }
 
 fn clip_layout(schema: &mut Schema) {
-    // CAF shares version 0x901 with the shorter DBA layout and has no database name.
-    let caf = json!({
-        "properties": {
-            "metadata_chunk_version": {"const": 0x901},
-            "database_name": {"type": "null"},
-            "metadata_bytes": {"minItems": 48, "maxItems": 48}
-        }
-    });
+    let loose = |length: usize| {
+        json!({
+            "properties": {
+                "metadata_chunk_version": {"const": 0x901},
+                "database_name": {"type": "null"},
+                "metadata_bytes": {"minItems": length, "maxItems": length}
+            }
+        })
+    };
     let [compact, standard] = database_variants();
-    schema.insert("oneOf".into(), json!([caf, compact, standard]));
+    schema.insert(
+        "oneOf".into(),
+        json!([loose(16), loose(48), compact, standard]),
+    );
 }
 
 #[derive(Serialize, JsonSchema)]

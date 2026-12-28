@@ -7,6 +7,7 @@ use crate::factory_bow_reflectance;
 use crate::layer_jobs::layer_jobs;
 use crate::material_alpha::{decal_mask, uses_alpha};
 use crate::shading::{is_dark_metal, shading};
+use crate::texture_loader::TextureLoader;
 use crate::texture_pixels::Tints;
 use crate::texture_report::TextureRole;
 use crate::texture_roles::{
@@ -192,6 +193,7 @@ pub(super) fn jobs_of(
     material: &Material,
     layers: LayerUse,
     approximate_factory_bow: bool,
+    loader: &dyn TextureLoader,
     add: &mut impl FnMut(Job) -> usize,
 ) -> Jobs {
     let mut found = sources_with(material, draws_by_opacity_map(material));
@@ -200,6 +202,11 @@ pub(super) fn jobs_of(
     }
     let reflection = take_reflection(material, &mut found);
     let explicit_gloss = explicit_gloss_sources(material, &mut found.refused);
+    if explicit_gloss.is_empty()
+        && let Some(normal) = &mut found.normal
+    {
+        normal.select_split_gloss(loader);
+    }
     let mut refused = refusals(&found.refused);
     let tints = tints_of(material);
     let specular_key = found
@@ -207,7 +214,7 @@ pub(super) fn jobs_of(
         .as_ref()
         .map(|specular| (specular.identity(), quantise(tints.specular)));
     let (layer_base, layer_normal, layer_finish, layer_refused) =
-        layer_jobs(material, &found, tints, layers);
+        layer_jobs(material, &found, tints, layers, loader);
     refused.extend(refusals(&layer_refused));
     let base = match (&found.diffuse, layer_base) {
         (_, Some(layered)) => Some(add(layered)),

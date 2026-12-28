@@ -869,7 +869,7 @@ that name evidence. The owner and selection outcome carry the observed class and
 Include selectors separately and mark an incomplete source set when additional
 coordinates are unavailable.
 
-Within a character parameter `AnimationList`, `named-caf` link rows keep each
+Within a character parameter `AnimationList`, `named-caf` and `named-aim` link rows keep each
 concrete animation declaration at the original path attribute's coordinates,
 including repetitions. For relative paths the latest preceding `#filepath`
 in the same list supplies the directory. An empty directive resets that
@@ -878,8 +878,8 @@ lookup until a usable directive follows and retains its original XML evidence.
 Explicit `Animations/` or `Data/` paths address the Archive root.
 The row keeps the original name, path and directory text, separately from the
 normalized lookup path and candidate identities. The origin of a relative
-lookup includes the active directive and its directory attribute. A named CAF link looks up
-physical loose CAF entries without reading their payload. It does not
+lookup includes the active directive and its directory attribute. Each link looks up
+physical loose Entries of its own extension without reading their payload. It does not
 identify matches inside a tracks database or establish the clip used at runtime.
 
 `wildcard` rows retain ordered declarations whose unambiguous animation name or
@@ -892,6 +892,7 @@ The ordered XML retains every declaration.
 
 Starting with animation-definition provider 1.11.0, `wildcard-expansion` rows
 report directory expansion for supported CAF, BSPACE and COMB patterns.
+Provider 1.13.0 also resolves loose AIM patterns such as `*/*.aim` and named AIM links.
 The name template and filename stem each end in one `*`. The filename portion
 matched by that star replaces the name template's star, retaining the original
 case of the filename. Literal folder components match that directory. A `*`
@@ -1070,8 +1071,8 @@ alias candidate in its rig placement. The root record's indices contain the
 `scope-receipt` ordinal and a zero-based sequence within the placement. An ADB
 row also names the original `entity-database-binding` ordinal. Physical source
 Entry, element and declaration ordinals identify the clip and CHRPARAMS alias.
-The alias kind and candidate ordinal identify the corresponding named CAF
-reference, DBA match or wildcard candidate. Loose CAFs and blend spaces carry
+The alias kind and candidate ordinal identify the corresponding named CAF or AIM
+reference, DBA match or wildcard candidate. Loose clips and blend spaces carry
 physical Entry identities. A DBA target also carries the observed clip ordinal.
 
 ADB membership follows readable SubADB links. Alias membership follows readable

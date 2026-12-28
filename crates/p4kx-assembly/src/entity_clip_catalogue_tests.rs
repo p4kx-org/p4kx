@@ -28,6 +28,7 @@ const ROOT_PARAMS: &str = "Data/Objects/Test/root.chrparams";
 const CHILD_PARAMS: &str = "Data/Objects/Test/child.chrparams";
 const DBA: &str = "Data/Animations/Db/packed.dba";
 const CAF: &str = "Data/Animations/Loose/sub/repeated.caf";
+const AIM: &str = "Data/Animations/Loose/sub/repeated.aim";
 const PROTECTED: &str = "Data/Animations/Loose/keyed.caf";
 
 #[test]
@@ -97,7 +98,7 @@ fn verify_links(catalogue: &EntityClipCatalogue) -> TestResult {
         ),
         "root skeleton remains explicitly missing"
     );
-    let [missing, folder] = root.links.as_slice() else {
+    let [missing, folder, pose] = root.links.as_slice() else {
         return Err("direct missing DBA and one folder".into());
     };
     assert!(
@@ -116,6 +117,29 @@ fn verify_links(catalogue: &EntityClipCatalogue) -> TestResult {
     else {
         return Err("root folder candidates".into());
     };
+    let ClipSourceSelection::NamedAim {
+        target: crate::NamedCafTarget::File(index),
+        filepath_parameter: Some(1),
+        ..
+    } = pose.selection
+    else {
+        return Err("relative AIM link".into());
+    };
+    assert!(root_files.contains(&index));
+    let source = catalogue.sources.get(index).ok_or("AIM source")?;
+    assert_eq!(source.file.path, AIM);
+    let [clip] = source.file.value().ok_or("AIM inventory")?.clips.as_slice() else {
+        return Err("one AIM clip".into());
+    };
+    assert_eq!(clip.metadata_bytes.len(), 16);
+    assert_eq!(
+        clip.timing
+            .as_ref()
+            .map_err(ToString::to_string)?
+            .frames_per_second,
+        30
+    );
+    assert!(clip.controller_block.is_some());
     verify_child_links(catalogue, &child.links, root_files)
 }
 
@@ -144,8 +168,8 @@ fn verify_child_links(
     );
     assert_eq!(
         child_files.len(),
-        2,
-        "includes recursive plain and protected loose CAFs"
+        3,
+        "includes recursive CAF and AIM sources"
     );
     let ClipSourceSelection::Database { source } = child_database.selection else {
         return Err("one actual physical database".into());
@@ -160,7 +184,7 @@ fn verify_child_links(
     );
     assert_eq!(
         catalogue.sources.len(),
-        3,
+        4,
         "each physical Entry inventoried once"
     );
     Ok(())
@@ -280,6 +304,7 @@ fn synthetic_archive() -> ArchiveBuilder {
             r##"<Params><AnimationList>
 <Animation name="$TracksDatabase" path="Animations/Db/absent.dba"/>
 <Animation name="#filepath" path="Animations/Loose"/>
+<Animation name="pose" path="sub/repeated.aim"/>
 </AnimationList></Params>"##,
         ))
         .entry(TestEntry::stored(
@@ -300,6 +325,10 @@ fn synthetic_archive() -> ArchiveBuilder {
         .entry(TestEntry::stored(
             CAF,
             TestAnimation::new("repeated", 24).track(track(41)).caf(),
+        ))
+        .entry(TestEntry::stored(
+            AIM,
+            TestAnimation::new("pose", 30).track(track(41)).aim(),
         ))
         .entry(TestEntry::stored(PROTECTED, TestAnimation::new("keyed", 50).caf()).encrypted())
         .entry(TestEntry::stored(DBA, broken_dba()))

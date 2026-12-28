@@ -194,7 +194,8 @@ fn write_scene_files(
     let plan = MeshPlan::of(items);
     let fallback = crate::package_default_material::select(items, &plan, options.lod, models);
     let fallback = fallback.as_deref();
-    let mut collected = Collected::of(items, &plan, options.lod, models, fallback, context)?;
+    let sources = crate::collect::Sources { models, textures };
+    let mut collected = Collected::of(items, &plan, options.lod, sources, fallback, context)?;
     if context.shader_source.is_some() {
         crate::shader_graphs::request_tables(&mut collected, staging)?;
     }

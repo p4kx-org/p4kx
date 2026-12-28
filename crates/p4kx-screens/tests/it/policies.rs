@@ -209,6 +209,24 @@ fn lines_are_placed_by_the_cross_justification_and_items_by_the_alignment() -> T
 }
 
 #[test]
+fn proportional_sizes_follow_the_limited_source_dimension() -> TestResult {
+    for widget in [
+        TestWidget::display("wide")
+            .size(TestDim::Fixed(80.0), TestDim::OfWidth(0.5))
+            .max_width(TestDim::Fixed(20.0)),
+        TestWidget::display("tall")
+            .size(TestDim::OfHeight(2.0), TestDim::Fixed(40.0))
+            .max_height(TestDim::Fixed(10.0)),
+    ] {
+        let image = render(&canvas().widget(widget.background(RED)))?;
+        assert!(red_at(&image, 19, 9));
+        assert!(empty_at(&image, 20, 5));
+        assert!(empty_at(&image, 5, 10));
+    }
+    Ok(())
+}
+
+#[test]
 fn minimum_and_maximum_sizes_bound_the_size_of_a_widget() -> TestResult {
     let image = render(
         &canvas()

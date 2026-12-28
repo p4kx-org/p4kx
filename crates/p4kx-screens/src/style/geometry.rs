@@ -42,6 +42,10 @@ pub(crate) struct GeometryModifiers {
     pub(crate) behaviour: [Option<Behaviour>; 2],
     pub(crate) min: [Option<f32>; 2],
     pub(crate) max: [Option<f32>; 2],
+    pub(crate) min_enabled: [Option<bool>; 2],
+    pub(crate) max_enabled: [Option<bool>; 2],
+    pub(crate) min_behaviour: [Option<Behaviour>; 2],
+    pub(crate) max_behaviour: [Option<Behaviour>; 2],
     pub(crate) anchor: [Option<f32>; 2],
     pub(crate) pivot: [Option<f32>; 2],
     pub(crate) scale: [Option<f32>; 2],
@@ -61,8 +65,19 @@ pub(crate) struct GeometryModifiers {
 const CORNERS: [&str; 4] = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"];
 
 impl GeometryModifiers {
-    /// Takes the boolean field `field` when it enables a chamfer, `false` otherwise.
+    /// Applies a size limit switch or corner chamfer.
     pub(crate) fn flag(&mut self, field: &str, value: Option<bool>) -> bool {
+        let limit = match field {
+            "EnableMinWidth" => Some(&mut self.min_enabled[0]),
+            "EnableMinHeight" => Some(&mut self.min_enabled[1]),
+            "EnableMaxWidth" => Some(&mut self.max_enabled[0]),
+            "EnableMaxHeight" => Some(&mut self.max_enabled[1]),
+            _ => None,
+        };
+        if let Some(slot) = limit {
+            *slot = value;
+            return true;
+        }
         let corner = field
             .strip_prefix("Enable")
             .and_then(|rest| rest.strip_suffix("BorderChamfer"));
@@ -87,6 +102,10 @@ impl GeometryModifiers {
         match kind {
             "WidthBehavior" => self.behaviour[0] = Behaviour::parse(value),
             "HeightBehavior" => self.behaviour[1] = Behaviour::parse(value),
+            "MinWidthBehavior" => self.min_behaviour[0] = Behaviour::parse(value),
+            "MinHeightBehavior" => self.min_behaviour[1] = Behaviour::parse(value),
+            "MaxWidthBehavior" => self.max_behaviour[0] = Behaviour::parse(value),
+            "MaxHeightBehavior" => self.max_behaviour[1] = Behaviour::parse(value),
             other => self.flex.typed(other, value),
         }
     }
@@ -172,6 +191,10 @@ impl GeometryModifiers {
         lay(&mut self.behaviour, &other.behaviour);
         lay(&mut self.min, &other.min);
         lay(&mut self.max, &other.max);
+        lay(&mut self.min_enabled, &other.min_enabled);
+        lay(&mut self.max_enabled, &other.max_enabled);
+        lay(&mut self.min_behaviour, &other.min_behaviour);
+        lay(&mut self.max_behaviour, &other.max_behaviour);
         lay(&mut self.anchor, &other.anchor);
         lay(&mut self.pivot, &other.pivot);
         lay(&mut self.scale, &other.scale);

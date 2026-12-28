@@ -4,14 +4,14 @@
 use p4kx_extraction::cryxml::{
     SourceAttribute, SourceDeclaration, SourceDeclarationKind, SourceElement,
 };
-use p4kx_extraction::{NamedCafSelector, SourceUseRole};
+use p4kx_extraction::{NamedClipSelector, SourceUseRole};
 
 use super::chrparams_selectors::{self, AnimationAttributes, Selector};
 use super::event_bindings;
 use super::links::{self, ReferenceSelection};
 use super::named_dba::{Databases, NamedSelection};
 use super::origins;
-use super::payload::{self as wire, DefinitionFamily, DefinitionPayload, NamedCaf};
+use super::payload::{self as wire, DefinitionFamily, DefinitionPayload, NamedClip};
 use super::projection::{DefinitionProjection, Failure};
 use crate::audio_control_payload::AtlPosition;
 use crate::audio_record_origins as records;
@@ -94,7 +94,7 @@ impl<'document> Filepath<'document> {
         };
         let path = declaration.value();
         let name = &attributes.name;
-        if let Some(selector) = NamedCafSelector::new(name.value(), path) {
+        if let Some(selector) = NamedClipSelector::loose(name.value(), path) {
             let link = Link {
                 name: name.value(),
                 name_position: declaration_position(name.position())?,
@@ -174,7 +174,7 @@ struct Link<'directive, 'document> {
     directive: Option<&'directive Directive<'document>>,
     list: SourceElement<'document>,
     list_index: u64,
-    selector: NamedCafSelector<'document>,
+    selector: NamedClipSelector<'document>,
 }
 
 impl Link<'_, '_> {
@@ -218,7 +218,9 @@ impl Link<'_, '_> {
             &full,
             writer,
         )?;
-        if let Some(archive_path) = &archive_path {
+        if !self.selector.is_aim()
+            && let Some(archive_path) = &archive_path
+        {
             self.write_dba_binding(
                 &NamedSelection {
                     name: self.name,
@@ -249,17 +251,23 @@ impl Link<'_, '_> {
         indices: [u64; 2],
         writer: &mut MediaWriter<'_>,
     ) -> Result<(), MediaError> {
+        let clip = NamedClip {
+            name: self.name,
+            authored_path: self.path,
+            filepath_scope: self.directive.and_then(Directive::path),
+            archive_path,
+            reference,
+        };
+        let (namespace, payload) = if self.selector.is_aim() {
+            (wire::NAMED_AIM, DefinitionPayload::NamedAim(clip))
+        } else {
+            (wire::NAMED_CAF, DefinitionPayload::NamedCaf(clip))
+        };
         prepared.write(
             writer,
-            &Subresource::new(wire::NAMED_CAF, indices.to_vec()),
+            &Subresource::new(namespace, indices.to_vec()),
             Status::Complete,
-            &DefinitionPayload::NamedCaf(NamedCaf {
-                name: self.name,
-                authored_path: self.path,
-                filepath_scope: self.directive.and_then(Directive::path),
-                archive_path,
-                reference,
-            }),
+            &payload,
             &[],
         )
     }

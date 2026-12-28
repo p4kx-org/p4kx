@@ -11,7 +11,7 @@ pub(crate) fn classify_in(material: &Material, slot: &str, file: &str) -> Textur
     material.texture_role(slot, file).into()
 }
 
-/// Returns whether the smoothness is in the alpha channel of the normal map `file`.
+/// Returns whether the normal map name declares smoothness.
 pub(crate) fn has_smoothness(file: &str) -> bool {
     suffix(file) == "ddna"
 }
@@ -21,7 +21,7 @@ mod tests {
     use super::has_smoothness;
 
     #[test]
-    fn only_ddna_carries_the_smoothness() {
+    fn only_ddna_implies_smoothness_by_name() {
         assert!(has_smoothness("a/b_ddna.tif"));
         assert!(!has_smoothness("a/b_ddn.tif"));
     }

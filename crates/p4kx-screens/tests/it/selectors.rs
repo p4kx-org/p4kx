@@ -4,6 +4,8 @@
 //! The `Child` and `Count` selectors, the `breakConditions` of `Ancestor`, and the style
 //! modifiers that change the layout.
 
+mod limits;
+
 use p4kx_screens::Limits;
 use p4kx_testkit::{
     TestCanvas, TestCondition, TestDim, TestModifier, TestStyleEntry, TestWidget, clone_modifiers,

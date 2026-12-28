@@ -255,6 +255,18 @@ impl TestAnimation {
         data
     }
 
+    /// Returns a loose AIM with compact timing and a controller block.
+    #[must_use]
+    pub fn aim(&self) -> Vec<u8> {
+        const AIM_HEADER_BYTES: usize = 16;
+        let mut metadata = self.record(true);
+        metadata.truncate(AIM_HEADER_BYTES);
+        TestChunkFile::ivo()
+            .chunk(0x1BBC_4103, ANIM_INFO_VERSION, metadata)
+            .chunk(0xF5C6_EB5B, CAF_DATA_VERSION, self.caf_data())
+            .bytes()
+    }
+
     /// Returns the bytes of the `.caf` file.
     #[must_use]
     pub fn caf(&self) -> Vec<u8> {

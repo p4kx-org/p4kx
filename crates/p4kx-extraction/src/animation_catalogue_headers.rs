@@ -11,9 +11,9 @@ use p4kx_model::{
     DbaMetadataRecords,
 };
 
-use crate::animation_load::{Kind, kind};
+use crate::animation_load::{Kind, SourceKind, source_kind};
 
-/// The readable physical clip headers of a source CAF or DBA.
+/// The readable physical clip headers of a loose clip or DBA.
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct AnimationSourceHeaders {
@@ -31,8 +31,8 @@ pub struct AnimationSourceHeaders {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum AnimationHeaderError {
-    /// The request does not name a CAF or DBA.
-    #[error("the source is not a CAF or DBA")]
+    /// The request does not name a CAF, AIM or DBA.
+    #[error("the source is not a CAF, AIM or DBA")]
     UnsupportedPath,
     /// The input is not a readable chunk container.
     #[error(transparent)]
@@ -69,7 +69,7 @@ pub struct AnimationSourceHeader {
     pub metadata_version: u32,
     /// Half-open interval of the metadata record in the decoded Entry.
     pub metadata_range: Range<u64>,
-    /// Exact original metadata record, 44 bytes for DBA 0x901 and 48 otherwise.
+    /// Exact original metadata record, 16 bytes for AIM, 44 for DBA 0x901 and 48 otherwise.
     pub metadata_bytes: Box<[u8]>,
     /// Original flags, including reserved bits.
     pub flags: u32,
@@ -158,7 +158,7 @@ impl AnimationSourceHeaders {
         check: &mut impl FnMut() -> Result<(), E>,
     ) -> Result<Result<Self, AnimationHeaderError>, E> {
         check()?;
-        let Some(kind) = kind(path) else {
+        let Some(kind) = source_kind(path) else {
             return Ok(Err(AnimationHeaderError::UnsupportedPath));
         };
         let file = match ChunkFile::parse_with(bytes, || check().map_err(HeaderRead::Interrupted)) {
@@ -168,23 +168,44 @@ impl AnimationSourceHeaders {
         };
         check()?;
         let inventory = match kind {
-            Kind::Caf => Self::caf(path, &file, check)?,
-            Kind::Dba => Self::dba(path, &file, check)?,
+            SourceKind::Playback(Kind::Caf) => Self::loose(
+                path,
+                &file,
+                AnimationMetadata::read_caf,
+                AnimationSource::read_caf,
+                check,
+            )?,
+            SourceKind::Aim => Self::loose(
+                path,
+                &file,
+                AnimationMetadata::read_aim,
+                AnimationSource::read_aim,
+                check,
+            )?,
+            SourceKind::Playback(Kind::Dba) => Self::dba(path, &file, check)?,
         };
         Ok(inventory.map_err(AnimationHeaderError::from))
     }
 
-    fn caf<E>(
+    fn loose<'a, E>(
         path: &str,
-        file: &ChunkFile<&[u8]>,
+        file: &'a ChunkFile<&'a [u8]>,
+        metadata: impl FnOnce(
+            &str,
+            &'a ChunkFile<&'a [u8]>,
+        ) -> Result<AnimationMetadata<'a>, AnimationError>,
+        source: impl FnOnce(
+            &str,
+            &'a ChunkFile<&'a [u8]>,
+        ) -> Result<AnimationSource<'a>, AnimationError>,
         check: &mut impl FnMut() -> Result<(), E>,
     ) -> Result<Result<Self, AnimationError>, E> {
         let mut partial = None;
-        let metadata = match AnimationMetadata::read_caf(path, file) {
+        let metadata = match metadata(path, file) {
             Ok(metadata) => metadata,
             Err(error) => return Ok(Err(error)),
         };
-        let controller_block = match AnimationSource::read_caf(path, file) {
+        let controller_block = match source(path, file) {
             Ok(source) => block(source, &mut partial, check)?,
             Err(error) => {
                 partial = Some(AnimationHeaderFault::Structure(error));

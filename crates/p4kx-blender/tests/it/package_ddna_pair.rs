@@ -24,7 +24,7 @@ const SMOOTHNESS_BLOCK: [u8; 8] = [64, 64, 0, 0, 0, 0, 0, 0];
 
 #[test]
 fn layered_package_publishes_and_authenticates_both_dds_assets() -> TestResult {
-    let fixture = fixture(source_entries())?;
+    let fixture = fixture(split_entries(NORMAL))?;
     let source = Archive::open_with_key(&fixture.path, Some(test_key()))?;
     let assembly = assemble(&source, "TEST_Layered")?;
     let folder = tempfile::tempdir()?;
@@ -128,7 +128,7 @@ fn verify_replacement(
     Ok(())
 }
 
-fn publish(
+pub(super) fn publish(
     source: &Archive,
     assembly: &Assembly,
     out: &Path,
@@ -154,7 +154,7 @@ fn publish(
     Ok(())
 }
 
-fn manifest_bytes(package: &Path) -> io::Result<Vec<u8>> {
+pub(super) fn manifest_bytes(package: &Path) -> io::Result<Vec<u8>> {
     fs::read(package.join("scene.json"))
 }
 
@@ -357,7 +357,7 @@ fn sha256(data: &[u8]) -> io::Result<OriginArtifactDigest> {
     hash.finish()
 }
 
-fn source_entries() -> Vec<TestEntry> {
+pub(super) fn split_entries(path: &str) -> Vec<TestEntry> {
     let normal = SplitDds::new(TestTextureFormat::LegacyDxt5, 7, 5)
         .mips(3)
         .split(2);
@@ -375,7 +375,7 @@ fn source_entries() -> Vec<TestEntry> {
                 .starts_with(&NORMAL.to_ascii_lowercase())
         })
         .collect();
-    let split = normal.entries(NORMAL);
+    let split = normal.entries(path);
     entries.extend(split.into_iter().map(|entry| {
         if entry.path().ends_with(".1") {
             TestEntry::stored(entry.path(), TEST_NORMAL_BLOCK)
@@ -384,16 +384,12 @@ fn source_entries() -> Vec<TestEntry> {
         }
     }));
     entries.push(TestEntry::stored(
-        format!("{NORMAL}.a").to_ascii_uppercase(),
+        format!("{path}.a").to_ascii_uppercase(),
         tail.header_bytes(),
     ));
     entries.push(
-        TestEntry::stored(
-            format!("{NORMAL}.1a").to_ascii_uppercase(),
-            SMOOTHNESS_BLOCK,
-        )
-        .encrypted(),
+        TestEntry::stored(format!("{path}.1a").to_ascii_uppercase(), SMOOTHNESS_BLOCK).encrypted(),
     );
-    entries.push(TestEntry::stored(format!("{NORMAL}.2a"), tail.part(2)));
+    entries.push(TestEntry::stored(format!("{path}.2a"), tail.part(2)));
     entries
 }

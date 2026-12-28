@@ -75,6 +75,9 @@ impl From<&Alias> for AliasSite {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "ClipContributorTarget")]
 enum ContributorTarget {
+    Aim {
+        entry_index: DecimalU64,
+    },
     Caf {
         entry_index: DecimalU64,
     },
@@ -94,6 +97,9 @@ impl From<Target> for ContributorTarget {
     fn from(target: Target) -> Self {
         let ordinal = |entry| DecimalU64::new(entry as u64);
         match target {
+            Target::Aim { entry } => Self::Aim {
+                entry_index: ordinal(entry),
+            },
             Target::Caf { entry } => Self::Caf {
                 entry_index: ordinal(entry),
             },

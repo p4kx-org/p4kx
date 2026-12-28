@@ -38,6 +38,7 @@ pub(super) enum ArcKind {
 #[schemars(rename = "ClipContributorAliasKind")]
 pub(super) enum AliasKind {
     NamedCaf,
+    NamedAim,
     NamedDba,
     Wildcard,
 }
@@ -45,6 +46,7 @@ pub(super) enum AliasKind {
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Caf { entry: usize },
+    Aim { entry: usize },
     Dba { entry: usize, clip: u64 },
     BlendSpace { entry: usize },
     CombinedSpace { entry: usize },
@@ -54,7 +56,7 @@ impl Target {
     const fn space_entry(self) -> Option<usize> {
         match self {
             Self::BlendSpace { entry } | Self::CombinedSpace { entry } => Some(entry),
-            Self::Caf { .. } | Self::Dba { .. } => None,
+            Self::Caf { .. } | Self::Aim { .. } | Self::Dba { .. } => None,
         }
     }
 }

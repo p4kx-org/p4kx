@@ -104,7 +104,7 @@ impl<'scope> DependencyScope<'scope> {
                     return Ok(());
                 }
                 match rule.family() {
-                    Family::Caf => {
+                    Family::Caf | Family::Aim => {
                         remember(self.references, entry.index(), writer)?;
                         Ok(())
                     }

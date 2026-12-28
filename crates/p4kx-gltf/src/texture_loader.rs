@@ -315,6 +315,11 @@ impl Eq for LoadedTexture {}
 
 /// Gives the GLB writer the textures of the materials, wherever they are stored.
 pub trait TextureLoader: Sync {
+    /// Returns whether the directory identifies a separate alpha source for this image.
+    fn has_split_alpha(&self, _path: &str) -> bool {
+        false
+    }
+
     /// Returns the SHA-256 of the concatenated stored-byte digests of the DDS header and
     /// consecutive numbered parts, in that order, without opening images.
     /// Returns `None` for unknown, ambiguous or split-alpha sources.
@@ -334,10 +339,7 @@ pub trait TextureLoader: Sync {
     /// [`TextureLoadError::Unreadable`] when it cannot be used.
     fn load(&self, path: &str, mip: u32) -> Result<LoadedTexture, TextureLoadError>;
 
-    /// Returns the width and height [`TextureLoader::load`] would give for mip `mip` of the
-    /// texture at `path`, without decoding it, or `None` when the loader cannot tell that
-    /// cheaply. The writer uses it to leave out an image that would exceed the budget before
-    /// decoding anything.
+    /// Returns the selected mip dimensions without decoding, or `None` if unknown.
     ///
     /// # Errors
     ///
@@ -366,6 +368,10 @@ pub(crate) struct WithFallbacks<'a> {
 }
 
 impl TextureLoader for WithFallbacks<'_> {
+    fn has_split_alpha(&self, path: &str) -> bool {
+        self.inner.has_split_alpha(path)
+    }
+
     fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
         self.inner.dds_directory_digest(path)
     }

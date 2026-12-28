@@ -14,7 +14,19 @@ pub(crate) enum Kind {
     Dba,
 }
 
+pub(crate) enum SourceKind {
+    Playback(Kind),
+    Aim,
+}
+
 pub(crate) fn kind(path: &str) -> Option<Kind> {
+    match source_kind(path)? {
+        SourceKind::Playback(kind) => Some(kind),
+        SourceKind::Aim => None,
+    }
+}
+
+pub(crate) fn source_kind(path: &str) -> Option<SourceKind> {
     let bytes = path.as_bytes();
     let at = bytes
         .len()
@@ -22,9 +34,11 @@ pub(crate) fn kind(path: &str) -> Option<Kind> {
         .filter(|&at| at > 0 && !matches!(bytes.get(at - 1), Some(b'/' | b'\\')))?;
     let extension = bytes.get(at..)?;
     if extension.eq_ignore_ascii_case(b".caf") {
-        Some(Kind::Caf)
+        Some(SourceKind::Playback(Kind::Caf))
     } else if extension.eq_ignore_ascii_case(b".dba") {
-        Some(Kind::Dba)
+        Some(SourceKind::Playback(Kind::Dba))
+    } else if extension.eq_ignore_ascii_case(b".aim") {
+        Some(SourceKind::Aim)
     } else {
         None
     }
