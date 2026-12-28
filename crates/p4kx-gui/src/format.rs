@@ -21,6 +21,11 @@ pub(crate) fn number(value: u64, language: Language) -> String {
 
 /// Formats a length in metres with two decimals, or a dash when it is not finite.
 pub(crate) fn metres(value: f32, language: Language) -> String {
+    decimal_pair(value, language)
+}
+
+/// Formats a finite value to two decimal places in the current language.
+pub(crate) fn decimal_pair(value: f32, language: Language) -> String {
     if !value.is_finite() {
         return "–".to_owned();
     }

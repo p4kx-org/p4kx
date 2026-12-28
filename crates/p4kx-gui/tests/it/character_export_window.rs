@@ -306,3 +306,30 @@ fn a_file_inside_an_installation_is_refused_before_the_export_starts() -> TestRe
     assert!(!file.exists(), "nothing written");
     Ok(())
 }
+
+#[test]
+fn aim_preview_follows_the_body_skeleton_into_the_character_glb() -> TestResult {
+    let mut entries = crate::characters::entries();
+    entries.extend(p4kx_testkit::aim::male_entries());
+    let mut window =
+        crate::characters::opened_sized(entries, Language::BritishEnglish, [1400.0, 900.0])?;
+    let playback = window
+        .1
+        .state_mut()
+        .model
+        .characters_mut()
+        .playback_mut()
+        .ok_or("no skeleton")?;
+    assert_eq!(playback.choices(), 1);
+    playback.select(Some(0));
+    let direction = p4kx_extraction::model::AimDirection::new(22.5, 0.0).ok_or("direction")?;
+    playback.apply(p4kx_gui::Control::Aim(direction));
+    let file = window.0.path().join("character.glb");
+    assert!(start(&mut window, &file)?);
+    ended(&mut window)?;
+    let glb = check_glb(&fs::read(file)?)?;
+    let pose = glb.document.animations().next().ok_or("missing AIM")?;
+    assert_eq!(pose.name(), Some("test_aimposes [yaw 22.5, pitch 0]"));
+    assert_eq!(pose.channels().count(), 3);
+    Ok(())
+}

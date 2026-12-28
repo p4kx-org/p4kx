@@ -118,11 +118,17 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut ModelExportSetup) -> Option<A
 }
 
 fn animations(ui: &mut Ui, texts: &Texts, setup: &mut ModelExportSetup) {
-    if !setup.animations_offered() {
+    if !setup.animations_offered() && setup.aim.is_none() {
         return;
     }
     ui.add_space(MODAL_GROUP_GAP);
     group_label(ui, &texts.get(T::AnimationsHeading));
+    if let Some(aim) = &mut setup.aim {
+        toggle::checkbox(ui, &mut aim.write, &texts.get(T::Aim));
+    }
+    if !setup.animations_offered() {
+        return;
+    }
     let count = setup.animation_count();
     let label = if count == 0 {
         texts.get(T::AnimationsUnknown)

@@ -5,6 +5,9 @@ mod job;
 mod summary;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use p4kx_extraction::model::Animation;
 
 use p4kx_extraction::{AnimationChoice, WriteProtectionError};
 use p4kx_settings::{ModelExportSettings, ModelMaterials};
@@ -26,6 +29,26 @@ pub const MODEL_MATERIALS: [ModelMaterials; 2] =
 /// The texture mip levels the Export as GLB dialog offers: the full size and three halvings.
 pub const MODEL_TEXTURE_MIPS: [u32; 4] = [0, 1, 2, 3];
 
+#[derive(Debug, Clone)]
+pub(crate) struct SelectedAim {
+    clip: Arc<Animation>,
+    pub(crate) write: bool,
+}
+
+impl SelectedAim {
+    pub(crate) fn capture(playback: &crate::Playback) -> Option<Self> {
+        let (_, clip) = playback.sampled_aim()?;
+        Some(Self {
+            clip: Arc::clone(clip),
+            write: true,
+        })
+    }
+
+    pub(crate) fn chosen(&self) -> Option<Arc<Animation>> {
+        self.write.then(|| Arc::clone(&self.clip))
+    }
+}
+
 /// The choices of an Export as GLB before it starts: the level of detail, the materials, the
 /// animations and the file.
 #[derive(Debug, Clone)]
@@ -39,6 +62,7 @@ pub struct ModelExportSetup {
     materials: ModelMaterials,
     texture_mip: u32,
     animations: bool,
+    pub(crate) aim: Option<SelectedAim>,
     animation_count: AnimationCount,
     vertex_colours: bool,
     folder: Option<PathBuf>,
@@ -72,6 +96,7 @@ impl ModelExportSetup {
             materials: settings.materials,
             texture_mip: nearest_mip(settings.texture_mip),
             animations: settings.animations,
+            aim: None,
             animation_count: info.animations,
             vertex_colours: settings.vertex_colours,
             folder: settings.folder.clone(),
@@ -233,6 +258,7 @@ impl ModelExportSetup {
             lod: self.lod,
             materials: self.materials,
             texture_mip: self.texture_mip,
+            aim: self.aim.as_ref().and_then(SelectedAim::chosen),
             animations: (self.animations && self.animations_offered())
                 .then_some(AnimationChoice::All),
             vertex_colours: self.vertex_colours,

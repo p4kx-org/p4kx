@@ -23,7 +23,7 @@ use crate::{EntryIndex, NoEntries};
 mod tests;
 
 /// What an Export as GLB writes and where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Request {
     pub(crate) entry_path: String,
     pub(crate) file: PathBuf,
@@ -31,6 +31,7 @@ pub(crate) struct Request {
     pub(crate) materials: ModelMaterials,
     pub(crate) texture_mip: u32,
     pub(crate) animations: Option<AnimationChoice>,
+    pub(crate) aim: Option<Arc<p4kx_extraction::model::Animation>>,
     pub(crate) vertex_colours: bool,
     #[cfg(feature = "test-hooks")]
     pub(crate) pause: crate::hold::Pause,
@@ -294,7 +295,7 @@ fn read(
     if cancel.is_cancelled() {
         return Err(Ended::Cancelled);
     }
-    let animations = match &request.animations {
+    let mut animations = match &request.animations {
         Some(choice) => {
             AnimationSet::from_archive_cancellable(paths, &request.entry_path, choice, &[], cancel)
                 .map_err(|error| match error {
@@ -304,6 +305,9 @@ fn read(
         }
         None => AnimationSet::default(),
     };
+    if let Some(clip) = &request.aim {
+        animations.push_aim(clip.as_ref().clone());
+    }
     Ok(Read { source, animations })
 }
 
@@ -343,7 +347,7 @@ fn write(
             request.lod,
             read.source.model(),
             (publication, &read.animations),
-            request.animations.is_some(),
+            request.animations.is_some() || request.aim.is_some(),
         ))),
         Err(ConversionError::Cancelled) => Ended::Cancelled,
         Err(error) => failed(index, &error),

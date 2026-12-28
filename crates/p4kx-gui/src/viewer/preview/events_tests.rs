@@ -43,6 +43,7 @@ fn read_while_counting() -> (ModelPreview, Sender<Event>) {
 fn animation_result() -> Animated {
     Animated {
         count: AnimationCount::Counted(1),
+        aims: Vec::new(),
         movers: vec![swing("swing", 30)],
         provenance: Some(Err(std::io::Error::other("unbound synthetic animation"))),
     }

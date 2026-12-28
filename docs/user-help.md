@@ -95,7 +95,11 @@ the window stays responsive while it loads.
 - **Model** appears for a model file (`.cgf`, `.cga`, `.skin`, `.chr`) and opens when you select one. The
   model and its geometry companion are read in the background and drawn in 3D, lit and framed to
   fit, at its most detailed level, without materials. A model with bones can show its **Skeleton**,
-and its animations play with **Play**. Above the view a facts bar gives the
+  and its timed animations play with **Play**. A standalone skeleton opens with bones visible.
+  Choose a registered `.aim` in the animation list to adjust **Yaw** and **Pitch** in degrees.
+  Positive values turn left and down. **Bind pose** clears the selection. **Export as GLB**
+  offers **Include the displayed AIM pose** to write a single-key animation at that direction.
+  Above the view a facts bar gives the
   vertices, the triangles and the size in metres. Drag to orbit, drag with the right mouse button
   (or Shift) to pan, and use the wheel to zoom; once the view has the keyboard focus, the arrow
   keys orbit, Shift and the arrow keys pan, `+` and `-` zoom and Home resets. **Reset view** frames
@@ -455,7 +459,9 @@ female; a head can decide it), the **Head** from the Archive or from a CHF chara
 the character customiser, and the **Armour and clothing**: a Loadout (an outfit of a character
 Entity or an XML Loadout) and single pieces added to it. A piece takes the place of the Loadout's
 piece of the same item type. **Expressions** loads the facial expressions of the head, each with a
-strength slider.
+strength slider. With a compatible skeleton, choose a directional `.aim` in the animation list
+and adjust **Yaw** and **Pitch** as in the Model tab. The GLB file option can include the
+displayed direction. The package keeps its separate animation folder selection.
 
 **Export…** writes the Character as a GLB or a Blender package with the skeleton, the shape keys and
 the materials, with textures when you choose them and the animations of your choice (none or all).

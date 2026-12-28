@@ -997,6 +997,9 @@ model-position = Animation position
 model-time = { $position } / { $duration }
 model-animations = Animations
 model-bind-pose = Bind pose
+model-aim-yaw = Yaw (+left)
+model-aim-pitch = Pitch (+down)
+model-export-aim = Include the displayed AIM pose
 
 
 preview-tab-incoming = Referenced by

@@ -365,7 +365,7 @@ liest keine. Alle Texte sind einmal je Modell,
 Sprache, Breite und Skalierung gesetzt und liegen im Frame-Speicher von egui; ein Frame setzt
 nichts neu. Meldungen (liest, nicht lesbar, Archiv geändert, zu groß) stehen anstelle der Liste
 wie im Tab „Modell" (D.35); der Tab zeigt die Liste auch für ein Modell, das der Viewer nicht
-zeichnen kann (Skelett, keine Dreiecke). Wählt man ein weiteres Modell, bleibt der Tab „Info"
+zeichnen kann. Wählt man ein weiteres Modell, bleibt der Tab „Info"
 gewählt.
 
 **D.41 „Als GLB exportieren …" in der Vorschau-Leiste und im Menü Export.** Für ein Modell steht
@@ -444,6 +444,14 @@ D.33) und merkt sich seine Größe getrennt von der der anderen Vorschauen; es b
 verstellbar, mindestens aber `panelMinHeight` (285: die Ansicht behält ihre 96 px, die Leiste
 überdeckt sie nie; lässt die Fenstergröße das nicht zu, gibt die Ansicht nach, nicht die Leiste). Höhe und Mindesthöhe folgen dem Eintrag, nicht dem Tab: ein Modell hat sie auf
 jedem Tab, das Wechseln zwischen „Modell" und „Info" lässt das Panel stehen. Die Liste der Animationen zeigt bei dieser Höhe etwa drei Zeilen und rollt.
+
+Bei einem reinen Skelett ist „Skelett" anfangs an. In der Modell- und Charakteransicht
+stehen registrierte AIM-Posen mit Dateiendung in der Animationsliste. Für die ausgewählte
+Pose ersetzen zwei gleich breite Winkelregler die Zeitsteuerung. „Gier (+links)" und
+„Nick (+unten)" zeigen den Winkel in Grad in Schriftgröße und Farbe der Zeitanzeige.
+Pfeiltasten ändern den Wert um ein Grad, Bild auf und ab um zehn Grad. Rechts bleibt
+„Skelett". Der GLB-Dialog bietet „Angezeigte AIM-Pose schreiben" als eigenes, anfangs
+aktiviertes Kontrollkästchen an.
 
 **D.47 3D-Ansicht des Loadouts im Tab „Entities".** Rechts neben der Auswahlliste steht über dem
 Loadout-Baum das Ansichts-Panel (`assemblyView` in `p4kx-desktop-spec.json`): oben eine

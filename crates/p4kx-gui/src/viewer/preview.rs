@@ -247,9 +247,13 @@ impl ModelPreview {
                 self.state = match scene {
                     Ok(scene) => {
                         self.camera = Some(Camera::framing(scene.bounds()));
-                        self.playback = scene
-                            .skeleton()
-                            .map(|skeleton| Playback::new(Arc::clone(skeleton), Vec::new()));
+                        self.playback = scene.skeleton().map(|skeleton| {
+                            let mut playback = Playback::new(Arc::clone(skeleton), Vec::new());
+                            if scene.indices().is_empty() {
+                                playback.apply(crate::Control::Skeleton(true));
+                            }
+                            playback
+                        });
                         State::Ready(Arc::new(scene))
                     }
                     Err(error) => State::Unshowable(error),
@@ -259,7 +263,7 @@ impl ModelPreview {
                 self.set_count(animated.count);
                 self.animation_count_provenance = animated.provenance;
                 if let Some(playback) = &mut self.playback {
-                    playback.set_animations(animated.movers);
+                    playback.set_animations(animated.movers, animated.aims);
                 }
             }
         }
@@ -308,7 +312,14 @@ fn finish_model(
     stop: &CancelToken,
     send: &impl Fn(Event),
 ) {
-    let scene = Scene::from_model(source.model());
+    let scene = match Scene::from_model(source.model()) {
+        Err(SceneError::Empty) if source.model().lods.iter().all(|lod| lod.meshes.is_empty()) => {
+            Skeleton::of(&source.model().bones)
+                .and_then(Scene::from_skeleton)
+                .ok_or(SceneError::Empty)
+        }
+        result => result,
+    };
     if stop.is_cancelled() {
         return;
     }
@@ -318,7 +329,7 @@ fn finish_model(
     let skeleton: Option<Arc<Skeleton>> = scene
         .as_ref()
         .ok()
-        .filter(|scene| scene.skin().is_some())
+        .filter(|scene| scene.skin().is_some() || scene.indices().is_empty())
         .and_then(|scene| scene.skeleton().cloned());
     let animatable = can_animate(source.model());
     let count = if animatable {

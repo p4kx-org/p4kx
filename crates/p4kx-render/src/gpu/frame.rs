@@ -268,20 +268,22 @@ impl Renderer {
         };
         let with_bones = mesh.skeleton.as_ref().zip(self.pipelines.skeleton.as_ref());
         pass.set_bind_group(0, &self.frame_group, &[]);
-        pass.set_bind_group(1, &material.group, &[]);
-        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-        match with_bones
-            .and_then(|(buffers, pipelines)| Some((buffers, pipelines, buffers.skin.as_ref()?)))
-        {
-            Some((buffers, pipelines, skin)) => {
-                pass.set_pipeline(&pipelines.skinned);
-                pass.set_bind_group(2, &buffers.group, &[]);
-                pass.set_vertex_buffer(1, skin.slice(..));
+        if mesh.index_count != 0 {
+            pass.set_bind_group(1, &material.group, &[]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            match with_bones
+                .and_then(|(buffers, pipelines)| Some((buffers, pipelines, buffers.skin.as_ref()?)))
+            {
+                Some((buffers, pipelines, skin)) => {
+                    pass.set_pipeline(&pipelines.skinned);
+                    pass.set_bind_group(2, &buffers.group, &[]);
+                    pass.set_vertex_buffer(1, skin.slice(..));
+                }
+                None => pass.set_pipeline(&self.pipelines.scene),
             }
-            None => pass.set_pipeline(&self.pipelines.scene),
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
-        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         if frame.look.bones.is_some()
             && let Some((buffers, pipelines)) = with_bones
         {

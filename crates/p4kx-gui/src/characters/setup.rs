@@ -17,6 +17,7 @@ pub struct CharacterExportSetup {
     name: String,
     folder: Option<PathBuf>,
     animations: bool,
+    pub(crate) aim: Option<crate::model_export::SelectedAim>,
     output: Output,
 }
 
@@ -29,11 +30,13 @@ impl CharacterExportSetup {
         name: String,
         folder: Option<PathBuf>,
         (package, animations): (bool, bool),
+        aim: Option<crate::model_export::SelectedAim>,
     ) -> Self {
         Self {
             name,
             folder,
             animations,
+            aim,
             output: Output::new(package),
         }
     }

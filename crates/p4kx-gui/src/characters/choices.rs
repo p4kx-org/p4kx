@@ -169,6 +169,9 @@ impl CharactersTab {
             self.name(),
             self.export_choices.folder.clone(),
             (self.export_choices.package, self.export_choices.animations),
+            self.playback
+                .as_ref()
+                .and_then(crate::model_export::SelectedAim::capture),
         ));
         true
     }
@@ -219,6 +222,10 @@ impl CharactersTab {
                 npc_folder: shown.npc_folder.clone(),
             },
             animations: setup.animations_chosen(),
+            aim: setup
+                .aim
+                .as_ref()
+                .and_then(crate::model_export::SelectedAim::chosen),
             #[cfg(feature = "test-hooks")]
             pause: self
                 .gate

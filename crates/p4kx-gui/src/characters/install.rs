@@ -48,6 +48,7 @@ impl CharactersTab {
     pub(super) fn install(&mut self, built: Built) {
         let Built {
             armour,
+            aims,
             scene,
             spans,
             replaced,
@@ -71,9 +72,11 @@ impl CharactersTab {
             self.camera = Some(framing);
         }
         let skeleton_shown = self.playback.as_ref().is_some_and(Playback::shows_skeleton);
-        self.playback = scene
-            .skeleton()
-            .map(|skeleton| Playback::new(Arc::clone(skeleton), Vec::new()));
+        self.playback = scene.skeleton().map(|skeleton| {
+            let mut playback = Playback::new(Arc::clone(skeleton), Vec::new());
+            playback.set_animations(Vec::new(), aims);
+            playback
+        });
         if let (true, Some(playback)) = (skeleton_shown, &mut self.playback) {
             playback.apply(Control::Skeleton(true));
         }

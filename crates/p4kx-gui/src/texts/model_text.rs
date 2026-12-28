@@ -65,11 +65,15 @@ pub enum ModelText {
     Animations,
     /// The entry of the list of animations that shows the model without animation.
     BindPose,
+    /// Horizontal direction in neutral aim space.
+    Yaw,
+    /// Vertical direction in neutral aim space.
+    Pitch,
 }
 
 impl ModelText {
     /// Every text of the 3D viewer.
-    pub(crate) const ALL: [Self; 29] = [
+    pub(crate) const ALL: [Self; 31] = [
         Self::Tab,
         Self::Reset,
         Self::Hint,
@@ -99,6 +103,8 @@ impl ModelText {
         Self::Time,
         Self::Animations,
         Self::BindPose,
+        Self::Yaw,
+        Self::Pitch,
     ];
 
     /// Returns the Fluent message id.
@@ -133,6 +139,8 @@ impl ModelText {
             Self::Position => "model-position",
             Self::Time => "model-time",
             Self::Animations => "model-animations",
+            Self::Yaw => "model-aim-yaw",
+            Self::Pitch => "model-aim-pitch",
             Self::BindPose => "model-bind-pose",
         }
     }
