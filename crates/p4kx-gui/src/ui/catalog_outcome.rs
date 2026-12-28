@@ -36,7 +36,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     let texts = model.texts();
     let wording = Wording::of(run.profile());
     let path = || ("path", run.shown_file().into());
-    let failure = |text: Text| failure_window(ui, texts, wording, texts.format(text, &[path()]));
+    let failure = |text: Text| failure_window(ui, texts, wording, &texts.format(text, &[path()]));
     let mut cancel = false;
     let mut close = false;
     match run.status() {
@@ -70,7 +70,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         }
         CatalogExportStatus::Failed(Some(reason)) => {
             let text = texts.format(wording.failed, &[path(), ("reason", reason.into())]);
-            close = failure_window(ui, texts, wording, text);
+            close = failure_window(ui, texts, wording, &text);
         }
         CatalogExportStatus::Failed(None) => close = failure(wording.stopped),
     }
@@ -117,7 +117,12 @@ fn incomplete_window(ui: &Ui, texts: &Texts, health: &ExportHealth) -> bool {
         texts,
         (OUTCOME, T::FailedTitle.into(), Tone::Danger),
         |ui| {
-            ui.colored_label(ink::error(), texts.get(T::Incomplete));
+            super::warning_notice::failure(
+                ui,
+                "catalog-incomplete",
+                &texts.get(T::Incomplete),
+                ink::error(),
+            );
             catalog_health::show_entry_diagnostics(ui, texts, health);
         },
     )
@@ -125,13 +130,13 @@ fn incomplete_window(ui: &Ui, texts: &Texts, health: &ExportHealth) -> bool {
 
 /// Shows the danger window of a catalog that wrote nothing, saying why; returns whether it was
 /// closed.
-fn failure_window(ui: &Ui, texts: &Texts, wording: Wording, text: String) -> bool {
+fn failure_window(ui: &Ui, texts: &Texts, wording: Wording, text: &str) -> bool {
     outcome_window(
         ui,
         texts,
         (OUTCOME, wording.failed_title, Tone::Danger),
         |ui| {
-            ui.colored_label(ink::error(), text);
+            super::warning_notice::failure(ui, "catalog-failed", text, ink::error());
         },
     )
 }

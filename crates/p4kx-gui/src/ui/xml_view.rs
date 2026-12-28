@@ -20,11 +20,11 @@ use crate::{RecordXmlFieldProvenance, Texts, XmlDocument, XmlText};
 
 const MAX_ROWS: usize = 512;
 
-/// The laid-out line numbers and lines shown recently, kept across frames until the document
-/// or the scale changes, and where the view stood in the last frame.
+/// Visible XML rows and metrics for one document and layout.
 #[derive(Clone, Default)]
 struct RowCache {
-    key: Option<Id>,
+    serial: Option<u64>,
+    layout: ink::LayoutKey,
     gutter: f32,
     widest: f32,
     rows: HashMap<u32, (Arc<Galley>, Arc<Galley>)>,
@@ -171,13 +171,13 @@ fn layout_line(ui: &Ui, bytes: &[u8]) -> Arc<Galley> {
 }
 
 impl RowCache {
-    /// Returns the cache of `document` and whether it was laid out anew.
+    /// Returns the cache of `document` and whether the document changed.
     fn load(ui: &Ui, cache_id: Id, document: &XmlDocument) -> (Self, bool) {
-        let key = Id::unique(("xml-view", document.serial(), ink::layout_key(ui)));
+        let layout_key = ink::layout_key(ui);
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id)));
-        let fresh = cache.key != Some(key);
-        if fresh {
+        let fresh = cache.serial != Some(document.serial());
+        if fresh || cache.layout != layout_key {
             let digits = document.line_count().max(1).ilog10().saturating_add(1);
             let digit = layout(ui, "0".to_owned()).size().x;
             #[expect(
@@ -186,7 +186,8 @@ impl RowCache {
             )]
             let numbers = digits as f32 * digit;
             cache = Self {
-                key: Some(key),
+                serial: Some(document.serial()),
+                layout: layout_key,
                 gutter: XML_GUTTER_PADDING_X.mul_add(2.0, numbers),
                 widest: layout_line(ui, document.line(document.widest())).size().x,
                 ..Self::default()

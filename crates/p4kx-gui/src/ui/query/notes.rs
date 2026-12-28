@@ -37,9 +37,14 @@ pub(super) struct Notes {
     pub(super) alert: Option<Arc<Galley>>,
     pub(super) prompt: Option<Arc<Galley>>,
     pub(super) count: Option<Arc<Galley>>,
-    pub(super) export: Option<Arc<Galley>>,
+    pub(super) export: Option<ExportNote>,
     pub(super) page_status: Option<Arc<Galley>>,
     page_names: [Arc<str>; 5],
+}
+
+pub(super) enum ExportNote {
+    Status(Arc<Galley>),
+    Failure(String),
 }
 
 impl Notes {
@@ -122,10 +127,14 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
             let text = plain(count(texts, result), FS_SM, Weight::Regular);
             line(ui, text.color(ink::muted()), f32::INFINITY)
         }),
-        export: query
-            .export_status()
-            .map(|export| export_note(texts, export))
-            .map(|(text, colour)| note(ui, text, colour)),
+        export: query.export_status().map(|export| {
+            let (text, colour) = export_note(texts, export);
+            if matches!(export, QueryExportStatus::Failed(..)) {
+                ExportNote::Failure(text)
+            } else {
+                ExportNote::Status(note(ui, text, colour))
+            }
+        }),
         page_status: page.map(|(page, pages)| page_status(ui, page, pages)),
         page_names: page_names(texts, page),
     }

@@ -140,6 +140,7 @@ fn an_output_inside_the_input_is_reported_as_failed() -> TestResult {
     wait_for_the_end(&mut harness)?;
 
     harness.get_by_label("Conversion failed");
+    crate::headless::assert_failure(&harness);
     harness.get_by_label_contains("overlap");
     assert!(
         matches!(

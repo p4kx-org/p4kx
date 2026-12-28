@@ -83,7 +83,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 ("sounds-export-outcome", T::FailedTitle.into(), Tone::Danger),
                 |ui| {
-                    ui.colored_label(ink::error(), text);
+                    super::warning_notice::failure(ui, "sound-export-failed", &text, ink::error());
                 },
             );
         }

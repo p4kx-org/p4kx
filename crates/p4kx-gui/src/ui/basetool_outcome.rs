@@ -43,7 +43,7 @@ pub(super) fn refused_window(ui: &Ui, texts: &Texts, reason: &str) -> bool {
         texts,
         (OUTCOME, B::RefusedTitle.into(), Tone::Danger),
         |ui| {
-            ui.colored_label(ink::error(), text);
+            super::warning_notice::failure(ui, "catalog-refused", &text, ink::error());
         },
     )
 }

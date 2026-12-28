@@ -84,7 +84,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, T::FailedTitle.into(), Tone::Danger),
                 |ui| {
-                    ui.colored_label(ink::error(), text);
+                    super::warning_notice::failure(ui, "record-export-failed", &text, ink::error());
                 },
             );
         }

@@ -184,6 +184,14 @@ fn results(ui: &mut Ui, model: &mut Model, notes: &Notes, requests: &mut Request
     };
     let exporting = model.query().is_exporting();
     let cancel_export = export_bar(ui, result, notes, (exporting, requests));
+    if let Some(notes::ExportNote::Failure(message)) = &notes.export {
+        super::warning_notice::failure(
+            ui,
+            "query-export-failed",
+            message,
+            crate::theme::ink::error(),
+        );
+    }
     let page = footer(ui, result, notes);
     let sort = if result.is_empty() {
         prompt(ui, notes);
@@ -228,7 +236,7 @@ fn export_bar(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
             ui.horizontal(|ui| {
-                if let Some(export) = &notes.export {
+                if let Some(notes::ExportNote::Status(export)) = &notes.export {
                     ui.add(Label::new(Arc::clone(export)).selectable(true));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -140,7 +140,7 @@ enum Pick {
     ArchiveKey,
     About,
     FontLicence,
-    Appearance,
+    Appearance(egui::Id),
 }
 
 fn apply(ui: &Ui, model: &mut Model, pick: Pick) {
@@ -155,7 +155,7 @@ fn apply(ui: &Ui, model: &mut Model, pick: Pick) {
         Pick::ModelExport => model.begin_model_export(),
         Pick::InteriorExport => model.begin_interior_export(),
         Pick::ArchiveKey => model.open_key_dialog(KeyReason::Menu),
-        Pick::Appearance => model.set_appearance_shown(true),
+        Pick::Appearance(opener) => super::appearance::open(ui, model, opener),
         Pick::About => model.set_about_shown(true),
         Pick::FontLicence => model.set_licence_shown(true),
     }
@@ -166,6 +166,7 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
     let about = texts.get(AboutText::Title);
     let licence = texts.get(Text::FontLicence);
     let update_label = texts.get(Text::UpdateCheck);
+    let mut appearance = false;
     let mut pick = None;
     let response = ui.menu_button(link(&title), |ui| {
         dropdown(ui);
@@ -173,7 +174,7 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
             .button(entry(texts.shared(flieder_egui::design::Message::Mode)))
             .clicked()
         {
-            pick = Some(Pick::Appearance);
+            appearance = true;
         }
         if ui.button(entry(&about)).clicked() {
             pick = Some(Pick::About);
@@ -185,7 +186,11 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
         indented(ui, |ui| toggle::checkbox(ui, update_check, &update_label));
     });
     label(&response.response, &title);
-    pick
+    if appearance {
+        Some(Pick::Appearance(response.response.id))
+    } else {
+        pick
+    }
 }
 
 fn archive_menu(ui: &mut Ui, model: &Model, requests: &mut Requests) -> Option<Pick> {

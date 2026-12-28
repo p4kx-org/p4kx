@@ -3,6 +3,9 @@
 
 //! The Export menu and the Record export windows driven headless through `egui_kittest`.
 
+#[path = "record_export_failure.rs"]
+mod failure;
+
 use crate::exporting;
 use crate::waiting::RunQuiet;
 

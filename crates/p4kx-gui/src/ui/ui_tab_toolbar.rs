@@ -271,8 +271,28 @@ fn outcome(ui: &mut Ui, model: &mut Model) {
         if running {
             indicator::spinner(ui, SPINNER_INLINE);
         }
-        let label =
-            ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(tone)).selectable(true));
+        let label = match export.status() {
+            UiExportStatus::Failed(_)
+            | UiExportStatus::IsArchive
+            | UiExportStatus::Refused(_)
+            | UiExportStatus::ArchiveChanged => super::warning_notice::live(
+                ui,
+                "ui-export-failed",
+                &text,
+                flieder_egui::Severity::Error,
+                tone,
+            ),
+            UiExportStatus::DoneArchiveChanged(_) => super::warning_notice::live(
+                ui,
+                "ui-export-changed",
+                &text,
+                flieder_egui::Severity::Warning,
+                tone,
+            ),
+            UiExportStatus::Done(_) | UiExportStatus::Running => {
+                ui.add(Label::new(plain(text, FS_SM, Weight::Regular).color(tone)).selectable(true))
+            }
+        };
         if let UiExportStatus::Done(summary) | UiExportStatus::DoneArchiveChanged(summary) =
             export.status()
         {

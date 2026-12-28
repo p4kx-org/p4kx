@@ -55,7 +55,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 None => texts.format(T::Stopped, &[("path", input.into())]),
             };
             outcome_window(ui, texts, (T::FailedTitle, Tone::Danger), &mut open, |ui| {
-                ui.colored_label(ink::error(), text);
+                super::warning_notice::failure(ui, "conversion-failed", &text, ink::error());
             });
         }
     }

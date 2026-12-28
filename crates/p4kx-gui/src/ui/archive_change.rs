@@ -7,10 +7,10 @@ use p4kx_extraction::DEFAULT_WATCH_INTERVAL;
 use crate::theme::desktop::NOTICE_ICON;
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
-use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
 use crate::widgets::indicator::warning_icon;
 use crate::{Extraction, Model, Text};
+use flieder_egui::Action;
 
 fn archive_path(model: &Model) -> String {
     model
@@ -58,8 +58,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                     );
                     let label = texts.get(Text::ActionReload);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        reload = button::button(ui, Kind::Outline, Size::Compact, &label, !running)
-                            .clicked();
+                        ui.spacing_mut().interact_size.y = crate::theme::desktop::BUTTON_XS_HEIGHT;
+                        let action = Action::new(egui::Id::unique("reload-archive"), &label);
+                        reload = ui.add_enabled(!running, action).clicked();
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             super::warning_notice::live(
                                 ui,

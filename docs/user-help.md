@@ -536,11 +536,11 @@ encryption marker for the game's source inputs.
 - **Help → Appearance** changes the window immediately. Choose light or dark surfaces,
   either with standard or high contrast. **Follow system** follows desktop lightness
   and falls back to dark when the desktop supplies no preference.
-- Choose deep violet, sky blue, teal, orange or **Custom**. Use the colour picker or
-  enter red, green and blue values from 0 to 255. The window adjusts text and focus
-  colours for readability and remembers the original colour, including when you
-  switch to a preset. **Reduce motion** stops interface transitions and animated
-  progress indicators. **Reset** restores the dark orange default and clears the custom colour.
+- Choose deep violet, sky blue, teal, orange or **Custom**. Enter red, green and blue
+  values from 0 to 255. The window adjusts text and focus colours for readability.
+  Closing the dialog saves your changes. Switching to a preset keeps your custom
+  colour. **Reduce motion** stops interface transitions and animated progress
+  indicators. **Reset** restores the dark orange default and clears the custom colour.
 - Every appearance uses Noto Sans. **Language** switches between German and British
   English. The first start follows the system language.
 - **Graphics.** On Windows the 3D view opens a Direct3D 12 instance first, so the Vulkan

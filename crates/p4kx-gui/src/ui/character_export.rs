@@ -62,7 +62,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, ModelExportText::FailedTitle.into(), tone),
                 |ui| {
-                    ui.colored_label(colour, text);
+                    super::warning_notice::failure(ui, "character-export-failed", &text, colour);
                 },
             );
         }
