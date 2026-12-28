@@ -231,7 +231,7 @@ fn only_a_selected_animation_with_a_length_can_play() {
     playback.select(Some(0));
     assert!(playback.can_play(), "an animation with a length");
 
-    playback.set_animations(vec![still("still")]);
+    playback.set_animations(vec![still("still")], Vec::new());
     playback.select(Some(0));
     assert!(!playback.can_play(), "a zero-length animation");
 }

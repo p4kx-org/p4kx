@@ -84,6 +84,35 @@ pub(super) fn glb_with(
     })
 }
 
+#[test]
+fn aim_binds_to_the_same_body_in_chf_and_armour_glbs() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut entries = head_entries(Some(head_rig(HEAD_VERTICES, MALE_RIG_HASH).build()));
+    entries.extend(p4kx_testkit::aim::male_entries());
+    let archive = archive(dir.path(), entries)?;
+    let head = chf(dir.path(), "actor.chf", Some((MALE_RIG_HASH, 0)))?;
+    let args = ["--aim", "test_aimposes.aim", "--aim-pitch", "-30"];
+    let dressed = dir.path().join("dressed.glb");
+    let bare = dir.path().join("bare.glb");
+    let result = glb_with(&archive, &head, &dressed, true, &args)?;
+    assert_eq!(result.code, Some(0), "{}", result.stderr);
+    let output = p4kx_testkit::p4kx()?
+        .args(["--json", "armour", "glb"])
+        .arg(&archive)
+        .arg("--out")
+        .arg(&bare)
+        .args(args)
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    for file in [dressed, bare] {
+        let checked = check_glb(&fs::read(file)?)?;
+        let clip = checked.document.animations().next().ok_or("missing pose")?;
+        assert_eq!(clip.name(), Some("test_aimposes [yaw 0, pitch -30]"));
+        assert_eq!(clip.channels().count(), 3);
+    }
+    Ok(())
+}
+
 fn head_positions(path: &Path) -> Result<Vec<f32>, Box<dyn Error>> {
     let glb = check_glb(&fs::read(path)?)?;
     let mesh = glb

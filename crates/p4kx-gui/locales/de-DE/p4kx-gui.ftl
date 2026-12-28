@@ -982,6 +982,7 @@ model-file-too-large = { $path } oder seine Geometriedatei ist { $size } groß, 
 model-empty = { $path } hat keine Dreiecke zum Anzeigen.
 model-too-large = { $path } hat { $vertices } Vertices und { $triangles } Dreiecke, mehr als der Viewer zeigt: { $max_vertices } Vertices und { $max_triangles } Dreiecke.
 model-not-finite = { $path } hat keine brauchbaren Koordinaten.
+model-skeleton-unavailable = Dieses Grafikgerät kann das Skelett nicht darstellen.
 model-gpu-none = Das Fenster hat kein Grafikgerät für den 3D-Viewer. Alles andere funktioniert wie gewohnt.
 model-gpu-texture-side = Das Grafikgerät nimmt Texturen mit höchstens { $limit } Pixeln Kantenlänge, zu wenig für den 3D-Viewer. Alles andere funktioniert wie gewohnt.
 model-gpu-buffer-size = Das Grafikgerät nimmt Puffer von höchstens { $limit } Byte, zu wenig für den 3D-Viewer. Alles andere funktioniert wie gewohnt.
@@ -997,6 +998,9 @@ model-position = Position in der Animation
 model-time = { $position } / { $duration }
 model-animations = Animationen
 model-bind-pose = Ausgangspose
+model-aim-yaw = Gier (+links)
+model-aim-pitch = Nick (+unten)
+model-export-aim = Angezeigte AIM-Pose schreiben
 
 
 preview-tab-incoming = Referenziert von

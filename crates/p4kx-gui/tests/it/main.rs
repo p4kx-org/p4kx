@@ -119,6 +119,7 @@ mod logo;
 mod long_diff;
 mod min_window;
 mod model;
+mod model_aim;
 mod model_viewer;
 mod model_viewer_controls;
 mod model_viewer_playback;

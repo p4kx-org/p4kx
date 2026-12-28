@@ -105,6 +105,13 @@ fn choices(
         if setup.form() == AssemblyExportForm::Package {
             ui.add_space(MODAL_GROUP_GAP);
             ui.vertical(|ui| animations(ui, texts, setup));
+        } else if let Some(aim) = &mut setup.aim {
+            ui.add_space(MODAL_GROUP_GAP);
+            crate::widgets::toggle::checkbox(
+                ui,
+                &mut aim.write,
+                &texts.get(crate::ModelExportText::Aim),
+            );
         }
     });
     let package = setup.form() == AssemblyExportForm::Package;

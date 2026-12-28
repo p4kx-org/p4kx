@@ -122,6 +122,23 @@ impl Scene {
         })
     }
 
+    /// Frames a standalone skeleton for the bone overlay without triangle geometry.
+    #[must_use]
+    pub fn from_skeleton(skeleton: Skeleton) -> Option<Self> {
+        let mut bounds = Bounds::EMPTY;
+        for index in 0..skeleton.bone_count() {
+            bounds.include(skeleton.bind_pose(index)?.translation);
+        }
+        bounds.is_valid().then(|| Self {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            skin: None,
+            skeleton: Some(Arc::new(skeleton)),
+            bounds,
+            serial: next_serial(),
+        })
+    }
+
     /// Returns the vertices.
     #[must_use]
     pub fn vertices(&self) -> &[Vertex] {

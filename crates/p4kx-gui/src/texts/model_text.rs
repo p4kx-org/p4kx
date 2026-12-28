@@ -37,6 +37,8 @@ pub enum ModelText {
     NotFinite,
     /// Shown when the window has no graphics device for the viewer.
     GpuNone,
+    /// Shown when the device cannot display a standalone skeleton.
+    SkeletonUnavailable,
     /// Shown when the device takes too small textures; takes `limit`.
     GpuTextureSide,
     /// Shown when the device takes too small buffers; takes `limit`.
@@ -65,11 +67,15 @@ pub enum ModelText {
     Animations,
     /// The entry of the list of animations that shows the model without animation.
     BindPose,
+    /// Horizontal direction in neutral aim space.
+    Yaw,
+    /// Vertical direction in neutral aim space.
+    Pitch,
 }
 
 impl ModelText {
     /// Every text of the 3D viewer.
-    pub(crate) const ALL: [Self; 29] = [
+    pub(crate) const ALL: [Self; 32] = [
         Self::Tab,
         Self::Reset,
         Self::Hint,
@@ -85,6 +91,7 @@ impl ModelText {
         Self::TooLarge,
         Self::NotFinite,
         Self::GpuNone,
+        Self::SkeletonUnavailable,
         Self::GpuTextureSide,
         Self::GpuBufferSize,
         Self::GpuSetup,
@@ -99,6 +106,8 @@ impl ModelText {
         Self::Time,
         Self::Animations,
         Self::BindPose,
+        Self::Yaw,
+        Self::Pitch,
     ];
 
     /// Returns the Fluent message id.
@@ -120,6 +129,7 @@ impl ModelText {
             Self::TooLarge => "model-too-large",
             Self::NotFinite => "model-not-finite",
             Self::GpuNone => "model-gpu-none",
+            Self::SkeletonUnavailable => "model-skeleton-unavailable",
             Self::GpuTextureSide => "model-gpu-texture-side",
             Self::GpuBufferSize => "model-gpu-buffer-size",
             Self::GpuSetup => "model-gpu-setup",
@@ -133,6 +143,8 @@ impl ModelText {
             Self::Position => "model-position",
             Self::Time => "model-time",
             Self::Animations => "model-animations",
+            Self::Yaw => "model-aim-yaw",
+            Self::Pitch => "model-aim-pitch",
             Self::BindPose => "model-bind-pose",
         }
     }

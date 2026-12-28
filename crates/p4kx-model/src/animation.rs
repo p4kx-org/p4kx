@@ -57,7 +57,7 @@ impl Track {
     }
 }
 
-/// One animation of a `.caf` file or of a `.dba` database: tracks per bone over frames.
+/// Tracks of a time clip or a single sampled directional pose.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Animation {

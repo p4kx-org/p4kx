@@ -31,7 +31,7 @@ impl Model {
     pub fn viewer_playback_mut(&mut self) -> Option<&mut Playback> {
         let support = &self.viewer_support;
         let preview = self.browser.as_mut().and_then(Browser::model_mut)?;
-        if support.skeleton_held(preview.scene()?.serial()) == Some(false) {
+        if !support.can_pose(preview.scene()?.serial()) {
             return None;
         }
         preview.playback_mut()

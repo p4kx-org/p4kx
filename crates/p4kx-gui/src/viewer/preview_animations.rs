@@ -4,10 +4,10 @@
 use std::io;
 use std::sync::Arc;
 
-use p4kx_extraction::model::{Animation, Model};
+use p4kx_extraction::model::{AimPose, Animation, Model};
 use p4kx_extraction::{
-    AnimationBounds, ArchiveAnimationRead, CancelToken, ConversionError, FieldOrigin, PathIndex,
-    SourceInventory, SourceUses,
+    AimLibrary, AnimationBounds, ArchiveAnimationRead, CancelToken, ConversionError, FieldOrigin,
+    PathIndex, SourceInventory, SourceUses,
 };
 use p4kx_render::Skeleton;
 
@@ -54,6 +54,7 @@ impl AnimationCountProvenance {
 #[derive(Debug)]
 pub(super) struct Animated {
     pub(super) count: AnimationCount,
+    pub(super) aims: Vec<AimPose>,
     pub(super) movers: Vec<Animation>,
     pub(super) provenance: Option<io::Result<Box<AnimationCountProvenance>>>,
 }
@@ -89,11 +90,12 @@ pub(super) fn read(
     if stop.is_cancelled() {
         return None;
     }
-    let animated = match result {
+    let mut animated = match result {
         Ok(Some(read)) => {
             let provenance = AnimationCountProvenance::capture(&read).map(Box::new);
             let set = read.into_set();
             Animated {
+                aims: Vec::new(),
                 count: AnimationCount::Counted(set.animations.len()),
                 movers: skeleton.map_or_else(Vec::new, |skeleton| movers(skeleton, set.animations)),
                 provenance: Some(provenance),
@@ -103,12 +105,19 @@ pub(super) fn read(
         Err(ConversionError::Cancelled) => return None,
         Err(_) => unread(AnimationCount::Unread),
     };
+    if let Some(skeleton) = skeleton
+        && !stop.is_cancelled()
+        && let Ok(library) = AimLibrary::from_archive(paths, path, skeleton.bones())
+    {
+        animated.aims = library.into_poses();
+    }
     (!stop.is_cancelled()).then_some(animated)
 }
 
 const fn unread(count: AnimationCount) -> Animated {
     Animated {
         count,
+        aims: Vec::new(),
         movers: Vec::new(),
         provenance: None,
     }

@@ -37,6 +37,7 @@ pub(super) struct Request {
 pub(super) struct Built {
     pub(super) armour: Armour,
     pub(super) scene: Scene,
+    pub(super) aims: Vec<p4kx_extraction::model::AimPose>,
     pub(super) spans: Vec<Option<MorphSpan>>,
     pub(super) replaced: Vec<Replaced>,
     pub(super) npc_folder: Option<String>,
@@ -228,10 +229,31 @@ pub(super) fn run(
     if index.watch().check().is_err() {
         return Ended::Failed(ModelExportFailure::ArchiveChanged);
     }
+    finish(index, &archive_models, armour, replaced, npc_folder, cancel)
+}
+
+fn finish(
+    index: &EntryIndex,
+    models: &ArchiveModels<'_>,
+    armour: Armour,
+    replaced: Vec<Replaced>,
+    npc_folder: Option<String>,
+    cancel: &CancelToken,
+) -> Ended {
+    let aims = models
+        .aim_library(&armour)
+        .map_or_else(|_| Vec::new(), p4kx_extraction::AimLibrary::into_poses);
+    if cancel.is_cancelled() {
+        return Ended::Cancelled;
+    }
+    if index.watch().check().is_err() {
+        return Ended::Failed(ModelExportFailure::ArchiveChanged);
+    }
     match Scene::from_armour(&armour) {
         Ok((scene, spans)) => Ended::Built(Box::new(Built {
             armour,
             scene,
+            aims,
             spans,
             replaced,
             npc_folder,

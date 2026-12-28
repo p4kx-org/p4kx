@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::archive_animation_path;
+use p4kx_extraction::model::animation_path::{PatternError, Wildcard, directory_key};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -63,12 +64,9 @@ pub(crate) enum Unexpanded {
 
 #[derive(Debug)]
 pub(crate) struct Rule<'source> {
-    folder: String,
-    stem_prefix: &'source str,
+    matcher: Wildcard,
     alias_prefix: &'source str,
     family: Family,
-    recursive: bool,
-    uses_scope: bool,
 }
 
 impl<'source> Rule<'source> {
@@ -77,20 +75,21 @@ impl<'source> Rule<'source> {
         path: &'source str,
         scope: Scope<'_>,
     ) -> Result<Self, Unexpanded> {
-        let alias_prefix = terminal_star(name).ok_or(Unexpanded::UnsupportedPattern)?;
-        if name.starts_with(['#', '$']) || alias_prefix.contains(['/', '\\']) {
-            return Err(Unexpanded::UnsupportedPattern);
-        }
-        let pattern = FilePattern::parse(path)?;
-        let uses_scope = !rooted(pattern.folder);
-        let folder = pattern.archive_folder(uses_scope, scope)?;
+        let family = path
+            .rsplit_once('.')
+            .and_then(|(_, ext)| Family::of(ext))
+            .ok_or(Unexpanded::UnsupportedPattern)?;
+        let folder = scope.folder();
+        let (matcher, alias_prefix) =
+            Wildcard::parse(name, path, folder.ok()).map_err(|error| match error {
+                PatternError::UnsupportedPattern => Unexpanded::UnsupportedPattern,
+                PatternError::InvalidFilepath => Unexpanded::InvalidFilepath,
+                PatternError::MissingFolder => folder.err().unwrap_or(Unexpanded::MissingFilepath),
+            })?;
         Ok(Self {
-            folder,
-            stem_prefix: pattern.stem_prefix,
+            matcher,
             alias_prefix,
-            family: pattern.family,
-            recursive: pattern.recursive,
-            uses_scope,
+            family,
         })
     }
 
@@ -99,7 +98,7 @@ impl<'source> Rule<'source> {
     }
 
     pub(crate) const fn uses_scope(&self) -> bool {
-        self.uses_scope
+        self.matcher.uses_scope()
     }
 
     pub(crate) fn alias(&self, captured: &str) -> String {
@@ -107,15 +106,11 @@ impl<'source> Rule<'source> {
     }
 
     pub(crate) fn folder(&self) -> &str {
-        &self.folder
+        self.matcher.folder()
     }
 
     pub(crate) fn includes_folder(&self, folder: &str) -> bool {
-        if self.recursive {
-            folder.starts_with(&self.folder)
-        } else {
-            folder == self.folder
-        }
+        self.matcher.includes_folder(folder)
     }
 
     pub(crate) fn capture<'entry>(&self, path: &'entry str) -> Option<&'entry str> {
@@ -124,77 +119,7 @@ impl<'source> Rule<'source> {
         if stem.is_empty() || Family::of(extension)? != self.family {
             return None;
         }
-        let (prefix, capture) = stem.split_at_checked(self.stem_prefix.len())?;
-        prefix
-            .eq_ignore_ascii_case(self.stem_prefix)
-            .then_some(capture)
-    }
-}
-
-struct FilePattern<'source> {
-    folder: &'source str,
-    stem_prefix: &'source str,
-    extension: &'source str,
-    family: Family,
-    recursive: bool,
-}
-
-impl<'source> FilePattern<'source> {
-    fn parse(path: &'source str) -> Result<Self, Unexpanded> {
-        if path.starts_with(['/', '\\']) {
-            return Err(Unexpanded::UnsupportedPattern);
-        }
-        let (folder, file) = path.rsplit_once(['/', '\\']).unwrap_or(("", path));
-        let (folder, recursive) = match folder.rsplit_once(['/', '\\']) {
-            Some((literal, "*")) if !literal.is_empty() => (literal, true),
-            _ if folder == "*" => ("", true),
-            _ => (folder, false),
-        };
-        if folder.contains(['*', '?']) {
-            return Err(Unexpanded::UnsupportedPattern);
-        }
-        let (stem, extension) = file
-            .rsplit_once('.')
-            .ok_or(Unexpanded::UnsupportedPattern)?;
-        let stem_prefix = terminal_star(stem).ok_or(Unexpanded::UnsupportedPattern)?;
-        let family = Family::of(extension).ok_or(Unexpanded::UnsupportedPattern)?;
-        Ok(Self {
-            folder,
-            stem_prefix,
-            extension,
-            family,
-            recursive,
-        })
-    }
-
-    fn archive_folder(&self, uses_scope: bool, scope: Scope<'_>) -> Result<String, Unexpanded> {
-        let mut literal = String::new();
-        if !self.folder.is_empty() {
-            literal.push_str(self.folder);
-            literal.push('/');
-        }
-        literal.push_str(self.stem_prefix);
-        literal.push('.');
-        literal.push_str(self.extension);
-        if !uses_scope {
-            return archive_animation_path(&literal)
-                .map(directory_key)
-                .ok_or(Unexpanded::UnsupportedPattern);
-        }
-        let scope = scope.folder()?;
-        if !rooted(scope) {
-            return Err(Unexpanded::InvalidFilepath);
-        }
-        if let Some(path) = archive_animation_path(&format!("{scope}/{literal}")) {
-            return Ok(directory_key(path));
-        }
-        Err(
-            if archive_animation_path(&format!("Data/{literal}")).is_some() {
-                Unexpanded::InvalidFilepath
-            } else {
-                Unexpanded::UnsupportedPattern
-            },
-        )
+        self.matcher.capture(stem)
     }
 }
 
@@ -210,25 +135,6 @@ pub(crate) fn candidate_folder(path: &str) -> Option<String> {
     }
     Family::of(extension)?;
     archive_animation_path(path).map(directory_key)
-}
-
-fn terminal_star(pattern: &str) -> Option<&str> {
-    let prefix = pattern.strip_suffix('*')?;
-    (!prefix.contains(['*', '?'])).then_some(prefix)
-}
-
-fn rooted(path: &str) -> bool {
-    path.split(['/', '\\']).next().is_some_and(|root| {
-        root.eq_ignore_ascii_case("data") || root.eq_ignore_ascii_case("animations")
-    })
-}
-
-fn directory_key(mut path: String) -> String {
-    if let Some(separator) = path.rfind('/') {
-        path.truncate(separator + 1);
-    }
-    path.make_ascii_lowercase();
-    path
 }
 
 #[cfg(test)]

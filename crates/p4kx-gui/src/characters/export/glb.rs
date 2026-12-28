@@ -32,6 +32,12 @@ pub(super) fn publish(
         FileReceipt::for_staged_replacement(&request.file, Some(&protection), cancel.clone())
             .map_err(|error| uncommitted_error(request, cancel, error))?;
     let models = ArchiveModels::new(archive);
+    let animations = request
+        .aim
+        .as_deref()
+        .map_or_else(CharacterAnimations::default, |clip| {
+            request.armour.animate(std::slice::from_ref(clip), &models)
+        });
     let archive_textures = models.textures();
     let textures = StoppableTextures {
         textures: &archive_textures,
@@ -49,12 +55,7 @@ pub(super) fn publish(
                 };
                 request
                     .armour
-                    .write_glb_with_origins(
-                        &CharacterAnimations::default(),
-                        &options,
-                        &textures,
-                        &mut observed,
-                    )
+                    .write_glb_with_origins(&animations, &options, &textures, &mut observed)
                     .map_err(io::Error::other)
             },
             || committed = true,

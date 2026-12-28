@@ -3961,6 +3961,7 @@ dependencies = [
 name = "p4kx-model"
 version = "0.5.10"
 dependencies = [
+ "crc32fast",
  "half",
  "p4kx-chunks",
  "p4kx-cryxml",

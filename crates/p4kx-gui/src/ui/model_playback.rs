@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use egui::{Align, Galley, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use fluent_bundle::FluentValue;
+use p4kx_extraction::model::AimDirection;
 
 use super::audio_controls::clock;
 use super::model_view;
@@ -18,7 +19,7 @@ use crate::theme::palette;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::Look;
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::slider::{Shape, Steps, slider_if};
+use crate::widgets::slider::{Shape, Steps, slider, slider_if};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::toggle::{checkbox, checkbox_if, radio};
 use crate::{Camera, Control, Language, ModelText, Playback, Scene, Texts};
@@ -57,7 +58,7 @@ pub(super) fn view(
             .shows_skeleton()
             .then(|| MODEL_BONE_STROKE * ui.ctx().pixels_per_point()),
     };
-    let listed = !playback.animations().is_empty();
+    let listed = playback.choices() > 0;
     let total = ui.available_size();
     let side = if listed {
         MODEL_ANIMATIONS_WIDTH + MODEL_OVERLAY_GAP
@@ -130,7 +131,8 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
 /// the model has animations, play or pause, the time, the position slider and the loop checkbox.
 pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     let labels = labels(ui, texts);
-    let timing = (!playback.animations().is_empty()).then(|| time(ui, texts, playback));
+    let aim = playback.sampled_aim().map(|(direction, _)| direction);
+    let timing = (playback.choices() > 0 && aim.is_none()).then(|| time(ui, texts, playback));
     let mut control = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
@@ -154,7 +156,9 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
             if checkbox(ui, &mut shown, &labels.skeleton).changed() {
                 control = Some(Control::Skeleton(shown));
             }
-            if let Some((time, _)) = &timing {
+            if let Some(direction) = aim {
+                control = aim_controls(ui, texts, direction).or(control);
+            } else if let Some((time, _)) = &timing {
                 let enabled = playback.can_play();
                 let mut looping = playback.is_looping();
                 if checkbox_if(ui, &mut looping, &labels.looping, enabled).changed() {
@@ -177,6 +181,50 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
         });
     });
     control
+}
+
+fn aim_controls(ui: &mut Ui, texts: &Texts, direction: AimDirection) -> Option<Control> {
+    let [yaw, pitch] = direction.degrees();
+    let width = ((ui.available_width() - AUDIO_CONTROL_GAP) / 2.0).max(0.0);
+    let pitch_change = angle(ui, (texts, ModelText::Pitch), pitch, 90.0, width);
+    let yaw_change = angle(ui, (texts, ModelText::Yaw), yaw, 180.0, width);
+    if yaw_change.is_none() && pitch_change.is_none() {
+        return None;
+    }
+    AimDirection::new(yaw_change.unwrap_or(yaw), pitch_change.unwrap_or(pitch)).map(Control::Aim)
+}
+
+fn angle(
+    ui: &mut Ui,
+    (texts, axis): (&Texts, ModelText),
+    value: f32,
+    limit: f32,
+    width: f32,
+) -> Option<f32> {
+    let label = texts.get(axis);
+    let format = |value: f32| {
+        let angle = crate::format::decimal_pair(value, texts.language());
+        format!("{label} {angle}°")
+    };
+    let lay = |text| line(ui, plain(text, FS_XS, Weight::Regular), width);
+    let reserved = lay(format(-limit)).size().x.min(width / 2.0);
+    let value_text = format(value);
+    let galley = line(ui, plain(&value_text, FS_XS, Weight::Regular), reserved);
+    let span = limit * 2.0;
+    let steps = Steps {
+        step: 1.0 / span,
+        page: 10.0 / span,
+    };
+    let (_, chosen) = slider(
+        ui,
+        (&label, &value_text),
+        (value + limit) / span,
+        steps,
+        (width - reserved - AUDIO_CONTROL_GAP).max(0.0),
+    );
+    let (rect, _) = ui.allocate_exact_size(vec2(reserved, SLIDER_HIT_HEIGHT), Sense::hover());
+    paint_left(ui, rect, galley, palette::GRAY_1);
+    chosen.map(|fraction| (fraction.mul_add(span, -limit) * 100.0).round() / 100.0)
 }
 
 fn steps(duration: f32) -> Steps {
@@ -261,7 +309,7 @@ fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
         ui.allocate_exact_size(vec2(ui.available_width(), heading.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, labels.animations.as_ref()));
     paint_left(ui, rect, heading, palette::GRAY_2_TEXT);
-    let rows = playback.animations().len() + 1;
+    let rows = playback.choices() + 1;
     ScrollArea::vertical()
         .id_salt("p4kx-model-animations")
         .auto_shrink([false, false])

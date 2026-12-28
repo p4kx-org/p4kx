@@ -8,6 +8,7 @@
 //! This crate is a development dependency only.
 
 mod adpcm;
+pub mod aim;
 mod animation;
 mod animation_dba;
 mod animation_keys;

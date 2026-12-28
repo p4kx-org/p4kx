@@ -273,3 +273,52 @@ fn a_static_model_with_bones_draws_its_skeleton_with_the_weights_of_its_parts() 
     assert!(orange(&image, view) > 3, "the helper bones are drawn");
     Ok(())
 }
+
+#[test]
+fn aim_directions_move_the_standalone_skeleton() -> TestResult {
+    let Some(mut window) = window_at(Language::German, crate::model_aim::site())? else {
+        return Ok(());
+    };
+    select(&mut window.harness, "actor.chr")?;
+    window.harness.get_by_label("test_aimposes.aim").click();
+    window.harness.run_steps(3);
+    let view = view_pixels(&window.harness);
+    let centre = rendered(&mut window, "aim-centre.png")?;
+    assert!(orange(&centre, view) > 8);
+    let direction = p4kx_extraction::model::AimDirection::new(22.5, 0.0).ok_or("yaw")?;
+    window
+        .harness
+        .state_mut()
+        .viewer_playback_mut()
+        .ok_or("no playback")?
+        .apply(p4kx_gui::Control::Aim(direction));
+    window.harness.run_steps(3);
+    let left = rendered(&mut window, "aim-left.png")?;
+    assert!(differing(&centre, &left, view) > 20);
+    Ok(())
+}
+
+#[test]
+fn a_device_without_skinning_explains_the_missing_standalone_preview() -> TestResult {
+    let Some(mut window) = window_on(
+        render_state_without_skinning(),
+        Language::BritishEnglish,
+        crate::model_aim::site(),
+    )?
+    else {
+        return Ok(());
+    };
+    select(&mut window.harness, "actor.chr")?;
+    rendered(&mut window, "aim-refused.png")?;
+    window.harness.run_steps(3);
+    rendered(&mut window, "aim-refused.png")?;
+    assert!(
+        window
+            .harness
+            .query_by_label("This graphics device cannot display the skeleton.")
+            .is_some()
+    );
+    assert!(window.harness.query_by_label("test_aimposes.aim").is_none());
+    assert!(window.harness.state_mut().viewer_playback_mut().is_none());
+    Ok(())
+}

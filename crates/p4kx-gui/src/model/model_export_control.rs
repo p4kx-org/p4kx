@@ -80,7 +80,19 @@ impl Model {
         let Some((entry, path, info)) = self.selected_model_info() else {
             return;
         };
-        let setup = ModelExportSetup::new((entry, path), info, &self.glb_export.settings);
+        let mut setup = ModelExportSetup::new((entry, path), info, &self.glb_export.settings);
+        setup.aim = self
+            .browser
+            .as_ref()
+            .and_then(Browser::preview)
+            .and_then(|preview| preview.model())
+            .filter(|model| {
+                model
+                    .scene()
+                    .is_some_and(|scene| self.viewer_support.can_pose(scene.serial()))
+            })
+            .and_then(|model| model.playback())
+            .and_then(crate::model_export::SelectedAim::capture);
         self.glb_export.run = None;
         self.glb_export.setup = Some(setup);
     }

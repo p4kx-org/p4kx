@@ -17,6 +17,7 @@ use p4kx_extraction::{
 use p4kx_testkit::{check_glb, real_archive_path};
 use rayon::prelude::*;
 
+mod aim;
 mod formats;
 mod listing;
 mod reach;

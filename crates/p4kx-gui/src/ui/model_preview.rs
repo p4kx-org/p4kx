@@ -129,15 +129,7 @@ fn ready(
     support: &ViewerSupport,
 ) -> ViewerAsk {
     let problem = support.problem(scene.serial());
-    let held = support.skeleton_held(scene.serial());
-    if problem.is_none() && playback.is_some() && held.is_none() {
-        let asked = Id::unique("p4kx-model-skeleton-held");
-        if ui.data(|data| data.get_temp::<u64>(asked)) != Some(scene.serial()) {
-            ui.data_mut(|data| data.insert_temp(asked, scene.serial()));
-            ui.ctx().request_repaint();
-        }
-    }
-    let playback = playback.filter(|_| held != Some(false));
+    let playback = supported_playback(ui, support, scene, playback);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         model_view::facts(ui, texts, scene);
@@ -148,11 +140,32 @@ fn ready(
                     ui.colored_label(colour, text);
                     ViewerAsk::default()
                 }
+                None if scene.indices().is_empty() && playback.is_none() => {
+                    ui.colored_label(palette::GRAY_1, texts.get(ModelText::SkeletonUnavailable));
+                    ViewerAsk::default()
+                }
                 None => model_playback::view(ui, texts, path, (scene, camera), playback),
             })
             .inner
     })
     .inner
+}
+
+pub(super) fn supported_playback<'a>(
+    ui: &Ui,
+    support: &ViewerSupport,
+    scene: &Scene,
+    playback: Option<&'a Playback>,
+) -> Option<&'a Playback> {
+    let playback = playback.filter(|_| support.can_pose(scene.serial()))?;
+    if support.skeleton_held(scene.serial()).is_none() {
+        let asked = Id::unique("p4kx-model-skeleton-held");
+        if ui.data(|data| data.get_temp::<u64>(asked)) != Some(scene.serial()) {
+            ui.data_mut(|data| data.insert_temp(asked, scene.serial()));
+            ui.ctx().request_repaint();
+        }
+    }
+    Some(playback)
 }
 
 fn sentence(reason: &str) -> String {

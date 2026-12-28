@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Color32, Label, Ui};
 
 use super::model_playback::{self, ViewerAsk};
-use super::model_preview::problem_text;
+use super::model_preview::{problem_text, supported_playback};
 use super::model_view;
 use crate::theme::desktop::SPINNER_INLINE;
 use crate::theme::model_metrics::MODEL_BAR_HEIGHT;
@@ -76,7 +76,8 @@ fn ready(
                 }
                 let camera = tab.camera()?;
                 let name = tab.name();
-                let asked = model_playback::view(ui, texts, &name, (scene, camera), tab.playback());
+                let playback = supported_playback(ui, support, scene, tab.playback());
+                let asked = model_playback::view(ui, texts, &name, (scene, camera), playback);
                 stopped.or(Some(Ask::View(asked)))
             })
             .inner

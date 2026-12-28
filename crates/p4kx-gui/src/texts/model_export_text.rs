@@ -26,6 +26,8 @@ pub enum ModelExportText {
     TextureMip,
     /// The heading of the animation choice.
     AnimationsHeading,
+    /// Whether to include the direction currently in the viewer.
+    Aim,
     /// The switch of the animations; takes `count` and `number`.
     Animations,
     /// The switch of the animations when the model has more files next to it than are counted.
@@ -119,7 +121,7 @@ pub enum ModelExportText {
 
 impl ModelExportText {
     /// Every text, for checks of the Fluent files.
-    pub(crate) const ALL: [Self; 54] = [
+    pub(crate) const ALL: [Self; 55] = [
         Self::Action,
         Self::SetupTitle,
         Self::Model,
@@ -131,6 +133,7 @@ impl ModelExportText {
         Self::TextureMipHeading,
         Self::TextureMip,
         Self::AnimationsHeading,
+        Self::Aim,
         Self::Animations,
         Self::AnimationsUnknown,
         Self::AnimationsLarge,
@@ -190,6 +193,7 @@ impl ModelExportText {
             Self::MaterialsTextures => "model-export-materials-textures",
             Self::TextureMipHeading => "model-export-texture-mip-heading",
             Self::TextureMip => "model-export-texture-mip",
+            Self::Aim => "model-export-aim",
             Self::AnimationsHeading => "model-export-animations-heading",
             Self::Animations => "model-export-animations",
             Self::AnimationsUnknown => "model-export-animations-unknown",

@@ -30,6 +30,9 @@
 //! Both containers are read: an `#ivo` model keeps its meshes in a geometry companion, a `CrCh`
 //! model in its own file, as the physics mesh a `Mesh` chunk refers to (docs/crch-models.md).
 
+mod aim;
+mod aim_definition;
+mod aim_grid;
 mod animation;
 mod animation_clip_coordinates;
 mod animation_controller;
@@ -37,6 +40,7 @@ mod animation_dba;
 mod animation_error;
 mod animation_header;
 mod animation_keys;
+pub mod animation_path;
 mod animation_read;
 mod animation_source;
 mod attachment_bone_binding;
@@ -56,6 +60,7 @@ mod crch_node;
 mod dba_animation_sources;
 mod dba_header_declarations;
 mod dba_metadata_records;
+pub mod directional;
 mod error;
 mod hair_cap;
 mod hierarchy;
@@ -169,6 +174,8 @@ mod streams;
 mod transform;
 mod vector;
 
+pub use aim::{AimDirection, AimPose};
+pub use aim_definition::AimDefinition;
 pub use animation::{Animation, BoundTracks, Keys, Track};
 pub use animation_clip_coordinates::{
     AnimationChunkCoordinates, AnimationClipCoordinates, AnimationDatabaseSelection,

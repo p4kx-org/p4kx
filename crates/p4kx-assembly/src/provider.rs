@@ -327,6 +327,18 @@ impl<'a> ArchiveModels<'a> {
         ArchiveTextures::new(&self.index)
     }
 
+    /// Binds the body's registered directional poses to the skeleton used by the Character.
+    ///
+    /// # Errors
+    /// Fails if the directional definition or image is unavailable or incompatible.
+    pub fn aim_library(
+        &self,
+        armour: &crate::Armour,
+    ) -> std::io::Result<p4kx_extraction::AimLibrary> {
+        let path = format!("Data/{}", armour.skeleton_file());
+        p4kx_extraction::AimLibrary::from_archive(&self.index, &path, &armour.skeleton().bones)
+    }
+
     /// Reads the animations `choice` selects from the `.caf` files and `.dba` databases below the
     /// folders `folders`, paths below `Data`, and the Entries `extra`; see
     /// [`AnimationSet::from_folders`].

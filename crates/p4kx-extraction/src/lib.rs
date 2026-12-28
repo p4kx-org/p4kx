@@ -3,6 +3,7 @@
 
 //! Extraction services for P4KX front ends, including Archive, CryXml, DataForge and media.
 
+mod aim_library;
 mod animation_listing;
 mod animation_load;
 mod animation_select;
@@ -207,6 +208,7 @@ mod written_paths;
 mod xml_receipt;
 mod zip_header_info;
 
+pub use aim_library::{AimLibrary, AimSelectionError};
 pub use animation_listing::{AnimationListing, headers as animation_headers};
 pub use animation_set::{
     AnimationBounds, AnimationChoice, AnimationSet, MAX_ANIMATION_FILE_LEN, UnreadAnimation,

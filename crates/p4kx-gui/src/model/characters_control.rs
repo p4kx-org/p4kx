@@ -53,7 +53,7 @@ impl Model {
         if self.check_archive() {
             return false;
         }
-        self.characters.begin_export_setup()
+        self.characters.begin_export_setup(&self.viewer_support)
     }
 
     /// Starts writing the Character as the open setup chose, off the UI thread, calling `wake`
