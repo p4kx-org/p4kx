@@ -17,6 +17,7 @@ impl AnimationSet {
     pub fn aim_bases(
         index: &PathIndex<'_>,
         folders: &[&str],
+        bones: &[p4kx_model::Bone],
         bounds: AnimationBounds,
         cancel: &CancelToken,
     ) -> Result<Vec<Animation>, ConversionError> {
@@ -26,14 +27,16 @@ impl AnimationSet {
             .collect();
         let mut loose = Vec::new();
         let mut banks = Vec::new();
-        for entry in index.archive().entries() {
+        for (at, entry) in index.archive().entries().iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(ConversionError::Cancelled);
             }
             let Some(kind) = kind(entry.path()) else {
                 continue;
             };
-            if !under_prefixes(entry.path(), &prefixes) || entry.uncompressed_size() > bounds.bytes
+            if !under_prefixes(entry.path(), &prefixes)
+                || entry.uncompressed_size() > bounds.bytes
+                || index.position(entry.path()) != Some(at)
             {
                 continue;
             }
@@ -61,10 +64,19 @@ impl AnimationSet {
                 }
             }
         }
-        let mut set = Self::from_sources(index, sources, &AnimationChoice::All, &[], Some(cancel))?;
-        set.animations
-            .retain(|clip| !clip.additive && clip.duration_seconds() > 0.0);
-        set.animations.truncate(bounds.files);
-        Ok(set.animations)
+        let set = Self::from_sources(index, sources, &AnimationChoice::All, &[], Some(cancel))?;
+        Ok(set
+            .animations
+            .into_iter()
+            .filter(|clip| {
+                !clip.additive
+                    && clip.duration_seconds() > 0.0
+                    && clip
+                        .track_binding_indices(bones)
+                        .iter()
+                        .any(Option::is_some)
+            })
+            .take(bounds.files)
+            .collect())
     }
 }

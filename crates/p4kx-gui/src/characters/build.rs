@@ -252,17 +252,11 @@ fn finish(
     }
     let mut clips = Vec::new();
     if !aims.is_empty() {
-        match models.aim_bases(armour.variant(), crate::PREVIEW_ANIMATION_BOUNDS, cancel) {
+        match models.aim_bases(&armour, crate::PREVIEW_ANIMATION_BOUNDS, cancel) {
             Ok(found) => clips = found,
             Err(p4kx_extraction::ConversionError::Cancelled) => return Ended::Cancelled,
             Err(error) => return Ended::Failed(failure_of(index, &error)),
         }
-        let bones = &armour.skeleton().bones;
-        clips.retain(|clip| {
-            clip.track_binding_indices(bones)
-                .iter()
-                .any(Option::is_some)
-        });
         if index.watch().check().is_err() {
             return Ended::Failed(ModelExportFailure::ArchiveChanged);
         }

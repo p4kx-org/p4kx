@@ -121,10 +121,11 @@ pub(super) fn read(
             match p4kx_extraction::AnimationSet::aim_bases(
                 paths,
                 &variant.animation_folders(),
+                skeleton.bones(),
                 PREVIEW_ANIMATION_BOUNDS,
                 stop,
             ) {
-                Ok(clips) => animated.movers = movers(skeleton, clips),
+                Ok(clips) => animated.movers = clips,
                 Err(ConversionError::Cancelled) => return None,
                 Err(_) => animated.count = AnimationCount::Unread,
             }

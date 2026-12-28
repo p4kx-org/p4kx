@@ -53,20 +53,28 @@ fn aim_tracking_uses_real_timed_body_motion_on_both_skeletons() -> TestResult {
         bytes: 64 << 20,
     };
     let cancel = p4kx_extraction::CancelToken::default();
-    for (path, folder) in [
-        (SKELETON, "Animations/Characters/Human/male_v7"),
+    for (path, folders) in [
+        (
+            SKELETON,
+            [
+                "Animations/Characters/Human/male_v7",
+                "Animations/pu/male",
+                "Animations/Characters/Human/heads/male",
+            ],
+        ),
         (
             "Data/Objects/Characters/Human/female_v2/export/bhf_skeleton_v2.chr",
-            "Animations/Characters/Human/female_v2",
+            [
+                "Animations/Characters/Human/female_v2",
+                "Animations/pu/female",
+                "Animations/Characters/Human/heads/female",
+            ],
         ),
     ] {
         let skeleton = ModelSource::from_index(&index, path)?;
         let bones = &skeleton.model().bones;
-        let bases = AnimationSet::aim_bases(&index, &[folder], bounds, &cancel)?;
-        let base = bases
-            .iter()
-            .find(|clip| !clip.bind(bones).bound.is_empty())
-            .ok_or("no timed body animation")?;
+        let bases = AnimationSet::aim_bases(&index, &folders, bones, bounds, &cancel)?;
+        let base = bases.first().ok_or("no timed body animation")?;
         let poses = AimLibrary::from_archive(&index, path, bones)?.into_poses();
         let pose = poses
             .iter()

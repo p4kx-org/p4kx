@@ -115,3 +115,55 @@ fn a_cancelled_read_stops_with_the_cancellation() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn aim_bases_count_only_matching_clips_and_charge_the_resolved_entry() -> TestResult {
+    use p4kx_testkit::{TestChunkFile, TestDba};
+
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("Data.p4k");
+    let actor = "Data/Objects/actor.chr";
+    let chr = TestChunkFile::ivo()
+        .chunk(0xC201_1111, 1, TestSkeleton::two_bones().compiled_bones_2())
+        .bytes();
+    let foreign = |path| {
+        TestAnimation::new(path, 30)
+            .track(TestTrack::new(0).positions(&[(0, [0.0; 3]), (30, [1.0; 3])]))
+    };
+    let bank = TestDba::new()
+        .animation(foreign("a.caf"))
+        .animation(foreign("b.caf"));
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(actor, chr))
+        .entry(TestEntry::stored("Data/Body/a.dba", bank.bytes()))
+        .entry(TestEntry::stored(
+            "Data/Body/walk.caf",
+            animation("walk.caf").caf(),
+        ))
+        .entry(TestEntry::stored(
+            "Data/Twin/big.caf",
+            animation("big.caf").caf(),
+        ))
+        .entry(TestEntry::stored("data/twin/BIG.caf", vec![0]))
+        .write_to(&file)?;
+    let archive = Archive::open(&file)?;
+    let index = PathIndex::new(&archive);
+    let source = p4kx_extraction::ModelSource::from_index(&index, actor)?;
+    let read = |folder, bounds| {
+        AnimationSet::aim_bases(
+            &index,
+            &[folder],
+            &source.model().bones,
+            bounds,
+            &CancelToken::new(),
+        )
+    };
+    let clips = read("Body", AnimationBounds { files: 2, ..ROOMY })?;
+    assert_eq!(clips.len(), 1, "foreign DBA clips leave room for the CAF");
+    assert_eq!(clips.first().ok_or("walk")?.name, "walk", "matching clip");
+    assert!(
+        read("Twin", AnimationBounds { bytes: 1, ..ROOMY })?.is_empty(),
+        "a shadowed entry cannot pay for a larger one"
+    );
+    Ok(())
+}

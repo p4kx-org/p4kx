@@ -345,11 +345,17 @@ impl<'a> ArchiveModels<'a> {
     /// Propagates archive failures and cancellation.
     pub fn aim_bases(
         &self,
-        variant: crate::BodyVariant,
+        armour: &crate::Armour,
         bounds: p4kx_extraction::AnimationBounds,
         cancel: &p4kx_extraction::CancelToken,
     ) -> Result<Vec<p4kx_extraction::model::Animation>, ConversionError> {
-        AnimationSet::aim_bases(&self.index, &variant.animation_folders(), bounds, cancel)
+        AnimationSet::aim_bases(
+            &self.index,
+            &armour.variant().animation_folders(),
+            &armour.skeleton().bones,
+            bounds,
+            cancel,
+        )
     }
 
     /// Reads the animations `choice` selects from the `.caf` files and `.dba` databases below the
