@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use p4kx_cryxml::Xml;
 
+use crate::animation_path::{NamedClipSelector, Wildcard, archive_animation_path, directory_key};
 use crate::mtl_xml::XmlElement;
 use crate::{Bone, BoneTransform};
 
 /// Ordered directional joints bound to a skeleton and its registered AIM paths.
 #[derive(Debug)]
 pub struct AimDefinition {
-    paths: Vec<String>,
+    paths: Vec<Registration>,
     aim: u32,
     look: u32,
     pub(crate) joints: Arc<[Joint]>,
@@ -61,7 +62,11 @@ impl AimDefinition {
     }
 
     fn bind<'a>(root: impl XmlElement<'a>, bones: &[Bone]) -> Option<Self> {
-        let paths = registrations(child(root, "AnimationList")?);
+        let paths: Vec<_> = root
+            .children()
+            .filter(|node| node.name().eq_ignore_ascii_case("AnimationList"))
+            .flat_map(registrations)
+            .collect();
         if paths.is_empty() {
             return None;
         }
@@ -75,7 +80,7 @@ impl AimDefinition {
             .filter(|n| n.name() == "Joint")
         {
             let name = node.attribute("JointName")?;
-            let bone = bones.iter().find(|bone| bone.name == name)?;
+            let bone = unique_bone(bones, name)?;
             if joints.len() >= u128::BITS as usize || !ids.insert(bone.controller_id) {
                 return None;
             }
@@ -107,11 +112,13 @@ impl AimDefinition {
     }
 
     pub(crate) fn is_look(&self, path: &str, hash: u32) -> Option<bool> {
-        let path = normalise(path);
+        let path = archive_animation_path(path)?;
+        let stem = path.rsplit('/').next()?.rsplit_once('.')?.0;
+        let folder = directory_key(path.clone());
         if !self
             .paths
             .iter()
-            .any(|pattern| matches_path(pattern, &path))
+            .any(|rule| rule.matches(&path, &folder, stem))
         {
             return None;
         }
@@ -127,39 +134,70 @@ fn token(text: &str) -> u32 {
     crc32fast::hash(text.to_ascii_lowercase().as_bytes())
 }
 
-fn normalise(path: &str) -> String {
-    path.trim_matches(['/', '\\'])
-        .replace('\\', "/")
-        .to_ascii_lowercase()
+fn unique_bone<'a>(bones: &'a [Bone], name: &str) -> Option<&'a Bone> {
+    let bone = bones.iter().find(|bone| bone.name == name)?;
+    let ambiguous = bones.iter().any(|other| {
+        !std::ptr::eq(bone, other)
+            && (other.name == name || other.controller_id == bone.controller_id)
+    });
+    (!ambiguous).then_some(bone)
 }
 
-fn registrations<'a>(list: impl XmlElement<'a>) -> Vec<String> {
-    let mut folder = String::new();
+#[derive(Debug)]
+enum Registration {
+    Named(String),
+    Pattern(Wildcard),
+}
+
+impl Registration {
+    fn matches(&self, path: &str, folder: &str, stem: &str) -> bool {
+        match self {
+            Self::Named(target) => path.eq_ignore_ascii_case(target),
+            Self::Pattern(pattern) => {
+                pattern.includes_folder(folder) && pattern.capture(stem).is_some()
+            }
+        }
+    }
+
+    fn from_entry(name: &str, path: &str, scope: Option<&str>) -> Option<Self> {
+        if !path.rsplit_once('.')?.1.eq_ignore_ascii_case("aim") {
+            return None;
+        }
+        if let Some(named) = NamedClipSelector::loose(name, path) {
+            return named.archive_path(scope).map(Self::Named);
+        }
+        let (pattern, _) = Wildcard::parse(name, path, scope).ok()?;
+        Some(Self::Pattern(pattern))
+    }
+}
+
+fn registrations<'a>(list: impl XmlElement<'a>) -> Vec<Registration> {
+    let mut folder = None;
     let mut paths = Vec::new();
-    for entry in list.children().filter(|n| n.name() == "Animation") {
-        let Some(value) = entry.attribute("path") else {
-            continue;
-        };
-        let path = normalise(value);
-        if entry.attribute("name") == Some("#filepath") {
-            folder = path;
-        } else if path.rsplit_once('.').is_some_and(|(_, ext)| ext == "aim") && !folder.is_empty() {
-            paths.push(format!("{folder}/{path}"));
+    for entry in list
+        .children()
+        .filter(|n| n.name().eq_ignore_ascii_case("Animation"))
+    {
+        let mut name = None;
+        let mut path = None;
+        let mut duplicate = false;
+        let mut directive = false;
+        for (key, value) in entry.attributes() {
+            if key.eq_ignore_ascii_case("name") {
+                directive |= value.eq_ignore_ascii_case("#filepath");
+                duplicate |= name.replace(value).is_some();
+            } else if key.eq_ignore_ascii_case("path") {
+                duplicate |= path.replace(value).is_some();
+            }
+        }
+        if directive {
+            folder = path.filter(|value| !duplicate && !value.is_empty());
+        } else if !duplicate
+            && let (Some(name), Some(path)) = (name, path)
+            && let Some(rule) = Registration::from_entry(name, path, folder)
+        {
+            paths.push(rule);
         }
     }
     paths
-}
-
-fn matches_path(pattern: &str, path: &str) -> bool {
-    if let Some(prefix) = pattern.strip_suffix("*/*.aim") {
-        return path
-            .strip_prefix(prefix)
-            .is_some_and(|tail| tail.contains('/'));
-    }
-    if let Some(prefix) = pattern.strip_suffix("*.aim") {
-        return path
-            .strip_prefix(prefix)
-            .is_some_and(|tail| !tail.contains('/'));
-    }
-    path == pattern
 }

@@ -133,7 +133,7 @@ impl ArchiveAnimationRead {
         library: crate::AimLibrary,
         name: &str,
         direction: p4kx_model::AimDirection,
-    ) -> std::io::Result<()> {
+    ) -> Result<(), crate::AimSelectionError> {
         library.append(&mut self.set, name, direction)
     }
 

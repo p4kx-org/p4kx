@@ -127,7 +127,7 @@ impl AimArgs {
             self.aim_yaw.unwrap_or_default(),
             self.aim_pitch.unwrap_or_default(),
         )
-        .ok_or_else(|| anyhow::anyhow!("AIM yaw must be within ±180° and pitch within ±90°"))?;
+        .ok_or(p4kx_extraction::AimSelectionError::Angles)?;
         Ok(Some((name, direction)))
     }
 }

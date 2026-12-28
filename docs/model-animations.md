@@ -31,6 +31,9 @@ p4kx model glb Data.p4k Data/Objects/Actor/actor.chr --aim ready_aimposes --aim-
 The example paths are illustrative. Select a unique stem, file name or path registered
 by the skeleton's sibling `.chrparams`. The selection uses the compiled poses from
 `Data/Animations/DirectionalBlends.img`. The loose AIM file is unnecessary for sampling.
+Registrations accept explicit paths and terminal wildcards. Relative paths use the
+preceding `#filepath` in the same list. A recursive `*/*.aim` covers the base folder
+and its descendants. Each listed joint needs a unique bone name and controller ID.
 The viewer omits incompatible records. A missing or ambiguous explicit selection fails
 before the GLB is opened. Timed clip counts and `--anim all` cover CAF and DBA only.
 

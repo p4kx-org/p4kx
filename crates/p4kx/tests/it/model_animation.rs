@@ -357,7 +357,7 @@ fn aim_bakes_one_direction_beside_a_timed_clip() -> TestResult {
         &["--aim-pitch", "-45"],
     ] {
         let output = glb_of(&archive, &rejected, extra)?;
-        assert!(!output.status.success());
+        assert_eq!(output.status.code(), Some(2), "{extra:?}");
         assert!(!rejected.exists());
     }
     Ok(())

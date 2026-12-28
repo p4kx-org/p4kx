@@ -40,6 +40,7 @@ mod animation_dba;
 mod animation_error;
 mod animation_header;
 mod animation_keys;
+pub mod animation_path;
 mod animation_read;
 mod animation_source;
 mod attachment_bone_binding;

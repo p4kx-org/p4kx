@@ -15,6 +15,24 @@ const IMAGE: &str = "Data/Animations/DirectionalBlends.img";
 const MAX_PARAMETERS: u64 = 4 << 20;
 const MAX_IMAGE: u64 = 64 << 20;
 
+/// Why an explicit directional pose selection failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum AimSelectionError {
+    /// One of the requested angles is outside neutral aim space.
+    #[error("AIM yaw must be within ±180° and pitch within ±90°")]
+    Angles,
+    /// No registered pose matches the selector.
+    #[error("no compatible AIM pose named {0}")]
+    Missing(String),
+    /// The selector matches several registered paths.
+    #[error("ambiguous AIM name, specify its full path")]
+    Ambiguous,
+    /// The requested blend has an invalid transform.
+    #[error("degenerate AIM blend")]
+    Degenerate,
+}
+
 /// Directional records bound by the model's sibling CHRPARAMS.
 #[derive(Debug)]
 pub struct AimLibrary {
@@ -84,26 +102,20 @@ impl AimLibrary {
         set: &mut AnimationSet,
         name: &str,
         direction: AimDirection,
-    ) -> io::Result<()> {
+    ) -> Result<(), AimSelectionError> {
         let mut matches = self
             .poses
             .iter()
             .filter(|pose| names(name, stem(pose.path()), &format!("Data/{}", pose.path())));
-        let pose = matches.next().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("no compatible AIM pose named {name}"),
-            )
-        })?;
+        let pose = matches
+            .next()
+            .ok_or_else(|| AimSelectionError::Missing(name.to_owned()))?;
         if matches.next().is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "ambiguous AIM name, specify its full path",
-            ));
+            return Err(AimSelectionError::Ambiguous);
         }
         let animation = pose
             .sample(direction)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "degenerate AIM blend"))?;
+            .ok_or(AimSelectionError::Degenerate)?;
         set.inputs.extend(self.inputs);
         set.push_aim(animation);
         Ok(())

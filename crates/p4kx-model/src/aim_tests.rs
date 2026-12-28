@@ -113,3 +113,81 @@ fn masks_and_look_exclusions_keep_the_original_slot_numbers() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn additive_rotation_preserves_signed_weights_and_multiplies_on_the_right() -> TestResult {
+    let mut skeleton = bones();
+    let [root, _] = &mut skeleton;
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    root.relative.rotation = [half, 0.0, 0.0, half];
+    let definition = AimDefinition::read(PARAMETERS.as_bytes(), &skeleton).ok_or("parameters")?;
+    let mut poses = definition.poses(&image()).ok_or("image")?;
+    let pose = poses.first_mut().ok_or("pose")?;
+    // Opposite signs on the X axis distinguish the signed blend from a shortest-arc blend.
+    for (index, sign) in [(0, -1.0), (8, 1.0)] {
+        let q = pose
+            .poses
+            .get_mut(index)
+            .and_then(|sample| sample.rotations.first_mut())
+            .ok_or("outer rotation")?;
+        *q = [sign, 0.0, 0.0, 0.0];
+    }
+    let clip = pose.sample(AimDirection::default()).ok_or("sample")?;
+    let rotation = clip
+        .tracks
+        .first()
+        .and_then(|track| track.rotations.as_ref())
+        .and_then(|keys| keys.values.first())
+        .ok_or("rotation")?;
+    // Removing the middle Z rotation from the blend yields (1/8, −√3/8, 0, 1) before scaling.
+    let scale = half / 0.25_f32.hypot(1.0);
+    let side = -scale * 3.0_f32.sqrt() / 8.0;
+    for (&actual, expected) in rotation
+        .iter()
+        .zip([1.125 * scale, side, side, 0.875 * scale])
+    {
+        assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+    }
+    Ok(())
+}
+
+#[test]
+fn registered_directions_follow_animation_list_scope_and_wildcards() -> TestResult {
+    let (prefix, rest) = PARAMETERS.split_once("<AnimationList>").ok_or("list")?;
+    let (_, suffix) = rest.split_once("</AnimationList>").ok_or("end")?;
+    let scope = r##"<Animation Name="#Filepath" Path="Data/Animations/Actor/poses"/>"##;
+    let relative = r#"<Animation name="ready" path="test_aimposes.aim"/>"#;
+    let reset = r##"<Animation name="#filepath"/>"##;
+    for (entries, expected) in [
+        (format!(r#"<Animation name="ready" path="{PATH}"/>"#), true),
+        (format!("{scope}{relative}"), true),
+        (format!("{scope}{reset}{relative}"), false),
+        (
+            format!(r#"{scope}<Animation name="*" path="*.aim"/>"#),
+            true,
+        ),
+        (
+            format!(r#"{scope}<Animation name="*" path="*/test_*.aim"/>"#),
+            true,
+        ),
+        (
+            format!(r#"{scope}<Animation name="*" path="other*.aim"/>"#),
+            false,
+        ),
+    ] {
+        let xml = format!("{prefix}<AnimationList>{entries}</AnimationList>{suffix}");
+        let matches = AimDefinition::read(xml.as_bytes(), &bones())
+            .and_then(|definition| definition.poses(&image()))
+            .is_some_and(|poses| poses.len() == 1);
+        assert_eq!(matches, expected, "{entries}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_controller_shared_with_an_unlisted_bone_is_ambiguous() {
+    let [root, tip] = bones();
+    let mut helper = tip.clone();
+    helper.name = "helper".to_owned();
+    assert!(AimDefinition::read(PARAMETERS.as_bytes(), &[root, helper, tip]).is_none());
+}

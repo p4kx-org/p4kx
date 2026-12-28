@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use p4kx_extraction::model::{LodSelection, MaterialReading, ModelError, PositionBox};
 use p4kx_extraction::{
-    AnimationChoice, AnimationListing, AnimationSet, ConversionError, GltfError, ModelSource,
-    PathIndex, TextureVerdicts,
+    AimSelectionError, AnimationChoice, AnimationListing, AnimationSet, ConversionError, GltfError,
+    ModelSource, PathIndex, TextureVerdicts,
 };
 
 use crate::cli_model::{ModelAction, ModelArgs, ModelFileSource};
@@ -105,6 +105,13 @@ fn open_listing(
 /// that does not exist or a LOD the model does not have.
 pub(crate) fn is_invalid_input(error: &anyhow::Error) -> bool {
     matches!(
+        error.downcast_ref::<AimSelectionError>(),
+        Some(
+            AimSelectionError::Angles
+                | AimSelectionError::Missing(_)
+                | AimSelectionError::Ambiguous
+        )
+    ) || matches!(
         error.downcast_ref::<ConversionError>(),
         Some(
             ConversionError::Model {
