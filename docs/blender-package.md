@@ -622,6 +622,10 @@ to use `encoding`.
 
 The Blender DDS capability accepts legacy DXT1, DXT5, ATI1, ATI2 and BC5U, plus supported
 legacy 32-bit RGBA/BGRA masks. It accepts DX10 RGBA8, BC1, BC3 and unsigned BC5 for 2D textures.
+A DDN normal in slot 2 or 3 uses its separate smoothness only if the material or layer
+has no explicit gloss map. Two materials can therefore request different renditions of
+the same normal. A DDNA normal retains its declared smoothness.
+
 Unsigned BC5 is emitted directly for data inputs. Signed BC5 uses PNG because Blender 5.3
 does not decode it. DDS rows with BC1 use the selected blocks to distinguish transparent samples
 from edge padding. Package format 1.17 supports a split `_ddna` or `_ddn` normal and smoothness pair

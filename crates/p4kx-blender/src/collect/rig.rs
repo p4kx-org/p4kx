@@ -6,10 +6,10 @@
 use std::io;
 use std::path::Path;
 
-use p4kx_assembly::{ArchiveModels, Armour, ModelProvider};
+use p4kx_assembly::{ArchiveModels, Armour};
 use p4kx_gltf::{TextureLoader, drawn_materials_with_fallback};
 
-use super::{Collected, LibraryInput, id_of};
+use super::{Collected, LibraryInput, Sources, id_of};
 use crate::manifest::TEXTURES_FOLDER;
 use crate::manifest_rig::Rig;
 use crate::package_receipt::{self, PackageFile};
@@ -19,12 +19,12 @@ use crate::{Manifest, PackageError, PackageResult, PackageWriteContext, build};
 fn collect(
     armour: &Armour,
     rig: &mut Rig,
-    models: &dyn ModelProvider,
+    sources: Sources<'_>,
     level: u32,
     context: &PackageWriteContext<'_>,
 ) -> PackageResult<Collected> {
     let mut collected = Collected {
-        layer_budget: models.layer_budget(),
+        layer_budget: sources.models.layer_budget(),
         ..Collected::default()
     };
     for (index, (part, binding)) in armour.parts().iter().zip(&mut rig.parts).enumerate() {
@@ -45,10 +45,11 @@ fn collect(
             .map_or_else(String::new, |(folder, _)| {
                 folder.replace('\\', "/").to_ascii_lowercase()
             });
-        for drawn in drawn_materials_with_fallback(part.model(), part.materials(), level, None) {
+        for mut drawn in drawn_materials_with_fallback(part.model(), part.materials(), level, None)
+        {
             if let Some(position) = drawn.library_index
                 && let Some(id) =
-                    collected.describe(input, position, Some(&drawn), models, 0, context)?
+                    collected.describe(input, position, Some(&mut drawn), sources, 0, context)?
             {
                 rig.surfaces
                     .insert(format!("{index}/{position}"), id_of(id));
@@ -78,12 +79,14 @@ pub(crate) fn write(
     let mut collected = collect(
         armour,
         rig,
-        &ArchiveModels::new(archive),
+        Sources {
+            models: &ArchiveModels::new(archive),
+            textures,
+        },
         manifest.options.lod,
         context,
     )?;
     crate::shader_graphs::request_tables(&mut collected, staging)?;
-    collected.resolve_normals(context.texture_source.map_or(textures, |source| source));
     let outcomes = textures::write_all(
         &collected.wanted,
         crate::import_cache::atlas::Requests::default(),

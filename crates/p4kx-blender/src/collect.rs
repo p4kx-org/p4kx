@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use p4kx_assembly::ModelProvider;
 use p4kx_extraction::{ArchiveDefaultMaterial, EntryOrigin};
-use p4kx_gltf::{DrawnMaterial, drawn_materials_with_fallback};
+use p4kx_gltf::{DrawnMaterial, TextureLoader, drawn_materials_with_fallback};
 use p4kx_model::{LayerBudget, Material, MaterialLibrary, TintPalette};
 
 use crate::describe::{describe, library_path};
@@ -40,6 +40,12 @@ pub(crate) struct Described {
 pub(crate) struct Refused {
     pub(crate) file: String,
     pub(crate) material: String,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sources<'a> {
+    pub(crate) models: &'a dyn ModelProvider,
+    pub(crate) textures: &'a dyn TextureLoader,
 }
 
 type MaterialKey = (String, Option<usize>);
@@ -96,7 +102,7 @@ impl Collected {
         items: &[Item<'_>],
         plan: &MeshPlan,
         level: u32,
-        models: &dyn ModelProvider,
+        sources: Sources<'_>,
         fallback: Option<&ArchiveDefaultMaterial>,
         context: &PackageWriteContext<'_>,
     ) -> PackageResult<Self> {
@@ -107,13 +113,13 @@ impl Collected {
             })
         });
         let mut collected = Self {
-            layer_budget: models.layer_budget(),
+            layer_budget: sources.models.layer_budget(),
             ..Self::default()
         };
         for index in 0..plan.len() {
             context.check()?;
             let item = plan.first(index).and_then(|position| items.get(position));
-            collected.add_mesh(item, level, models, fallback, context)?;
+            collected.add_mesh(item, level, sources, fallback, context)?;
         }
         collected.cut_issues();
         collected.library_sources.finish(context)?;
@@ -124,11 +130,11 @@ impl Collected {
         &mut self,
         item: Option<&Item<'_>>,
         level: u32,
-        models: &dyn ModelProvider,
+        sources: Sources<'_>,
         fallback: Option<LibraryInput<'_>>,
         context: &PackageWriteContext<'_>,
     ) -> PackageResult<()> {
-        let drawn = item.and_then(|item| item.drawn).map_or_default(|drawn| {
+        let mut drawn = item.and_then(|item| item.drawn).map_or_default(|drawn| {
             drawn_materials_with_fallback(
                 drawn.model,
                 drawn.materials,
@@ -160,13 +166,13 @@ impl Collected {
         )?;
         self.authored_libraries.push(authored);
         let described = drawn
-            .iter()
+            .iter_mut()
             .map(|material| {
                 let (library, position) = material
                     .library_index
                     .map_or((fallback, 0), |position| (library, position));
                 library.map_or(Ok(None), |library| {
-                    self.describe(library, position, Some(material), models, 0, context)
+                    self.describe(library, position, Some(material), sources, 0, context)
                 })
             })
             .collect::<PackageResult<_>>()?;
@@ -189,8 +195,8 @@ impl Collected {
         &mut self,
         input: LibraryInput<'_>,
         position: usize,
-        drawn: Option<&DrawnMaterial>,
-        models: &dyn ModelProvider,
+        mut drawn: Option<&mut DrawnMaterial>,
+        sources: Sources<'_>,
         depth: usize,
         context: &PackageWriteContext<'_>,
     ) -> PackageResult<Option<usize>> {
@@ -203,6 +209,9 @@ impl Collected {
                 .capture(library, entry, &mut self.issues, context)?;
         let adjusted = original.hair_cap_of_body(&library.path);
         let material = adjusted.as_ref().unwrap_or(original);
+        let split =
+            textures::split_source(material, drawn.as_deref_mut(), sources.textures, context);
+        let drawn = drawn.as_deref();
         let index = (!library.single).then_some(position);
         let (path, identity) = self.library_identity(library);
         let key = (identity, index);
@@ -217,7 +226,7 @@ impl Collected {
                 .get(known)
                 .is_some_and(|known| known.followed_at.is_none_or(|at| depth < at));
             if shallower && depth < MAX_LAYER_DEPTH {
-                self.follow_layers(known, material, models, depth, context)?;
+                self.follow_layers(known, material, sources, depth, context)?;
             }
             if let Some(drawn) = drawn {
                 self.want_drawn(drawn);
@@ -244,9 +253,9 @@ impl Collected {
             library.default_palette.as_deref(),
         );
         description.source_library = Some(source_library);
-        self.add_description(description, input, position, material, drawn)?;
+        self.add_description(description, input, position, material, drawn, split)?;
         if depth < MAX_LAYER_DEPTH {
-            self.follow_layers(at, material, models, depth, context)?;
+            self.follow_layers(at, material, sources, depth, context)?;
         } else if !material.layers.is_empty() {
             self.cut.insert(at, (path, material.name.clone()));
         }
@@ -275,6 +284,7 @@ impl Collected {
         position: usize,
         material: &Material,
         drawn: Option<&DrawnMaterial>,
+        split: Option<&dyn TextureLoader>,
     ) -> PackageResult<()> {
         if let Some(source) = input.library.emission_source(position)
             && crate::package_material_emission::relevant(&source)
@@ -289,7 +299,7 @@ impl Collected {
             )?);
         }
         let texture_positions =
-            self.want_textures(material, drawn, description.emission_source.as_ref());
+            self.want_textures(material, drawn, description.emission_source.as_ref(), split);
         if let Some(drawn) = drawn {
             self.want_drawn(drawn);
         }

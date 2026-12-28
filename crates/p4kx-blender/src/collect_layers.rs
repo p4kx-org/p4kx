@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::ModelProvider;
 use p4kx_model::{Material, MaterialLayer};
 
 use crate::describe::layer_shares;
 use crate::manifest::{Issue, IssueOrigin};
 use crate::{PackageResult, PackageWriteContext};
 
-use super::{Collected, LibraryInput, MAX_LAYER_DEPTH, id_of};
+use super::{Collected, LibraryInput, MAX_LAYER_DEPTH, Sources, id_of};
 
 impl Collected {
     pub(super) fn follow_layers(
         &mut self,
         at: usize,
         material: &Material,
-        models: &dyn ModelProvider,
+        sources: Sources<'_>,
         depth: usize,
         context: &PackageWriteContext<'_>,
     ) -> PackageResult<()> {
@@ -25,7 +24,7 @@ impl Collected {
         self.cut.remove(&at);
         let mut resolved = vec![false; material.layers.len()];
         for (number, layer) in material.layers.iter().enumerate() {
-            let found = self.layer_material(material, layer, models, depth, context)?;
+            let found = self.layer_material(material, layer, sources, depth, context)?;
             if let Some(found) = found
                 && let Some(slot) = self
                     .descriptions
@@ -63,7 +62,7 @@ impl Collected {
         &mut self,
         parent: &Material,
         layer: &MaterialLayer,
-        models: &dyn ModelProvider,
+        sources: Sources<'_>,
         depth: usize,
         context: &PackageWriteContext<'_>,
     ) -> PackageResult<Option<usize>> {
@@ -71,7 +70,9 @@ impl Collected {
         if path.is_empty() {
             return Ok(None);
         }
-        let (status, entry) = models.layer_library_observed(path, &mut self.layer_budget);
+        let (status, entry) = sources
+            .models
+            .layer_library_observed(path, &mut self.layer_budget);
         let Some(library) = status.library() else {
             let problem = status.problem().unwrap_or_default();
             self.layer_issue(parent, path, &problem);
@@ -86,7 +87,7 @@ impl Collected {
             library,
             entry: entry.as_ref(),
         };
-        self.describe(input, position, None, models, depth + 1, context)
+        self.describe(input, position, None, sources, depth + 1, context)
     }
 
     fn layer_issue(&mut self, parent: &Material, path: &str, reason: &str) {
