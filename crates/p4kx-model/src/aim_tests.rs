@@ -153,8 +153,8 @@ fn additive_rotation_preserves_signed_weights_and_multiplies_on_the_right() -> T
 
 #[test]
 fn registered_directions_follow_animation_list_scope_and_wildcards() -> TestResult {
-    let (prefix, rest) = PARAMETERS.split_once("<AnimationList>").ok_or("list")?;
-    let (_, suffix) = rest.split_once("</AnimationList>").ok_or("end")?;
+    let (prefix, contents) = PARAMETERS.split_once("<AnimationList>").ok_or("list")?;
+    let (_, suffix) = contents.split_once("</AnimationList>").ok_or("end")?;
     let scope = r##"<Animation Name="#Filepath" Path="Data/Animations/Actor/poses"/>"##;
     let relative = r#"<Animation name="ready" path="test_aimposes.aim"/>"#;
     let reset = r##"<Animation name="#filepath"/>"##;
