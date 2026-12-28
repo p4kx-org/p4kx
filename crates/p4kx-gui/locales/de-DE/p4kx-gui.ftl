@@ -1000,6 +1000,10 @@ model-animations = Animationen
 model-bind-pose = Ausgangspose
 model-aim-yaw = Gier (+links)
 model-aim-pitch = Nick (+unten)
+model-aim-track = Ziel verfolgen
+model-aim-move = Bewegen
+model-aim-end = Endpunkt
+model-aim-failed = AIM für diesen Clip nicht verfügbar.
 model-export-aim = Angezeigte AIM-Pose schreiben
 
 

@@ -110,6 +110,25 @@ pub(super) fn read(
         && let Ok(library) = AimLibrary::from_archive(paths, path, skeleton.bones())
     {
         animated.aims = library.into_poses();
+        if !animated.aims.is_empty()
+            && animated.movers.is_empty()
+            && animated.count == AnimationCount::Counted(0)
+            && let Some(variant) = p4kx_assembly::BodyVariant::ALL.into_iter().find(|variant| {
+                path.replace('\\', "/")
+                    .eq_ignore_ascii_case(&format!("Data/{}", variant.skeleton()))
+            })
+        {
+            match p4kx_extraction::AnimationSet::aim_bases(
+                paths,
+                &variant.animation_folders(),
+                PREVIEW_ANIMATION_BOUNDS,
+                stop,
+            ) {
+                Ok(clips) => animated.movers = movers(skeleton, clips),
+                Err(ConversionError::Cancelled) => return None,
+                Err(_) => animated.count = AnimationCount::Unread,
+            }
+        }
     }
     (!stop.is_cancelled()).then_some(animated)
 }

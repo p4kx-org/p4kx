@@ -322,3 +322,19 @@ fn a_device_without_skinning_explains_the_missing_standalone_preview() -> TestRe
     assert!(window.harness.state_mut().viewer_playback_mut().is_none());
     Ok(())
 }
+
+#[test]
+fn aim_target_controls_render_beside_timed_playback() -> TestResult {
+    let Some(mut window) = window_at(Language::German, crate::model_aim::moving())? else {
+        return Ok(());
+    };
+    select(&mut window.harness, "actor.chr")?;
+    for label in ["walk", "test_aimposes.aim", "Ziel verfolgen", "Bewegen"] {
+        window.harness.get_by_label(label).click();
+        window.harness.run_steps(3);
+    }
+    let image = rendered(&mut window, "aim-tracking.png")?;
+    assert!(orange(&image, view_pixels(&window.harness)) > 8);
+    assert!(window.harness.query_by_label("Endpunkt").is_some());
+    Ok(())
+}

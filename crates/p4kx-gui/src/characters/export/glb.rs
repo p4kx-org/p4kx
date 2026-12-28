@@ -32,9 +32,17 @@ pub(super) fn publish(
         FileReceipt::for_staged_replacement(&request.file, Some(&protection), cancel.clone())
             .map_err(|error| uncommitted_error(request, cancel, error))?;
     let models = ArchiveModels::new(archive);
-    let animations = request
+    let baked = request
         .aim
-        .as_deref()
+        .as_ref()
+        .map(crate::viewer::AimExport::bake)
+        .transpose()
+        .map_err(|error| ConversionError::Write {
+            path: request.file.clone(),
+            source: io::Error::other(error),
+        })?;
+    let animations = baked
+        .as_ref()
         .map_or_else(CharacterAnimations::default, |clip| {
             request.armour.animate(std::slice::from_ref(clip), &models)
         });

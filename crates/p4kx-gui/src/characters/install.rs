@@ -48,6 +48,7 @@ impl CharactersTab {
     pub(super) fn install(&mut self, built: Built) {
         let Built {
             armour,
+            clips,
             aims,
             scene,
             spans,
@@ -74,7 +75,7 @@ impl CharactersTab {
         let skeleton_shown = self.playback.as_ref().is_some_and(Playback::shows_skeleton);
         self.playback = scene.skeleton().map(|skeleton| {
             let mut playback = Playback::new(Arc::clone(skeleton), Vec::new());
-            playback.set_animations(Vec::new(), aims);
+            playback.set_animations(clips, aims);
             playback
         });
         if let (true, Some(playback)) = (skeleton_shown, &mut self.playback) {

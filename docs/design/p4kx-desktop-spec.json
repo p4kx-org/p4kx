@@ -1019,7 +1019,7 @@
     "background": "surface-inset",
     "border": "color-gray-3",
     "playbackDecision": "D.46",
-    "directionalPose": "Model and Character AIM rows show the file name. Yaw and pitch sliders replace timing, with degree labels styled like the time and keyboard steps of one and ten degrees. Standalone skeletons open with bones visible. The GLB dialog includes the displayed pose by default with a separate checkbox.",
+    "directionalPose": "Model and Character AIM rows show the file name. With a timed clip, enable an AIM overlay by checkbox and show its controls one barHeight above timing. Otherwise the controls replace timing. Yaw and pitch use degree labels styled like the time and keyboard steps of one and ten degrees. Track target switches to XYZ sliders in metres with steps of 0.1 and 1. Move and Edit end control a linear segment over a clip. Show a primary ring and centre dot at the projected target, radius overlayGap and bone stroke width. Standalone skeletons open with bones visible. The GLB dialog includes the displayed pose by default with a separate checkbox.",
     "playbackBar": "below the view, overlayGap under it, barHeight high: btn-outline btn-xs Play or Pause, the time in 12 / 400 color-gray-1, the position slider, then the checkboxes Loop and Skeleton; models with a skeleton and no animation show the Skeleton checkbox alone",
     "animationList": "right of the view, overlayGap apart, animationListWidth wide: the eyebrow Animations in color-gray-2-text over a scroll list of radios, the first for the bind pose, rowHeight each",
     "skeletonOverlay": "one boneStroke line per bone from its parent in color-primary, over the model without depth test",

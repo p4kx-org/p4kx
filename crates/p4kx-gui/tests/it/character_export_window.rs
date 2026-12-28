@@ -338,3 +338,47 @@ fn aim_preview_follows_the_body_skeleton_into_the_character_glb() -> TestResult 
     assert_eq!(pose.channels().count(), 3);
     Ok(())
 }
+
+#[test]
+fn aim_overlay_finds_a_body_clip_and_bakes_it_on_the_character() -> TestResult {
+    let mut entries = crate::characters::entries();
+    entries.extend(p4kx_testkit::aim::male_entries());
+    entries.push(crate::model_aim::walk(
+        "Data/Animations/Characters/Human/male_v7/test/walk.caf",
+    ));
+    let mut window =
+        crate::characters::opened_sized(entries, Language::BritishEnglish, [1400.0, 900.0])?;
+    window
+        .1
+        .state_mut()
+        .model
+        .set_viewer_support(crate::headless::ready());
+    let playback = window
+        .1
+        .state_mut()
+        .model
+        .characters_mut()
+        .playback_mut()
+        .ok_or("body")?;
+    let at = playback
+        .animations()
+        .iter()
+        .position(|clip| clip.name == "walk")
+        .ok_or("walk")?;
+    playback.select(Some(at));
+    playback.select(Some(playback.animations().len()));
+    assert!(playback.is_playing());
+    playback.apply(p4kx_gui::Control::Target([0.0, 1.0, 0.0], None));
+    let file = window.0.path().join("layer.glb");
+    assert!(start(&mut window, &file)?);
+    ended(&mut window)?;
+    let glb = check_glb(&fs::read(file)?)?;
+    let mixed = glb.document.animations().next().ok_or("combined")?;
+    assert_eq!(mixed.name(), Some("walk + test_aimposes"));
+    assert!(
+        mixed
+            .channels()
+            .any(|channel| channel.sampler().input().count() == 31)
+    );
+    Ok(())
+}

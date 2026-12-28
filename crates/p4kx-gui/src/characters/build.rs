@@ -37,6 +37,7 @@ pub(super) struct Request {
 pub(super) struct Built {
     pub(super) armour: Armour,
     pub(super) scene: Scene,
+    pub(super) clips: Vec<p4kx_extraction::model::Animation>,
     pub(super) aims: Vec<p4kx_extraction::model::AimPose>,
     pub(super) spans: Vec<Option<MorphSpan>>,
     pub(super) replaced: Vec<Replaced>,
@@ -249,10 +250,28 @@ fn finish(
     if index.watch().check().is_err() {
         return Ended::Failed(ModelExportFailure::ArchiveChanged);
     }
+    let mut clips = Vec::new();
+    if !aims.is_empty() {
+        match models.aim_bases(armour.variant(), crate::PREVIEW_ANIMATION_BOUNDS, cancel) {
+            Ok(found) => clips = found,
+            Err(p4kx_extraction::ConversionError::Cancelled) => return Ended::Cancelled,
+            Err(error) => return Ended::Failed(failure_of(index, &error)),
+        }
+        let bones = &armour.skeleton().bones;
+        clips.retain(|clip| {
+            clip.track_binding_indices(bones)
+                .iter()
+                .any(Option::is_some)
+        });
+        if index.watch().check().is_err() {
+            return Ended::Failed(ModelExportFailure::ArchiveChanged);
+        }
+    }
     match Scene::from_armour(&armour) {
         Ok((scene, spans)) => Ended::Built(Box::new(Built {
             armour,
             scene,
+            clips,
             aims,
             spans,
             replaced,

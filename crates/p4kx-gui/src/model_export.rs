@@ -4,10 +4,8 @@
 mod job;
 mod summary;
 
+use crate::viewer::AimExport;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use p4kx_extraction::model::Animation;
 
 use p4kx_extraction::{AnimationChoice, WriteProtectionError};
 use p4kx_settings::{ModelExportSettings, ModelMaterials};
@@ -31,21 +29,18 @@ pub const MODEL_TEXTURE_MIPS: [u32; 4] = [0, 1, 2, 3];
 
 #[derive(Debug, Clone)]
 pub(crate) struct SelectedAim {
-    clip: Arc<Animation>,
+    clip: AimExport,
     pub(crate) write: bool,
 }
 
 impl SelectedAim {
     pub(crate) fn capture(playback: &crate::Playback) -> Option<Self> {
-        let (_, clip) = playback.sampled_aim()?;
-        Some(Self {
-            clip: Arc::clone(clip),
-            write: true,
-        })
+        let clip = playback.aim_export()?;
+        Some(Self { clip, write: true })
     }
 
-    pub(crate) fn chosen(&self) -> Option<Arc<Animation>> {
-        self.write.then(|| Arc::clone(&self.clip))
+    pub(crate) fn chosen(&self) -> Option<AimExport> {
+        self.write.then(|| self.clip.clone())
     }
 }
 

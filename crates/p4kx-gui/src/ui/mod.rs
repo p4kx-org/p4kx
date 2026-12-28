@@ -4,6 +4,7 @@
 //! The egui code that draws a [`Model`] and turns clicks into changes of it.
 
 mod about;
+mod aim_controls;
 mod archive_change;
 mod archive_issues;
 mod archive_key;

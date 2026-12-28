@@ -446,8 +446,15 @@ verstellbar, mindestens aber `panelMinHeight` (285: die Ansicht behält ihre 96 
 jedem Tab, das Wechseln zwischen „Modell" und „Info" lässt das Panel stehen. Die Liste der Animationen zeigt bei dieser Höhe etwa drei Zeilen und rollt.
 
 Bei einem reinen Skelett ist „Skelett" anfangs an. In der Modell- und Charakteransicht
-stehen registrierte AIM-Posen mit Dateiendung in der Animationsliste. Für die ausgewählte
-Pose ersetzen zwei gleich breite Winkelregler die Zeitsteuerung. „Gier (+links)" und
+stehen registrierte AIM-Posen mit Dateiendung in der Animationsliste. Ohne Basisclip
+ersetzen zwei gleich breite Winkelregler die Zeitsteuerung. Bei einem ausgewählten Clip
+schaltet ein Kontrollkästchen an der Pose die Überlagerung ein und aus. Die Regler
+stehen dann in einer zusätzlichen Zeile (`barHeight`) über der Zeitsteuerung.
+„Ziel verfolgen" wechselt bei geeigneten Skeletten zu drei gleich breiten Reglern
+für X, Y und Z von −10 bis 10 m (Schritte 0,1 m und 1 m). „Bewegen" aktiviert beim
+Clip einen linearen Zielpfad. „Endpunkt" wechselt zwischen Start und Ende.
+Ein Ring mit Mittelpunkt in der Primärfarbe markiert das Ziel in der 3D-Ansicht
+(Radius `overlayGap`, Strich wie beim Skelett). „Gier (+links)" und
 „Nick (+unten)" zeigen den Winkel in Grad in Schriftgröße und Farbe der Zeitanzeige.
 Pfeiltasten ändern den Wert um ein Grad, Bild auf und ab um zehn Grad. Rechts bleibt
 „Skelett". Der GLB-Dialog bietet „Angezeigte AIM-Pose schreiben" als eigenes, anfangs
