@@ -94,7 +94,7 @@ pub(crate) enum ModelAction {
 /// A named directional blend sampled relative to neutral aim.
 #[derive(Debug, Args)]
 pub(crate) struct AimArgs {
-    /// Include a registered AIM pose as a single-key animation on the bind pose.
+    /// Include a registered AIM pose, sampled on the bind pose by default.
     /// Use a stem or path. Requires sibling .chrparams and DirectionalBlends.img.
     #[arg(long, value_name = "NAME")]
     aim: Option<String>,
@@ -114,12 +114,49 @@ pub(crate) struct AimArgs {
         value_name = "DEGREES"
     )]
     aim_pitch: Option<f32>,
+    /// Add a combined clip using exactly one selected timed animation as the base.
+    #[arg(long, requires = "aim")]
+    aim_overlay: bool,
+    /// Track a point in model metres (X right, Y forward, Z up).
+    #[arg(
+        long,
+        requires = "aim",
+        conflicts_with_all = ["aim_yaw", "aim_pitch"],
+        value_name = "X,Y,Z",
+        allow_hyphen_values = true,
+        value_parser = point
+    )]
+    aim_target: Option<[f32; 3]>,
+    /// Move the target linearly to this point over the base clip.
+    #[arg(
+        long,
+        requires_all = ["aim_target", "aim_overlay"],
+        value_name = "X,Y,Z",
+        allow_hyphen_values = true,
+        value_parser = point
+    )]
+    aim_target_end: Option<[f32; 3]>,
+}
+
+fn point(value: &str) -> Result<[f32; 3], &'static str> {
+    const ERROR: &str = "expected three finite coordinates X,Y,Z";
+    let mut parts = value.split(',');
+    let mut result = [0.0; 3];
+    for coordinate in &mut result {
+        *coordinate = parts
+            .next()
+            .and_then(|part| part.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .ok_or(ERROR)?;
+    }
+    if parts.next().is_some() {
+        return Err(ERROR);
+    }
+    Ok(result)
 }
 
 impl AimArgs {
-    pub(crate) fn selection(
-        &self,
-    ) -> anyhow::Result<Option<(&str, p4kx_extraction::model::AimDirection)>> {
+    pub(crate) fn selection(&self) -> anyhow::Result<Option<(&str, p4kx_extraction::AimRequest)>> {
         let Some(name) = self.aim.as_deref() else {
             return Ok(None);
         };
@@ -128,7 +165,19 @@ impl AimArgs {
             self.aim_pitch.unwrap_or_default(),
         )
         .ok_or(p4kx_extraction::AimSelectionError::Angles)?;
-        Ok(Some((name, direction)))
+        let motion = self.aim_target.map_or(
+            p4kx_extraction::model::AimMotion::Angles(direction),
+            |start| p4kx_extraction::model::AimMotion::Target {
+                start,
+                end: self.aim_target_end,
+            },
+        );
+        let request = if self.aim_overlay {
+            p4kx_extraction::AimRequest::Overlay(motion)
+        } else {
+            p4kx_extraction::AimRequest::Still(motion)
+        };
+        Ok(Some((name, request)))
     }
 }
 

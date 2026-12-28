@@ -1000,6 +1000,10 @@ model-animations = Animations
 model-bind-pose = Bind pose
 model-aim-yaw = Yaw (+left)
 model-aim-pitch = Pitch (+down)
+model-aim-track = Track target
+model-aim-move = Move
+model-aim-end = Edit end
+model-aim-failed = Cannot apply AIM to this clip.
 model-export-aim = Include the displayed AIM pose
 
 

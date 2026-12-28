@@ -71,11 +71,19 @@ pub enum ModelText {
     Yaw,
     /// Vertical direction in neutral aim space.
     Pitch,
+    /// Enables aiming at a model-space point.
+    TrackTarget,
+    /// Moves a target over the clip.
+    MoveTarget,
+    /// Chooses the endpoint to edit.
+    EndPoint,
+    /// Reports an unusable overlay.
+    AimFailed,
 }
 
 impl ModelText {
     /// Every text of the 3D viewer.
-    pub(crate) const ALL: [Self; 32] = [
+    pub(crate) const ALL: [Self; 36] = [
         Self::Tab,
         Self::Reset,
         Self::Hint,
@@ -108,6 +116,10 @@ impl ModelText {
         Self::BindPose,
         Self::Yaw,
         Self::Pitch,
+        Self::TrackTarget,
+        Self::MoveTarget,
+        Self::EndPoint,
+        Self::AimFailed,
     ];
 
     /// Returns the Fluent message id.
@@ -145,6 +157,10 @@ impl ModelText {
             Self::Animations => "model-animations",
             Self::Yaw => "model-aim-yaw",
             Self::Pitch => "model-aim-pitch",
+            Self::TrackTarget => "model-aim-track",
+            Self::MoveTarget => "model-aim-move",
+            Self::EndPoint => "model-aim-end",
+            Self::AimFailed => "model-aim-failed",
             Self::BindPose => "model-bind-pose",
         }
     }

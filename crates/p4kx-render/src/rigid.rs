@@ -12,12 +12,6 @@ pub(super) const IDENTITY_MATRIX: Flat = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
-const NEARLY_PARALLEL: f32 = 0.9995;
-
-fn dot4(a: Quaternion, b: Quaternion) -> f32 {
-    a[0].mul_add(b[0], a[1].mul_add(b[1], a[2].mul_add(b[2], a[3] * b[3])))
-}
-
 /// Returns the Hamilton product `a · b`: `b` turns first, then `a`.
 pub(super) fn multiply(a: Quaternion, b: Quaternion) -> Quaternion {
     let [ax, ay, az, aw] = a;
@@ -49,55 +43,14 @@ pub(super) fn rotate(q: Quaternion, vector: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-fn normalised(q: Quaternion) -> Quaternion {
-    let length = dot4(q, q).sqrt();
-    if length.is_finite() && length > f32::EPSILON {
-        q.map(|value| value / length)
-    } else {
-        BoneTransform::IDENTITY.rotation
-    }
-}
-
-/// Returns the rotation `fraction` of the way from `a` to `b`, both unit quaternions in one
-/// hemisphere, along the shorter arc.
-pub(super) fn slerp(a: Quaternion, b: Quaternion, fraction: f32) -> Quaternion {
-    let cosine = dot4(a, b);
-    let (b, cosine) = if cosine < 0.0 {
-        (b.map(|value| -value), -cosine)
-    } else {
-        (b, cosine)
-    };
-    let (from, to) = if cosine > NEARLY_PARALLEL {
-        (1.0 - fraction, fraction)
-    } else {
-        let angle = cosine.clamp(-1.0, 1.0).acos();
-        let sine = angle.sin();
-        (
-            ((1.0 - fraction) * angle).sin() / sine,
-            (fraction * angle).sin() / sine,
-        )
-    };
-    normalised(std::array::from_fn(|axis| {
-        let first = a.get(axis).copied().unwrap_or(0.0);
-        let second = b.get(axis).copied().unwrap_or(0.0);
-        from.mul_add(first, to * second)
-    }))
-}
-
-/// Returns the point `fraction` of the way from `a` to `b`.
-pub(super) fn lerp(a: [f32; 3], b: [f32; 3], fraction: f32) -> [f32; 3] {
-    std::array::from_fn(|axis| {
-        let first = a.get(axis).copied().unwrap_or(0.0);
-        let second = b.get(axis).copied().unwrap_or(0.0);
-        (second - first).mul_add(fraction, first)
-    })
-}
-
 /// Returns the transform that applies `child` first and then `parent`.
 pub(super) fn compose(parent: &BoneTransform, child: &BoneTransform) -> BoneTransform {
     let moved = rotate(parent.rotation, child.translation);
     BoneTransform {
-        rotation: normalised(multiply(parent.rotation, child.rotation)),
+        rotation: p4kx_extraction::model::normalised_rotation(multiply(
+            parent.rotation,
+            child.rotation,
+        )),
         translation: std::array::from_fn(|axis| {
             moved.get(axis).copied().unwrap_or(0.0)
                 + parent.translation.get(axis).copied().unwrap_or(0.0)
@@ -146,7 +99,8 @@ pub(super) fn matrix(transform: &BoneTransform) -> Flat {
 mod tests {
     use p4kx_extraction::model::BoneTransform;
 
-    use super::{compose, inverse, matrix, multiply, rotate, slerp};
+    use super::{compose, inverse, matrix, multiply, rotate};
+    use p4kx_extraction::model::slerp;
 
     const QUARTER_Z: [f32; 4] = [0.0, 0.0, 0.707_106_77, 0.707_106_77];
 

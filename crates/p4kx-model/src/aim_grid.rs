@@ -5,6 +5,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI};
 
 const COLUMNS: usize = 17;
 const ROWS: usize = 9;
+pub(crate) const MAX_POSES: usize = 21;
 const CELL_BYTES: usize = 12;
 const SCALE: f32 = 8192.0;
 const EDGE: f32 = 0.01;
@@ -69,15 +70,20 @@ impl Grid {
             .map(Self)
     }
 
-    pub(crate) fn weights(&self, direction: AimDirection, count: usize) -> Option<Vec<f32>> {
+    pub(crate) fn weights(
+        &self,
+        direction: AimDirection,
+        count: usize,
+    ) -> Option<[f32; MAX_POSES]> {
         let (x, u) = coordinate(direction.yaw, PI);
         let (y, v) = coordinate(direction.pitch, FRAC_PI_2);
-        let mut weights = vec![0.0; count];
+        let mut weights = [0.0; MAX_POSES];
+        let slots = weights.get_mut(..count)?;
         for (row, vertical) in [(y, 1.0 - v), (y + 1, v)] {
             for (column, horizontal) in [(x, 1.0 - u), (x + 1, u)] {
                 let cell = self.0.get(row * COLUMNS + column)?;
                 for (index, weight) in cell.indices.into_iter().zip(cell.weights) {
-                    let slot = weights.get_mut(usize::from(index))?;
+                    let slot = slots.get_mut(usize::from(index))?;
                     *slot = (vertical * horizontal).mul_add(weight, *slot);
                 }
             }

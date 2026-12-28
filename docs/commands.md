@@ -929,9 +929,15 @@ See the [command matrix](cli-json.md#values-only-queries) and
   (`.skin`) is written with its skeleton and bone weights as a glTF skin (up to eight bones per
   vertex, `JOINTS_0`/`WEIGHTS_0` and `_1`), a `.chr` skeleton file as bone nodes. Both also take a
   model file on disk with its companions next to it, which has no textures to read.
-  `model glb`, `armour glb` and `chf glb` accept `--aim <name>` to add one static pose.
+  `model glb`, `armour glb` and `chf glb` accept `--aim <name>` to sample a directional pose.
   Give `--aim-yaw <degrees>` (−180 to 180, positive left) and `--aim-pitch <degrees>`
-  (−90 to 90, positive down). Both default to zero. A loose model needs its sibling
+  (−90 to 90, positive down). Both default to zero. Alternatively use `--aim-target X,Y,Z`
+  in model metres (X right, Y forward, Z up). The default output is a static pose.
+  Add `--aim-overlay` with exactly one matching, non-additive timed clip selected by
+  `--anim` to include a combined clip alongside the original. With an overlay,
+  `--aim-target-end X,Y,Z` moves the point linearly from `--aim-target` over the clip.
+  Use `--aim-target=-2,4,1` for a negative first coordinate.
+  A loose model needs its sibling
   `.chrparams` and `Animations/DirectionalBlends.img` under the same Data root, or
   `DirectionalBlends.img` beside the model outside a Data tree.
   See [Directional poses](model-animations.md#directional-poses) for selection and sampling.

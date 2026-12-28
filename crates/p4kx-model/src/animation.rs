@@ -92,9 +92,12 @@ impl Animation {
     /// key if that is later, over the frame rate.
     #[must_use]
     pub fn duration_seconds(&self) -> f32 {
+        self.seconds(self.last_frame())
+    }
+
+    pub(crate) fn last_frame(&self) -> u32 {
         let last = self.tracks.iter().map(Track::last_frame).max().unwrap_or(0);
-        let frames = self.end_frame.max(u32::from(last));
-        self.seconds(frames)
+        self.end_frame.max(u32::from(last))
     }
 
     /// Returns the time of `frame` in seconds.

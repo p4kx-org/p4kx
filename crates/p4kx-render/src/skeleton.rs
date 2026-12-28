@@ -3,9 +3,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use p4kx_extraction::model::{Animation, Bone, BoneTransform, Keys, Track, chained_world_poses};
+use p4kx_extraction::model::{Animation, Bone, BoneTransform, chained_world_poses};
 
-use super::rigid::{Flat, IDENTITY_MATRIX, compose, inverse, lerp, matrix, slerp};
+use super::rigid::{Flat, IDENTITY_MATRIX, compose, inverse, matrix};
 
 /// The most bones of a skeleton the viewer takes; a model with more is shown without its skeleton.
 pub const MAX_SKELETON_BONES: usize = 4096;
@@ -160,6 +160,17 @@ impl Skeleton {
         world: &mut Vec<BoneTransform>,
         pose: &mut Pose,
     ) {
+        self.evaluate_layered(clip, None, world, pose);
+    }
+
+    /// Samples the base clip and then replaces only channels supplied by the overlay.
+    pub fn evaluate_layered(
+        &self,
+        clip: Option<Sample<'_>>,
+        overlay: Option<Sample<'_>>,
+        world: &mut Vec<BoneTransform>,
+        pose: &mut Pose,
+    ) {
         world.resize(self.bones.len(), BoneTransform::IDENTITY);
         pose.update(|matrices| {
             for &at in &self.order {
@@ -167,13 +178,14 @@ impl Skeleton {
                 let Some(bone) = self.bones.get(at) else {
                     continue;
                 };
-                let track = clip.and_then(|clip| {
-                    let index = clip.bindings.get(at).copied().flatten()?;
-                    Some((clip.animation.tracks.get(index as usize)?, clip.frame))
-                });
-                let local = track.map_or(bone.relative, |(track, frame)| {
-                    local_pose(bone, track, frame)
-                });
+                let mut local = bone.relative;
+                for sample in [clip, overlay].into_iter().flatten() {
+                    if let Some(&Some(index)) = sample.bindings.get(at)
+                        && let Some(track) = sample.animation.tracks.get(index as usize)
+                    {
+                        local = track.sample(sample.frame, local);
+                    }
+                }
                 let placed = bone
                     .parent
                     .and_then(|parent| world.get(parent))
@@ -191,41 +203,6 @@ impl Skeleton {
             }
         });
     }
-}
-
-fn local_pose(bone: &Bone, track: &Track, frame: f32) -> BoneTransform {
-    BoneTransform {
-        rotation: track
-            .rotations
-            .as_ref()
-            .and_then(|keys| sample(keys, frame, |a, b, t| slerp(*a, *b, t)))
-            .unwrap_or(bone.relative.rotation),
-        translation: track
-            .translations
-            .as_ref()
-            .and_then(|keys| sample(keys, frame, |a, b, t| lerp(*a, *b, t)))
-            .unwrap_or(bone.relative.translation),
-    }
-}
-
-/// Returns the value of `keys` at `frame`: the first before the first key, the last after the
-/// last, and `mix` between the neighbours otherwise.
-fn sample<T: Copy>(keys: &Keys<T>, frame: f32, mix: impl Fn(&T, &T, f32) -> T) -> Option<T> {
-    let (&last_frame, &last) = keys.frames.last().zip(keys.values.last())?;
-    let (&first_frame, &first) = keys.frames.first().zip(keys.values.first())?;
-    if frame <= f32::from(first_frame) {
-        return Some(first);
-    }
-    if frame >= f32::from(last_frame) {
-        return Some(last);
-    }
-    let upper = keys.frames.partition_point(|&at| f32::from(at) <= frame);
-    let before = upper.checked_sub(1)?;
-    let (from, to) = (keys.values.get(before)?, keys.values.get(upper)?);
-    let start = f32::from(*keys.frames.get(before)?);
-    let end = f32::from(*keys.frames.get(upper)?);
-    let fraction = ((frame - start) / (end - start).max(f32::EPSILON)).clamp(0.0, 1.0);
-    Some(mix(from, to, fraction))
 }
 
 fn parent_first(bones: &[Bone]) -> Option<Vec<u32>> {

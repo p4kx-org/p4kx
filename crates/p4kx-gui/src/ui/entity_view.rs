@@ -132,6 +132,7 @@ fn viewport(
         (texts, &describe),
         (pick, &camera),
         (Look::default(), reserve),
+        None,
     );
     let row = |rect| {
         UiBuilder::new()

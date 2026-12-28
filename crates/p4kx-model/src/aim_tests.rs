@@ -191,3 +191,177 @@ fn a_controller_shared_with_an_unlisted_bone_is_ambiguous() {
     helper.name = "helper".to_owned();
     assert!(AimDefinition::read(PARAMETERS.as_bytes(), &[root, helper, tip]).is_none());
 }
+
+fn walking() -> crate::Animation {
+    let moving = |id, from, to| crate::Track {
+        controller_id: id,
+        rotations: None,
+        translations: Some(crate::Keys {
+            frames: vec![0, 2],
+            values: vec![from, to],
+        }),
+    };
+    crate::Animation {
+        name: "walk".to_owned(),
+        path: "walk.caf".to_owned(),
+        frames_per_second: 30,
+        end_frame: 2,
+        additive: false,
+        tracks: vec![
+            moving(1, [0.0; 3], [std::f32::consts::SQRT_2 - 1.0, 0.0, 0.0]),
+            moving(2, [8.0, 1.0, 0.0], [10.0, 1.0, 0.0]),
+            moving(3, [0.0; 3], [0.0, 0.0, 1.0]),
+        ],
+    }
+}
+
+#[test]
+fn aim_tracking_follows_the_animated_origin_and_keeps_unaffected_channels() -> TestResult {
+    let definition = AimDefinition::read(PARAMETERS.as_bytes(), &bones()).ok_or("parameters")?;
+    let poses = definition.poses(&image()).ok_or("image")?;
+    let pose = poses.first().ok_or("pose")?;
+    let walk = walking();
+    let motion = crate::AimMotion::Target {
+        start: [0.0, 1.0, 0.0],
+        end: None,
+    };
+    let baked = pose.bake(Some(&walk), motion)?;
+    assert!((baked.duration_seconds() - walk.duration_seconds()).abs() < 1e-6);
+    let [root, tip, other] = baked.tracks.as_slice() else {
+        return Err("tracks".into());
+    };
+    let [original, _, untouched] = walk.tracks.as_slice() else {
+        return Err("input".into());
+    };
+    assert_eq!(root.translations, original.translations);
+    assert_eq!(other, untouched);
+    let keys = tip.translations.as_ref().ok_or("tip")?;
+    assert_eq!(keys.frames, [0, 1, 2]);
+    let [first, _, last] = keys.values.as_slice() else {
+        return Err("frames".into());
+    };
+    let [initial, ..] = first;
+    let [final_x, ..] = last;
+    assert!(
+        (initial - 9.0).abs() < 1e-5 && (final_x - 12.0).abs() < 1e-5,
+        "{keys:?}"
+    );
+    let mut preview = crate::AimFrame::new(pose, Some(&walk))?;
+    for (&frame, expected) in keys.frames.iter().zip(&keys.values) {
+        preview.update(pose, Some(&walk), motion, f32::from(frame))?;
+        let clip = preview.sample().1;
+        let shown = clip
+            .tracks
+            .last()
+            .and_then(|track| track.translations.as_ref())
+            .and_then(|channel| channel.values.first());
+        assert_eq!(shown, Some(expected));
+    }
+    Ok(())
+}
+
+#[test]
+fn aim_target_uses_the_neutral_overrides_and_animated_parent_rotation() -> TestResult {
+    let [root, mut tip] = bones();
+    tip.parent = Some(0);
+    let params = PARAMETERS.replace("ParameterJoint=\"root\"", "ParameterJoint=\"tip\"");
+    let definition = AimDefinition::read(params.as_bytes(), &[root, tip]).ok_or("parameters")?;
+    let poses = definition.poses(&image()).ok_or("image")?;
+    let pose = poses.first().ok_or("pose")?;
+    let mut walk = walking();
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let [base, child, _] = walk.tracks.as_mut_slice() else {
+        return Err("input".into());
+    };
+    base.rotations = Some(crate::Keys {
+        frames: vec![0],
+        values: vec![[0.0, 0.0, half, half]],
+    });
+    child.rotations = Some(crate::Keys {
+        frames: vec![0],
+        values: vec![[1.0, 0.0, 0.0, 0.0]],
+    });
+    let mut frame = crate::AimFrame::new(pose, Some(&walk))?;
+    let motion = crate::AimMotion::Target {
+        start: [-1.0, 0.0, 0.0],
+        end: Some([1.0, 0.0, -1.0]),
+    };
+    frame.update(pose, Some(&walk), motion, 0.0)?;
+    let [yaw, pitch] = frame.sample().0.degrees();
+    assert!(yaw.abs() < 1e-4 && pitch.abs() < 1e-4);
+    frame.update(pose, Some(&walk), motion, 1.0)?;
+    let [yaw, pitch] = frame.sample().0.degrees();
+    assert!(
+        yaw.abs() < 1e-4 && (pitch - 67.5).abs() < 1e-4,
+        "{yaw}, {pitch}"
+    );
+    Ok(())
+}
+
+#[test]
+fn aim_bakes_reject_unusable_motion_before_allocating_channels() -> TestResult {
+    let definition = AimDefinition::read(PARAMETERS.as_bytes(), &bones()).ok_or("parameters")?;
+    let poses = definition.poses(&image()).ok_or("image")?;
+    let pose = poses.first().ok_or("pose")?;
+    let mut walk = walking();
+    let motion = crate::AimMotion::Angles(AimDirection::default());
+    let mut unrelated = walking();
+    unrelated.tracks.retain(|track| track.controller_id == 3);
+    assert_eq!(
+        pose.bake(Some(&unrelated), motion),
+        Err(crate::AimError::Base)
+    );
+    walk.additive = true;
+    assert_eq!(pose.bake(Some(&walk), motion), Err(crate::AimError::Base));
+    walk.additive = false;
+    walk.end_frame = u32::MAX;
+    assert_eq!(pose.bake(Some(&walk), motion), Err(crate::AimError::Limit));
+    let missing = PARAMETERS.replace("StartJoint=\"root\"", "StartJoint=\"unknown\"");
+    let other = AimDefinition::read(missing.as_bytes(), &bones()).ok_or("other")?;
+    let poses = other.poses(&image()).ok_or("image")?;
+    let other = poses.first().ok_or("other pose")?;
+    let target = crate::AimMotion::Target {
+        start: [0.0; 3],
+        end: None,
+    };
+    assert_eq!(other.bake(None, target), Err(crate::AimError::Target));
+    assert!(other.bake(None, motion).is_ok());
+    Ok(())
+}
+
+#[test]
+fn aim_tracking_uses_the_grid_orientation_and_resolves_poles() -> TestResult {
+    let definition = AimDefinition::read(PARAMETERS.as_bytes(), &bones()).ok_or("parameters")?;
+    let mut bytes = image();
+    let at = bytes
+        .windows(PATH.len())
+        .position(|field| field == PATH.as_bytes())
+        .ok_or("path")?
+        + 288;
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let correction = [0.0, half, 0.0, half].map(f32::to_le_bytes);
+    bytes
+        .get_mut(at..at + 16)
+        .ok_or("correction")?
+        .copy_from_slice(correction.as_flattened());
+    let poses = definition.poses(&bytes).ok_or("image")?;
+    let pose = poses.first().ok_or("pose")?;
+    let mut frame = crate::AimFrame::new(pose, None)?;
+    for (point, expected) in [
+        ([2.0, 4.0, 5.0], [45.0, 0.0]),
+        ([2.0, 3.0, 4.0], [0.0, 0.0]),
+        ([3.0, 3.0, 4.0], [0.0, -90.0]),
+    ] {
+        let motion = crate::AimMotion::Target {
+            start: point,
+            end: None,
+        };
+        frame.update(pose, None, motion, 0.0)?;
+        let (direction, preview) = frame.sample();
+        for (actual, wanted) in direction.degrees().into_iter().zip(expected) {
+            assert!((actual - wanted).abs() < 1e-4, "{direction:?} at {point:?}");
+        }
+        assert_eq!(preview.as_ref(), &pose.bake(None, motion)?);
+    }
+    Ok(())
+}

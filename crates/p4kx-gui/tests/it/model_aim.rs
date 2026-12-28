@@ -75,3 +75,89 @@ fn aim_preview_exports_the_selected_direction_without_timed_clips() -> TestResul
     }
     Ok(())
 }
+
+pub(crate) fn walk(path: &str) -> TestEntry {
+    let id = TestSkeleton::controller_id(0);
+    let clip = p4kx_testkit::TestAnimation::new("walk.caf", 30).track(
+        p4kx_testkit::TestTrack::new(id).positions(&[(0, [0.0; 3]), (30, [0.25, 0.0, 0.0])]),
+    );
+    TestEntry::zstd(path, clip.caf())
+}
+
+pub(crate) fn moving() -> Site {
+    let mut scene = site();
+    scene.entries.push(walk("Data/Objects/walk.caf"));
+    scene
+}
+
+#[test]
+fn aim_overlay_preserves_time_and_exports_the_complete_motion() -> TestResult {
+    let (folder, mut harness) =
+        opened_at(Language::BritishEnglish, ready(), moving(), |builder| {
+            builder
+        })?;
+    select(&mut harness, "actor.chr")?;
+    harness.get_by_label("walk").click();
+    harness.run_steps(3);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(3);
+    let playback = harness.state_mut().viewer_playback_mut().ok_or("clip")?;
+    playback.apply(Control::Seek(0.5));
+    for label in ["test_aimposes.aim", "Track target", "Move"] {
+        harness.get_by_label(label).click();
+        harness.run_steps(3);
+    }
+    for label in ["Play", "X", "Y", "Z", "Edit end"] {
+        assert!(harness.query_by_label(label).is_some(), "{label}");
+    }
+    let playback = harness.state_mut().viewer_playback_mut().ok_or("overlay")?;
+    assert!(!playback.is_playing());
+    assert!((playback.fraction() - 0.5).abs() < 1e-5);
+    let end = [1.25 - std::f32::consts::SQRT_2, 1.0, 0.0];
+    playback.apply(Control::Target([0.0, 1.0, 0.0], Some(end)));
+    let [midpoint, ..] = *playback
+        .sampled_aim()
+        .ok_or("preview")?
+        .1
+        .tracks
+        .last()
+        .and_then(|track| track.translations.as_ref())
+        .and_then(|keys| keys.values.first())
+        .ok_or("tip position")?;
+    let file = folder.path().join("aim-motion.glb");
+    assert!(start(&mut harness, &file)?);
+    let playback = harness.state_mut().viewer_playback_mut().ok_or("running")?;
+    playback.apply(Control::ClearAim);
+    assert!(playback.sampled_aim().is_none());
+    assert!((playback.fraction() - 0.5).abs() < 1e-5);
+    finished(&mut harness)?;
+    check_motion(&file, midpoint)
+}
+
+fn check_motion(file: &std::path::Path, midpoint: f32) -> TestResult {
+    let glb = check_glb(&std::fs::read(file)?)?;
+    let mixed = glb
+        .document
+        .animations()
+        .find(|clip| clip.name() == Some("walk + test_aimposes"))
+        .ok_or("combined")?;
+    let tip = mixed
+        .channels()
+        .find(|channel| {
+            channel.target().node().name() == Some("tip")
+                && glb.floats(&channel.sampler().output()).len() == 31 * 3
+        })
+        .ok_or("tip")?;
+    let times = glb.floats(&tip.sampler().input());
+    assert!(
+        (times.last().ok_or("time")? - 1.0).abs() < 1e-5,
+        "the exported clip spans one second"
+    );
+    let values = glb.floats(&tip.sampler().output());
+    // The signed grid adds one metre at zero yaw and two at 22.5 degrees.
+    for (offset, expected) in [(0, 1.0), (15 * 3, midpoint), (30 * 3, 2.0)] {
+        let actual = *values.get(offset).ok_or("sample")?;
+        assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+    }
+    Ok(())
+}

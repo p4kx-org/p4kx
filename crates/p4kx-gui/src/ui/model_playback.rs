@@ -6,11 +6,10 @@ use std::time::Duration;
 
 use egui::{Align, Galley, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use fluent_bundle::FluentValue;
-use p4kx_extraction::model::AimDirection;
 
 use super::audio_controls::clock;
-use super::model_view;
 use super::search::eyebrow;
+use super::{aim_controls, model_view};
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, ROW_HEIGHT, SLIDER_HIT_HEIGHT};
 use crate::theme::model_metrics::{
     MODEL_ANIMATIONS_WIDTH, MODEL_BAR_HEIGHT, MODEL_BONE_STROKE, MODEL_OVERLAY_GAP,
@@ -19,7 +18,7 @@ use crate::theme::palette;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::Look;
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::slider::{Shape, Steps, slider, slider_if};
+use crate::widgets::slider::{Shape, Steps, slider_if};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::toggle::{checkbox, checkbox_if, radio};
 use crate::{Camera, Control, Language, ModelText, Playback, Scene, Texts};
@@ -46,12 +45,31 @@ pub(super) fn view(
     playback: Option<&Playback>,
 ) -> ViewerAsk {
     let Some(playback) = playback else {
-        let camera = model_view::viewport(ui, texts, path, (scene, camera), (Look::default(), 0.0));
+        let camera = model_view::viewport(
+            ui,
+            texts,
+            path,
+            (scene, camera),
+            (Look::default(), 0.0),
+            None,
+        );
         return ViewerAsk {
             camera,
             control: None,
         };
     };
+    aim_controls::with_room(ui, playback, |ui| {
+        interactive(ui, texts, path, (scene, camera), playback)
+    })
+}
+
+fn interactive(
+    ui: &mut Ui,
+    texts: &Texts,
+    path: &str,
+    (scene, camera): (&Arc<Scene>, &Camera),
+    playback: &Playback,
+) -> ViewerAsk {
     let look = Look {
         pose: Some(Arc::clone(playback.pose())),
         bones: playback
@@ -71,19 +89,22 @@ pub(super) fn view(
         ui.spacing_mut().item_spacing = vec2(MODEL_OVERLAY_GAP, 0.0);
         let width = (total.x - side).max(1.0);
         ui.allocate_ui_with_layout(vec2(width, total.y), column, |ui| {
-            let reserve = MODEL_OVERLAY_GAP + MODEL_BAR_HEIGHT;
+            let layered = playback.can_play() && playback.selected_aim().is_some();
+            let reserve = MODEL_OVERLAY_GAP
+                + if layered {
+                    2.0 * MODEL_BAR_HEIGHT
+                } else {
+                    MODEL_BAR_HEIGHT
+                };
             let below = ui
                 .max_rect()
                 .with_min_y(ui.max_rect().bottom() - MODEL_BAR_HEIGHT);
-            ask.camera = model_view::viewport(ui, texts, path, (scene, camera), (look, reserve));
-            ask.control = ui
-                .scope_builder(
-                    UiBuilder::new()
-                        .max_rect(below)
-                        .layout(Layout::left_to_right(Align::Center)),
-                    |ui| bar(ui, texts, playback),
-                )
-                .inner;
+            let target = playback
+                .aim_motion()
+                .and_then(|motion| motion.target(playback.fraction()));
+            ask.camera =
+                model_view::viewport(ui, texts, path, (scene, camera), (look, reserve), target);
+            ask.control = controls(ui, texts, playback, below, layered);
         });
         if listed {
             ui.allocate_ui_with_layout(vec2(MODEL_ANIMATIONS_WIDTH, total.y), column, |ui| {
@@ -92,6 +113,35 @@ pub(super) fn view(
         }
     });
     ask
+}
+
+fn controls(
+    ui: &mut Ui,
+    texts: &Texts,
+    playback: &Playback,
+    below: egui::Rect,
+    layered: bool,
+) -> Option<Control> {
+    let control = if layered {
+        let row = below.translate(vec2(0.0, -MODEL_BAR_HEIGHT));
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| aim_controls::show(ui, texts, playback),
+        )
+        .inner
+    } else {
+        None
+    };
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(below)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| bar(ui, texts, playback),
+    )
+    .inner
+    .or(control)
 }
 
 #[derive(Clone)]
@@ -131,7 +181,7 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
 /// the model has animations, play or pause, the time, the position slider and the loop checkbox.
 pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     let labels = labels(ui, texts);
-    let aim = playback.sampled_aim().map(|(direction, _)| direction);
+    let aim = playback.selected_aim().filter(|_| !playback.can_play());
     let timing = (playback.choices() > 0 && aim.is_none()).then(|| time(ui, texts, playback));
     let mut control = None;
     ui.horizontal(|ui| {
@@ -156,8 +206,13 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
             if checkbox(ui, &mut shown, &labels.skeleton).changed() {
                 control = Some(Control::Skeleton(shown));
             }
-            if let Some(direction) = aim {
-                control = aim_controls(ui, texts, direction).or(control);
+            if aim.is_some() {
+                control = ui
+                    .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        aim_controls::show(ui, texts, playback)
+                    })
+                    .inner
+                    .or(control);
             } else if let Some((time, _)) = &timing {
                 let enabled = playback.can_play();
                 let mut looping = playback.is_looping();
@@ -181,50 +236,6 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
         });
     });
     control
-}
-
-fn aim_controls(ui: &mut Ui, texts: &Texts, direction: AimDirection) -> Option<Control> {
-    let [yaw, pitch] = direction.degrees();
-    let width = ((ui.available_width() - AUDIO_CONTROL_GAP) / 2.0).max(0.0);
-    let pitch_change = angle(ui, (texts, ModelText::Pitch), pitch, 90.0, width);
-    let yaw_change = angle(ui, (texts, ModelText::Yaw), yaw, 180.0, width);
-    if yaw_change.is_none() && pitch_change.is_none() {
-        return None;
-    }
-    AimDirection::new(yaw_change.unwrap_or(yaw), pitch_change.unwrap_or(pitch)).map(Control::Aim)
-}
-
-fn angle(
-    ui: &mut Ui,
-    (texts, axis): (&Texts, ModelText),
-    value: f32,
-    limit: f32,
-    width: f32,
-) -> Option<f32> {
-    let label = texts.get(axis);
-    let format = |value: f32| {
-        let angle = crate::format::decimal_pair(value, texts.language());
-        format!("{label} {angle}°")
-    };
-    let lay = |text| line(ui, plain(text, FS_XS, Weight::Regular), width);
-    let reserved = lay(format(-limit)).size().x.min(width / 2.0);
-    let value_text = format(value);
-    let galley = line(ui, plain(&value_text, FS_XS, Weight::Regular), reserved);
-    let span = limit * 2.0;
-    let steps = Steps {
-        step: 1.0 / span,
-        page: 10.0 / span,
-    };
-    let (_, chosen) = slider(
-        ui,
-        (&label, &value_text),
-        (value + limit) / span,
-        steps,
-        (width - reserved - AUDIO_CONTROL_GAP).max(0.0),
-    );
-    let (rect, _) = ui.allocate_exact_size(vec2(reserved, SLIDER_HIT_HEIGHT), Sense::hover());
-    paint_left(ui, rect, galley, palette::GRAY_1);
-    chosen.map(|fraction| (fraction.mul_add(span, -limit) * 100.0).round() / 100.0)
 }
 
 fn steps(duration: f32) -> Steps {
@@ -304,6 +315,9 @@ fn time(ui: &Ui, texts: &Texts, playback: &Playback) -> (Arc<Galley>, f32) {
 fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     let labels = labels(ui, texts);
     let mut control = None;
+    if playback.aim_failed() {
+        ui.colored_label(palette::DANGER_TEXT, texts.get(ModelText::AimFailed));
+    }
     let heading = line(ui, eyebrow(&labels.animations), ui.available_width());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), heading.size().y), Sense::hover());
@@ -318,8 +332,19 @@ fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
                 let animation = row.checked_sub(1);
                 let name = animation
                     .map_or_else(|| Some(labels.bind_pose.as_ref()), |at| playback.name(at));
-                let selected = playback.selected() == animation;
-                if radio(ui, selected, name.unwrap_or_default(), true).clicked() {
+                let text = name.unwrap_or_default();
+                if playback.can_play()
+                    && animation.is_some_and(|at| at >= playback.animations().len())
+                {
+                    let mut enabled = playback.selected_aim() == animation;
+                    if checkbox(ui, &mut enabled, text).changed() {
+                        control = Some(if enabled {
+                            Control::Select(animation)
+                        } else {
+                            Control::ClearAim
+                        });
+                    }
+                } else if radio(ui, playback.selected() == animation, text, true).clicked() {
                     control = Some(Control::Select(animation));
                 }
             }

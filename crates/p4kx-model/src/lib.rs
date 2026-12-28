@@ -171,10 +171,11 @@ mod soc_source_node;
 mod soc_tile_port;
 mod stat_obj_physics;
 mod streams;
+mod track_sample;
 mod transform;
 mod vector;
 
-pub use aim::{AimDirection, AimPose};
+pub use aim::{AimDirection, AimError, AimFrame, AimMotion, AimPose};
 pub use aim_definition::AimDefinition;
 pub use animation::{Animation, BoundTracks, Keys, Track};
 pub use animation_clip_coordinates::{
@@ -329,4 +330,5 @@ pub use soc_room_segment::{
 pub use soc_source_node::SocSourceValue;
 pub use soc_tile_port::{SocTileAttachment, SocTileItemPort, tile_attachment_point_suffix};
 pub use stat_obj_physics::{StatObjPhysics, StatObjPhysicsError, StatObjPhysicsSlot};
+pub use track_sample::{normalised as normalised_rotation, slerp};
 pub use transform::Transform;

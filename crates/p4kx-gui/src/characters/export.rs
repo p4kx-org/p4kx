@@ -37,7 +37,7 @@ pub(super) struct Request {
     pub(super) vertex_colours: bool,
     pub(super) origin: Origin,
     pub(super) animations: bool,
-    pub(super) aim: Option<Arc<p4kx_extraction::model::Animation>>,
+    pub(super) aim: Option<crate::viewer::AimExport>,
     #[cfg(feature = "test-hooks")]
     pub(super) pause: crate::hold::Pause,
 }

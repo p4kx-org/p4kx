@@ -97,8 +97,14 @@ the window stays responsive while it loads.
   fit, at its most detailed level, without materials. A model with bones can show its **Skeleton**,
   and its timed animations play with **Play**. A standalone skeleton opens with bones visible.
   Choose a registered `.aim` in the animation list to adjust **Yaw** and **Pitch** in degrees.
-  Positive values turn left and down. **Bind pose** clears the selection. **Export as GLB**
-  offers **Include the displayed AIM pose** to write a single-key animation at that direction.
+  Positive values turn left and down. To layer the pose over a movement, select a timed
+  clip first, then tick the box beside the `.aim`. Untick it to keep playing the original.
+  **Bind pose** clears both. For rigs with target references, choose **Track target**
+  and set X (right), Y (forward) and Z (up) in metres. A ring marks the point in the view.
+  During a clip, **Move** lets you set the destination with **Edit end** checked. Clear
+  **Edit end** to adjust the start. Seek through the clip to check the path.
+  In **Export as GLB**, **Include the displayed AIM pose** writes the whole combined
+  movement, even when paused. With no timed clip it writes a single-key animation.
   If the graphics device cannot display the skeleton, the viewer hides the playback controls
   and the GLB dialog omits the pose option. The mesh remains visible if one is present.
   Above the view a facts bar gives the
@@ -462,8 +468,10 @@ the character customiser, and the **Armour and clothing**: a Loadout (an outfit 
 Entity or an XML Loadout) and single pieces added to it. A piece takes the place of the Loadout's
 piece of the same item type. **Expressions** loads the facial expressions of the head, each with a
 strength slider. With a compatible skeleton, choose a directional `.aim` in the animation list
-and adjust **Yaw** and **Pitch** as in the Model tab. The GLB file option can include the
-displayed direction. The package keeps its separate animation folder selection.
+and adjust the angles or track a point as in the Model tab. Characters and standalone human
+skeletons without local clips can offer up to 64 timed clips sampled from the body's animation
+folders (up to 64 files and 64 MiB). Select one before enabling AIM to include the combined
+movement in the GLB. The package keeps its separate animation folder selection.
 
 **Export…** writes the Character as a GLB or a Blender package with the skeleton, the shape keys and
 the materials, with textures when you choose them and the animations of your choice (none or all).

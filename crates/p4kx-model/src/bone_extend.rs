@@ -101,7 +101,7 @@ pub fn multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-fn rotate(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {
+pub(crate) fn rotate(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {
     let [qx, qy, qz, qw] = rotation;
     let [vx, vy, vz] = vector;
     let tx = 2.0 * qy.mul_add(vz, -(qz * vy));

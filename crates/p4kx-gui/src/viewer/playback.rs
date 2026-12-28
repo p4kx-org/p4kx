@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::model::{AimDirection, AimPose, Animation, BoneTransform};
+mod layer;
+pub(crate) use layer::AimExport;
+use layer::Layer;
+use p4kx_extraction::model::{AimDirection, AimMotion, AimPose, Animation, BoneTransform};
 
 use crate::model_info::printable;
 use p4kx_render::{Pose, Sample, Skeleton};
@@ -24,6 +27,10 @@ pub enum Control {
     Seek(f32),
     /// Changes the direction of a selected AIM pose.
     Aim(AimDirection),
+    /// Follows a point in model metres, optionally moving it over the clip.
+    Target([f32; 3], Option<[f32; 3]>),
+    /// Removes the AIM layer without changing the current time.
+    ClearAim,
     /// Shows or hides the skeleton over the model.
     Skeleton(bool),
 }
@@ -36,9 +43,10 @@ pub enum Control {
 #[derive(Debug)]
 pub struct Playback {
     skeleton: Arc<Skeleton>,
-    animations: Vec<Animation>,
-    aims: Vec<AimPose>,
-    sampled: Option<(AimDirection, Arc<Animation>)>,
+    animations: Arc<[Animation]>,
+    aims: Vec<Arc<AimPose>>,
+    layer: Option<Layer>,
+    aim_failed: bool,
     names: Vec<String>,
     selected: Option<usize>,
     bindings: Vec<Option<u32>>,
@@ -72,9 +80,10 @@ impl Playback {
         Self {
             skeleton,
             aims: Vec::new(),
-            sampled: None,
+            layer: None,
+            aim_failed: false,
             names: names_of(&animations),
-            animations,
+            animations: animations.into(),
             selected: None,
             bindings: Vec::new(),
             duration: 0.0,
@@ -97,8 +106,8 @@ impl Playback {
             let path = aim.path();
             printable(path.rsplit(['/', '\\']).next().unwrap_or(path))
         }));
-        self.aims = aims;
-        self.animations = animations;
+        self.aims = aims.into_iter().map(Arc::new).collect();
+        self.animations = animations.into();
         self.select(None);
     }
 
@@ -125,14 +134,6 @@ impl Playback {
     #[must_use]
     pub const fn choices(&self) -> usize {
         self.names.len()
-    }
-
-    /// Returns the active direction and the static animation shown by the viewer.
-    #[must_use]
-    pub fn sampled_aim(&self) -> Option<(AimDirection, &Arc<Animation>)> {
-        self.sampled
-            .as_ref()
-            .map(|(direction, clip)| (*direction, clip))
     }
 
     /// Returns the index of the selected animation, or `None` while the bind pose shows.
@@ -196,13 +197,9 @@ impl Playback {
     /// Applies `control`.
     pub fn apply(&mut self, control: Control) {
         match control {
-            Control::Aim(direction) => {
-                if let Some(index) = self.selected
-                    && self.sampled.is_some()
-                {
-                    self.aim(index, direction);
-                }
-            }
+            Control::Aim(direction) => self.set_motion(AimMotion::Angles(direction)),
+            Control::Target(start, end) => self.set_motion(AimMotion::Target { start, end }),
+            Control::ClearAim => self.clear_aim(),
             Control::Toggle => self.toggle(),
             Control::Select(animation) => self.select(animation),
             Control::Loop(looping) => self.switches.looping = looping,
@@ -211,16 +208,17 @@ impl Playback {
         }
     }
 
-    /// Selects the animation at `index`, which then plays from its start; `None`, or an index
-    /// past the list, shows the bind pose.
+    /// Starts a clip, layers an AIM over the current clip, or restores the bind pose.
     pub fn select(&mut self, index: Option<usize>) {
-        self.sampled = None;
         if let Some(at) = index
             && at >= self.animations.len()
-            && self.aim(at, AimDirection::default())
+            && at < self.choices()
         {
+            self.select_aim(at);
             return;
         }
+        self.layer = None;
+        self.aim_failed = false;
         let animation = index.and_then(|at| self.animations.get(at).map(|found| (at, found)));
         self.selected = animation.map(|(at, _)| at);
         self.bindings = animation.map_or_else(Vec::new, |(_, found)| self.skeleton.bind(found));
@@ -228,26 +226,6 @@ impl Playback {
         self.time = 0.0;
         self.playing = animation.is_some() && self.duration > 0.0;
         self.stale = true;
-    }
-
-    fn aim(&mut self, index: usize, direction: AimDirection) -> bool {
-        let Some(pose) = index
-            .checked_sub(self.animations.len())
-            .and_then(|i| self.aims.get(i))
-        else {
-            return false;
-        };
-        let Some(animation) = pose.sample(direction) else {
-            return false;
-        };
-        self.bindings = self.skeleton.bind(&animation);
-        self.sampled = Some((direction, Arc::new(animation)));
-        self.selected = Some(index);
-        self.time = 0.0;
-        self.duration = 0.0;
-        self.playing = false;
-        self.stale = true;
-        true
     }
 
     fn toggle(&mut self) {
@@ -302,17 +280,22 @@ impl Playback {
     }
 
     fn refresh(&mut self) {
+        self.update_layer();
         let clip = self
             .selected
-            .and_then(|at| self.animations.get(at))
-            .or_else(|| self.sampled.as_ref().map(|(_, clip)| clip.as_ref()))
+            .and_then(|index| self.animations.get(index))
             .map(|animation| Sample {
                 animation,
                 bindings: &self.bindings,
                 frame: self.time * f32::from(animation.frames_per_second.max(1)),
             });
-        self.skeleton
-            .evaluate(clip, &mut self.world, Arc::make_mut(&mut self.pose));
+        let overlay = self.layer.as_ref().map(Layer::sample);
+        self.skeleton.evaluate_layered(
+            clip,
+            overlay,
+            &mut self.world,
+            Arc::make_mut(&mut self.pose),
+        );
         self.stale = false;
     }
 }

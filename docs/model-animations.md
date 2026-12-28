@@ -20,8 +20,8 @@ numbers within a few hundred files.
 
 ## Directional poses
 
-The model and Character viewers and their GLB writers share one sampler. It takes two
-angles in neutral aim space. Yaw is positive towards the left, pitch positive down.
+The model and Character viewers and their GLB writers share one sampler. It accepts a target
+in model coordinates or two angles in neutral aim space. Yaw is positive towards the left, pitch positive down.
 Both default to zero. On the command line, for example,
 
 ```text
@@ -46,7 +46,7 @@ record starts with two words. Relative to the 256-byte path, the following offse
 | 260 | Last source pose index as a float |
 | 264 | CRC-32 of the lowercase aim or look token |
 | 272 | Little-endian 128-bit mask in rotation order |
-| 288 | Two orientation quaternions |
+| 288 | Neutral orientation correction (XYZW), followed by a second quaternion at 304 |
 | 320 | 17 × 9 row-major polar grid |
 | 2156 | Pose count, extension count and a header word |
 | 2168 | Counted local XYZW rotations and XYZ positions for each pose |
@@ -58,16 +58,41 @@ repeated indices and bilinearly weight the nodes. Invalid indices, non-unit coef
 sums outside a tolerance of 0.001 and incompatible array counts disqualify the record.
 
 The directional joint list defines the order of the rotations. Positions omit joints with
-`Position="Excluded"`. Clear mask bits and `SkipInLookpose` on a look leave those joints at
-rest without changing the order. Blend quaternion components with their stored signs,
+`Position="Excluded"`. Clear mask bits and `SkipInLookpose` on a look leave the base components
+unchanged without changing the order. Blend quaternion components with their stored signs,
 then normalise. Overrides replace the local component. Additive components use the
 middle source pose as their reference, applying the rotation as
-`bind × inverse(middle) × sample` and the translation as `bind + sample − middle`.
+`base × inverse(middle) × sample` and the translation as `base + sample − middle`.
+Sample the base at the current frame and use local bind values for missing components.
 
-The result is a named animation with one key per affected component at zero seconds.
-Explicit angles are already in neutral space. The sampler does not solve a world-space
-target, smooth a moving target, run live IK or layer a pose over a playing clip.
-The orientation and extension fields remain available in the source projection.
+### Target tracking and overlays
+
+Select a timed base with `--anim` and add `--aim-overlay` to export the original and a
+combined clip. For example, to move a point from left to right while the actor walks,
+
+```text
+p4kx model glb Data.p4k Data/Objects/Actor/actor.chr --anim-from Data/Animations/Walk.caf --anim Walk --aim ready_aimposes --aim-overlay --aim-target=-2,4,1 --aim-target-end=2,4,2 --out walk.glb
+```
+
+Coordinates are metres in the model's source axes (X right, Y forward, Z up). The point
+moves linearly with clip time. Omit the end to track a stationary point as the skeleton
+moves. Use angles instead to hold a direction relative to the moving rig.
+
+For each sample, compose the ancestor chains of `StartJoint` and `ParameterJoint` from
+`DirectionalIK_Definition/Joints`. Use the middle pose for active override components
+and the current animation elsewhere. Subtract the start position from the point, then
+rotate into the frame given by the parameter rotation times the orientation correction.
+Yaw is `atan2(-x, y)` and pitch is `atan2(-z, hypot(x, y))`. Vertical targets use zero
+yaw, coincident targets zero for both angles. Missing reference joints or an invalid
+correction disable tracking. Explicit angles remain available.
+
+The viewer solves at playback time, including on seek. GLB stores ordinary local bone
+keys at the source frame rate, including both endpoints. Channels outside the layer
+keep their original keys. The target itself is a preview aid and is absent from the GLB.
+The base must be a single non-additive timed clip with a matching controller. The last
+frame must fit in 16 bits and the combined output must fit the animation key limit.
+Without an overlay, a direction or fixed target produces one key per affected
+component at zero seconds on the bind pose.
 
 ## Entity rig input discovery
 

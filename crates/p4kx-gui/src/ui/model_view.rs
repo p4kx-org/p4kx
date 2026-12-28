@@ -105,6 +105,7 @@ pub(super) fn viewport(
     path: &str,
     (scene, camera): (&Arc<Scene>, &Camera),
     (look, reserve): (Look, f32),
+    target: Option<[f32; 3]>,
 ) -> Option<Camera> {
     let describe = || {
         let args = [
@@ -122,6 +123,7 @@ pub(super) fn viewport(
             camera,
         ),
         (look, reserve),
+        target,
     )
 }
 
@@ -134,6 +136,7 @@ pub(super) fn canvas(
     (texts, describe): (&Texts, &dyn Fn() -> String),
     (subject, camera): (impl FnOnce(&Uniforms, u32) -> Option<Subject>, &Camera),
     (look, reserve): (Look, f32),
+    target: Option<[f32; 3]>,
 ) -> Option<Camera> {
     let size = view_size(ui.available_size(), reserve);
     let sense = Sense::click_and_drag().union(Sense::focusable_noninteractive());
@@ -154,6 +157,9 @@ pub(super) fn canvas(
     if let Some(subject) = subject(&uniforms, pixels[1]) {
         ui.painter()
             .add(paint_callback(rect, subject, uniforms, (pixels, look)));
+    }
+    if let Some(position) = target {
+        target_marker(ui, rect, &uniforms, position);
     }
     ui.painter().rect_stroke(
         rect,
@@ -176,6 +182,30 @@ pub(super) fn canvas(
 )]
 fn device_pixels(ui: &Ui, length: f32) -> u32 {
     (length * ui.ctx().pixels_per_point()).round().max(1.0) as u32
+}
+
+fn target_marker(ui: &Ui, rect: Rect, uniforms: &Uniforms, [x, y, z]: [f32; 3]) {
+    let [right, forward, up, origin] = uniforms.view_proj;
+    let mut clip = origin;
+    for (column, coordinate) in [(right, x), (forward, y), (up, z)] {
+        for (sum, value) in clip.iter_mut().zip(column) {
+            *sum = value.mul_add(coordinate, *sum);
+        }
+    }
+    let [cx, cy, _, w] = clip;
+    if w <= 0.0 || !w.is_finite() {
+        return;
+    }
+    let centre = rect.center() + vec2(rect.width() * cx, -rect.height() * cy) / (2.0 * w);
+    if rect.contains(centre) {
+        let stroke = Stroke::new(
+            crate::theme::model_metrics::MODEL_BONE_STROKE,
+            palette::PRIMARY,
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.circle_stroke(centre, MODEL_OVERLAY_GAP, stroke);
+        painter.circle_filled(centre, stroke.width, stroke.color);
+    }
 }
 
 fn collect(ui: &Ui, response: &Response) -> Moves {

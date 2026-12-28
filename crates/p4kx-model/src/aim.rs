@@ -6,7 +6,12 @@ use std::sync::Arc;
 
 use p4kx_chunks::{ChunkFile, Container};
 
-use crate::aim_definition::{Joint, Mode};
+#[path = "aim_bake.rs"]
+mod bake;
+#[path = "aim_motion.rs"]
+mod motion;
+
+use crate::aim_definition::{Joint, Mode, Reference};
 pub use crate::aim_grid::AimDirection;
 use crate::aim_grid::Grid;
 use crate::directional::{
@@ -14,14 +19,19 @@ use crate::directional::{
     DirectionalRecords, PoseArray,
 };
 use crate::{AimDefinition, Animation, Keys, Track, multiply_quaternions};
+use motion::Current;
+pub use motion::{AimError, AimFrame, AimMotion};
 
 /// A directional blend bound to the local rest transforms of a particular skeleton.
 #[derive(Debug)]
 pub struct AimPose {
     path: String,
+    controllers: Arc<std::collections::HashSet<u32>>,
     joints: Arc<[Joint]>,
     active: u128,
     grid: Grid,
+    reference: Option<Arc<Reference>>,
+    correction: Option<[f32; 4]>,
     poses: Vec<Sample>,
 }
 
@@ -102,12 +112,15 @@ impl AimDefinition {
                 Ok::<_, ()>(())
             })
             .ok()?;
-        complete.then(|| AimPose {
+        complete.then_some(AimPose {
             path: path.to_owned(),
+            controllers: Arc::clone(&self.controllers),
             joints: Arc::clone(&self.joints),
             active,
             grid,
             poses,
+            reference: self.reference.clone(),
+            correction: orientation(slice(bytes, blocks.fixed_ranges().first_orientation)?),
         })
     }
 }
@@ -142,49 +155,21 @@ impl AimPose {
     /// Samples a static animation on the bind pose, or returns nothing for a degenerate blend.
     #[must_use]
     pub fn sample(&self, direction: AimDirection) -> Option<Animation> {
-        let weights = self.grid.weights(direction, self.poses.len())?;
-        let middle = self.poses.get(self.poses.len() / 2)?;
         let mut tracks = Vec::new();
-        for (i, joint) in self.joints.iter().enumerate() {
-            if self.active & (1 << i) == 0 {
-                continue;
-            }
-            let rotation = blend(&self.poses, &weights, |p| p.rotations.get(i))?;
-            let rotation = match joint.rotation {
-                Mode::Override => unit(rotation)?,
-                Mode::Additive => {
-                    let [x, y, z, w] = unit(*middle.rotations.get(i)?)?;
-                    let delta = multiply_quaternions([-x, -y, -z, w], rotation);
-                    unit(multiply_quaternions(joint.base.rotation, delta))?
-                }
-            };
-            let translations = if let Some((index, mode)) = joint.position {
-                let mut value = blend(&self.poses, &weights, |p| p.positions.get(index))?;
-                if matches!(mode, Mode::Additive) {
-                    let rest = middle.positions.get(index)?;
-                    for ((v, base), centre) in
-                        value.iter_mut().zip(joint.base.translation).zip(rest)
-                    {
-                        *v = base + (*v - centre);
-                    }
-                }
-                if !value.iter().all(|v| v.is_finite()) {
-                    return None;
-                }
-                Some(single(value))
-            } else {
-                None
-            };
-            tracks.push(Track {
-                controller_id: joint.controller,
-                rotations: Some(single(rotation)),
-                translations,
-            });
-        }
-        let [yaw, pitch] = direction.degrees();
-        let stem = self.path.rsplit(['/', '\\']).next()?.rsplit_once('.')?.0;
+        self.visit(
+            direction,
+            &Current::default(),
+            |controller_id, rotation, translation| {
+                tracks.push(Track {
+                    controller_id,
+                    rotations: Some(single(rotation)),
+                    translations: translation.map(single),
+                });
+                Some(())
+            },
+        )?;
         Some(Animation {
-            name: format!("{stem} [yaw {yaw}, pitch {pitch}]"),
+            name: self.label(direction)?,
             path: self.path.clone(),
             frames_per_second: 1,
             end_frame: 0,
@@ -192,6 +177,60 @@ impl AimPose {
             tracks,
         })
     }
+
+    fn label(&self, direction: AimDirection) -> Option<String> {
+        let [yaw, pitch] = direction.degrees();
+        let stem = self.path.rsplit(['/', '\\']).next()?.rsplit_once('.')?.0;
+        Some(format!("{stem} [yaw {yaw}, pitch {pitch}]"))
+    }
+
+    fn visit(
+        &self,
+        direction: AimDirection,
+        current: &Current<'_>,
+        mut write: impl FnMut(u32, [f32; 4], Option<[f32; 3]>) -> Option<()>,
+    ) -> Option<()> {
+        let weights = self.grid.weights(direction, self.poses.len())?;
+        let middle = self.poses.get(self.poses.len() / 2)?;
+
+        for (i, joint) in self.joints.iter().enumerate() {
+            if self.active & (1 << i) == 0 {
+                continue;
+            }
+            let base = current.local(joint.controller, joint.base);
+            let rotation = blend(&self.poses, &weights, |p| p.rotations.get(i))?;
+            let rotation = match joint.rotation {
+                Mode::Override => unit(rotation)?,
+                Mode::Additive => {
+                    let [x, y, z, w] = unit(*middle.rotations.get(i)?)?;
+                    let delta = multiply_quaternions([-x, -y, -z, w], rotation);
+                    unit(multiply_quaternions(base.rotation, delta))?
+                }
+            };
+            let translations = if let Some((index, mode)) = joint.position {
+                let mut value = blend(&self.poses, &weights, |p| p.positions.get(index))?;
+                if matches!(mode, Mode::Additive) {
+                    let rest = middle.positions.get(index)?;
+                    for ((v, base), centre) in value.iter_mut().zip(base.translation).zip(rest) {
+                        *v = base + (*v - centre);
+                    }
+                }
+                if !value.iter().all(|v| v.is_finite()) {
+                    return None;
+                }
+                Some(value)
+            } else {
+                None
+            };
+            write(joint.controller, rotation, translations)?;
+        }
+        Some(())
+    }
+}
+
+fn orientation(bytes: &[u8]) -> Option<[f32; 4]> {
+    let parts: &[[u8; 4]; 4] = bytes.as_chunks::<4>().0.try_into().ok()?;
+    unit(parts.map(f32::from_le_bytes))
 }
 
 fn single<T>(value: T) -> Keys<T> {

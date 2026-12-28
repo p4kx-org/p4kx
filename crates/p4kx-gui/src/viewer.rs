@@ -26,6 +26,7 @@ pub use p4kx_render::{
 };
 pub use paint::install;
 pub(crate) use paint::{paint_callback, release_callback};
+pub(crate) use playback::AimExport;
 pub use playback::{Control, Playback};
 pub use preview::{MODEL_FILE_LIMIT, ModelPreview, ModelStatus, is_model_path};
 pub use preview_animations::{AnimationCountProvenance, PREVIEW_ANIMATION_BOUNDS};
