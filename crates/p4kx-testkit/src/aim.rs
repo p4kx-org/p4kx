@@ -16,6 +16,7 @@ pub const PARAMETERS: &str = r##"<Params>
 </AnimationList>
 <IK_Definition><DirectionalIK_Definition>
 <Tokens AimposeToken="AimPoses" LookposeToken="LookPoses"/>
+<Joints StartJoint="root" ParameterJoint="root"/>
 <JointList>
 <Joint JointName="root" Rotation="Additive" Position="Excluded"/>
 <Joint JointName="tip" Rotation="Override" Position="Additive" SkipInLookpose="1"/>

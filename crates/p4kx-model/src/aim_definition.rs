@@ -16,8 +16,10 @@ pub struct AimDefinition {
     paths: Vec<Registration>,
     aim: u32,
     look: u32,
+    pub(crate) controllers: Arc<HashSet<u32>>,
     pub(crate) joints: Arc<[Joint]>,
     pub(crate) positions: usize,
+    pub(crate) reference: Option<Arc<Reference>>,
 }
 
 #[derive(Debug)]
@@ -103,9 +105,13 @@ impl AimDefinition {
             return None;
         }
         Some(Self {
+            reference: child(ik, "Joints")
+                .and_then(|node| Reference::read(node, bones))
+                .map(Arc::new),
             paths,
             aim: token(tokens.attribute("AimposeToken")?),
             look: token(tokens.attribute("LookposeToken")?),
+            controllers: Arc::new(bones.iter().map(|bone| bone.controller_id).collect()),
             joints: joints.into(),
             positions,
         })
@@ -128,6 +134,37 @@ impl AimDefinition {
 
 fn child<'a, E: XmlElement<'a>>(parent: E, name: &str) -> Option<E> {
     parent.children().find(|element| element.name() == name)
+}
+
+#[derive(Debug)]
+pub(crate) struct Reference {
+    pub(crate) start: Vec<(u32, BoneTransform)>,
+    pub(crate) parameter: Vec<(u32, BoneTransform)>,
+}
+
+impl Reference {
+    fn read<'a>(node: impl XmlElement<'a>, bones: &[Bone]) -> Option<Self> {
+        let chain = |name| {
+            let mut bone = unique_bone(bones, name)?;
+            let mut path = Vec::new();
+            let mut ids = HashSet::new();
+            loop {
+                if !ids.insert(bone.controller_id) {
+                    return None;
+                }
+                path.push((bone.controller_id, bone.relative));
+                let Some(parent) = bone.parent else { break };
+                let ancestor = bones.get(parent)?;
+                bone = unique_bone(bones, &ancestor.name)?;
+            }
+            path.reverse();
+            Some(path)
+        };
+        Some(Self {
+            start: chain(node.attribute("StartJoint")?)?,
+            parameter: chain(node.attribute("ParameterJoint")?)?,
+        })
+    }
 }
 
 fn token(text: &str) -> u32 {
