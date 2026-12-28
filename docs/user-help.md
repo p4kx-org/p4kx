@@ -531,7 +531,7 @@ encryption marker for the game's source inputs.
 - The smallest window is 640 by 400 points. Below 872 points of width the sidebar folds into a
   rail on the left edge; a button on it shows and hides the sidebar. A toolbar that does not fit
   puts its actions in a line of its own, and what still does not fit scrolls.
-- The look is P4KX's own dark theme in the Lato typeface. **Language** in the menu switches
+- The window uses the dark orange profile with Lato. **Language** in the menu switches
   between German and British English; the first start follows the system language.
 - **Graphics.** On Windows the 3D view opens a Direct3D 12 instance first, so the Vulkan
   drivers and the overlays injected into them are not loaded. A machine where Direct3D 12 yields no adapter or

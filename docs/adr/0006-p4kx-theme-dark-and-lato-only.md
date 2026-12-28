@@ -1,7 +1,11 @@
 # The window follows the P4KX theme: dark only, Lato only
 
+> [ADR-0421](0421-desktop-profiles-and-shared-components.md) supersedes the restrictions on
+> colour modes, typeface, keyboard focus and local widget implementation. The remaining
+> provisions still apply.
+
 The P4KX theme (`p4kx_gui::theme`) is the binding source for every GUI of P4KX (see "GUI design
-(hard rule)" in `CLAUDE.md`; ADR-0074 made it the reference). It has no light theme and sets
+(hard rule)" in `AGENTS.md`; ADR-0074 made it the reference). It has no light theme and sets
 everything in Lato; platform implementations may deviate only where the platform forces it, never
 in colour, form or type. The desktop metrics for this mouse and keyboard tool are fixed in
 [docs/design/desktop-spec.md](../design/desktop-spec.md) and its machine-readable

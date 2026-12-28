@@ -1,5 +1,10 @@
 # P4KX · Desktop-Vorgaben des P4KX-Designs
 
+Diese Vorgaben beschreiben das dunkle P4KX-Profil mit orangefarbenem Akzent.
+Für weitere Modi gelten die [Darstellungsprofile](theme-profiles.md). Neue und geänderte
+UI-Bausteine werden gemäß [Integrationsvertrag](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx)
+zuerst in Flieder UI implementiert und geprüft, auch wenn nur P4KX sie verwendet.
+
 Grundlage: die P4KX-Tokens für Farben, Formen und Typografie. Maschinenlesbar:
 [`p4kx-desktop-spec.json`](p4kx-desktop-spec.json). Artboards: Design-Canvas „P4KX Desktop".
 

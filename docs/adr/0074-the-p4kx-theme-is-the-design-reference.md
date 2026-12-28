@@ -1,5 +1,9 @@
 # The P4KX theme and `docs/design/` are the design reference
 
+> [ADR-0421](0421-desktop-profiles-and-shared-components.md) supersedes the local-only
+> implementation and review rules. Flieder UI owns new and changed UI building blocks.
+> The P4KX specification and fixtures remain binding for its product profile.
+
 Until v0.3.0 the GUI followed an external design system, read fresh from its repository before
 every GUI change. The look stays exactly as it is, but the external system is no longer named or
 followed: P4KX carries its own reference.

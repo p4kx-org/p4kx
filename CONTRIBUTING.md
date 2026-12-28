@@ -54,13 +54,14 @@ it. Report unacceptable behaviour confidentially to
 | Product decisions and milestones                                   | [`docs/ROADMAP.md`](docs/ROADMAP.md)                                   |
 | The glossary: the terms to use in code, issues and commits         | [`CONTEXT.md`](CONTEXT.md)                                             |
 | Architecture decisions                                             | [`docs/adr/`](docs/adr/)                                               |
-| Architecture rules, test layout, real-Archive suite, working rules | [`CLAUDE.md`](CLAUDE.md)                                               |
+| Architecture rules, test layout, real-Archive suite, working rules | [`AGENTS.md`](AGENTS.md)                                               |
+| Development commands and verification matrix                      | [`docs/development.md`](docs/development.md)                           |
 | The look of the window: theme, desktop spec, logo                  | [`docs/design/`](docs/design/) and `p4kx_gui::theme`                   |
 | The formats P4KX reads and writes                                  | the documents under [`docs/`](docs/)                                   |
 | Release notes                                                      | [`CHANGELOG.md`](CHANGELOG.md), unreleased ones in [`changelog.d/`](changelog.d/README.md) |
 | Security reporting, supported versions, scope                      | [`.github/SECURITY.md`](.github/SECURITY.md)                           |
 
-`CLAUDE.md` holds the working rules for human and AI contributors alike; read it before your
+`AGENTS.md` holds the working rules for human and AI contributors alike; read it before your
 first pull request.
 
 ## Asking questions
@@ -201,7 +202,7 @@ the archive expires, rerun the producer and its dependent partitions.
 Real-Archive tests use the owner's read-only `Data.p4k` and are ignored by ordinary local
 and hosted runs. Select the exact test name and verify its scope and output path before
 running it. Media checks can publish large temporary exports. See the
-[Archive test setup](CLAUDE.md#real-test-data) and the [verification guide](docs/verify.md#real-archive-tests)
+[Archive test setup](AGENTS.md#real-test-data) and the [verification guide](docs/verify.md#real-archive-tests)
 for named checks and their input scope.
 
 Set `P4KX_DATA_P4K` to the Archive under test. The selected check reports a missing input.
@@ -323,19 +324,28 @@ commented-out code and no `TODO`. Lint suppressions use `#[expect(lint, reason =
 
 ### Window
 
-The window follows P4KX's own theme strictly: dark only, Lato only. Every colour, size, spacing and
-radius comes from `p4kx_gui::theme` and [`docs/design/`](docs/design/); a new value goes into both
-together. Verify a visual change with a render against the desktop spec and attach screenshots.
+Check Flieder UI before changing a control, interaction, theme, Fluent helper or accessibility
+behaviour. Reuse its public API. Implement and test every missing capability there first,
+including custom widgets and variants with a single consumer. Document the extension there.
+Use [the window review](docs/development.md#window-review) to check the integration boundary.
+
+Follow the [desktop profiles](docs/design/theme-profiles.md) and
+[ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md). Preserve the dark orange
+profile, logo, Lato and desktop geometry when adopting Flieder UI. New shared
+profiles use Noto Sans Regular and SemiBold with the optional `noto-sans` feature. Keep
+`p4kx_gui::theme`, the desktop specification and fixtures in sync. Verify visual changes with
+renders at minimum and default sizes and attach screenshots. For adapter changes run the
+[offline profile check](docs/design/theme-profiles.md#lokale-prüfung).
 
 ### Strings
 
-User-visible strings live in the Fluent files for `de-DE` and `en-GB` (British spelling), never
-inline.
+P4KX strings live in the Fluent files for `de-DE` and `en-GB` (British spelling), never inline.
+Use the Flieder UI catalogue for shared labels.
 
 ### Tests
 
 A crate's integration tests are modules of one test binary, `tests/it/`; tests against a real
-Archive are modules of `tests/real_archive/`. See "Test layout" in [`CLAUDE.md`](CLAUDE.md).
+Archive are modules of `tests/real_archive/`. See "Test layout" in [`AGENTS.md`](AGENTS.md).
 
 ## Before-you-push checklist
 
@@ -343,6 +353,7 @@ Archive are modules of `tests/real_archive/`. See "Test layout" in [`CLAUDE.md`]
 - [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings` passes.
 - [ ] `cargo xtask` passes.
 - [ ] The tests pass.
+- [ ] Window changes pass the [Flieder UI review](docs/development.md#window-review).
 - [ ] A user-visible change has its `changelog.d/` fragment.
 - [ ] The CLA is signed.
 - [ ] Every commit is signed off.

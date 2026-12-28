@@ -1,7 +1,7 @@
 # Survey of the soundbanks and WEMs of real Archives
 
 Measured on 2026-10-20 with the Archive of the LIVE Channel, release build, by `real_archive/audio_survey.rs` and `real_archive/vorbis_cost.rs` of `p4kx-extraction`
-(`#[ignore]`d; run them as `CLAUDE.md` describes). The survey walks the sections of every `.bnk`
+(`#[ignore]`d; run them as `AGENTS.md` describes). The survey walks the sections of every `.bnk`
 Entry itself, so its counts do not depend on what the parsers tolerate; it also walks the RIFF
 chunks of every WEM embedded in a bank and of every loose `.wem` Entry.
 
