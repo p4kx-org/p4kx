@@ -132,4 +132,6 @@ pub(crate) struct ArmourGlbArgs {
     /// repeatable, used with --anim.
     #[arg(long = "anim-from", value_name = "ENTRY")]
     pub(crate) animation_sources: Vec<String>,
+    #[command(flatten)]
+    pub(crate) aim: crate::cli_model::AimArgs,
 }

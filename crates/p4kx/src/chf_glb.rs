@@ -102,6 +102,23 @@ fn armour_of(
     )?)
 }
 
+fn animations(
+    args: &ChfGlbArgs,
+    models: &ArchiveModels<'_>,
+    armour: &Armour,
+) -> Result<p4kx_extraction::ArchiveAnimationRead> {
+    let mut found = character_animations_with_archive_sources(
+        models,
+        armour.variant(),
+        (&args.animations, &args.animation_sources),
+        &AnimationFolders::default(),
+    )?;
+    if let Some((name, direction)) = args.aim.selection()? {
+        found.append_aim(models.aim_library(armour)?, name, direction)?;
+    }
+    Ok(found)
+}
+
 /// Runs `p4kx chf glb`.
 pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
     if is_same_file(&args.out, &args.archive) {
@@ -126,12 +143,7 @@ pub(crate) fn run(args: &ChfGlbArgs, as_json: bool) -> Result<()> {
 
     let glb = glb_options(args);
     let textures = models.textures().observed();
-    let found = character_animations_with_archive_sources(
-        &models,
-        head.variant(),
-        (&args.animations, &args.animation_sources),
-        &AnimationFolders::default(),
-    )?;
+    let found = animations(args, &models, &armour)?;
     let animated = armour.animate(&found.set().animations, &models);
     let export = Export {
         name: head.variant().code(),

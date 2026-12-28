@@ -6,12 +6,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use p4kx_assembly::animation_choice;
-use p4kx_extraction::model::{LodSelection, Model};
+use p4kx_extraction::model::{AimDirection, LodSelection, Model};
 use p4kx_extraction::model_info::{file_name, write_chunk_origins, write_glb_animation_origins};
 use p4kx_extraction::{
-    AnimationChoice, AnimationSet, ArchiveAnimationRead, ArchiveTextures, ChunkInfo, FieldOrigins,
-    FieldPath, GlbGeometryPublication, GlbOptions, GlbSummary, LibraryInfo, MaterialMode,
-    ModelSource, PathIndex, SourceInventory, SourceUses, UnreadInfo,
+    AimLibrary, AnimationChoice, AnimationSet, ArchiveAnimationRead, ArchiveTextures, ChunkInfo,
+    FieldOrigins, FieldPath, GlbGeometryPublication, GlbOptions, GlbSummary, LibraryInfo,
+    MaterialMode, ModelSource, PathIndex, SourceInventory, SourceUses, UnreadInfo,
 };
 use serde::Serialize;
 
@@ -122,6 +122,7 @@ pub(crate) fn run(action: &ModelAction, as_json: bool) -> Result<()> {
         no_vertex_colours,
         max_influences,
         animations,
+        aim,
     } = action
     else {
         return Ok(());
@@ -139,12 +140,17 @@ pub(crate) fn run(action: &ModelAction, as_json: bool) -> Result<()> {
         options = options.without_vertex_colours();
     }
     let lods = LodSelection::Only(*lod);
+    let aim = aim.selection()?;
     let choice = animation_choice(animations);
     if let Some(entry) = &source.entry {
-        export_archive(source, entry, &options, out, choice.as_ref(), as_json)
+        export_archive(source, entry, &options, out, choice.as_ref(), aim, as_json)
     } else {
         let model = ModelSource::from_file_with(&source.path, lods)?;
-        let found = disk_animations(source, choice.as_ref())?;
+        let mut found = disk_animations(source, choice.as_ref())?;
+        if let Some((name, direction)) = aim {
+            AimLibrary::from_disk(&source.path, &model.model().bones)?
+                .append(&mut found, name, direction)?;
+        }
         let written = model.write_glb_with_geometry_receipt(&found, &options, out, None)?;
         let mode = if as_json {
             ReportMode::Json(None)
@@ -161,6 +167,7 @@ fn export_archive(
     options: &GlbOptions,
     out: &Path,
     choice: Option<&AnimationChoice>,
+    aim: Option<(&str, AimDirection)>,
     as_json: bool,
 ) -> Result<()> {
     let lods = LodSelection::Only(options.lod);
@@ -171,7 +178,7 @@ fn export_archive(
     } else {
         ModelSource::from_index_with(&index, entry, lods)?
     };
-    let observed = if as_json {
+    let mut observed = if as_json {
         choice
             .map(|choice| {
                 ArchiveAnimationRead::for_model(&index, entry, choice, &source.animation_sources)
@@ -180,11 +187,18 @@ fn export_archive(
     } else {
         None
     };
-    let ordinary;
-    let found = if let Some(observed) = &observed {
-        observed.set()
+    let mut ordinary;
+    let library = || AimLibrary::from_archive(&index, entry, &model.model().bones);
+    if let (Some(read), Some((name, direction))) = (&mut observed, aim) {
+        read.append_aim(library()?, name, direction)?;
+    }
+    let found = if let Some(read) = &observed {
+        read.set()
     } else {
         ordinary = archive_animations(&index, entry, source, choice)?;
+        if let Some((name, direction)) = aim {
+            library()?.append(&mut ordinary, name, direction)?;
+        }
         &ordinary
     };
     let textures = ArchiveTextures::new(&index);

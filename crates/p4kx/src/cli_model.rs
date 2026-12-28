@@ -86,7 +86,50 @@ pub(crate) enum ModelAction {
         /// invalid input.
         #[arg(long = "anim", value_name = "NAME")]
         animations: Vec<String>,
+        #[command(flatten)]
+        aim: AimArgs,
     },
+}
+
+/// A named directional blend sampled relative to neutral aim.
+#[derive(Debug, Args)]
+pub(crate) struct AimArgs {
+    /// Include a registered AIM pose as a single-key animation on the bind pose.
+    /// Use a stem or path. Requires sibling .chrparams and DirectionalBlends.img.
+    #[arg(long, value_name = "NAME")]
+    aim: Option<String>,
+    /// Horizontal direction in degrees, positive left (−180 to 180, default 0).
+    #[arg(
+        long,
+        requires = "aim",
+        allow_negative_numbers = true,
+        value_name = "DEGREES"
+    )]
+    aim_yaw: Option<f32>,
+    /// Vertical direction in degrees, positive down (−90 to 90, default 0).
+    #[arg(
+        long,
+        requires = "aim",
+        allow_negative_numbers = true,
+        value_name = "DEGREES"
+    )]
+    aim_pitch: Option<f32>,
+}
+
+impl AimArgs {
+    pub(crate) fn selection(
+        &self,
+    ) -> anyhow::Result<Option<(&str, p4kx_extraction::model::AimDirection)>> {
+        let Some(name) = self.aim.as_deref() else {
+            return Ok(None);
+        };
+        let direction = p4kx_extraction::model::AimDirection::new(
+            self.aim_yaw.unwrap_or_default(),
+            self.aim_pitch.unwrap_or_default(),
+        )
+        .ok_or_else(|| anyhow::anyhow!("AIM yaw must be within ±180° and pitch within ±90°"))?;
+        Ok(Some((name, direction)))
+    }
 }
 
 /// The material modes of `p4kx model glb --materials`.

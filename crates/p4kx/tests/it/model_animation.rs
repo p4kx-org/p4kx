@@ -302,3 +302,63 @@ fn a_name_no_animation_has_is_invalid_input() -> TestResult {
     assert!(!out.exists(), "nothing is written");
     Ok(())
 }
+
+#[test]
+fn aim_bakes_one_direction_beside_a_timed_clip() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = dir.path().join("Data.p4k");
+    let out = dir.path().join("skin.glb");
+    let skin = TestModel::two_bone_skin();
+    let wave = TestAnimation::new("wave.caf", 30)
+        .track(TestTrack::new(animation_support::tip()).rotations(&[(0, IDENTITY)]));
+    ArchiveBuilder::new()
+        .entry(TestEntry::zstd(SKIN, skin.cgf()))
+        .entry(TestEntry::zstd(SKIN_GEOMETRY, skin.cgfm()))
+        .entry(TestEntry::zstd(animation_support::WAVE, wave.caf()))
+        .entry(TestEntry::zstd(
+            "Data/Objects/Test/skin.chrparams",
+            p4kx_testkit::aim::PARAMETERS.as_bytes(),
+        ))
+        .entry(TestEntry::zstd(
+            "Data/Animations/DirectionalBlends.img",
+            p4kx_testkit::aim::image(),
+        ))
+        .write_to(&archive)?;
+    let output = glb_of(
+        &archive,
+        &out,
+        &[
+            "--json",
+            "--anim",
+            "wave",
+            "--aim",
+            "TEST_aimposes",
+            "--aim-yaw",
+            "22.5",
+            "--aim-pitch",
+            "-5",
+        ],
+    )?;
+    assert!(output.status.success(), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    let clips = report
+        .get("animations")
+        .and_then(Value::as_array)
+        .ok_or("report")?;
+    assert_eq!(clips.len(), 2);
+    let checked = check_glb(&fs::read(&out)?)?;
+    let clip = checked.document.animations().nth(1).ok_or("AIM")?;
+    assert_eq!(clip.name(), Some("test_aimposes [yaw 22.5, pitch -5]"));
+    assert_eq!(clip.channels().count(), 3);
+    let rejected = dir.path().join("rejected.glb");
+    for extra in [
+        &["--aim", "unknown"][..],
+        &["--aim", "test_aimposes", "--aim-yaw", "181"],
+        &["--aim-pitch", "-45"],
+    ] {
+        let output = glb_of(&archive, &rejected, extra)?;
+        assert!(!output.status.success());
+        assert!(!rejected.exists());
+    }
+    Ok(())
+}

@@ -929,6 +929,12 @@ See the [command matrix](cli-json.md#values-only-queries) and
   (`.skin`) is written with its skeleton and bone weights as a glTF skin (up to eight bones per
   vertex, `JOINTS_0`/`WEIGHTS_0` and `_1`), a `.chr` skeleton file as bone nodes. Both also take a
   model file on disk with its companions next to it, which has no textures to read.
+  `model glb`, `armour glb` and `chf glb` accept `--aim <name>` to add one static pose.
+  Give `--aim-yaw <degrees>` (−180 to 180, positive left) and `--aim-pitch <degrees>`
+  (−90 to 90, positive down). Both default to zero. A loose model needs its sibling
+  `.chrparams` and `Animations/DirectionalBlends.img` under the same Data root, or
+  `DirectionalBlends.img` beside the model outside a Data tree.
+  See [Directional poses](model-animations.md#directional-poses) for selection and sampling.
   In `model info --json`, the primary skeleton supplies field origins for `/bones` and the emitted
   bone rows, including each pose component. The byte ranges refer to the decoded primary Entry.
   A loose model marks these fields' Archive origins unknown.

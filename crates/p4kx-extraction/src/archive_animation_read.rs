@@ -124,6 +124,19 @@ impl ArchiveAnimationRead {
         self.unread_evidence.get(index)
     }
 
+    /// Adds a derived pose without claiming original CAF or DBA field coordinates.
+    ///
+    /// # Errors
+    /// Returns the selection or sampling error of the directional library.
+    pub fn append_aim(
+        &mut self,
+        library: crate::AimLibrary,
+        name: &str,
+        direction: p4kx_model::AimDirection,
+    ) -> std::io::Result<()> {
+        library.append(&mut self.set, name, direction)
+    }
+
     /// Returns the selected animations in source order.
     #[must_use]
     pub const fn set(&self) -> &AnimationSet {

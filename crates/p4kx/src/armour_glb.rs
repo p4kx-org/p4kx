@@ -116,12 +116,17 @@ pub(crate) fn run(args: &ArmourGlbArgs, as_json: bool) -> Result<()> {
         &options,
     )?;
     let folders = animation_folders(args, &selection, &models, variant);
-    let found = character_animations(
+    let mut found = character_animations(
         &models,
         variant,
         (&args.animations, &args.animation_sources),
         &folders,
     )?;
+    if let Some((name, direction)) = args.aim.selection()? {
+        models
+            .aim_library(&armour)?
+            .append(&mut found, name, direction)?;
+    }
     let animated = armour.animate(&found.animations, &models);
     let guards = (&protection, &cancel);
     let summary = output::write(&armour, &animated, args, &models, guards)?;
