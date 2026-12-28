@@ -83,6 +83,7 @@ pub(crate) fn write(
         context,
     )?;
     crate::shader_graphs::request_tables(&mut collected, staging)?;
+    collected.resolve_normals(context.texture_source.map_or(textures, |source| source));
     let outcomes = textures::write_all(
         &collected.wanted,
         crate::import_cache::atlas::Requests::default(),

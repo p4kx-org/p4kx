@@ -342,6 +342,10 @@ Transparent effects, alpha-tested atlases and maps without passing texels keep t
 colour in the export.
 The sample changes the base colour only. A textured GLB is needed to show the holes.
 
+A selected `_ddn` normal in slot 2 or 3 can supply smoothness from a readable
+`.dds.a` companion when no explicit gloss source is selected. Embedded alpha alone
+does not identify smoothness on a `_ddn` normal.
+
 For unlayered `HardSurface` materials, smoothness comes from usable `_ddna` alpha, then
 from the first readable authored `_gloss` texture. The explicit map uses Linear Rec.709
 luminance of the decoded RGB data. When a specular map is present, explicit gloss is sampled

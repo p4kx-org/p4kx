@@ -57,6 +57,7 @@ pub(crate) enum TextureMode {
     Specular,
     Data,
     Normal { gloss: bool },
+    SplitCandidate,
 }
 
 impl TextureMode {
@@ -65,7 +66,7 @@ impl TextureMode {
             Self::Colour => TextureRendition::Colour,
             Self::Specular => TextureRendition::Specular,
             Self::Data => TextureRendition::Data,
-            Self::Normal { gloss: false } => TextureRendition::Normal,
+            Self::Normal { gloss: false } | Self::SplitCandidate => TextureRendition::Normal,
             Self::Normal { gloss: true } => TextureRendition::NormalSmoothness,
         }
     }
@@ -82,6 +83,8 @@ impl TextureMode {
     pub(crate) const fn drawn(file: &TextureFile, role: TextureUse) -> Self {
         if file.opacity {
             Self::Data
+        } else if matches!(role, TextureUse::Normal) && !file.gloss {
+            Self::SplitCandidate
         } else {
             Self::of(role, file.gloss)
         }

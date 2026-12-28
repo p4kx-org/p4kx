@@ -78,6 +78,10 @@ impl StoppableTextures<'_> {
 }
 
 impl TextureLoader for StoppableTextures<'_> {
+    fn has_split_alpha(&self, path: &str) -> bool {
+        self.stopped().is_ok() && self.textures.has_split_alpha(path)
+    }
+
     fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
         self.stopped().ok()?;
         self.textures.dds_directory_digest(path)

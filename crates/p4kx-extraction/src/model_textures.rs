@@ -170,6 +170,11 @@ impl<'a> ArchiveTextures<'_, 'a> {
 }
 
 impl TextureLoader for ArchiveTextures<'_, '_> {
+    fn has_split_alpha(&self, path: &str) -> bool {
+        let base = self.image_path(path);
+        matches!(dds::unique(self.index, &format!("{base}.a")), Ok(Some(_)))
+    }
+
     fn dds_directory_digest(&self, path: &str) -> Option<[u8; 32]> {
         let base = self.image_path(path);
         let header = dds::unique(self.index, &base).ok()??;

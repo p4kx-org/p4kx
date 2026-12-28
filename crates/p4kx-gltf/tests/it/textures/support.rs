@@ -67,6 +67,11 @@ impl Stub {
 }
 
 impl TextureLoader for Stub {
+    fn has_split_alpha(&self, path: &str) -> bool {
+        self.textures
+            .contains_key(&format!("{}.a", path.to_ascii_lowercase()))
+    }
+
     fn dimensions(&self, path: &str, _mip: u32) -> Result<Option<(u32, u32)>, TextureLoadError> {
         let key = path.to_ascii_lowercase();
         if let Some(size) = self.sizes.get(&key) {

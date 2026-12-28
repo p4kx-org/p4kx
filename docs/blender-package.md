@@ -573,7 +573,7 @@ materials from them; the `textures` of a material description say which slot use
 | `format`, `bit_depth` | `png` or `dds`. The supported package images use 8-bit decoded channels. |
 | `colour_space` | Compatibility setting for readers of earlier 1.x packages. |
 | `encoding` | Importer input for this image: `srgb`, `linear_colour` (Linear Rec.709) or `data` (Non-Color). The same source can supply different image files when its uses require different sampling or channel transforms. |
-| `alpha` | What the alpha channel holds: `none` (opaque, ignore it), `opacity`, or `smoothness` (the alpha channel of a `_ddna` normal map). |
+| `alpha` | What the alpha channel holds: `none` (opaque, ignore it), `opacity`, or `smoothness` (normal-map alpha from `_ddna` or a `_ddn` with a separate tail). |
 | `width`, `height` | Pixels of the mip level that was written (`options.texture_mip`, or the smallest the texture has). |
 | `source_metadata` | Optional same-read DDS header, actual `mip_level`, `field_origins` and source-use inventory. Origin paths are relative to this object. `/image` addresses the encoded PNG. |
 
@@ -624,7 +624,7 @@ The Blender DDS capability accepts legacy DXT1, DXT5, ATI1, ATI2 and BC5U, plus 
 legacy 32-bit RGBA/BGRA masks. It accepts DX10 RGBA8, BC1, BC3 and unsigned BC5 for 2D textures.
 Unsigned BC5 is emitted directly for data inputs. Signed BC5 uses PNG because Blender 5.3
 does not decode it. DDS rows with BC1 use the selected blocks to distinguish transparent samples
-from edge padding. Package format 1.17 supports a split DDNA normal and smoothness pair
+from edge padding. Package format 1.17 supports a split `_ddna` or `_ddn` normal and smoothness pair
 for 2D linear BC3 normals with a DXT5 or DX10 header and a DX10 BC4_UNORM tail. The files
 retain the same common original mip as the composed PNG. Both payloads are copied without
 re-encoding. A normal row's `ddna_pair` names the separate texture, the source normal's

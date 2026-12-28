@@ -199,6 +199,7 @@ fn write_scene_files(
         crate::shader_graphs::request_tables(&mut collected, staging)?;
     }
     context.check()?;
+    collected.resolve_normals(context.texture_source.map_or(textures, |source| source));
     let WrittenTextures {
         outcomes,
         viewport_tiles,

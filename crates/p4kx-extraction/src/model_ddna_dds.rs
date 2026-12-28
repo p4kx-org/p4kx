@@ -120,7 +120,7 @@ impl<'a> ArchiveTextures<'_, 'a> {
     /// Reads the exact normal and linear BC4 smoothness members at their common PNG level.
     ///
     /// # Errors
-    /// Returns a refusal for a non-DDNA role, unsupported tail, or unusable physical inputs.
+    /// Returns a refusal for a non-normal role, unsupported tail, or unusable physical inputs.
     pub fn load_ddna_dds(
         &self,
         path: &str,
@@ -129,7 +129,8 @@ impl<'a> ArchiveTextures<'_, 'a> {
         let is_dds = path
             .rsplit_once('.')
             .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("dds"));
-        if !is_dds || !texture_suffix(path).eq_ignore_ascii_case("ddna") {
+        let suffix = texture_suffix(path);
+        if !is_dds || !(suffix.eq_ignore_ascii_case("ddna") || suffix.eq_ignore_ascii_case("ddn")) {
             return Err(ModelDdsRefusal::NotDdna);
         }
         let path = archive_path(path);

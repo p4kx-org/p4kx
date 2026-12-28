@@ -307,6 +307,7 @@ impl TextureSet {
                     material,
                     layers,
                     requested.plan.approximates_factory_bow(slot),
+                    loader,
                     &mut add,
                 );
                 wanted.push(Wish {

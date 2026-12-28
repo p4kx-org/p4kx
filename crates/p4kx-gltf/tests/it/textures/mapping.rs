@@ -176,6 +176,37 @@ fn without_a_specular_map_the_diffuse_colour_stays_a_factor_and_the_material_is_
 }
 
 #[test]
+fn ddn_split_alpha_requires_a_readable_normal_and_a_tail() -> TestResult {
+    const PATH: &str = "objects/test/bumpy_ddn.dds";
+    for (tail, decoded) in [(true, true), (true, false), (false, true)] {
+        let mtl = TestMtlMaterial::new("bumpy").texture("TexSlot2", PATH);
+        let normal = texture([128, 128, 255, 90], decoded)?;
+        let mut stub = Stub::default().with(PATH, &normal);
+        if tail {
+            stub = stub.with(&format!("{PATH}.a"), &normal);
+        }
+        let (glb, _) = export(&[plain("unused"), mtl], &stub, &textured())?;
+        let surface = material(&glb, "bumpy")?;
+        if tail && decoded {
+            assert_eq!(
+                packed_image(&glb, &surface)?
+                    .pixel(0, 0)
+                    .map(|pixel| pixel[1]),
+                Some(165)
+            );
+        } else {
+            assert!(
+                surface
+                    .pbr_metallic_roughness()
+                    .metallic_roughness_texture()
+                    .is_none()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_normal_map_without_smoothness_leaves_the_roughness_to_the_material() -> TestResult {
     let mtl = TestMtlMaterial::new("bumpy")
         .shininess(204.0)

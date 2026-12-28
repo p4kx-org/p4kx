@@ -3,7 +3,7 @@
 
 use std::collections::hash_map::Entry;
 
-use p4kx_gltf::{DrawnMaterial, texture_path};
+use p4kx_gltf::{DrawnMaterial, TextureLoader, texture_path};
 use p4kx_model::{Material, TextureSlot};
 
 use crate::TextureUse;
@@ -14,6 +14,17 @@ use crate::textures::Wanted;
 use super::{Collected, Refused};
 
 impl Collected {
+    /// Keeps the request index stable while selecting the rendition for each output.
+    pub(crate) fn resolve_normals(&mut self, loader: &dyn TextureLoader) {
+        for wanted in &mut self.wanted {
+            if wanted.mode == TextureMode::SplitCandidate {
+                wanted.mode = TextureMode::Normal {
+                    gloss: loader.has_split_alpha(&wanted.path),
+                };
+            }
+        }
+    }
+
     pub(super) fn want_textures(
         &mut self,
         material: &Material,
@@ -56,7 +67,17 @@ impl Collected {
                 }
                 let mode = drawn
                     .and_then(|drawn| drawn_mode(drawn, &path, role))
-                    .unwrap_or_else(|| TextureMode::of(role, has_smoothness(&slot.file)));
+                    .unwrap_or_else(|| {
+                        let mode = TextureMode::of(role, has_smoothness(&slot.file));
+                        if matches!(mode, TextureMode::Normal { gloss: false })
+                            && (slot.map.eq_ignore_ascii_case("TexSlot2")
+                                || slot.map.eq_ignore_ascii_case("TexSlot3"))
+                        {
+                            TextureMode::SplitCandidate
+                        } else {
+                            mode
+                        }
+                    });
                 Some(self.want(&path, &slot.file, mode, &material.name))
             })
             .collect()
