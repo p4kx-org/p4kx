@@ -132,9 +132,9 @@ impl ArchiveAnimationRead {
         &mut self,
         library: crate::AimLibrary,
         name: &str,
-        direction: p4kx_model::AimDirection,
+        request: impl Into<crate::AimRequest>,
     ) -> Result<(), crate::AimSelectionError> {
-        library.append(&mut self.set, name, direction)
+        library.append(&mut self.set, name, request)
     }
 
     /// Returns the selected animations in source order.

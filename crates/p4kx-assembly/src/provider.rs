@@ -339,6 +339,19 @@ impl<'a> ArchiveModels<'a> {
         p4kx_extraction::AimLibrary::from_archive(&self.index, &path, &armour.skeleton().bones)
     }
 
+    /// Reads a bounded sample of timed body clips for directional preview.
+    ///
+    /// # Errors
+    /// Propagates archive failures and cancellation.
+    pub fn aim_bases(
+        &self,
+        variant: crate::BodyVariant,
+        bounds: p4kx_extraction::AnimationBounds,
+        cancel: &p4kx_extraction::CancelToken,
+    ) -> Result<Vec<p4kx_extraction::model::Animation>, ConversionError> {
+        AnimationSet::aim_bases(&self.index, &variant.animation_folders(), bounds, cancel)
+    }
+
     /// Reads the animations `choice` selects from the `.caf` files and `.dba` databases below the
     /// folders `folders`, paths below `Data`, and the Entries `extra`; see
     /// [`AnimationSet::from_folders`].

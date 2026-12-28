@@ -42,3 +42,53 @@ fn human_aim_directions_bind_and_write_valid_single_key_channels() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn aim_tracking_uses_real_timed_body_motion_on_both_skeletons() -> TestResult {
+    let archive = Archive::open(real_archive_path()?)?;
+    let index = PathIndex::new(&archive);
+    let bounds = p4kx_extraction::AnimationBounds {
+        files: 64,
+        bytes: 64 << 20,
+    };
+    let cancel = p4kx_extraction::CancelToken::default();
+    for (path, folder) in [
+        (SKELETON, "Animations/Characters/Human/male_v7"),
+        (
+            "Data/Objects/Characters/Human/female_v2/export/bhf_skeleton_v2.chr",
+            "Animations/Characters/Human/female_v2",
+        ),
+    ] {
+        let skeleton = ModelSource::from_index(&index, path)?;
+        let bones = &skeleton.model().bones;
+        let bases = AnimationSet::aim_bases(&index, &[folder], bounds, &cancel)?;
+        let base = bases
+            .iter()
+            .find(|clip| !clip.bind(bones).bound.is_empty())
+            .ok_or("no timed body animation")?;
+        let poses = AimLibrary::from_archive(&index, path, bones)?.into_poses();
+        let pose = poses
+            .iter()
+            .find(|pose| pose.path().ends_with("cockpit_mobiglas_aimposes.aim"))
+            .ok_or("cockpit")?;
+        let track = p4kx_extraction::model::AimMotion::Target {
+            start: [-2.0, 4.0, 1.0],
+            end: Some([2.0, 4.0, 2.0]),
+        };
+        let baked = pose.bake(Some(base), track)?;
+        assert!((base.duration_seconds() - baked.duration_seconds()).abs() < 1e-5);
+        let mut clips = AnimationSet::default();
+        clips.push_aim(baked);
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("tracked.glb");
+        skeleton.write_glb_animated(&clips, &GlbOptions::default(), &file)?;
+        let glb = check_glb(&std::fs::read(file)?)?;
+        let clip = glb.document.animations().next().ok_or("missing clip")?;
+        assert!(
+            clip.channels()
+                .any(|channel| channel.sampler().input().count() > 1)
+        );
+    }
+    Ok(())
+}

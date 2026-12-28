@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use p4kx_model::{AimDefinition, AimDirection, AimPose, Animation, Bone};
+use p4kx_model::{AimDefinition, AimDirection, AimMotion, AimPose, Animation, Bone};
 
 use crate::animation_set::{names, stem};
 use crate::sound::read_capped;
@@ -14,6 +14,22 @@ use crate::{AnimationSet, PathIndex};
 const IMAGE: &str = "Data/Animations/DirectionalBlends.img";
 const MAX_PARAMETERS: u64 = 4 << 20;
 const MAX_IMAGE: u64 = 64 << 20;
+
+/// How a directional pose is applied to an animation selection.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub enum AimRequest {
+    /// Apply a single sample to the bind pose.
+    Still(AimMotion),
+    /// Add a baked version of the single selected base clip.
+    Overlay(AimMotion),
+}
+
+impl From<AimDirection> for AimRequest {
+    fn from(direction: AimDirection) -> Self {
+        Self::Still(AimMotion::Angles(direction))
+    }
+}
 
 /// Why an explicit directional pose selection failed.
 #[derive(Debug, thiserror::Error)]
@@ -31,6 +47,12 @@ pub enum AimSelectionError {
     /// The requested blend has an invalid transform.
     #[error("degenerate AIM blend")]
     Degenerate,
+    /// The overlay needs one matching base.
+    #[error("select exactly one timed animation for the AIM overlay")]
+    Selection,
+    /// The requested layer cannot be evaluated.
+    #[error(transparent)]
+    Motion(#[from] p4kx_model::AimError),
 }
 
 /// Directional records bound by the model's sibling CHRPARAMS.
@@ -101,7 +123,7 @@ impl AimLibrary {
         self,
         set: &mut AnimationSet,
         name: &str,
-        direction: AimDirection,
+        request: impl Into<AimRequest>,
     ) -> Result<(), AimSelectionError> {
         let mut matches = self
             .poses
@@ -113,9 +135,18 @@ impl AimLibrary {
         if matches.next().is_some() {
             return Err(AimSelectionError::Ambiguous);
         }
-        let animation = pose
-            .sample(direction)
-            .ok_or(AimSelectionError::Degenerate)?;
+        let animation = match request.into() {
+            AimRequest::Still(AimMotion::Angles(direction)) => pose
+                .sample(direction)
+                .ok_or(AimSelectionError::Degenerate)?,
+            AimRequest::Still(motion) => pose.bake(None, motion)?,
+            AimRequest::Overlay(motion) => {
+                let [base] = set.animations.as_slice() else {
+                    return Err(AimSelectionError::Selection);
+                };
+                pose.bake(Some(base), motion)?
+            }
+        };
         set.inputs.extend(self.inputs);
         set.push_aim(animation);
         Ok(())

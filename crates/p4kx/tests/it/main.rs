@@ -139,6 +139,7 @@ mod media_material;
 mod media_shader;
 mod media_texture;
 mod model;
+mod model_aim;
 mod model_animation;
 mod model_animation_sources;
 mod model_crch;

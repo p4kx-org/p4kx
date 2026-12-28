@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use p4kx_assembly::animation_choice;
-use p4kx_extraction::model::{AimDirection, LodSelection, Model};
+use p4kx_extraction::model::{LodSelection, Model};
 use p4kx_extraction::model_info::{file_name, write_chunk_origins, write_glb_animation_origins};
 use p4kx_extraction::{
     AimLibrary, AnimationChoice, AnimationSet, ArchiveAnimationRead, ArchiveTextures, ChunkInfo,
@@ -167,7 +167,7 @@ fn export_archive(
     options: &GlbOptions,
     out: &Path,
     choice: Option<&AnimationChoice>,
-    aim: Option<(&str, AimDirection)>,
+    aim: Option<(&str, p4kx_extraction::AimRequest)>,
     as_json: bool,
 ) -> Result<()> {
     let lods = LodSelection::Only(options.lod);
