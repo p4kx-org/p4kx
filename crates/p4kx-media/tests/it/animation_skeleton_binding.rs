@@ -189,6 +189,10 @@ fn missing_duplicate_and_excluded_skeletons_have_distinct_dispositions() -> Test
         let folder = tempfile::tempdir_in(directory.path())?;
         let mut entries = entries;
         entries.insert(0, TestEntry::stored("clip.caf", clip().caf()));
+        let opaque = TestChunkFile::ivo()
+            .chunk(0x0BAD_BEEF, 7, b"opaque")
+            .bytes();
+        entries.insert(1, TestEntry::stored("clip.aim", opaque));
         let archive = support::archive_with(folder.path(), entries)?;
         let output = folder.path().join("out");
         let mut opts = export_options()?;
@@ -198,6 +202,8 @@ fn missing_duplicate_and_excluded_skeletons_have_distinct_dispositions() -> Test
         let index = support::published(p4kx_media::export(&archive, &output, &opts)?)?;
         let rows = support::records(&output, &index, STREAM)?;
         validate(&rows)?;
+        let (_, aim) = find(&rows, 1, SOURCE, &[])?;
+        assert_value(&aim.data, "/payload/skeleton/state", &json!(state));
         let (_, row) = find(&rows, 0, SOURCE, &[])?;
         assert_value(&row.data, "/payload/skeleton/state", &json!(state));
         assert_value(

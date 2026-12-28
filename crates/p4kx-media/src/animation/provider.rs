@@ -119,10 +119,6 @@ pub(super) fn project_with<B: AsRef<[u8]>>(
         }
     };
     super::projection::table(&file, &origins, writer)?;
-    if matches!(family, Family::Aim) && !recognized_aim(&file) {
-        entry(family, Some(&file), None, size, &origins, writer)?;
-        return Ok(Projection::Written);
-    }
     let skeleton = match family {
         Family::Caf | Family::Dba | Family::Aim => skeleton_selection::selected(context, writer)?,
         Family::CafImage | Family::DirectionalBlendImage => None,
@@ -153,6 +149,7 @@ fn clips(
     let source = match family {
         Family::CafImage | Family::DirectionalBlendImage => return Ok(None),
         Family::Caf => AnimationSource::read_caf(name, file),
+        Family::Aim if !recognized_aim(file) => return Ok(None),
         Family::Aim => AnimationSource::read_aim(name, file),
         Family::Dba => return super::dba_projection::clips(name, file, origins, skeleton, writer),
     };

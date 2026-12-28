@@ -63,8 +63,7 @@ fn truncated_aim_timing_is_partial_without_fabricated_clips() -> TestResult {
         .bytes();
     let archive = support::archive_with(temporary.path(), [TestEntry::stored("short.aim", aim)])?;
     let output = temporary.path().join("out");
-    let index = support::published(p4kx_media::export(&archive, &output, &options())?)?;
-    let rows = support::records(&output, &index, STREAM)?;
+    let rows = diagnostic_rows(&archive, &output)?;
     validate(&rows)?;
     let (_, entry) = find(&rows, 0, "animation-entry", &[])?;
     assert_eq!(entry.status, Status::Partial);
@@ -261,22 +260,7 @@ fn invalid_rotation_retains_decoded_translation_in_a_diagnostic_generation() -> 
         [TestEntry::stored("source.dba", dba.as_slice())],
     )?;
     let output = temporary.path().join("out");
-    let outcome = p4kx_media::export(
-        &archive,
-        &output,
-        &ExportOptions {
-            diagnostic: true,
-            ..options()
-        },
-    )?;
-    let ExportOutcome::Incomplete { diagnostic, .. } = outcome else {
-        return Err("unsupported declared channel must not publish a complete generation".into());
-    };
-    let base = diagnostic.parent().ok_or("diagnostic generation base")?;
-    let rows: Vec<_> = fs::read_to_string(base.join(STREAM))?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()?;
+    let rows = diagnostic_rows(&archive, &output)?;
     let (_, row) = find(&rows, 0, "animation-controller", &[0, 0])?;
     assert_eq!(
         row.status,
@@ -298,6 +282,26 @@ fn invalid_rotation_retains_decoded_translation_in_a_diagnostic_generation() -> 
         "the later clip survives"
     );
     validate(&rows)
+}
+
+fn diagnostic_rows(archive: &Archive, output: &Path) -> TestResult<Vec<MediaRecord>> {
+    let outcome = p4kx_media::export(
+        archive,
+        output,
+        &ExportOptions {
+            diagnostic: true,
+            ..options()
+        },
+    )?;
+    let ExportOutcome::Incomplete { diagnostic, .. } = outcome else {
+        return Err("a partial animation must not publish a complete generation".into());
+    };
+    let base = diagnostic.parent().ok_or("diagnostic generation base")?;
+    let rows: Vec<_> = fs::read_to_string(base.join(STREAM))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
 }
 
 fn options() -> ExportOptions {
