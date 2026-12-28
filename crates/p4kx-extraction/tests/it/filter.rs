@@ -29,6 +29,16 @@ fn text_without_wildcards_is_a_substring_anywhere_in_the_path() {
 }
 
 #[test]
+fn glob_backtracks_past_partial_matches_in_directories() {
+    assert!(matches("**/*_x", "a_b/c_x"));
+    assert!(matches(
+        "**/*_ddna.dds",
+        r"Data\a_ddna.dds\b_c\map_DDNA.dds"
+    ));
+    assert!(!matches("**/*_ddna.dds", "Data/a_ddna.dds/map_ddn.dds"));
+}
+
+#[test]
 fn substrings_ignore_ascii_case() {
     assert!(matches("DEFAULTPROFILE.XML", PATH), "upper case filter");
     assert!(
