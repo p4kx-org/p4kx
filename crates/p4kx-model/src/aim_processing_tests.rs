@@ -92,6 +92,28 @@ fn aim_damping_transitions_between_distinct_rear_poses() -> TestResult {
 }
 
 #[test]
+fn aim_ik_bounds_the_spring_input_when_crossing_the_rear_seam() -> TestResult {
+    let pose = fixture()?;
+    let walk = walking();
+    let mut target = AimTarget::new([-0.01, -10.0, 0.0], Some([1.0, -10.0, 0.0]));
+    let mut frame = AimFrame::new(&pose, Some(&walk))?;
+    target.smooth_ms = 200;
+    let mut travel = |procedural| -> Result<f32, AimError> {
+        target.procedural = procedural;
+        let motion = AimMotion::Tracking(target);
+        frame.update(&pose, Some(&walk), motion, 0.0)?;
+        let [start, _] = frame.sample().0.degrees();
+        frame.update(&pose, Some(&walk), motion, 1.0)?;
+        let [end, _] = frame.sample().0.degrees();
+        Ok(start - end)
+    };
+    let raw = travel(false)?;
+    let bounded = travel(true)?;
+    assert!(bounded > 0.0 && bounded < 0.55 * raw, "{bounded} vs {raw}");
+    Ok(())
+}
+
+#[test]
 fn aim_rear_crossing_is_continuous_between_source_frames() -> TestResult {
     let pose = fixture()?;
     let walk = walking();
@@ -115,6 +137,61 @@ fn aim_rear_crossing_is_continuous_between_source_frames() -> TestResult {
         );
         let middle = sample(0.5)?;
         assert!((middle - f32::midpoint(sample(0.0)?, sample(1.0)?)).abs() < 1e-4);
+    }
+    Ok(())
+}
+
+#[test]
+fn aim_ik_retains_the_filtered_ray_during_motion_and_seeking() -> TestResult {
+    let mut pose = fixture()?;
+    // Isolate the target spring from the fixture's additive turn at the root.
+    for sample in &mut pose.poses {
+        *sample.rotations.first_mut().ok_or("root")? = BoneTransform::IDENTITY.rotation;
+    }
+    let walk = walking();
+    let mut target = AimTarget::new([0.0, 100.0, 0.0], Some([5.0, 100.0, 5.0]));
+    target.procedural = true;
+    target.smooth_ms = 200;
+    let motion = AimMotion::Tracking(target);
+    let bake = pose.bake(Some(&walk), motion)?;
+    let mut frame = AimFrame::new(&pose, Some(&walk))?;
+    for at in [2_u16, 0, 1, 2] {
+        let time = f32::from(at);
+        frame.update(&pose, Some(&walk), motion, time)?;
+        let (aim, overlay) = frame.sample();
+        let [yaw, pitch] = aim.degrees();
+        let root = bake
+            .tracks
+            .first()
+            .ok_or("root")?
+            .sample(time, BoneTransform::IDENTITY);
+        let tip = bake
+            .tracks
+            .get(1)
+            .ok_or("tip")?
+            .sample(time, BoneTransform::IDENTITY);
+        let preview = overlay
+            .tracks
+            .last()
+            .ok_or("preview")?
+            .sample(0.0, BoneTransform::IDENTITY);
+        assert!(crate::track_sample::dot4(tip.rotation, preview.rotation).abs() > 0.99999);
+        let camera = root.then(&tip);
+        let [right, forward, up] = rotate(camera.rotation, [0.0, 1.0, 0.0]);
+        let [ox, oy, oz] = camera.translation;
+        let [tx, ty, tz] = motion.target(time / 2.0).ok_or("target")?;
+        let [start, _, _] = root.translation;
+        let range = (tx - start).hypot(ty).hypot(tz);
+        let (left, front) = yaw.to_radians().sin_cos();
+        let (down, flat) = pitch.to_radians().sin_cos();
+        let dx = (-range * left).mul_add(flat, start - ox);
+        let dy = (range * front).mul_add(flat, -oy);
+        let dz = (-range).mul_add(down, -oz);
+        let alignment = (right.mul_add(dx, forward.mul_add(dy, up * dz))) / dx.hypot(dy).hypot(dz);
+        assert!(alignment > 0.99999, "frame {at} alignment {alignment}");
+        if at == 2 {
+            assert!(yaw.abs() < 1.0 && pitch.abs() < 1.0, "IK keeps the lag");
+        }
     }
     Ok(())
 }

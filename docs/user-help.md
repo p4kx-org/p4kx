@@ -104,8 +104,10 @@ the window stays responsive while it loads.
   During a clip, **Move** lets you set the destination with **Edit end** checked. Clear
   **Edit end** to adjust the start. Seek through the clip to check the path.
   On compatible rigs, **AIM IK** turns the spine towards the target and adjusts
-  hands with active hand targets. During playback, **Smooth (200 ms)** softens
-  direction changes. The ring still shows the requested point. Both options start
+  hands with active hand targets. The spine can turn up to 60° beyond the pose,
+  so it may fall short of a target behind the body. During playback, **Smooth
+  (200 ms)** delays both the pose and its correction as the direction changes.
+  The ring still shows the requested point. Both options start
   off and approximate the motion without in-game weapon or camera effects.
   In **Export as GLB**, **Include the displayed AIM pose** writes the whole combined
   movement, even when paused. With no timed clip it writes a single-key animation.

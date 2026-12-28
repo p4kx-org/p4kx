@@ -33,8 +33,11 @@ impl Filter {
             *rate = (-frequency).mul_add(shift, *rate) * decay;
             *value = (error + shift).mul_add(decay, *value - error);
         };
-        // Left and right limits are distinct body poses, even behind the actor.
-        let difference = *horizontal - yaw;
+        // The grid has distinct rear poses. Limit the spring input when the spine follows it.
+        let mut difference = *horizontal - yaw;
+        if self.target.procedural {
+            difference = difference.clamp(-180.0, 180.0);
+        }
         advance(horizontal, turn, difference);
         *horizontal = horizontal.clamp(-180.0, 180.0);
         let difference = *vertical - pitch;

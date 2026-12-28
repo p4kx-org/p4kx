@@ -162,6 +162,41 @@ impl AimPose {
         Some(world)
     }
 
+    fn target_basis(&self, current: &Current<'_>) -> Option<BoneTransform> {
+        let reference = self.reference.as_ref()?;
+        let parameter = self.neutral(&reference.parameter, current)?;
+        let origin = if Arc::ptr_eq(&reference.start, &reference.parameter) {
+            parameter.translation
+        } else {
+            self.neutral(&reference.start, current)?.translation
+        };
+        Some(BoneTransform {
+            translation: origin,
+            rotation: unit(multiply_quaternions(parameter.rotation, self.correction?))?,
+        })
+    }
+
+    fn filtered_point(
+        &self,
+        current: &Current<'_>,
+        target: [f32; 3],
+        aim: AimDirection,
+    ) -> Option<[f32; 3]> {
+        let basis = self.target_basis(current)?;
+        let [tx, ty, tz] = target;
+        let [ox, oy, oz] = basis.translation;
+        let range = (tx - ox).hypot(ty - oy).hypot(tz - oz);
+        let [yaw, pitch] = aim.degrees();
+        let (left, forward) = yaw.to_radians().sin_cos();
+        let (down, horizontal) = pitch.to_radians().sin_cos();
+        let ray = [-left * horizontal, forward * horizontal, -down];
+        let mut point = basis.translation;
+        for (value, axis) in point.iter_mut().zip(rotate(basis.rotation, ray)) {
+            *value = range.mul_add(axis, *value);
+        }
+        point.into_iter().all(f32::is_finite).then_some(point)
+    }
+
     pub(super) fn direction(
         &self,
         current: &Current<'_>,
@@ -171,15 +206,9 @@ impl AimPose {
         if let AimMotion::Angles(direction) = motion {
             return Some(direction);
         }
-        let reference = self.reference.as_ref()?;
-        let parameter = self.neutral(&reference.parameter, current)?;
-        let origin = if Arc::ptr_eq(&reference.start, &reference.parameter) {
-            parameter.translation
-        } else {
-            self.neutral(&reference.start, current)?.translation
-        };
-        let orientation = parameter.rotation;
-        let [x, y, z, w] = unit(multiply_quaternions(orientation, self.correction?))?;
+        let basis = self.target_basis(current)?;
+        let [x, y, z, w] = basis.rotation;
+        let origin = basis.translation;
         let target = motion.target(fraction)?;
         let [tx, ty, tz] = target;
         let [ox, oy, oz] = origin;
@@ -282,12 +311,14 @@ impl AimFrame {
             Some(())
         })
         .ok_or(AimError::Blend)?;
-        if target.is_some_and(|t| t.procedural) {
-            pose.correct(
-                &current,
-                clip,
-                motion.target(fraction).ok_or(AimError::Target)?,
-            )?;
+        if let Some(t) = target.filter(|t| t.procedural) {
+            let mut point = motion.target(fraction).ok_or(AimError::Target)?;
+            if t.smooth_ms > 0 {
+                point = pose
+                    .filtered_point(&current, point, self.direction)
+                    .ok_or(AimError::Target)?;
+            }
+            pose.correct(&current, clip, point)?;
         }
         Ok(())
     }
