@@ -106,9 +106,9 @@ baked result in model space. It cannot respond to a new target after export.
    The left and right limits of the grid can contain distinct poses. Move through
    the grid when crossing behind the actor. Limit the input error to 3600 degrees
    per second times the longer of the damping time and the current time step.
-   Advance on the source frame clock. Preview subframes use a temporary step.
-   Seeking backwards or changing the path replays from frame zero, so the result
-   does not depend on the display refresh rate.
+   Advance on the source frame clock. Preview subframes interpolate the two
+   surrounding filtered angles. Seeking backwards or changing the path replays
+   from frame zero, so the result does not depend on the display refresh rate.
 2. Sample the directional grid and layer its active channels over the base.
 3. With `--aim-ik`, walk from the parameter joint towards the root by
    `AimAdjust.ParaJointNeckLength` and use the next `SpineLength` joints starting

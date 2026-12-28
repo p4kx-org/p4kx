@@ -78,8 +78,10 @@ impl AimFrame {
         // Only whole source frames advance the cache. Subframes cannot change a later seek.
         self.filter = Some(state);
         let extra = frame - f32::from(state.frame);
-        if extra > 0.0 {
-            state.step(goal(frame)?, extra / fps);
+        if extra > 0.0 && state.frame < self.last {
+            let from = state.angles;
+            state.step(goal(f32::from(state.frame + 1))?, 1.0 / fps);
+            state.angles = crate::track_sample::lerp(from, state.angles, extra);
         }
         let [yaw, pitch] = state.angles;
         AimDirection::new(yaw, pitch).ok_or(AimError::Target)

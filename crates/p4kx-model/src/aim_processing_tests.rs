@@ -91,6 +91,34 @@ fn aim_damping_transitions_between_distinct_rear_poses() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn aim_rear_crossing_is_continuous_between_source_frames() -> TestResult {
+    let pose = fixture()?;
+    let walk = walking();
+    let mut target = AimTarget::new(
+        [-0.75, -10.0, 0.0],
+        Some([std::f32::consts::SQRT_2 + 0.25, -10.0, 0.0]),
+    );
+    let mut frame = AimFrame::new(&pose, Some(&walk))?;
+    for time in [1, 200] {
+        target.smooth_ms = time;
+        let mut sample = |at| -> Result<f32, AimError> {
+            frame.update(&pose, Some(&walk), AimMotion::Tracking(target), at)?;
+            let [yaw, _] = frame.sample().0.degrees();
+            Ok(yaw)
+        };
+        let before = sample(0.7499)?;
+        let after = sample(0.7501)?;
+        assert!(
+            (before - after).abs() < 0.05,
+            "{time} ms: {before} to {after}"
+        );
+        let middle = sample(0.5)?;
+        assert!((middle - f32::midpoint(sample(0.0)?, sample(1.0)?)).abs() < 1e-4);
+    }
+    Ok(())
+}
+
 fn fixture() -> Result<AimPose, Box<dyn std::error::Error>> {
     let [mut root, mut tip] = bones();
     root.relative = BoneTransform::IDENTITY;
