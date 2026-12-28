@@ -23,7 +23,7 @@ fn aim_bakes_one_direction_beside_a_timed_clip() -> TestResult {
         .entry(TestEntry::zstd(animation_support::WAVE, wave.caf()))
         .entry(TestEntry::zstd(
             "Data/Objects/Test/skin.chrparams",
-            p4kx_testkit::aim::PARAMETERS.as_bytes(),
+            p4kx_testkit::aim::tracking_parameters().as_bytes(),
         ))
         .entry(TestEntry::zstd(
             "Data/Animations/DirectionalBlends.img",
@@ -66,6 +66,15 @@ fn check_invalid(archive: &std::path::Path, dir: &std::path::Path) -> TestResult
         &["--aim", "unknown"][..],
         &["--aim", "test_aimposes", "--aim-yaw", "181"],
         &["--aim-pitch", "-45"],
+        &["--aim", "test_aimposes", "--aim-ik"],
+        &[
+            "--aim",
+            "test_aimposes",
+            "--aim-target",
+            "0,1,1",
+            "--aim-smooth-ms",
+            "200",
+        ],
         &["--aim", "test_aimposes", "--aim-overlay"],
         &[
             "--aim",
@@ -101,6 +110,9 @@ fn check_overlay(archive: &std::path::Path, dir: &std::path::Path) -> TestResult
             "--aim-overlay",
             "--aim-target",
             "0,1,0",
+            "--aim-ik",
+            "--aim-smooth-ms",
+            "200",
             "--aim-target-end",
             "-0.41421356,1,0",
         ],

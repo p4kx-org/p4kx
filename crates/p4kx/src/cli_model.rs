@@ -136,6 +136,12 @@ pub(crate) struct AimArgs {
         value_parser = point
     )]
     aim_target_end: Option<[f32; 3]>,
+    /// Apply approximate spine and hand IK on compatible directional rigs.
+    #[arg(long, requires = "aim_target")]
+    aim_ik: bool,
+    /// Damp the direction in source time (milliseconds, zero disables smoothing).
+    #[arg(long, requires_all = ["aim_target", "aim_overlay"], value_name = "MS")]
+    aim_smooth_ms: Option<u16>,
 }
 
 fn point(value: &str) -> Result<[f32; 3], &'static str> {
@@ -167,9 +173,11 @@ impl AimArgs {
         .ok_or(p4kx_extraction::AimSelectionError::Angles)?;
         let motion = self.aim_target.map_or(
             p4kx_extraction::model::AimMotion::Angles(direction),
-            |start| p4kx_extraction::model::AimMotion::Target {
-                start,
-                end: self.aim_target_end,
+            |start| {
+                let mut target = p4kx_extraction::model::AimTarget::new(start, self.aim_target_end);
+                target.procedural = self.aim_ik;
+                target.smooth_ms = self.aim_smooth_ms.unwrap_or_default();
+                p4kx_extraction::model::AimMotion::Tracking(target)
             },
         );
         let request = if self.aim_overlay {
