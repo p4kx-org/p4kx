@@ -12,9 +12,12 @@ type Vector = [f32; 3];
 type Rotation = [f32; 4];
 const FORWARD: Vector = [0.0, 1.0, 0.0];
 const PASSES: usize = 4;
+const STEP_ATTEMPTS: usize = 4;
 const ARM_PASSES: usize = 8;
 const MIN_ANGLE: f32 = 0.001;
-const MAX_ANGLE: f32 = 1.0;
+// Additional rotation relative to the sampled directional pose, in radians.
+const MAX_BONE_TURN: f32 = 15_f32.to_radians();
+const MAX_SPINE_TURN: f32 = 60_f32.to_radians();
 const HAND_TOLERANCE: f32 = 0.0005;
 
 fn inverse([x, y, z, w]: Rotation) -> Rotation {
@@ -136,8 +139,12 @@ impl Layer<'_> {
         Some(())
     }
 
-    fn try_turn(&mut self, rig: &Rig, turn: Rotation, target: Vector, error: f32) -> Option<bool> {
-        let mut next = [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
+    fn turned_sight(
+        &self,
+        rig: &Rig,
+        turn: Rotation,
+        next: &mut [Rotation],
+    ) -> Option<BoneTransform> {
         let mut world = BoneTransform::IDENTITY;
         for (i, link) in rig.sight.iter().enumerate() {
             let mut local = self.local(link);
@@ -149,22 +156,14 @@ impl Layer<'_> {
             world = world.then(&local);
             world.rotation = unit(world.rotation)?;
         }
-        // A nearby target can move behind the sight as the spine turns.
-        let Some(want) = direction(difference(target, world.translation)) else {
-            return Some(false);
-        };
-        if dot(rotate(world.rotation, FORWARD), want).acos() >= error {
-            return Some(false);
-        }
-        for (joint, rotation) in rig.sight.get(rig.spine.clone())?.iter().zip(next) {
-            let track = self.tracks.get_mut(active(self.mask, joint)?)?;
-            *track.rotations.as_mut()?.values.first_mut()? = rotation;
-        }
-        Some(true)
+        Some(world)
     }
 
     fn spine(&mut self, rig: &Rig, target: Vector) -> Option<()> {
         let count = f32::from(u8::try_from(rig.spine.len()).ok()?);
+        let mut remaining = MAX_SPINE_TURN.min(count * MAX_BONE_TURN);
+        let mut next = &mut [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
+        let mut best = &mut [BoneTransform::IDENTITY.rotation; u128::BITS as usize];
         for _ in 0..PASSES {
             let camera = self.world(&rig.sight)?;
             let Some(want) = direction(difference(target, camera.translation)) else {
@@ -172,18 +171,54 @@ impl Layer<'_> {
             };
             let forward = rotate(camera.rotation, FORWARD);
             let error = dot(forward, want).acos();
-            if !(MIN_ANGLE..MAX_ANGLE).contains(&error) {
+            // The shortest turn axis is ambiguous directly behind the sight.
+            remaining = remaining.min(std::f32::consts::PI - error);
+            let mut step = error.min(remaining);
+            if step < MIN_ANGLE {
                 break;
             }
-            // Distribute a bounded world-space correction over the spine, preserving its anchor.
-            let fraction = (1.0 - error / MAX_ANGLE) / (count + 1.0) / count;
-            let turn = slerp(
-                BoneTransform::IDENTITY.rotation,
-                arc(forward, want)?,
-                fraction,
-            );
-            if !self.try_turn(rig, turn, target, error)? {
+            let correction = arc(forward, want)?;
+            let [axis_x, axis_y, axis_z, _] = correction;
+            let mut best_error = error;
+            let mut accepted = 0.0;
+            for _ in 0..STEP_ATTEMPTS {
+                let turn = slerp(
+                    BoneTransform::IDENTITY.rotation,
+                    correction,
+                    step / error / count,
+                );
+                let sight = self.turned_sight(rig, turn, next)?;
+                let Some(goal) = direction(difference(target, sight.translation)) else {
+                    step *= 0.5;
+                    continue;
+                };
+                let heading = rotate(sight.rotation, FORWARD);
+                let residual = dot(heading, goal).acos();
+                if residual < best_error {
+                    best_error = residual;
+                    accepted = step;
+                    (best, next) = (next, best);
+                }
+                if residual < MIN_ANGLE {
+                    break;
+                }
+                let [x, y, z, _] = arc(heading, goal)?;
+                if dot([axis_x, axis_y, axis_z], [x, y, z]) < 0.0 {
+                    // Interpolate across a sign change before spending the turn budget.
+                    step *= error / (error + residual);
+                } else if accepted > 0.0 {
+                    break;
+                } else {
+                    step *= 0.5;
+                }
+            }
+            if accepted == 0.0 {
                 break;
+            }
+            remaining -= accepted;
+            for (joint, &rotation) in rig.sight.get(rig.spine.clone())?.iter().zip(best.iter()) {
+                let track = self.tracks.get_mut(active(self.mask, joint)?)?;
+                *track.rotations.as_mut()?.values.first_mut()? = rotation;
             }
         }
         Some(())
@@ -278,99 +313,5 @@ impl Layer<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Arm, BoneTransform, Current, Layer, Link, Rig, Track};
-    use crate::aim::single;
-
-    fn link(slot: usize, translation: [f32; 3]) -> Link {
-        Link {
-            controller: 0,
-            bind: BoneTransform {
-                translation,
-                ..BoneTransform::IDENTITY
-            },
-            slot: Some(slot),
-        }
-    }
-
-    #[test]
-    fn aim_spine_avoids_overshooting_a_near_target() -> Result<(), &'static str> {
-        let rig = Rig {
-            sight: vec![
-                link(0, [0.0; 3]),
-                link(1, [0.0; 3]),
-                link(2, [0.0, 1.0, 0.0]),
-            ]
-            .into(),
-            spine: 1..2,
-            arms: Vec::new(),
-        };
-        let mut tracks = [Track {
-            controller_id: 0,
-            rotations: Some(single(BoneTransform::IDENTITY.rotation)),
-            translations: None,
-        }];
-        let mut layer = Layer {
-            mask: 2,
-            current: &Current::default(),
-            tracks: &mut tracks,
-        };
-        let before = layer.world(&rig.sight).ok_or("sight")?;
-        layer.spine(&rig, [0.001, 1.01, 0.0]).ok_or("solve")?;
-        assert_eq!(layer.world(&rig.sight), Some(before));
-        Ok(())
-    }
-
-    #[test]
-    fn aim_hand_ik_reaches_the_target_without_stretch_and_respects_zero_weight()
-    -> Result<(), &'static str> {
-        let mut arm = Arm {
-            hand: vec![
-                link(0, [0.0; 3]),
-                link(1, [1.0, 0.0, 0.0]),
-                link(2, [1.0, 0.0, 0.0]),
-                link(3, [1.0, 0.0, 0.0]),
-            ],
-            target: vec![link(4, [2.0, 1.0, 0.0])],
-            weight: link(5, [0.0; 3]),
-        };
-        let mut tracks = vec![
-            Track {
-                controller_id: 0,
-                rotations: Some(single(BoneTransform::IDENTITY.rotation)),
-                translations: None,
-            };
-            6
-        ];
-        let mut layer = Layer {
-            mask: 63,
-            current: &Current::default(),
-            tracks: &mut tracks,
-        };
-        let before = layer.world(&arm.hand).ok_or("bind")?;
-        layer.arm(&arm).ok_or("zero weight")?;
-        assert_eq!(layer.world(&arm.hand), Some(before));
-        arm.weight.bind.translation = [1.0, 0.0, 0.0];
-        arm.target.first_mut().ok_or("target")?.bind.translation = [2.5, 0.0, 0.0];
-        layer.arm(&arm).ok_or("retract")?;
-        let [x, y, z] = layer.world(&arm.hand).ok_or("wrist")?.translation;
-        assert!((x - 2.5).abs() < 1e-5 && y.abs() < 1e-5 && z.abs() < 1e-5);
-        for track in &mut *layer.tracks {
-            track.rotations = Some(single(BoneTransform::IDENTITY.rotation));
-        }
-        arm.target.first_mut().ok_or("target")?.bind.translation = [2.0, 1.0, 0.0];
-        layer.arm(&arm).ok_or("solve")?;
-        let hand = layer.world(&arm.hand).ok_or("hand")?;
-        let [x, y, z] = hand.translation;
-        assert!((x - 2.0).abs() < 1e-5 && (y - 1.0).abs() < 1e-5 && z.abs() < 1e-5);
-        let [_, _, _, w] = hand.rotation;
-        assert!((w.abs() - 1.0).abs() < 1e-5);
-        assert!(
-            layer
-                .tracks
-                .iter()
-                .all(|track| track.translations.is_none())
-        );
-        Ok(())
-    }
-}
+#[path = "aim_ik_tests.rs"]
+mod tests;

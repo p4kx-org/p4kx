@@ -106,6 +106,8 @@ baked result in model space. It cannot respond to a new target after export.
    The left and right limits of the grid can contain distinct poses. Move through
    the grid when crossing behind the actor. Limit the input error to 3600 degrees
    per second times the longer of the damping time and the current time step.
+   With IK enabled, cap the yaw input error at half a turn so a rear crossing
+   does not drive both the directional pose and the spine with a full turn.
    Advance on the source frame clock. Preview subframes interpolate the two
    surrounding filtered angles. Seeking backwards or changing the path replays
    from frame zero, so the result does not depend on the display refresh rate.
@@ -113,9 +115,19 @@ baked result in model space. It cannot respond to a new target after export.
 3. With `--aim-ik`, walk from the parameter joint towards the root by
    `AimAdjust.ParaJointNeckLength` and use the next `SpineLength` joints starting
    there. The parent of the chain stays fixed. Up to four passes turn the parameter
-   joint's forward axis (+Y) towards the original point. The correction fades to
-   zero at one radian of residual error. Only AIM records with the entire spine
-   active support this option.
+   joint's forward axis (+Y) towards the point. When smoothing is enabled, place
+   the point along the filtered direction at its current distance from the neutral
+   start bone. This keeps the correction from cancelling the intended lag.
+
+   Share at most 60° of additional rotation across the spine, with at most 15°
+   per bone across all passes. These are preview and export limits. They do not
+   describe in-game joint constraints. Taper the correction towards zero at 180°
+   where the turn axis becomes ambiguous. Recompute the sight position after
+   each candidate turn. When the correction would overshoot, interpolate between
+   the two directions of error. Halve a step that otherwise fails to improve
+   alignment. Keep the best of up to four trials per pass and charge only that
+   turn to the budget. Only AIM records with the whole spine active
+   support this option. Large turns and nearby points can leave a residual angle.
 4. For compatible three-segment arms, match the `IK1P` target with the `3BAS` limb
    and its `ADIKTarget` binding. The weight joint's local X, clamped to 0–1, blends
    the hand position and orientation towards the target. Rotate from the forearm
