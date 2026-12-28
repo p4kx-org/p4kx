@@ -80,11 +80,15 @@ fn aim_tracking_uses_real_timed_body_motion_on_both_skeletons() -> TestResult {
             .iter()
             .find(|pose| pose.path().ends_with("cockpit_mobiglas_aimposes.aim"))
             .ok_or("cockpit")?;
-        let track = p4kx_extraction::model::AimMotion::Target {
-            start: [-2.0, 4.0, 1.0],
-            end: Some([2.0, 4.0, 2.0]),
-        };
-        let baked = pose.bake(Some(base), track)?;
+        assert!(pose.can_correct());
+        let mut target =
+            p4kx_extraction::model::AimTarget::new([-2.0, 4.0, 1.0], Some([2.0, 4.0, 2.0]));
+        target.procedural = true;
+        target.smooth_ms = 200;
+        let baked = pose.bake(
+            Some(base),
+            p4kx_extraction::model::AimMotion::Tracking(target),
+        )?;
         assert!((base.duration_seconds() - baked.duration_seconds()).abs() < 1e-5);
         let mut clips = AnimationSet::default();
         clips.push_aim(baked);

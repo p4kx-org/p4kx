@@ -8,10 +8,14 @@ use p4kx_chunks::{ChunkFile, Container};
 
 #[path = "aim_bake.rs"]
 mod bake;
+#[path = "aim_filter.rs"]
+mod filter;
+#[path = "aim_ik.rs"]
+mod ik;
 #[path = "aim_motion.rs"]
 mod motion;
 
-use crate::aim_definition::{Joint, Mode, Reference};
+use crate::aim_definition::{Joint, Mode, Reference, Rig};
 pub use crate::aim_grid::AimDirection;
 use crate::aim_grid::Grid;
 use crate::directional::{
@@ -20,7 +24,7 @@ use crate::directional::{
 };
 use crate::{AimDefinition, Animation, Keys, Track, multiply_quaternions};
 use motion::Current;
-pub use motion::{AimError, AimFrame, AimMotion};
+pub use motion::{AimError, AimFrame, AimMotion, AimTarget};
 
 /// A directional blend bound to the local rest transforms of a particular skeleton.
 #[derive(Debug)]
@@ -31,6 +35,7 @@ pub struct AimPose {
     active: u128,
     grid: Grid,
     reference: Option<Arc<Reference>>,
+    rig: Option<Arc<Rig>>,
     correction: Option<[f32; 4]>,
     poses: Vec<Sample>,
 }
@@ -120,6 +125,7 @@ impl AimDefinition {
             grid,
             poses,
             reference: self.reference.clone(),
+            rig: if look { None } else { self.rig.clone() },
             correction: orientation(slice(bytes, blocks.fixed_ranges().first_orientation)?),
         })
     }
@@ -155,27 +161,29 @@ impl AimPose {
     /// Samples a static animation on the bind pose, or returns nothing for a degenerate blend.
     #[must_use]
     pub fn sample(&self, direction: AimDirection) -> Option<Animation> {
-        let mut tracks = Vec::new();
-        self.visit(
-            direction,
-            &Current::default(),
-            |controller_id, rotation, translation| {
-                tracks.push(Track {
-                    controller_id,
-                    rotations: Some(single(rotation)),
-                    translations: translation.map(single),
-                });
-                Some(())
-            },
-        )?;
-        Some(Animation {
-            name: self.label(direction)?,
+        self.bake(None, AimMotion::Angles(direction)).ok()
+    }
+
+    fn channels(&self) -> Animation {
+        let tracks = self
+            .joints
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.active & (1 << i) != 0)
+            .map(|(_, joint)| Track {
+                controller_id: joint.controller,
+                rotations: Some(single(joint.base.rotation)),
+                translations: joint.position.map(|_| single(joint.base.translation)),
+            })
+            .collect();
+        Animation {
+            name: String::new(),
             path: self.path.clone(),
             frames_per_second: 1,
             end_frame: 0,
             additive: false,
             tracks,
-        })
+        }
     }
 
     fn label(&self, direction: AimDirection) -> Option<String> {

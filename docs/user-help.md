@@ -103,6 +103,10 @@ the window stays responsive while it loads.
   and set X (right), Y (forward) and Z (up) in metres. A ring marks the point in the view.
   During a clip, **Move** lets you set the destination with **Edit end** checked. Clear
   **Edit end** to adjust the start. Seek through the clip to check the path.
+  On compatible rigs, **AIM IK** turns the spine towards the target and adjusts
+  hands with active hand targets. During playback, **Smooth (200 ms)** softens
+  direction changes. The ring still shows the requested point. Both options start
+  off and approximate the motion without in-game weapon or camera effects.
   In **Export as GLB**, **Include the displayed AIM pose** writes the whole combined
   movement, even when paused. With no timed clip it writes a single-key animation.
   If the graphics device cannot display the skeleton, the viewer hides the playback controls
@@ -471,7 +475,7 @@ strength slider. With a compatible skeleton, choose a directional `.aim` in the 
 and adjust the angles or track a point as in the Model tab. Characters and standalone human
 skeletons without local clips can offer up to 64 timed clips sampled from the body's animation
 folders (up to 64 files and 64 MiB). Select one before enabling AIM to include the combined
-movement in the GLB. The package keeps its separate animation folder selection.
+movement with the selected tracking options in the GLB. The package keeps its separate animation folder selection.
 
 **Export…** writes the Character as a GLB or a Blender package with the skeleton, the shape keys and
 the materials, with textures when you choose them and the animations of your choice (none or all).

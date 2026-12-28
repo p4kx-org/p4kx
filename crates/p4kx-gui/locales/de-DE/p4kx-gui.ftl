@@ -1003,6 +1003,8 @@ model-aim-pitch = Nick (+unten)
 model-aim-track = Ziel verfolgen
 model-aim-move = Bewegen
 model-aim-end = Endpunkt
+model-aim-ik = AIM-IK
+model-aim-smooth = Glätten (200 ms)
 model-aim-failed = AIM für diesen Clip nicht verfügbar.
 model-export-aim = Angezeigte AIM-Pose schreiben
 

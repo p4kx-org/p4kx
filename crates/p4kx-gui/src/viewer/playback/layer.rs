@@ -93,6 +93,12 @@ impl Playback {
             .is_some_and(|layer| layer.pose.can_track())
     }
 
+    pub(crate) fn can_correct(&self) -> bool {
+        self.layer
+            .as_ref()
+            .is_some_and(|layer| layer.pose.can_correct())
+    }
+
     pub(crate) const fn aim_failed(&self) -> bool {
         self.aim_failed
     }

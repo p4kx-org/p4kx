@@ -89,7 +89,7 @@ pub fn slerp(a: Quaternion, b: Quaternion, fraction: f32) -> Quaternion {
 }
 
 /// Returns the point `fraction` of the way from `a` to `b`.
-pub(crate) fn lerp(a: [f32; 3], b: [f32; 3], fraction: f32) -> [f32; 3] {
+pub(crate) fn lerp<const N: usize>(a: [f32; N], b: [f32; N], fraction: f32) -> [f32; N] {
     std::array::from_fn(|axis| {
         let first = a.get(axis).copied().unwrap_or(0.0);
         let second = b.get(axis).copied().unwrap_or(0.0);

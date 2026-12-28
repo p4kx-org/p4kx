@@ -6,7 +6,9 @@ use std::sync::Arc;
 mod layer;
 pub(crate) use layer::AimExport;
 use layer::Layer;
-use p4kx_extraction::model::{AimDirection, AimMotion, AimPose, Animation, BoneTransform};
+use p4kx_extraction::model::{
+    AimDirection, AimMotion, AimPose, AimTarget, Animation, BoneTransform,
+};
 
 use crate::model_info::printable;
 use p4kx_render::{Pose, Sample, Skeleton};
@@ -29,6 +31,8 @@ pub enum Control {
     Aim(AimDirection),
     /// Follows a point in model metres, optionally moving it over the clip.
     Target([f32; 3], Option<[f32; 3]>),
+    /// Sets the point, path and optional directional processing.
+    Track(AimTarget),
     /// Removes the AIM layer without changing the current time.
     ClearAim,
     /// Shows or hides the skeleton over the model.
@@ -199,6 +203,7 @@ impl Playback {
         match control {
             Control::Aim(direction) => self.set_motion(AimMotion::Angles(direction)),
             Control::Target(start, end) => self.set_motion(AimMotion::Target { start, end }),
+            Control::Track(target) => self.set_motion(AimMotion::Tracking(target)),
             Control::ClearAim => self.clear_aim(),
             Control::Toggle => self.toggle(),
             Control::Select(animation) => self.select(animation),

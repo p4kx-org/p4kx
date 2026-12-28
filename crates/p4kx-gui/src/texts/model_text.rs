@@ -77,13 +77,17 @@ pub enum ModelText {
     MoveTarget,
     /// Chooses the endpoint to edit.
     EndPoint,
+    /// Enables procedural correction on a compatible AIM.
+    AimIk,
+    /// Damps changes of direction over the base clip.
+    SmoothTarget,
     /// Reports an unusable overlay.
     AimFailed,
 }
 
 impl ModelText {
     /// Every text of the 3D viewer.
-    pub(crate) const ALL: [Self; 36] = [
+    pub(crate) const ALL: [Self; 38] = [
         Self::Tab,
         Self::Reset,
         Self::Hint,
@@ -119,6 +123,8 @@ impl ModelText {
         Self::TrackTarget,
         Self::MoveTarget,
         Self::EndPoint,
+        Self::AimIk,
+        Self::SmoothTarget,
         Self::AimFailed,
     ];
 
@@ -160,6 +166,8 @@ impl ModelText {
             Self::TrackTarget => "model-aim-track",
             Self::MoveTarget => "model-aim-move",
             Self::EndPoint => "model-aim-end",
+            Self::AimIk => "model-aim-ik",
+            Self::SmoothTarget => "model-aim-smooth",
             Self::AimFailed => "model-aim-failed",
             Self::BindPose => "model-bind-pose",
         }

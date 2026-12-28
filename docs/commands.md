@@ -937,6 +937,11 @@ See the [command matrix](cli-json.md#values-only-queries) and
   `--anim` to include a combined clip alongside the original. With an overlay,
   `--aim-target-end X,Y,Z` moves the point linearly from `--aim-target` over the clip.
   Use `--aim-target=-2,4,1` for a negative first coordinate.
+  With a target, `--aim-ik` corrects the spine and follows compatible hand targets
+  on AIM rigs with an active correction chain. With a target and overlay,
+  `--aim-smooth-ms 200` damps yaw and pitch over time (0–65535 ms, zero disables).
+  Both options default to off and approximate procedural motion.
+  See [Procedural tracking](model-animations.md#procedural-tracking) for limits.
   A loose model needs its sibling
   `.chrparams` and `Animations/DirectionalBlends.img` under the same Data root, or
   `DirectionalBlends.img` beside the model outside a Data tree.

@@ -114,6 +114,7 @@ pub(crate) fn is_invalid_input(error: &anyhow::Error) -> bool {
                 | AimSelectionError::Motion(
                     p4kx_extraction::model::AimError::Base
                         | p4kx_extraction::model::AimError::Target
+                        | p4kx_extraction::model::AimError::Rig
                         | p4kx_extraction::model::AimError::Limit
                 )
         )

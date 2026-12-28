@@ -453,6 +453,9 @@ stehen dann in einer zusätzlichen Zeile (`barHeight`) über der Zeitsteuerung.
 „Ziel verfolgen" wechselt bei geeigneten Skeletten zu drei gleich breiten Reglern
 für X, Y und Z von −10 bis 10 m (Schritte 0,1 m und 1 m). „Bewegen" aktiviert beim
 Clip einen linearen Zielpfad. „Endpunkt" wechselt zwischen Start und Ende.
+Bei aktiver Zielverfolgung stehen „AIM-IK" für geeignete Skelette und „Glätten (200 ms)"
+in der Zeitleiste neben der Wiederholung. Ohne Clip steht nur „AIM-IK" neben
+„Ziel verfolgen". Beide Kontrollkästchen sind anfangs aus und gelten auch für den GLB-Export.
 Ein Ring mit Mittelpunkt in der Primärfarbe markiert das Ziel in der 3D-Ansicht
 (Radius `overlayGap`, Strich wie beim Skelett). Mit AIM-Auswahl bleibt die
 Ansicht neben der Liste mindestens `aimMinWidth` (768 px) breit. Bei Platzmangel
