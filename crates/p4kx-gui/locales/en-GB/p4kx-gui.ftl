@@ -982,6 +982,7 @@ model-file-too-large = { $path } or its geometry companion is { $size }, above t
 model-empty = { $path } has no triangles to show.
 model-too-large = { $path } has { $vertices } vertices and { $triangles } triangles, more than the viewer shows: { $max_vertices } vertices and { $max_triangles } triangles.
 model-not-finite = { $path } has no usable coordinates.
+model-skeleton-unavailable = This graphics device cannot display the skeleton.
 model-gpu-none = The window has no graphics device for the 3D viewer. Everything else works as usual.
 model-gpu-texture-side = The graphics device takes textures of { $limit } pixels a side at most, too few for the 3D viewer. Everything else works as usual.
 model-gpu-buffer-size = The graphics device takes buffers of { $limit } bytes at most, too few for the 3D viewer. Everything else works as usual.

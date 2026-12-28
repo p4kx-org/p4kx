@@ -99,6 +99,8 @@ the window stays responsive while it loads.
   Choose a registered `.aim` in the animation list to adjust **Yaw** and **Pitch** in degrees.
   Positive values turn left and down. **Bind pose** clears the selection. **Export as GLB**
   offers **Include the displayed AIM pose** to write a single-key animation at that direction.
+  If the graphics device cannot display the skeleton, the viewer hides the playback controls
+  and the GLB dialog omits the pose option. The mesh remains visible if one is present.
   Above the view a facts bar gives the
   vertices, the triangles and the size in metres. Drag to orbit, drag with the right mouse button
   (or Shift) to pan, and use the wheel to zoom; once the view has the keyboard focus, the arrow

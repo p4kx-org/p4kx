@@ -47,6 +47,12 @@ fn aim_preview_exports_the_selected_direction_without_timed_clips() -> TestResul
     let (shown, clip) = playback.sampled_aim().ok_or("missing selected pose")?;
     assert_eq!(shown, direction);
     let name = clip.name.clone();
+    let [x, y, z, w] = *clip
+        .tracks
+        .first()
+        .and_then(|track| track.rotations.as_ref())
+        .and_then(|keys| keys.values.first())
+        .ok_or("preview rotation")?;
     let file = folder.path().join("pose.glb");
     assert!(start(&mut harness, &file)?);
     finished(&mut harness)?;
@@ -55,6 +61,15 @@ fn aim_preview_exports_the_selected_direction_without_timed_clips() -> TestResul
     let pose = glb.document.animations().next().ok_or("no written pose")?;
     assert_eq!(pose.name(), Some(name.as_str()));
     assert_eq!(pose.channels().count(), 3);
+    let root = pose
+        .channels()
+        .find(|channel| channel.target().node().name() == Some("root"))
+        .ok_or("root rotation")?;
+    let rotation = glb.floats(&root.sampler().output());
+    assert_eq!(rotation.len(), 4);
+    for (actual, expected) in rotation.into_iter().zip([x, z, -y, w]) {
+        assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+    }
     for channel in pose.channels() {
         assert_eq!(channel.sampler().input().count(), 1);
     }

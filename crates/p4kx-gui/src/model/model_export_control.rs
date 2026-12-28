@@ -86,6 +86,11 @@ impl Model {
             .as_ref()
             .and_then(Browser::preview)
             .and_then(|preview| preview.model())
+            .filter(|model| {
+                model
+                    .scene()
+                    .is_some_and(|scene| self.viewer_support.can_pose(scene.serial()))
+            })
             .and_then(|model| model.playback())
             .and_then(crate::model_export::SelectedAim::capture);
         self.glb_export.run = None;

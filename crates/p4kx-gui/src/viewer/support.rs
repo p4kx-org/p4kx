@@ -59,6 +59,10 @@ impl ViewerSupport {
         }
     }
 
+    pub(crate) fn can_pose(&self, serial: u64) -> bool {
+        self.problem(serial).is_none() && self.skeleton_held(serial) != Some(false)
+    }
+
     /// Returns what keeps the viewer from drawing the scene with this `serial`, or `None` when
     /// it can.
     #[must_use]

@@ -38,7 +38,12 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
 }
 
 fn tick(ui: &Ui, model: &mut Model) {
-    if let Some(playback) = model.characters_mut().playback_mut() {
+    if model
+        .characters()
+        .scene()
+        .is_some_and(|scene| model.viewer_support().can_pose(scene.serial()))
+        && let Some(playback) = model.characters_mut().playback_mut()
+    {
         let seconds = ui.input(|input| input.stable_dt);
         if playback.tick(seconds) {
             ui.ctx().request_repaint();

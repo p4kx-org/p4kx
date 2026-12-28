@@ -126,8 +126,8 @@ impl Scene {
     #[must_use]
     pub fn from_skeleton(skeleton: Skeleton) -> Option<Self> {
         let mut bounds = Bounds::EMPTY;
-        for bone in skeleton.bones() {
-            bounds.include(bone.world.translation);
+        for index in 0..skeleton.bone_count() {
+            bounds.include(skeleton.bind_pose(index)?.translation);
         }
         bounds.is_valid().then(|| Self {
             vertices: Vec::new(),

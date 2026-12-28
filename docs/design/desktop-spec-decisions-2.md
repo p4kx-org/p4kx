@@ -451,7 +451,9 @@ Pose ersetzen zwei gleich breite Winkelregler die Zeitsteuerung. „Gier (+links
 „Nick (+unten)" zeigen den Winkel in Grad in Schriftgröße und Farbe der Zeitanzeige.
 Pfeiltasten ändern den Wert um ein Grad, Bild auf und ab um zehn Grad. Rechts bleibt
 „Skelett". Der GLB-Dialog bietet „Angezeigte AIM-Pose schreiben" als eigenes, anfangs
-aktiviertes Kontrollkästchen an.
+aktiviertes Kontrollkästchen an. Kann das Grafikgerät das Skelett nicht darstellen,
+entfallen die Wiedergabesteuerung und die Pose im Exportdialog. Bei einem reinen
+Skelett steht „Dieses Grafikgerät kann das Skelett nicht darstellen." in `color-gray-1`.
 
 **D.47 3D-Ansicht des Loadouts im Tab „Entities".** Rechts neben der Auswahlliste steht über dem
 Loadout-Baum das Ansichts-Panel (`assemblyView` in `p4kx-desktop-spec.json`): oben eine

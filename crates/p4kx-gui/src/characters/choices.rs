@@ -160,7 +160,7 @@ impl CharactersTab {
 
     /// Opens the setup of the export of the Character as shown, unless none is available; a
     /// finished export is dismissed.
-    pub(crate) fn begin_export_setup(&mut self) -> bool {
+    pub(crate) fn begin_export_setup(&mut self, support: &crate::ViewerSupport) -> bool {
         if !self.export_available() {
             return false;
         }
@@ -169,8 +169,9 @@ impl CharactersTab {
             self.name(),
             self.export_choices.folder.clone(),
             (self.export_choices.package, self.export_choices.animations),
-            self.playback
-                .as_ref()
+            self.scene()
+                .filter(|scene| support.can_pose(scene.serial()))
+                .and_then(|_| self.playback())
                 .and_then(crate::model_export::SelectedAim::capture),
         ));
         true

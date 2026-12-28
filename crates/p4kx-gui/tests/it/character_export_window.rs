@@ -313,6 +313,11 @@ fn aim_preview_follows_the_body_skeleton_into_the_character_glb() -> TestResult 
     entries.extend(p4kx_testkit::aim::male_entries());
     let mut window =
         crate::characters::opened_sized(entries, Language::BritishEnglish, [1400.0, 900.0])?;
+    window
+        .1
+        .state_mut()
+        .model
+        .set_viewer_support(crate::headless::ready());
     let playback = window
         .1
         .state_mut()

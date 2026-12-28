@@ -195,3 +195,16 @@ fn a_model_without_bones_has_neither() {
         "no skin without a skeleton to move it"
     );
 }
+
+#[test]
+fn standalone_bounds_follow_the_same_relative_bind_chain_as_the_overlay() -> Result<(), &'static str>
+{
+    let mut model = skin_model();
+    for bone in &mut model.bones {
+        bone.world.translation = [0.0; 3];
+    }
+    let skeleton = crate::Skeleton::of(&model.bones).ok_or("skeleton")?;
+    let scene = Scene::from_skeleton(skeleton).ok_or("scene")?;
+    assert!((scene.bounds().radius() - 1.0).abs() < 1e-5);
+    Ok(())
+}

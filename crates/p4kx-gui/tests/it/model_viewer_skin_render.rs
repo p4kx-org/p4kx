@@ -297,3 +297,28 @@ fn aim_directions_move_the_standalone_skeleton() -> TestResult {
     assert!(differing(&centre, &left, view) > 20);
     Ok(())
 }
+
+#[test]
+fn a_device_without_skinning_explains_the_missing_standalone_preview() -> TestResult {
+    let Some(mut window) = window_on(
+        render_state_without_skinning(),
+        Language::BritishEnglish,
+        crate::model_aim::site(),
+    )?
+    else {
+        return Ok(());
+    };
+    select(&mut window.harness, "actor.chr")?;
+    rendered(&mut window, "aim-refused.png")?;
+    window.harness.run_steps(3);
+    rendered(&mut window, "aim-refused.png")?;
+    assert!(
+        window
+            .harness
+            .query_by_label("This graphics device cannot display the skeleton.")
+            .is_some()
+    );
+    assert!(window.harness.query_by_label("test_aimposes.aim").is_none());
+    assert!(window.harness.state_mut().viewer_playback_mut().is_none());
+    Ok(())
+}
