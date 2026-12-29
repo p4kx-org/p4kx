@@ -3,15 +3,8 @@
 
 use std::sync::Arc;
 
-use egui::{Frame, Panel, Rect, Ui, vec2};
-
-use crate::theme::desktop::NOTICE_ICON;
-use crate::theme::palette;
-use crate::theme::tokens::{FS_SM, SPACE_3, Weight};
-use crate::widgets::frames;
-use crate::widgets::indicator::warning_icon;
-use crate::widgets::text::plain;
 use crate::{Model, Text, WorkTab};
+use egui::Ui;
 
 fn channels(model: &Model) -> Option<(&str, bool)> {
     if model.work_tab() == WorkTab::Comparison {
@@ -59,24 +52,6 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
     let Some((channel, several)) = channels(model) else {
         return;
     };
-    Panel::top("archive-test-build")
-        .frame(Frame::NONE.fill(palette::SURFACE_PANEL))
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            frames::warning_alert(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_3;
-                ui.horizontal(|ui| {
-                    let (icon, _) = ui
-                        .allocate_exact_size(vec2(NOTICE_ICON, NOTICE_ICON), egui::Sense::hover());
-                    warning_icon(
-                        ui,
-                        Rect::from_min_size(icon.min, icon.size()),
-                        palette::WARNING,
-                    );
-                    let notice = notice_text(ui, model, channel, several);
-                    let text = plain(&*notice, FS_SM, Weight::Regular).color(palette::GRAY_1);
-                    ui.add(egui::Label::new(text).wrap());
-                });
-            });
-        });
+    let notice = notice_text(ui, model, channel, several);
+    super::warning_notice::show(ui, "archive-test-build", &notice, None);
 }

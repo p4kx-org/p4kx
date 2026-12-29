@@ -8,7 +8,7 @@ use egui_extras::{Column, TableBuilder, TableRow};
 use super::regions;
 use super::table::{cell_text, head_fill};
 use crate::theme::desktop::{CELL_PADDING_X, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::sound_metrics::SOUND_COLUMN_MIN;
 use crate::theme::tokens::Weight;
 use crate::widgets::rows::{RowState, focus_inside, row_weight};
@@ -75,12 +75,12 @@ struct Outcome {
     hovered: Option<usize>,
 }
 
-const fn colour(tint: Tint, normal: Color32) -> Color32 {
+fn colour(tint: Tint, normal: Color32) -> Color32 {
     match tint {
         Tint::Normal => normal,
-        Tint::Muted => palette::GRAY_2_TEXT,
-        Tint::Warning => palette::WARNING,
-        Tint::Success => palette::SUCCESS_TEXT,
+        Tint::Muted => ink::muted(),
+        Tint::Warning => ink::warning(),
+        Tint::Success => ink::success(),
     }
 }
 
@@ -202,7 +202,7 @@ fn head_cell(ui: &Ui, salt: &'static str, label: &str, left: f32) {
         .galley(
             pos2(inner.left(), inner.center().y - galley.size().y / 2.0),
             galley,
-            palette::GRAY_1,
+            ink::text(),
         );
 }
 

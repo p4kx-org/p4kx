@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Color32, Frame, Label, Margin, Panel, Response, RichText, ScrollArea, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::audio_preview::{self, AudioAction, Named};
 use super::sounds_note::player_note;
@@ -11,7 +11,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, ROW_HEIGHT, SPINNER, SPINNER_INLINE,
     TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::theme::window_metrics::SOUNDS_TOOLBAR_MIN_HEIGHT;
 use crate::widgets::frames::{self, px};
@@ -133,7 +133,7 @@ fn triggers(ui: &mut Ui, model: &Model) -> Option<usize> {
     let texts = model.texts();
     let tab = model.sounds();
     match tab.list_status() {
-        ListStatus::Empty => message(ui, texts.get(SoundsText::ListHint), palette::GRAY_2_TEXT),
+        ListStatus::Empty => message(ui, texts.get(SoundsText::ListHint), ink::muted()),
         ListStatus::Loading => loading(ui, texts, SoundsText::ListLoading),
         ListStatus::NotAnEntity => {
             frames::warning_alert(ui, |ui| {
@@ -168,8 +168,7 @@ fn ready_list(ui: &mut Ui, model: &Model, list: &TriggerList) -> Option<usize> {
             indicator::spinner(ui, SPINNER_INLINE);
         }
         ui.add(
-            Label::new(plain(footer, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT))
-                .selectable(false),
+            Label::new(plain(footer, FS_SM, Weight::Regular).color(ink::muted())).selectable(false),
         );
     });
     if list.rows.is_empty() {
@@ -177,7 +176,7 @@ fn ready_list(ui: &mut Ui, model: &Model, list: &TriggerList) -> Option<usize> {
             ListSource::Entity(_) => SoundsText::NoTriggers,
             ListSource::Search(_) => SoundsText::NoMatch,
         };
-        message(ui, texts.get(text), palette::GRAY_2_TEXT);
+        message(ui, texts.get(text), ink::muted());
         return None;
     }
     sounds_triggers::show(ui, texts, (list, tab.list_serial()), tab.selected())
@@ -231,11 +230,11 @@ fn detail(ui: &mut Ui, model: &Model) -> Option<DetailAction> {
 fn detail_body(ui: &mut Ui, model: &Model, texts: &Texts) -> Option<DetailAction> {
     match model.sounds().sounds_status() {
         SoundsListStatus::None => {
-            message(ui, texts.get(SoundsText::SelectHint), palette::GRAY_2_TEXT);
+            message(ui, texts.get(SoundsText::SelectHint), ink::muted());
         }
         SoundsListStatus::Loading => loading(ui, texts, SoundsText::VariantsLoading),
         SoundsListStatus::Undefined => {
-            message(ui, texts.get(SoundsText::Undefined), palette::WARNING);
+            message(ui, texts.get(SoundsText::Undefined), ink::warning());
         }
         SoundsListStatus::Ready(list) => return sounds(ui, model, list),
     }
@@ -255,14 +254,11 @@ fn sounds(ui: &mut Ui, model: &Model, list: &SoundList) -> Option<DetailAction> 
         ],
     );
     let proof = origins::proof(tab);
-    let heading = padded(
-        ui,
-        plain(heading, FS_SM, Weight::Bold).color(palette::GRAY_1),
-    );
+    let heading = padded(ui, plain(heading, FS_SM, Weight::Bold).color(ink::text()));
     origins::heading(heading, texts, proof);
     origins::broken_links(ui, texts, list, proof);
     if list.variants.is_empty() {
-        message(ui, texts.get(SoundsText::NoVariants), palette::GRAY_2_TEXT);
+        message(ui, texts.get(SoundsText::NoVariants), ink::muted());
         return None;
     }
     let audio = selected(ui, model, list);
@@ -285,11 +281,7 @@ fn selected(ui: &mut Ui, model: &Model, list: &SoundList) -> Option<AudioAction>
         .selected_variant()
         .and_then(|at| list.variants.get(at).map(|variant| (at, variant)))
     else {
-        message(
-            ui,
-            texts.get(SoundsText::SelectVariant),
-            palette::GRAY_2_TEXT,
-        );
+        message(ui, texts.get(SoundsText::SelectVariant), ink::muted());
         return None;
     };
     let id = variant.wem_id.map_or_default(|id| id.to_string());
@@ -304,12 +296,12 @@ fn selected(ui: &mut Ui, model: &Model, list: &SoundList) -> Option<AudioAction>
     );
     let response = padded(
         ui,
-        plain(detail, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(detail, FS_SM, Weight::Regular).color(ink::muted()),
     );
     origins::variant(response, texts, origins::proof(tab), position);
     let audio = tab.audio();
     if let Some(note) = player_note(variant.playable(), audio.is_some()) {
-        message(ui, texts.get(note), palette::WARNING);
+        message(ui, texts.get(note), ink::warning());
         return None;
     }
     let audio = audio?;
@@ -341,7 +333,7 @@ fn loading(ui: &mut Ui, texts: &Texts, text: SoundsText) {
     ui.horizontal(|ui| {
         indicator::spinner(ui, SPINNER_INLINE);
         ui.add(
-            Label::new(plain(texts.get(text), FS_SM, Weight::Regular).color(palette::GRAY_1))
+            Label::new(plain(texts.get(text), FS_SM, Weight::Regular).color(ink::text()))
                 .selectable(false),
         );
     });

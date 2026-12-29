@@ -238,6 +238,8 @@ fn the_open_archive_is_never_overwritten() -> TestResult {
         ),
         "refused"
     );
+    window.harness.run_steps(3);
+    crate::headless::assert_failure(&window.harness);
     assert_eq!(fs::read(&window.archive)?, before, "untouched");
     Ok(())
 }

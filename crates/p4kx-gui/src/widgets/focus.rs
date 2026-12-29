@@ -18,7 +18,7 @@ pub(crate) fn focus_ring_square(ui: &Ui, rect: Rect, colour: Color32, offset: f3
     focus_ring_rounded(ui, rect, colour, offset, 0);
 }
 
-fn focus_ring_rounded(ui: &Ui, rect: Rect, colour: Color32, offset: f32, radius: u8) {
+pub(super) fn focus_ring_rounded(ui: &Ui, rect: Rect, colour: Color32, offset: f32, radius: u8) {
     ui.painter().rect_stroke(
         rect.expand(offset),
         CornerRadius::same(ring_radius(radius, offset)),
@@ -50,7 +50,7 @@ mod tests {
 
     use super::ring_radius;
     use crate::theme::desktop::{CHECKBOX_RADIUS, FOCUS_OFFSET, FOCUS_WIDTH};
-    use crate::theme::palette;
+    use crate::theme::ink;
     use crate::theme::tokens::RADIUS_CONTROL_POINTS;
     use crate::widgets::text::link;
     use crate::widgets::toggle::{checkbox, radio};
@@ -68,7 +68,7 @@ mod tests {
     }
 
     fn is_ring(stroke: egui::Stroke) -> bool {
-        stroke.color == palette::PRIMARY && (stroke.width - FOCUS_WIDTH).abs() < f32::EPSILON
+        stroke.color == ink::accent() && (stroke.width - FOCUS_WIDTH).abs() < f32::EPSILON
     }
 
     fn rings(harness: &Harness<'_, ()>) -> Vec<Shape> {
@@ -113,16 +113,16 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_checkbox_and_radio_bloom_without_a_ring() {
+    fn a_focused_checkbox_and_radio_have_a_ring_and_a_glow() {
         let mut checked = false;
         let shapes = focused("Option", move |ui| {
             checkbox(ui, &mut checked, "Option");
         });
-        assert!(shapes.is_empty(), "no ring on the checkbox");
+        assert_eq!(shapes.len(), 1, "checkbox focus");
         let shapes = focused("Choice", |ui| {
             radio(ui, false, "Choice", true);
         });
-        assert!(shapes.is_empty(), "no ring on the radio");
+        assert_eq!(shapes.len(), 1, "radio focus");
 
         let mut checked = false;
         let on_checkbox = blooms(

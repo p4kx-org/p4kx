@@ -12,7 +12,7 @@ use super::record_preview;
 use super::{dataforge_summary, image_preview, preview_bar, record_incoming};
 use super::{soundbank_origins, soundbank_preview, source_origin};
 use crate::theme::desktop::{PREVIEW_PADDING_X, PREVIEW_PATH_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
 use crate::widgets::frames;
 use crate::widgets::scroll_region::Jump;
@@ -201,8 +201,7 @@ fn body(
     let Some(preview) = browser.preview() else {
         frames::preview_body().show(ui, |ui| {
             ui.label(
-                plain(texts.get(Text::PreviewNone), FS_XS, Weight::Regular)
-                    .color(palette::GRAY_2_TEXT),
+                plain(texts.get(Text::PreviewNone), FS_XS, Weight::Regular).color(ink::muted()),
             );
         });
         return None;
@@ -306,8 +305,8 @@ pub(super) fn path_line(ui: &mut Ui, path: &str, size: &str) -> Response {
         inner.width() - size.size().x - SPACE_2,
     );
     let size_rect = inner.with_min_x(inner.left() + galley.size().x + SPACE_2);
-    paint_left(ui, inner, galley, palette::GRAY_1);
-    paint_left(ui, size_rect, size, palette::GRAY_2_TEXT);
+    paint_left(ui, inner, galley, ink::text());
+    paint_left(ui, size_rect, size, ink::muted());
     hairline_below(ui, rect);
     response
 }

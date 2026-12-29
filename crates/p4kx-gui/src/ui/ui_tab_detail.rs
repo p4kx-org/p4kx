@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Color32, Frame, Label, Margin, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::search::eyebrow;
 use super::ui_tab_toolbar::pack;
@@ -10,7 +10,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, FACT_KEY_GAP, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y,
     ROW_FONT, SCROLLBAR_THIN, TOOLBAR_PADDING, XML_ROW_HEIGHT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_REPORT_MAX_LINES as MAX_REPORT_LINES;
 use crate::widgets::frames::px;
@@ -128,11 +128,11 @@ fn detail_row(ui: &mut Ui, kind: &str, detail: &str, column: f32) {
     response.widget_info(|| WidgetInfo::labeled(Role::Row, true, format!("{kind} {detail}")));
     let left = rect.with_max_x(rect.left() + column);
     let label = line(ui, plain(kind, ROW_FONT, Weight::Regular), column);
-    paint_left(ui, left, label, palette::GRAY_2_TEXT);
+    paint_left(ui, left, label, ink::muted());
     let right = rect.with_min_x(rect.left() + column);
     let galley = line(ui, plain(detail, ROW_FONT, Weight::Regular), right.width());
     let elided = galley.elided;
-    paint_left(ui, right, galley, palette::GRAY_1);
+    paint_left(ui, right, galley, ink::text());
     if elided {
         tooltip::hover(response, |ui| {
             tooltip::line(ui, detail);
@@ -198,7 +198,7 @@ fn facts(ui: &mut Ui, texts: &Texts, facts: &[(UiText, Fact)]) {
         })
         .collect();
     Frame::NONE
-        .fill(palette::SURFACE_BAR)
+        .fill(ink::bar())
         .corner_radius(CORNER_SM)
         .inner_margin(Margin::symmetric(px(FACTS_PADDING_X), px(FACTS_PADDING_Y)))
         .show(ui, |ui| {
@@ -231,7 +231,7 @@ fn facts(ui: &mut Ui, texts: &Texts, facts: &[(UiText, Fact)]) {
                         ui.label(eyebrow(name));
                         ui.add(
                             Label::new(
-                                plain(value, FACT_VALUE_SIZE, Weight::Bold).color(palette::WHITE),
+                                plain(value, FACT_VALUE_SIZE, Weight::Bold).color(ink::strong()),
                             )
                             .extend()
                             .selectable(true),
@@ -284,9 +284,9 @@ fn report_body(ui: &mut Ui, texts: &Texts, report: Option<&UiReport>) {
 
 fn report_line(ui: &mut Ui, texts: &Texts, entry: &ReportLine, column: f32) {
     let colour: Color32 = if entry.label == UiText::ReportWarning {
-        palette::WARNING
+        ink::warning()
     } else {
-        palette::GRAY_2_TEXT
+        ink::muted()
     };
     ui.horizontal_top(|ui| {
         let label = texts.get(entry.label);
@@ -301,7 +301,7 @@ fn report_line(ui: &mut Ui, texts: &Texts, entry: &ReportLine, column: f32) {
         );
         if !entry.detail.is_empty() {
             ui.add(
-                Label::new(plain(&entry.detail, ROW_FONT, Weight::Regular).color(palette::GRAY_1))
+                Label::new(plain(&entry.detail, ROW_FONT, Weight::Regular).color(ink::text()))
                     .wrap()
                     .selectable(true),
             );
@@ -312,6 +312,6 @@ fn report_line(ui: &mut Ui, texts: &Texts, entry: &ReportLine, column: f32) {
 fn quiet(ui: &mut Ui, text: String) {
     ui.add_space(TOOLBAR_PADDING / 2.0);
     ui.add(Label::new(
-        plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(text, FS_SM, Weight::Regular).color(ink::muted()),
     ));
 }

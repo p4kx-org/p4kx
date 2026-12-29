@@ -63,6 +63,21 @@ fn wait_until(harness: &mut Harness<'_, Window>, done: impl Fn(&Model) -> bool) 
     Ok(())
 }
 
+#[test]
+fn failed_query_export_is_announced() -> TestResult {
+    let (dir, mut harness) = opened(&database(), Language::BritishEnglish)?;
+    run(&mut harness, "from Item")?;
+    let out = dir.path().join("missing").join("result.csv");
+    harness
+        .state_mut()
+        .model
+        .query_mut()
+        .export(out, QueryExportFormat::Csv, || {});
+    wait_until(&mut harness, |model| !model.query().is_exporting())?;
+    crate::headless::assert_failure(&harness);
+    Ok(())
+}
+
 fn settled(model: &Model) -> bool {
     !matches!(model.query().status(), QueryStatus::Running(_))
 }

@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Context, CornerRadius, FontFamily, TextStyle, Theme};
+use egui::{Context, FontFamily, TextStyle, Theme};
 
 use super::tokens::{CORNER_BOX, CORNER_TILE, RADIUS_SM, RADIUS_SM_POINTS};
-use super::{BOLD_FAMILY, LATO_BOLD, LATO_REGULAR, apply, fonts, palette, style};
+use super::{apply, fonts, palette, style};
+use flieder_egui::typography;
 
 #[test]
 fn the_style_is_dark_with_the_p4kx_surfaces() {
     let visuals = style().visuals;
 
     assert!(visuals.dark_mode, "dark mode");
-    assert_eq!(visuals.panel_fill, palette::GRAY_4, "Grau 4 surface");
+    assert_eq!(visuals.panel_fill, palette::CANVAS, "canvas surface");
     assert_eq!(
         visuals.extreme_bg_color,
-        palette::GRAY_4,
-        "Grau 4 scroll track"
+        palette::CANVAS,
+        "canvas scroll track"
     );
     assert_eq!(visuals.text_color(), palette::GRAY_1, "Grau 1 body text");
     assert_eq!(
@@ -26,24 +27,18 @@ fn the_style_is_dark_with_the_p4kx_surfaces() {
 }
 
 #[test]
-fn orange_marks_selection_links_and_focus() {
+fn links_and_focus_have_contrast_and_selected_text_stays_visible() {
     let visuals = style().visuals;
-
-    assert_eq!(
-        visuals.selection.bg_fill,
-        palette::PRIMARY,
-        "selection fill"
+    let accent = visuals.hyperlink_color;
+    assert!(contrast(accent, palette::CONTROL_BG) >= 4.5, "accent ink");
+    assert_eq!(visuals.selection.bg_fill, accent, "selection");
+    assert!(
+        contrast(visuals.selection.stroke.color, accent) >= 4.5,
+        "selection ink"
     );
+    assert_eq!(visuals.text_cursor.stroke.color, accent, "cursor");
     assert_eq!(
-        visuals.selection.stroke.color,
-        palette::PRIMARY,
-        "focused input border"
-    );
-    assert_eq!(visuals.hyperlink_color, palette::PRIMARY, "links");
-    assert_eq!(visuals.text_cursor.stroke.color, palette::PRIMARY, "cursor");
-    assert_eq!(
-        visuals.widgets.hovered.bg_stroke.color,
-        palette::PRIMARY,
+        visuals.widgets.hovered.bg_stroke.color, accent,
         "hover outline"
     );
 }
@@ -57,7 +52,7 @@ fn errors_and_warnings_use_the_accessible_text_tints() {
 }
 
 #[test]
-fn windows_and_menus_take_their_role_radius_and_the_scrollbar_stays_square() {
+fn windows_menus_and_controls_take_their_role_radius() {
     let visuals = style().visuals;
     let widgets = &visuals.widgets;
 
@@ -70,7 +65,7 @@ fn windows_and_menus_take_their_role_radius_and_the_scrollbar_stays_square() {
         ("active", widgets.active.corner_radius),
         ("open", widgets.open.corner_radius),
     ] {
-        assert_eq!(corner, CornerRadius::ZERO, "{name} corners");
+        assert_eq!(corner, super::tokens::CORNER_CONTROL, "{name} corners");
     }
 }
 
@@ -139,34 +134,46 @@ fn the_small_radius_is_four_points_in_both_forms() {
 }
 
 #[test]
-fn lato_comes_first_in_every_family() {
-    let fonts = fonts();
+fn noto_sans_preserves_the_host_monospace_and_fallbacks() {
+    use egui::FontDefinitions;
 
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        let names = fonts.families.get(&family).cloned().unwrap_or_default();
-        assert_eq!(
-            names.first().map(String::as_str),
-            Some(LATO_REGULAR),
-            "{family:?}"
+    let fonts = fonts();
+    let defaults = FontDefinitions::default();
+    assert_eq!(
+        fonts.families.get(&FontFamily::Monospace),
+        defaults.families.get(&FontFamily::Monospace),
+        "data fonts"
+    );
+    for (family, face) in [
+        (FontFamily::Proportional, typography::REGULAR),
+        (
+            FontFamily::Name(typography::SEMIBOLD.into()),
+            typography::SEMIBOLD,
+        ),
+    ] {
+        let mut faces = fonts.families.get(&family).into_iter().flatten();
+        assert_eq!(faces.next().map(String::as_str), Some(face), "{family:?}");
+        assert!(
+            faces.eq(defaults
+                .families
+                .get(&FontFamily::Proportional)
+                .into_iter()
+                .flatten()),
+            "keep fallback order for {family:?}"
         );
     }
-    let bold = fonts.families.get(&FontFamily::Name(BOLD_FAMILY.into()));
-    assert_eq!(
-        bold.and_then(|names| names.first()).map(String::as_str),
-        Some(LATO_BOLD),
-        "bold family"
+    assert!(
+        super::FONT_LICENCE.contains("The Noto Project Authors"),
+        "font attribution"
     );
 }
 
 #[test]
-fn headings_are_set_in_lato_bold() {
-    let style = style();
-
-    let heading = style.text_styles.get(&TextStyle::Heading);
-
+fn headings_are_set_in_noto_sans_semibold() {
+    let heading = TextStyle::Heading.resolve(&style());
     assert_eq!(
-        heading.map(|font| font.family.clone()),
-        Some(FontFamily::Name(BOLD_FAMILY.into())),
+        heading.family,
+        FontFamily::Name(typography::SEMIBOLD.into()),
         "heading family"
     );
 }
@@ -181,7 +188,7 @@ fn applying_the_theme_keeps_the_window_dark_on_a_light_system() {
     assert_eq!(ctx.theme(), Theme::Dark, "dark");
     assert_eq!(
         ctx.style_of(ctx.theme()).visuals.panel_fill,
-        palette::GRAY_4,
+        palette::CANVAS,
         "P4KX style"
     );
 }

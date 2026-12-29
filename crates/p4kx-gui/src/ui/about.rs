@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::{Align, Hyperlink, Id, Label, Layout, RichText, Ui};
 
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_3, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
@@ -123,6 +123,6 @@ fn paragraph(ui: &mut Ui, text: &str, weight: Weight) {
     ui.add(Label::new(
         RichText::new(text)
             .font(font(FS_SM, weight))
-            .color(palette::GRAY_1),
+            .color(ink::text()),
     ));
 }

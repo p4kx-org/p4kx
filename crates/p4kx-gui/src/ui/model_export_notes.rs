@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Color32;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::model_export_animations as animations;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::{MaterialProblem, ModelExportSummary, ModelExportText as T, Texts, format};
 
 /// Returns the heading and the lines of the textures the file lacks.
@@ -51,7 +51,7 @@ pub(super) fn notes(texts: &Texts, summary: &ModelExportSummary) -> Vec<(String,
             T::SummaryFile,
             &[("path", summary.file().display().to_string().into())],
         ),
-        palette::GRAY_1,
+        ink::text(),
     )];
     let counts = [
         ("nodes", count(written.nodes)),
@@ -61,44 +61,44 @@ pub(super) fn notes(texts: &Texts, summary: &ModelExportSummary) -> Vec<(String,
         ("triangles", count(written.triangles)),
         ("size", format::size(written.bytes, texts.language()).into()),
     ];
-    notes.push((texts.format(T::SummaryCounts, &counts), palette::GRAY_1));
+    notes.push((texts.format(T::SummaryCounts, &counts), ink::text()));
     if written.bones > 0 {
         let args = [
             ("bones", count(written.bones)),
             ("skinned", count(written.skinned_meshes)),
         ];
-        notes.push((texts.format(T::SummaryBones, &args), palette::GRAY_1));
+        notes.push((texts.format(T::SummaryBones, &args), ink::text()));
     }
     if let Some(line) = animations::written_line(texts, summary) {
-        notes.push((line, palette::GRAY_1));
+        notes.push((line, ink::text()));
     }
     if let Some(problem) = summary.material_problem() {
-        notes.push((library_note(texts, problem), palette::WARNING));
+        notes.push((library_note(texts, problem), ink::warning()));
     } else {
         counted(
             texts,
             &mut notes,
             (T::SummaryDefaultMaterials, written.default_material_ids),
-            palette::WARNING,
+            ink::warning(),
         );
     }
     counted(
         texts,
         &mut notes,
         (T::SummaryUnnamedMaterials, summary.unnamed_sub_materials()),
-        palette::WARNING,
+        ink::warning(),
     );
     counted(
         texts,
         &mut notes,
         (T::SummaryMissingLayers, summary.missing_layers()),
-        palette::WARNING,
+        ink::warning(),
     );
     counted(
         texts,
         &mut notes,
         (T::SummaryHidden, written.hidden_primitives),
-        palette::GRAY_1,
+        ink::text(),
     );
     notes
 }

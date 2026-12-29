@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align, Layout, Margin, Panel, Ui, UiBuilder, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::archive_picker::{self, Picked};
 use super::search::eyebrow;
@@ -13,7 +13,7 @@ use super::{
 use crate::theme::desktop::{
     COMPARISON_PROGRESS_WIDTH, PREVIEW_MIN_HEIGHT, SPINNER, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
@@ -149,26 +149,18 @@ fn progress(ui: &mut Ui, model: &Model) {
     let (text, colour, fraction) = match model.comparison().status() {
         ComparisonStatus::Running(stage) => {
             let (text, fraction) = stage_text(texts, stage);
-            (text, palette::GRAY_1, fraction)
+            (text, ink::text(), fraction)
         }
-        ComparisonStatus::Cancelled => (
-            texts.get(ComparisonText::Cancelled),
-            palette::GRAY_2_TEXT,
-            None,
-        ),
+        ComparisonStatus::Cancelled => (texts.get(ComparisonText::Cancelled), ink::muted(), None),
         ComparisonStatus::Failed(Some(reason)) => (
             texts.format(
                 ComparisonText::Failed,
                 &[("reason", reason.to_owned().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
             None,
         ),
-        ComparisonStatus::Failed(None) => (
-            texts.get(ComparisonText::Stopped),
-            palette::DANGER_TEXT,
-            None,
-        ),
+        ComparisonStatus::Failed(None) => (texts.get(ComparisonText::Stopped), ink::error(), None),
         ComparisonStatus::Idle | ComparisonStatus::Finished(_) => return,
     };
     ui.horizontal(|ui| {

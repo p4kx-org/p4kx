@@ -5,8 +5,8 @@ use egui::layers::ShapeIdx;
 use egui::{CornerRadius, Response, Shape, Stroke, Ui, pos2, vec2};
 
 use super::rows::RowState;
-use crate::theme::desktop::{ACTIVE_BAR, ZEBRA};
-use crate::theme::palette;
+use crate::theme::desktop::ACTIVE_BAR;
+use crate::theme::ink;
 
 /// The places under the cells of a table row where its background is painted once the row has
 /// its rectangle: `egui_extras` clips the first cell to its column, so the cell cannot paint the
@@ -29,7 +29,7 @@ impl RowSlots {
         }
     }
 
-    /// Paints the fill of `state` (the zebra stripe when `striped` and at rest), the orange bar of
+    /// Paints the fill of `state` (the zebra stripe when `striped` and at rest), the accent bar of
     /// the active row and the divider across the whole `row`, behind its cells.
     pub(crate) fn paint(self, row: &Response, state: RowState, striped: bool) {
         let painter = row
@@ -39,7 +39,7 @@ impl RowSlots {
         let rect = row.rect;
         let (fill, _) = state.colours();
         let fill = if striped && state == RowState::Rest {
-            ZEBRA
+            ink::stripe()
         } else {
             fill
         };
@@ -51,7 +51,7 @@ impl RowSlots {
             let bar = egui::Rect::from_min_size(rect.min, vec2(ACTIVE_BAR, rect.height()));
             painter.set(
                 self.bar,
-                Shape::rect_filled(bar, CornerRadius::ZERO, palette::PRIMARY),
+                Shape::rect_filled(bar, CornerRadius::ZERO, ink::accent()),
             );
         }
         let y = rect.bottom() - 0.5;
@@ -59,7 +59,7 @@ impl RowSlots {
             self.divider,
             Shape::line_segment(
                 [pos2(rect.left(), y), pos2(rect.right(), y)],
-                Stroke::new(1.0, palette::GRAY_3),
+                Stroke::new(1.0, ink::rule()),
             ),
         );
     }

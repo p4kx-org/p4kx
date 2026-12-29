@@ -72,6 +72,7 @@ struct Opening {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HelpWindow {
+    Appearance,
     FontLicence,
     About,
 }
@@ -79,6 +80,7 @@ enum HelpWindow {
 /// The whole state of the window, independent of how it is drawn.
 pub struct Model {
     texts: Texts,
+    pub(crate) appearance: crate::theme::Profile,
     channels: ChannelList,
     channel_refresh: crate::channel_refresh::ChannelRefresh,
     recent: RecentArchives,
@@ -163,6 +165,7 @@ impl Model {
     pub fn new(language: Language) -> Self {
         Self {
             texts: Texts::new(language),
+            appearance: crate::theme::Profile::default(),
             channels: ChannelList::default(),
             channel_refresh: crate::channel_refresh::ChannelRefresh::default(),
             recent: RecentArchives::default(),
@@ -201,6 +204,11 @@ impl Model {
             key: KeyState::default(),
             game: GameWatch::default(),
         }
+    }
+
+    /// Restores the appearance without modifying open documents.
+    pub fn set_appearance(&mut self, settings: p4kx_settings::Appearance) {
+        self.appearance = settings.into();
     }
 
     /// Returns the interface texts in the current language.
@@ -349,6 +357,14 @@ impl Model {
     /// Shows or hides the font licence.
     pub fn set_licence_shown(&mut self, shown: bool) {
         self.set_help_window(HelpWindow::FontLicence, shown);
+    }
+
+    pub(crate) fn appearance_shown(&self) -> bool {
+        self.help_window == Some(HelpWindow::Appearance)
+    }
+
+    pub(crate) fn set_appearance_shown(&mut self, shown: bool) {
+        self.set_help_window(HelpWindow::Appearance, shown);
     }
 
     fn set_help_window(&mut self, window: HelpWindow, shown: bool) {

@@ -9,6 +9,7 @@ use egui::{Galley, Id, Ui};
 use crate::shown_line::display;
 use crate::texts::language_name;
 use crate::theme::desktop::{ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::chip;
 use crate::widgets::rows::row_weight;
@@ -21,14 +22,14 @@ const MAX_CACHED: usize = 8192;
 struct Key {
     serial: u64,
     language: crate::Language,
-    pixels_per_point: u32,
+    layout: ink::LayoutKey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Heads {
     table: u64,
     language: crate::Language,
-    pixels_per_point: u32,
+    layout: ink::LayoutKey,
 }
 
 /// What a cell shows.
@@ -74,16 +75,16 @@ impl Laid {
             })
             .clone()
         });
-        let pixels_per_point = ui.ctx().pixels_per_point().to_bits();
+        let layout = ink::layout_key(ui);
         let key = Key {
             serial: tab.serial(),
             language: texts.language(),
-            pixels_per_point,
+            layout,
         };
         let heads_key = Heads {
             table: tab.table_serial(),
             language: key.language,
-            pixels_per_point,
+            layout,
         };
         let mut cache = laid.lock();
         if cache.heads_key != Some(heads_key) {

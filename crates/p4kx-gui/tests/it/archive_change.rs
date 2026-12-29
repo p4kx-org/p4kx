@@ -230,6 +230,22 @@ fn the_window_offers_a_reload_once_the_archive_changed() -> TestResult {
     patched().write_to(&path)?;
     harness.state_mut().check_archive();
     harness.step();
+    {
+        use egui::accesskit::{Live, Role};
+        use egui_kittest::kittest::NodeT;
+
+        let status = harness.get_by_label_contains("changed on disk");
+        assert_eq!(
+            status.accesskit_node().role(),
+            Role::Status,
+            "Archive status"
+        );
+        assert_eq!(
+            status.accesskit_node().live(),
+            Live::Polite,
+            "polite update"
+        );
+    }
     harness.get_by_label("Reload").click();
     harness.step();
     wait_until(harness.state_mut(), |model| entry_count(model) == 3)?;

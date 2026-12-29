@@ -7,7 +7,7 @@ use super::search::{eyebrow, field};
 use crate::theme::desktop::{
     CHANNEL_GAP, MODAL_GROUP_GAP, PREVIEW_HEIGHT, ROW_FONT, ROW_HEIGHT, TREE_PADDING_LEFT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -88,14 +88,13 @@ fn counts(ui: &mut Ui, texts: &Texts, chooser: &Chooser) {
         ],
     );
     ui.add(Label::new(
-        plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(text, FS_SM, Weight::Regular).color(ink::muted()),
     ));
 }
 
 fn list(ui: &mut Ui, texts: &Texts, chooser: &Chooser) -> Option<usize> {
     if chooser.shown_len() == 0 {
-        let text =
-            plain(texts.get(T::ChooseNone), FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT);
+        let text = plain(texts.get(T::ChooseNone), FS_SM, Weight::Regular).color(ink::muted());
         ui.add(Label::new(text));
         return None;
     }
@@ -135,7 +134,7 @@ fn row(ui: &mut Ui, name: &str, detail: &str) -> bool {
         inner.width() / 2.0,
     );
     let side_width = side.size().x;
-    paint_right(ui, inner, side, palette::GRAY_2_TEXT);
+    paint_right(ui, inner, side, ink::muted());
     let name_rect = inner.with_max_x(inner.right() - side_width - CHANNEL_GAP);
     let galley = line(
         ui,

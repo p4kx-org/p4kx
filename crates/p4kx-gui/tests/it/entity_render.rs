@@ -9,10 +9,8 @@
 
 use crate::entity_picking;
 
-use std::fs::File;
-use std::io::BufWriter;
+use crate::rendering::{count_colour, save};
 use std::panic::catch_unwind;
-use std::path::PathBuf;
 
 use crate::software_wgpu::software_wgpu_setup;
 use eframe::egui_wgpu::RendererOptions;
@@ -22,24 +20,6 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use entity_picking::{TestResult, entries, listed, select, settle};
 use p4kx_gui::{Language, Model, WorkTab, ui};
-
-const PRIMARY: [u8; 3] = [0xE7, 0x7E, 0x23];
-
-fn save(name: &str, width: u32, height: u32, image: &[u8]) -> TestResult {
-    let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) else {
-        return Ok(());
-    };
-    std::fs::create_dir_all(&folder)?;
-    let mut encoder = png::Encoder::new(
-        BufWriter::new(File::create(folder.join(name))?),
-        width,
-        height,
-    );
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(image)?;
-    Ok(())
-}
 
 #[expect(
     clippy::print_stderr,
@@ -64,12 +44,14 @@ fn render(
     let (width, height) = (image.width(), image.height());
     let data = image.into_raw();
     save(name, width, height, &data)?;
-    Ok(data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|pixel| pixel.get(..3) == Some(&PRIMARY[..]))
-        .count())
+    Ok(count_colour(
+        &data,
+        harness
+            .ctx
+            .style_of(harness.ctx.theme())
+            .visuals
+            .hyperlink_color,
+    ))
 }
 
 #[test]

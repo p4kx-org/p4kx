@@ -14,7 +14,7 @@ use crate::texts::language_name;
 use crate::theme::desktop::{
     CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_table_row};
 use crate::widgets::scroll_region;
@@ -128,7 +128,7 @@ fn cache(
     texts.language().hash(&mut hasher);
     tab.serial().hash(&mut hasher);
     width.to_bits().hash(&mut hasher);
-    ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
+    ink::layout_key(ui).hash(&mut hasher);
     let key = hasher.finish();
     let id = Id::unique("p4kx-content-search-rows");
     if let Some(cache) = ui.data(|data| data.get_temp::<Arc<Mutex<Cache>>>(id))
@@ -191,10 +191,10 @@ fn widths(available: f32) -> [f32; 2] {
 fn head(ui: &mut Ui, heads: &[(Arc<str>, Arc<Galley>); 3], widths: [f32; 2]) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+        .rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+        .rect_filled(rule, CornerRadius::ZERO, ink::accent());
     for (index, (name, galley)) in heads.iter().enumerate() {
         let column = column_rect(rect, widths, index);
         let response = ui.interact(
@@ -203,7 +203,7 @@ fn head(ui: &mut Ui, heads: &[(Arc<str>, Arc<Galley>); 3], widths: [f32; 2]) {
             Sense::hover(),
         );
         response.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, &**name));
-        paint_left(ui, column, Arc::clone(galley), palette::GRAY_1);
+        paint_left(ui, column, Arc::clone(galley), ink::text());
     }
 }
 
@@ -356,7 +356,7 @@ fn excerpt_galley(ui: &Ui, excerpt: &Excerpt, width: f32) -> Arc<Galley> {
             continue;
         }
         let format = if matched {
-            plain_format(Weight::Bold, palette::WHITE)
+            plain_format(Weight::Bold, ink::strong())
         } else {
             plain_format(Weight::Regular, Color32::PLACEHOLDER)
         };

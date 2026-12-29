@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Color32;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::{KeyText, LineValue, RecordChangeText, RecordLanguageText, Texts, format};
 
 /// Returns the value of `line` as the Record preview shows it, with its colour: a Reference in
@@ -14,17 +14,17 @@ pub(super) fn value_text(texts: &Texts, value: &LineValue) -> (String, Color32) 
         let reason = ("reason", FluentValue::from(reason.to_owned()));
         (
             texts.format(RecordChangeText::ValueError, &[reason]),
-            palette::DANGER_TEXT,
+            ink::error(),
         )
     };
     match value {
-        LineValue::Scalar(text) => (text.to_string(), palette::GRAY_1),
+        LineValue::Scalar(text) => (text.to_string(), ink::text()),
         LineValue::Key { key, text } => (
             key.to_string(),
             if matches!(text, KeyText::None) {
-                palette::GRAY_1
+                ink::text()
             } else {
-                palette::GRAY_2_TEXT
+                ink::muted()
             },
         ),
         LineValue::Struct(type_name) => (
@@ -32,7 +32,7 @@ pub(super) fn value_text(texts: &Texts, value: &LineValue) -> (String, Color32) 
                 RecordChangeText::ValueStruct,
                 &[("type", type_name.to_string().into())],
             ),
-            palette::GRAY_1,
+            ink::text(),
         ),
         LineValue::Array(len) => {
             let count = u64::try_from(*len).unwrap_or(u64::MAX);
@@ -42,10 +42,10 @@ pub(super) fn value_text(texts: &Texts, value: &LineValue) -> (String, Color32) 
             ];
             (
                 texts.format(RecordChangeText::ValueArray, &args),
-                palette::GRAY_1,
+                ink::text(),
             )
         }
-        LineValue::Null => (texts.get(RecordChangeText::ValueNull), palette::GRAY_2_TEXT),
+        LineValue::Null => (texts.get(RecordChangeText::ValueNull), ink::muted()),
         LineValue::Reference(link) => {
             let text = link.at().map_or_else(
                 || link.record_path().to_owned(),
@@ -59,7 +59,7 @@ pub(super) fn value_text(texts: &Texts, value: &LineValue) -> (String, Color32) 
                     )
                 },
             );
-            (text, palette::PRIMARY)
+            (text, ink::accent())
         }
         LineValue::Dangling { reason, .. } | LineValue::Error(reason) => error(reason),
     }

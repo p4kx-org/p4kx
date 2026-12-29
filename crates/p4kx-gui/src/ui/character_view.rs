@@ -9,8 +9,8 @@ use super::model_playback::{self, ViewerAsk};
 use super::model_preview::{problem_text, supported_playback};
 use super::model_view;
 use crate::theme::desktop::SPINNER_INLINE;
+use crate::theme::ink;
 use crate::theme::model_metrics::MODEL_BAR_HEIGHT;
-use crate::theme::palette;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
@@ -109,16 +109,14 @@ fn status(ui: &mut Ui, texts: &Texts, tab: &CharactersTab) -> Option<Ask> {
                 ),
                 _ => texts.get(T::ViewPreparing),
             };
-            ui.add(
-                Label::new(plain(text, FS_XS, Weight::Regular).color(palette::GRAY_1)).truncate(),
-            );
+            ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(ink::text())).truncate());
             let stop = texts.get(EntityText::ViewStop);
             button::button(ui, Kind::Outline, Size::Compact, &stop, true)
                 .clicked()
                 .then_some(Ask::Stop)
         }),
         (None, true, _) => row(ui, |ui| {
-            line(ui, texts.get(EntityText::ViewStopped), palette::GRAY_1);
+            line(ui, texts.get(EntityText::ViewStopped), ink::text());
             let again = texts.get(EntityText::ViewRestart);
             button::button(ui, Kind::Outline, Size::Compact, &again, true)
                 .clicked()
@@ -143,17 +141,15 @@ fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> Option<Ask>) -> Option<Ask>
 
 fn failure_text(texts: &Texts, failure: &ViewFailure) -> (Color32, String) {
     match failure {
-        ViewFailure::Empty => (palette::GRAY_1, texts.get(EntityText::ViewEmpty)),
-        ViewFailure::ArchiveChanged => {
-            (palette::WARNING, texts.get(EntityText::ViewArchiveChanged))
-        }
-        ViewFailure::Key => (palette::DANGER_TEXT, texts.get(EntityText::ViewKey)),
+        ViewFailure::Empty => (ink::text(), texts.get(EntityText::ViewEmpty)),
+        ViewFailure::ArchiveChanged => (ink::warning(), texts.get(EntityText::ViewArchiveChanged)),
+        ViewFailure::Key => (ink::error(), texts.get(EntityText::ViewKey)),
         ViewFailure::Failed(reason) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(EntityText::ViewFailed, &[("reason", reason.clone().into())]),
         ),
         ViewFailure::NoRecord(guid) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(
                 EntityText::ViewFailed,
                 &[(
@@ -162,6 +158,6 @@ fn failure_text(texts: &Texts, failure: &ViewFailure) -> (Color32, String) {
                 )],
             ),
         ),
-        ViewFailure::Stopped => (palette::GRAY_1, texts.get(EntityText::ViewStopped)),
+        ViewFailure::Stopped => (ink::text(), texts.get(EntityText::ViewStopped)),
     }
 }

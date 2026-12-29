@@ -28,7 +28,6 @@ For Windows command-line limits, use the per-package formatting loop in
 Run focused tests first. The desktop token and focus tests use synthetic data.
 
 ```powershell
-./docs/design/profile-check/verify.ps1 -SourceOnly
 cargo test --locked -p p4kx-gui --lib theme::
 cargo test --locked -p p4kx-gui --lib widgets::focus::
 cargo test --locked -p p4kx-gui --test it theme_render::
@@ -53,7 +52,7 @@ Follow [the real-data instructions](../AGENTS.md#real-test-data) for any authori
    Keep references inside P4KX. Check focus, keyboard, AccessKit, translations, layout and
    contrast in the affected modes. Include the required renders for visible changes.
 4. If the required version cannot yet be admitted, use the
-   [isolated profile check](design/theme-profiles.md#lokale-prüfung) to prepare integration
+   [profile check](design/theme-profiles.md#lokale-prüfung) to prepare integration
    and report the gap. Keep the new feature out of the product until its dependency,
    security, licensing and native checks pass. This process grants no release approval.
 
@@ -63,7 +62,7 @@ Follow [the real-data instructions](../AGENTS.md#real-test-data) for any authori
 | --- | --- | --- |
 | Rust code and metadata | Formatting, Clippy, repository checks, locked nextest and doctests above | [Native CI](../.github/workflows/ci.yml) and [test partitions](../.github/workflows/tests.yml) use the [five native targets](../.config/platforms.json) |
 | Agent guidance and docs | Resolve internal links, check the single import in `CLAUDE.md` and run `git diff --check` | [Commit gates](../.github/workflows/commit-gates.yml) check DCO. Reviewers check the wording and references. |
-| Desktop profiles | [Run the offline theme and Fluent checks](design/theme-profiles.md#lokale-prüfung) with a local Flieder UI workspace | Native CI checks standalone source formatting. The integration run is local. [Window acceptance](design/theme-profiles.md#abnahme-im-fenster) requires renders, keyboard and screen-reader testing. |
+| Desktop profiles | [Run the GUI theme and Fluent checks](design/theme-profiles.md#lokale-prüfung) | Native CI runs the profile tests against the locked packages. [Window acceptance](design/theme-profiles.md#abnahme-im-fenster) requires renders, keyboard and screen-reader testing. |
 | Workflows | Review trigger scope, token permissions, version pins and required job names | [Workflow lint](../.github/workflows/workflow-lint.yml) and [CodeQL](../.github/workflows/codeql.yml) |
 | Native packaging | Use [the platform checklist](supported-platforms.md) | [Release checks](../.github/workflows/release.yml) and device evidence are distinct from source checks. Publication needs explicit approval. |
 

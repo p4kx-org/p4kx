@@ -5,6 +5,7 @@
 
 mod about;
 mod aim_controls;
+mod appearance;
 mod archive_change;
 mod archive_issues;
 mod archive_key;
@@ -181,7 +182,9 @@ pub struct Requests {
 
 /// Draws the whole window for `model` and applies what the user did to it.
 pub fn show(ui: &mut Ui, model: &mut Model) -> Requests {
-    show_with_output_target(ui, model, false)
+    crate::theme::paint(ui, model.appearance, |ui, _| {
+        show_with_output_target(ui, model, false)
+    })
 }
 
 pub(crate) fn show_with_output_target(

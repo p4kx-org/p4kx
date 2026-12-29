@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use egui::{Color32, Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::model_playback::{self, ViewerAsk};
 use super::model_view;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::{
@@ -72,10 +72,10 @@ pub(super) fn unread(ui: &mut Ui, texts: &Texts, path: &str, status: ModelStatus
                     texts.format(ModelText::Failed, &[path_arg(), reason])
                 },
             );
-            note(ui, palette::DANGER_TEXT, text);
+            note(ui, ink::error(), text);
         }
         ModelStatus::ArchiveChanged => {
-            note(ui, palette::WARNING, texts.get(Text::PreviewArchiveChanged));
+            note(ui, ink::warning(), texts.get(Text::PreviewArchiveChanged));
         }
         ModelStatus::FileTooLarge(size) => {
             let language = texts.language();
@@ -86,7 +86,7 @@ pub(super) fn unread(ui: &mut Ui, texts: &Texts, path: &str, status: ModelStatus
             ];
             note(
                 ui,
-                palette::GRAY_1,
+                ink::text(),
                 texts.format(ModelText::FileTooLarge, &args),
             );
         }
@@ -98,9 +98,9 @@ fn unshowable(texts: &Texts, path: &str, error: SceneError) -> (Color32, String)
     let path_arg = ("path", FluentValue::from(path.to_owned()));
     let language = texts.language();
     match error {
-        SceneError::Empty => (palette::GRAY_1, texts.format(ModelText::Empty, &[path_arg])),
+        SceneError::Empty => (ink::text(), texts.format(ModelText::Empty, &[path_arg])),
         SceneError::NotFinite => (
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(ModelText::NotFinite, &[path_arg]),
         ),
         SceneError::TooLarge {
@@ -116,7 +116,7 @@ fn unshowable(texts: &Texts, path: &str, error: SceneError) -> (Color32, String)
                 ("max_vertices", count(MAX_SCENE_VERTICES).into()),
                 ("max_triangles", count(MAX_SCENE_TRIANGLES).into()),
             ];
-            (palette::GRAY_1, texts.format(ModelText::TooLarge, &args))
+            (ink::text(), texts.format(ModelText::TooLarge, &args))
         }
     }
 }
@@ -141,7 +141,7 @@ fn ready(
                     ViewerAsk::default()
                 }
                 None if scene.indices().is_empty() && playback.is_none() => {
-                    ui.colored_label(palette::GRAY_1, texts.get(ModelText::SkeletonUnavailable));
+                    ui.colored_label(ink::text(), texts.get(ModelText::SkeletonUnavailable));
                     ViewerAsk::default()
                 }
                 None => model_playback::view(ui, texts, path, (scene, camera), playback),
@@ -183,24 +183,24 @@ pub(super) fn problem_text(texts: &Texts, path: &str, problem: &Problem) -> (Col
     let text = |text: ModelText, args: &[(&str, FluentValue<'_>)]| texts.format(text, args);
     match problem {
         Problem::Unavailable(Unavailable::NoDevice) => {
-            (palette::DANGER_TEXT, text(ModelText::GpuNone, &[]))
+            (ink::error(), text(ModelText::GpuNone, &[]))
         }
         Problem::Unavailable(Unavailable::TextureSide(side)) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             text(ModelText::GpuTextureSide, &[limit(u64::from(*side))]),
         ),
         Problem::Unavailable(Unavailable::BufferSize(bytes)) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             text(ModelText::GpuBufferSize, &[limit(*bytes)]),
         ),
         Problem::Unavailable(Unavailable::Setup(reason)) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             text(ModelText::GpuSetup, &[("reason", sentence(reason).into())]),
         ),
-        Problem::Lost => (palette::DANGER_TEXT, text(ModelText::GpuLost, &[])),
-        Problem::Failed => (palette::DANGER_TEXT, text(ModelText::GpuFailed, &[])),
+        Problem::Lost => (ink::error(), text(ModelText::GpuLost, &[])),
+        Problem::Failed => (ink::error(), text(ModelText::GpuFailed, &[])),
         Problem::Rejected => (
-            palette::GRAY_1,
+            ink::text(),
             text(ModelText::GpuRejected, &[("path", path.to_owned().into())]),
         ),
     }

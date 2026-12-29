@@ -5,15 +5,17 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use egui::{Align, Align2, Frame, Layout, Margin, TextEdit, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::{ConflictPolicy, WriteProtectionError, default_target_name};
 use p4kx_settings::{ExtractionAudio, ExtractionTextures};
 
 use super::{Dialog, Requests, comparison_extraction, extraction_exclude, wrapped_actions};
 use crate::extraction::target_naming;
-use crate::theme::desktop::{BUTTON_HEIGHT, MODAL_GROUP_GAP};
-use crate::theme::palette;
-use crate::theme::tokens::{FS_BODY, FS_SM, FS_XS, SPACE_3, SPACE_4, TOUCH_TARGET, Weight, font};
+use crate::theme::desktop::BUTTON_HEIGHT;
+use crate::theme::ink;
+use crate::theme::tokens::{
+    FS_BODY, FS_SM, FS_XS, SPACE_2, SPACE_3, SPACE_4, TOUCH_TARGET, Weight, font,
+};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone, px};
 use crate::widgets::text::plain;
@@ -141,7 +143,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
 }
 
 pub(super) fn group_label(ui: &mut Ui, text: &str) {
-    ui.label(plain(text, FS_SM, Weight::Bold).color(palette::GRAY_1));
+    ui.label(plain(text, FS_SM, Weight::Bold).color(ink::text()));
 }
 
 fn choices(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) -> Option<Action> {
@@ -183,7 +185,7 @@ fn choice_groups(
         }
     }
     let exclusion_accepted = extraction_exclude::show(ui, texts, setup);
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     group_label(ui, &texts.get(T::TargetHeading));
     for (kind, text) in [
         (TargetKind::NewFolder, T::TargetNew),
@@ -216,9 +218,9 @@ fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) {
     if setup.kind() == TargetKind::NewFolder {
         let name = new_folder_name(model, setup.scope());
         let hint = texts.format(T::TargetNewName, &[("name", name.into())]);
-        ui.label(plain(hint, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+        ui.label(plain(hint, FS_XS, Weight::Regular).color(ink::muted()));
     } else {
-        ui.add_space(MODAL_GROUP_GAP);
+        ui.add_space(SPACE_2);
         group_label(ui, &texts.get(T::PolicyHeading));
         for (policy, text) in POLICIES {
             if toggle::radio(ui, setup.policy() == policy, &texts.get(text), true).clicked() {
@@ -226,7 +228,7 @@ fn writing(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) {
             }
         }
     }
-    ui.add_space(MODAL_GROUP_GAP);
+    ui.add_space(SPACE_2);
     let mut convert = setup.convert();
     if toggle::checkbox(ui, &mut convert, &texts.get(T::Conversion)).changed() {
         setup.set_convert(convert);
@@ -248,7 +250,7 @@ fn audio_choices(ui: &mut Ui, texts: &Texts, audio: &mut ExtractionAudio) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_4;
         let label = texts.get(T::AudioLabel);
-        ui.label(plain(label, FS_SM, Weight::Regular).color(palette::GRAY_1));
+        ui.label(plain(label, FS_SM, Weight::Regular).color(ink::text()));
         for (choice, text) in AUDIO {
             if toggle::radio(ui, *audio == choice, &texts.get(text), true).clicked() {
                 *audio = choice;
@@ -256,7 +258,7 @@ fn audio_choices(ui: &mut Ui, texts: &Texts, audio: &mut ExtractionAudio) {
         }
     });
     let note = texts.get(T::AudioBanks);
-    ui.label(plain(note, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+    ui.label(plain(note, FS_XS, Weight::Regular).color(ink::muted()));
 }
 
 /// Shows the texture outputs of a Conversion: merge, PNG with its mip level, raw parts.
@@ -291,7 +293,7 @@ pub(super) fn refusal_notice(ui: &mut Ui, texts: &Texts, refusal: Option<&WriteP
     };
     let notice = crate::installation::message(texts, refusal);
     frames::danger_alert(ui, |ui| {
-        let text = plain(notice, FS_SM, Weight::Regular).color(palette::GRAY_1);
+        let text = plain(notice, FS_SM, Weight::Regular).color(ink::text());
         ui.add(egui::Label::new(text).wrap());
     });
 }

@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use egui::{Id, Sense, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::audio_controls;
 use super::source_origin;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::summary::{Fact, FactsStrip};
@@ -85,11 +85,11 @@ pub(super) fn show(
                 None
             }
             AudioStatus::Failed(reason) => {
-                ui.colored_label(palette::DANGER_TEXT, failure(texts, path, reason));
+                ui.colored_label(ink::error(), failure(texts, path, reason));
                 None
             }
             AudioStatus::ArchiveChanged => {
-                ui.colored_label(palette::WARNING, texts.get(Text::PreviewArchiveChanged));
+                ui.colored_label(ink::warning(), texts.get(Text::PreviewArchiveChanged));
                 None
             }
             AudioStatus::Opened(_, sound) => {
@@ -139,20 +139,17 @@ fn sound_body(
                 [codec, path_arg()]
             };
             let text = texts.format(message, &args);
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
             None
         }
         SoundStatus::TooLong => {
             let limit = format::size(MAX_PREVIEW_PCM, texts.language());
             let args = [path_arg(), ("limit", limit.into())];
-            ui.colored_label(
-                palette::DANGER_TEXT,
-                texts.format(AudioText::TooLong, &args),
-            );
+            ui.colored_label(ink::error(), texts.format(AudioText::TooLong, &args));
             None
         }
         SoundStatus::Failed(reason) => {
-            ui.colored_label(palette::DANGER_TEXT, failure(texts, path, reason));
+            ui.colored_label(ink::error(), failure(texts, path, reason));
             None
         }
         SoundStatus::Ready(player) => {

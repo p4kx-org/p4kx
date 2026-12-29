@@ -7,9 +7,11 @@
     "focusRing": {"width": 2, "color": "color-primary", "offsetControl": 2, "offsetRow": -2},
     "focusRingOnCta": {"width": 2, "color": "color-white", "offset": 2},
     "disabledOpacity": 0.45,
-    "transitionMs": 200,
-    "fontWeights": {"light": "fw-thin", "regular": "fw-regular", "bold": "fw-bold", "black": "fw-black"},
-    "textRule": "text below 16 px uses fw-regular; fw-thin only for prose at 16 px or more"
+    "transitionMs": 120,
+    "reducedMotionMs": 0,
+    "extractionAndAssemblyGroupGap": 8,
+    "fontWeights": {"regular": "fw-regular", "bold": "fw-bold"},
+    "textRule": "Noto Sans Regular for text and SemiBold for emphasis"
   },
   "surfaces": {
     "canvas": "surface-canvas",
@@ -370,6 +372,7 @@
     "background": "control-bg",
     "border": {"width": 1, "color": "control-border"},
     "hoverBorder": "color-primary",
+    "focusRing": {"width": 2, "offset": 2, "color": "accent"},
     "checkedBackground": "color-primary",
     "checkedBorder": "color-primary",
     "checkColor": "color-bg-black",
@@ -383,6 +386,7 @@
     "background": "control-bg",
     "border": {"width": 1, "color": "control-border"},
     "hoverBorder": "color-primary",
+    "focusRing": {"width": 2, "offset": 2, "color": "accent"},
     "checkedBackground": "color-primary",
     "dotSize": 8,
     "dotColor": "color-bg-black",
@@ -593,7 +597,7 @@
     "keyUppercase": true,
     "keyColor": "color-gray-2-text",
     "valueFontSize": 16.8,
-    "valueFontWeight": "fw-thin",
+    "valueFontWeight": "fw-regular",
     "valueColor": "data-fg",
     "ruleWidth": 1,
     "ruleColor": "color-gray-3"
@@ -1136,8 +1140,8 @@
     "panelHeightFrom": "tab bar 44 + path line 32 + facts bar 32 + controls 16 + 32 + head 36 + 4 rows of 36 + panel chrome 37 (resize gap, frame padding and rules, measured)",
     "visibleRows": 4,
     "rowHeight": 36,
-    "columns": {"id": 106, "codec": 112, "duration": 100, "size": "fill"},
-    "columnsFrom": "widest text in bold at the row font plus the cell padding twice, rounded up: ID of ten digits 105.4, Wwise Vorbis 110.6, 9:59:59.999 99.9",
+    "columns": {"id": 105, "codec": 115, "duration": 100, "size": "fill"},
+    "columnsFrom": "widest text in bold at the row font plus the cell padding twice, rounded up: ID of ten digits 104.3, Wwise Vorbis 114.6, 9:59:59.999 99.9",
     "columnMin": 80,
     "head": "tableHead without sorting",
     "order": "path line, then the audioPreview of the selected WEM, then the list filling the rest",
@@ -1153,8 +1157,8 @@
   "soundTables": {
     "decision": "D.58",
     "dsClass": "tableHead + tableRow",
-    "columns": {"name": 294, "state": 132, "language": 155},
-    "columnsFrom": "name: the sample name of forty characters Play_SC_Ship_Weapon_Ballistic_Fire_Heavy, 293.0, longer names clip; state: the longest status or head of the trigger table in German or British English, 131.4; language: the default language English(US) with the fallback mark in German or British English, 155.0; language folder names are Archive data, so other names may clip and the column is resizable; each in bold at the row font plus the cell padding twice, rounded up",
+    "columns": {"name": 308, "state": 142, "language": 166},
+    "columnsFrom": "name: the sample name of forty characters Play_SC_Ship_Weapon_Ballistic_Fire_Heavy, 307.1, longer names clip; state: the longest status or head of the trigger table in German or British English, 141.4; language: the default language English(US) with the fallback mark in German or British English, 165.9; language folder names are Archive data, so other names may clip and the column is resizable; each in bold at the row font plus the cell padding twice, rounded up",
     "columnMin": 80,
     "dividers": "the column dividers of the trigger table end above the list footer, like the tag tree",
     "originTooltips": "the existing tooltip on the variant heading, selected sound details and each broken-link row shows original encryption provenance field by field",
@@ -1214,14 +1218,14 @@
   },
   "systemChooserFailure": {
     "decision": "D.3",
-    "presentation": "modal--wide danger frame, localized title, original reason in danger-alert, one Close CTA; existing Lato/dark tokens",
+    "presentation": "modal--wide danger frame, localized title, original reason in danger-alert, one Close CTA; existing Noto Sans/dark tokens",
     "layout": "fixed header and footer, existing bounded scrolling body",
     "lifecycle": "Startup failure and unexpected disconnect remain visible; no output dispatch; normal cancellation is not an error"
   },
   "flatpakOutputSelection": {
     "decision": "D.20, D.50",
     "scope": "File exports and Blender packages only; existing folder-output choosers stay unchanged",
-    "presentation": "modal--wide; existing Lato/dark field, ghost, CTA, danger and warning widgets; no new tokens",
+    "presentation": "modal--wide; existing Noto Sans/dark field, ghost, CTA, danger and warning widgets; no new tokens",
     "fields": [
       "parent Directory chooser",
       "single native file/package name",

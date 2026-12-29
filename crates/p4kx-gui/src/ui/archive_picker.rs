@@ -13,8 +13,8 @@ use crate::theme::desktop::{
     BUTTON_HEIGHT, CHEVRON, PICKER_CHEVRON_INSET, PICKER_MIN_WIDTH, PICKER_PADDING_RIGHT,
     PICKER_PADDING_X,
 };
-use crate::theme::palette;
-use crate::theme::tokens::{CORNER_CONTROL, FS_BODY, GLOW_PRIMARY, Weight};
+use crate::theme::ink;
+use crate::theme::tokens::{CORNER_CONTROL, FS_BODY, Weight};
 use crate::widgets::rows::chevron;
 use crate::widgets::text::{line, paint_left, plain};
 use crate::{ComparisonText, Model, Text, Texts};
@@ -95,20 +95,19 @@ fn side(texts: &Texts, channel: &Channel) -> String {
     )
 }
 
-/// Paints the field after the theme's `select`: control fill and border, orange border
-/// and glow while focused or open, the value in 16 point Regular, the hint in italics.
+/// Paints the archive choice with an accent border while focused or open.
 fn paint_field(ui: &Ui, rect: Rect, display: &Display, focused: bool) {
     let border = if focused {
-        ui.painter()
-            .add(GLOW_PRIMARY.as_shape(rect, CORNER_CONTROL));
-        palette::PRIMARY
+        let slot = crate::widgets::field::bloom_slot(ui);
+        crate::widgets::field::paint_bloom(ui, slot, rect);
+        ink::accent()
     } else {
-        palette::CONTROL_BORDER
+        ink::border()
     };
     ui.painter().rect(
         rect,
         CORNER_CONTROL,
-        palette::CONTROL_BG,
+        ink::control(),
         Stroke::new(1.0, border),
         StrokeKind::Inside,
     );
@@ -116,7 +115,7 @@ fn paint_field(ui: &Ui, rect: Rect, display: &Display, focused: bool) {
         rect.right() - PICKER_CHEVRON_INSET - CHEVRON / 2.0,
         rect.center().y,
     );
-    chevron(ui.painter(), centre, CHEVRON, true, palette::PRIMARY);
+    chevron(ui.painter(), centre, CHEVRON, true, ink::accent());
     let area = Rect::from_min_max(
         pos2(rect.left() + PICKER_PADDING_X, rect.top()),
         pos2(rect.right() - PICKER_PADDING_RIGHT, rect.bottom()),
@@ -124,9 +123,9 @@ fn paint_field(ui: &Ui, rect: Rect, display: &Display, focused: bool) {
     let mut text = plain(display.text.as_str(), FS_BODY, Weight::Regular);
     let colour = if display.hint {
         text = text.italics();
-        palette::GRAY_2_TEXT
+        ink::muted()
     } else {
-        palette::GRAY_1
+        ink::text()
     };
     let galley = line(ui, text, area.width());
     paint_left(ui, area, galley, colour);
@@ -171,6 +170,6 @@ fn list(ui: &mut Ui, texts: &Texts, model: &Model, channels: &[Channel]) -> Opti
 fn note(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(PICKER_PADDING_X - ui.spacing().item_spacing.x);
-        ui.label(entry(text).italics().color(palette::GRAY_2_TEXT));
+        ui.label(entry(text).italics().color(ink::muted()));
     });
 }

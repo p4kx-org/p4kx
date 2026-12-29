@@ -11,9 +11,9 @@ use egui::{
 use super::focus::focus_ring;
 use crate::theme::desktop::{
     FOCUS_OFFSET, PAGE_BUTTON_PADDING_X, PAGE_CHEVRON, PAGE_DISABLED_OPACITY, PAGE_GAP,
-    PAGE_STATUS_PADDING_X, TRANSITION,
+    PAGE_STATUS_PADDING_X,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{CORNER_CONTROL, TOUCH_TARGET};
 
 /// The accessible names of the page buttons and of the page status.
@@ -68,7 +68,7 @@ pub(crate) fn pagination(
             rect.left() + PAGE_STATUS_PADDING_X,
             rect.center().y - status.size().y / 2.0,
         );
-        ui.painter().galley(at, status, palette::GRAY_1);
+        ui.painter().galley(at, status, ink::text());
         for (step, name, enabled) in [
             (Step::Next, names.next, page < last),
             (Step::Last, names.last, page < last),
@@ -112,9 +112,11 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let hover =
-        ui.ctx()
-            .animate_bool_with_time(response.id, enabled && response.hovered(), TRANSITION);
+    let hover = ui.ctx().animate_bool_with_time(
+        response.id,
+        enabled && response.hovered(),
+        ui.style().animation_time,
+    );
     let dim = |colour: Color32| {
         if enabled {
             colour
@@ -122,10 +124,10 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
             colour.gamma_multiply(PAGE_DISABLED_OPACITY)
         }
     };
-    let border = dim(palette::CONTROL_BORDER.lerp_to_gamma(palette::PRIMARY, hover));
-    let colour = dim(palette::CONTROL_FG.lerp_to_gamma(palette::PRIMARY, hover));
+    let border = dim(ink::border().lerp_to_gamma(ink::accent(), hover));
+    let colour = dim(ink::text().lerp_to_gamma(ink::accent(), hover));
     let painter = ui.painter();
-    painter.rect_filled(rect, CORNER_CONTROL, dim(palette::CONTROL_BG));
+    painter.rect_filled(rect, CORNER_CONTROL, dim(ink::control()));
     painter.rect_stroke(
         rect,
         CORNER_CONTROL,
@@ -140,7 +142,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
         chevron(ui, second, left, colour);
     }
     if response.has_focus() {
-        focus_ring(ui, rect, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring(ui, rect, ink::accent(), FOCUS_OFFSET);
     }
     response
 }

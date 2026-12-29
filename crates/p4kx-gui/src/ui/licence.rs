@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Align, Galley, Id, Label, Layout, ScrollArea, Ui};
 
 use crate::theme::desktop::{BUTTON_XS_HEIGHT, ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_3, SPACE_4, SPACE_8, TOUCH_TARGET, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
@@ -60,7 +60,7 @@ fn text_height(ui: &Ui) -> f32 {
 fn licence_text(ui: &Ui) -> Arc<Galley> {
     let width = ui.available_width();
     let key = (width.to_bits(), ui.ctx().pixels_per_point().to_bits());
-    let id = Id::unique("p4kx-font-licence");
+    let id = Id::unique(("p4kx-font-licence", ink::palette().mode));
     if let Some((cached, galley)) = ui.data(|data| data.get_temp::<((u32, u32), Arc<Galley>)>(id))
         && cached == key
     {
@@ -70,7 +70,7 @@ fn licence_text(ui: &Ui) -> Arc<Galley> {
         fonts.layout(
             theme::FONT_LICENCE.to_owned(),
             font(FS_SM, Weight::Regular),
-            palette::GRAY_1,
+            ink::text(),
             width,
         )
     });

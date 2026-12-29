@@ -10,10 +10,8 @@
 use crate::rendering::render_state;
 use crate::waiting::wait_for_model;
 
+use crate::rendering::{count_colour, save};
 use std::error::Error;
-use std::fs::File;
-use std::io::BufWriter;
-use std::path::PathBuf;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -23,24 +21,7 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const DANGER: [u8; 3] = [0xA3, 0x00, 0x0A];
 const SIZE: [f32; 2] = [1100.0, 1000.0];
-
-fn save(name: &str, width: u32, height: u32, image: &[u8]) -> TestResult {
-    let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) else {
-        return Ok(());
-    };
-    std::fs::create_dir_all(&folder)?;
-    let mut encoder = png::Encoder::new(
-        BufWriter::new(File::create(folder.join(name))?),
-        width,
-        height,
-    );
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(image)?;
-    Ok(())
-}
 
 fn window(
     renderer: WgpuTestRenderer,
@@ -76,12 +57,14 @@ fn drawn(harness: &mut Harness<'_, Model>, name: &str) -> Result<usize, Box<dyn 
     let (width, height) = (image.width(), image.height());
     let data = image.into_raw();
     save(name, width, height, &data)?;
-    Ok(data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|pixel| pixel.get(..3) == Some(&DANGER[..]))
-        .count())
+    Ok(count_colour(
+        &data,
+        harness
+            .ctx
+            .style_of(harness.ctx.theme())
+            .visuals
+            .error_fg_color,
+    ))
 }
 
 #[test]

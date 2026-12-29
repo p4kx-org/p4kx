@@ -10,12 +10,12 @@ use egui::{
 };
 
 use super::table::head_fill;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, ZEBRA,
+    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::rows::{focus_inside, paint_divider};
 use crate::widgets::scroll_region;
@@ -46,12 +46,9 @@ pub(super) fn field_name(texts: &Texts, row: &FieldRow) -> String {
 /// Returns one side's value as the field list shows it, with its colour: a missing value
 /// muted, an error value in the danger tint with its reason.
 pub(super) fn value_text(texts: &Texts, value: Option<&FieldValue>) -> (String, Color32) {
-    let plain_text = |text: String| (text, palette::GRAY_1);
+    let plain_text = |text: String| (text, ink::text());
     let Some(value) = value else {
-        return (
-            texts.get(RecordChangeText::ValueMissing),
-            palette::GRAY_2_TEXT,
-        );
+        return (texts.get(RecordChangeText::ValueMissing), ink::muted());
     };
     match value {
         FieldValue::Scalar(text) => plain_text(text.to_string()),
@@ -89,7 +86,7 @@ pub(super) fn value_text(texts: &Texts, value: Option<&FieldValue>) -> (String, 
                 RecordChangeText::ValueError,
                 &[("reason", reason.to_string().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         ),
     }
 }
@@ -113,11 +110,7 @@ struct FieldCache {
 
 impl FieldCache {
     fn load(ui: &Ui, texts: &Texts, generation: u64) -> Self {
-        let key = Id::unique((
-            texts.language(),
-            generation,
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let key = Id::unique((texts.language(), generation, ink::layout_key(ui)));
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id())));
         if cache.key != Some(key) {
@@ -169,7 +162,7 @@ impl FieldCache {
         let laid = Laid {
             width,
             cells: [
-                cell((field_name(texts, row), palette::GRAY_1)),
+                cell((field_name(texts, row), ink::text())),
                 cell(value_text(texts, row.old.as_ref())),
                 cell(value_text(texts, row.new.as_ref())),
             ],
@@ -224,7 +217,7 @@ fn heads(ui: &mut Ui, cache: &FieldCache) {
     for (index, head) in (0_u8..).zip(&cache.heads) {
         let left = f32::from(index).mul_add(width, rect.left());
         let at = pos2(left + CELL_PADDING_X, rect.center().y - head.size().y / 2.0);
-        painter.galley(at, Arc::clone(head), palette::GRAY_1);
+        painter.galley(at, Arc::clone(head), ink::text());
     }
 }
 
@@ -240,9 +233,10 @@ fn field_row(ui: &mut Ui, texts: &Texts, cache: &mut FieldCache, (index, row): (
     );
     if response.hovered() {
         ui.painter()
-            .rect_filled(rect, CornerRadius::ZERO, palette::CONTROL_BG);
+            .rect_filled(rect, CornerRadius::ZERO, ink::control());
     } else if index % 2 == 1 {
-        ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::ZERO, ink::stripe());
     }
     paint_divider(ui.painter(), rect);
     for (column, (galley, colour)) in (0_u8..).zip(laid.cells) {
@@ -277,7 +271,7 @@ fn field_row(ui: &mut Ui, texts: &Texts, cache: &mut FieldCache, (index, row): (
 #[cfg(test)]
 mod tests {
     use super::value_text;
-    use crate::theme::palette;
+    use crate::theme::ink;
     use crate::{FieldValue, Language, Texts};
 
     #[test]
@@ -288,32 +282,32 @@ mod tests {
 
         assert_eq!(
             text(&english, Some(FieldValue::Struct("Hull".into()))),
-            ("Hull (struct)".to_owned(), palette::GRAY_1),
+            ("Hull (struct)".to_owned(), ink::text()),
             "struct"
         );
         assert_eq!(
             text(&english, Some(FieldValue::Array(1))),
-            ("1 element".to_owned(), palette::GRAY_1),
+            ("1 element".to_owned(), ink::text()),
             "one element"
         );
         assert_eq!(
             text(&german, Some(FieldValue::Array(3))),
-            ("3 Elemente".to_owned(), palette::GRAY_1),
+            ("3 Elemente".to_owned(), ink::text()),
             "three elements in German"
         );
         assert_eq!(
             text(&english, Some(FieldValue::Null)),
-            ("null".to_owned(), palette::GRAY_1),
+            ("null".to_owned(), ink::text()),
             "null"
         );
         assert_eq!(
             text(&english, None),
-            ("–".to_owned(), palette::GRAY_2_TEXT),
+            ("–".to_owned(), ink::muted()),
             "missing, muted"
         );
         assert_eq!(
             text(&german, Some(FieldValue::Error("bad offset".into()))),
-            ("Fehler: bad offset".to_owned(), palette::DANGER_TEXT),
+            ("Fehler: bad offset".to_owned(), ink::error()),
             "error with its reason in the danger tint"
         );
     }

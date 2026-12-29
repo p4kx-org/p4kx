@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::{Align, Color32, Label, Layout, Ui, UiBuilder};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_settings::ModelMaterials;
 
 use super::model_preview::problem_text;
@@ -12,8 +12,8 @@ use super::model_view::canvas;
 use super::search::eyebrow;
 use crate::theme::assembly_metrics::{ASSEMBLY_BAR_ROWS, ASSEMBLY_TREE_MIN_HEIGHT};
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, SPINNER_INLINE};
+use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_BAR_HEIGHT, MODEL_OVERLAY_GAP};
-use crate::theme::palette;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::viewer::{AssemblyDraw, Look, Subject};
 use crate::widgets::button::{self, Kind, Size};
@@ -289,7 +289,7 @@ fn status(ui: &mut Ui, texts: &Texts, view: &AssemblyView) -> Option<Ask> {
         if button::button(ui, Kind::Outline, Size::Compact, &again, true).clicked() {
             ask = Some(Ask::Restart);
         }
-        line(ui, texts.get(EntityText::ViewStopped), palette::GRAY_1);
+        line(ui, texts.get(EntityText::ViewStopped), ink::text());
     } else if let Some((colour, text)) = failure_text(texts, view) {
         line(ui, text, colour);
     } else if view.issues() > 0 {
@@ -303,7 +303,7 @@ fn status(ui: &mut Ui, texts: &Texts, view: &AssemblyView) -> Option<Ask> {
         line(
             ui,
             texts.format(EntityText::ViewIssues, &count),
-            palette::WARNING,
+            ink::warning(),
         );
     }
     ask
@@ -341,23 +341,21 @@ fn note(ui: &mut Ui, texts: &Texts, progress: ViewProgress) {
             ],
         ),
     };
-    ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(palette::GRAY_1)).truncate());
+    ui.add(Label::new(plain(text, FS_XS, Weight::Regular).color(ink::text())).truncate());
 }
 
 fn failure_text(texts: &Texts, view: &AssemblyView) -> Option<(Color32, String)> {
     let failure = view.failure()?;
     Some(match failure {
-        ViewFailure::Empty => (palette::GRAY_1, texts.get(EntityText::ViewEmpty)),
-        ViewFailure::ArchiveChanged => {
-            (palette::WARNING, texts.get(EntityText::ViewArchiveChanged))
-        }
-        ViewFailure::Key => (palette::DANGER_TEXT, texts.get(EntityText::ViewKey)),
+        ViewFailure::Empty => (ink::text(), texts.get(EntityText::ViewEmpty)),
+        ViewFailure::ArchiveChanged => (ink::warning(), texts.get(EntityText::ViewArchiveChanged)),
+        ViewFailure::Key => (ink::error(), texts.get(EntityText::ViewKey)),
         ViewFailure::Failed(reason) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(EntityText::ViewFailed, &[("reason", reason.clone().into())]),
         ),
         ViewFailure::NoRecord(guid) => (
-            palette::DANGER_TEXT,
+            ink::error(),
             texts.format(
                 EntityText::ViewFailed,
                 &[(
@@ -366,7 +364,7 @@ fn failure_text(texts: &Texts, view: &AssemblyView) -> Option<(Color32, String)>
                 )],
             ),
         ),
-        ViewFailure::Stopped => (palette::GRAY_1, texts.get(EntityText::ViewStopped)),
+        ViewFailure::Stopped => (ink::text(), texts.get(EntityText::ViewStopped)),
     })
 }
 
@@ -388,7 +386,7 @@ fn waiting(ui: &mut Ui, texts: &Texts, view: &AssemblyView) -> Option<Ask> {
             } else if view.is_cancelled() {
                 let text = texts.get(EntityText::ViewStopped);
                 ui.add(Label::new(
-                    plain(text, FS_SM, Weight::Regular).color(palette::GRAY_1),
+                    plain(text, FS_SM, Weight::Regular).color(ink::text()),
                 ));
                 let again = texts.get(EntityText::ViewRestart);
                 if button::button(ui, Kind::Outline, Size::Compact, &again, true).clicked() {

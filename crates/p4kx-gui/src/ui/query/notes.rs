@@ -8,9 +8,9 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, Galley, Id, Response, Role, Sense, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight, font};
 use crate::ui::search::eyebrow;
 use crate::ui::shortcuts::{RUN_QUERY, command_hint};
@@ -37,9 +37,14 @@ pub(super) struct Notes {
     pub(super) alert: Option<Arc<Galley>>,
     pub(super) prompt: Option<Arc<Galley>>,
     pub(super) count: Option<Arc<Galley>>,
-    pub(super) export: Option<Arc<Galley>>,
+    pub(super) export: Option<ExportNote>,
     pub(super) page_status: Option<Arc<Galley>>,
     page_names: [Arc<str>; 5],
+}
+
+pub(super) enum ExportNote {
+    Status(Arc<Galley>),
+    Failure(String),
 }
 
 impl Notes {
@@ -50,7 +55,7 @@ impl Notes {
         ui.ctx().os().is_mac().hash(&mut hasher);
         status_key(query, &mut hasher);
         ui.available_width().to_bits().hash(&mut hasher);
-        ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
+        ink::layout_key(ui).hash(&mut hasher);
         let key = hasher.finish();
         let id = Id::unique("p4kx-query-notes");
         if let Some(notes) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
@@ -102,7 +107,7 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
         (_, Some(result)) if result.is_empty() => Some(texts.get(QueryText::NoRows)),
         _ => None,
     }
-    .map(|text| wrapped(ui, text, FS_SM, palette::GRAY_2_TEXT, width));
+    .map(|text| wrapped(ui, text, FS_SM, ink::muted(), width));
     let page = result.map(|result| (result.page(), result.page_count()));
     Notes {
         key,
@@ -120,12 +125,16 @@ fn make(ui: &Ui, texts: &Texts, query: &QueryTab, key: u64) -> Notes {
         prompt,
         count: result.map(|result| {
             let text = plain(count(texts, result), FS_SM, Weight::Regular);
-            line(ui, text.color(palette::GRAY_2_TEXT), f32::INFINITY)
+            line(ui, text.color(ink::muted()), f32::INFINITY)
         }),
-        export: query
-            .export_status()
-            .map(|export| export_note(texts, export))
-            .map(|(text, colour)| note(ui, text, colour)),
+        export: query.export_status().map(|export| {
+            let (text, colour) = export_note(texts, export);
+            if matches!(export, QueryExportStatus::Failed(..)) {
+                ExportNote::Failure(text)
+            } else {
+                ExportNote::Status(note(ui, text, colour))
+            }
+        }),
         page_status: page.map(|(page, pages)| page_status(ui, page, pages)),
         page_names: page_names(texts, page),
     }
@@ -143,7 +152,7 @@ fn alert(ui: &Ui, texts: &Texts, status: QueryStatus<'_>, width: f32) -> Option<
             ("reason", invalid.message().to_owned().into()),
         ],
     );
-    Some(wrapped(ui, text, FS_SM, palette::GRAY_1, width))
+    Some(wrapped(ui, text, FS_SM, ink::text(), width))
 }
 
 fn page_names(texts: &Texts, page: Option<(usize, usize)>) -> [Arc<str>; 5] {
@@ -170,13 +179,13 @@ fn number(texts: &Texts, value: usize) -> FluentValue<'static> {
 fn status(texts: &Texts, status: QueryStatus<'_>) -> Option<(String, Color32, Option<f32>)> {
     Some(match status {
         QueryStatus::Running(QueryStage::Loading) => {
-            (texts.get(QueryText::Loading), palette::GRAY_1, None)
+            (texts.get(QueryText::Loading), ink::text(), None)
         }
         QueryStatus::Running(QueryStage::Indexing) => {
-            (texts.get(QueryText::Indexing), palette::GRAY_1, None)
+            (texts.get(QueryText::Indexing), ink::text(), None)
         }
         QueryStatus::Running(QueryStage::Selecting) => {
-            (texts.get(QueryText::Selecting), palette::GRAY_1, None)
+            (texts.get(QueryText::Selecting), ink::text(), None)
         }
         QueryStatus::Running(QueryStage::Reading { done, total }) => {
             let percent = done
@@ -193,18 +202,16 @@ fn status(texts: &Texts, status: QueryStatus<'_>) -> Option<(String, Color32, Op
                 ],
             );
             let fraction = f32::from(u8::try_from(percent).unwrap_or(100)) / 100.0;
-            (text, palette::GRAY_1, Some(fraction))
+            (text, ink::text(), Some(fraction))
         }
-        QueryStatus::Cancelled => (texts.get(QueryText::Cancelled), palette::GRAY_2_TEXT, None),
+        QueryStatus::Cancelled => (texts.get(QueryText::Cancelled), ink::muted(), None),
         QueryStatus::Failed(Some(reason)) => (
             texts.format(QueryText::Failed, &[("reason", reason.to_owned().into())]),
-            palette::DANGER_TEXT,
+            ink::error(),
             None,
         ),
-        QueryStatus::Failed(None) => (texts.get(QueryText::Stopped), palette::DANGER_TEXT, None),
-        QueryStatus::ArchiveChanged => {
-            (texts.get(QueryText::ArchiveChanged), palette::WARNING, None)
-        }
+        QueryStatus::Failed(None) => (texts.get(QueryText::Stopped), ink::error(), None),
+        QueryStatus::ArchiveChanged => (texts.get(QueryText::ArchiveChanged), ink::warning(), None),
         QueryStatus::Idle | QueryStatus::Invalid(_) | QueryStatus::Finished(_) => return None,
     })
 }
@@ -244,7 +251,7 @@ fn export_note(texts: &Texts, export: &QueryExportStatus) -> (String, Color32) {
     match export {
         QueryExportStatus::Exporting(at) => (
             texts.format(QueryText::Exporting, &[path(at)]),
-            palette::PRIMARY,
+            ink::accent(),
         ),
         QueryExportStatus::Exported {
             path: at, records, ..
@@ -257,35 +264,34 @@ fn export_note(texts: &Texts, export: &QueryExportStatus) -> (String, Color32) {
                     path(at),
                 ],
             ),
-            palette::GRAY_2_TEXT,
+            ink::muted(),
         ),
         QueryExportStatus::Failed(at, reason) => (
             texts.format(
                 QueryText::ExportFailed,
                 &[path(at), ("reason", reason.clone().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         ),
         QueryExportStatus::Cancelled(at) => (
             texts.format(QueryText::ExportCancelled, &[path(at)]),
-            palette::GRAY_2_TEXT,
+            ink::muted(),
         ),
     }
 }
 
-/// Returns `status` laid out as the `.page-status`: the current page in bold orange, then the
-/// number of pages.
+/// Highlights the current page before the page count.
 fn page_status(ui: &Ui, page: usize, pages: usize) -> Arc<Galley> {
     let mut job = LayoutJob::default();
     job.append(
         &(page + 1).to_string(),
         0.0,
-        TextFormat::simple(font(FS_XS, Weight::Bold), palette::PRIMARY),
+        TextFormat::simple(font(FS_XS, Weight::Bold), ink::accent()),
     );
     job.append(
         &format!(" / {pages}"),
         0.0,
-        TextFormat::simple(font(FS_XS, Weight::Regular), palette::GRAY_1),
+        TextFormat::simple(font(FS_XS, Weight::Regular), ink::text()),
     );
     ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
 }
@@ -314,7 +320,7 @@ fn labelled(ui: &mut Ui, (name, galley): &(Arc<str>, Arc<Galley>)) -> Response {
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &**name));
     ui.painter()
-        .galley(rect.min, Arc::clone(galley), palette::GRAY_2_TEXT);
+        .galley(rect.min, Arc::clone(galley), ink::muted());
     response
 }
 

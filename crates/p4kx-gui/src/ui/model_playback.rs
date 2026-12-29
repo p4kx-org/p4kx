@@ -5,16 +5,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Align, Galley, Id, Layout, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::audio_controls::clock;
 use super::search::eyebrow;
 use super::{aim_controls, model_view};
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, ROW_HEIGHT, SLIDER_HIT_HEIGHT};
+use crate::theme::ink;
 use crate::theme::model_metrics::{
     MODEL_ANIMATIONS_WIDTH, MODEL_BAR_HEIGHT, MODEL_BONE_STROKE, MODEL_OVERLAY_GAP,
 };
-use crate::theme::palette;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::Look;
 use crate::widgets::button::{self, Kind, Size};
@@ -199,7 +199,7 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
             let (rect, response) =
                 ui.allocate_exact_size(vec2(*width, SLIDER_HIT_HEIGHT), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, time.text()));
-            paint_left(ui, rect, Arc::clone(time), palette::GRAY_1);
+            paint_left(ui, rect, Arc::clone(time), ink::text());
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let mut shown = playback.shows_skeleton();
@@ -317,13 +317,13 @@ fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     let labels = labels(ui, texts);
     let mut control = None;
     if playback.aim_failed() {
-        ui.colored_label(palette::DANGER_TEXT, texts.get(ModelText::AimFailed));
+        ui.colored_label(ink::error(), texts.get(ModelText::AimFailed));
     }
     let heading = line(ui, eyebrow(&labels.animations), ui.available_width());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), heading.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, labels.animations.as_ref()));
-    paint_left(ui, rect, heading, palette::GRAY_2_TEXT);
+    paint_left(ui, rect, heading, ink::muted());
     let rows = playback.choices() + 1;
     ScrollArea::vertical()
         .id_salt("p4kx-model-animations")

@@ -60,7 +60,7 @@ egui_extras = "0.38.1"
 egui_kittest = "0.38.1"
 exr = "1.74.2"
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
-fluent-bundle = "0.16.0"
+flieder-egui = { version = "=0.1.0", features = ["fluent", "noto-sans"] }
 fluent-syntax = "0.12.0"
 gltf = { version = "1.4.1", default-features = false }
 gltf-json = { version = "1.4.1", default-features = false }
@@ -101,7 +101,6 @@ thiserror = "2.0.21"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 tokio = "1.53.3"
 toml = "1.1.8"
-unic-langid = "0.9.6"
 unicode-width = "0.2.2"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"] }

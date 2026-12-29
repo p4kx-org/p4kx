@@ -16,7 +16,7 @@ use crate::theme::desktop::{
     ALERT_DANGER_FILL, ERROR_UNDERLINE, QUERY_EDITOR_MAX_ROWS, QUERY_EDITOR_ROWS,
     TEXTAREA_LINE_HEIGHT, TEXTAREA_PADDING_X, TEXTAREA_PADDING_Y,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, Weight, font};
 use crate::ui::shortcuts::RUN_QUERY;
 use crate::widgets::field;
@@ -46,7 +46,7 @@ struct Laid {
     text: String,
     mark: Option<Range<usize>>,
     width: u32,
-    pixels_per_point: u32,
+    layout: ink::LayoutKey,
     galley: Option<Arc<Galley>>,
 }
 
@@ -274,13 +274,13 @@ fn byte_of(text: &str, chars: usize) -> usize {
 fn laid_out(ui: &Ui, text: &str, mark: Option<&Range<usize>>, width: f32) -> Arc<Galley> {
     let id = Id::unique("p4kx-query-editor-galley");
     let width_key = width.to_bits();
-    let scale = ui.ctx().pixels_per_point().to_bits();
+    let layout = ink::layout_key(ui);
     let known = ui.data_mut(|data| {
         let laid = data.get_temp_mut_or_default::<Laid>(id);
         (laid.text == text
             && laid.mark.as_ref() == mark
             && laid.width == width_key
-            && laid.pixels_per_point == scale)
+            && laid.layout == layout)
             .then(|| laid.galley.clone())
             .flatten()
     });
@@ -291,13 +291,13 @@ fn laid_out(ui: &Ui, text: &str, mark: Option<&Range<usize>>, width: f32) -> Arc
     job.wrap.max_width = width;
     let normal = TextFormat {
         font_id: font(FS_BODY, Weight::Regular),
-        color: palette::GRAY_1,
+        color: ink::text(),
         line_height: Some(FS_BODY * TEXTAREA_LINE_HEIGHT),
         ..TextFormat::default()
     };
     let marked = TextFormat {
-        background: ALERT_DANGER_FILL,
-        underline: Stroke::new(ERROR_UNDERLINE, palette::DANGER),
+        background: ink::tint(ALERT_DANGER_FILL, ink::error()),
+        underline: Stroke::new(ERROR_UNDERLINE, ink::error()),
         ..normal.clone()
     };
     let span = mark.and_then(|span| shown_span(text, span));
@@ -319,7 +319,7 @@ fn laid_out(ui: &Ui, text: &str, mark: Option<&Range<usize>>, width: f32) -> Arc
         text.clone_into(&mut laid.text);
         laid.mark = mark.cloned();
         laid.width = width_key;
-        laid.pixels_per_point = scale;
+        laid.layout = layout;
         laid.galley = Some(Arc::clone(&galley));
     });
     galley

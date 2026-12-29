@@ -7,7 +7,7 @@ use egui::{
     Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Role, ScrollArea, Sense, Ui,
     WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::{DataForgeHeaderField, FieldOrigin};
 
 use super::source_origin;
@@ -15,9 +15,9 @@ use crate::theme::desktop::{
     CELL_PADDING_X, DETAIL_COLUMN_GAP, DETAIL_KEY_MIN_WIDTH, DETAIL_KEY_TRACKING, DETAIL_ROW_GAP,
     DETAIL_VALUE_SIZE, PANEL_TITLE_MARGIN_BOTTOM, PANEL_TITLE_MARGIN_TOP,
     PANEL_TITLE_PADDING_BOTTOM, PANEL_TITLE_SIZE, ROW_FONT, ROW_HEIGHT, SPINNER_INLINE,
-    TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, ZEBRA,
+    TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, TRACKING_DISPLAY, Weight};
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
@@ -48,7 +48,7 @@ pub(super) fn message(
     status: RecordTreeStatus<'_>,
 ) -> Option<(String, Color32)> {
     let path_arg = || ("path", FluentValue::from(path.to_owned()));
-    let failed = |text: String| Some((text, palette::DANGER_TEXT));
+    let failed = |text: String| Some((text, ink::error()));
     match status {
         RecordTreeStatus::Failed(DataForgeFailure::Unsupported { version }) => {
             failed(texts.format(
@@ -64,7 +64,7 @@ pub(super) fn message(
             failed(texts.format(DataForgeText::Stopped, &[path_arg()]))
         }
         RecordTreeStatus::ArchiveChanged => {
-            Some((texts.get(DataForgeText::ArchiveChanged), palette::WARNING))
+            Some((texts.get(DataForgeText::ArchiveChanged), ink::warning()))
         }
         RecordTreeStatus::NotLoaded | RecordTreeStatus::Loading | RecordTreeStatus::Ready(_) => {
             None
@@ -209,7 +209,7 @@ impl Laid {
         );
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let text_rect = rect.with_max_y(rect.bottom() - PANEL_TITLE_PADDING_BOTTOM);
-        labelled(ui, (1, 0, 0), &self.heading, (text_rect, palette::GRAY_1));
+        labelled(ui, (1, 0, 0), &self.heading, (text_rect, ink::text()));
         hairline_below(ui, rect);
         ui.add_space(PANEL_TITLE_MARGIN_BOTTOM);
         self.table(ui, texts, origins);
@@ -240,13 +240,13 @@ impl Laid {
                 ui,
                 (0, index, 0),
                 key,
-                (on_baseline(key_rect, &key.1), palette::GRAY_2_TEXT),
+                (on_baseline(key_rect, &key.1), ink::muted()),
             );
             let value_response = labelled(
                 ui,
                 (0, index, 1),
                 value,
-                (on_baseline(value_rect, &value.1), palette::DATA_FG),
+                (on_baseline(value_rect, &value.1), ink::strong()),
             );
             tooltip::hover(key_response.union(value_response), |ui| {
                 let origin = origins.and_then(|origins| fact_origin(origins, fact.source));
@@ -261,18 +261,19 @@ impl Laid {
         let (head, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(head, CornerRadius::ZERO, palette::SURFACE_INPUT);
+        painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
         let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
-        painter.rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+        painter.rect_filled(rule, CornerRadius::ZERO, ink::accent());
         cells(ui, texts, (2, 0), head, &self.head, None);
         for (index, row) in self.rows.iter().enumerate() {
             let (rect, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
             if ui.rect_contains_pointer(rect) {
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::ZERO, palette::CONTROL_BG);
+                    .rect_filled(rect, CornerRadius::ZERO, ink::control());
             } else if index % 2 == 1 {
-                ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, ink::stripe());
             }
             paint_divider(ui.painter(), rect);
             cells(
@@ -300,12 +301,7 @@ fn cells(
         let left = f32::from(step).mul_add(width, rect.left());
         let cell_rect = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()))
             .shrink2(vec2(CELL_PADDING_X, 0.0));
-        let response = labelled(
-            ui,
-            (section, row, column),
-            cell,
-            (cell_rect, palette::GRAY_1),
-        );
+        let response = labelled(ui, (section, row, column), cell, (cell_rect, ink::text()));
         if section == ROWS {
             tooltip::hover(response, |ui| {
                 tooltip::line(ui, cell.0.as_str());
@@ -364,7 +360,7 @@ fn facts(ui: &Ui, texts: &Texts, width: f32, summary: &DataForgeSummary) -> Vec<
     .map(|(source, label, value)| {
         let name = texts.get(label);
         let key_text = caps(&name, FS_SM, Weight::Bold, DETAIL_KEY_TRACKING);
-        let value_text = plain(value.clone(), DETAIL_VALUE_SIZE, Weight::Light);
+        let value_text = plain(value.clone(), DETAIL_VALUE_SIZE, Weight::Regular);
         SummaryFact {
             source,
             label,

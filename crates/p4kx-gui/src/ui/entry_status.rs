@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Label, ScrollArea, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::hex_view;
 use crate::theme::desktop::HEX_ROW_HEIGHT;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::scroll_region::{self, Jump};
 use crate::{
@@ -52,7 +52,7 @@ pub(super) fn status_body(
                     )
                 },
             );
-            ui.colored_label(palette::DANGER_TEXT, text);
+            ui.colored_label(ink::error(), text);
         }
         status @ (PreviewStatus::ArchiveChanged
         | PreviewStatus::KeyRequired
@@ -67,14 +67,11 @@ fn note(ui: &mut Ui, texts: &Texts, status: PreviewStatus<'_>, path: &str) {
     let path = [("path", FluentValue::from(path.to_owned()))];
     let (colour, text) = match status {
         PreviewStatus::KeyRequired => (
-            palette::WARNING,
+            ink::warning(),
             texts.format(Text::PreviewKeyRequired, &path),
         ),
-        PreviewStatus::KeyRejected => (
-            palette::DANGER_TEXT,
-            texts.format(Text::PreviewKeyRejected, &path),
-        ),
-        _ => (palette::WARNING, texts.get(Text::PreviewArchiveChanged)),
+        PreviewStatus::KeyRejected => (ink::error(), texts.format(Text::PreviewKeyRejected, &path)),
+        _ => (ink::warning(), texts.get(Text::PreviewArchiveChanged)),
     };
     ui.colored_label(colour, text);
 }
@@ -95,7 +92,7 @@ fn ready(
                 ("total", format::number(contents.size(), language).into()),
             ],
         );
-        ui.colored_label(palette::WARNING, note);
+        ui.colored_label(ink::warning(), note);
     }
     match tab {
         PreviewTab::Hex => hex_view::hex_rows(ui, texts, contents),

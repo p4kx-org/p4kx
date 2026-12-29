@@ -13,18 +13,18 @@ use egui::{
 
 use crate::shown_line::display;
 use crate::theme::desktop::{XML_FONT, XML_GUTTER_PADDING_X, XML_ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::scroll_region::{self, Jump};
 use crate::{RecordXmlFieldProvenance, Texts, XmlDocument, XmlText};
 
 const MAX_ROWS: usize = 512;
 
-/// The laid-out line numbers and lines shown recently, kept across frames until the document
-/// or the scale changes, and where the view stood in the last frame.
+/// Visible XML rows and metrics for one document and layout.
 #[derive(Clone, Default)]
 struct RowCache {
-    key: Option<Id>,
+    serial: Option<u64>,
+    layout: ink::LayoutKey,
     gutter: f32,
     widest: f32,
     rows: HashMap<u32, (Arc<Galley>, Arc<Galley>)>,
@@ -126,7 +126,7 @@ fn paint_row(
     painter.galley(
         pos2(number_right - number.size().x, centre(rect, &number)),
         number,
-        palette::GRAY_2_TEXT,
+        ink::muted(),
     );
     let text_rect = rect.with_min_x(rect.left() + cache.gutter);
     let at = pos2(text_rect.left() - scroll, centre(rect, &text));
@@ -134,7 +134,7 @@ fn paint_row(
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text.text()));
     painter
         .with_clip_rect(text_rect.intersect(painter.clip_rect()))
-        .galley(at, text, palette::GRAY_1);
+        .galley(at, text, ink::text());
     response
 }
 
@@ -171,17 +171,13 @@ fn layout_line(ui: &Ui, bytes: &[u8]) -> Arc<Galley> {
 }
 
 impl RowCache {
-    /// Returns the cache of `document` and whether it was laid out anew.
+    /// Returns the cache of `document` and whether the document changed.
     fn load(ui: &Ui, cache_id: Id, document: &XmlDocument) -> (Self, bool) {
-        let key = Id::unique((
-            "xml-view",
-            document.serial(),
-            ui.ctx().pixels_per_point().to_bits(),
-        ));
+        let layout_key = ink::layout_key(ui);
         let mut cache: Self =
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(cache_id)));
-        let fresh = cache.key != Some(key);
-        if fresh {
+        let fresh = cache.serial != Some(document.serial());
+        if fresh || cache.layout != layout_key {
             let digits = document.line_count().max(1).ilog10().saturating_add(1);
             let digit = layout(ui, "0".to_owned()).size().x;
             #[expect(
@@ -190,7 +186,8 @@ impl RowCache {
             )]
             let numbers = digits as f32 * digit;
             cache = Self {
-                key: Some(key),
+                serial: Some(document.serial()),
+                layout: layout_key,
                 gutter: XML_GUTTER_PADDING_X.mul_add(2.0, numbers),
                 widest: layout_line(ui, document.line(document.widest())).size().x,
                 ..Self::default()

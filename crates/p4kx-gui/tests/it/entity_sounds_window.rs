@@ -184,6 +184,32 @@ fn assert_sound_receipts(report: &ExportReport) -> TestResult {
 }
 
 #[test]
+fn failed_sound_export_is_announced() -> TestResult {
+    let (dir, mut harness) = opened(Language::BritishEnglish, SIZE, &FakeOutput::default())?;
+    harness.state_mut().sounds_mut().set_query("play_");
+    select_trigger(&mut harness, 0)?;
+    assert!(harness.state_mut().begin_sounds_export());
+    let file = dir.path().join("occupied");
+    std::fs::write(&file, b"occupied")?;
+    harness
+        .state_mut()
+        .sounds_mut()
+        .export_setup_mut()
+        .ok_or("no setup")?
+        .set_folder(file);
+    assert!(harness.state_mut().submit_sounds_export());
+    wait_until(&mut harness, "the failed export", |model| {
+        model
+            .sounds()
+            .export()
+            .is_some_and(|export| !export.is_running())
+    })?;
+    harness.run_steps(3);
+    crate::headless::assert_failure(&harness);
+    Ok(())
+}
+
+#[test]
 fn the_sounds_of_a_trigger_are_exported_with_progress_and_the_trigger_name() -> TestResult {
     let (dir, mut harness) = opened(Language::BritishEnglish, SIZE, &FakeOutput::default())?;
     harness.state_mut().sounds_mut().set_query("play_");

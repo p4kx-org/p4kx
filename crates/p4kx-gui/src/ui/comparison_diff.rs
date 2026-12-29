@@ -7,7 +7,7 @@ use egui::{
     Align, Color32, CornerRadius, Galley, Id, Layout, Rect, Role, Sense, TextStyle, TextWrapMode,
     Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_comparison::{EntryChange, MAX_DIFF_LEN, MAX_DIFF_LINES};
 
 use super::comparison_summary::kind_look;
@@ -16,7 +16,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, PREVIEW_PADDING_X, PREVIEW_PATH_HEIGHT, ROW_HEIGHT, SPINNER_INLINE,
     TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::text::{caps, hairline_below, line, plain};
@@ -151,7 +151,7 @@ fn path_line(ui: &mut Ui, cache: &PaneTexts, diff: &EntryDiff) -> Option<Navigat
         let end = (at.x + path.size().x).min(left.right());
         ui.painter()
             .with_clip_rect(left)
-            .galley(at, Arc::clone(&path), palette::GRAY_1);
+            .galley(at, Arc::clone(&path), ink::text());
         if let Some((galley, tone)) = cache.chip.clone() {
             let room = left.with_min_x(end + SPACE_2);
             if room.width() > galley.size().x {
@@ -200,9 +200,9 @@ fn heads(ui: &mut Ui, cache: &PaneTexts) {
     };
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &cache.head_names));
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+    painter.rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
-    painter.rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+    painter.rect_filled(rule, CornerRadius::ZERO, ink::accent());
     let half = diff_rows::split(ui).unwrap_or_else(|| (rect.width() / 2.0).floor());
     for (index, head) in heads.iter().enumerate() {
         let left = if index == 0 {
@@ -211,7 +211,7 @@ fn heads(ui: &mut Ui, cache: &PaneTexts) {
             rect.left() + half
         };
         let at = pos2(left + CELL_PADDING_X, rect.center().y - head.size().y / 2.0);
-        painter.galley(at, Arc::clone(head), palette::GRAY_1);
+        painter.galley(at, Arc::clone(head), ink::text());
     }
 }
 
@@ -231,7 +231,7 @@ impl PaneTexts {
             status_code(diff),
             diff.current_hunk(),
             width.round().to_bits(),
-            ui.ctx().pixels_per_point().to_bits(),
+            ink::layout_key(ui),
         ));
         if cache.key == Some(key) {
             return cache;
@@ -295,7 +295,7 @@ fn position(ui: &Ui, texts: &Texts, diff: &EntryDiff) -> Option<Arc<Galley>> {
     );
     Some(line(
         ui,
-        plain(note, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(note, FS_XS, Weight::Regular).color(ink::muted()),
         f32::INFINITY,
     ))
 }
@@ -314,16 +314,10 @@ fn message(texts: &Texts, diff: &EntryDiff, path: &str) -> Option<(String, Color
     let path_arg = || ("path", FluentValue::from(path.to_owned()));
     let language = texts.language();
     Some(match diff.status() {
-        DiffStatus::Loading => (
-            texts.format(DiffText::Loading, &[path_arg()]),
-            palette::GRAY_1,
-        ),
+        DiffStatus::Loading => (texts.format(DiffText::Loading, &[path_arg()]), ink::text()),
         DiffStatus::Ready(document) if document.has_differences() => return None,
-        DiffStatus::Ready(_) => (texts.get(DiffText::Equal), palette::GRAY_1),
-        DiffStatus::Binary => (
-            texts.format(DiffText::Binary, &[path_arg()]),
-            palette::GRAY_1,
-        ),
+        DiffStatus::Ready(_) => (texts.get(DiffText::Equal), ink::text()),
+        DiffStatus::Binary => (texts.format(DiffText::Binary, &[path_arg()]), ink::text()),
         DiffStatus::TooLarge => (
             texts.format(
                 DiffText::TooLarge,
@@ -337,18 +331,15 @@ fn message(texts: &Texts, diff: &EntryDiff, path: &str) -> Option<(String, Color
                     ),
                 ],
             ),
-            palette::GRAY_1,
+            ink::text(),
         ),
         DiffStatus::Failed(Some(reason)) => (
             texts.format(
                 DiffText::Failed,
                 &[path_arg(), ("reason", reason.to_owned().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         ),
-        DiffStatus::Failed(None) => (
-            texts.format(DiffText::Stopped, &[path_arg()]),
-            palette::DANGER_TEXT,
-        ),
+        DiffStatus::Failed(None) => (texts.format(DiffText::Stopped, &[path_arg()]), ink::error()),
     })
 }

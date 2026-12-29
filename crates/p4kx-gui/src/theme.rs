@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! The P4KX look: its tokens, Lato in three weights, the `radius-sm` corner and the desktop
-//! metrics of `docs/design/desktop-spec.md`.
+//! The P4KX desktop profile with shared Noto Sans typography.
 
 pub mod assembly_metrics;
 mod brand_metrics;
+pub(crate) mod ink;
+mod profile;
+pub(crate) use profile::Profile;
 pub mod categorical;
 pub mod character_metrics;
 pub mod desktop;
@@ -36,6 +38,8 @@ mod localization_tests;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
+mod profile_tests;
+#[cfg(test)]
 mod query_tests;
 #[cfg(test)]
 mod sound_columns_tests;
@@ -50,102 +54,120 @@ mod ui_tests;
 #[cfg(test)]
 mod xml_tests;
 
-use std::sync::Arc;
-
-use egui::style::{
-    CodeVisuals, ScrollStyle, Selection, Spacing, TableStyle, TextCursorStyle, WidgetVisuals,
-    Widgets,
-};
-use egui::{
-    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, Margin, Stroke, Style,
-    TextStyle, Theme, Visuals, vec2,
-};
+use egui::style::{ScrollStyle, Spacing};
+use egui::{Context, FontDefinitions, Id, Margin, Style, Theme, Ui, Visuals, vec2};
+use flieder_egui::design::{Density, Mode, Palette};
+use flieder_egui::{Motion, appearance, typography};
 
 use self::desktop as d;
-use self::tokens::{SPACE_1, SPACE_2, Weight, font};
+use self::tokens::{SPACE_1, SPACE_2};
 
-/// The font family name for Lato Bold, used by labels, buttons and headings.
-pub const BOLD_FAMILY: &str = "lato-bold";
-/// The font family name for Lato Light, used by prose at 16 points or more.
-pub const LIGHT_FAMILY: &str = "lato-light";
-
-/// The licence of the fonts the window ships, as shown under Help.
-pub const FONT_LICENCE: &str = include_str!("../assets/fonts/OFL.txt");
-
-const LATO_LIGHT: &str = "Lato-Light";
-const LATO_REGULAR: &str = "Lato-Regular";
-const LATO_BOLD: &str = "Lato-Bold";
+/// The licence shown in the Help menu.
+pub const FONT_LICENCE: &str = typography::LICENCE;
 const TOOLTIP_DELAY: f32 = 0.5;
 
-/// Sets the fonts and style on `ctx` and keeps it dark whatever the system theme.
+/// Installs the shared fonts, focus provider and initial product style.
 pub fn apply(ctx: &Context) {
     ctx.set_fonts(fonts());
+    appearance::install(ctx);
     ctx.set_theme(Theme::Dark);
     ctx.set_style_of(Theme::Dark, style());
 }
 
-/// Returns Lato Regular as the first font of the proportional and monospace families, Lato Bold
-/// as [`BOLD_FAMILY`] and Lato Light as [`LIGHT_FAMILY`], with egui's fonts behind them for
-/// glyphs Lato lacks.
+/// Installs the shared faces while preserving script and fixed-width fallbacks.
 #[must_use]
 pub fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    for (name, bytes) in [
-        (
-            LATO_LIGHT,
-            include_bytes!("../assets/fonts/Lato-Light.ttf").as_slice(),
-        ),
-        (
-            LATO_REGULAR,
-            include_bytes!("../assets/fonts/Lato-Regular.ttf"),
-        ),
-        (LATO_BOLD, include_bytes!("../assets/fonts/Lato-Bold.ttf")),
-    ] {
-        fonts
-            .font_data
-            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
-    }
-    let fallbacks = fonts
-        .families
-        .get(&FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, LATO_REGULAR.to_owned());
-    }
-    for (family, first) in [(BOLD_FAMILY, LATO_BOLD), (LIGHT_FAMILY, LATO_LIGHT)] {
-        let names = std::iter::once(first.to_owned())
-            .chain(fallbacks.iter().cloned())
-            .collect();
-        fonts
-            .families
-            .insert(FontFamily::Name(family.into()), names);
-    }
+    typography::install(&mut fonts);
     fonts
 }
 
 /// Returns the egui style of the P4KX design.
 #[must_use]
 pub fn style() -> Style {
+    styled(
+        ink::resolve(Mode::Dark, flieder_egui::design::Theme::Orange),
+        false,
+    )
+}
+
+fn styled(palette: Palette, reduced: bool) -> Style {
+    let motion = if reduced {
+        Motion::Reduced
+    } else {
+        Motion::Standard
+    };
     let mut style = Style {
-        visuals: visuals(),
-        spacing: spacing(),
+        visuals: if palette.mode.is_dark() {
+            Visuals::dark()
+        } else {
+            Visuals::light()
+        },
         ..Style::default()
     };
-    style.text_styles = [
-        (TextStyle::Small, font(tokens::FS_XS, Weight::Regular)),
-        (TextStyle::Body, font(tokens::FS_SM, Weight::Regular)),
-        (TextStyle::Button, font(tokens::FS_XS, Weight::Bold)),
-        (TextStyle::Monospace, font(tokens::FS_XS, Weight::Regular)),
-        (TextStyle::Heading, font(d::TITLE_SIZE, Weight::Bold)),
-    ]
-    .into();
+    typography::apply(&mut style);
+    appearance::apply(&mut style, &palette);
+    appearance::layout(&mut style, Density::Comfortable, motion);
+    style.spacing = spacing();
     style.interaction.tooltip_delay = TOOLTIP_DELAY;
+    let visuals = &mut style.visuals;
+    // Cached galleys reference glyph positions in the same atlas across profile switches.
+    visuals.text_options.color_transfer_function =
+        egui::epaint::FontColorTransferFunction::DARK_MODE_DEFAULT;
+    visuals.window_corner_radius = tokens::CORNER_BOX;
+    visuals.menu_corner_radius = tokens::CORNER_TILE;
+    visuals.window_shadow = ink::scoped(palette, || ink::glow(tokens::GLOW_PRIMARY_LG));
+    visuals.popup_shadow = if palette.mode.is_contrast() {
+        egui::Shadow::NONE
+    } else {
+        tokens::SHADOW_DROPDOWN
+    };
+    visuals.table.cell_margin = Margin::ZERO;
+    visuals.text_cursor.stroke.width = d::FOCUS_WIDTH;
     style
+}
+
+#[derive(Clone, Copy)]
+struct FrameStyle {
+    profile: Profile,
+    mode: Mode,
+    palette: Palette,
+}
+
+pub(crate) fn paint<T>(ui: &mut Ui, profile: Profile, draw: impl FnOnce(&mut Ui, bool) -> T) -> T {
+    let id = Id::unique("desktop-profile");
+    let ctx = ui.ctx();
+    let mode = profile.resolve(ctx);
+    let cached = ctx
+        .data(|data| data.get_temp::<FrameStyle>(id))
+        .filter(|frame| frame.profile == profile && frame.mode == mode);
+    let palette = cached.map_or_else(
+        || {
+            let ctx = ui.ctx();
+            let palette = ink::resolve(mode, profile.theme);
+            let theme = if mode.is_dark() {
+                Theme::Dark
+            } else {
+                Theme::Light
+            };
+            ctx.set_theme(theme);
+            ctx.set_style_of(theme, styled(palette, profile.reduce_motion));
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    id,
+                    FrameStyle {
+                        profile,
+                        mode,
+                        palette,
+                    },
+                )
+            });
+            ui.set_style(ctx.style_of(theme));
+            palette
+        },
+        |frame| frame.palette,
+    );
+    ink::scoped(palette, || draw(ui, cached.is_none()))
 }
 
 fn spacing() -> Spacing {
@@ -165,97 +187,9 @@ fn spacing() -> Spacing {
             handle_min_length: d::SCROLL_THUMB_MIN,
             bar_inner_margin: 0.0,
             bar_outer_margin: 0.0,
-            foreground_color: false,
+            foreground_color: true,
             ..ScrollStyle::solid()
         },
         ..Spacing::default()
-    }
-}
-
-fn visuals() -> Visuals {
-    Visuals {
-        dark_mode: true,
-        override_text_color: None,
-        weak_text_color: Some(palette::GRAY_2_TEXT),
-        widgets: widgets(),
-        selection: Selection {
-            bg_fill: palette::PRIMARY,
-            stroke: Stroke::new(1.0, palette::PRIMARY),
-        },
-        hyperlink_color: palette::PRIMARY,
-        faint_bg_color: d::ZEBRA,
-        extreme_bg_color: palette::GRAY_4,
-        text_edit_bg_color: Some(palette::CONTROL_BG),
-        code: CodeVisuals {
-            bg_color: palette::SURFACE_INPUT,
-            corner_radius: CornerRadius::ZERO,
-            margin: Margin::ZERO,
-            ..CodeVisuals::dark()
-        },
-        warn_fg_color: palette::WARNING,
-        error_fg_color: palette::DANGER_TEXT,
-        window_corner_radius: tokens::CORNER_BOX,
-        window_shadow: tokens::GLOW_PRIMARY_LG,
-        window_fill: palette::GRAY_4,
-        window_stroke: Stroke::new(1.0, palette::PRIMARY),
-        menu_corner_radius: tokens::CORNER_TILE,
-        panel_fill: palette::GRAY_4,
-        popup_shadow: tokens::SHADOW_DROPDOWN,
-        table: TableStyle {
-            cell_margin: Margin::ZERO,
-            ..TableStyle::default()
-        },
-        text_cursor: TextCursorStyle {
-            stroke: Stroke::new(d::FOCUS_WIDTH, palette::PRIMARY),
-            ..TextCursorStyle::default()
-        },
-        ..Visuals::dark()
-    }
-}
-
-/// The egui widget states; `bg_fill` carries the scrollbar thumb, `weak_bg_fill` the control fill.
-///
-/// The corner stays square because egui rounds the scrollbar with it; the drawn controls and the
-/// text fields set the control radius themselves.
-fn widgets() -> Widgets {
-    let widget = |thumb: Color32, fill: Color32, border: Color32, text: Color32| WidgetVisuals {
-        bg_fill: thumb,
-        weak_bg_fill: fill,
-        bg_stroke: Stroke::new(1.0, border),
-        corner_radius: CornerRadius::ZERO,
-        fg_stroke: Stroke::new(1.0, text),
-        expansion: 0.0,
-    };
-    Widgets {
-        noninteractive: widget(
-            palette::GRAY_4,
-            palette::GRAY_4,
-            palette::GRAY_3,
-            palette::GRAY_1,
-        ),
-        inactive: widget(
-            palette::GRAY_2,
-            palette::CONTROL_BG,
-            palette::CONTROL_BORDER,
-            palette::CONTROL_FG,
-        ),
-        hovered: widget(
-            palette::ACCENT_LIGHT,
-            palette::GRAY_3,
-            palette::PRIMARY,
-            palette::PRIMARY,
-        ),
-        active: widget(
-            palette::PRIMARY,
-            palette::CONTROL_BG_HOVER,
-            palette::PRIMARY,
-            palette::PRIMARY,
-        ),
-        open: widget(
-            palette::GRAY_2,
-            palette::CONTROL_SELECTED_BG,
-            palette::CONTROL_SELECTED_BORDER,
-            palette::CONTROL_SELECTED_FG,
-        ),
     }
 }

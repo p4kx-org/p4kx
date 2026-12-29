@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use egui::{Id, Key, KeyboardShortcut, Modifiers, PointerButton, Rect, Response, Sense, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
 use super::preview::path_line;
 use super::{record_lines, source_origin, xml_view};
 use crate::texts::language_name;
 use crate::theme::desktop::SPINNER_INLINE;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::summary::{Fact, FactsStrip};
@@ -102,7 +102,7 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
     if let Some(guid) = browser.dangling_reference() {
         frames::danger_alert(ui, |ui| {
             ui.colored_label(
-                palette::GRAY_1,
+                ink::text(),
                 texts.format(RecordText::Dangling, &[("guid", guid.to_string().into())]),
             );
         });
@@ -115,7 +115,7 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
         ];
         frames::warning_alert(ui, |ui| {
             ui.colored_label(
-                palette::GRAY_1,
+                ink::text(),
                 texts.format(RecordLanguageText::LoadFailed, &args),
             );
         });
@@ -124,7 +124,7 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, browser: &Browser) -> Option<Reco
     header_origins(ui, texts, ready, (path_row, header));
     if ready.lines().is_empty() {
         frames::preview_body().show(ui, |ui| {
-            ui.colored_label(palette::GRAY_2_TEXT, texts.get(RecordText::NoFields));
+            ui.colored_label(ink::muted(), texts.get(RecordText::NoFields));
         });
         return None;
     }
@@ -211,7 +211,7 @@ pub(super) fn show_xml(ui: &mut Ui, texts: &Texts, browser: &Browser) {
                 let reason = ("reason", FluentValue::from(reason.to_owned()));
                 let path = ("path", FluentValue::from(path.to_owned()));
                 let text = texts.format(RecordText::XmlFailed, &[path, reason]);
-                ui.colored_label(palette::DANGER_TEXT, text);
+                ui.colored_label(ink::error(), text);
             } else {
                 let origins = view
                     .provenance()
@@ -272,11 +272,11 @@ fn status_body<'b>(
                         texts.format(RecordText::Failed, &[path_arg(), reason])
                     },
                 );
-                ui.colored_label(palette::DANGER_TEXT, text);
+                ui.colored_label(ink::error(), text);
                 None
             }
             RecordPreviewStatus::ArchiveChanged => {
-                ui.colored_label(palette::WARNING, texts.get(RecordText::ArchiveChanged));
+                ui.colored_label(ink::warning(), texts.get(RecordText::ArchiveChanged));
                 None
             }
         })
@@ -287,7 +287,7 @@ fn status_body<'b>(
 struct FactsKey {
     generation: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 fn facts(ui: &Ui, texts: &Texts, generation: u64, view: &RecordView) -> Arc<FactsStrip> {
@@ -295,7 +295,7 @@ fn facts(ui: &Ui, texts: &Texts, generation: u64, view: &RecordView) -> Arc<Fact
     let key = FactsKey {
         generation,
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     if let Some((kept, strip)) = ui.data(|data| data.get_temp::<(FactsKey, Arc<FactsStrip>)>(id))
         && kept == key

@@ -263,6 +263,8 @@ fn a_failed_receipt_reports_that_the_character_glb_was_written() -> TestResult {
             if reason.contains("the GLB was committed")),
         "the failure names the GLB that already committed: {export:?}"
     );
+    window.1.run_steps(3);
+    crate::headless::assert_failure(&window.1);
     let bytes = fs::read(&file)?;
     assert!(
         check_glb(&bytes)?.document.skins().next().is_some(),

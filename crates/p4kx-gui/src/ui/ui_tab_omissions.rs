@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Ui;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_screens::{ContentOmission, ContentOmissionCode};
 
 use super::{column_width, detail_row, eyebrow};

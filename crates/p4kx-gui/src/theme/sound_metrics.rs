@@ -22,30 +22,17 @@ pub const PREVIEW_SOUNDBANK_HEIGHT: f32 = ROW_HEIGHT.mul_add(
     1.0 + SOUNDBANK_VISIBLE_ROWS,
     TOUCH_TARGET + PREVIEW_PATH_HEIGHT + FACTS_HEIGHT + CONTROLS_PADDING + BUTTON_XS_HEIGHT,
 ) + PANEL_CHROME;
-/// The width of the ID column of the WEM list: the widest ID of ten digits in bold at the row
-/// font, 105.4, and the cell padding on both sides, rounded up.
-pub const SOUND_ID_COLUMN: f32 = 106.0;
-/// The initial width of the codec column: the widest codec name, "Wwise Vorbis", or mark in bold
-/// at the row font, 110.6 with the cell padding, rounded up.
-pub const SOUND_CODEC_COLUMN: f32 = 112.0;
-/// The initial width of the duration column: the widest time, "9:59:59.999", in bold at the row
-/// font, 99.9 with the cell padding, rounded up.
+/// The width of the widest ten-digit ID including padding.
+pub const SOUND_ID_COLUMN: f32 = 105.0;
+/// The initial width of the widest codec or loading state including padding.
+pub const SOUND_CODEC_COLUMN: f32 = 115.0;
+/// The initial width of the longest duration including padding.
 pub const SOUND_DURATION_COLUMN: f32 = 100.0;
-/// The narrowest a resized column of the list gets.
+/// The minimum width of a resizable column.
 pub const SOUND_COLUMN_MIN: f32 = 80.0;
-/// The initial width of the name column of the trigger and sound tables of the Sounds tab.
-///
-/// A name of forty characters, `Play_SC_Ship_Weapon_Ballistic_Fire_Heavy`, in bold at the row
-/// font, 293.0 with the cell padding on both sides, rounded up. Longer names clip; the column is
-/// resizable.
-pub const SOUND_NAME_COLUMN: f32 = 294.0;
-/// The initial width of the status column of the trigger table.
-///
-/// The widest status or head in German or British English in bold at the row font, 131.4 with the
-/// cell padding on both sides, rounded up.
-pub const SOUND_STATE_COLUMN: f32 = 132.0;
-/// The initial width of the language column of the sound table.
-///
-/// The default language with the fallback mark, "English(US) (Ersatz)", in bold at the row font,
-/// 155.0 with the cell padding on both sides, rounded up.
-pub const SOUND_LANGUAGE_COLUMN: f32 = 155.0;
+/// The initial width of a forty-character sample name.
+pub const SOUND_NAME_COLUMN: f32 = 308.0;
+/// The initial width of the longest translated state or heading.
+pub const SOUND_STATE_COLUMN: f32 = 142.0;
+/// The initial width of the default language with its translated fallback mark.
+pub const SOUND_LANGUAGE_COLUMN: f32 = 166.0;

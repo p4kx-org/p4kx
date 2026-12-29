@@ -7,7 +7,7 @@ use egui::{
     Color32, Context, ImageData, Label, Margin, Panel, Rect, Role, Sense, Stroke, StrokeKind,
     TextureHandle, TextureId, TextureOptions, Ui, WidgetInfo, pos2, vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::source_origin;
 use super::ui_tab::message;
@@ -15,7 +15,7 @@ use super::ui_tab_detail;
 use crate::theme::desktop::{
     HAIRLINE, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, SPINNER_INLINE, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::theme::ui_metrics::UI_PICTURE_MAX_SCALE;
 use crate::widgets::frames::{self, px};
@@ -56,7 +56,7 @@ fn picture(ui: &mut Ui, model: &Model) {
     let (texts, tab) = (model.texts(), model.ui());
     if let Some(path) = source_path(model) {
         ui.add(
-            Label::new(plain(path, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT))
+            Label::new(plain(path, FS_XS, Weight::Regular).color(ink::muted()))
                 .wrap()
                 .selectable(true),
         );
@@ -66,8 +66,7 @@ fn picture(ui: &mut Ui, model: &Model) {
             indicator::spinner(ui, SPINNER_INLINE);
             ui.add(
                 Label::new(
-                    plain(texts.get(UiText::Rendering), FS_SM, Weight::Regular)
-                        .color(palette::GRAY_1),
+                    plain(texts.get(UiText::Rendering), FS_SM, Weight::Regular).color(ink::text()),
                 )
                 .selectable(false),
             );
@@ -139,7 +138,7 @@ fn show_image(ui: &mut Ui, texts: &Texts, rendered: &UiRendered) {
     painter.rect_stroke(
         shown,
         0.0,
-        Stroke::new(HAIRLINE, palette::GRAY_3),
+        Stroke::new(HAIRLINE, ink::rule()),
         StrokeKind::Outside,
     );
 }

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! The P4KX catalog entry of the Export menu and its windows driven headless through
-//! `egui_kittest`.
+//! Headless tests of the catalog export menu and its outcome windows.
 
 #[path = "catalog_category_lists_window.rs"]
 mod category_lists;
@@ -120,6 +119,7 @@ fn a_normal_incomplete_job_explains_the_refusal_without_a_success_window() -> Te
     wait_for_the_end(&mut harness)?;
 
     harness.get_by_label("P4KX catalog failed");
+    crate::headless::assert_failure(&harness);
     harness.get_by_label_contains("No file was created or replaced.");
     assert!(
         harness.query_by_label("P4KX catalog created").is_none(),
@@ -331,6 +331,7 @@ fn the_open_archive_as_the_catalog_file_is_explained() -> TestResult {
     harness.run_quiet();
 
     harness.get_by_label("P4KX catalog failed");
+    crate::headless::assert_failure(&harness);
     harness.get_by_label(&format!(
         "The P4KX catalog cannot be written to {}, because that is the open Archive. Choose another file.",
         archive.display()

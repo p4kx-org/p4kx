@@ -10,7 +10,7 @@ use crate::theme::desktop::{
     CHIP_DANGER_FILL, CHIP_INFO_FILL, CHIP_PADDING_X, CHIP_PADDING_Y, CHIP_SUCCESS_FILL,
     CHIP_TRACKING, CHIP_WARNING_FILL,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, FS_2XS, Weight};
 
 /// The tone of a `.chip`.
@@ -37,31 +37,31 @@ pub(crate) struct ChipColours {
 }
 
 /// Returns the colours of a chip in `tone`; text takes the accessible tint of the hue.
-pub(crate) const fn colours(tone: Tone) -> ChipColours {
+pub(crate) fn colours(tone: Tone) -> ChipColours {
     match tone {
         Tone::Success => ChipColours {
-            border: palette::SUCCESS,
-            text: palette::SUCCESS_TEXT,
-            fill: CHIP_SUCCESS_FILL,
+            border: ink::success(),
+            text: ink::success(),
+            fill: ink::status_fill(CHIP_SUCCESS_FILL, ink::success()),
         },
         Tone::Danger => ChipColours {
-            border: palette::DANGER,
-            text: palette::DANGER_TEXT,
-            fill: CHIP_DANGER_FILL,
+            border: ink::error(),
+            text: ink::error(),
+            fill: ink::status_fill(CHIP_DANGER_FILL, ink::error()),
         },
         Tone::Warning => ChipColours {
-            border: palette::WARNING,
-            text: palette::WARNING,
-            fill: CHIP_WARNING_FILL,
+            border: ink::warning(),
+            text: ink::warning(),
+            fill: ink::status_fill(CHIP_WARNING_FILL, ink::warning()),
         },
         Tone::Info => ChipColours {
-            border: palette::INFO,
-            text: palette::INFO_TEXT,
-            fill: CHIP_INFO_FILL,
+            border: ink::info(),
+            text: ink::info(),
+            fill: ink::status_fill(CHIP_INFO_FILL, ink::info()),
         },
         Tone::Muted => ChipColours {
-            border: palette::GRAY_3,
-            text: palette::GRAY_2_TEXT,
+            border: ink::rule(),
+            text: ink::muted(),
             fill: Color32::TRANSPARENT,
         },
     }
@@ -116,24 +116,16 @@ fn paint_with(painter: &Painter, left_centre: Pos2, galley: Arc<Galley>, tone: T
 #[cfg(test)]
 mod tests {
     use super::{Tone, colours};
-    use crate::theme::palette;
+    use crate::theme::ink;
 
     #[test]
     fn chip_text_takes_the_accessible_tints() {
-        assert_eq!(
-            colours(Tone::Success).text,
-            palette::SUCCESS_TEXT,
-            "success"
-        );
-        assert_eq!(colours(Tone::Danger).text, palette::DANGER_TEXT, "danger");
-        assert_eq!(colours(Tone::Warning).text, palette::WARNING, "warning");
-        assert_eq!(colours(Tone::Info).text, palette::INFO_TEXT, "info");
-        assert_eq!(colours(Tone::Muted).text, palette::GRAY_2_TEXT, "muted");
-        assert_eq!(colours(Tone::Muted).border, palette::GRAY_3, "muted border");
-        assert_eq!(
-            colours(Tone::Danger).border,
-            palette::DANGER,
-            "hue as border"
-        );
+        assert_eq!(colours(Tone::Success).text, ink::success(), "success");
+        assert_eq!(colours(Tone::Danger).text, ink::error(), "danger");
+        assert_eq!(colours(Tone::Warning).text, ink::warning(), "warning");
+        assert_eq!(colours(Tone::Info).text, ink::info(), "info");
+        assert_eq!(colours(Tone::Muted).text, ink::muted(), "muted");
+        assert_eq!(colours(Tone::Muted).border, ink::rule(), "muted border");
+        assert_eq!(colours(Tone::Danger).border, ink::error(), "hue as border");
     }
 }

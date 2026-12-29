@@ -10,7 +10,7 @@ use crate::theme::desktop::{
     CHANNEL_GAP, ROW_HEIGHT, SECTION_TITLE_PADDING_BOTTOM, SECTION_TITLE_PADDING_TOP,
     SIDEBAR_PADDING_X,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_2XS, FS_XS, TRACKING_DISPLAY, TRACKING_OVERLINE, Weight};
 use crate::widgets::frames::px;
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_row};
@@ -38,11 +38,11 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                 Weight::Bold,
                 TRACKING_OVERLINE,
             );
-            ui.label(title.color(palette::GRAY_2_TEXT));
+            ui.label(title.color(ink::muted()));
             if channels.is_empty() {
                 ui.label(
                     plain(texts.get(Text::ChannelsNone), FS_XS, Weight::Regular)
-                        .color(palette::GRAY_2_TEXT),
+                        .color(ink::muted()),
                 );
             }
         });
@@ -81,7 +81,7 @@ fn show_row(ui: &mut Ui, texts: &Texts, channel: &Channel, current: Option<&Path
         plain(build.as_str(), FS_XS, Weight::Regular),
         build_rect.width(),
     );
-    paint_right(ui, build_rect, galley, palette::GRAY_2_TEXT);
+    paint_right(ui, build_rect, galley, ink::muted());
     ui.interact(build_rect, response.id.with("build"), Sense::hover())
         .widget_info(|| WidgetInfo::labeled(Role::Label, true, &build));
     tooltip::hover(response, |ui| {

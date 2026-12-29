@@ -12,6 +12,14 @@ use tempfile::TempDir;
 
 use crate::viewing::{model_preview, opened_with};
 
+pub(crate) fn assert_failure<S>(harness: &Harness<'_, S>) {
+    use egui::accesskit::{Live, Role};
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    let alert = harness.get_by_role(Role::Alert);
+    assert_eq!(alert.accesskit_node().live(), Live::Assertive, "failure");
+}
+
 pub(crate) fn ready() -> ViewerSupport {
     ViewerSupport::Ready(Arc::new(GpuReport::default()))
 }

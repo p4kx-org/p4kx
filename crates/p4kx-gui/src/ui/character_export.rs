@@ -4,13 +4,13 @@
 use std::time::Duration;
 
 use egui::{Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::assembly_export_outcome::failed;
 use super::extraction_outcome::decorate;
 use super::record_export_outcome::outcome_window;
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -51,7 +51,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         CharacterExportStatus::Cancelled => {
             let title = (OUTCOME, A::SummaryCancelledTitle.into(), Tone::Normal);
             close = outcome_window(ui, texts, title, |ui| {
-                ui.colored_label(palette::WARNING, texts.get(A::SummaryCancelled));
+                ui.colored_label(ink::warning(), texts.get(A::SummaryCancelled));
             });
         }
         CharacterExportStatus::Failed(failure) => {
@@ -62,7 +62,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, ModelExportText::FailedTitle.into(), tone),
                 |ui| {
-                    ui.colored_label(colour, text);
+                    super::warning_notice::failure(ui, "character-export-failed", &text, colour);
                 },
             );
         }
@@ -183,8 +183,8 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &CharacterExportSummary) {
     let number =
         |value: usize| format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language());
     let file = [("path", summary.file().display().to_string().into())];
-    ui.colored_label(palette::GRAY_1, texts.format(A::SummaryFile, &file));
-    ui.colored_label(palette::GRAY_1, counts_line(texts, summary));
+    ui.colored_label(ink::text(), texts.format(A::SummaryFile, &file));
+    ui.colored_label(ink::text(), counts_line(texts, summary));
     if summary.skipped() > 0 {
         let skipped = [
             (
@@ -193,6 +193,6 @@ fn finished(ui: &mut Ui, texts: &Texts, summary: &CharacterExportSummary) {
             ),
             ("number", number(summary.skipped()).into()),
         ];
-        ui.colored_label(palette::WARNING, texts.format(T::ExportSkipped, &skipped));
+        ui.colored_label(ink::warning(), texts.format(T::ExportSkipped, &skipped));
     }
 }

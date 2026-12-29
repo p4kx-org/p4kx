@@ -5,10 +5,8 @@ use std::ops::RangeInclusive;
 
 use egui::{DragValue, Response, Shape, Stroke, Ui, vec2};
 
-use crate::theme::palette;
-use crate::theme::tokens::{
-    CORNER_CONTROL, FS_BODY, GLOW_PRIMARY, SPACE_3, TOUCH_TARGET, Weight, font,
-};
+use crate::theme::ink;
+use crate::theme::tokens::{CORNER_CONTROL, FS_BODY, SPACE_3, TOUCH_TARGET, Weight, font};
 
 const FIELD_WIDTH: f32 = 2.0 * TOUCH_TARGET;
 
@@ -31,14 +29,14 @@ pub(crate) fn number_field(
             style.spacing.button_padding = vec2(SPACE_3, 0.0);
             let widgets = &mut style.visuals.widgets;
             for (state, border) in [
-                (&mut widgets.inactive, palette::CONTROL_BORDER),
-                (&mut widgets.hovered, palette::PRIMARY),
-                (&mut widgets.active, palette::PRIMARY),
+                (&mut widgets.inactive, ink::border()),
+                (&mut widgets.hovered, ink::accent()),
+                (&mut widgets.active, ink::accent()),
             ] {
-                state.bg_fill = palette::CONTROL_BG;
-                state.weak_bg_fill = palette::CONTROL_BG;
+                state.bg_fill = ink::control();
+                state.weak_bg_fill = ink::control();
                 state.bg_stroke = Stroke::new(1.0, border);
-                state.fg_stroke = Stroke::new(1.0, palette::CONTROL_FG);
+                state.fg_stroke = Stroke::new(1.0, ink::text());
                 state.corner_radius = CORNER_CONTROL;
                 state.expansion = 0.0;
             }
@@ -46,8 +44,7 @@ pub(crate) fn number_field(
         })
         .inner;
     if response.has_focus() {
-        ui.painter()
-            .set(glow, GLOW_PRIMARY.as_shape(response.rect, CORNER_CONTROL));
+        super::field::paint_bloom(ui, glow, response.rect);
     }
     response
 }

@@ -248,6 +248,39 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        crate::theme::paint(ui, self.model.appearance, |ui, changed| {
+            #[cfg(windows)]
+            if changed {
+                crate::dwm::tint(frame);
+            }
+            #[cfg(not(windows))]
+            let _ = changed;
+            self.draw(ui, frame);
+        });
+    }
+
+    fn on_exit(&mut self) {
+        self.model.stop_extraction();
+        self.model.stop_record_export();
+        self.model.sounds_mut().stop_export();
+        self.model.stop_model_export();
+        self.model.stop_assembly_export();
+        self.model.characters_mut().stop_export();
+        self.model.stop_catalog();
+        self.model.comparison_mut().cancel();
+        self.model.query_mut().cancel();
+        self.save_settings();
+        crate::exit_guard::arm(
+            self.settings_file
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
+        );
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
         if !self.model.viewer_support().is_probed() {
             self.model.set_viewer_support(ViewerSupport::probe(frame));
         }
@@ -276,25 +309,6 @@ impl eframe::App for App {
         self.window = ui.input(|input| window::geometry(self.window, input.viewport()));
         self.advance_smoke(ui.ctx());
     }
-
-    fn on_exit(&mut self) {
-        self.model.stop_extraction();
-        self.model.stop_record_export();
-        self.model.sounds_mut().stop_export();
-        self.model.stop_model_export();
-        self.model.stop_assembly_export();
-        self.model.characters_mut().stop_export();
-        self.model.stop_catalog();
-        self.model.comparison_mut().cancel();
-        self.model.query_mut().cancel();
-        self.save_settings();
-        crate::exit_guard::arm(
-            self.settings_file
-                .as_deref()
-                .and_then(Path::parent)
-                .map(Path::to_path_buf),
-        );
-    }
 }
 
 /// Stores window/export preferences and recent Archives, merging manual entries into settings.
@@ -306,6 +320,7 @@ fn remember(settings: &mut Settings, model: &Model, chosen: bool, window: Option
     settings.record_language = model
         .record_text_choice()
         .map(|choice| choice.code().to_owned());
+    settings.appearance = model.appearance.into();
     settings.window = window;
     settings.recent = model.recent().clone();
     settings.extraction_folder = model.extraction_folder().map(Path::to_path_buf);

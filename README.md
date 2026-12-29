@@ -87,7 +87,8 @@ Channels and an Export menu. It previews text, hex, textures, models, sounds and
 Queries, exports Records and the P4KX catalog, converts a folder of extracted files, opens a
 `Game2.dcb` on its own, and fits down to a window of 640 by 400 points. On Windows its 3D view
 opens Direct3D 12 first and falls back to the default backends; `WGPU_BACKEND` overrides that.
-The window uses the dark orange profile with Lato, in German or British English. See
+The window uses Noto Sans in German and British English. **Help → Appearance** offers
+light and dark modes, high contrast, custom accent colours and reduced motion. See
 [docs/user-help.md](docs/user-help.md).
 
 ## The command line

@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{Color32, Galley, Id, Rect, Role, Sense, Ui, WidgetInfo};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use crate::theme::desktop::ROW_FONT;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::indicator::{note_text_rect, row_spinner};
 use crate::widgets::text::{line, paint_left, plain};
@@ -23,7 +23,7 @@ type Note = Option<(Arc<Galley>, Color32)>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Key {
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 #[derive(Default)]
@@ -46,7 +46,7 @@ impl Notes {
         });
         let key = Key {
             language: texts.language(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         let mut cache = notes.0.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.key != Some(key) || cache.notes.len() > MAX_CACHED {
@@ -96,17 +96,17 @@ const fn status_code(status: ContainerStatus<'_>) -> u8 {
 fn note_text(texts: &Texts, status: ContainerStatus<'_>) -> Option<(String, Color32)> {
     let (text, colour) = match status {
         ContainerStatus::Closed | ContainerStatus::Open => return None,
-        ContainerStatus::Opening => (ContainerText::Opening, palette::GRAY_2_TEXT),
+        ContainerStatus::Opening => (ContainerText::Opening, ink::muted()),
         ContainerStatus::Failed(ContainerFailure::Unreadable(_)) => {
-            (ContainerText::Unreadable, palette::DANGER_TEXT)
+            (ContainerText::Unreadable, ink::error())
         }
         ContainerStatus::Failed(ContainerFailure::OverBudget) => {
-            (ContainerText::OverBudget, palette::WARNING)
+            (ContainerText::OverBudget, ink::warning())
         }
         ContainerStatus::Failed(ContainerFailure::Stopped) => {
-            (ContainerText::Stopped, palette::WARNING)
+            (ContainerText::Stopped, ink::warning())
         }
-        ContainerStatus::ArchiveChanged => (ContainerText::ArchiveChanged, palette::WARNING),
+        ContainerStatus::ArchiveChanged => (ContainerText::ArchiveChanged, ink::warning()),
     };
     Some((texts.get(text), colour))
 }
@@ -127,7 +127,7 @@ pub(super) fn detail(
                 ContainerText::UnreadableDetail,
                 &[name_arg(), ("reason", reason.clone().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         )),
         ContainerStatus::Failed(ContainerFailure::OverBudget) => {
             let limit = format::size(budget, texts.language());
@@ -136,16 +136,16 @@ pub(super) fn detail(
                     ContainerText::OverBudgetDetail,
                     &[name_arg(), ("limit", limit.into())],
                 ),
-                palette::WARNING,
+                ink::warning(),
             ))
         }
         ContainerStatus::Failed(ContainerFailure::Stopped) => Some((
             texts.format(ContainerText::StoppedDetail, &[name_arg()]),
-            palette::WARNING,
+            ink::warning(),
         )),
         ContainerStatus::ArchiveChanged => Some((
             texts.format(ContainerText::ArchiveChangedDetail, &[name_arg()]),
-            palette::WARNING,
+            ink::warning(),
         )),
     }
 }

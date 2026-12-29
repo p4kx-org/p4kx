@@ -129,6 +129,104 @@ fn opened(
 }
 
 #[test]
+fn appearance_changes_the_running_window_in_both_languages() -> TestResult {
+    use flieder_egui::design::{Message, Mode, Preference, Theme};
+
+    for ((language, suffix), (help, size, scale)) in LANGUAGES.into_iter().zip([
+        ("Help", [1280.0, 800.0], 1.0),
+        ("Hilfe", [640.0, 400.0], 1.5),
+    ]) {
+        let Some(renderer) = renderer() else {
+            return Ok(());
+        };
+        let mut harness = Harness::builder()
+            .with_context_setup(p4kx_gui::theme::apply)
+            .with_size(size)
+            .with_pixels_per_point(scale)
+            .renderer(renderer)
+            .build_ui_state(
+                |ui, model: &mut Model| {
+                    ui::show(ui, model);
+                },
+                Model::new(language),
+            );
+        let label = |key: Message| key.resolve(language.tag(), None);
+        harness.run_steps(3);
+        harness.get_by_label(help).click();
+        harness.run_steps(3);
+        harness.get_by_label(label(Message::Mode)).click();
+        harness.run_steps(4);
+        for (mode, theme) in Mode::ALL.into_iter().zip(Theme::BUILT_INS) {
+            for key in [
+                Message::for_preference(Preference::Fixed(mode)),
+                theme.label(),
+            ] {
+                harness.get_by_label(label(key)).click_accesskit();
+                harness.run_steps(3);
+            }
+            let name = format!("appearance-{suffix}-{mode:?}.png");
+            let snapshot = picture(&mut harness, &name)?;
+            let visuals = &harness.ctx.style_of(harness.ctx.theme()).visuals;
+            assert_eq!(visuals.dark_mode, mode.is_dark(), "{name}");
+            let [r, g, b, _] = visuals.window_fill.to_array();
+            assert!(
+                snapshot.data.as_chunks::<4>().0.contains(&[r, g, b, 255]),
+                "panel {name}"
+            );
+            if mode != Mode::Dark {
+                let profile = theme.profile(flieder_egui::Density::Comfortable);
+                assert_eq!(
+                    visuals.hyperlink_color,
+                    flieder_egui::appearance::colour(profile.palette(mode).accent),
+                    "accent {name}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_archive_and_table_use_the_chosen_palette_after_a_switch() -> TestResult {
+    use flieder_egui::design::{Mode, Palette, Rgb};
+    use p4kx_settings::{Accent, Appearance, DisplayMode};
+
+    let Some(renderer) = renderer() else {
+        return Ok(());
+    };
+    let (_dir, mut harness) = opened(Language::BritishEnglish, renderer, WorkTab::Archive)?;
+    let seed = Rgb::new(0, 69, 98);
+    for (mode, choice) in [
+        (Mode::Light, DisplayMode::Light),
+        (Mode::DarkContrast, DisplayMode::DarkContrast),
+        (Mode::LightContrast, DisplayMode::LightContrast),
+    ] {
+        harness.state_mut().set_appearance(Appearance {
+            mode: choice,
+            accent: Accent::Custom,
+            custom: Some([seed.red, seed.green, seed.blue]),
+            reduce_motion: true,
+        });
+        let name = format!("archive-{mode:?}.png");
+        let snapshot = picture(&mut harness, &name)?;
+        let colours = Palette::new(mode, seed);
+        for rgb in [
+            colours.panel,
+            colours.canvas,
+            colours.accent,
+            colours.control,
+        ] {
+            let rgba = [rgb.red, rgb.green, rgb.blue, 255];
+            assert!(
+                snapshot.data.as_chunks::<4>().0.contains(&rgba),
+                "{name} {rgb:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_browse_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
     for ((language, suffix), size) in LANGUAGES.into_iter().zip(["Size", "Größe"]) {
         let Some(renderer) = renderer() else {

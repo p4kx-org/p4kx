@@ -11,7 +11,7 @@ use p4kx_render::{
     Colours, Frame, GpuReport, Look, Renderer, Shading, Subject, Unavailable, Uniforms,
 };
 
-use crate::theme::palette;
+use crate::theme::ink;
 
 /// Creates the renderer on `state` and registers it with the egui renderer so paint callbacks
 /// find it.
@@ -59,8 +59,8 @@ pub(crate) fn paint_callback(
                 look,
                 shading: Shading::Solid,
                 colours: Colours {
-                    background: bytes(palette::SURFACE_INSET),
-                    bones: rgb(palette::PRIMARY),
+                    background: bytes(ink::bar()),
+                    bones: rgb(ink::accent()),
                 },
             },
         },

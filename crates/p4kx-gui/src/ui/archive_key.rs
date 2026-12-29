@@ -5,7 +5,7 @@ use egui::{Align, Align2, Frame, Id, Key, Label, Layout, Margin, TextEdit, Ui, v
 
 use super::search::eyebrow;
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone, px};
@@ -115,8 +115,7 @@ fn body(
     if dialog.pending() {
         ui.add_space(SPACE_3);
         ui.add(Label::new(
-            plain(texts.get(ArchiveKeyText::Checking), FS_SM, Weight::Regular)
-                .color(palette::GRAY_2_TEXT),
+            plain(texts.get(ArchiveKeyText::Checking), FS_SM, Weight::Regular).color(ink::muted()),
         ));
     }
     notes(ui, texts, notices);
@@ -143,7 +142,7 @@ fn notes(ui: &mut Ui, texts: &Texts, notices: Notices<'_>) {
                 FS_SM,
                 Weight::Regular,
             )
-            .color(palette::WARNING),
+            .color(ink::warning()),
         ));
     }
     if let Some(reason) = notices.store_problem {
@@ -153,7 +152,7 @@ fn notes(ui: &mut Ui, texts: &Texts, notices: Notices<'_>) {
             &[("reason", reason.to_owned().into())],
         );
         ui.add(Label::new(
-            plain(note, FS_SM, Weight::Regular).color(palette::WARNING),
+            plain(note, FS_SM, Weight::Regular).color(ink::warning()),
         ));
     }
 }
@@ -199,8 +198,7 @@ fn key_field(
 fn stored_row(ui: &mut Ui, texts: &Texts, stored: Option<&str>) -> bool {
     let Some(masked) = stored else {
         ui.add(Label::new(
-            plain(texts.get(ArchiveKeyText::NotStored), FS_SM, Weight::Regular)
-                .color(palette::GRAY_2_TEXT),
+            plain(texts.get(ArchiveKeyText::NotStored), FS_SM, Weight::Regular).color(ink::muted()),
         ));
         return false;
     };
@@ -209,7 +207,7 @@ fn stored_row(ui: &mut Ui, texts: &Texts, stored: Option<&str>) -> bool {
         &[("masked", masked.to_owned().into())],
     );
     ui.add(Label::new(
-        plain(note, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(note, FS_SM, Weight::Regular).color(ink::muted()),
     ));
     ui.add_space(SPACE_3);
     let remove = texts.get(ArchiveKeyText::Remove);

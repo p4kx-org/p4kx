@@ -5,6 +5,8 @@
 //! desktop metrics of `docs/design/desktop-spec.md`.
 
 pub(crate) mod button;
+#[cfg(test)]
+mod button_tests;
 pub(crate) mod chip;
 pub(crate) mod choice;
 pub(crate) mod field;

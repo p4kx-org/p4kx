@@ -11,7 +11,7 @@ use crate::theme::desktop::{
     BRAND_PADDING_RIGHT, DROPDOWN_ITEM_PADDING_X, DROPDOWN_MIN_WIDTH, MENU_LINK_PADDING_X,
     MENU_LINK_SIZE,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, TOUCH_TARGET, TRACKING_DISPLAY, Weight, font};
 use crate::widgets::indicator::brand;
 use crate::widgets::text::caps;
@@ -107,14 +107,14 @@ pub(super) fn entry(text: &str) -> egui::RichText {
 fn shortcut_entry(texts: &Texts, text: Text, hint: String) -> Button<'static> {
     let hint = egui::RichText::new(hint)
         .font(font(FS_XS, Weight::Regular))
-        .color(palette::GRAY_2_TEXT);
+        .color(ink::muted());
     Button::new(entry(&texts.get(text))).shortcut_text(hint)
 }
 
 pub(super) fn dropdown(ui: &mut Ui) {
     ui.set_min_width(DROPDOWN_MIN_WIDTH);
     ui.spacing_mut().button_padding.x = DROPDOWN_ITEM_PADDING_X;
-    ui.visuals_mut().widgets.hovered.weak_bg_fill = palette::GRAY_3;
+    ui.visuals_mut().widgets.hovered.weak_bg_fill = ink::hover();
 }
 
 fn indented<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -140,6 +140,7 @@ enum Pick {
     ArchiveKey,
     About,
     FontLicence,
+    Appearance(egui::Id),
 }
 
 fn apply(ui: &Ui, model: &mut Model, pick: Pick) {
@@ -154,6 +155,7 @@ fn apply(ui: &Ui, model: &mut Model, pick: Pick) {
         Pick::ModelExport => model.begin_model_export(),
         Pick::InteriorExport => model.begin_interior_export(),
         Pick::ArchiveKey => model.open_key_dialog(KeyReason::Menu),
+        Pick::Appearance(opener) => super::appearance::open(ui, model, opener),
         Pick::About => model.set_about_shown(true),
         Pick::FontLicence => model.set_licence_shown(true),
     }
@@ -164,9 +166,16 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
     let about = texts.get(AboutText::Title);
     let licence = texts.get(Text::FontLicence);
     let update_label = texts.get(Text::UpdateCheck);
+    let mut appearance = false;
     let mut pick = None;
     let response = ui.menu_button(link(&title), |ui| {
         dropdown(ui);
+        if ui
+            .button(entry(texts.shared(flieder_egui::design::Message::Mode)))
+            .clicked()
+        {
+            appearance = true;
+        }
         if ui.button(entry(&about)).clicked() {
             pick = Some(Pick::About);
         }
@@ -177,7 +186,11 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
         indented(ui, |ui| toggle::checkbox(ui, update_check, &update_label));
     });
     label(&response.response, &title);
-    pick
+    if appearance {
+        Some(Pick::Appearance(response.response.id))
+    } else {
+        pick
+    }
 }
 
 fn archive_menu(ui: &mut Ui, model: &Model, requests: &mut Requests) -> Option<Pick> {
@@ -323,7 +336,7 @@ fn record_text_menu(ui: &mut Ui, model: &Model) -> Option<RecordTextChoice> {
                         ui.set_max_width(DROPDOWN_MIN_WIDTH);
                         ui.horizontal_wrapped(|ui| {
                             ui.add_space(DROPDOWN_ITEM_PADDING_X - ui.spacing().item_spacing.x);
-                            ui.label(entry(&note).color(palette::GRAY_2_TEXT));
+                            ui.label(entry(&note).color(ink::muted()));
                         });
                     });
                 }
@@ -336,7 +349,7 @@ fn record_text_menu(ui: &mut Ui, model: &Model) -> Option<RecordTextChoice> {
 
 fn recent_menu(ui: &mut Ui, texts: &Texts, model: &Model) -> Option<PathBuf> {
     if model.recent().is_empty() {
-        ui.label(entry(&texts.get(Text::RecentNone)).color(palette::GRAY_2_TEXT));
+        ui.label(entry(&texts.get(Text::RecentNone)).color(ink::muted()));
     }
     let mut reopen = None;
     for path in model.recent() {

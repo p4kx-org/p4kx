@@ -13,9 +13,6 @@ runs:
           cargo fmt -p $package.name --check
           if ($LASTEXITCODE -ne 0) { throw "Formatting failed for $($package.name)." }
         }
-    - name: Check standalone desktop profile source formatting
-      shell: pwsh
-      run: ./docs/design/profile-check/verify.ps1 -SourceOnly
     - shell: pwsh
       run: cargo clippy --workspace --all-targets --target $env:P4KX_TARGET --locked -- -D warnings
     - name: Check the opt-in MSI fixture on the native target

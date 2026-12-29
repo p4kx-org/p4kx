@@ -13,7 +13,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, COUNT_COLUMN, ROW_FONT, ROW_HEIGHT, SECTION_LIST_HEIGHT, TABLE_HEAD_SIZE,
     TABLE_HEAD_TRACKING, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::chip::Tone;
 use crate::widgets::frames::px;
@@ -193,10 +193,10 @@ fn directory_row(ui: &mut Ui, cells: &[String; 4], head: bool) {
     response.widget_info(|| WidgetInfo::labeled(role, true, cells.join(" ")));
     if head {
         ui.painter()
-            .rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+            .rect_filled(rect, CornerRadius::ZERO, ink::bar());
         let under = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
         ui.painter()
-            .rect_filled(under, CornerRadius::ZERO, palette::PRIMARY);
+            .rect_filled(under, CornerRadius::ZERO, ink::accent());
     } else {
         paint_divider(ui.painter(), rect);
     }
@@ -213,7 +213,7 @@ fn directory_row(ui: &mut Ui, cells: &[String; 4], head: bool) {
         .with_max_x(rect.right() - counts_width)
         .shrink2(vec2(CELL_PADDING_X, 0.0));
     let galley = line(ui, text(first), name.width());
-    paint_left(ui, name, galley, palette::GRAY_1);
+    paint_left(ui, name, galley, ink::text());
     let mut left = rect.right() - counts_width;
     for count in counts {
         let cell = Rect::from_min_max(
@@ -222,7 +222,7 @@ fn directory_row(ui: &mut Ui, cells: &[String; 4], head: bool) {
         )
         .shrink2(vec2(CELL_PADDING_X, 0.0));
         let galley = line(ui, text(count), cell.width());
-        paint_right(ui, cell, galley, palette::GRAY_1);
+        paint_right(ui, cell, galley, ink::text());
         left += COUNT_COLUMN;
     }
 }

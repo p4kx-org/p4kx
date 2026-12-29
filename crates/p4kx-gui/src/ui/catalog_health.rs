@@ -7,7 +7,7 @@ use p4kx_export::{
 };
 
 use super::extraction::number;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::frames;
 use crate::{CatalogText as T, Texts};
@@ -44,7 +44,7 @@ pub(super) fn show_entry_diagnostics(ui: &mut Ui, texts: &Texts, health: &Export
                     ),
                 ],
             );
-            ui.colored_label(palette::GRAY_1, label);
+            ui.colored_label(ink::text(), label);
         }
     });
 }

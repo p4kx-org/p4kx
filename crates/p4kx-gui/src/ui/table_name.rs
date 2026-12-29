@@ -5,7 +5,7 @@ use egui::{Color32, Label, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::tree::rails;
 use crate::theme::desktop::{CHEVRON, FOCUS_OFFSET, ROW_FONT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
 use crate::widgets::focus::focus_ring_square;
 use crate::widgets::rows::chevron;
@@ -50,7 +50,7 @@ pub(super) fn show(
     if let Some(text) = count {
         ui.add_space(SPACE_2);
         ui.add(
-            Label::new(plain(text, ROW_FONT, Weight::Regular).color(palette::GRAY_2_TEXT))
+            Label::new(plain(text, ROW_FONT, Weight::Regular).color(ink::muted()))
                 .selectable(false),
         );
     }
@@ -85,10 +85,10 @@ fn toggle(ui: &Ui, texts: &Texts, browser: &Browser, id: u32, slot: Rect, name: 
         WidgetInfo::labeled(Role::Button, true, &label)
     });
     let centre = pos2(slot.left() + CHEVRON / 2.0, slot.center().y);
-    chevron(ui.painter(), centre, CHEVRON, expanded, palette::PRIMARY);
+    chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));
-        focus_ring_square(ui, mark, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring_square(ui, mark, ink::accent(), FOCUS_OFFSET);
     }
     response.clicked()
 }

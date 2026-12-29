@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Color32;
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_blender::PackageSummary;
 
 use super::assembly_export_outcome::number;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::{AssemblyExportSummary, AssemblyExportText as T, Texts, format};
 
 /// Returns the lines above the report, each with its colour.
@@ -18,7 +18,7 @@ pub(super) fn notes(texts: &Texts, summary: &AssemblyExportSummary) -> Vec<(Stri
             ("port", mismatch.path.clone().into()),
             ("reason", mismatch.reason.clone().into()),
         ];
-        (texts.format(T::SummaryMismatch, &args), palette::WARNING)
+        (texts.format(T::SummaryMismatch, &args), ink::warning())
     }));
     notes
 }
@@ -41,7 +41,7 @@ fn file_notes(texts: &Texts, summary: &AssemblyExportSummary) -> Vec<(String, Co
     .map(|(name, value)| (name, FluentValue::from(value)));
     let mut notes = vec![
         file_note(texts, summary),
-        (texts.format(T::SummaryCounts, &counts), palette::GRAY_1),
+        (texts.format(T::SummaryCounts, &counts), ink::text()),
     ];
     notes.extend(interior_note(texts, summary));
     if written.textures > 0 || !written.texture_fallbacks.is_empty() {
@@ -53,7 +53,7 @@ fn file_notes(texts: &Texts, summary: &AssemblyExportSummary) -> Vec<(String, Co
             ("textured", number(texts, written.textured_materials).into()),
             ("materials", number(texts, written.materials).into()),
         ];
-        notes.push((texts.format(T::SummaryImages, &args), palette::GRAY_1));
+        notes.push((texts.format(T::SummaryImages, &args), ink::text()));
     }
     warnings(
         texts,
@@ -65,7 +65,7 @@ fn file_notes(texts: &Texts, summary: &AssemblyExportSummary) -> Vec<(String, Co
         ],
     );
     if summary.issues().is_empty() {
-        notes.push((texts.get(T::ReportAll), palette::GRAY_1));
+        notes.push((texts.get(T::ReportAll), ink::text()));
     }
     notes
 }
@@ -82,7 +82,7 @@ fn warnings<const N: usize>(
                 ("count", u64::try_from(value).unwrap_or(u64::MAX).into()),
                 ("number", number(texts, value).into()),
             ];
-            notes.push((texts.format(text, &args), palette::WARNING));
+            notes.push((texts.format(text, &args), ink::warning()));
         }
     }
 }
@@ -91,7 +91,7 @@ fn file_note(texts: &Texts, summary: &AssemblyExportSummary) -> (String, Color32
     let path = summary.file().display().to_string();
     (
         texts.format(T::SummaryFile, &[("path", path.into())]),
-        palette::GRAY_1,
+        ink::text(),
     )
 }
 
@@ -110,7 +110,7 @@ fn interior_note(texts: &Texts, summary: &AssemblyExportSummary) -> Option<(Stri
     } else {
         T::SummaryInteriorOpened
     };
-    Some((texts.format(text, &args), palette::GRAY_1))
+    Some((texts.format(text, &args), ink::text()))
 }
 
 /// Returns the lines above the report of a Blender package, each with its colour.
@@ -135,10 +135,7 @@ fn package_notes(
     .map(|(name, value)| (name, FluentValue::from(value)));
     let mut notes = vec![
         file_note(texts, summary),
-        (
-            texts.format(T::SummaryPackageCounts, &counts),
-            palette::GRAY_1,
-        ),
+        (texts.format(T::SummaryPackageCounts, &counts), ink::text()),
     ];
     notes.extend(interior_note(texts, summary));
     warnings(
@@ -150,7 +147,7 @@ fn package_notes(
         ],
     );
     if summary.issues().is_empty() {
-        notes.push((texts.get(T::ReportAll), palette::GRAY_1));
+        notes.push((texts.get(T::ReportAll), ink::text()));
     }
     notes
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Color32, Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
 use super::extraction_outcome::{decorate, ratio};
@@ -14,7 +14,7 @@ use super::model_export_notes::{missing_textures, notes, number};
 use super::model_info_rows::file_name;
 use super::record_export_outcome::{list, outcome_window};
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -60,13 +60,13 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         ModelExportStatus::Cancelled => {
             let title = (OUTCOME, T::SummaryCancelledTitle.into(), Tone::Normal);
             close = outcome_window(ui, texts, title, |ui| {
-                ui.colored_label(palette::WARNING, texts.get(T::SummaryCancelled));
+                ui.colored_label(ink::warning(), texts.get(T::SummaryCancelled));
             });
         }
         ModelExportStatus::Failed(failure) => {
             let (text, colour, tone) = failed(texts, failure, name());
             close = outcome_window(ui, texts, (OUTCOME, T::FailedTitle.into(), tone), |ui| {
-                ui.colored_label(colour, text);
+                super::warning_notice::failure(ui, OUTCOME, &text, colour);
             });
         }
     }
@@ -90,27 +90,27 @@ fn failed(
     match failure {
         ModelExportFailure::KeyRequired => (
             texts.format(T::KeyRequired, &[name]),
-            palette::WARNING,
+            ink::warning(),
             Tone::Normal,
         ),
         ModelExportFailure::KeyRejected => (
             texts.format(T::KeyRejected, &[name]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::ArchiveChanged => (
             texts.format(T::ArchiveChanged, &[name]),
-            palette::WARNING,
+            ink::warning(),
             Tone::Normal,
         ),
         ModelExportFailure::Refused(refused) => (
             crate::installation::message(texts, refused),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::Failed(reason) => (
             texts.format(T::Failed, &[name, ("reason", reason.clone().into())]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::NoRecord(guid) => (
@@ -118,12 +118,12 @@ fn failed(
                 T::Failed,
                 &[name, ("reason", no_record(texts, *guid).into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::Stopped => (
             texts.format(T::Stopped, &[name]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
     }
@@ -200,7 +200,7 @@ struct Laid {
 impl Laid {
     fn get(ui: &Ui, texts: &Texts, (run, summary): (u64, &ModelExportSummary)) -> Arc<Self> {
         let key = (run, texts.language());
-        let id = Id::unique("p4kx-model-export-summary");
+        let id = Id::unique(("p4kx-model-export-summary", ink::palette().mode));
         if let Some(cached) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && cached.key == key
         {

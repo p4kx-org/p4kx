@@ -2,14 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Id, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
 use super::tree::rails;
 use crate::theme::desktop::{
     CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
 use crate::widgets::chip::{self, Tone};
 use crate::widgets::focus::focus_ring_square;
@@ -102,7 +102,7 @@ fn row(
         ),
         tail.width().max(0.0),
     );
-    paint_left(ui, tail, path, palette::GRAY_2_TEXT);
+    paint_left(ui, tail, path, ink::muted());
     focus_inside(ui.painter(), rect, &response);
     tooltip::hover(response.clone(), |ui| {
         tooltip::line(ui, entity.record_path());
@@ -153,10 +153,10 @@ fn expander(ui: &Ui, texts: &Texts, (id, cell): (Id, Rect), expanded: bool, name
         WidgetInfo::labeled(Role::Button, true, &label)
     });
     let centre = pos2(cell.left() + CHEVRON / 2.0, cell.center().y);
-    chevron(ui.painter(), centre, CHEVRON, expanded, palette::PRIMARY);
+    chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));
-        focus_ring_square(ui, mark, palette::PRIMARY, FOCUS_OFFSET);
+        focus_ring_square(ui, mark, ink::accent(), FOCUS_OFFSET);
     }
     response.clicked()
 }

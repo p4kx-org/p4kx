@@ -13,7 +13,7 @@ use crate::theme::desktop::{
     DETAIL_COLUMN_GAP, DETAIL_ROW_GAP, PANEL_TITLE_MARGIN_BOTTOM, PANEL_TITLE_MARGIN_TOP,
     PANEL_TITLE_PADDING_BOTTOM,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::text::hairline_below;
 use crate::widgets::tooltip;
@@ -138,12 +138,7 @@ impl Laid {
             );
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let text_rect = rect.with_max_y(rect.bottom() - PANEL_TITLE_PADDING_BOTTOM);
-            grid::labelled(
-                ui,
-                (1, index, 0),
-                &table.heading,
-                (text_rect, palette::GRAY_1),
-            );
+            grid::labelled(ui, (1, index, 0), &table.heading, (text_rect, ink::text()));
             hairline_below(ui, rect);
             ui.add_space(PANEL_TITLE_MARGIN_BOTTOM);
             grid::show(ui, index, table, texts, origins.model);
@@ -177,13 +172,13 @@ fn fact(
         ui,
         (0, index, 0),
         key,
-        (on_baseline(key_rect, &key.1), palette::GRAY_2_TEXT),
+        (on_baseline(key_rect, &key.1), ink::muted()),
     );
     let shown = grid::labelled(
         ui,
         (0, index, 1),
         value,
-        (on_baseline(value_rect, &value.1), palette::DATA_FG),
+        (on_baseline(value_rect, &value.1), ink::strong()),
     );
     let proof =
         proof.or_else(|| (*name == T::Animations).then_some((T::Animations, animation_count)));

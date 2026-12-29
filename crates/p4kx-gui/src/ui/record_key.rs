@@ -8,7 +8,7 @@ use egui::{Galley, Rect, Ui, pos2};
 
 use crate::shown_line::escaped_job;
 use crate::theme::desktop::ROW_FONT;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
 use crate::widgets::chip::{self, Tone};
 use crate::widgets::text::{line, paint_left, plain};
@@ -51,8 +51,8 @@ impl Trailer {
     /// Paints the trailer in `cell`, starting at its left edge.
     pub(super) fn paint(&self, ui: &Ui, cell: Rect) {
         match self {
-            Self::Type(galley) => paint_left(ui, cell, Arc::clone(galley), palette::GRAY_2_TEXT),
-            Self::Text(galley) => paint_left(ui, cell, Arc::clone(galley), palette::GRAY_1),
+            Self::Type(galley) => paint_left(ui, cell, Arc::clone(galley), ink::muted()),
+            Self::Text(galley) => paint_left(ui, cell, Arc::clone(galley), ink::text()),
             Self::Missing(galley) => {
                 chip::paint_clipped(
                     ui,

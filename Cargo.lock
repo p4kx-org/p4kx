@@ -1732,6 +1732,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "flieder-design"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e26fd9e395b60e3fd9eb12735b808d1c71890ada92824fdceeaa4d31bf94ef8"
+
+[[package]]
+name = "flieder-egui"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1fadc5f13a1e51e8c186de76fd9791deaff1c573a874da1459f0771f87141f4"
+dependencies = [
+ "egui",
+ "flieder-design",
+ "flieder-i18n",
+]
+
+[[package]]
+name = "flieder-i18n"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edcf1f2ce8e16d4b019d7992115ae782006e65e19e35a96522a9c637e6b00865"
+dependencies = [
+ "flieder-design",
+ "fluent-bundle",
+ "intl-memoizer",
+ "unic-langid",
+]
+
+[[package]]
 name = "float-cmp"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3871,7 +3900,7 @@ dependencies = [
  "egui",
  "egui_extras",
  "egui_kittest",
- "fluent-bundle",
+ "flieder-egui",
  "fluent-syntax",
  "log",
  "p4kx-assembly",
@@ -3899,7 +3928,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tiny-skia",
- "unic-langid",
  "windows-sys 0.61.2",
  "winresource",
  "zstd",

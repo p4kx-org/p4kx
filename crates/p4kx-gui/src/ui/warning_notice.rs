@@ -1,18 +1,38 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Frame, Panel, Rect, Ui, vec2};
+use egui::{Color32, Frame, Id, Margin, Panel, Rect, Response, Ui, vec2};
+use flieder_egui::{Notice, NoticeStyle, Severity};
 
 use crate::theme::desktop::NOTICE_ICON;
-use crate::theme::palette;
-use crate::theme::tokens::{FS_SM, SPACE_3, Weight};
+use crate::theme::ink;
+use crate::theme::tokens::{CORNER_TILE, SPACE_3};
 use crate::widgets::frames;
 use crate::widgets::indicator::warning_icon;
-use crate::widgets::text::plain;
+
+pub(super) fn failure(ui: &mut Ui, id: &'static str, text: &str, foreground: Color32) {
+    live(ui, id, text, Severity::Error, foreground);
+}
+
+pub(super) fn live(
+    ui: &mut Ui,
+    id: &'static str,
+    text: &str,
+    severity: Severity,
+    foreground: Color32,
+) -> Response {
+    let style = NoticeStyle {
+        background: Color32::TRANSPARENT,
+        foreground,
+        padding: Margin::ZERO,
+        radius: CORNER_TILE,
+    };
+    ui.add(Notice::new(text, severity, style).with_id(Id::unique(id)))
+}
 
 pub(super) fn show(ui: &mut Ui, id: &'static str, notice: &str, detail: Option<&str>) {
     Panel::top(id)
-        .frame(Frame::NONE.fill(palette::SURFACE_PANEL))
+        .frame(Frame::NONE.fill(ink::panel()))
         .show_separator_line(false)
         .show(ui, |ui| {
             frames::warning_alert(ui, |ui| {
@@ -23,10 +43,9 @@ pub(super) fn show(ui: &mut Ui, id: &'static str, notice: &str, detail: Option<&
                     warning_icon(
                         ui,
                         Rect::from_min_size(icon.min, icon.size()),
-                        palette::WARNING,
+                        ink::warning(),
                     );
-                    let text = plain(notice, FS_SM, Weight::Regular).color(palette::GRAY_1);
-                    let label = ui.add(egui::Label::new(text).wrap());
+                    let label = live(ui, id, notice, Severity::Warning, ink::text());
                     if let Some(detail) = detail {
                         label.on_hover_text(detail);
                     }

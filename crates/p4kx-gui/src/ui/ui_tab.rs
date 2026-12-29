@@ -10,7 +10,7 @@ use super::{Requests, empty};
 use crate::theme::desktop::{
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
@@ -142,7 +142,7 @@ pub(super) fn loading(ui: &mut Ui, texts: &Texts, text: impl Into<crate::Text>) 
     ui.horizontal(|ui| {
         indicator::spinner(ui, SPINNER_INLINE);
         ui.add(
-            Label::new(plain(texts.get(text), FS_SM, Weight::Regular).color(palette::GRAY_1))
+            Label::new(plain(texts.get(text), FS_SM, Weight::Regular).color(ink::text()))
                 .selectable(false),
         );
     });
@@ -152,7 +152,7 @@ pub(super) fn loading(ui: &mut Ui, texts: &Texts, text: impl Into<crate::Text>) 
 pub(super) fn message(ui: &mut Ui, text: String) {
     frames::preview_body().show(ui, |ui| {
         ui.add(Label::new(
-            plain(text, FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
+            plain(text, FS_SM, Weight::Regular).color(ink::muted()),
         ));
     });
 }

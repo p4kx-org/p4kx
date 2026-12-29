@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align, Color32, Label, Layout, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use p4kx_extraction::Build;
 
 use crate::theme::desktop::{SPINNER_INLINE, STATUS_ITEM_PADDING_X, STATUS_PATH_MAX_WIDTH};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::indicator;
 use crate::widgets::text::{link, plain};
@@ -24,7 +24,7 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
             item(
                 ui,
                 texts.format(Text::StatusOpening, &[("path", path.into())]),
-                palette::PRIMARY,
+                ink::accent(),
             );
         } else if let Some(failure) = model.failure() {
             let path = failure.path.display().to_string();
@@ -35,9 +35,9 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
                 ),
                 None => texts.format(Text::StatusOpeningStopped, &[("path", path.into())]),
             };
-            item(ui, text, palette::DANGER_TEXT);
+            item(ui, text, ink::error());
         } else if model.browser().is_none() {
-            item(ui, texts.get(Text::StatusEmpty), palette::GRAY_2_TEXT);
+            item(ui, texts.get(Text::StatusEmpty), ink::muted());
         }
         if let Some(browser) = model.browser() {
             browser_items(ui, texts, browser);
@@ -75,7 +75,7 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
         |value: usize| -> FluentValue<'static> { format::number(count(value), language).into() };
     ui.scope(|ui| {
         ui.set_max_width(STATUS_PATH_MAX_WIDTH);
-        item(ui, opened.path().display().to_string(), palette::GRAY_1);
+        item(ui, opened.path().display().to_string(), ink::text());
     });
     if opened.is_dataforge_file() {
         return;
@@ -94,12 +94,12 @@ fn browser_items(ui: &mut Ui, texts: &Texts, browser: &Browser) {
     ];
     for part in parts {
         ui.separator();
-        item(ui, part, palette::GRAY_2_TEXT);
+        item(ui, part, ink::muted());
     }
     if browser.is_searching() {
         ui.separator();
         indicator::spinner(ui, SPINNER_INLINE);
-        item(ui, texts.get(Text::StatusSearching), palette::PRIMARY);
+        item(ui, texts.get(Text::StatusSearching), ink::accent());
     }
 }
 

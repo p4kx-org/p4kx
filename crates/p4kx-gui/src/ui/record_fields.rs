@@ -7,14 +7,14 @@ use egui::{
     Color32, Galley, Id, Role, Sense, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, pos2,
     vec2,
 };
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 use p4kx_comparison::{RecordChangeKind, RecordSide};
 
 use super::field_rows;
 use super::moved_path::MovedPath;
 use super::record_rows::{CellText, kind_look, moved, shown_path};
 use crate::theme::desktop::{PREVIEW_PADDING_X, PREVIEW_PATH_HEIGHT, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
 use crate::widgets::text::{hairline_below, line, plain};
 use crate::widgets::{chip, frames, indicator};
@@ -95,14 +95,14 @@ fn path_line(ui: &mut Ui, cache: &PaneTexts) {
             inner.right() - count.size().x,
             inner.center().y - count.size().y / 2.0,
         );
-        ui.painter().galley(at, count, palette::GRAY_2_TEXT);
+        ui.painter().galley(at, count, ink::muted());
     }
     let left = inner.with_max_x((inner.right() - count_width).max(inner.left()));
     let Some(path) = &cache.path else {
         return;
     };
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &cache.path_name));
-    path.paint(ui, left, palette::GRAY_1);
+    path.paint(ui, left, ink::text());
     let end = (left.left() + path.width()).min(left.right());
     if let Some((galley, tone)) = cache.chip.clone() {
         let room = left.with_min_x(end + SPACE_2);
@@ -127,7 +127,7 @@ impl PaneTexts {
             detail.generation(),
             status_code(detail),
             width.round().to_bits(),
-            ui.ctx().pixels_per_point().to_bits(),
+            ink::layout_key(ui),
         ));
         if cache.key == Some(key) {
             return cache;
@@ -194,7 +194,7 @@ fn count(ui: &Ui, texts: &Texts, detail: &RecordDetail) -> Option<Arc<Galley>> {
     );
     Some(line(
         ui,
-        plain(note, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT),
+        plain(note, FS_XS, Weight::Regular).color(ink::muted()),
         f32::INFINITY,
     ))
 }
@@ -210,18 +210,18 @@ fn messages(
     match detail.status() {
         RecordDetailStatus::Loading => vec![(
             texts.format(RecordChangeText::Loading, &[path_arg()]),
-            palette::GRAY_1,
+            ink::text(),
         )],
         RecordDetailStatus::Failed(Some(reason)) => vec![(
             texts.format(
                 RecordChangeText::Failed,
                 &[path_arg(), ("reason", reason.to_owned().into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
         )],
         RecordDetailStatus::Failed(None) => vec![(
             texts.format(RecordChangeText::Stopped, &[path_arg()]),
-            palette::DANGER_TEXT,
+            ink::error(),
         )],
         RecordDetailStatus::Ready(fields) => ready_messages(texts, fields, kind),
     }
@@ -243,7 +243,7 @@ fn ready_messages(
                 };
                 (
                     texts.format(text, &[("reason", error.reason.to_string().into())]),
-                    palette::DANGER_TEXT,
+                    ink::error(),
                 )
             })
             .collect();
@@ -257,7 +257,7 @@ fn ready_messages(
         RecordChangeKind::Moved => RecordChangeText::OnlyPath,
         _ => RecordChangeText::NoFieldChanges,
     };
-    vec![(texts.get(text), palette::GRAY_1)]
+    vec![(texts.get(text), ink::text())]
 }
 
 #[cfg(test)]
@@ -265,7 +265,7 @@ mod tests {
     use p4kx_comparison::RecordChangeKind;
 
     use super::messages;
-    use crate::theme::palette;
+    use crate::theme::ink;
     use crate::{Language, RecordDetail, Texts};
 
     #[test]
@@ -281,7 +281,7 @@ mod tests {
             failed,
             [(
                 "Cannot compare the fields of libs/a: the DataForge is gone".to_owned(),
-                palette::DANGER_TEXT
+                ink::error()
             )],
             "failed with the reason"
         );
@@ -289,7 +289,7 @@ mod tests {
             stopped,
             [(
                 "Comparing the fields of libs/a stopped without a result.".to_owned(),
-                palette::DANGER_TEXT
+                ink::error()
             )],
             "stopped"
         );
@@ -306,7 +306,7 @@ mod tests {
             shown,
             [(
                 "Die Felder von libs/a werden verglichen …".to_owned(),
-                palette::GRAY_1
+                ink::text()
             )],
             "loading in German"
         );

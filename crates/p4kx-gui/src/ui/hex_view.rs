@@ -12,7 +12,7 @@ use crate::theme::desktop::{
     HEX_ASCII_GAP, HEX_ASCII_WIDTH, HEX_BYTE_GAP, HEX_BYTE_WIDTH, HEX_GROUP_GAP, HEX_OFFSET_WIDTH,
     HEX_ROW_HEIGHT,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight, font};
 use crate::widgets::scroll_region;
 use crate::{PreviewContents, ScrollText, Texts};
@@ -102,15 +102,11 @@ fn hex_row(ui: &mut Ui, contents: &PreviewContents, index: usize, glyphs: &HexGl
         if let Some(pair) = glyphs.pairs.get(usize::from(byte)) {
             let at = pos2(left, y - pair.size().y / 2.0);
             left += pair.size().x;
-            painter.galley(at, Arc::clone(pair), palette::GRAY_2_TEXT);
+            painter.galley(at, Arc::clone(pair), ink::muted());
         }
     }
     for (&byte, column) in contents.hex_row_bytes(index).iter().zip(0_u8..) {
-        let colour = if byte == 0 {
-            palette::GRAY_2_TEXT
-        } else {
-            palette::GRAY_1
-        };
+        let colour = if byte == 0 { ink::muted() } else { ink::text() };
         if let Some(pair) = glyphs.pairs.get(usize::from(byte)) {
             let cell = Rect::from_min_size(
                 pos2(rect.left() + byte_left(column), rect.top()),
@@ -133,9 +129,9 @@ fn hex_row(ui: &mut Ui, contents: &PreviewContents, index: usize, glyphs: &HexGl
                 .align_size_within_rect(character.size(), cell)
                 .min;
             let colour = if muted(byte) {
-                palette::GRAY_2_TEXT
+                ink::muted()
             } else {
-                palette::GRAY_1
+                ink::text()
             };
             painter.galley(at, Arc::clone(character), colour);
         }

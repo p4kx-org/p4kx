@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Flieder UI with P4KX typography, density and translated Archive notices.
+//! Flieder UI with shared typography, P4KX density and translated Archive notices.
 
 use std::error::Error;
 
+use super::ink;
+use crate::Language;
+use crate::texts::catalogue as messages;
+use crate::theme::{self, desktop, palette, tokens};
 use egui::accesskit::{Live, Role};
 use egui::{Color32, Context, Id, TextStyle};
 use egui_kittest::Harness;
-use flieder_egui::design::{Message, Mode, Palette, Preference, Rgb, Theme};
-use flieder_egui::i18n::{Catalogue, FluentArgs, Options};
+use flieder_egui::design::{Message, Mode, Preference, Rgb, Theme};
+use flieder_egui::i18n::{Catalogue, FluentArgs};
 use flieder_egui::{Notice, Severity, appearance, mode_picker, theme_picker};
-use p4kx_profile_check::theme::{self, desktop, palette, tokens};
-use p4kx_profile_check::{Language, adapter};
-
-const GERMAN: &str = include_str!("../../../crates/p4kx-gui/locales/de-DE/p4kx-gui.ftl");
-const ENGLISH: &str = include_str!("../../../crates/p4kx-gui/locales/en-GB/p4kx-gui.ftl");
 
 struct Settings {
     theme: Theme,
@@ -29,44 +28,72 @@ struct Notices {
 
 fn setup_context(context: &Context) {
     theme::apply(context);
-    appearance::install(context);
 }
 
-fn messages(language: Language) -> Result<Catalogue, Box<dyn Error>> {
-    let source = match language {
-        Language::German => GERMAN,
-        Language::BritishEnglish => ENGLISH,
-    };
-    let options = Options {
-        isolate: false,
-        ..Options::default()
-    };
-    Ok(Catalogue::try_new_with_options(
-        language.tag(),
-        [source],
-        options,
-    )?)
+fn check_typography(ui: &egui::Ui) {
+    use egui::FontFamily;
+
+    ui.fonts(|fonts| {
+        let definitions = fonts.definitions();
+        for (role, size, face) in [
+            (TextStyle::Small, 12.0, "Noto Sans Regular"),
+            (TextStyle::Body, 14.0, "Noto Sans Regular"),
+            (TextStyle::Button, 14.0, "Noto Sans Regular"),
+            (TextStyle::Heading, 20.0, "Noto Sans SemiBold"),
+        ] {
+            let font = role.resolve(ui.style());
+            let first = definitions
+                .families
+                .get(&font.family)
+                .and_then(|chain| chain.first());
+            assert_eq!(first.map(String::as_str), Some(face), "{role:?} face");
+            assert!(definitions.font_data.contains_key(face), "{face} installed");
+            assert!((font.size - size).abs() < f32::EPSILON, "{role:?} size");
+        }
+        assert_eq!(
+            TextStyle::Monospace.resolve(ui.style()).family,
+            FontFamily::Monospace,
+            "keep the fixed-width family"
+        );
+    });
+}
+
+fn check_geometry(ui: &egui::Ui, expected: &egui::Style) {
+    assert!(ui.spacing().scroll.foreground_color);
+    assert_eq!(
+        ui.spacing().interact_size.y,
+        desktop::ROW_HEIGHT,
+        "P4KX desktop density",
+    );
+    assert_eq!(
+        ui.visuals().window_corner_radius,
+        tokens::CORNER_BOX,
+        "P4KX window corners",
+    );
+    assert_eq!(
+        ui.visuals().table.cell_margin,
+        expected.visuals.table.cell_margin,
+        "P4KX cell spacing",
+    );
 }
 
 fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
     use egui_kittest::kittest::{NodeT, Queryable};
 
-    let colours = adapter::resolve(Some(Preference::Fixed(mode)), None, Some(choice));
-    assert!(
-        colours.accent_fill.contrast(colours.on_accent) >= mode.text_minimum(),
-        "{mode:?} primary action label",
-    );
-    assert!(
-        colours.accent.contrast(colours.canvas) >= mode.text_minimum(),
-        "{mode:?} links on the workspace",
-    );
+    let colours = ink::resolve(mode, choice);
+    assert_eq!(colours.validate(), Ok(()), "{mode:?} {choice:?}");
     let expected = theme::style();
+    assert_eq!(
+        super::styled(colours, false).visuals.text_options,
+        expected.visuals.text_options,
+        "keep the font atlas valid for cached galleys in {mode:?}"
+    );
     let harness = Harness::builder()
         .with_context_setup(setup_context)
         .with_size(egui::vec2(320.0, 480.0))
         .with_pixels_per_point(1.5)
         .build_ui(|ui| {
-            appearance::apply(ui.style_mut(), &colours);
+            ui.set_style(super::styled(colours, false));
             assert_eq!(ui.visuals().dark_mode, mode.is_dark(), "{mode:?} polarity");
             let surface = colours.canvas;
             assert_eq!(
@@ -74,28 +101,13 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
                 Color32::from_rgb(surface.red, surface.green, surface.blue),
                 "{mode:?} canvas",
             );
-            assert_eq!(ui.style().text_styles, expected.text_styles, "Lato styles");
-            assert_eq!(
-                ui.spacing().interact_size.y,
-                desktop::ROW_HEIGHT,
-                "P4KX desktop density",
-            );
-            assert_eq!(
-                ui.visuals().window_corner_radius,
-                tokens::CORNER_BOX,
-                "P4KX window corners",
-            );
-            assert_eq!(
-                ui.visuals().table.cell_margin,
-                expected.visuals.table.cell_margin,
-                "P4KX cell spacing",
-            );
+            check_typography(ui);
+            check_geometry(ui, &expected);
             for (id, severity, label) in [
                 ("preview", Severity::Warning, &notices.warning),
                 ("export", Severity::Error, &notices.error),
             ] {
-                let style = adapter::notice_style(&colours, severity);
-                assert_eq!(style.radius, tokens::CORNER_TILE, "{id} corners");
+                let style = appearance::notice(&colours, severity);
                 let width = ui.available_width();
                 let line = ui.text_style_height(&TextStyle::Body);
                 let rect = ui
@@ -162,7 +174,7 @@ fn keyboard_reaches_every_localised_choice() -> Result<(), Box<dyn Error>> {
 
     for language in Language::ALL {
         let catalogue = messages(language)?;
-        let mut picker = pickers(&catalogue);
+        let mut picker = pickers(catalogue);
         let initial_mode = Preference::Fixed(Mode::Dark);
         picker.state_mut().mode = initial_mode;
         picker.run();
@@ -215,7 +227,7 @@ fn shared_fluent_labels_drive_the_independent_pickers() -> Result<(), Box<dyn Er
                 message.id(),
             );
         }
-        let mut picker = pickers(&catalogue);
+        let mut picker = pickers(catalogue);
         picker
             .get_by_label(catalogue.label(Message::Violet))
             .click_accesskit();
@@ -289,16 +301,16 @@ fn existing_settings_keep_orange_dark_until_the_user_chooses_system() {
         "the shared orange seed matches the P4KX brand",
     );
     let system = Some(Mode::LightContrast);
-    let inherited = adapter::resolve(None, system, None);
+    let inherited = super::Profile::default();
+    assert_eq!(inherited.theme, Theme::Orange, "product accent");
     assert_eq!(
-        inherited,
-        Palette::new(Mode::Dark, Rgb::ORANGE),
-        "existing P4KX profile",
+        inherited.mode.resolve(system, Mode::Dark),
+        Mode::Dark,
+        "stored mode"
     );
-    let automatic = adapter::resolve(Some(Preference::System), system, None);
     assert_eq!(
-        automatic,
-        Palette::new(Mode::LightContrast, Rgb::ORANGE),
-        "system changes the mode and preserves the accent",
+        Preference::System.resolve(system, Mode::Dark),
+        Mode::LightContrast,
+        "system mode"
     );
 }

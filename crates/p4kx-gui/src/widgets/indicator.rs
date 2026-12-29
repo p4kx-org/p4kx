@@ -13,14 +13,22 @@ use crate::theme::desktop::{
     SPINNER_INLINE, SPINNER_PERIOD, SPINNER_RING, SPINNER_TRACK, WORDMARK_SIZE,
 };
 use crate::theme::tokens::{SPACE_2, TRACKING_DISPLAY, Weight};
-use crate::theme::{logo, palette};
+use crate::theme::{ink, logo};
 
 use super::text::{caps, line, paint_left};
+
+fn motion_time(ui: &Ui) -> f64 {
+    if ui.style().animation_time == 0.0 {
+        return SPINNER_PERIOD / 2.0;
+    }
+    ui.ctx().request_repaint();
+    ui.input(|input| input.time)
+}
 
 const ARC_SEGMENTS: u8 = 12;
 const ARC_SPAN: f32 = TAU / 4.0;
 
-/// Shows a `.spinner` of `size`: a faint orange ring with an orange quarter turning.
+/// Draws a quarter arc that stays still with reduced motion.
 pub(crate) fn spinner(ui: &mut Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -29,21 +37,24 @@ pub(crate) fn spinner(ui: &mut Ui, size: f32) {
     let radius = (size - SPINNER_RING) / 2.0;
     let centre = rect.center();
     let painter = ui.painter();
-    painter.circle_stroke(centre, radius, Stroke::new(SPINNER_RING, SPINNER_TRACK));
-    let time = ui.input(|input| input.time);
+    painter.circle_stroke(
+        centre,
+        radius,
+        Stroke::new(SPINNER_RING, ink::tint(SPINNER_TRACK, ink::accent())),
+    );
+    let time = motion_time(ui);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the phase of one turn needs no more than f32 precision"
     )]
     let start = ((time / SPINNER_PERIOD).fract() as f32) * TAU;
-    let stroke = Stroke::new(SPINNER_RING, palette::PRIMARY);
+    let stroke = Stroke::new(SPINNER_RING, ink::accent());
     let point = |angle: f32| centre + radius * vec2(angle.cos(), angle.sin());
     for step in 0..ARC_SEGMENTS {
         let from = start + ARC_SPAN * f32::from(step) / f32::from(ARC_SEGMENTS);
         let to = start + ARC_SPAN * f32::from(step + 1) / f32::from(ARC_SEGMENTS);
         painter.line_segment([point(from), point(to)], stroke);
     }
-    ui.ctx().request_repaint();
 }
 
 /// Returns the part of the note cell `rect` of a tree row that is left for the text, after the
@@ -70,9 +81,9 @@ pub(crate) fn row_spinner(ui: &mut Ui, rect: Rect) {
 pub(crate) fn progress(ui: &mut Ui, fraction: f32, cancelling: bool, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, PROGRESS_HEIGHT), Sense::hover());
     let fill = if cancelling {
-        palette::GRAY_2
+        ink::border()
     } else {
-        palette::PRIMARY
+        ink::accent()
     };
     track(ui, rect, fraction, fill);
 }
@@ -83,16 +94,16 @@ pub(crate) fn progress(ui: &mut Ui, fraction: f32, cancelling: bool, width: f32)
 pub(crate) fn indeterminate(ui: &mut Ui, cancelling: bool, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, PROGRESS_HEIGHT), Sense::hover());
     let fill = if cancelling {
-        palette::GRAY_2
+        ink::border()
     } else {
-        palette::PRIMARY
+        ink::accent()
     };
     track(ui, rect, 0.0, fill);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the phase of one sweep needs no more than f32 precision"
     )]
-    let phase = (ui.input(|input| input.time) / SPINNER_PERIOD).fract() as f32;
+    let phase = (motion_time(ui) / SPINNER_PERIOD).fract() as f32;
     let inner = rect.shrink(1.0);
     let (from, to) = sweep_span(inner.width(), phase);
     let block = Rect::from_min_max(
@@ -100,7 +111,6 @@ pub(crate) fn indeterminate(ui: &mut Ui, cancelling: bool, width: f32) {
         pos2(inner.left() + to, inner.bottom()),
     );
     ui.painter().rect_filled(block, CornerRadius::ZERO, fill);
-    ui.ctx().request_repaint();
 }
 
 /// Returns where the sweeping block lies in a track `width` wide at `phase` of one sweep, from `0.0`
@@ -117,8 +127,8 @@ pub(crate) fn track(ui: &Ui, rect: Rect, fraction: f32, fill: Color32) {
     painter.rect(
         rect,
         CornerRadius::ZERO,
-        palette::SURFACE_INPUT,
-        Stroke::new(1.0, palette::GRAY_3),
+        ink::bar(),
+        Stroke::new(1.0, ink::rule()),
         StrokeKind::Inside,
     );
     let done = Rect::from_min_size(
@@ -128,7 +138,7 @@ pub(crate) fn track(ui: &Ui, rect: Rect, fraction: f32, fill: Color32) {
     painter.rect_filled(done.shrink(1.0), CornerRadius::ZERO, fill);
 }
 
-/// Shows the logo mark and the upper-case `name` in orange after it.
+/// Shows the logo mark and the upper-case `name` in the accent colour.
 pub(crate) fn brand(ui: &mut Ui, name: &str) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = BRAND_GAP;
@@ -141,7 +151,7 @@ pub(crate) fn brand(ui: &mut Ui, name: &str) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(galley.size().x, BRAND_HEIGHT), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
-        paint_left(ui, rect, galley, palette::PRIMARY);
+        paint_left(ui, rect, galley, ink::accent());
     });
 }
 
@@ -158,13 +168,19 @@ fn logo_mark(ui: &mut Ui) {
         reason = "the size is a small positive whole number"
     )]
     let size = pixels as u32;
-    let id = Id::unique("p4kx-logo-mark").with(size);
+    let dark = ink::palette().mode.is_dark();
+    let variant = if dark {
+        logo::Variant::Mark
+    } else {
+        logo::Variant::Tile
+    };
+    let id = Id::unique("p4kx-logo-mark").with((size, dark));
     let texture = context
         .data(|data| data.get_temp::<TextureHandle>(id))
         .unwrap_or_else(|| {
             let texture = context.load_texture(
                 "logo-mark",
-                logo::image(logo::Variant::Mark, size),
+                logo::image(variant, size),
                 TextureOptions::LINEAR,
             );
             context.data_mut(|data| data.insert_temp(id, texture.clone()));

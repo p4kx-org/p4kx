@@ -103,6 +103,14 @@ fn the_focused_xml_view_scrolls_with_the_keyboard() -> TestResult {
         "the first ship scrolled away"
     );
 
+    harness
+        .state_mut()
+        .set_appearance(p4kx_settings::Appearance {
+            mode: p4kx_settings::DisplayMode::Light,
+            ..Default::default()
+        });
+    harness.run_quiet();
+    harness.get_by_label("</fleet>");
     harness.key_press(Key::Home);
     harness.run_quiet();
     assert!(

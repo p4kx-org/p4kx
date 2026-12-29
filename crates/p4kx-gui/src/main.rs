@@ -113,6 +113,7 @@ fn require_metal(creation: &eframe::CreationContext<'_>) -> std::io::Result<()> 
 
 fn configured_model(settings: &Settings, channels: ChannelList) -> Model {
     let mut model = Model::new(Language::resolve(settings.language.as_deref()));
+    model.set_appearance(settings.appearance);
     model.set_channels(channels);
     model.set_recent(settings.recent.clone());
     model.set_extraction_folder(settings.extraction_folder.clone());

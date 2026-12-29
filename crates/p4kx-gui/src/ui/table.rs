@@ -15,7 +15,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, CHECK_COLUMN, CHEVRON, COMPRESSION_COLUMN, ENCRYPTION_COLUMN, ROW_FONT,
     ROW_HEIGHT, SIZE_COLUMN, SORT_GAP, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::rows::{RowState, focus_inside, row_weight, sort_chevron};
 use crate::widgets::table_row::RowSlots;
@@ -203,14 +203,14 @@ const fn select_all(browser: &Browser) -> Check {
     }
 }
 
-/// Paints the fill and the orange rule of a head cell from `left` to the cell's right edge.
+/// Paints the fill and the accent rule of a head cell from `left` to the cell's right edge.
 pub(super) fn head_fill(ui: &Ui, left: f32) {
     let rect = ui.max_rect().with_min_x(left);
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+        .rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+        .rect_filled(rule, CornerRadius::ZERO, ink::accent());
 }
 
 fn show_row(
@@ -333,14 +333,14 @@ pub(super) fn sort_head(
     let above_rule = rect.with_max_y(rect.bottom() - 2.0);
     if response.hovered() {
         ui.painter()
-            .rect_filled(above_rule, CornerRadius::ZERO, palette::GRAY_3);
+            .rect_filled(above_rule, CornerRadius::ZERO, ink::rule());
     }
     let inner = rect.shrink2(vec2(CELL_PADDING_X, 0.0));
     let room = (inner.width() - CHEVRON - SORT_GAP).max(0.0);
     let colour = if sorted.is_some() {
-        palette::WHITE
+        ink::strong()
     } else {
-        palette::GRAY_1
+        ink::text()
     };
     let text = Rect::from_min_size(inner.min, vec2(room, inner.height()));
     ui.painter()
@@ -356,9 +356,9 @@ pub(super) fn sort_head(
     );
     if let Some(direction) = sorted {
         let up = direction == SortDirection::Ascending;
-        sort_chevron(ui.painter(), centre, CHEVRON, up, palette::PRIMARY);
+        sort_chevron(ui.painter(), centre, CHEVRON, up, ink::accent());
     } else if response.hovered() {
-        sort_chevron(ui.painter(), centre, CHEVRON, true, palette::GRAY_2_TEXT);
+        sort_chevron(ui.painter(), centre, CHEVRON, true, ink::muted());
     }
     focus_inside(ui.painter(), above_rule, &response);
     response.clicked()

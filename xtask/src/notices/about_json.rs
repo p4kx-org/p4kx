@@ -13,8 +13,14 @@ use super::markdown::{Crate, Licence};
 /// binary (a test-only dependency) and its licence file is an unfilled template.
 const LEFT_OUT: [&str; 4] = ["dasp_sample", "difflib", "enum-map", "enum-map-derive"];
 
-/// Cite the published packages for the vendored renderer's registry dependencies.
-const REGISTRY_SOURCES: [&str; 2] = ["glam", "rspirv"];
+/// Dependencies cited by published registry version.
+const REGISTRY_SOURCES: [&str; 5] = [
+    "flieder-design",
+    "flieder-egui",
+    "flieder-i18n",
+    "glam",
+    "rspirv",
+];
 
 /// Returns the licence texts with the crates that use them, in `cargo about` order, without the
 /// crates in [`LEFT_OUT`] and without licences that no other crate uses.

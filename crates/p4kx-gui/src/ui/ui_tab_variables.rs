@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align2, Frame, Id, Margin, TextEdit, Ui, vec2};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::search::eyebrow;
 use crate::theme::desktop::{SEARCH_WIDTH, TOOLBAR_PADDING};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_SM, TOUCH_TARGET, Weight, font};
 use crate::widgets::field;
 use crate::widgets::frames::px;
@@ -34,7 +34,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) -> bool {
         edited = edit(ui, &mut text, &hint, label.id);
     });
     if let Some(warning) = warning {
-        ui.label(plain(warning, FS_SM, Weight::Regular).color(palette::WARNING));
+        ui.label(plain(warning, FS_SM, Weight::Regular).color(ink::warning()));
     }
     if edited.changed {
         model.ui_mut().set_variables_text(&text);

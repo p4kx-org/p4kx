@@ -7,7 +7,7 @@ use std::ops::Range;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId};
 
-use crate::theme::palette;
+use crate::theme::ink;
 
 const MAX_LINE_CHARS: usize = 1024;
 const MAX_LINE_BYTES: usize = MAX_LINE_CHARS * 4;
@@ -49,7 +49,7 @@ pub(crate) fn escaped_job(text: &str, escapes: &[Range<usize>], font: &FontId) -
         job.append(
             text.get(escape.clone()).unwrap_or_default(),
             0.0,
-            format(palette::GRAY_2_TEXT),
+            format(ink::muted()),
         );
         at = escape.end;
     }

@@ -14,7 +14,7 @@ use crate::Language;
 
 impl Text {
     /// Every text outside the Extraction windows.
-    const BASE: [Self; 75] = [
+    const BASE: [Self; 78] = [
         Self::AppTitle,
         Self::MenuArchive,
         Self::ActionOpen,
@@ -33,6 +33,9 @@ impl Text {
         Self::LanguageName(Language::German),
         Self::LanguageName(Language::BritishEnglish),
         Self::MenuHelp,
+        Self::AccentRed,
+        Self::AccentGreen,
+        Self::AccentBlue,
         Self::FontLicence,
         Self::UpdateCheck,
         Self::UpdateAvailable,
@@ -158,6 +161,9 @@ impl Text {
             Self::LanguageName(Language::German) => "language-de-DE",
             Self::LanguageName(Language::BritishEnglish) => "language-en-GB",
             Self::MenuHelp => "menu-help",
+            Self::AccentRed => "accent-red",
+            Self::AccentGreen => "accent-green",
+            Self::AccentBlue => "accent-blue",
             Self::FontLicence => "font-licence",
             Self::UpdateCheck => "update-check",
             Self::UpdateAvailable => "update-available",

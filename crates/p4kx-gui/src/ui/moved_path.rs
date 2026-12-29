@@ -6,13 +6,12 @@ use std::sync::Arc;
 use egui::{Color32, Galley, Pos2, Ui, pos2};
 
 use crate::theme::desktop::CHEVRON;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
 use crate::widgets::rows::chevron;
 use crate::widgets::text::{line, plain};
 
-/// The record paths of a moved Record laid out to share one width, with the orange direction
-/// chevron of the facts bar between them.
+/// The paths of a moved Record share a width with the direction chevron between them.
 #[derive(Clone)]
 pub(super) struct MovedPath {
     old: Arc<Galley>,
@@ -72,7 +71,7 @@ impl MovedPath {
             pos2(left + CHEVRON / 2.0, left_centre.y),
             CHEVRON,
             false,
-            palette::PRIMARY,
+            ink::accent(),
         );
         left += CHEVRON + SPACE_2;
         painter.galley(pos2(left, top(&self.new)), Arc::clone(&self.new), colour);

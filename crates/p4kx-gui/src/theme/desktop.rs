@@ -242,8 +242,6 @@ pub const HAIRLINE: f32 = 1.0;
 pub const FOCUS_OFFSET: f32 = 2.0;
 /// The opacity of a disabled control.
 pub const DISABLED_OPACITY: f32 = 0.45;
-/// The length of a colour transition in seconds.
-pub const TRANSITION: f32 = 0.2;
 
 /// The ghost button's hover tint, `rgba(231,126,35,0.07)`.
 pub const GHOST_HOVER: Color32 = Color32::from_rgba_unmultiplied_const(231, 126, 35, 18);

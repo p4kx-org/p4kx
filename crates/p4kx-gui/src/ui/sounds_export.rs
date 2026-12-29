@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Align, Layout, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::extraction::{POLICIES, folder_field, foot, group_label, number, refusal_notice};
 use super::{Dialog, Requests};

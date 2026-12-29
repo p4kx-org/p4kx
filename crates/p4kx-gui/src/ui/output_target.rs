@@ -8,7 +8,7 @@ use super::regions;
 use crate::dialog::Dialog;
 use crate::output_target::{NameProblem, Selection, TargetSelection};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::field;
@@ -164,10 +164,7 @@ fn notices(ui: &mut Ui, texts: &Texts, pending: &Selection) {
         T::FileHint
     };
     ui.add(
-        egui::Label::new(
-            plain(texts.get(hint), FS_SM, Weight::Regular).color(palette::GRAY_2_TEXT),
-        )
-        .wrap(),
+        egui::Label::new(plain(texts.get(hint), FS_SM, Weight::Regular).color(ink::muted())).wrap(),
     );
     if pending.dialog() == Dialog::DiagnosticCatalogFile {
         frames::warning_alert(ui, |ui| {

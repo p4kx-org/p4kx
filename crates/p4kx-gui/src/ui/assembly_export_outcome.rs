@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Color32, Id, Ui};
-use fluent_bundle::FluentValue;
+use flieder_egui::i18n::FluentValue;
 
 use super::assembly_export_notes::notes;
 use super::assembly_export_progress::stage_share;
@@ -15,7 +15,7 @@ use super::record_export_outcome::{list, outcome_window};
 use super::source_origin;
 use crate::model_info::printable;
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -67,7 +67,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         AssemblyExportStatus::Cancelled => {
             let title = (OUTCOME, T::SummaryCancelledTitle.into(), Tone::Normal);
             close = outcome_window(ui, texts, title, |ui| {
-                ui.colored_label(palette::WARNING, texts.get(T::SummaryCancelled));
+                ui.colored_label(ink::warning(), texts.get(T::SummaryCancelled));
             });
         }
         AssemblyExportStatus::Failed(failure) => {
@@ -77,7 +77,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
                 texts,
                 (OUTCOME, ModelExportText::FailedTitle.into(), tone),
                 |ui| {
-                    ui.colored_label(colour, text);
+                    super::warning_notice::failure(ui, OUTCOME, &text, colour);
                 },
             );
         }
@@ -109,27 +109,27 @@ pub(super) fn failed(
     match failure {
         ModelExportFailure::KeyRequired => (
             texts.format(M::KeyRequired, &[name]),
-            palette::WARNING,
+            ink::warning(),
             Tone::Normal,
         ),
         ModelExportFailure::KeyRejected => (
             texts.format(M::KeyRejected, &[name]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::ArchiveChanged => (
             texts.format(M::ArchiveChanged, &[name]),
-            palette::WARNING,
+            ink::warning(),
             Tone::Normal,
         ),
         ModelExportFailure::Refused(refused) => (
             crate::installation::message(texts, refused),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::Failed(reason) => (
             texts.format(M::Failed, &[name, ("reason", reason.clone().into())]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::NoRecord(guid) => (
@@ -137,12 +137,12 @@ pub(super) fn failed(
                 M::Failed,
                 &[name, ("reason", no_record(texts, *guid).into())],
             ),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
         ModelExportFailure::Stopped => (
             texts.format(M::Stopped, &[name]),
-            palette::DANGER_TEXT,
+            ink::error(),
             Tone::Danger,
         ),
     }
@@ -211,7 +211,7 @@ struct Laid {
 impl Laid {
     fn get(ui: &Ui, texts: &Texts, (run, summary): (u64, &AssemblyExportSummary)) -> Arc<Self> {
         let key = (run, texts.language());
-        let id = Id::unique("p4kx-assembly-export-summary");
+        let id = Id::unique(("p4kx-assembly-export-summary", ink::palette().mode));
         if let Some(cached) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && cached.key == key
         {

@@ -11,7 +11,7 @@ use crate::theme::desktop::{
     CELL_PADDING_X, CHANGE_COLUMN, COUNT_COLUMN, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE,
     TABLE_HEAD_TRACKING, TOOLBAR_PADDING, TREE_INDENT, TREE_RAIL_OFFSET,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::widgets::chip::{self, Tone};
 use crate::widgets::frames::px;
@@ -49,17 +49,13 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
         Ok(schema) => schema,
         Err(reason) => {
             let text = texts.format(SchemaText::Failed, &[("reason", reason.to_owned().into())]);
-            note(ui, text, palette::DANGER_TEXT);
+            note(ui, text, ink::error());
             return;
         }
     };
     counts(ui, texts, schema);
     if schema.rows().is_empty() {
-        note(
-            ui,
-            texts.get(SchemaText::NoDifferences),
-            palette::GRAY_2_TEXT,
-        );
+        note(ui, texts.get(SchemaText::NoDifferences), ink::muted());
         return;
     }
     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -115,7 +111,7 @@ fn counts(ui: &mut Ui, texts: &Texts, schema: &SchemaView) {
                             ("changed", number(changed).into()),
                         ],
                     );
-                    ui.label(plain(text, FS_SM, Weight::Regular).color(palette::GRAY_1));
+                    ui.label(plain(text, FS_SM, Weight::Regular).color(ink::text()));
                 }
             });
         });
@@ -168,18 +164,18 @@ fn head_row(ui: &mut Ui, labels: &Labels) {
         ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, labels.heads.join(" ")));
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, palette::SURFACE_INPUT);
+        .rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let under = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
     ui.painter()
-        .rect_filled(under, CornerRadius::ZERO, palette::PRIMARY);
+        .rect_filled(under, CornerRadius::ZERO, ink::accent());
     for (index, (cell, head)) in columns(rect).into_iter().zip(&labels.heads).enumerate() {
         let cell = cell.shrink2(vec2(CELL_PADDING_X, 0.0));
         let text = caps(head, TABLE_HEAD_SIZE, Weight::Bold, TABLE_HEAD_TRACKING);
         let galley = line(ui, text, cell.width());
         if index >= FIRST_RECORDS_COLUMN {
-            paint_right(ui, cell, galley, palette::GRAY_1);
+            paint_right(ui, cell, galley, ink::text());
         } else {
-            paint_left(ui, cell, galley, palette::GRAY_1);
+            paint_left(ui, cell, galley, ink::text());
         }
     }
 }
@@ -237,7 +233,7 @@ fn data_row(ui: &mut Ui, texts: &Texts, labels: &Labels, (row, index): (&SchemaR
         ui.painter().vline(
             cell.left() + TREE_RAIL_OFFSET,
             cell.y_range(),
-            Stroke::new(1.0, palette::GRAY_3),
+            Stroke::new(1.0, ink::rule()),
         );
         TREE_INDENT
     } else {
@@ -257,14 +253,14 @@ fn data_row(ui: &mut Ui, texts: &Texts, labels: &Labels, (row, index): (&SchemaR
             let cell = cell.shrink2(vec2(CELL_PADDING_X, 0.0));
             let number = format::number(value, texts.language());
             let galley = line(ui, plain(number, ROW_FONT, weight), cell.width());
-            paint_right(ui, cell, galley, palette::GRAY_1);
+            paint_right(ui, cell, galley, ink::text());
         }
     }
 }
 
 fn text(ui: &Ui, value: &str, cell: Rect, weight: Weight) {
     let galley = line(ui, plain(value, ROW_FONT, weight), cell.width());
-    paint_left(ui, cell, galley, palette::GRAY_1);
+    paint_left(ui, cell, galley, ink::text());
 }
 
 fn pad(cell: Rect, indent: f32) -> Rect {

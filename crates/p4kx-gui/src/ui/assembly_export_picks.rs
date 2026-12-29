@@ -4,7 +4,7 @@
 use egui::{Align2, Frame, Margin, TextEdit, Ui, vec2};
 
 use super::extraction::group_label;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_XS, SPACE_3, TOUCH_TARGET, Weight, font};
 use crate::widgets::field;
 use crate::widgets::frames::px;
@@ -45,6 +45,6 @@ pub(super) fn picks(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup)
         field::error_note(ui, &texts.get(T::PicksInvalid));
     } else {
         let note = plain(texts.get(T::PicksNote), FS_XS, Weight::Regular);
-        ui.add(egui::Label::new(note.color(palette::GRAY_2_TEXT)).wrap());
+        ui.add(egui::Label::new(note.color(ink::muted())).wrap());
     }
 }

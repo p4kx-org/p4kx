@@ -6,7 +6,7 @@ use egui::{Align, Layout, Ui};
 use super::extraction::{foot, group_label, path_field, refusal_notice};
 use super::{Dialog, Requests};
 use crate::theme::desktop::MODAL_GROUP_GAP;
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
@@ -76,7 +76,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
 fn choices(ui: &mut Ui, texts: &Texts, setup: &mut ModelExportSetup) -> Option<Action> {
     let mut action = None;
     let name = texts.format(T::Model, &[("name", setup.name().to_owned().into())]);
-    ui.label(plain(name, FS_XS, Weight::Regular).color(palette::GRAY_2_TEXT));
+    ui.label(plain(name, FS_XS, Weight::Regular).color(ink::muted()));
     ui.add_space(MODAL_GROUP_GAP);
     group_label(ui, &texts.get(T::LodHeading));
     let language = texts.language();
@@ -147,7 +147,7 @@ fn animations(ui: &mut Ui, texts: &Texts, setup: &mut ModelExportSetup) {
         setup.set_animations(written);
     }
     if count == 0 {
-        ui.colored_label(palette::WARNING, texts.get(T::AnimationsLarge));
+        ui.colored_label(ink::warning(), texts.get(T::AnimationsLarge));
     }
 }
 

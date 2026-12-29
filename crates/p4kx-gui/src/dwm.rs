@@ -15,9 +15,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 
-use crate::theme::palette;
+use crate::theme::ink;
 
-/// Tints the frame of `window` in the P4KX colours and switches it to dark mode.
+/// Tints the frame of `window` in the P4KX colours.
 ///
 /// The frame keeps snap layouts, shadow and rounded corners. A window without a Win32 handle,
 /// or a Windows version without one of the attributes, keeps the default for it.
@@ -29,10 +29,14 @@ pub fn tint(window: &impl HasWindowHandle) {
         return;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-    set(hwnd, DWMWA_CAPTION_COLOR, colorref(palette::SURFACE_BAR));
-    set(hwnd, DWMWA_TEXT_COLOR, colorref(palette::GRAY_1));
-    set(hwnd, DWMWA_BORDER_COLOR, colorref(palette::GRAY_3));
+    set(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        u32::from(ink::palette().mode.is_dark()),
+    );
+    set(hwnd, DWMWA_CAPTION_COLOR, colorref(ink::bar()));
+    set(hwnd, DWMWA_TEXT_COLOR, colorref(ink::text()));
+    set(hwnd, DWMWA_BORDER_COLOR, colorref(ink::rule()));
 }
 
 /// Sets the 32-bit DWM `attribute` of `hwnd` to `value`, ignoring a refusal.

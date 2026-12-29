@@ -9,8 +9,8 @@ use egui::{
 use p4kx_extraction::FieldOrigin;
 
 use super::{Labelled, Table, TableKind};
-use crate::theme::desktop::{CELL_PADDING_X, ROW_HEIGHT, ZEBRA};
-use crate::theme::palette;
+use crate::theme::desktop::{CELL_PADDING_X, ROW_HEIGHT};
+use crate::theme::ink;
 use crate::ui::source_origin;
 use crate::widgets::{rows::paint_divider, tooltip};
 use crate::{ModelInfoProvenance, Texts};
@@ -24,9 +24,9 @@ pub(super) fn show(
 ) {
     let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(head, CornerRadius::ZERO, palette::SURFACE_INPUT);
+    painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
-    painter.rect_filled(rule, CornerRadius::ZERO, palette::PRIMARY);
+    painter.rect_filled(rule, CornerRadius::ZERO, ink::accent());
     cells(
         ui,
         (2, table, 0),
@@ -40,9 +40,10 @@ pub(super) fn show(
             ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
         if ui.rect_contains_pointer(rect) {
             ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, palette::CONTROL_BG);
+                .rect_filled(rect, CornerRadius::ZERO, ink::control());
         } else if index % 2 == 1 {
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, ink::stripe());
         }
         paint_divider(ui.painter(), rect);
         cells(
@@ -112,7 +113,7 @@ fn cells(
             ui,
             (section, table * 1_000_000 + row, column),
             cell,
-            (cell_rect, palette::GRAY_1),
+            (cell_rect, ink::text()),
         );
         let marker = markers.get(column).copied().unwrap_or(CellOrigin::Hidden);
         if cell.1.elided || matches!(marker, CellOrigin::Shown(_)) {

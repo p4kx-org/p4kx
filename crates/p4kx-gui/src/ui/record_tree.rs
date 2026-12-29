@@ -9,7 +9,7 @@ use egui::{Color32, Galley, Id, Rect, RichText, Role, Sense, Ui, WidgetInfo, vec
 use super::dataforge_summary::message;
 use super::tree::{rails, toggle};
 use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, ROW_HEIGHT};
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
 use crate::widgets::indicator::{note_text_rect, row_spinner};
 use crate::widgets::rows::{RowState, focus_inside, paint_row, row_weight};
@@ -34,7 +34,7 @@ struct Key {
     language: Language,
     status: u8,
     width: f32,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 #[derive(Default)]
@@ -62,7 +62,7 @@ impl Labels {
             language: texts.language(),
             status: status_code(tree.status()),
             width: ui.available_width(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         let mut cache = labels.0.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.key != Some(key) || cache.names.len() > MAX_CACHED {
@@ -123,14 +123,14 @@ pub(super) const fn status_code(status: RecordTreeStatus<'_>) -> u8 {
 
 fn note_text(texts: &Texts, tree: &RecordTree) -> (String, Color32) {
     match tree.status() {
-        RecordTreeStatus::Loading => (texts.get(DataForgeText::NodeLoading), palette::GRAY_2_TEXT),
+        RecordTreeStatus::Loading => (texts.get(DataForgeText::NodeLoading), ink::muted()),
         RecordTreeStatus::NotLoaded | RecordTreeStatus::Ready(_) => {
             let path = tree.entry_path();
             let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
-            (name.to_owned(), palette::GRAY_2_TEXT)
+            (name.to_owned(), ink::muted())
         }
         status => message(texts, tree.entry_path(), status)
-            .unwrap_or_else(|| (String::new(), palette::GRAY_2_TEXT)),
+            .unwrap_or_else(|| (String::new(), ink::muted())),
     }
 }
 

@@ -8,7 +8,7 @@ use super::{extraction, wrapped_actions};
 use crate::theme::desktop::{
     ICON, SEARCH_ICON_INSET, SEARCH_PADDING_LEFT, SEARCH_WIDTH, TOOLBAR_PADDING,
 };
-use crate::theme::palette;
+use crate::theme::ink;
 use crate::theme::tokens::{FS_2XS, FS_BODY, TOUCH_TARGET, TRACKING_OVERLINE, Weight, font};
 use crate::widgets::frames::px;
 use crate::widgets::text::{caps, hairline_below, plain};
@@ -79,7 +79,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 }
 
 pub(super) fn eyebrow(text: &str) -> egui::RichText {
-    caps(text, FS_2XS, Weight::Bold, TRACKING_OVERLINE).color(palette::GRAY_2_TEXT)
+    caps(text, FS_2XS, Weight::Bold, TRACKING_OVERLINE).color(ink::muted())
 }
 
 pub(super) fn field(ui: &mut Ui, text: &mut String, hint: &str, label: Id) -> bool {
@@ -143,6 +143,6 @@ fn edit(ui: &mut Ui, text: &mut String, hint: &str, label: Id, refused: bool) ->
         ),
         vec2(ICON, ICON),
     );
-    indicator::search_icon(ui, icon, palette::GRAY_2_TEXT);
+    indicator::search_icon(ui, icon, ink::muted());
     response
 }

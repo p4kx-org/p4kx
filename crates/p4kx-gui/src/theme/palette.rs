@@ -21,7 +21,7 @@ pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xEE, 0xB6, 0x4B);
 pub const ACCENT_DARK: Color32 = Color32::from_rgb(0xC4, 0x5C, 0x00);
 /// `color-gray-1`: body text, labels and table text.
 pub const GRAY_1: Color32 = Color32::from_rgb(0xD7, 0xDA, 0xDE);
-/// `color-gray-2`: the border of every control, the scrollbar thumb and status dots, never text.
+/// `color-gray-2`: control borders and status dots, never text.
 pub const GRAY_2: Color32 = Color32::from_rgb(0x8F, 0x93, 0x99);
 /// `color-gray-3`: decorative hairlines and panel frames, never a control border.
 pub const GRAY_3: Color32 = Color32::from_rgb(0x2A, 0x30, 0x38);

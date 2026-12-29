@@ -8,10 +8,8 @@
 
 use crate::tagging;
 
-use std::fs::File;
-use std::io::BufWriter;
+use crate::rendering::{count_colour, save};
 use std::panic::catch_unwind;
-use std::path::PathBuf;
 
 use crate::software_wgpu::software_wgpu_setup;
 use eframe::egui_wgpu::RendererOptions;
@@ -23,24 +21,6 @@ use p4kx_gui::theme::tags_metrics::TAGS_NAME_MIN_WIDTH;
 use p4kx_gui::{Language, Model, WorkTab, ui};
 use p4kx_testkit::TestEntry;
 use tagging::{TestResult, archive, forge, forge_many, wait_until};
-
-const PRIMARY: [u8; 3] = [0xE7, 0x7E, 0x23];
-
-fn save(name: &str, width: u32, height: u32, image: &[u8]) -> TestResult {
-    let Some(folder) = std::env::var_os("P4KX_RENDER_DIR").map(PathBuf::from) else {
-        return Ok(());
-    };
-    std::fs::create_dir_all(&folder)?;
-    let mut encoder = png::Encoder::new(
-        BufWriter::new(File::create(folder.join(name))?),
-        width,
-        height,
-    );
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(image)?;
-    Ok(())
-}
 
 #[expect(
     clippy::print_stderr,
@@ -109,12 +89,14 @@ fn the_tag_tree_is_drawn_with_its_head_rows_and_chevrons() -> TestResult {
         let data = image.into_raw();
         save(name, width, height, &data)?;
 
-        let orange = data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|pixel| pixel.get(..3) == Some(&PRIMARY[..]))
-            .count();
+        let orange = count_colour(
+            &data,
+            harness
+                .ctx
+                .style_of(harness.ctx.theme())
+                .visuals
+                .hyperlink_color,
+        );
         assert!(
             orange > 1000,
             "the head rule and the selected row bar are orange: {orange} pixels"
@@ -155,12 +137,14 @@ fn the_tab_is_drawn_at_the_design_sizes_in_both_languages_with_and_without_a_sea
                 let (width, height) = (image.width(), image.height());
                 let data = image.into_raw();
                 save(&name, width, height, &data)?;
-                let orange = data
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .filter(|pixel| pixel.get(..3) == Some(&PRIMARY[..]))
-                    .count();
+                let orange = count_colour(
+                    &data,
+                    harness
+                        .ctx
+                        .style_of(harness.ctx.theme())
+                        .visuals
+                        .hyperlink_color,
+                );
                 assert!(orange > 300, "{name}: the head rule is orange: {orange}");
             }
         }

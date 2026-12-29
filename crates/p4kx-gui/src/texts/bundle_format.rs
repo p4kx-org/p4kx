@@ -1,36 +1,51 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
-use unic_langid::LanguageIdentifier;
+use std::sync::LazyLock;
 
-use super::Text;
+use flieder_egui::i18n::{Catalogue, Error, FluentArgs, FluentValue, Options};
+
+use super::{BRITISH_ENGLISH, GERMAN, Text};
 use crate::Language;
 
-pub(super) fn bundle(language: Language, source: &str) -> FluentBundle<FluentResource> {
-    let id: LanguageIdentifier = language.tag().parse().unwrap_or_default();
-    let mut bundle = FluentBundle::new(vec![id]);
-    bundle.set_use_isolating(false);
-    let resource =
-        FluentResource::try_new(source.to_owned()).unwrap_or_else(|(partial, _)| partial);
-    let _overlaps = bundle.add_resource(resource);
-    bundle
+pub(crate) fn catalogue(language: Language) -> Result<&'static Catalogue, &'static Error> {
+    static DE: LazyLock<Result<Catalogue, Error>> =
+        LazyLock::new(|| load(Language::German, GERMAN));
+    static EN: LazyLock<Result<Catalogue, Error>> =
+        LazyLock::new(|| load(Language::BritishEnglish, BRITISH_ENGLISH));
+    match language {
+        Language::German => DE.as_ref(),
+        Language::BritishEnglish => EN.as_ref(),
+    }
+}
+
+fn load(language: Language, source: &str) -> Result<Catalogue, Error> {
+    Catalogue::try_new_with_options(
+        language.tag(),
+        [source],
+        Options {
+            isolate: false,
+            ..Options::default()
+        },
+    )
 }
 
 pub(super) fn format_in(
-    bundle: &FluentBundle<FluentResource>,
+    language: Language,
     text: Text,
     args: &[(&str, FluentValue<'_>)],
-) -> Option<String> {
-    let pattern = bundle.get_message(text.id())?.value()?;
-    let mut fluent_args = FluentArgs::new();
+) -> String {
+    let mut values = FluentArgs::new();
     for (name, value) in args {
-        fluent_args.set(*name, value.clone());
+        values.set(*name, value.clone());
     }
-    let mut errors = Vec::new();
-    Some(
-        bundle
-            .format_pattern(pattern, Some(&fluent_args), &mut errors)
-            .into_owned(),
-    )
+    let id = text.id();
+    match catalogue(language) {
+        Ok(messages) => match messages.format(id, Some(&values)) {
+            Ok(value) => return value.into_owned(),
+            Err(error) => log::error!("Failed to format {id} in {language:?}: {error}"),
+        },
+        Err(error) => log::error!("Invalid {language:?} catalogue: {error}"),
+    }
+    id.to_owned()
 }
