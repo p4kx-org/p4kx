@@ -92,9 +92,15 @@ fn export_button(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask>
 
 /// Shows the settings in one line and remembers the width they take under `id`.
 fn measured(ui: &mut Ui, id: egui::Id, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
+    let scope = egui::UiBuilder::new()
+        .scope_id(egui::Id::unique("character-preview-settings"))
+        .layout(Layout::left_to_right(Align::Center));
     let shown = ui.horizontal(|ui| {
-        ui.set_max_width(f32::INFINITY);
-        settings(ui, tab, texts)
+        ui.scope_builder(scope, |ui| {
+            ui.set_max_width(f32::INFINITY);
+            settings(ui, tab, texts)
+        })
+        .inner
     });
     ui.data_mut(|data| data.insert_temp(id, shown.response.rect.width()));
     shown.inner
@@ -105,4 +111,41 @@ fn settings(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
     segments::materials(ui, texts, tab.materials())
         .map(Ask::Materials)
         .or(detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Role;
+    use egui::{Key, vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use crate::{Language, Model, theme};
+
+    #[test]
+    fn reflow_preserves_a_pending_detail_level() {
+        let mut window = Harness::builder()
+            .with_context_setup(theme::apply)
+            .with_size([960.0, 180.0])
+            .build_ui_state(super::show, Model::new(Language::German));
+        window.run_steps(3);
+        window.get_by_role_and_label(Role::RadioButton, "0").focus();
+        window.run_steps(2);
+        window.key_press(Key::ArrowRight);
+        window.run_steps(2);
+        window.set_size(vec2(510.0, 180.0));
+        window.run_steps(4);
+        let pending = window.get_by_role_and_label(Role::RadioButton, "1");
+        assert!(pending.accesskit_node().is_focused());
+        assert!(
+            window
+                .get_by_role_and_label(Role::Button, "Exportieren …")
+                .rect()
+                .top()
+                >= pending.rect().bottom()
+        );
+        window.key_press(Key::Enter);
+        window.run_steps(2);
+        assert_eq!(window.state().characters().lod(), 1);
+    }
 }

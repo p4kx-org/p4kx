@@ -9,6 +9,7 @@ use flieder_egui::i18n::FluentValue;
 use p4kx_search::Source;
 
 use super::search::eyebrow;
+use super::segments::Counted;
 use crate::theme::desktop::{PREVIEW_PADDING_X, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
@@ -44,7 +45,7 @@ pub(super) struct Finished {
     pub(super) hits: Arc<Galley>,
     pub(super) notes: Vec<Arc<Galley>>,
     pub(super) key: Option<(Arc<Galley>, ButtonText)>,
-    pub(super) segments: Option<[(Source, String, String); 3]>,
+    pub(super) segments: Option<[Counted<Source>; 3]>,
     pub(super) message: Option<Arc<Galley>>,
 }
 
@@ -211,7 +212,7 @@ fn finished(
     }
 }
 
-fn segments(texts: &Texts, result: &ContentResult) -> [(Source, String, String); 3] {
+fn segments(texts: &Texts, result: &ContentResult) -> [Counted<Source>; 3] {
     SOURCES.map(|(source, name)| {
         let count = u64::try_from(result.len(source)).unwrap_or(u64::MAX);
         let text = if result.has_more(source) {
@@ -223,7 +224,11 @@ fn segments(texts: &Texts, result: &ContentResult) -> [(Source, String, String);
             text,
             &[("number", format::number(count, texts.language()).into())],
         );
-        (source, texts.get(name), count)
+        Counted {
+            key: source,
+            name: texts.get(name),
+            count,
+        }
     })
 }
 

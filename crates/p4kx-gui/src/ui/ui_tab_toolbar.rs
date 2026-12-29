@@ -16,14 +16,12 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::theme::ui_metrics::UI_TOOLBAR_MAX_SHARE;
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::indicator;
-use crate::widgets::text::{line, plain};
+use crate::widgets::text::plain;
 use crate::widgets::tooltip;
 use crate::{
     Model, Texts, UiBackground, UiExport, UiExportStatus, UiExportSummary, UiFormat, UiMode,
     UiPower, UiSettings, UiSize, UiText, format,
 };
-use flieder_egui::ControlLayout;
-use flieder_egui::design::ControlRole;
 
 /// A labelled group of segments.
 struct Cluster {
@@ -45,32 +43,29 @@ impl Cluster {
         }
     }
 
-    fn width(&self, ui: &Ui, texts: &Texts) -> f32 {
-        let label = line(ui, eyebrow(&texts.get(self.label)), f32::INFINITY)
-            .size()
-            .x;
-        let layout = ControlLayout::new(ui, ControlRole::TextSegment);
-        let segments: f32 = self
-            .items
-            .iter()
-            .map(|item| {
-                let name = egui::RichText::new(texts.get(*item)).font(layout.font.clone());
-                let width = line(ui, name, f32::INFINITY).size().x;
-                2.0f32
-                    .mul_add(ui.spacing().button_padding.x, width)
-                    .ceil()
-                    .max(layout.minimum.x)
-            })
-            .sum();
-        label + TOOLBAR_PADDING + segments
+    fn id(&self) -> egui::Id {
+        egui::Id::unique(("ui-toolbar-group", self.label))
+    }
+
+    fn width(&self, ui: &Ui) -> f32 {
+        ui.data(|data| data.get_temp::<f32>(self.id()))
+            .unwrap_or_default()
     }
 
     fn show(&self, ui: &mut Ui, texts: &Texts) -> Option<usize> {
         let names: Vec<String> = self.items.iter().map(|item| texts.get(*item)).collect();
-        ui.label(eyebrow(&texts.get(self.label)));
-        let clicked = segments::choice(ui, texts, self.label, &names, Some(self.active));
-        ui.add_space(TOOLBAR_PADDING);
-        clicked
+        let scope = egui::UiBuilder::new().scope_id(self.id());
+        let shown = ui.scope_builder(scope, |ui| {
+            ui.set_max_width(f32::INFINITY);
+            ui.label(eyebrow(&texts.get(self.label)));
+            segments::choice(ui, texts, self.label, &names, Some(self.active))
+        });
+        let width = shown.response.rect.width();
+        if self.width(ui).to_bits() != width.to_bits() {
+            ui.data_mut(|data| data.insert_temp(self.id(), width));
+            ui.ctx().request_discard("UI toolbar group width changed");
+        }
+        shown.inner
     }
 }
 
@@ -209,10 +204,7 @@ fn choices(ui: &mut Ui, model: &Model, width: f32) -> Chosen {
     let slots = slots(model);
     let export = texts.get(UiText::Export);
     let button_width = button::width(ui, Size::Normal, &export);
-    let mut widths: Vec<f32> = slots
-        .iter()
-        .map(|(_, cluster)| cluster.width(ui, texts))
-        .collect();
+    let mut widths: Vec<f32> = slots.iter().map(|(_, cluster)| cluster.width(ui)).collect();
     widths.push(button_width);
     let rows = pack(&widths, width, TOOLBAR_PADDING);
     let mut chosen = Chosen::default();

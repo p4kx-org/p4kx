@@ -9,8 +9,7 @@ use super::segments;
 use super::{Dialog, Requests};
 use crate::theme::character_metrics::CHARACTER_EXPRESSION_ROWS;
 use crate::theme::desktop::{
-    AUDIO_CONTROL_GAP, BUTTON_XS_HEIGHT, MODAL_GROUP_GAP, ROW_FONT, SPINNER_INLINE,
-    TREE_PADDING_LEFT, row_height,
+    AUDIO_CONTROL_GAP, MODAL_GROUP_GAP, ROW_FONT, SPINNER_INLINE, TREE_PADDING_LEFT, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_1, SPACE_2, Weight};
@@ -212,7 +211,10 @@ fn armour(ui: &mut Ui, tab: &CharactersTab, texts: &Texts, catalogued: bool) -> 
     }
     ui.spacing_mut().item_spacing.y = 0.0;
     for (position, piece) in tab.pieces().iter().enumerate() {
-        if piece_row(ui, texts, piece.name()) {
+        if ui
+            .push_id(position, |ui| piece_row(ui, texts, piece.name()))
+            .inner
+        {
             ask = Some(Ask::PieceRemove(position));
         }
     }
@@ -228,7 +230,7 @@ fn piece_row(ui: &mut Ui, texts: &Texts, name: &str) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, name));
-    let side = ink::target(BUTTON_XS_HEIGHT);
+    let side = rect.height();
     let icon = Rect::from_center_size(
         pos2(rect.right() - side / 2.0, rect.center().y),
         vec2(side, side),
@@ -305,4 +307,42 @@ fn expressions(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
         width,
     );
     picked.map(Ask::Strength).or(ask)
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use flieder_egui::design::DensityPreference;
+
+    use crate::{Language, Model, theme};
+
+    #[test]
+    fn compact_piece_targets_stay_in_their_own_rows() {
+        let model = Model::new(Language::BritishEnglish);
+        let profile = theme::Profile {
+            density: DensityPreference::Compact,
+            ..Default::default()
+        };
+        let mut window = Harness::builder()
+            .with_context_setup(theme::apply)
+            .build_ui(move |ui| {
+                theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (index, piece) in ["A", "B"].into_iter().enumerate() {
+                        ui.push_id(index, |ui| super::piece_row(ui, model.texts(), piece));
+                    }
+                });
+            });
+        window.run_steps(3);
+        let first = window
+            .get_by_role_and_label(Role::Button, "Remove A")
+            .rect();
+        let second = window
+            .get_by_role_and_label(Role::Button, "Remove B")
+            .rect();
+        assert_eq!(first.height(), 28.0);
+        assert!(first.bottom() <= second.top());
+    }
 }

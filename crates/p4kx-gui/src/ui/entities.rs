@@ -22,7 +22,24 @@ use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
 use crate::widgets::text::plain;
 use crate::{EntitiesStatus, EntityFilter, EntityList, EntityText, Model, Texts, format};
-use flieder_egui::segmented::{self, Kind as SegmentKind, Segment};
+use flieder_egui::segmented::{self, Kind as SegmentKind};
+
+const TOOLBAR: &str = "entities-toolbar-height";
+
+/// Reserves the measured toolbar, preview and port list in the scrollable work surface.
+pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
+    if model.work_tab() != crate::WorkTab::Entities || model.entities().loadout().is_none() {
+        return 0.0;
+    }
+    let toolbar = ui
+        .data(|data| data.get_temp::<f32>(egui::Id::unique(TOOLBAR)))
+        .unwrap_or_default();
+    toolbar
+        + frames::inset().total_margin().sum().y
+        + frames::panel().total_margin().sum().y
+        + ASSEMBLY_PANEL_MIN_HEIGHT
+        + entity_loadout::minimum_height(ui)
+}
 
 /// Shows the Entities tab: the search and the export action, the kinds to list, then the picker
 /// beside the Loadout of the selected Entity, or the state of listing the Entities.
@@ -39,9 +56,11 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         model.load_entities(move || ctx.request_repaint());
     }
     if matches!(model.entities().status(), EntitiesStatus::Ready(_)) {
+        let top = ui.cursor().top();
         frames::panel()
             .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
             .show(ui, |ui| toolbar(ui, model));
+        super::panes::remember_height(ui, TOOLBAR, top);
     }
     frames::panel().show(ui, |ui| {
         ui.set_min_size(ui.available_size());
@@ -85,16 +104,12 @@ fn filters(ui: &mut Ui, model: &Model) -> Option<EntityFilter> {
         return None;
     };
     let texts = model.texts();
-    let labels = EntityFilter::ALL.map(|filter| {
-        (
-            filter,
-            texts.get(filter_text(filter)),
-            number(texts, list.total(filter)),
-        )
+    let labels = EntityFilter::ALL.map(|filter| super::segments::Counted {
+        key: filter,
+        name: texts.get(filter_text(filter)),
+        count: number(texts, list.total(filter)),
     });
-    let options = labels
-        .each_ref()
-        .map(|(filter, name, count)| Segment::new(*filter, name).with_count(count));
+    let options = labels.each_ref().map(super::segments::Counted::segment);
     segmented::show(
         ui,
         ui.make_persistent_id("entity-kind"),
@@ -172,7 +187,7 @@ fn ready(ui: &mut Ui, model: &mut Model) {
     }
     if model.entities().loadout().is_some() {
         let least = ASSEMBLY_PANEL_MIN_HEIGHT;
-        let most = (ui.available_height() - entity_view::TREE_MIN_HEIGHT).max(least);
+        let most = (ui.available_height() - entity_loadout::minimum_height(ui)).max(least);
         let support = model.viewer_support().clone();
         Panel::top("entities-view")
             .frame(super::panes::INNER)

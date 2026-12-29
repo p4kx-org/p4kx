@@ -25,6 +25,8 @@ pub const WORK_MIN_WIDTH: f32 =
     2.0f32.mul_add(-SPACE_2, WINDOW_MIN_WIDTH - SIDEBAR_RAIL_WIDTH - SCROLLBAR);
 /// The inset that keeps rectangular panel children inside the curved frame.
 pub const PANEL_INSET: f32 = SPACE_1;
+/// Clearance for resizing between independently framed panels.
+pub(crate) const PANEL_GAP: f32 = 6.0;
 /// The height the Entry list of the Browse tab keeps above the preview.
 ///
 /// Its toolbar with the search row, the actions in one row and the quick filters, the table head

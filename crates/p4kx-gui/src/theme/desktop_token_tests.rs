@@ -24,6 +24,7 @@ const DESKTOP_METRICS: &[(&str, &str, f32)] = &[
     ("workSurface", "minWidth", window_metrics::WORK_MIN_WIDTH),
     ("workSurface", "minHeight", window_metrics::WORK_MIN_HEIGHT),
     ("workSurface", "panelInset", window_metrics::PANEL_INSET),
+    ("listPanel", "gapToPreview", window_metrics::PANEL_GAP),
     (
         "workSurface",
         "browseListMinHeight",

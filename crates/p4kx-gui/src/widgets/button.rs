@@ -8,7 +8,7 @@ use egui::{
 };
 
 use flieder_egui::design::ControlRole;
-use flieder_egui::{Action, ControlLayout, Density};
+use flieder_egui::{Action, ControlLayout};
 
 use super::focus::focus_ring;
 use super::text::caps;
@@ -210,12 +210,8 @@ const fn metrics(size: Size) -> (f32, f32, f32) {
     }
 }
 
-fn shared_actions() -> bool {
-    ink::branded() || ink::density() != Density::Comfortable
-}
-
 fn label_galley(ui: &Ui, size: Size, label: &str) -> std::sync::Arc<egui::Galley> {
-    if shared_actions() {
+    if ink::shared_actions() {
         let layout = ControlLayout::new(ui, ControlRole::Action);
         return WidgetText::from(egui::RichText::new(label).font(layout.font)).into_galley(
             ui,
@@ -260,7 +256,7 @@ fn action(
 
 /// Shows a command with the accessible name `label`.
 pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: bool) -> Response {
-    if shared_actions() {
+    if ink::shared_actions() {
         return action(ui, kind, size, label, enabled, None);
     }
     let galley = label_galley(ui, size, label);
@@ -270,7 +266,7 @@ pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: 
 /// Returns the width of a button of `size` whose label is laid out as `galley`.
 pub(crate) fn width_of(size: Size, galley: &egui::Galley) -> f32 {
     let (_, padding, _) = metrics(size);
-    let padding = if shared_actions() {
+    let padding = if ink::shared_actions() {
         ink::gap()
     } else {
         padding
@@ -301,7 +297,7 @@ pub(super) fn button_state(
     (label, galley): (&str, std::sync::Arc<egui::Galley>),
     (enabled, selected): (bool, Option<bool>),
 ) -> Response {
-    if shared_actions() {
+    if ink::shared_actions() {
         return action(ui, kind, size, label, enabled, selected);
     }
     let (height, _, _) = metrics(size);

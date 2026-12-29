@@ -10,6 +10,19 @@ use p4kx_settings::ModelMaterials;
 use super::search::eyebrow;
 use crate::{EntityText, Text, Texts};
 
+/// Localised option and formatted count retained with the view data.
+pub(super) struct Counted<T> {
+    pub(super) key: T,
+    pub(super) name: String,
+    pub(super) count: String,
+}
+
+impl<T: Copy> Counted<T> {
+    pub(super) fn segment(&self) -> Segment<'_, T> {
+        Segment::new(self.key, &self.name).with_count(&self.count)
+    }
+}
+
 /// Maps fixed-order product options to a single choice.
 pub(super) fn choice(
     ui: &mut Ui,

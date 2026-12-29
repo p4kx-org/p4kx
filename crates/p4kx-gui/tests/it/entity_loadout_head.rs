@@ -51,6 +51,54 @@ fn head_on_one_line(language: Language, width: f32) -> Result<bool, Box<dyn std:
 }
 
 #[test]
+fn the_small_touch_window_can_scroll_to_a_loadout_port() -> TestResult {
+    use p4kx_settings::{Appearance, ControlDensity};
+
+    let (_dir, mut harness) = loaded(Language::German, WIDE)?;
+    harness.state_mut().set_appearance(Appearance {
+        density: ControlDensity::Touch,
+        ..Appearance::default()
+    });
+    harness.set_size(vec2(640.0, 400.0));
+    harness.run_steps(5);
+    let include = "hardpoint_weapon_nose einbeziehen";
+    let regions = p4kx_gui::ui::regions(&harness.ctx);
+    let work = regions.work.ok_or("missing work surface")?;
+    let room = regions.work_room.ok_or("missing scroll range")?;
+    assert!(
+        room.contains_rect(harness.get_by_label(include).rect()),
+        "{room:?}"
+    );
+    harness.hover_at(work.left_center() + vec2(4.0, 0.0));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -room.height()),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run_steps(18);
+    let control = harness.get_by_label(include).rect();
+    assert!(work.contains_rect(control), "{control:?} in {work:?}");
+    let actions: Vec<_> = harness
+        .query_all_by_role(Role::Button)
+        .map(|button| button.rect())
+        .filter(|rect| rect.intersects(control))
+        .collect();
+    assert!(actions.is_empty(), "port {control:?} overlaps {actions:?}");
+    harness.get_by_label(include).click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .state()
+            .entities()
+            .loadout()
+            .is_some_and(|session| session.change_counts().0 == 1)
+    );
+    Ok(())
+}
+
+#[test]
 fn the_entity_list_preview_and_loadout_share_one_outline() -> TestResult {
     use p4kx_settings::{Accent, Appearance, DisplayMode};
 
@@ -140,12 +188,13 @@ fn junction(harness: &Harness<'_, Model>) -> Result<Pos2, Box<dyn std::error::Er
     });
     let (top, bottom, width) = lines
         .clone()
-        .find(|(a, b, _)| {
+        .filter(|(a, b, _)| {
             (a.x - b.x).abs() < f32::EPSILON
                 && a.x < name.x
                 && a.y < group.center().y
                 && b.y > name.y
         })
+        .max_by(|(a, b, _), (c, d, _)| (b.y - a.y).total_cmp(&(d.y - c.y)))
         .ok_or("missing vertical list divider")?;
     let (left, _, _) = lines
         .find(|(a, b, _)| {

@@ -139,7 +139,7 @@ fn saved_row(ui: &mut Ui, index: usize, row: &Row, laid: &Laid) -> Option<SavedA
             ui.push_id(index, |ui| {
                 let (delete, galley) = &laid.delete;
                 let shown = (delete.as_str(), Arc::clone(galley));
-                let kind = (Kind::QuietDanger, Size::Compact);
+                let kind = (Kind::Ghost, Size::Compact);
                 if button::button_laid(ui, kind, shown, true).clicked() {
                     action = Some(SavedAction::Delete(index));
                 }

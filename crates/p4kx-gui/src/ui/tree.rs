@@ -184,10 +184,19 @@ pub(super) fn rails(ui: &Ui, rect: Rect, depth: usize) -> Rect {
         ui.painter()
             .vline(x, rect.y_range(), Stroke::new(1.0, ink::rule()));
     }
-    let chevron_left = f32::from(levels).mul_add(TREE_INDENT, rect.left() + TREE_PADDING_LEFT);
+    let width = ink::target(CHEVRON + TREE_GAP);
     Rect::from_min_size(
-        pos2(chevron_left, rect.top()),
-        vec2(ink::target(CHEVRON + TREE_GAP), row_height()),
+        pos2(rect.left() + rail_width(depth) - width, rect.top()),
+        vec2(width, row_height()),
+    )
+}
+
+/// Space before the first field of a tree row, including its expander.
+pub(super) fn rail_width(depth: usize) -> f32 {
+    let levels = u16::try_from(depth).unwrap_or(u16::MAX);
+    f32::from(levels).mul_add(
+        TREE_INDENT,
+        TREE_PADDING_LEFT + ink::target(CHEVRON + TREE_GAP),
     )
 }
 

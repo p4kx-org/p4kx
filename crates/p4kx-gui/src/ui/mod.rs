@@ -313,7 +313,7 @@ fn work_surface(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         pos2(before.max.x, ui.available_rect_before_wrap().min.y),
     );
     regions::record(ui.ctx(), |regions| regions.tabs = Some(tabs));
-    work_scroll::show(ui, |ui| {
+    work_scroll::show(ui, entities::minimum_height(ui, model), |ui| {
         frames::inset().show(ui, |ui| work_panels(ui, model, requests));
     });
 }

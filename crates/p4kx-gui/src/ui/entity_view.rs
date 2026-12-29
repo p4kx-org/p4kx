@@ -10,7 +10,7 @@ use p4kx_settings::ModelMaterials;
 use super::model_preview::problem_text;
 use super::model_view::canvas;
 use super::segments;
-use crate::theme::assembly_metrics::{ASSEMBLY_BAR_ROWS, ASSEMBLY_TREE_MIN_HEIGHT};
+use crate::theme::assembly_metrics::ASSEMBLY_BAR_ROWS;
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, SPINNER_INLINE};
 use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_BAR_HEIGHT, MODEL_OVERLAY_GAP};
@@ -36,9 +36,6 @@ enum Ask {
     Restart,
     Camera(Camera),
 }
-
-/// The height the Loadout tree keeps below the view panel.
-pub(super) const TREE_MIN_HEIGHT: f32 = ASSEMBLY_TREE_MIN_HEIGHT;
 
 /// Shows the 3D view of the Loadout of the selected Entity: the facts of the Assembly, the view
 /// and under it the choices of detail and materials, or why there is no view yet.

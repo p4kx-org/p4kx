@@ -139,3 +139,29 @@ fn drawn_at(size: [f32; 2], tag: &str) -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn the_narrow_touch_report_can_scroll_to_the_first_omission() -> TestResult {
+    use p4kx_settings::{Appearance, ControlDensity};
+
+    use crate::ui_tabbing::listed;
+    use egui_kittest::kittest::Queryable;
+    let mut window = listed(Language::German, [1280.0, 800.0])?;
+    pick_file(&mut window, "panel.gfx")?;
+    let harness = &mut window.harness;
+    harness.state_mut().set_appearance(Appearance {
+        density: ControlDensity::Touch,
+        ..Appearance::default()
+    });
+    harness.set_size(egui::vec2(640.0, 1000.0));
+    harness.state_mut().ui_mut().set_detail(UiDetail::Report);
+    harness.run_steps(5);
+    let label = "Unlesbare Bitmap";
+    harness.get_by_label(label).scroll_to_me();
+    harness.run_steps(12);
+    let row = harness.get_by_label(label).rect();
+    assert!(harness.output().shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Text(text) if row.contains(text.pos) && shape.clip_rect.contains(row.center()))
+    }), "clipped report row {row:?}");
+    Ok(())
+}

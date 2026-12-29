@@ -51,9 +51,15 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         .frame(super::panes::INNER.inner_margin(Margin::same(px(TOOLBAR_PADDING))))
         .resizable(true)
         .default_size(PREVIEW_HEIGHT.min(detail).min(ui.available_height() / 2.0))
-        .max_size(detail)
+        .max_size((ui.available_height() - PREVIEW_MIN_HEIGHT).max(detail))
         .min_size(PREVIEW_MIN_HEIGHT.min(ui.available_height() / 3.0))
-        .show(ui, |ui| ui_tab_detail::show(ui, model));
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("ui-detail-body")
+                .min_scrolled_height(0.0)
+                .auto_shrink(false)
+                .show(ui, |ui| ui_tab_detail::show(ui, model));
+        });
     super::panes::INNER.show(ui, |ui| {
         frames::preview_body().show(ui, |ui| picture(ui, model));
     });

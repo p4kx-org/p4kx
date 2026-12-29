@@ -85,9 +85,13 @@ pub(crate) fn branded() -> bool {
     FRAME.get().branded
 }
 
+pub(crate) fn shared_actions() -> bool {
+    branded() || density() != Density::Comfortable
+}
+
 pub(crate) fn target(minimum: f32) -> f32 {
     let density = FRAME.get().density;
-    if branded() || density != Density::Comfortable {
+    if shared_actions() {
         minimum.max(density.target())
     } else {
         minimum

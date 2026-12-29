@@ -76,6 +76,9 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
   Touchscreen getrennt. Bei präziser Eingabe gilt automatisch **Komfortabel**,
   bei Touch, Hybridbetrieb und unbekannten Fähigkeiten **Touchbedienung**.
   Bei einer Maus am Touchscreen sind auch **Kompakt** und **Komfortabel** möglich.
+  Windows prüft dazu beim Zeichnen höchstens einmal pro Sekunde, ob ein
+  Mausgerät mit gültigem Handle in der Raw-Input-Liste steht. Fehlt es oder
+  schlägt die Abfrage fehl, bleiben die Touchziele groß und die Wahl gespeichert.
   Ohne native Meldung dient die erkannte Touch-Eingabe des Fensters als Rückfall.
   Die automatische Beschriftung zeigt die aufgelöste Größe. Zurücksetzen stellt
   die automatische Wahl wieder her.

@@ -31,10 +31,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::theme::{ForcedColours, Platform, ink};
 
+mod pointer;
+
 /// Reads desktop preferences independently of the stored profile.
-pub(crate) fn platform() -> Platform {
+pub(crate) fn platform(ctx: &egui::Context) -> Platform {
     Platform {
-        capabilities: Some(capabilities()),
+        capabilities: Some(capabilities(ctx)),
         reduced: motion_disabled(),
         colours: forced().then(|| ForcedColours {
             window: system_colour(COLOR_WINDOW),
@@ -54,14 +56,13 @@ pub(crate) fn platform() -> Platform {
     clippy::undocumented_unsafe_blocks,
     reason = "documented in the Safety section"
 )]
-fn capabilities() -> Capabilities {
-    let touch = unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0 };
-    let mouse = unsafe { GetSystemMetrics(SM_MOUSEPRESENT) != 0 };
-    match (touch, mouse) {
-        (true, true) => Capabilities::Hybrid,
-        (true, false) => Capabilities::Touch,
-        (false, true) => Capabilities::Precise,
-        (false, false) => Capabilities::Unknown,
+fn capabilities(ctx: &egui::Context) -> Capabilities {
+    if unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0 } {
+        pointer::touch_capabilities(ctx)
+    } else if unsafe { GetSystemMetrics(SM_MOUSEPRESENT) != 0 } {
+        Capabilities::Precise
+    } else {
+        Capabilities::Unknown
     }
 }
 

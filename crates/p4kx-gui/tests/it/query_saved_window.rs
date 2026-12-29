@@ -283,3 +283,48 @@ fn the_dialog_speaks_german() -> TestResult {
     let _node = harness.get_by_role(Role::TextInput).accesskit_node();
     Ok(())
 }
+
+#[test]
+fn compact_delete_buttons_stay_inside_the_saved_query_stride() -> TestResult {
+    use p4kx_settings::{Appearance, ControlDensity};
+
+    let (_dir, mut harness) = opened(Language::BritishEnglish)?;
+    let mut saved = SavedQueries::default();
+    for index in 0..20 {
+        saved.save(&format!("Crew {index:02}"), "from Ship select crew")?;
+    }
+    let model = &mut harness.state_mut().model;
+    model.set_appearance(Appearance {
+        density: ControlDensity::Compact,
+        ..Appearance::default()
+    });
+    model.query_mut().set_saved(saved);
+    harness.run_steps(4);
+    let buttons: Vec<_> = harness
+        .query_all_by_role_and_label(Role::Button, "Delete")
+        .map(|node| node.rect())
+        .collect();
+    assert!(buttons.len() >= 2);
+    for pair in buttons.windows(2) {
+        assert!(pair[0].bottom() <= pair[1].top());
+        assert_eq!(pair[1].top() - pair[0].top(), 28.0);
+    }
+    harness.hover_at(buttons[0].center());
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -28.0 * 20.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run_steps(12);
+    harness
+        .get_by_role_and_label(Role::Button, "Run the saved Query Crew 19")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().model.query().text(),
+        "from Ship select crew"
+    );
+    Ok(())
+}

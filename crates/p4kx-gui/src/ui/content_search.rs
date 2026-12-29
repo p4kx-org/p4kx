@@ -16,7 +16,7 @@ use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
 use crate::widgets::{indicator, toggle};
 use crate::{ContentSearchText, KeyReason, Model};
-use flieder_egui::segmented::{self, Kind as SegmentKind, Segment};
+use flieder_egui::segmented::{self, Kind as SegmentKind};
 
 /// Shows the Search tab: the search field and the sources, then the hits of one source with the
 /// notes about what was left out, or the state of the search.
@@ -137,9 +137,7 @@ fn results(ui: &mut Ui, model: &Model, finished: &Finished) -> Option<Action> {
         }
         return enter_key;
     };
-    let options = labels
-        .each_ref()
-        .map(|(source, name, count)| Segment::new(*source, name).with_count(count));
+    let options = labels.each_ref().map(super::segments::Counted::segment);
     let heading = model.texts().get(ContentSearchText::SourcesLabel);
     let shown = ui
         .horizontal(|ui| {
