@@ -116,7 +116,7 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.3.0 liefert über `appearance::brand` die Grundgestaltung.
+Flieder UI 0.4.0 liefert über `appearance::brand` die Grundgestaltung.
 Die Auswahl der Anzeigedichte nutzt `density_picker`, die Auflösung
 `DensityPreference::resolve`. `segmented::show` gruppiert Detailstufen,
 Materialien und Filter mit Zählern. Die Schnellfilter lassen sich mit
@@ -143,7 +143,7 @@ Die Tests verwenden den gesperrten Paketstand der Anwendung. Aus dem Stammverzei
 mit den [lokalen Prüfeinstellungen](../development.md#local-checks) ausführen.
 
 ```powershell
-cargo test --locked -p p4kx-gui --lib theme:: ui::appearance::
+cargo test --locked -p p4kx-gui --lib -- theme:: ui::appearance::
 cargo test --locked -p p4kx-gui --lib the_window_restores_the_original_accent
 cargo test --locked -p p4kx-gui --test it theme_render::
 ```
