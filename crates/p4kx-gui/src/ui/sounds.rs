@@ -6,7 +6,7 @@ use flieder_egui::i18n::FluentValue;
 
 use super::audio_preview::{self, AudioAction, Named};
 use super::sounds_note::player_note;
-use super::{RESIZE_GAP, empty, list_footer, sounds_toolbar, sounds_triggers, sounds_variants};
+use super::{empty, list_footer, panes, sounds_toolbar, sounds_triggers, sounds_variants};
 use crate::theme::desktop::{
     CELL_PADDING_X, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING,
     row_height,
@@ -16,7 +16,7 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::theme::window_metrics::SOUNDS_TOOLBAR_MIN_HEIGHT;
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::text::{hairline_below, plain};
+use crate::widgets::text::plain;
 use crate::{
     ListSource, ListStatus, Model, SoundList, SoundsListStatus, SoundsStatus, SoundsText, Texts,
     TriggerList, format,
@@ -71,7 +71,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 }
 
 fn ready(ui: &mut Ui, model: &mut Model, issues: usize) {
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| {
             ScrollArea::vertical()
@@ -80,16 +80,13 @@ fn ready(ui: &mut Ui, model: &mut Model, issues: usize) {
                 .auto_shrink([false, true])
                 .show(ui, |ui| sounds_toolbar::show(ui, model));
         });
-    hairline_below(ui, toolbar.response.rect);
     if issues > 0 {
         self::issues(ui, model.texts(), issues);
     }
     let room = row_height().mul_add(-4.0, ui.available_height()).max(0.0);
     let action = Panel::bottom("sounds-detail")
-        .frame(frames::panel().outer_margin(Margin {
-            top: RESIZE_GAP,
-            ..Margin::ZERO
-        }))
+        .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
+        .show_separator_line(false)
         .resizable(true)
         .default_size(PREVIEW_HEIGHT.min(room))
         .size_range(PREVIEW_MIN_HEIGHT.min(room)..=room)

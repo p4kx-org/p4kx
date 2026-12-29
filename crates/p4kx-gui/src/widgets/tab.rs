@@ -4,24 +4,18 @@
 use std::sync::Arc;
 
 use egui::{
-    CornerRadius, Galley, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, TextStyle,
-    TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
+    Galley, Painter, Rect, Response, Role, Sense, Stroke, TextStyle, TextWrapMode, Ui, WidgetInfo,
+    WidgetText, pos2, vec2,
 };
 
 use super::focus::focus_ring_square;
-use super::frames::accent_edge;
-use super::text::{caps, line, paint_left, plain};
+use super::text::caps;
 use crate::theme::desktop::{
-    ACTIVE_BAR, FOCUS_WIDTH, SEGMENT_FOCUS_OFFSET, SEGMENT_HEIGHT, SEGMENT_PADDING_X,
-    TAB_BAR_PADDING_LEFT, TAB_COUNT_GAP, TAB_PADDING_X, TAB_SIZE, TAB_TRACKING,
+    ACTIVE_BAR, FOCUS_WIDTH, TAB_BAR_PADDING_LEFT, TAB_COUNT_GAP, TAB_PADDING_X, TAB_SIZE,
+    TAB_TRACKING,
 };
 use crate::theme::ink;
-use crate::theme::tokens::{
-    CORNER_CONTROL, CORNER_NONE, FS_XS, RADIUS_CONTROL_POINTS, SPACE_2, TOUCH_TARGET, Weight,
-};
-
-const INNER_RADIUS: u8 = RADIUS_CONTROL_POINTS - 1;
-const SEGMENT_COUNT_GAP: f32 = SPACE_2;
+use crate::theme::tokens::{CORNER_NONE, TOUCH_TARGET, Weight};
 
 /// One tab of a `.tab-nav` laid out once: its label and an optional `.tab-count`.
 #[derive(Clone)]
@@ -198,190 +192,4 @@ fn scrolled(ui: &Ui, strip: Rect, labels: &[TabLabel], current: usize) -> f32 {
     let offset = offset.clamp(0.0, most);
     ui.data_mut(|data| data.insert_temp(id, (offset, geometry)));
     offset
-}
-/// One item of a `.segmented` group laid out once: its name in both weights and an optional
-/// `.segmented__count`.
-#[derive(Clone)]
-pub(crate) struct SegmentLabel {
-    accessible: String,
-    regular: Arc<Galley>,
-    bold: Arc<Galley>,
-    count: Option<Arc<Galley>>,
-}
-
-impl SegmentLabel {
-    /// Lays out the item `name` with `count` after it, if any.
-    pub(crate) fn new(ui: &Ui, name: &str, count: Option<&str>) -> Self {
-        let named = |weight| line(ui, plain(name, FS_XS, weight), f32::INFINITY);
-        Self {
-            accessible: count.map_or_else(|| name.to_owned(), |count| format!("{name} {count}")),
-            regular: named(Weight::Regular),
-            bold: named(Weight::Bold),
-            count: count.map(|count| line(ui, plain(count, FS_XS, Weight::Bold), f32::INFINITY)),
-        }
-    }
-}
-
-/// Shows the items of a `.segmented--sm` group with their data kept as written; `active` is
-/// the pressed item. Returns the clicked index.
-pub(crate) fn segments<S: AsRef<str>>(
-    ui: &mut Ui,
-    items: &[S],
-    active: Option<usize>,
-) -> Option<usize> {
-    group(ui, items.len(), active, |ui, index, pressed, place| {
-        let item = items.get(index).map_or("", AsRef::as_ref);
-        let weight = if pressed {
-            Weight::Bold
-        } else {
-            Weight::Regular
-        };
-        let galley = line(ui, plain(item, FS_XS, weight), f32::INFINITY);
-        segment(ui, (item, galley, None), pressed, place)
-    })
-}
-
-/// Shows the items of a `.segmented--sm` group laid out already, each with its
-/// `.segmented__count`; `active` is the pressed item. Returns the clicked index.
-pub(crate) fn counted_segments(
-    ui: &mut Ui,
-    items: &[SegmentLabel],
-    active: Option<usize>,
-) -> Option<usize> {
-    group(ui, items.len(), active, |ui, index, pressed, place| {
-        let Some(item) = items.get(index) else {
-            return ui.allocate_response(vec2(0.0, 0.0), Sense::hover());
-        };
-        let galley = Arc::clone(if pressed { &item.bold } else { &item.regular });
-        segment(
-            ui,
-            (&item.accessible, galley, item.count.as_ref()),
-            pressed,
-            place,
-        )
-    })
-}
-
-fn group(
-    ui: &mut Ui,
-    len: usize,
-    active: Option<usize>,
-    mut item: impl FnMut(&mut Ui, usize, bool, Place) -> Response,
-) -> Option<usize> {
-    let mut clicked = None;
-    let spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
-    let mut group = Rect::NOTHING;
-    for index in 0..len {
-        let place = Place {
-            first: index == 0,
-            last: index + 1 == len,
-        };
-        let response = item(ui, index, active == Some(index), place);
-        group = group.union(response.rect);
-        if response.clicked() {
-            clicked = Some(index);
-        }
-    }
-    ui.spacing_mut().item_spacing.x = spacing;
-    ui.painter().rect_stroke(
-        group,
-        CORNER_CONTROL,
-        Stroke::new(ink::edge(), ink::border()),
-        StrokeKind::Inside,
-    );
-    clicked
-}
-
-/// Where a segment sits in its group, which decides the corners it shares with the group frame.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    first: bool,
-    last: bool,
-}
-
-impl Place {
-    /// Returns the corners of the whole segment, rounded at the group's outer corners.
-    const fn corner(self) -> CornerRadius {
-        CornerRadius {
-            nw: if self.first { INNER_RADIUS } else { 0 },
-            sw: if self.first { INNER_RADIUS } else { 0 },
-            ne: if self.last { INNER_RADIUS } else { 0 },
-            se: if self.last { INNER_RADIUS } else { 0 },
-        }
-    }
-}
-
-fn segment(
-    ui: &mut Ui,
-    (item, galley, count): (&str, Arc<Galley>, Option<&Arc<Galley>>),
-    pressed: bool,
-    place: Place,
-) -> Response {
-    let counted = count.map_or(0.0, |count| SEGMENT_COUNT_GAP + count.size().x);
-    let size = vec2(
-        ink::target(SEGMENT_PADDING_X.mul_add(2.0, galley.size().x + counted)),
-        ink::target(SEGMENT_HEIGHT),
-    );
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, pressed, item));
-    let hovered = response.hovered() && !pressed;
-    let (fill, text, count_colour) = if pressed {
-        (ink::selected(), ink::strong(), ink::strong())
-    } else if hovered {
-        (ink::control_hover(), ink::strong(), ink::strong())
-    } else {
-        (ink::control(), ink::text(), ink::muted())
-    };
-    let painter = ui.painter();
-    painter.rect_filled(rect, place.corner(), ink::control());
-    painter.rect_filled(rect, place.corner(), fill);
-    if hovered {
-        painter.rect_stroke(
-            rect,
-            place.corner(),
-            Stroke::new(ink::edge(), ink::hover_edge()),
-            StrokeKind::Inside,
-        );
-    }
-    if !place.first {
-        painter.vline(
-            rect.left() + 0.5,
-            rect.y_range(),
-            Stroke::new(ink::edge(), ink::border()),
-        );
-    }
-    if pressed {
-        let border = ink::accent();
-        painter.rect_stroke(
-            rect,
-            place.corner(),
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-        let underline = Rect::from_min_max(pos2(rect.left(), rect.bottom() - ACTIVE_BAR), rect.max);
-        accent_edge(painter, (rect, place.corner()), underline, border);
-    }
-    let inner = rect.shrink2(vec2(SEGMENT_PADDING_X, 0.0));
-    let name_width = galley.size().x;
-    paint_left(ui, inner, galley, text);
-    if let Some(count) = count {
-        let room = Rect::from_min_max(
-            pos2(inner.left() + name_width + SEGMENT_COUNT_GAP, inner.top()),
-            inner.max,
-        );
-        paint_left(ui, room, Arc::clone(count), count_colour);
-    }
-    if response.has_focus() {
-        focus_segment(ui, rect, pressed);
-    }
-    response
-}
-
-fn focus_segment(ui: &Ui, rect: Rect, pressed: bool) {
-    let colour = if pressed {
-        ink::strong()
-    } else {
-        ink::accent()
-    };
-    focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
 }

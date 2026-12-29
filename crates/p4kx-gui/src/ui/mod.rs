@@ -91,6 +91,7 @@ mod model_preview;
 mod model_view;
 mod moved_path;
 mod output_target;
+mod panes;
 mod picker_failure;
 mod preview;
 mod preview_bar;
@@ -114,6 +115,7 @@ mod record_tree;
 mod record_value;
 mod regions;
 mod search;
+mod segments;
 mod setup_windows;
 mod shortcuts;
 mod sidebar;
@@ -164,7 +166,6 @@ pub(crate) use output_target::show as output_target;
 pub(crate) use picker_failure::show as picker_failure;
 pub use regions::{Regions, regions};
 
-const RESIZE_GAP: i8 = 6;
 use crate::{
     CharacterText, ComparisonText, ContentSearchText, EntityText, LocalizationText, Model,
     QueryText, SoundsText, TagsText, Text, UiText, WorkTab,

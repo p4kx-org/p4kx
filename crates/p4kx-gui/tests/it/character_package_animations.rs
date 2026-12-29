@@ -224,7 +224,10 @@ fn the_setup_offers_the_choice_in_both_languages_and_the_choice_is_remembered() 
         assert!(window.1.state_mut().model.begin_character_export());
         window.1.run_steps(3);
         assert!(
-            window.1.query_by_label(heading).is_none(),
+            window
+                .1
+                .query_by_role_and_label(Role::RadioGroup, heading)
+                .is_none(),
             "only with the package"
         );
         window
@@ -236,9 +239,18 @@ fn the_setup_offers_the_choice_in_both_languages_and_the_choice_is_remembered() 
             .ok_or("no setup")?
             .set_form(AssemblyExportForm::Package);
         window.1.run_steps(3);
-        assert!(window.1.query_by_label(heading).is_some(), "{language:?}");
+        assert!(
+            window
+                .1
+                .query_by_role_and_label(Role::RadioGroup, heading)
+                .is_some(),
+            "{language:?}"
+        );
 
-        window.1.get_by_role_and_label(Role::Button, none).click();
+        window
+            .1
+            .get_by_role_and_label(Role::RadioButton, none)
+            .click();
         window.1.run_steps(3);
         let setup = window
             .1

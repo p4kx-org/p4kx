@@ -46,7 +46,9 @@ fn a_socpak_entry_offers_the_export_of_its_interior() -> TestResult {
         harness.query_by_label(TOGGLE).is_none(),
         "the Interior is the whole export"
     );
-    harness.get_by_role_and_label(Role::Button, "LOD 1").click();
+    harness
+        .get_by_role_and_label(Role::RadioButton, "LOD 1")
+        .click();
     harness.run_steps(2);
 
     let file = dir.path().join("ship_interior.glb");

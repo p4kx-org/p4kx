@@ -142,7 +142,7 @@ fn a_screen_is_exported_as_the_svg_the_cli_writes() -> TestResult {
     pick_ship(&mut window)?;
     window
         .harness
-        .get_by_role_and_label(Role::Button, "SVG")
+        .get_by_role_and_label(Role::RadioButton, "SVG")
         .click();
     window.harness.run_steps(2);
     assert_eq!(

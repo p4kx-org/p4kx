@@ -7,8 +7,8 @@ use flieder_egui::i18n::FluentValue;
 use super::archive_picker::{self, Picked};
 use super::search::eyebrow;
 use super::{
-    Dialog, RESIZE_GAP, Requests, comparison_diff, comparison_lists, comparison_schema,
-    comparison_summary, comparison_table, record_fields,
+    Dialog, Requests, comparison_diff, comparison_lists, comparison_schema, comparison_summary,
+    comparison_table, panes, record_fields,
 };
 use crate::theme::desktop::{
     COMPARISON_PROGRESS_WIDTH, PREVIEW_MIN_HEIGHT, SPINNER, TOOLBAR_PADDING,
@@ -18,7 +18,7 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::text::{hairline_below, plain};
+use crate::widgets::text::plain;
 use crate::widgets::toggle;
 use crate::{
     ComparisonSide, ComparisonStage, ComparisonStatus, ComparisonText, Model, RecordChangeText,
@@ -32,10 +32,9 @@ const SIDES: [(ComparisonSide, ComparisonText); 2] = [
 
 /// Shows the Comparison tab: the pickers and levels, the progress, and the result.
 pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| setup(ui, model, requests));
-    hairline_below(ui, toolbar.response.rect);
     if model.comparison().view().is_some() {
         comparison_summary::show(ui, model);
         comparison_lists::tabs(ui, model);
@@ -55,10 +54,8 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         let mut list = ui.available_rect_before_wrap();
         if records && selected.is_some() {
             let fields = Panel::bottom("comparison-record-fields")
-                .frame(frames::panel().outer_margin(Margin {
-                    top: RESIZE_GAP,
-                    ..Margin::ZERO
-                }))
+                .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
+                .show_separator_line(false)
                 .resizable(true)
                 .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
                 .min_size(PREVIEW_MIN_HEIGHT)
@@ -66,10 +63,8 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
             list.max.y = list.max.y.min(fields.response.rect.top());
         } else if selected.is_some() {
             let diff = Panel::bottom("comparison-diff")
-                .frame(frames::panel().outer_margin(Margin {
-                    top: RESIZE_GAP,
-                    ..Margin::ZERO
-                }))
+                .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
+                .show_separator_line(false)
                 .resizable(true)
                 .default_size((list.height() / 2.0).floor().max(PREVIEW_MIN_HEIGHT))
                 .min_size(PREVIEW_MIN_HEIGHT)

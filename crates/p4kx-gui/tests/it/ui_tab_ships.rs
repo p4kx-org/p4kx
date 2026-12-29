@@ -30,7 +30,7 @@ fn the_ships_segment_lists_the_ships_and_vehicles_of_the_archive() -> TestResult
 
     window
         .harness
-        .get_by_role_and_label(Role::Button, "Ships")
+        .get_by_role_and_label(Role::RadioButton, "Ships")
         .click();
     wait_until(&mut window.harness, |model| model.ui().ships().is_some())?;
 

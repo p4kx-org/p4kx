@@ -14,9 +14,9 @@ use crate::theme::desktop::{SPINNER, SPINNER_INLINE, TOOLBAR_PADDING};
 use crate::theme::tokens::SPACE_6;
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
-use crate::widgets::text::hairline_below;
-use crate::widgets::{indicator, tab, toggle};
+use crate::widgets::{indicator, toggle};
 use crate::{ContentSearchText, KeyReason, Model};
+use flieder_egui::segmented::{self, Kind as SegmentKind, Segment};
 
 /// Shows the Search tab: the search field and the sources, then the hits of one source with the
 /// notes about what was left out, or the state of the search.
@@ -37,10 +37,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         model.content_search(),
         ui.available_width(),
     );
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| toolbar(ui, model, &notes));
-    hairline_below(ui, toolbar.response.rect);
     let action = frames::panel()
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());
@@ -138,16 +137,24 @@ fn results(ui: &mut Ui, model: &Model, finished: &Finished) -> Option<Action> {
         }
         return enter_key;
     };
-    let active = SOURCES
-        .iter()
-        .position(|(source, _)| *source == tab.shown());
-    let mut shown = None;
-    ui.horizontal(|ui| {
-        ui.add_space(TOOLBAR_PADDING);
-        shown = tab::counted_segments(ui, labels, active)
-            .and_then(|index| SOURCES.get(index))
-            .map(|(source, _)| Action::Show(*source));
-    });
+    let options = labels
+        .each_ref()
+        .map(|(source, name, count)| Segment::new(*source, name).with_count(count));
+    let heading = model.texts().get(ContentSearchText::SourcesLabel);
+    let shown = ui
+        .horizontal(|ui| {
+            ui.add_space(TOOLBAR_PADDING);
+            segmented::show(
+                ui,
+                ui.make_persistent_id("search-results"),
+                &heading,
+                SegmentKind::Text,
+                tab.shown(),
+                &options,
+            )
+        })
+        .inner
+        .map(Action::Show);
     ui.add_space(TOOLBAR_PADDING);
     if let Some(galley) = &finished.message {
         message(ui, galley);

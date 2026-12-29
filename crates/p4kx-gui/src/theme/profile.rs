@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::Context;
-use flieder_egui::design::{Mode, Preference, Rgb, Theme};
-use p4kx_settings::{Accent, Appearance, DisplayMode};
+use flieder_egui::design::{DensityPreference, Mode, Preference, Rgb, Theme};
+use p4kx_settings::{Accent, Appearance, ControlDensity, DisplayMode};
 
 /// Colour source for the desktop and its native frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub(crate) enum Design {
 /// Unresolved preferences for one desktop window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Profile {
+    pub(crate) density: DensityPreference,
     pub(crate) mode: Preference,
     pub(crate) design: Design,
     pub(crate) custom: Option<Rgb>,
@@ -78,6 +79,12 @@ impl From<Appearance> for Profile {
             mode,
             design,
             custom,
+            density: match value.density {
+                ControlDensity::Automatic => DensityPreference::Automatic,
+                ControlDensity::Compact => DensityPreference::Compact,
+                ControlDensity::Comfortable => DensityPreference::Comfortable,
+                ControlDensity::Touch => DensityPreference::Touch,
+            },
             reduce_motion: value.reduce_motion,
         }
     }
@@ -103,6 +110,12 @@ impl From<Profile> for Appearance {
             mode,
             accent,
             custom: custom.map(channels),
+            density: match profile.density {
+                DensityPreference::Compact => ControlDensity::Compact,
+                DensityPreference::Comfortable => ControlDensity::Comfortable,
+                DensityPreference::Touch => ControlDensity::Touch,
+                _ => ControlDensity::Automatic,
+            },
             reduce_motion: profile.reduce_motion,
         }
     }

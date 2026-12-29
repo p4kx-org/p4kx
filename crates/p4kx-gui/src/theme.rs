@@ -59,7 +59,7 @@ mod xml_tests;
 
 use egui::style::{ScrollStyle, Spacing};
 use egui::{Context, FontDefinitions, Id, Margin, Style, Theme, Ui, Visuals, vec2};
-use flieder_egui::design::{Density, Input, Mode, Palette, Theme as Accent};
+use flieder_egui::design::{Capabilities, Density, Mode, Palette, Theme as Accent};
 use flieder_egui::{Motion, appearance, typography};
 
 use self::desktop as d;
@@ -67,6 +67,7 @@ use self::tokens::{SPACE_1, SPACE_2};
 
 /// The licence shown in the Help menu.
 pub const FONT_LICENCE: &str = typography::LICENCE;
+pub(crate) const DESKTOP_DENSITY: Density = Density::Comfortable;
 const TOOLTIP_DELAY: f32 = 0.5;
 
 /// Installs the shared fonts, focus provider and initial product style.
@@ -88,7 +89,7 @@ pub fn fonts() -> FontDefinitions {
 /// Returns the fixed Flieder Dark startup style.
 #[must_use]
 pub fn style() -> Style {
-    styled(Design::Flieder, Mode::Dark, Density::Comfortable, false).0
+    styled(Design::Flieder, Mode::Dark, DESKTOP_DENSITY, false).0
 }
 
 fn styled(design: Design, mode: Mode, density: Density, reduced: bool) -> (Style, Palette) {
@@ -134,11 +135,7 @@ fn desktop_style(
     motion: Motion,
 ) -> Palette {
     let palette = ink::resolve(mode, theme);
-    appearance::apply(style, &palette);
-    appearance::layout(style, density, motion);
-    if density == Density::Comfortable {
-        style.spacing = spacing();
-    }
+    appearance::complete(style, &palette, density, motion);
     let visuals = &mut style.visuals;
     visuals.window_corner_radius = tokens::CORNER_BOX;
     visuals.menu_corner_radius = tokens::CORNER_TILE;
@@ -159,6 +156,7 @@ fn desktop_style(
 struct FrameStyle {
     profile: Profile,
     platform: Platform,
+    devices: Capabilities,
     density: Density,
     palette: Palette,
 }
@@ -180,11 +178,13 @@ pub(crate) fn paint<T>(
         profile.design
     };
     let previous = ctx.data(|data| data.get_temp::<FrameStyle>(id));
-    let density = input_density(ui, platform.touch);
+    let devices = platform.devices(ui);
+    let density = profile.density.resolve(devices, DESKTOP_DENSITY);
     let cached = previous.filter(|frame| {
         frame.profile == profile
             && frame.platform == platform
             && frame.palette.mode == mode
+            && frame.devices == devices
             && frame.density == density
     });
     let palette = cached.map_or_else(
@@ -212,6 +212,7 @@ pub(crate) fn paint<T>(
                     FrameStyle {
                         profile,
                         platform,
+                        devices,
                         density,
                         palette,
                     },
@@ -227,13 +228,9 @@ pub(crate) fn paint<T>(
     })
 }
 
-fn input_density(ui: &Ui, touch: bool) -> Density {
-    let input = if touch || ui.input(egui::InputState::has_touch_screen) {
-        Input::Touch
-    } else {
-        Input::Precise
-    };
-    Density::Comfortable.for_input(input)
+pub(crate) fn capabilities(ctx: &Context) -> Capabilities {
+    ctx.data(|data| data.get_temp::<FrameStyle>(Id::unique("desktop-profile")))
+        .map_or(Capabilities::Unknown, |frame| frame.devices)
 }
 
 fn spacing() -> Spacing {

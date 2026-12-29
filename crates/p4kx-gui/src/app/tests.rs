@@ -40,6 +40,7 @@ fn the_window_restores_the_original_accent_across_modes() -> Result<(), Box<dyn 
                 mode,
                 accent,
                 custom: Some([10, 20, 30]),
+                density: p4kx_settings::ControlDensity::Compact,
                 reduce_motion: true,
             };
             let mut model = Model::new(Language::German);

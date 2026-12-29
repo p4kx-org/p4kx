@@ -58,9 +58,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
                     );
                     let label = texts.get(Text::ActionReload);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().interact_size.y =
-                            ink::target(crate::theme::desktop::BUTTON_XS_HEIGHT);
-                        let action = Action::new(egui::Id::unique("reload-archive"), &label);
+                        let action = Action::toolbar(egui::Id::unique("reload-archive"), &label);
                         reload = ui.add_enabled(!running, action).clicked();
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             super::warning_notice::live(

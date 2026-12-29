@@ -70,7 +70,7 @@ fn the_dialog_offers_the_package_next_to_the_glb_file_for_a_container() -> TestR
     assert!(harness.query_by_label("GLB file").is_some());
 
     harness
-        .get_by_role_and_label(Role::Button, "Blender package")
+        .get_by_role_and_label(Role::RadioButton, "Blender package")
         .click();
     harness.run_steps(3);
 
@@ -92,7 +92,7 @@ fn the_german_dialog_of_a_container_names_the_package() -> TestResult {
     begin(&mut harness)?;
 
     harness
-        .get_by_role_and_label(Role::Button, "Blender-Paket")
+        .get_by_role_and_label(Role::RadioButton, "Blender-Paket")
         .click();
     harness.run_steps(3);
 

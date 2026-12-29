@@ -191,7 +191,7 @@ fn a_search_lists_the_hits_of_each_source_with_the_counts() -> TestResult {
     assert_eq!(result.len(Source::Localization), 1, "localisation");
     assert_eq!(result.len(Source::Entries), 1, "Entries");
     assert_eq!(result.stats().entries_binary, 1, "binary counted");
-    for label in ["Records 2", "Localisation 1", "Entries 1"] {
+    for label in ["Records (2)", "Localisation (1)", "Entries (1)"] {
         assert!(harness.query_by_label(label).is_some(), "segment {label}");
     }
     assert!(
@@ -207,7 +207,7 @@ fn a_search_lists_the_hits_of_each_source_with_the_counts() -> TestResult {
         "skipped note"
     );
 
-    harness.get_by_label("Localisation 1").click();
+    harness.get_by_label("Localisation (1)").click();
     harness.run_steps(3);
     assert_eq!(
         harness.state().content_search().shown(),
@@ -245,7 +245,7 @@ fn a_click_on_a_hit_opens_the_record_the_entry_and_the_text() -> TestResult {
 
     harness.state_mut().set_work_tab(WorkTab::Search);
     harness.run_steps(2);
-    harness.get_by_label("Entries 1").click();
+    harness.get_by_label("Entries (1)").click();
     harness.run_steps(3);
     click_row(&harness, "Data\\Scripts\\ship.xml")?;
     wait_until(&mut harness, |model| {
@@ -266,7 +266,7 @@ fn a_click_on_a_hit_opens_the_record_the_entry_and_the_text() -> TestResult {
 
     harness.state_mut().set_work_tab(WorkTab::Search);
     harness.run_steps(2);
-    harness.get_by_label("Localisation 1").click();
+    harness.get_by_label("Localisation (1)").click();
     harness.run_steps(3);
     click_row(&harness, "vehicle_NameAEGS_Gladius")?;
     wait_until(&mut harness, |model| {
@@ -297,7 +297,7 @@ fn nothing_found_says_so_and_an_empty_text_cannot_be_searched() -> TestResult {
 fn the_german_window_is_in_german() -> TestResult {
     let (_dir, harness) = searched(Language::German, "gladi")?;
 
-    for label in ["Records 2", "Lokalisierung 1", "Einträge 1"] {
+    for label in ["Records (2)", "Lokalisierung (1)", "Einträge (1)"] {
         assert!(harness.query_by_label(label).is_some(), "segment {label}");
     }
     assert!(
@@ -342,7 +342,7 @@ fn a_search_leaves_the_key_to_the_user_and_offers_the_dialog() -> TestResult {
 fn a_source_without_a_hit_says_so() -> TestResult {
     let (_dir, mut harness) = searched(Language::BritishEnglish, "alpha")?;
 
-    harness.get_by_label("Entries 0").click();
+    harness.get_by_label("Entries (0)").click();
     harness.run_steps(3);
     assert_eq!(
         harness.state().content_search().shown(),

@@ -5,6 +5,7 @@ use egui::{Label, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use p4kx_assembly::BodyVariant;
 
 use super::search::eyebrow;
+use super::segments;
 use super::{Dialog, Requests};
 use crate::theme::character_metrics::CHARACTER_EXPRESSION_ROWS;
 use crate::theme::desktop::{
@@ -17,7 +18,6 @@ use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::slider::{Steps, slider};
-use crate::widgets::tab;
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::toggle::{checkbox, radio};
 use crate::{CharacterText as T, CharactersTab, ChooserKind, Model, Texts};
@@ -108,7 +108,7 @@ fn body(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
     let locked = tab.head().is_some();
     let clicked = ui
         .add_enabled_ui(!locked, |ui| {
-            ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner
+            segments::choice(ui, texts, T::BodyHeading, &labels, active)
         })
         .inner;
     if locked {

@@ -5,7 +5,7 @@
 //! `docs/design/p4kx-desktop-spec.json`.
 
 use super::desktop::{
-    BUTTON_HEIGHT, BUTTON_XS_HEIGHT, PREVIEW_HEIGHT, ROW_HEIGHT, SCROLLBAR, SEGMENT_HEIGHT,
+    BUTTON_HEIGHT, BUTTON_XS_HEIGHT, PREVIEW_HEIGHT, QUICK_FILTER_HEIGHT, ROW_HEIGHT, SCROLLBAR,
     SIDEBAR_WIDTH, TOOLBAR_PADDING,
 };
 use super::tokens::{SPACE_1, SPACE_2};
@@ -31,7 +31,7 @@ pub const PANEL_INSET: f32 = SPACE_1;
 /// and one row, both frame hairlines and both panel insets.
 pub const BROWSE_LIST_MIN_HEIGHT: f32 = 2.0f32.mul_add(
     ROW_HEIGHT + 1.0 + PANEL_INSET,
-    2.0f32.mul_add(BUTTON_HEIGHT, 4.0 * TOOLBAR_PADDING) + SEGMENT_HEIGHT,
+    2.0f32.mul_add(BUTTON_HEIGHT, 4.0 * TOOLBAR_PADDING) + QUICK_FILTER_HEIGHT,
 );
 /// The height a second row of actions adds to a toolbar, reserved only while the actions wrap.
 pub const WRAPPED_ACTIONS_HEIGHT: f32 = TOOLBAR_PADDING + BUTTON_HEIGHT;

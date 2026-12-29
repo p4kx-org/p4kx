@@ -6,7 +6,6 @@
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use flieder_egui::Density;
-use p4kx_gui::theme::desktop::SEGMENT_HEIGHT;
 use p4kx_gui::theme::window_metrics::{
     SIDEBAR_RAIL_WIDTH, WORK_MIN_HEIGHT, WORK_MIN_WIDTH, WRAPPED_ACTIONS_HEIGHT,
 };
@@ -54,7 +53,7 @@ fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> Tes
     };
 
     let density = Density::Comfortable;
-    let flieder = WORK_MIN_HEIGHT + density.gap() + (density.target() - SEGMENT_HEIGHT);
+    let flieder = WORK_MIN_HEIGHT + density.gap();
     for (accent, base) in [(Accent::Flieder, flieder), (Accent::Krt, WORK_MIN_HEIGHT)] {
         harness.state_mut().set_appearance(Appearance {
             accent,

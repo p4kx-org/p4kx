@@ -160,7 +160,7 @@ fn a_picked_movie_is_drawn_off_the_ui_thread_with_its_contents() -> TestResult {
         "two shapes and the external bitmap"
     );
     assert!(
-        window.harness.query_by_label("Contents 3").is_some(),
+        window.harness.query_by_label("Contents (3)").is_some(),
         "the contents tab counts its rows"
     );
     assert!(
@@ -199,7 +199,7 @@ fn what_the_picture_leaves_out_is_reported_like_the_cli_does() -> TestResult {
     );
     window
         .harness
-        .get_by_role_and_label(Role::Button, &format!("Left out {count}"))
+        .get_by_role_and_label(Role::RadioButton, &format!("Left out ({count})"))
         .click();
     window.harness.run_steps(3);
     assert_eq!(
@@ -337,7 +337,7 @@ fn the_size_and_the_background_redraw_the_picture() -> TestResult {
 
     window
         .harness
-        .get_by_role_and_label(Role::Button, "1024 px wide")
+        .get_by_role_and_label(Role::RadioButton, "1024 px wide")
         .click();
     wait_until(&mut window.harness, |model| {
         drawn(model)
@@ -366,7 +366,7 @@ fn the_size_and_the_background_redraw_the_picture() -> TestResult {
 
     window
         .harness
-        .get_by_role_and_label(Role::Button, "Black")
+        .get_by_role_and_label(Role::RadioButton, "Black")
         .click();
     wait_until(&mut window.harness, |model| {
         drawn(model) && pixel(model, 800, 100) == Some([0, 0, 0, 255])
@@ -382,10 +382,10 @@ fn the_labels_are_german_in_the_german_window() -> TestResult {
     assert!(
         window
             .harness
-            .query_by_role_and_label(Role::Button, "Bühne")
+            .query_by_role_and_label(Role::RadioButton, "Bühne")
             .is_some()
     );
-    for label in ["Schwarz", "Inhalt 3", "Ausgelassen 2"] {
+    for label in ["Schwarz", "Inhalt (3)", "Ausgelassen (2)"] {
         assert!(window.harness.query_by_label(label).is_some(), "{label}");
     }
     assert!(

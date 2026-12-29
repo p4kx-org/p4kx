@@ -3,14 +3,26 @@
 
 use egui::Style;
 use flieder_egui::appearance::{apply, colour};
-use flieder_egui::design::{Mode, Palette, Rgb};
+use flieder_egui::design::{Capabilities, Mode, Palette, Rgb};
 
 /// Desktop capabilities and overrides for the current paint pass.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Platform {
-    pub(crate) touch: bool,
+    pub(crate) capabilities: Option<Capabilities>,
     pub(crate) reduced: bool,
     pub(crate) colours: Option<ForcedColours>,
+}
+
+impl Platform {
+    pub(super) fn devices(self, ui: &egui::Ui) -> Capabilities {
+        self.capabilities.unwrap_or_else(|| {
+            if ui.input(egui::InputState::has_touch_screen) {
+                Capabilities::Touch
+            } else {
+                Capabilities::Precise
+            }
+        })
+    }
 }
 
 /// Pairs supplied by a platform contrast theme.
@@ -106,7 +118,7 @@ mod tests {
             );
         for (window, text) in [(Rgb::WHITE, Rgb::BLACK), (Rgb::BLACK, Rgb::WHITE)] {
             *harness.state_mut() = Platform {
-                touch: true,
+                capabilities: Some(flieder_egui::design::Capabilities::Hybrid),
                 reduced: true,
                 colours: Some(ForcedColours {
                     window,

@@ -224,10 +224,20 @@ fn the_smallest_window_keeps_the_regions_apart() -> TestResult {
             canvas.height() >= 90.0,
             "the view keeps a usable height: {canvas:?}"
         );
+        let (colours, textures) = match language {
+            Language::BritishEnglish => ("Colours", "Textures"),
+            Language::German => ("Farben", "Texturen"),
+        };
+        let segment = |label| rect_of(&window.harness, Role::RadioButton, label);
+        assert_eq!(
+            segment(colours).right(),
+            segment(textures).left(),
+            "adjacent material options"
+        );
         let regions = [
             ("view", canvas),
             ("export", rect_of(&window.harness, Role::Button, export)),
-            ("body", rect_of(&window.harness, Role::Button, male)),
+            ("body", rect_of(&window.harness, Role::RadioButton, male)),
         ];
         for (at, (first, a)) in regions.iter().enumerate() {
             for (second, b) in regions.iter().skip(at + 1) {
@@ -268,7 +278,7 @@ fn a_tall_narrow_window_keeps_the_choices_beside_the_view_under_the_toolbar() ->
         let canvas = window.harness.get_by_role(Role::Canvas).rect();
         let toolbar = rect_of(&window.harness, Role::Button, export);
         let report = window.harness.get_by_label(fits).rect();
-        let body = rect_of(&window.harness, Role::Button, male);
+        let body = rect_of(&window.harness, Role::RadioButton, male);
         assert!(toolbar.bottom() <= body.top(), "toolbar above the choices");
         assert!(body.right() <= canvas.left(), "the choices beside the view");
         assert!(canvas.bottom() <= report.top(), "the report below the view");

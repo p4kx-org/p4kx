@@ -16,7 +16,7 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::text::{hairline_below, line, paint_left, plain};
+use crate::widgets::text::{line, paint_left, plain};
 use crate::{Model, TagsStatus, TagsText, TagsView, Texts, format};
 
 /// What a copy button was asked to copy.
@@ -43,10 +43,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let cache = Cache::get(ui, model.texts());
     if matches!(model.tags().status(), TagsStatus::Ready(_)) {
         let labels = Cache::lock(&cache).labels();
-        let toolbar = frames::panel()
+        frames::panel()
             .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
             .show(ui, |ui| toolbar(ui, model, &labels));
-        hairline_below(ui, toolbar.response.rect);
     }
     let action = frames::panel()
         .show(ui, |ui| {

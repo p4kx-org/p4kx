@@ -15,7 +15,7 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::text::{hairline_below, plain};
+use crate::widgets::text::plain;
 use crate::{LocalizationStatus, LocalizationTable, LocalizationText, Model, Texts, format};
 
 /// Shows the localisation tab: the search and copy actions, then the table of keys and texts
@@ -36,10 +36,9 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         ui.ctx().request_repaint();
     }
     if matches!(model.localization().status(), LocalizationStatus::Ready(_)) {
-        let toolbar = frames::panel()
+        frames::panel()
             .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
             .show(ui, |ui| toolbar(ui, model));
-        hairline_below(ui, toolbar.response.rect);
     }
     let picked = frames::panel()
         .show(ui, |ui| {

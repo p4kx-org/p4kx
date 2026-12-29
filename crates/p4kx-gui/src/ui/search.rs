@@ -9,11 +9,13 @@ use crate::theme::desktop::{
     ICON, SEARCH_ICON_INSET, SEARCH_PADDING_LEFT, SEARCH_WIDTH, TOOLBAR_PADDING,
 };
 use crate::theme::ink;
-use crate::theme::tokens::{FS_2XS, FS_BODY, TOUCH_TARGET, TRACKING_OVERLINE, Weight, font};
+use crate::theme::tokens::{FS_2XS, TRACKING_OVERLINE, Weight};
 use crate::widgets::frames::px;
-use crate::widgets::text::{caps, hairline_below, plain};
-use crate::widgets::{field, indicator, tab};
+use crate::widgets::text::{caps, hairline_below};
+use crate::widgets::{field, indicator};
 use crate::{Model, Text};
+use flieder_egui::design::ControlRole;
+use flieder_egui::{Action, ControlLayout};
 
 /// The Filters the quick-filter chips apply.
 const QUICK_FILTERS: [&str; 5] = ["*.xml", "*.dds", "*.dcb", "Game2.dcb", "aurora"];
@@ -58,13 +60,17 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             }
             ui.horizontal_wrapped(|ui| {
                 ui.label(filters);
-                let active = QUICK_FILTERS.iter().position(|chip| text == *chip);
-                if let Some(index) = tab::segments(ui, &QUICK_FILTERS, active) {
-                    text = match (active == Some(index), QUICK_FILTERS.get(index)) {
-                        (false, Some(chip)) => (*chip).to_owned(),
-                        _ => String::new(),
-                    };
-                    changed = true;
+                for chip in QUICK_FILTERS {
+                    let active = text == chip;
+                    let action = Action::toggle(ui.make_persistent_id(chip), chip, active);
+                    if ui.add(action).clicked() {
+                        text = if active {
+                            String::new()
+                        } else {
+                            chip.to_owned()
+                        };
+                        changed = true;
+                    }
                 }
             });
         });
@@ -115,9 +121,14 @@ pub(super) fn field_response(
 fn edit(ui: &mut Ui, text: &mut String, hint: &str, label: Id, refused: bool) -> egui::Response {
     let bloom = field::bloom_slot(ui);
     let frame = field::frame_slot(ui);
+    let layout = ControlLayout::new(ui, ControlRole::Search);
     let edit = TextEdit::singleline(text)
-        .hint_text(plain(hint, FS_BODY, Weight::Regular).italics())
-        .font(font(FS_BODY, Weight::Regular))
+        .hint_text(
+            egui::RichText::new(hint)
+                .font(layout.font.clone())
+                .italics(),
+        )
+        .font(layout.font)
         .frame(Frame::NONE.inner_margin(Margin {
             left: px(SEARCH_PADDING_LEFT),
             right: px(TOOLBAR_PADDING),
@@ -126,7 +137,7 @@ fn edit(ui: &mut Ui, text: &mut String, hint: &str, label: Id, refused: bool) ->
         }))
         .min_size(vec2(
             SEARCH_WIDTH.min(ui.available_width()),
-            ink::target(TOUCH_TARGET),
+            layout.minimum.y,
         ))
         .desired_width(ui.available_width())
         .align(egui::Align2::LEFT_CENTER);

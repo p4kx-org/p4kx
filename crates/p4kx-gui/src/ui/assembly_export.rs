@@ -8,6 +8,7 @@ use p4kx_settings::ModelMaterials;
 
 use super::assembly_export_picks::picks;
 use super::extraction::{foot, group_label, path_field, refusal_notice};
+use super::segments;
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
@@ -16,7 +17,7 @@ use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
 use crate::widgets::text::plain;
-use crate::widgets::{tab, toggle};
+use crate::widgets::toggle;
 use crate::{
     ASSEMBLY_LODS, ASSEMBLY_MATERIALS, AssemblyExportForm, AssemblyExportSetup,
     AssemblyExportText as T, ExtractionText, MODEL_TEXTURE_MIPS, Model, PackageProblem, Text,
@@ -182,7 +183,7 @@ fn lod(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     group_label(ui, &texts.get(T::LodHeading));
     let labels = ASSEMBLY_LODS.map(|level| texts.format(T::Lod, &[("level", level.into())]));
     let active = ASSEMBLY_LODS.iter().position(|level| *level == setup.lod());
-    let clicked = ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner;
+    let clicked = segments::choice(ui, texts, T::LodHeading, &labels, active);
     if let Some(level) = clicked.and_then(|at| ASSEMBLY_LODS.get(at)) {
         setup.set_lod(*level);
     }
@@ -203,7 +204,7 @@ pub(super) fn form_choice(
     group_label(ui, &texts.get(T::FormHeading));
     let labels = [texts.get(T::FormGlb), texts.get(T::FormPackage)];
     let active = Some(usize::from(current == AssemblyExportForm::Package));
-    let clicked = ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner;
+    let clicked = segments::choice(ui, texts, T::FormHeading, &labels, active);
     match clicked {
         Some(0) => Some(AssemblyExportForm::Glb),
         Some(1) => Some(AssemblyExportForm::Package),
@@ -294,7 +295,7 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
         .position(|mip| *mip == setup.texture_mip());
     let chosen = ui
         .add_enabled_ui(mips, |ui| {
-            ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner
+            segments::choice(ui, texts, T::TextureMipHeading, &labels, active)
         })
         .inner;
     if let Some(mip) = chosen.and_then(|at| MODEL_TEXTURE_MIPS.get(at)) {
@@ -316,7 +317,7 @@ fn materials(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
         let skies = [None, Some("Stanton"), Some("Pyro"), Some("Nyx")];
         let labels = skies.map(|sky| sky.map_or_else(|| texts.get(T::Studio), str::to_owned));
         let active = skies.iter().position(|&sky| sky == setup.blender.system);
-        if let Some(index) = ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner
+        if let Some(index) = segments::choice(ui, texts, T::Sky, &labels, active)
             && let Some(sky) = skies.get(index)
         {
             setup.blender.system = *sky;

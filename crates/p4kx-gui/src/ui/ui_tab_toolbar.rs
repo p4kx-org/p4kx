@@ -6,22 +6,24 @@ use flieder_egui::i18n::FluentValue;
 
 use super::regions;
 use super::search::eyebrow;
+use super::segments;
 use super::source_origin;
 use super::ui_tab_variables;
 use super::{Dialog, Requests};
-use crate::theme::desktop::{SEGMENT_PADDING_X, SPINNER_INLINE, TOOLBAR_PADDING};
+use crate::theme::desktop::{SPINNER_INLINE, TOOLBAR_PADDING};
 use crate::theme::ink;
-use crate::theme::tokens::{FS_SM, FS_XS, Weight};
+use crate::theme::tokens::{FS_SM, Weight};
 use crate::theme::ui_metrics::UI_TOOLBAR_MAX_SHARE;
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::indicator;
-use crate::widgets::tab;
 use crate::widgets::text::{line, plain};
 use crate::widgets::tooltip;
 use crate::{
     Model, Texts, UiBackground, UiExport, UiExportStatus, UiExportSummary, UiFormat, UiMode,
     UiPower, UiSettings, UiSize, UiText, format,
 };
+use flieder_egui::ControlLayout;
+use flieder_egui::design::ControlRole;
 
 /// A labelled group of segments.
 struct Cluster {
@@ -47,12 +49,17 @@ impl Cluster {
         let label = line(ui, eyebrow(&texts.get(self.label)), f32::INFINITY)
             .size()
             .x;
+        let layout = ControlLayout::new(ui, ControlRole::TextSegment);
         let segments: f32 = self
             .items
             .iter()
             .map(|item| {
-                let name = plain(texts.get(*item), FS_XS, Weight::Bold);
-                2.0f32.mul_add(SEGMENT_PADDING_X, line(ui, name, f32::INFINITY).size().x)
+                let name = egui::RichText::new(texts.get(*item)).font(layout.font.clone());
+                let width = line(ui, name, f32::INFINITY).size().x;
+                2.0f32
+                    .mul_add(ui.spacing().button_padding.x, width)
+                    .ceil()
+                    .max(layout.minimum.x)
             })
             .sum();
         label + TOOLBAR_PADDING + segments
@@ -61,7 +68,7 @@ impl Cluster {
     fn show(&self, ui: &mut Ui, texts: &Texts) -> Option<usize> {
         let names: Vec<String> = self.items.iter().map(|item| texts.get(*item)).collect();
         ui.label(eyebrow(&texts.get(self.label)));
-        let clicked = tab::segments(ui, &names, Some(self.active));
+        let clicked = segments::choice(ui, texts, self.label, &names, Some(self.active));
         ui.add_space(TOOLBAR_PADDING);
         clicked
     }

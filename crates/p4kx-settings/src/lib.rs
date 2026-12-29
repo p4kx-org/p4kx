@@ -18,7 +18,7 @@ mod settings;
 mod ui_render;
 mod wine_locations;
 
-pub use appearance::{Accent, Appearance, DisplayMode};
+pub use appearance::{Accent, Appearance, ControlDensity, DisplayMode};
 pub use assembly_export::AssemblyExportSettings;
 pub use key_choice::{ChosenKey, KeyChoiceError, KeySource, choose_key};
 pub use key_store::{KEY_VARIABLE, KeyStore, KeyStoreError};

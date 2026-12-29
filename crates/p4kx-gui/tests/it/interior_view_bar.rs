@@ -56,6 +56,46 @@ fn hold_the_interior_stage(
 }
 
 #[test]
+fn the_lod_controls_follow_the_saved_size_at_desktop_scale() -> TestResult {
+    use p4kx_settings::{Appearance, ControlDensity};
+
+    let Some(mut window) = hull_window(Language::German, [2400.0, 1350.0])? else {
+        return Ok(());
+    };
+    let scale = 1.5;
+    window.harness.set_pixels_per_point(scale);
+    for (density, pixels, name) in [
+        (ControlDensity::Compact, 42.0, "detail-compact.png"),
+        (ControlDensity::Comfortable, 54.0, "detail-comfortable.png"),
+        (ControlDensity::Touch, 72.0, "detail-touch.png"),
+    ] {
+        window.harness.state_mut().set_appearance(Appearance {
+            density,
+            ..Appearance::default()
+        });
+        window.harness.run_steps(4);
+        rendered(&mut window, name)?;
+        let mut edge = None;
+        for digit in ["0", "1", "2", "3"] {
+            let item = window
+                .harness
+                .get_by_role_and_label(Role::RadioButton, digit);
+            let bounds = item.rect();
+            assert_eq!(
+                bounds.size() * scale,
+                egui::Vec2::splat(pixels),
+                "{density:?} {digit}"
+            );
+            if let Some(right) = edge {
+                assert_eq!(bounds.left(), right, "{density:?} {digit}");
+            }
+            edge = Some(bounds.right());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_building_state_shows_its_stage_and_stop_in_the_whole_width() -> TestResult {
     for (language, stage_text, stop, name) in [
         (

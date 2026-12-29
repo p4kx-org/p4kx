@@ -11,7 +11,6 @@ use crate::theme::assembly_metrics::ASSEMBLY_PANEL_MIN_HEIGHT;
 use crate::theme::character_metrics::CHARACTER_REPORT_HEIGHT;
 use crate::theme::desktop::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, TOOLBAR_PADDING};
 use crate::widgets::frames::{self, px};
-use crate::widgets::text::hairline_below;
 use crate::{CharacterText, EntityText, Model};
 
 /// Shows the Characters tab: the choices of the Character and its 3D view with the report of what
@@ -29,11 +28,13 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         model.start_characters(move || ctx.request_repaint());
     }
     tick(ui, model);
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| character_toolbar::show(ui, model));
-    hairline_below(ui, toolbar.response.rect);
-    side_by_side(ui, model, requests);
+    frames::panel().show(ui, |ui| {
+        ui.set_min_size(ui.available_size());
+        side_by_side(ui, model, requests);
+    });
     character_chooser::show(ui, model);
 }
 
@@ -53,7 +54,7 @@ fn tick(ui: &Ui, model: &mut Model) {
 
 fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     Panel::left("characters-choices")
-        .frame(frames::panel())
+        .frame(super::panes::INNER)
         .resizable(true)
         .default_size(SIDEBAR_WIDTH)
         .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
@@ -64,7 +65,7 @@ fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
                 .show(ui, |ui| character_choices::show(ui, model, requests));
         });
     Panel::bottom("characters-report")
-        .frame(frames::panel())
+        .frame(super::panes::INNER)
         .exact_size(CHARACTER_REPORT_HEIGHT)
         .show(ui, |ui| {
             ScrollArea::vertical()
@@ -72,7 +73,7 @@ fn side_by_side(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
                 .auto_shrink(false)
                 .show(ui, |ui| character_report::show(ui, model));
         });
-    frames::panel().show(ui, |ui| {
+    super::panes::INNER.show(ui, |ui| {
         ui.set_min_height(ASSEMBLY_PANEL_MIN_HEIGHT);
         character_view::show(ui, model);
     });

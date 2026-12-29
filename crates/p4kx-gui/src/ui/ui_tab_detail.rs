@@ -14,13 +14,13 @@ use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_REPORT_MAX_LINES as MAX_REPORT_LINES;
 use crate::widgets::frames::px;
-use crate::widgets::tab::{self, SegmentLabel};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{
     ContentRow, Fact, Model, Note, ReportLine, RowDetail, Texts, UiContents, UiDetail, UiReport,
     UiText, format,
 };
+use flieder_egui::segmented::{self, Kind, Segment};
 
 #[path = "ui_tab_omissions.rs"]
 mod omissions;
@@ -35,33 +35,35 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let count =
         |value: usize| format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language());
     let labels = [
-        SegmentLabel::new(
-            ui,
-            &texts.get(UiText::DetailContents),
-            Some(&count(contents.map_or(0, |c| c.rows().len()))),
+        (
+            UiDetail::Contents,
+            texts.get(UiText::DetailContents),
+            count(contents.map_or(0, |c| c.rows().len())),
         ),
-        SegmentLabel::new(
-            ui,
-            &texts.get(UiText::DetailReport),
-            Some(&count(report.map_or(0, UiReport::len))),
+        (
+            UiDetail::Report,
+            texts.get(UiText::DetailReport),
+            count(report.map_or(0, UiReport::len)),
         ),
     ];
-    let active = match tab.detail() {
-        UiDetail::Contents => 0,
-        UiDetail::Report => 1,
-    };
-    let clicked = ui
-        .horizontal(|ui| tab::counted_segments(ui, &labels, Some(active)))
-        .inner;
+    let options = labels
+        .each_ref()
+        .map(|(key, name, total)| Segment::new(*key, name).with_count(total));
+    let clicked = segmented::show(
+        ui,
+        ui.make_persistent_id("ui-details"),
+        &texts.get(UiText::DetailHeading),
+        Kind::Text,
+        tab.detail(),
+        &options,
+    );
     ui.add_space(SPACE_2);
     match tab.detail() {
         UiDetail::Contents => contents_body(ui, texts, contents),
         UiDetail::Report => report_body(ui, texts, report),
     }
-    match clicked {
-        Some(0) => model.ui_mut().set_detail(UiDetail::Contents),
-        Some(1) => model.ui_mut().set_detail(UiDetail::Report),
-        _ => {}
+    if let Some(detail) = clicked {
+        model.ui_mut().set_detail(detail);
     }
 }
 

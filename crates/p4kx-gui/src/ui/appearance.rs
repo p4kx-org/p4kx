@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use egui::{Id, Ui};
-use flieder_egui::design::{Message, Rgb, Theme};
-use flieder_egui::{Action, mode_picker, theme_picker};
+use flieder_egui::design::{DensityPreference, Message, Rgb, Theme};
+use flieder_egui::{Action, density_picker, mode_picker, theme_picker};
 
 use super::Requests;
-use crate::theme::{Design, Profile, desktop, ink};
+use crate::theme::{self, Design, Profile, ink};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
 use crate::{Model, Text, Texts};
@@ -35,12 +35,10 @@ pub(super) fn show(ui: &Ui, model: &mut Model, requests: &mut Requests) {
             Some(&texts.get(Text::CloseDialog)),
         );
         frames::scrolling_body(ui, "appearance-choices", |ui| {
-            ui.spacing_mut().interact_size.y = ink::target(desktop::SEGMENT_HEIGHT);
             choices(ui, texts, &mut profile);
         });
         frames::foot_rule(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = ink::target(desktop::BUTTON_HEIGHT);
             if ui
                 .add(Action::new(
                     Id::unique("reset-appearance"),
@@ -122,6 +120,25 @@ fn choices(ui: &mut Ui, texts: &Texts, profile: &mut Profile) {
     if let Design::Personal(theme) = &mut profile.design {
         accents(ui, texts, theme, &mut profile.custom);
     }
+    let automatic = texts.get(Text::DensityAutomatic);
+    let name = label(Message::Density);
+    ui.label(name);
+    if let Some(selected) = density_picker::show(
+        ui,
+        Id::unique("control-density"),
+        name,
+        profile.density,
+        theme::capabilities(ui.ctx()),
+        theme::DESKTOP_DENSITY,
+        |choice| match choice {
+            DensityPreference::Compact => label(Message::Compact),
+            DensityPreference::Comfortable => label(Message::Comfortable),
+            DensityPreference::Touch => label(Message::Touch),
+            _ => &automatic,
+        },
+    ) {
+        profile.density = selected;
+    }
     ui.checkbox(&mut profile.reduce_motion, label(Message::ReduceMotion));
 }
 
@@ -178,6 +195,38 @@ mod tests {
     }
 
     #[test]
+    fn compact_control_size_survives_profile_switches_until_reset() {
+        use flieder_egui::design::DensityPreference;
+
+        let mut harness = opened(Language::German, "Hilfe", "Darstellung");
+        harness.get_by_label("Kompakt").click_accesskit();
+        harness.run_steps(4);
+        for design in ["KRT", "Flieder"] {
+            harness.get_by_label(design).click_accesskit();
+            harness.run_steps(4);
+            assert_eq!(
+                harness.state().0.appearance.density,
+                DensityPreference::Compact
+            );
+            assert_eq!(
+                harness
+                    .ctx
+                    .style_of(harness.ctx.theme())
+                    .spacing
+                    .interact_size
+                    .y,
+                flieder_egui::Density::Compact.target()
+            );
+        }
+        harness.get_by_label("Zurücksetzen").click_accesskit();
+        harness.run_steps(4);
+        assert_eq!(
+            harness.state().0.appearance.density,
+            DensityPreference::Automatic
+        );
+    }
+
+    #[test]
     fn help_and_appearance_remain_reachable_after_zooming() {
         let mut harness = Harness::builder()
             .with_context_setup(theme::apply)
@@ -213,7 +262,7 @@ mod tests {
             .build_ui_state(
                 |ui, model: &mut Model| {
                     let platform = theme::Platform {
-                        touch: true,
+                        capabilities: Some(flieder_egui::design::Capabilities::Hybrid),
                         ..Default::default()
                     };
                     theme::paint(ui, model.appearance, platform, |ui, _| {
@@ -330,7 +379,7 @@ mod tests {
             "custom seed survives"
         );
         let reset = harness.get_by_label("Reset");
-        assert!(reset.rect().height() >= theme::desktop::BUTTON_HEIGHT);
+        assert_eq!(reset.rect().height(), theme::DESKTOP_DENSITY.target());
         reset.click_accesskit();
         harness.run_steps(3);
         assert_eq!(

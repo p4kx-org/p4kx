@@ -74,7 +74,7 @@ fn the_setup_offers_the_package_next_to_the_glb_file() -> TestResult {
 
     window
         .1
-        .get_by_role_and_label(Role::Button, "Blender package")
+        .get_by_role_and_label(Role::RadioButton, "Blender package")
         .click();
     window.1.run_steps(3);
 
@@ -116,7 +116,7 @@ fn the_german_setup_names_the_package() -> TestResult {
 
     window
         .1
-        .get_by_role_and_label(Role::Button, "Blender-Paket")
+        .get_by_role_and_label(Role::RadioButton, "Blender-Paket")
         .click();
     window.1.run_steps(3);
 

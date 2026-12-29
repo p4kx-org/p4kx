@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Margin, Panel, Ui};
+use egui::{Panel, Ui};
 
-use super::{RESIZE_GAP, preview, record_search, regions, search, table, wrapped_actions};
+use super::{panes, preview, record_search, regions, search, table, wrapped_actions};
 use crate::theme::desktop::{
-    BUTTON_HEIGHT, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, ROW_HEIGHT, SEGMENT_HEIGHT,
+    BUTTON_HEIGHT, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, QUICK_FILTER_HEIGHT, ROW_HEIGHT,
 };
 use crate::theme::ink;
 use crate::theme::model_metrics::{PREVIEW_MODEL_HEIGHT, PREVIEW_MODEL_MIN_HEIGHT};
@@ -25,7 +25,7 @@ pub(super) fn extra_height(ctx: &egui::Context) -> f32 {
     2.0f32.mul_add(
         extra(BUTTON_HEIGHT) + extra(ROW_HEIGHT),
         wrapped_actions::extra_height(ctx),
-    ) + extra(SEGMENT_HEIGHT)
+    ) + extra(QUICK_FILTER_HEIGHT)
         + gap
 }
 
@@ -67,13 +67,11 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         ("preview", PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT)
     };
     let list_least = BROWSE_LIST_MIN_HEIGHT + extra_height(ui.ctx());
-    let room = ui.available_height() - f32::from(RESIZE_GAP) - list_least;
+    let room = ui.available_height() - f32::from(panes::GAP_ABOVE.top) - list_least;
     let least = least.min(room.max(PREVIEW_MIN_HEIGHT));
     let preview = Panel::bottom(salt)
-        .frame(frames::panel().outer_margin(Margin {
-            top: RESIZE_GAP,
-            ..Margin::ZERO
-        }))
+        .frame(frames::panel().outer_margin(panes::GAP_ABOVE))
+        .show_separator_line(false)
         .resizable(true)
         .default_size(height)
         .size_range(least..=room.max(least))

@@ -18,15 +18,15 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 
-use flieder_egui::design::Rgb;
+use flieder_egui::design::{Capabilities, Rgb};
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
     GetSysColor, SYS_COLOR_INDEX,
 };
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_MAXIMUMTOUCHES, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
-    SystemParametersInfoW,
+    GetSystemMetrics, SM_MAXIMUMTOUCHES, SM_MOUSEPRESENT, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETHIGHCONTRAST, SystemParametersInfoW,
 };
 
 use crate::theme::{ForcedColours, Platform, ink};
@@ -34,7 +34,7 @@ use crate::theme::{ForcedColours, Platform, ink};
 /// Reads desktop preferences independently of the stored profile.
 pub(crate) fn platform() -> Platform {
     Platform {
-        touch: touch_capable(),
+        capabilities: Some(capabilities()),
         reduced: motion_disabled(),
         colours: forced().then(|| ForcedColours {
             window: system_colour(COLOR_WINDOW),
@@ -46,16 +46,23 @@ pub(crate) fn platform() -> Platform {
     }
 }
 
-/// Reads the simultaneous touch capacity.
+/// Reads the simultaneous pointing capabilities.
 ///
 /// # Safety
-/// The metric is a fixed index without pointer arguments.
+/// Each metric is a fixed index without pointer arguments.
 #[expect(
     clippy::undocumented_unsafe_blocks,
     reason = "documented in the Safety section"
 )]
-fn touch_capable() -> bool {
-    unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0 }
+fn capabilities() -> Capabilities {
+    let touch = unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0 };
+    let mouse = unsafe { GetSystemMetrics(SM_MOUSEPRESENT) != 0 };
+    match (touch, mouse) {
+        (true, true) => Capabilities::Hybrid,
+        (true, false) => Capabilities::Touch,
+        (false, true) => Capabilities::Precise,
+        (false, false) => Capabilities::Unknown,
+    }
 }
 
 /// Reads the client animation flag.

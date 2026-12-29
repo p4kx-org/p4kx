@@ -117,7 +117,7 @@ fn body(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> Option<Action> 
     let shown = session.shown();
     let mut action = None;
     ui.spacing_mut().scroll.bar_width = SCROLLBAR_THIN;
-    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.spacing_mut().item_spacing.y = ink::gap();
     ScrollArea::vertical()
         .id_salt("entities-loadout")
         .auto_shrink(false)

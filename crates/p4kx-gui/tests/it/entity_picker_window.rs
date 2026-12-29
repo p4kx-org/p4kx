@@ -84,7 +84,7 @@ fn the_search_matches_the_name_and_the_record_path_and_the_kinds_narrow_the_list
     harness.state_mut().entities_mut().set_query("");
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Weapons 4")
+        .get_by_role_and_label(Role::RadioButton, "Weapons (4)")
         .click();
     harness.run_steps(3);
     assert_eq!(

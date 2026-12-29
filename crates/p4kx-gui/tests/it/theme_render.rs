@@ -262,6 +262,7 @@ fn the_archive_and_table_use_the_chosen_palette_after_a_switch() -> TestResult {
             accent: Accent::Custom,
             custom: Some([seed.red, seed.green, seed.blue]),
             reduce_motion: true,
+            ..Appearance::default()
         });
         let name = format!("archive-{mode:?}.png");
         let snapshot = picture(&mut harness, &name)?;

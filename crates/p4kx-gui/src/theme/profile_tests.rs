@@ -64,9 +64,9 @@ fn the_selected_tab_stays_visible_when_the_label_widths_change() {
 }
 
 #[test]
-fn hovering_a_krt_filter_paints_the_count_in_strong_text() {
-    use crate::widgets::tab::{SegmentLabel, counted_segments};
+fn hovering_a_krt_filter_keeps_the_count_legible() {
     use egui_kittest::kittest::Queryable;
+    use flieder_egui::segmented::{self, Kind, Segment};
 
     let mut harness = Harness::builder()
         .with_context_setup(theme::apply)
@@ -77,22 +77,24 @@ fn hovering_a_krt_filter_paints_the_count_in_strong_text() {
                 ..Default::default()
             };
             theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
-                let item = SegmentLabel::new(ui, "Entities", Some("42"));
-                counted_segments(ui, &[item], None);
+                let item = Segment::new(1, "Entities").with_count("42");
+                let _ = segmented::show(ui, Id::unique("filter"), "Filter", Kind::Text, 0, &[item]);
             });
         });
     harness.run_steps(3);
-    harness.get_by_label("Entities 42").hover();
+    harness.get_by_label("Entities (42)").hover();
     harness.run_steps(2);
     let count = harness
         .output()
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(text) if text.galley.text() == "42" => Some(text.fallback_color),
+            egui::Shape::Text(text) if text.galley.text() == "Entities (42)" => {
+                Some(text.fallback_color)
+            }
             _ => None,
         });
-    assert_eq!(count, Some(palette::TEXT_STRONG));
+    assert_eq!(count, Some(palette::GRAY_1));
 }
 
 struct Settings {
