@@ -77,8 +77,7 @@ pub(super) fn show(
         row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, row_height(), total, |ui, range| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            scroll_region::rows(area, ui, row_height(), total, |ui, range| {
                 let mut cache = lock(&cache);
                 for position in range {
                     let row = Row {

@@ -187,8 +187,13 @@ pub(super) fn rails(ui: &Ui, rect: Rect, depth: usize) -> Rect {
     let chevron_left = f32::from(levels).mul_add(TREE_INDENT, rect.left() + TREE_PADDING_LEFT);
     Rect::from_min_size(
         pos2(chevron_left, rect.top()),
-        vec2(CHEVRON + TREE_GAP, row_height()),
+        vec2(ink::target(CHEVRON + TREE_GAP), row_height()),
     )
+}
+
+/// Centres the mark within the hit area, leaving a gap before the row label.
+pub(super) fn toggle_centre(cell: Rect) -> egui::Pos2 {
+    cell.center() - vec2(TREE_GAP / 2.0, 0.0)
 }
 
 /// Shows the chevron that expands or collapses the node called `name`; returns whether it was
@@ -210,7 +215,7 @@ pub(super) fn toggle(
         let label = texts.format(text, &[("name", name.to_owned().into())]);
         WidgetInfo::labeled(Role::Button, true, &label)
     });
-    let centre = pos2(rect.left() + CHEVRON / 2.0, rect.center().y);
+    let centre = toggle_centre(rect);
     chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));

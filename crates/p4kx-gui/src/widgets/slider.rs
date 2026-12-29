@@ -106,7 +106,9 @@ pub(crate) fn slider_if(
     let colour = dim(ink::accent().lerp_to_gamma(ink::accent_hover(), hover));
     ui.painter()
         .circle_filled(thumb.center(), SLIDER_HEIGHT / 2.0, colour);
-    if enabled && response.has_focus() {
+    if !enabled {
+        super::indicator::unavailable(ui, rect);
+    } else if response.has_focus() {
         focus_ring(ui, range, ink::accent(), FOCUS_OFFSET);
     }
     (response, chosen)

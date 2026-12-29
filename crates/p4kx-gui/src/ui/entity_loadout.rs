@@ -7,7 +7,7 @@ use egui::{
 
 use super::entity_loadout_head;
 use super::entity_status::{own_status, status_kinds};
-use super::tree::rails;
+use super::tree::{rails, toggle_centre};
 use crate::theme::desktop::{
     CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, SPINNER, TOGGLE_SIZE,
     row_height,
@@ -170,7 +170,10 @@ fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) 
     let excluded = row.change() == RowChange::Excluded;
     let box_rect = Rect::from_min_size(
         pos2(cell.right() + SPACE_2, rect.top()),
-        vec2(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE), row_height()),
+        vec2(
+            ink::target(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE)),
+            row_height(),
+        ),
     );
     let label = texts.format(
         EntityText::Include,
@@ -342,7 +345,7 @@ fn expander(
         let name = texts.format(text, &[("name", row.port().to_owned().into())]);
         WidgetInfo::labeled(Role::Button, true, &name)
     });
-    let centre = pos2(cell.left() + CHEVRON / 2.0, cell.center().y);
+    let centre = toggle_centre(cell);
     chevron(ui.painter(), centre, CHEVRON, open, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));

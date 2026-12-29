@@ -5,7 +5,6 @@ use egui::{Label, ScrollArea, Ui};
 use flieder_egui::i18n::FluentValue;
 
 use super::hex_view;
-use crate::theme::desktop::HEX_ROW_HEIGHT;
 use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::scroll_region::{self, Jump};
@@ -105,7 +104,7 @@ fn text_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents, jump: Optio
         .id_salt("preview-text")
         .auto_shrink(false);
     let id = ui.scope_id().with("preview-text");
-    let stride = HEX_ROW_HEIGHT + ui.spacing().item_spacing.y;
+    let stride = ui.text_style_height(&egui::TextStyle::Body);
     scroll_region::show(
         ui,
         (id, || texts.get(ScrollText::Text)),
@@ -116,8 +115,7 @@ fn text_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents, jump: Optio
                 Some(y) => area.vertical_scroll_offset(y),
                 None => area,
             };
-            area.show_rows(ui, HEX_ROW_HEIGHT, contents.line_count(), |ui, rows| {
-                ui.spacing_mut().item_spacing.y = 0.0;
+            scroll_region::rows(area, ui, stride, contents.line_count(), |ui, rows| {
                 for index in rows {
                     ui.add(Label::new(contents.line(index)).extend());
                 }

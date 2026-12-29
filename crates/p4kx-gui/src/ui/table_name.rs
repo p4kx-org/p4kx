@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Color32, Label, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Label, Rect, Role, Sense, Ui, WidgetInfo, vec2};
 
-use super::tree::rails;
+use super::tree::{rails, toggle_centre};
 use crate::theme::desktop::{CHEVRON, FOCUS_OFFSET, ROW_FONT};
 use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
@@ -84,7 +84,7 @@ fn toggle(ui: &Ui, texts: &Texts, browser: &Browser, id: u32, slot: Rect, name: 
         let label = texts.format(Text::Group(text), &[("name", name.to_owned().into())]);
         WidgetInfo::labeled(Role::Button, true, &label)
     });
-    let centre = pos2(slot.left() + CHEVRON / 2.0, slot.center().y);
+    let centre = toggle_centre(slot);
     chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));

@@ -32,10 +32,9 @@ pub(super) enum SavedAction {
 /// The most characters of a Query text a row shows.
 const SHOWN_TEXT: usize = 240;
 
-/// The laid-out names, texts and actions of the saved Queries, made again only when they, the
-/// language or the scale change, and with none saved the width.
+/// Labels and action widths for one saved query list and window style.
 struct Laid {
-    key: u64,
+    key: (u64, ink::LayoutKey),
     width: u32,
     title: String,
     none: Arc<Galley>,
@@ -82,8 +81,7 @@ pub(super) fn show(
         row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, row_height(), laid.rows.len(), |ui, range| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            scroll_region::rows(area, ui, row_height(), laid.rows.len(), |ui, range| {
                 for index in range {
                     if let Some(row) = laid.rows.get(index)
                         && let Some(done) = saved_row(ui, index, row, &laid)
@@ -157,7 +155,7 @@ fn saved_row(ui: &mut Ui, index: usize, row: &Row, laid: &Laid) -> Option<SavedA
 }
 
 fn laid(ui: &Ui, saved: &SavedQueries, texts: &Texts, key: u64) -> Arc<Laid> {
-    let key = key ^ u64::from(ui.ctx().pixels_per_point().to_bits());
+    let key = (key, ink::layout_key(ui));
     let wrap = if saved.is_empty() {
         ui.available_width().to_bits()
     } else {
@@ -227,4 +225,17 @@ fn elided(ui: &Ui, name: &str) -> Arc<Galley> {
     );
     job.wrap = TextWrapping::truncate_at_width(SAVED_NAME_MAX_WIDTH);
     ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+#[test]
+fn empty_message_tracks_the_current_contrast() {
+    let texts = Texts::new(crate::Language::BritishEnglish);
+    crate::theme::profile_tests::switch_contrast(|ui| {
+        let laid = laid(ui, &SavedQueries::default(), &texts, 0);
+        let galley = &laid.none;
+        assert_eq!(
+            galley.job.sections.first().map(|s| s.format.color),
+            Some(ink::muted())
+        );
+    });
 }

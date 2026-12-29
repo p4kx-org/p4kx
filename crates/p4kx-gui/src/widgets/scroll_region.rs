@@ -100,6 +100,21 @@ pub(crate) fn begin(ui: &Ui, (id, label): (Id, impl Fn() -> String), step: f32) 
     }
 }
 
+/// Uses the same row stride for virtualisation and painting.
+pub(crate) fn rows<R>(
+    area: ScrollArea,
+    ui: &mut Ui,
+    height: f32,
+    count: usize,
+    draw: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> ScrollAreaOutput<R> {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        area.show_rows(ui, height, count, draw)
+    })
+    .inner
+}
+
 /// Shows the scroll area that `show` makes of the one it is given as a focusable region: it takes
 /// the keyboard focus with Tab, shows the inner focus ring, and scrolls with the arrow keys by
 /// `step`, Page Up and Page Down by a page, Home and End to the ends.

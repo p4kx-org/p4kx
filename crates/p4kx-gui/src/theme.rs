@@ -41,7 +41,7 @@ mod localization_tests;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
-mod profile_tests;
+pub(crate) mod profile_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]

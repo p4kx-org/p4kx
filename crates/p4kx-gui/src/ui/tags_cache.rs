@@ -9,6 +9,7 @@ use egui::{Galley, Id, Ui};
 
 use super::search::eyebrow;
 use crate::theme::desktop::{TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
+use crate::theme::ink;
 use crate::theme::tokens::Weight;
 use crate::widgets::text::{caps, line};
 use crate::{TagsText, Texts};
@@ -20,7 +21,7 @@ pub(super) struct Laid {
     pub(super) galley: Arc<Galley>,
 }
 
-/// The texts of the Tags tab that only the language changes: the toolbar and the heads.
+/// The toolbar labels and column headings of the Tags tab.
 #[derive(Clone)]
 pub(super) struct Labels {
     pub(super) eyebrow: Laid,
@@ -74,11 +75,11 @@ pub(super) const HEADS: [TagsText; 3] = [
 ];
 
 impl Cache {
-    /// Returns the cache of the tab, made again unless it fits the language and the scale.
+    /// Returns the cache for the current language and layout.
     pub(super) fn get(ui: &Ui, texts: &Texts) -> Arc<Mutex<Self>> {
         let mut hasher = DefaultHasher::new();
         texts.language().hash(&mut hasher);
-        ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
+        ink::layout_key(ui).hash(&mut hasher);
         let key = hasher.finish();
         let id = *CACHE_ID;
         if let Some(cache) = ui.data(|data| data.get_temp::<Arc<Mutex<Self>>>(id))
@@ -162,4 +163,18 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
         copy_guid: Arc::from(texts.get(TagsText::CopyGuid)),
         heads,
     }
+}
+
+#[test]
+fn the_filter_label_tracks_the_current_contrast() {
+    let texts = Texts::new(crate::Language::BritishEnglish);
+    crate::theme::profile_tests::switch_contrast(|ui| {
+        let cache = Cache::get(ui, &texts);
+        let labels = Cache::lock(&cache).labels();
+        let galley = &labels.eyebrow.galley;
+        assert_eq!(
+            galley.job.sections.first().map(|s| s.format.color),
+            Some(ink::muted())
+        );
+    });
 }

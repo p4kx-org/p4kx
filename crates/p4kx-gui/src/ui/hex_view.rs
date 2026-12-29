@@ -26,15 +26,20 @@ pub(super) fn hex_rows(ui: &mut Ui, texts: &Texts, contents: &PreviewContents) {
     scroll_region::show(
         ui,
         (id, || texts.get(ScrollText::Hex)),
-        HEX_ROW_HEIGHT + ui.spacing().item_spacing.y,
+        HEX_ROW_HEIGHT,
         area,
         |area, ui| {
-            area.show_rows(ui, HEX_ROW_HEIGHT, contents.hex_row_count(), |ui, rows| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for index in rows {
-                    hex_row(ui, contents, index, &glyphs);
-                }
-            })
+            scroll_region::rows(
+                area,
+                ui,
+                HEX_ROW_HEIGHT,
+                contents.hex_row_count(),
+                |ui, rows| {
+                    for index in rows {
+                        hex_row(ui, contents, index, &glyphs);
+                    }
+                },
+            )
         },
     );
 }

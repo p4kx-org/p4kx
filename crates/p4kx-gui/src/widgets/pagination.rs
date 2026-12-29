@@ -89,6 +89,42 @@ pub(crate) fn pagination(
 /// The overlap of the two chevrons of the first and last page buttons, `margin-left: -6px`.
 const DOUBLE_OVERLAP: f32 = 6.0;
 
+#[test]
+fn disabled_pages_have_a_distinct_mark_in_both_contrast_modes() {
+    use crate::theme::{self, Profile};
+    use egui_kittest::Harness;
+    use flieder_egui::design::{Mode, Preference};
+
+    let mut harness = Harness::builder()
+        .with_context_setup(theme::apply)
+        .with_size([110.0, 70.0])
+        .build_ui_state(
+            |ui, state: &mut (Mode, bool)| {
+                let profile = Profile {
+                    mode: Preference::Fixed(state.0),
+                    ..Default::default()
+                };
+                theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
+                    page_button(ui, Step::First, "First page", state.1);
+                });
+            },
+            (Mode::Dark, true),
+        );
+    for mode in Mode::ALL {
+        let mut lines = |enabled| {
+            *harness.state_mut() = (mode, enabled);
+            harness.run_steps(3);
+            harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. }))
+                .count()
+        };
+        assert!(lines(false) > lines(true), "{mode:?}");
+    }
+}
+
 /// Returns the width of the icon of `step`: one chevron, or two overlapping ones.
 fn icon_width(step: Step) -> f32 {
     if matches!(step, Step::First | Step::Last) {
@@ -146,7 +182,9 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
         let second = pos2(icon.min.x + PAGE_CHEVRON - DOUBLE_OVERLAP, icon.min.y);
         chevron(ui, second, left, colour);
     }
-    if response.has_focus() {
+    if !enabled {
+        super::indicator::unavailable(ui, rect);
+    } else if response.has_focus() {
         focus_ring(ui, rect, ink::accent(), FOCUS_OFFSET);
     }
     response

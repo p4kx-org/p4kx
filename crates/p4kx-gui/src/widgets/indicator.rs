@@ -17,6 +17,19 @@ use crate::theme::{ink, logo};
 
 use super::text::{caps, line, paint_left};
 
+/// Marks an unavailable action without reducing contrast.
+pub(super) fn unavailable(ui: &Ui, rect: Rect) {
+    if ink::branded() || ink::palette().mode.is_contrast() {
+        let inset = rect.shrink(4.0);
+        ui.painter().extend(egui::Shape::dashed_line(
+            &[inset.left_top(), inset.right_top()],
+            Stroke::new(ink::edge(), ink::text()),
+            4.0,
+            3.0,
+        ));
+    }
+}
+
 fn motion_time(ui: &Ui) -> f64 {
     if ui.style().animation_time == 0.0 {
         return SPINNER_PERIOD / 2.0;

@@ -5,7 +5,7 @@ use egui::{Id, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
-use super::tree::rails;
+use super::tree::{rails, toggle_centre};
 use crate::theme::desktop::{
     CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, row_height,
 };
@@ -152,7 +152,7 @@ fn expander(ui: &Ui, texts: &Texts, (id, cell): (Id, Rect), expanded: bool, name
         let label = texts.format(text, &[("name", name.to_owned().into())]);
         WidgetInfo::labeled(Role::Button, true, &label)
     });
-    let centre = pos2(cell.left() + CHEVRON / 2.0, cell.center().y);
+    let centre = toggle_centre(cell);
     chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));

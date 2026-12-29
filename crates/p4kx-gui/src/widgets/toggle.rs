@@ -65,7 +65,7 @@ pub(crate) fn checkbox_if(ui: &mut Ui, checked: &mut bool, text: &str, enabled: 
         CornerRadius::same(CHECKBOX_RADIUS),
         response.has_focus(),
     );
-    paint_checkbox(ui, box_rect, check, response.hovered(), enabled);
+    paint_checkbox(ui, box_rect, check, enabled && response.hovered(), enabled);
     label(ui, rect, text, enabled);
     if response.clicked() {
         *checked = !*checked;
@@ -141,6 +141,7 @@ fn label(ui: &Ui, rect: Rect, text: &str, enabled: bool) {
     let colour = if enabled {
         ink::text()
     } else {
+        super::indicator::unavailable(ui, rect);
         ink::disabled(ink::text(), DISABLED_OPACITY)
     };
     paint_left(ui, text_rect, galley, colour);

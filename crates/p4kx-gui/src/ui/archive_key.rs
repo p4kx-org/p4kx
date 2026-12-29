@@ -50,14 +50,16 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
         frames::modal(frames::modal_id("archive-key-dialog"), Tone::Normal).show(ui.ctx(), |ui| {
             crate::widgets::placement::set_body_width(ui, frames::MODAL_BODY_WIDTH);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
-            let (entered, removed) = body(
-                ui,
-                texts,
-                &dialog,
-                (&mut text, &mut revealed),
-                (stored.as_deref(), first),
-                notices,
-            );
+            let (entered, removed) = frames::scrolling_body(ui, "archive-key-body", |ui| {
+                body(
+                    ui,
+                    texts,
+                    &dialog,
+                    (&mut text, &mut revealed),
+                    (stored.as_deref(), first),
+                    notices,
+                )
+            });
             let mut done = foot(ui, texts, ready);
             done.submit |= entered && ready;
             done.cancel |= closed;

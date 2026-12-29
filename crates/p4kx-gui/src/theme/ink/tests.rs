@@ -3,9 +3,9 @@
 
 use super::{
     Color32, Density, Mode, Palette, Rgb, Shadow, Theme, accent, accent_fill, bar, border, caption,
-    card, control, danger_hover, error, fill_highlight, glow, hover, info, muted, on_accent,
-    palette, panel, resolve, rgb, scoped, selected, status_fill, stripe, strong, success, text,
-    warning,
+    card, control, control_hover, danger_hover, error, fill_highlight, glow, hover, info, muted,
+    on_accent, palette, panel, resolve, rgb, scoped, selected, status_fill, stripe, strong,
+    success, text, warning,
 };
 use crate::theme::{desktop, tokens};
 
@@ -35,6 +35,7 @@ fn brand_contrast_survives_custom_surfaces() {
     for mode in Mode::ALL {
         scoped(Palette::brand(mode), true, Density::Comfortable, || {
             check_status(mode);
+            assert_readable(strong(), control_hover(), mode);
             for surface in [
                 bar(),
                 card(),
@@ -69,6 +70,7 @@ fn custom_paint_preserves_contrast_and_restores_the_parent_palette() {
             assert_eq!(resolved.validate(), Ok(()), "{theme:?} {mode:?}");
             scoped(resolved, false, Density::Comfortable, || {
                 check_status(mode);
+                assert_readable(strong(), control_hover(), mode);
                 for surface in [
                     bar(),
                     card(),
