@@ -330,8 +330,9 @@ including custom widgets and variants with a single consumer. Document the exten
 Use [the window review](docs/development.md#window-review) to check the integration boundary.
 
 Follow the [desktop profiles](docs/design/theme-profiles.md) and
-[ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md). Preserve the dark orange
-default, logo and desktop geometry. All profiles use Noto Sans Regular and SemiBold
+[ADR-0421](docs/adr/0421-desktop-profiles-and-shared-components.md). Keep Flieder Dark as the default
+and KRT as the dark orange option under [ADR-0422](docs/adr/0422-flieder-dark-and-krt.md).
+Preserve the logo and adapt desktop geometry to the input density. All profiles use Noto Sans Regular and SemiBold
 through the `noto-sans` feature. Keep
 `p4kx_gui::theme`, the desktop specification and fixtures in sync. Verify visual changes with
 renders at minimum and default sizes and attach screenshots. For adapter changes run the

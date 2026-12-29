@@ -12,7 +12,7 @@ use p4kx_search::{Excerpt, Source, display_text};
 
 use crate::texts::language_name;
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{Weight, font};
@@ -74,11 +74,10 @@ pub(super) fn show(
         (ui.scope_id().with("content-search-region"), || {
             texts.get(ScrollText::Hits)
         }),
-        ROW_HEIGHT,
+        row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, ROW_HEIGHT, total, |ui, range| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            scroll_region::rows(area, ui, row_height(), total, |ui, range| {
                 let mut cache = lock(&cache);
                 for position in range {
                     let row = Row {
@@ -161,7 +160,7 @@ fn heads(ui: &Ui, texts: &Texts, source: Source, width: f32) -> [(Arc<str>, Arc<
             ContentSearchText::ColumnLine,
         ),
     };
-    let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, ROW_HEIGHT));
+    let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, row_height()));
     [(0, first), (1, second), (2, ContentSearchText::ColumnText)].map(|(index, text)| {
         let name = texts.get(text);
         let column = column_rect(row, widths(width), index);
@@ -189,7 +188,8 @@ fn widths(available: f32) -> [f32; 2] {
 }
 
 fn head(ui: &mut Ui, heads: &[(Arc<str>, Arc<Galley>); 3], widths: [f32; 2]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
@@ -268,7 +268,7 @@ fn laid<'a>(
         cache.row_width = width;
         cache.rows.fill_with(|| None);
     }
-    let row_rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, ROW_HEIGHT));
+    let row_rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, row_height()));
     let widths: [f32; 3] =
         std::array::from_fn(|index| column_rect(row_rect, row.widths, index).width());
     let slot = cache.rows.get_mut(row.position)?;
@@ -295,7 +295,7 @@ fn lay_cells(ui: &Ui, cells: &Cells<'_>, widths: [f32; 3], weight: Weight) -> [A
 
 fn show_row(ui: &mut Ui, (texts, result, source): Hit<'_>, laid: &Laid, row: &Row) -> (bool, bool) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let state = RowState::of(row.active, false, row.hovered);
     paint_table_row(ui.painter(), rect, state, row.position % 2 == 1);
     paint_divider(ui.painter(), rect);

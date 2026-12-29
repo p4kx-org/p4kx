@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! The main tabs at the default window size, 1280 by 800, drawn by wgpu and rendered headless by
-//! `egui_kittest`, with the zebra stripe of the tables and the fill of the comparison tiles
-//! checked in the picture.
-//!
-//! The tests need a graphics adapter, a software one is enough, and return early without one.
-//! `P4KX_RENDER_DIR` names a folder the rendered windows are written to as PNG files.
+//! Render the desktop profiles and main tabs on a graphics adapter when available.
+//! Set `P4KX_RENDER_DIR` to save the resulting PNG files.
 
 use crate::rendering::{pixel, pixels, render_state};
 use crate::waiting::RunQuiet;
@@ -24,8 +20,15 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::WgpuTestRenderer;
 use p4kx_channels::SearchPaths;
 use p4kx_gui::{ChannelList, ComparisonSide, ComparisonStatus, Language, Model, WorkTab, ui};
-use p4kx_settings::ManualChannels;
+use p4kx_settings::{Accent, Appearance, ManualChannels};
 use tempfile::TempDir;
+
+fn krt() -> Appearance {
+    Appearance {
+        accent: Accent::Krt,
+        ..Appearance::default()
+    }
+}
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -130,7 +133,7 @@ fn opened(
 
 #[test]
 fn appearance_changes_the_running_window_in_both_languages() -> TestResult {
-    use flieder_egui::design::{Message, Mode, Preference, Theme};
+    use flieder_egui::design::Message;
 
     for ((language, suffix), (help, size, scale)) in LANGUAGES.into_iter().zip([
         ("Help", [1280.0, 800.0], 1.0),
@@ -156,31 +159,84 @@ fn appearance_changes_the_running_window_in_both_languages() -> TestResult {
         harness.run_steps(3);
         harness.get_by_label(label(Message::Mode)).click();
         harness.run_steps(4);
-        for (mode, theme) in Mode::ALL.into_iter().zip(Theme::BUILT_INS) {
-            for key in [
-                Message::for_preference(Preference::Fixed(mode)),
-                theme.label(),
-            ] {
-                harness.get_by_label(label(key)).click_accesskit();
-                harness.run_steps(3);
-            }
-            let name = format!("appearance-{suffix}-{mode:?}.png");
-            let snapshot = picture(&mut harness, &name)?;
-            let visuals = &harness.ctx.style_of(harness.ctx.theme()).visuals;
-            assert_eq!(visuals.dark_mode, mode.is_dark(), "{name}");
-            let [r, g, b, _] = visuals.window_fill.to_array();
+        branded_pictures(&mut harness, language, suffix)?;
+        personal_pictures(&mut harness, language, suffix)?;
+    }
+    Ok(())
+}
+
+fn branded_pictures(
+    harness: &mut Harness<'_, Model>,
+    language: Language,
+    suffix: &str,
+) -> TestResult {
+    use flieder_egui::design::{Message, Mode, Preference};
+
+    let label = |key: Message| key.resolve(language.tag(), None);
+    for mode in Mode::ALL {
+        let key = Message::for_preference(Preference::Fixed(mode));
+        harness.get_by_label(label(key)).click_accesskit();
+        let name = format!("appearance-{suffix}-{mode:?}.png");
+        let snapshot = picture(harness, &name)?;
+        let colours = flieder_egui::design::Palette::brand(mode);
+        for rgb in [colours.panel, colours.control, colours.accent] {
             assert!(
-                snapshot.data.as_chunks::<4>().0.contains(&[r, g, b, 255]),
-                "panel {name}"
+                snapshot
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .contains(&[rgb.red, rgb.green, rgb.blue, 255]),
+                "{name} {rgb:?}"
             );
-            if mode != Mode::Dark {
-                let profile = theme.profile(flieder_egui::Density::Comfortable);
-                assert_eq!(
-                    visuals.hyperlink_color,
-                    flieder_egui::appearance::colour(profile.palette(mode).accent),
-                    "accent {name}"
-                );
-            }
+        }
+    }
+    harness.get_by_label("KRT").click_accesskit();
+    let krt = picture(harness, &format!("appearance-krt-{suffix}.png"))?;
+    assert!(
+        krt.data
+            .as_chunks::<4>()
+            .0
+            .contains(&[0x1A, 0x1E, 0x24, 255]),
+        "KRT panel {suffix}"
+    );
+    Ok(())
+}
+
+fn personal_pictures(
+    harness: &mut Harness<'_, Model>,
+    language: Language,
+    suffix: &str,
+) -> TestResult {
+    use flieder_egui::design::{Message, Mode, Preference, Theme};
+
+    let label = |key: Message| key.resolve(language.tag(), None);
+    let personal = harness.state().texts().get(p4kx_gui::Text::DesignPersonal);
+    harness.get_by_label(personal.as_str()).click_accesskit();
+    harness.run_steps(3);
+    for (mode, theme) in Mode::ALL.into_iter().zip(Theme::BUILT_INS) {
+        for key in [
+            Message::for_preference(Preference::Fixed(mode)),
+            theme.label(),
+        ] {
+            harness.get_by_label(label(key)).click_accesskit();
+            harness.run_steps(3);
+        }
+        let name = format!("personal-{suffix}-{mode:?}.png");
+        let snapshot = picture(harness, &name)?;
+        let visuals = &harness.ctx.style_of(harness.ctx.theme()).visuals;
+        assert_eq!(visuals.dark_mode, mode.is_dark(), "{name}");
+        let [r, g, b, _] = visuals.window_fill.to_array();
+        assert!(
+            snapshot.data.as_chunks::<4>().0.contains(&[r, g, b, 255]),
+            "panel {name}"
+        );
+        if mode != Mode::Dark {
+            let profile = theme.profile(flieder_egui::Density::Comfortable);
+            assert_eq!(
+                visuals.hyperlink_color,
+                flieder_egui::appearance::colour(profile.palette(mode).accent),
+                "accent {name}"
+            );
         }
     }
     Ok(())
@@ -189,7 +245,7 @@ fn appearance_changes_the_running_window_in_both_languages() -> TestResult {
 #[test]
 fn the_archive_and_table_use_the_chosen_palette_after_a_switch() -> TestResult {
     use flieder_egui::design::{Mode, Palette, Rgb};
-    use p4kx_settings::{Accent, Appearance, DisplayMode};
+    use p4kx_settings::DisplayMode;
 
     let Some(renderer) = renderer() else {
         return Ok(());
@@ -233,6 +289,7 @@ fn the_browse_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
             return Ok(());
         };
         let (_dir, mut harness) = opened(language, renderer, WorkTab::Archive)?;
+        harness.state_mut().set_appearance(krt());
         let picture = picture(&mut harness, &format!("browse-{suffix}.png"))?;
         let head = harness
             .get_all_by_label(size)
@@ -277,6 +334,7 @@ fn the_sounds_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
         harness.state_mut().sounds_mut().show_entity_text();
         entity_sounds::select_trigger(&mut harness, 1)?;
         harness.run_steps(3);
+        harness.state_mut().set_appearance(krt());
         let picture = picture(&mut harness, &format!("sounds-{suffix}.png"))?;
         let head = harness
             .get_by_role_and_label(Role::ColumnHeader, "Soundbank")
@@ -297,6 +355,7 @@ fn the_comparison_tiles_use_their_own_surface_above_the_panel() -> TestResult {
         };
         let pair = comparing::pair()?;
         let mut model = Model::new(language);
+        model.set_appearance(krt());
         model.set_channels(ChannelList::new(
             SearchPaths {
                 default_library: Some(pair.dir.path().to_path_buf()),

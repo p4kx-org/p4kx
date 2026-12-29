@@ -10,7 +10,8 @@ pub use super::brand_metrics::{
     BRAND_GAP, BRAND_HEIGHT, BRAND_MARK, BRAND_PADDING_RIGHT, WORDMARK_SIZE,
 };
 pub use super::query_metrics::{
-    COMBOBOX_NOTICE_PADDING, COMPLETION_MAX_HEIGHT, SAVED_LIST_HEIGHT, SAVED_NAME_MAX_WIDTH,
+    COMBOBOX_NOTICE_PADDING, COMPLETION_MAX_HEIGHT, QUERY_COLUMN_MIN_WIDTH, QUERY_COLUMN_WIDTH,
+    SAVED_LIST_HEIGHT, SAVED_NAME_MAX_WIDTH,
 };
 pub use super::row_tints::{LIST_ROW_HOVER, TREE_ROW_HOVER, ZEBRA};
 use super::tokens::{
@@ -23,6 +24,11 @@ pub use super::tooltip_metrics::{
 
 /// The height of a data row in the table, the tree, the channel list and dropdowns.
 pub const ROW_HEIGHT: f32 = 36.0;
+
+/// One stride for painting, scrolling and hit testing a virtual data row.
+pub(crate) fn row_height() -> f32 {
+    super::ink::target(ROW_HEIGHT)
+}
 /// The horizontal padding of a table cell.
 pub const CELL_PADDING_X: f32 = 0.8 * REM;
 /// The font size of a data row, the `tree-cell` size.
@@ -384,11 +390,6 @@ pub const PAGE_BUTTON_PADDING_X: f32 = SPACE_2;
 pub const PAGE_STATUS_PADDING_X: f32 = 0.75 * REM;
 /// The opacity of a disabled page button.
 pub const PAGE_DISABLED_OPACITY: f32 = 0.4;
-
-/// The initial width of a column of the Query result.
-pub const QUERY_COLUMN_WIDTH: f32 = 200.0;
-/// The narrowest a column of the Query result gets.
-pub const QUERY_COLUMN_MIN_WIDTH: f32 = 80.0;
 
 /// The horizontal padding of a `.list-panel__footer`.
 pub const LIST_FOOTER_PADDING_X: f32 = SPACE_4;

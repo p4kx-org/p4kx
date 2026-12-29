@@ -169,7 +169,10 @@ fn adjust(
         step: step / span,
         page: 10.0 * step / span,
     };
-    let (rect, _) = ui.allocate_exact_size(vec2(reserved, SLIDER_HIT_HEIGHT), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(reserved, ink::target(SLIDER_HIT_HEIGHT)),
+        Sense::hover(),
+    );
     paint_left(ui, rect, galley, ink::text());
     let (_, chosen) = slider(
         ui,

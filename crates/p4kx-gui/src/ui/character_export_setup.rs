@@ -35,7 +35,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     let close_dialog = texts.get(crate::Text::CloseDialog);
     let id = frames::modal_id("character-export-setup");
     let shown = placement::hanging_modal(ui.ctx(), id, Tone::Normal).show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+        placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
         let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
         let room = placement::body_room(ui);
         let body = frames::scrolling_body_in(ui, ("character-export-body", room), |ui| {

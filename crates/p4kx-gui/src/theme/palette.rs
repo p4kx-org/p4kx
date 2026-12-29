@@ -7,7 +7,7 @@ use egui::Color32;
 
 /// `color-primary`, the house orange: the filled CTA, headings, links, focus and HUD brackets.
 pub const PRIMARY: Color32 = Color32::from_rgb(0xE7, 0x7E, 0x23);
-/// `color-white`: data readouts, selected-control text, text on danger and success fills.
+/// `color-white`: text on danger and success fills.
 pub const WHITE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 /// `color-bg-black`: the text on the orange CTA and on light fills, never a background.
 pub const BLACK: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
@@ -34,9 +34,9 @@ pub const SURFACE_INPUT: Color32 = Color32::from_rgb(0x14, 0x17, 0x1C);
 /// `color-control`: the resting fill of neutral controls.
 pub const CONTROL: Color32 = Color32::from_rgb(0x2F, 0x36, 0x40);
 /// `color-control-hover`: the hover fill of controls and segments.
-pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x35, 0x3C, 0x48);
+pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x45, 0x4E, 0x5A);
 /// `color-count-badge`: the fill of a title counter.
-pub const COUNT_BADGE: Color32 = Color32::from_rgb(0x2F, 0x39, 0x4C);
+pub const COUNT_BADGE: Color32 = Color32::from_rgb(0x3A, 0x42, 0x4D);
 /// `color-danger`: danger as a fill or border.
 pub const DANGER: Color32 = Color32::from_rgb(0xA3, 0x00, 0x0A);
 /// `color-success`: success as a fill or border.
@@ -48,11 +48,13 @@ pub const INFO: Color32 = Color32::from_rgb(0x35, 0x5D, 0xDC);
 /// `color-secondary`: the cross-squadron highlight.
 pub const SECONDARY: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x3F);
 /// `color-danger-text`: danger as text.
-pub const DANGER_TEXT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x70);
+pub const DANGER_TEXT: Color32 = Color32::from_rgb(0xEA, 0x8C, 0x8C);
 /// `color-info-text`: info as text.
-pub const INFO_TEXT: Color32 = Color32::from_rgb(0x8F, 0xB2, 0xF5);
+pub const INFO_TEXT: Color32 = Color32::from_rgb(0x7B, 0xAC, 0xE7);
 /// `color-success-text`: success as text.
-pub const SUCCESS_TEXT: Color32 = Color32::from_rgb(0x4C, 0xCB, 0x5C);
+pub const SUCCESS_TEXT: Color32 = Color32::from_rgb(0x63, 0xB9, 0x81);
+/// `color-text-strong` for selections and data readouts.
+pub const TEXT_STRONG: Color32 = Color32::from_rgb(0xEC, 0xEE, 0xF0);
 /// `color-title`: box titles and section headings.
 pub const TITLE: Color32 = Color32::from_rgb(0xC9, 0xCE, 0xD5);
 /// `color-gray-2-text`: muted text, hints, placeholders and inactive tabs.
@@ -68,7 +70,7 @@ pub const ACTION_EMPHASIS: Color32 = PRIMARY;
 /// `action-neutral`: the ghost border.
 pub const ACTION_NEUTRAL: Color32 = GRAY_2;
 /// `data-fg`: bright neutral data readouts.
-pub const DATA_FG: Color32 = WHITE;
+pub const DATA_FG: Color32 = TEXT_STRONG;
 /// `surface-canvas`, step 0 of the surface ladder: the page background.
 pub const SURFACE_CANVAS: Color32 = CANVAS;
 /// `surface-panel`, step 1: the work surface of toolbar, table and footer.
@@ -100,4 +102,4 @@ pub const CONTROL_SELECTED_BG: Color32 = Color32::from_rgba_unmultiplied_const(2
 /// `control-selected-border`: the border and underline of a selected segment.
 pub const CONTROL_SELECTED_BORDER: Color32 = PRIMARY;
 /// `control-selected-fg`: the text of a selected segment.
-pub const CONTROL_SELECTED_FG: Color32 = WHITE;
+pub const CONTROL_SELECTED_FG: Color32 = TEXT_STRONG;

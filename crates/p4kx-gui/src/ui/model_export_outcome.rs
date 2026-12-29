@@ -13,9 +13,8 @@ use super::model_export_animations as animations;
 use super::model_export_notes::{missing_textures, notes, number};
 use super::model_info_rows::file_name;
 use super::record_export_outcome::{list, outcome_window};
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::indicator;
@@ -143,32 +142,28 @@ fn running(
     };
     match progress.stage {
         ModelExportStage::Reading => {
-            ui.horizontal(|ui| {
-                indicator::spinner(ui, SPINNER_INLINE);
-                ui.label(texts.format(T::Reading, &[("name", name.to_owned().into())]));
-            });
+            indicator::waiting(
+                ui,
+                false,
+                &texts.format(T::Reading, &[("name", name.to_owned().into())]),
+            );
         }
         ModelExportStage::Writing => {
             let percent = (fraction * 100.0).floor();
-            ui.label(texts.format(
+            let label = texts.format(
                 T::Progress,
                 &[
                     ("done", format::size(progress.done, language).into()),
                     ("total", format::size(progress.total, language).into()),
                     ("percent", FluentValue::from(f64::from(percent))),
                 ],
-            ));
+            );
+            indicator::task(ui, &label, Some(fraction), cancelling);
         }
     }
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    indicator::progress(ui, fraction, cancelling, width);
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
@@ -187,7 +182,7 @@ fn summary_window(ui: &Ui, texts: &Texts, (run, summary): (u64, &ModelExportSumm
 
 /// The texts of one summary, formatted once per export and language.
 struct Laid {
-    key: (u64, Language),
+    key: (u64, Language, ink::LayoutKey),
     notes: Vec<(String, Color32)>,
     heading: String,
     chunks: Vec<String>,
@@ -199,8 +194,8 @@ struct Laid {
 
 impl Laid {
     fn get(ui: &Ui, texts: &Texts, (run, summary): (u64, &ModelExportSummary)) -> Arc<Self> {
-        let key = (run, texts.language());
-        let id = Id::unique(("p4kx-model-export-summary", ink::palette().mode));
+        let key = (run, texts.language(), ink::layout_key(ui));
+        let id = Id::unique("p4kx-model-export-summary");
         if let Some(cached) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && cached.key == key
         {
@@ -211,7 +206,11 @@ impl Laid {
         laid
     }
 
-    fn new(key: (u64, Language), texts: &Texts, summary: &ModelExportSummary) -> Self {
+    fn new(
+        key: (u64, Language, ink::LayoutKey),
+        texts: &Texts,
+        summary: &ModelExportSummary,
+    ) -> Self {
         let (animations_heading, animations) = animations::unread_lines(texts, summary);
         let (textures_heading, textures) = missing_textures(texts, summary);
         Self {

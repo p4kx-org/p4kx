@@ -17,6 +17,7 @@ fn colours() -> BTreeMap<String, Color32> {
     let mut map: BTreeMap<String, Color32> = [
         ("color-primary", p::PRIMARY),
         ("color-white", p::WHITE),
+        ("color-text-strong", p::TEXT_STRONG),
         ("color-bg-black", p::BLACK),
         ("color-canvas", p::CANVAS),
         ("brand-tile", p::BRAND_TILE),

@@ -67,7 +67,8 @@ pub(super) fn settle(ctx: &Context) {
 /// that row while a toolbar of the last frame wrapped its actions, otherwise nothing.
 pub(super) fn extra_height(ctx: &Context) -> f32 {
     if read(ctx).wrapped {
-        WRAPPED_ACTIONS_HEIGHT
+        let normal = crate::theme::desktop::BUTTON_HEIGHT;
+        WRAPPED_ACTIONS_HEIGHT + (crate::theme::ink::target(normal) - normal)
     } else {
         0.0
     }

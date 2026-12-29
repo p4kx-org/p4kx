@@ -14,8 +14,8 @@ use super::source_origin;
 use crate::theme::desktop::{
     CELL_PADDING_X, DETAIL_COLUMN_GAP, DETAIL_KEY_MIN_WIDTH, DETAIL_KEY_TRACKING, DETAIL_ROW_GAP,
     DETAIL_VALUE_SIZE, PANEL_TITLE_MARGIN_BOTTOM, PANEL_TITLE_MARGIN_TOP,
-    PANEL_TITLE_PADDING_BOTTOM, PANEL_TITLE_SIZE, ROW_FONT, ROW_HEIGHT, SPINNER_INLINE,
-    TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    PANEL_TITLE_PADDING_BOTTOM, PANEL_TITLE_SIZE, ROW_FONT, SPINNER_INLINE, TABLE_HEAD_SIZE,
+    TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, TRACKING_DISPLAY, Weight};
@@ -93,7 +93,7 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, tree: &RecordTree) {
             scroll_region::show(
                 ui,
                 (id, || texts.get(ScrollText::Summary)),
-                ROW_HEIGHT,
+                row_height(),
                 area,
                 |area, ui| area.show(ui, |ui| laid.show(ui, texts, summary.provenance().ok())),
             );
@@ -111,7 +111,7 @@ struct Key {
     generation: u64,
     language: Language,
     width: f32,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 type Labelled = (String, Arc<Galley>);
@@ -139,7 +139,7 @@ impl Laid {
             generation,
             language: texts.language(),
             width: ui.available_width(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         if let Some(laid) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && laid.key == key
@@ -259,7 +259,7 @@ impl Laid {
 
     fn table(&self, ui: &mut Ui, texts: &Texts, origins: Option<&DataForgeSummaryProvenance>) {
         let (head, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+            ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
         let painter = ui.painter();
         painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
         let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
@@ -267,7 +267,7 @@ impl Laid {
         cells(ui, texts, (2, 0), head, &self.head, None);
         for (index, row) in self.rows.iter().enumerate() {
             let (rect, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+                ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
             if ui.rect_contains_pointer(rect) {
                 ui.painter()
                     .rect_filled(rect, CornerRadius::ZERO, ink::control());

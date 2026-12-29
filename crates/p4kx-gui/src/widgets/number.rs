@@ -25,7 +25,7 @@ pub(crate) fn number_field(
         .scope(|ui| {
             let style = ui.style_mut();
             style.override_font_id = Some(font(FS_BODY, Weight::Regular));
-            style.spacing.interact_size = vec2(FIELD_WIDTH, TOUCH_TARGET);
+            style.spacing.interact_size = vec2(FIELD_WIDTH, ink::target(TOUCH_TARGET));
             style.spacing.button_padding = vec2(SPACE_3, 0.0);
             let widgets = &mut style.visuals.widgets;
             for (state, border) in [

@@ -104,14 +104,16 @@ fn viewport(
     (view, scene): (&mut AssemblyView, &Arc<AssemblyScene>),
 ) -> Option<Ask> {
     let camera = view.camera().cloned()?;
-    let bars = ASSEMBLY_BAR_ROWS * MODEL_BAR_HEIGHT;
+    let bars = ASSEMBLY_BAR_ROWS * ink::target(MODEL_BAR_HEIGHT);
     let reserve = MODEL_OVERLAY_GAP + bars;
     let bottom = ui.max_rect().bottom();
-    let status_rect = ui.max_rect().with_min_y(bottom - MODEL_BAR_HEIGHT);
+    let status_rect = ui
+        .max_rect()
+        .with_min_y(bottom - ink::target(MODEL_BAR_HEIGHT));
     let controls_rect = ui
         .max_rect()
         .with_min_y(bottom - bars)
-        .with_max_y(bottom - MODEL_BAR_HEIGHT);
+        .with_max_y(bottom - ink::target(MODEL_BAR_HEIGHT));
     let interior = view.interior();
     let describe = || {
         let (parts, triangles) = scene.drawn(interior);
@@ -153,7 +155,7 @@ struct FactsKey {
     serial: u64,
     interior: bool,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 fn facts(ui: &mut Ui, texts: &Texts, (scene, interior): (&AssemblyScene, bool)) {
@@ -162,7 +164,7 @@ fn facts(ui: &mut Ui, texts: &Texts, (scene, interior): (&AssemblyScene, bool)) 
         serial: scene.serial(),
         interior,
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     let cached = ui.data(|data| data.get_temp::<(FactsKey, Arc<FactsStrip>)>(id));
     let strip = match cached {

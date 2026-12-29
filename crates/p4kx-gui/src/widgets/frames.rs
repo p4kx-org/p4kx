@@ -100,7 +100,7 @@ pub(crate) fn inset() -> Frame {
 pub(crate) fn panel() -> Frame {
     Frame::NONE
         .fill(ink::panel())
-        .stroke(Stroke::new(1.0, ink::rule()))
+        .stroke(Stroke::new(ink::edge(), ink::rule()))
         .corner_radius(CORNER_BOX)
         .inner_margin(Margin::same(px(PANEL_INSET)))
 }
@@ -181,15 +181,25 @@ pub(super) fn modal_frame(tone: Tone) -> Frame {
     };
     Frame::NONE
         .fill(ink::panel())
-        .stroke(Stroke::new(1.0, ink::rule()))
-        .corner_radius(CORNER_BOX)
+        .stroke(Stroke::new(ink::edge(), ink::rule()))
+        .corner_radius(if ink::branded() {
+            crate::theme::tokens::CORNER_CONTROL
+        } else {
+            CORNER_BOX
+        })
         .shadow(glow)
         .inner_margin(margin(SPACE_4, MODAL_PADDING_Y))
 }
 
 /// Returns the title of a modal head in `tone`.
 pub(crate) fn modal_title(title: &str, tone: Tone) -> egui::RichText {
-    caps(title, TITLE_SIZE, Weight::Bold, TITLE_TRACKING).color(title_colour(tone))
+    if ink::branded() {
+        egui::RichText::new(title)
+            .heading()
+            .color(title_colour(tone))
+    } else {
+        caps(title, TITLE_SIZE, Weight::Bold, TITLE_TRACKING).color(title_colour(tone))
+    }
 }
 
 fn title_colour(tone: Tone) -> Color32 {
@@ -200,29 +210,25 @@ fn title_colour(tone: Tone) -> Color32 {
     }
 }
 
-/// Shows the head of a modal: the upper-case `title` over a hairline, with the close cross named
-/// `close` when given. A `labelled` head carries `title` as its accessible name; a window's head
-/// leaves that to the window. Returns whether the cross was clicked.
+/// Shows the dialog title and returns whether its close button was pressed.
+/// Set `labelled` when the surrounding window supplies no accessible name.
 pub(crate) fn head(
     ui: &mut Ui,
     (title, tone): (&str, Tone),
     labelled: bool,
     close: Option<&str>,
 ) -> bool {
-    let galley = super::text::line(ui, modal_title(title, tone), f32::INFINITY);
-    let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), BUTTON_XS_HEIGHT),
-        egui::Sense::hover(),
-    );
+    let target = ink::target(BUTTON_XS_HEIGHT);
+    let galley = super::text::line(ui, modal_title(title, tone), ui.available_width() - target);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), target), egui::Sense::hover());
     if labelled {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title));
     }
     super::text::paint_left(ui, rect, galley, title_colour(tone));
     let closed = close.is_some_and(|label| {
-        let cross = Rect::from_min_size(
-            pos2(rect.right() - BUTTON_XS_HEIGHT, rect.top()),
-            vec2(BUTTON_XS_HEIGHT, BUTTON_XS_HEIGHT),
-        );
+        let cross =
+            Rect::from_min_size(pos2(rect.right() - target, rect.top()), Vec2::splat(target));
         super::button::close_icon(ui, cross, label).clicked()
     });
     let y = rect.bottom() + SPACE_3;
@@ -259,15 +265,16 @@ pub(crate) fn foot_action(ui: &mut Ui, label: &str, kind: super::button::Kind) -
     .inner
 }
 
-/// Returns the height the body of a modal can take below what `ui` holds so far, so that the foot
-/// of the modal stays inside the window: what is left of the window after the head, the foot
-/// and the space around the modal.
+/// Reserves room for the header, footer and outer margins of the modal.
 pub(crate) fn modal_room(ui: &Ui) -> f32 {
     let above = ui.cursor().top() - ui.min_rect().top();
     4.0f32
         .mul_add(
             -SPACE_4,
-            ui.ctx().content_rect().height() - above - FOOT_HEIGHT,
+            ui.ctx().content_rect().height()
+                - above
+                - FOOT_HEIGHT
+                - (ink::target(BUTTON_HEIGHT) - BUTTON_HEIGHT),
         )
         .max(BUTTON_HEIGHT)
 }
@@ -303,9 +310,7 @@ pub(crate) fn modal(id: Id, tone: Tone) -> Modal {
         .backdrop_color(SCRIM)
 }
 
-/// Paints the top edge and the corner brackets of a modal at `rect` on its `layer`, and has the
-/// frame run again when the modal changed its size, because egui centres a modal from the size
-/// of the last frame.
+/// Recentres a resized modal and paints the decoration of its active profile.
 pub(crate) fn modal_decoration(ctx: &Context, layer: LayerId, rect: Rect, tone: Tone) {
     let size_id = layer.id.with("modal-size");
     let resized = ctx.data_mut(|data| {
@@ -315,6 +320,9 @@ pub(crate) fn modal_decoration(ctx: &Context, layer: LayerId, rect: Rect, tone: 
     });
     if resized {
         ctx.request_discard("modal resized");
+    }
+    if ink::branded() {
+        return;
     }
     let painter = ctx.layer_painter(layer);
     let accent = tone.accent();

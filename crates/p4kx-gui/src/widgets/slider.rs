@@ -59,7 +59,8 @@ pub(crate) fn slider_if(
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SLIDER_HIT_HEIGHT), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, ink::target(SLIDER_HIT_HEIGHT)), sense);
     let range = Rect::from_center_size(rect.center(), vec2(width, SLIDER_HEIGHT));
     let travel = range.shrink2(vec2(SLIDER_HEIGHT / 2.0, 0.0));
     let mut chosen = response
@@ -82,7 +83,7 @@ pub(crate) fn slider_if(
         if enabled {
             colour
         } else {
-            colour.gamma_multiply(DISABLED_OPACITY)
+            ink::disabled(colour, DISABLED_OPACITY)
         }
     };
     let bar = Rect::from_center_size(range.center(), vec2(width, PROGRESS_HEIGHT));
@@ -105,7 +106,9 @@ pub(crate) fn slider_if(
     let colour = dim(ink::accent().lerp_to_gamma(ink::accent_hover(), hover));
     ui.painter()
         .circle_filled(thumb.center(), SLIDER_HEIGHT / 2.0, colour);
-    if enabled && response.has_focus() {
+    if !enabled {
+        super::indicator::unavailable(ui, rect);
+    } else if response.has_focus() {
         focus_ring(ui, range, ink::accent(), FOCUS_OFFSET);
     }
     (response, chosen)

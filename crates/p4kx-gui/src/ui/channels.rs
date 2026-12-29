@@ -7,8 +7,8 @@ use egui::{Frame, Margin, Role, Sense, Ui, WidgetInfo, vec2};
 use p4kx_channels::Channel;
 
 use crate::theme::desktop::{
-    CHANNEL_GAP, ROW_HEIGHT, SECTION_TITLE_PADDING_BOTTOM, SECTION_TITLE_PADDING_TOP,
-    SIDEBAR_PADDING_X,
+    CHANNEL_GAP, SECTION_TITLE_PADDING_BOTTOM, SECTION_TITLE_PADDING_TOP, SIDEBAR_PADDING_X,
+    row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_2XS, FS_XS, TRACKING_DISPLAY, TRACKING_OVERLINE, Weight};
@@ -58,7 +58,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 
 fn show_row(ui: &mut Ui, texts: &Texts, channel: &Channel, current: Option<&Path>) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let active = current == Some(channel.archive());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, channel.name()));
     let state = RowState::of_list(active, response.hovered());

@@ -259,7 +259,7 @@ fn the_texts_of_a_screen_are_drawn_in_the_language_of_the_window() -> TestResult
         "German texts"
     );
     assert!(
-        window.harness.query_all_by_label("BILDSCHIRME").count() >= 1,
+        window.harness.query_all_by_label("Bildschirme").count() >= 1,
         "the German heading"
     );
     Ok(())

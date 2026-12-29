@@ -63,7 +63,9 @@ pub(super) fn tab_bar(
         .iter()
         .position(|(candidate, _)| *candidate == tab)
         .unwrap_or(0);
-    let bar = ui.max_rect().with_max_y(ui.max_rect().top() + TOUCH_TARGET);
+    let bar = ui
+        .max_rect()
+        .with_max_y(ui.max_rect().top() + crate::theme::ink::target(TOUCH_TARGET));
     let controls_id = Id::unique("p4kx-preview-controls");
     let reserved = ui
         .data(|data| data.get_temp::<f32>(controls_id))

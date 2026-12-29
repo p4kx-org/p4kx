@@ -1,7 +1,9 @@
 # P4KX · Desktop-Vorgaben des P4KX-Designs
 
-Diese Vorgaben beschreiben das dunkle P4KX-Profil mit orangefarbenem Akzent.
-Für weitere Modi gelten die [Darstellungsprofile](theme-profiles.md). Neue und geänderte
+P4KX startet mit **Flieder Dunkel**. Die [Darstellungsprofile](theme-profiles.md)
+legen die Farbrollen und Eingabegrößen für Flieder fest. Die folgenden Farbwerte,
+Effekte und kompakten Maße beschreiben das wählbare **KRT**-Profil.
+Fachliche Inhalte und Bedienabläufe gelten für alle Profile. Neue und geänderte
 UI-Bausteine werden gemäß [Integrationsvertrag](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx)
 zuerst in Flieder UI implementiert und geprüft, auch wenn nur P4KX sie verwendet.
 
@@ -109,7 +111,7 @@ sind keine neuen Farben.
 | Vertiefte Inhalte und Modellhintergrund | `surface-inset` | `#14171C` |
 | Zebra und Tabellen-Hover | `table-stripe-bg`, `table-row-hover` | `#1E2329`, `#272D35` |
 | Rahmen und Bedienelemente | `color-gray-3`, `control-border` | `#2A3038`, `#8F9399` |
-| Ruhende und berührte Bedienelemente | `control-bg`, `control-bg-hover` | `#2F3640`, `#353C48` |
+| Ruhende und berührte Bedienelemente | `control-bg`, `control-bg-hover` | `#2F3640`, `#454E5A` |
 | Text, gedämpfter Text und Flächentitel | `color-gray-1`, `color-gray-2-text`, `color-title` | `#D7DADE`, `#9AA1AB`, `#C9CED5` |
 
 Arbeitsflächen, Dialoge und Leerzustände haben `radius-box` (10 px).

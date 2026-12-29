@@ -15,8 +15,8 @@ use super::record_preview::{self, RecordStep};
 use super::record_value::{spoken_value, value_text};
 use super::table::head_fill;
 use crate::theme::desktop::{
-    CELL_PADDING_X, FOCUS_OFFSET, HAIRLINE, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE,
-    TABLE_HEAD_TRACKING, TREE_INDENT, TREE_RAIL_OFFSET,
+    CELL_PADDING_X, FOCUS_OFFSET, HAIRLINE, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    TREE_INDENT, TREE_RAIL_OFFSET, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
@@ -188,10 +188,10 @@ pub(super) fn show_list(
     scroll_region::show(
         ui,
         (id, || texts.get(list.scroll)),
-        ROW_HEIGHT,
+        row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, ROW_HEIGHT, list.lines.len(), |ui, range| {
+            area.show_rows(ui, row_height(), list.lines.len(), |ui, range| {
                 for index in range {
                     if let Some(field) = list.lines.get(index)
                         && let Some(followed) = row(ui, texts, &mut cache, (index, field), list)
@@ -212,7 +212,7 @@ fn column_width(rect: Rect) -> f32 {
 
 fn heads(ui: &mut Ui, cache: &LineCache) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &cache.head_names));
     head_fill(&ui.new_child(UiBuilder::new().max_rect(rect)), rect.left());
     let width = column_width(rect);
@@ -231,7 +231,7 @@ fn row(
     list: &List<'_>,
 ) -> Option<RecordStep> {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     let width = column_width(rect);
     let laid = cache.row(
         ui,

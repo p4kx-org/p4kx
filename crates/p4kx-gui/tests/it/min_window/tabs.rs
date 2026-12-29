@@ -5,10 +5,13 @@
 
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
+use flieder_egui::Density;
+use p4kx_gui::theme::desktop::SEGMENT_HEIGHT;
 use p4kx_gui::theme::window_metrics::{
     SIDEBAR_RAIL_WIDTH, WORK_MIN_HEIGHT, WORK_MIN_WIDTH, WRAPPED_ACTIONS_HEIGHT,
 };
 use p4kx_gui::{Language, WorkTab, ui};
+use p4kx_settings::{Accent, Appearance};
 
 use super::{MIN, every_size, opened, renderer};
 use crate::entity_picking::TestResult;
@@ -50,20 +53,29 @@ fn a_wrapped_german_toolbar_reserves_its_second_row_only_while_it_wraps() -> Tes
             .ok_or("no work room")
     };
 
-    harness.run_steps(4);
-    assert!(
-        (height(&harness)? - (WORK_MIN_HEIGHT + WRAPPED_ACTIONS_HEIGHT)).abs() < 0.5,
-        "the wrapped toolbar reserves its second row: {}",
-        height(&harness)?
-    );
+    let density = Density::Comfortable;
+    let flieder = WORK_MIN_HEIGHT + density.gap() + (density.target() - SEGMENT_HEIGHT);
+    for (accent, base) in [(Accent::Flieder, flieder), (Accent::Krt, WORK_MIN_HEIGHT)] {
+        harness.state_mut().set_appearance(Appearance {
+            accent,
+            ..Appearance::default()
+        });
+        harness.set_size(MIN.into());
+        harness.run_steps(4);
+        assert!(
+            (height(&harness)? - (base + WRAPPED_ACTIONS_HEIGHT)).abs() < 0.5,
+            "{accent:?} wrapped toolbar reserves its second row: {}",
+            height(&harness)?
+        );
 
-    harness.set_size(egui::vec2(1280.0, MIN[1]));
-    harness.run_steps(4);
-    assert!(
-        (height(&harness)? - WORK_MIN_HEIGHT).abs() < 0.5,
-        "the reserve is gone after widening the window: {}",
-        height(&harness)?
-    );
+        harness.set_size(egui::vec2(1280.0, MIN[1]));
+        harness.run_steps(4);
+        assert!(
+            (height(&harness)? - base).abs() < 0.5,
+            "{accent:?} drops the reserve after widening the window: {}",
+            height(&harness)?
+        );
+    }
     Ok(())
 }
 

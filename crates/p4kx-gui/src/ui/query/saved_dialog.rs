@@ -45,7 +45,7 @@ pub(in crate::ui) fn show(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     };
     let ready = matches!(note, NameNote::Free | NameNote::Replaces);
     let shown = frames::modal(frames::modal_id(id), tone).show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_BODY_WIDTH);
+        crate::widgets::placement::set_body_width(ui, frames::MODAL_BODY_WIDTH);
         let closed = frames::head(ui, (&title, tone), true, Some(&close_dialog));
         let submit = body(ui, texts, (name.as_mut(), note, first), question.as_deref());
         let pressed = foot(ui, texts, (action, ready), tone);
@@ -130,7 +130,7 @@ fn name_field(ui: &mut Ui, texts: &Texts, name: &mut String, first: bool) -> boo
         .hint_text(plain(texts.get(QueryText::NameHint), FS_BODY, Weight::Regular).italics())
         .font(font(FS_BODY, Weight::Regular))
         .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, TOUCH_TARGET))
+        .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
         .desired_width(ui.available_width())
         .align(Align2::LEFT_CENTER);
     let response = ui.add(edit).labelled_by(label.id);

@@ -13,8 +13,8 @@ use p4kx_comparison::{EntryChange, MAX_DIFF_LEN, MAX_DIFF_LINES};
 use super::comparison_summary::kind_look;
 use super::diff_rows::{self, Rows};
 use crate::theme::desktop::{
-    CELL_PADDING_X, PREVIEW_PADDING_X, PREVIEW_PATH_HEIGHT, ROW_HEIGHT, SPINNER_INLINE,
-    TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, PREVIEW_PADDING_X, PREVIEW_PATH_HEIGHT, SPINNER_INLINE, TABLE_HEAD_SIZE,
+    TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, Weight};
@@ -104,7 +104,7 @@ fn hunk_count(diff: &EntryDiff) -> usize {
 
 fn path_line(ui: &mut Ui, cache: &PaneTexts, diff: &EntryDiff) -> Option<Navigation> {
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), PREVIEW_PATH_HEIGHT),
+        vec2(ui.available_width(), ink::target(PREVIEW_PATH_HEIGHT)),
         Sense::hover(),
     );
     hairline_below(ui, rect);
@@ -194,7 +194,7 @@ fn body(ui: &mut Ui, texts: &Texts, cache: &PaneTexts, diff: &EntryDiff, scroll_
 
 fn heads(ui: &mut Ui, cache: &PaneTexts) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     let Some(heads) = &cache.heads else {
         return;
     };

@@ -10,8 +10,8 @@ use p4kx_comparison::Side;
 
 use super::status::build_label;
 use crate::theme::desktop::{
-    CELL_PADDING_X, COUNT_COLUMN, ROW_FONT, ROW_HEIGHT, SECTION_LIST_HEIGHT, TABLE_HEAD_SIZE,
-    TABLE_HEAD_TRACKING, TOOLBAR_PADDING,
+    CELL_PADDING_X, COUNT_COLUMN, ROW_FONT, SECTION_LIST_HEIGHT, TABLE_HEAD_SIZE,
+    TABLE_HEAD_TRACKING, TOOLBAR_PADDING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
@@ -70,7 +70,14 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
         },
     );
     Frame::NONE
-        .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
+        .inner_margin(Margin::symmetric(
+            px(TOOLBAR_PADDING),
+            if ink::branded() {
+                0
+            } else {
+                px(TOOLBAR_PADDING)
+            },
+        ))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
             let width = (2.0f32.mul_add(-TOOLBAR_PADDING, ui.available_width()) / 3.0).floor();
@@ -179,7 +186,7 @@ fn directories(ui: &mut Ui, summary: &SummaryTexts) {
     ScrollArea::vertical()
         .id_salt("comparison-directories")
         .max_height(SECTION_LIST_HEIGHT)
-        .show_rows(ui, ROW_HEIGHT, summary.directories.len(), |ui, rows| {
+        .show_rows(ui, row_height(), summary.directories.len(), |ui, rows| {
             for row in summary.directories.get(rows).unwrap_or_default() {
                 directory_row(ui, row, false);
             }
@@ -188,7 +195,7 @@ fn directories(ui: &mut Ui, summary: &SummaryTexts) {
 
 fn directory_row(ui: &mut Ui, cells: &[String; 4], head: bool) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     let role = if head { Role::RowHeader } else { Role::Row };
     response.widget_info(|| WidgetInfo::labeled(role, true, cells.join(" ")));
     if head {

@@ -19,6 +19,11 @@ pub(crate) fn focus_ring_square(ui: &Ui, rect: Rect, colour: Color32, offset: f3
 }
 
 pub(super) fn focus_ring_rounded(ui: &Ui, rect: Rect, colour: Color32, offset: f32, radius: u8) {
+    let offset = if crate::theme::ink::branded() && offset > 0.0 {
+        f32::from(flieder_egui::design::metrics::FOCUS_GAP)
+    } else {
+        offset
+    };
     ui.painter().rect_stroke(
         rect.expand(offset),
         CornerRadius::same(ring_radius(radius, offset)),
@@ -49,6 +54,7 @@ mod tests {
     use egui_kittest::kittest::Queryable;
 
     use super::ring_radius;
+    use crate::theme::Design;
     use crate::theme::desktop::{CHECKBOX_RADIUS, FOCUS_OFFSET, FOCUS_WIDTH};
     use crate::theme::ink;
     use crate::theme::tokens::RADIUS_CONTROL_POINTS;
@@ -96,11 +102,19 @@ mod tests {
         rings(&harness)
     }
 
-    fn blooms(show: impl FnMut(&mut egui::Ui) + 'static, label: &str) -> usize {
+    fn blooms(mut show: impl FnMut(&mut egui::Ui) + 'static, label: &str, design: Design) -> usize {
         let mut harness = Harness::builder()
             .with_context_setup(crate::theme::apply)
             .with_size(Vec2::new(200.0, 100.0))
-            .build_ui(show);
+            .build_ui(move |ui| {
+                let profile = crate::theme::Profile {
+                    design,
+                    ..Default::default()
+                };
+                crate::theme::paint(ui, profile, crate::theme::Platform::default(), |ui, _| {
+                    show(ui);
+                });
+            });
         harness.run();
         harness.get_by_label(label).focus();
         harness.run();
@@ -113,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_checkbox_and_radio_have_a_ring_and_a_glow() {
+    fn checkboxes_and_radios_keep_focus_rings_and_only_krt_glows() {
         let mut checked = false;
         let shapes = focused("Option", move |ui| {
             checkbox(ui, &mut checked, "Option");
@@ -124,21 +138,25 @@ mod tests {
         });
         assert_eq!(shapes.len(), 1, "radio focus");
 
-        let mut checked = false;
-        let on_checkbox = blooms(
-            move |ui| {
-                checkbox(ui, &mut checked, "Option");
-            },
-            "Option",
-        );
-        let on_radio = blooms(
-            |ui| {
-                radio(ui, false, "Choice", true);
-            },
-            "Choice",
-        );
-        assert_eq!(on_checkbox, 1, "checkbox bloom");
-        assert_eq!(on_radio, 1, "radio bloom");
+        for (design, expected) in [(Design::Flieder, 0), (Design::Krt, 1)] {
+            let mut checked = false;
+            let on_checkbox = blooms(
+                move |ui| {
+                    checkbox(ui, &mut checked, "Option");
+                },
+                "Option",
+                design,
+            );
+            let on_radio = blooms(
+                |ui| {
+                    radio(ui, false, "Choice", true);
+                },
+                "Choice",
+                design,
+            );
+            assert_eq!(on_checkbox, expected, "checkbox bloom");
+            assert_eq!(on_radio, expected, "radio bloom");
+        }
     }
 
     #[test]

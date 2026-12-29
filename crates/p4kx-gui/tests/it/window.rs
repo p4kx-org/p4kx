@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use p4kx_gui::{Language, Model, SortColumn, SortDirection, ui};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use tempfile::TempDir;
@@ -283,6 +283,16 @@ fn the_help_menu_shows_the_font_licence() {
             .query_by_label_contains("SIL OPEN FONT LICENSE Version 1.1")
             .is_some(),
         "the OFL text is shown"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_quiet();
+    assert!(
+        !harness.state().licence_shown(),
+        "Escape closes the licence"
+    );
+    assert!(
+        harness.get_by_label("Help").accesskit_node().is_focused(),
+        "focus returns to Help"
     );
 }
 

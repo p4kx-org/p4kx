@@ -22,7 +22,7 @@ pub(crate) fn show(ui: &egui::Ui, texts: &Texts, failure: &mut Option<PickerFail
         Tone::Danger,
     )
     .show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+        placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
         let mut closed = frames::head(ui, (&title, Tone::Danger), true, Some(&close));
         let room = placement::body_room(ui);
         frames::scrolling_body_in(ui, ("picker-failure-body", room), |ui| {

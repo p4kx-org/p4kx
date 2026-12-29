@@ -24,8 +24,12 @@ pub enum DisplayMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Accent {
-    /// Use the product accent.
+    /// Use the Flieder brand palette for the chosen mode.
     #[default]
+    Flieder,
+    /// Use the dark KRT desktop, retaining the chosen mode for other profiles.
+    Krt,
+    /// Use the personal orange preset.
     Product,
     /// Use a named preset with this original sRGB value.
     Preset([u8; 3]),

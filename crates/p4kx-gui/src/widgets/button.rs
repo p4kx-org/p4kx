@@ -7,6 +7,8 @@ use egui::{
     WidgetInfo, WidgetText, vec2,
 };
 
+use flieder_egui::Action;
+
 use super::focus::focus_ring;
 use super::text::caps;
 use crate::theme::desktop::{
@@ -208,6 +210,14 @@ const fn metrics(size: Size) -> (f32, f32, f32) {
 }
 
 fn label_galley(ui: &Ui, size: Size, label: &str) -> std::sync::Arc<egui::Galley> {
+    if ink::branded() {
+        return WidgetText::from(label).into_galley(
+            ui,
+            Some(TextWrapMode::Extend),
+            f32::INFINITY,
+            TextStyle::Button,
+        );
+    }
     let (_, _, font_size) = metrics(size);
     WidgetText::from(caps(label, font_size, Weight::Bold, BUTTON_TRACKING)).into_galley(
         ui,
@@ -219,13 +229,36 @@ fn label_galley(ui: &Ui, size: Size, label: &str) -> std::sync::Arc<egui::Galley
 
 /// Returns the width of a button of `size` with `label`.
 pub(crate) fn width(ui: &Ui, size: Size, label: &str) -> f32 {
-    let (_, padding, _) = metrics(size);
-    padding.mul_add(2.0, label_galley(ui, size, label).size().x)
+    width_of(size, &label_galley(ui, size, label))
 }
 
-/// Shows a button of `kind` and `size` with `label` set in upper case; its accessible name stays
-/// `label`. A disabled button senses no click.
+/// Maps a desktop command to a shared action with the product’s minimum height.
+fn action(
+    ui: &mut Ui,
+    kind: Kind,
+    size: Size,
+    label: &str,
+    enabled: bool,
+    selected: Option<bool>,
+) -> Response {
+    let id = ui.next_auto_id();
+    let action = match selected {
+        Some(active) => Action::toggle(id, label, active),
+        None if kind == Kind::Cta => Action::primary(id, label, &ink::palette()),
+        None => Action::new(id, label),
+    };
+    let previous = ui.spacing().interact_size;
+    ui.spacing_mut().interact_size = vec2(ink::target(0.0), ink::target(metrics(size).0));
+    let response = ui.add_enabled(enabled, action);
+    ui.spacing_mut().interact_size = previous;
+    response
+}
+
+/// Shows a command with the accessible name `label`.
 pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: bool) -> Response {
+    if ink::branded() {
+        return action(ui, kind, size, label, enabled, None);
+    }
     let galley = label_galley(ui, size, label);
     button_laid(ui, (kind, size), (label, galley), enabled)
 }
@@ -233,7 +266,8 @@ pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: 
 /// Returns the width of a button of `size` whose label is laid out as `galley`.
 pub(crate) fn width_of(size: Size, galley: &egui::Galley) -> f32 {
     let (_, padding, _) = metrics(size);
-    padding.mul_add(2.0, galley.size().x)
+    let padding = if ink::branded() { ink::gap() } else { padding };
+    ink::target(padding.mul_add(2.0, galley.size().x))
 }
 
 /// Lays out `label` as a button of `size` sets it, for [`button_laid`].
@@ -259,8 +293,11 @@ pub(super) fn button_state(
     (label, galley): (&str, std::sync::Arc<egui::Galley>),
     (enabled, selected): (bool, Option<bool>),
 ) -> Response {
-    let (height, padding, _) = metrics(size);
-    let desired = vec2(padding.mul_add(2.0, galley.size().x), height);
+    if ink::branded() {
+        return action(ui, kind, size, label, enabled, selected);
+    }
+    let (height, _, _) = metrics(size);
+    let desired = vec2(width_of(size, &galley), ink::target(height));
     let sense = if enabled {
         Sense::click()
     } else {
@@ -310,7 +347,7 @@ pub(super) fn button_state(
 /// Shows the ghost `.btn-xs.btn-icon` close cross at `rect`, named `label` for assistive
 /// technology.
 pub(crate) fn close_icon(ui: &Ui, rect: Rect, label: &str) -> Response {
-    let response = ui.interact(rect, ui.scope_id().with(("close", label)), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with("close"), Sense::click());
     ghost_icon(ui, &response, label, |colour| {
         let cross = rect.shrink(rect.width() / 2.0 - FS_XS / 2.0);
         let stroke = Stroke::new(FOCUS_WIDTH, colour);
@@ -351,7 +388,7 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, look: Look) {
     painter.rect_stroke(
         rect,
         CORNER_CONTROL,
-        Stroke::new(1.0, look.border),
+        Stroke::new(ink::edge(), look.border),
         StrokeKind::Inside,
     );
 }

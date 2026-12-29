@@ -8,7 +8,7 @@ use egui::{Color32, Galley, Id, Rect, RichText, Role, Sense, Ui, WidgetInfo, vec
 
 use super::dataforge_summary::message;
 use super::tree::{rails, toggle};
-use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, ROW_HEIGHT};
+use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{SPACE_2, Weight};
 use crate::widgets::indicator::{note_text_rect, row_spinner};
@@ -150,7 +150,7 @@ pub(super) fn show_row(
         node.name()
     };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let active = tree.selected() == Some(row.node);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, active, name));
     let state = RowState::of_tree(active, response.hovered());

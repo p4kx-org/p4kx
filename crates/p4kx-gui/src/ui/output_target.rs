@@ -3,6 +3,8 @@
 
 use egui::{Align, Align2, Frame, Key, Layout, Margin, TextEdit, Ui, vec2};
 
+use flieder_egui::Field;
+
 use super::extraction::{foot, group_label, path_field};
 use super::regions;
 use crate::dialog::Dialog;
@@ -31,7 +33,7 @@ pub(crate) fn show(ui: &Ui, texts: &Texts, state: &mut TargetSelection) -> Optio
     let close = texts.get(Text::CloseDialog);
     let shown = placement::hanging_modal(ui.ctx(), frames::modal_id("output-target"), Tone::Normal)
         .show(ui.ctx(), |ui| {
-            ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+            placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close));
             let mut actions = body(ui, texts, pending);
             actions.cancel |= closed;
@@ -130,26 +132,39 @@ fn fields(ui: &mut Ui, texts: &Texts, pending: &mut Selection) -> Body {
 }
 
 fn name(ui: &mut Ui, texts: &Texts, pending: &mut Selection) -> bool {
-    let label = ui.label(super::search::eyebrow(&texts.get(
-        if pending.dialog().is_package_output() {
-            T::PackageName
-        } else {
-            T::FileName
-        },
-    )));
+    let label = texts.get(if pending.dialog().is_package_output() {
+        T::PackageName
+    } else {
+        T::FileName
+    });
+    let problem = pending.name_problem().map(|problem| {
+        texts.get(match problem {
+            NameProblem::Empty => T::Empty,
+            NameProblem::Component => T::Component,
+            NameProblem::Control => T::Control,
+        })
+    });
     let first = pending.take_focus();
-    let bloom = field::bloom_slot(ui);
-    let frame = field::frame_slot(ui);
-    let edit = TextEdit::singleline(pending.name_mut())
-        .font(font(FS_BODY, Weight::Regular))
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, TOUCH_TARGET))
-        .desired_width(ui.available_width())
-        .align(Align2::LEFT_CENTER);
-    let response = ui.add(edit).labelled_by(label.id);
-    field::paint_frame(ui, frame, response.rect, response.has_focus());
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
+    let control = |ui: &mut Ui| {
+        let bloom = field::bloom_slot(ui);
+        let frame = field::frame_slot(ui);
+        let edit = TextEdit::singleline(pending.name_mut())
+            .font(font(FS_BODY, Weight::Regular))
+            .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
+            .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
+            .desired_width(ui.available_width())
+            .align(Align2::LEFT_CENTER);
+        let response = ui.add(edit);
+        field::paint_frame(ui, frame, response.rect, response.has_focus());
+        if response.has_focus() {
+            field::paint_bloom(ui, bloom, response.rect);
+        }
+        response
+    };
+    let field = Field::new(egui::Id::unique("output-target-name"), &label, control);
+    let response = ui.add(field.with_error(problem.as_deref()));
+    if response.changed() {
+        ui.ctx().request_repaint();
     }
     if first {
         response.request_focus();
@@ -174,17 +189,10 @@ fn notices(ui: &mut Ui, texts: &Texts, pending: &Selection) {
             );
         });
     }
-    let problem = pending.name_problem().map(|problem| {
-        texts.get(match problem {
-            NameProblem::Empty => T::Empty,
-            NameProblem::Component => T::Component,
-            NameProblem::Control => T::Control,
-        })
-    });
     let picker = pending
         .picker_failure()
         .map(|failure| failure.message(texts));
-    for message in [problem, picker].into_iter().flatten() {
+    if let Some(message) = picker {
         frames::danger_alert(ui, |ui| {
             ui.add(egui::Label::new(plain(message, FS_SM, Weight::Regular)).wrap());
         });

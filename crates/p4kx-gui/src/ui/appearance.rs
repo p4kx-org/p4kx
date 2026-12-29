@@ -6,9 +6,9 @@ use flieder_egui::design::{Message, Rgb, Theme};
 use flieder_egui::{Action, mode_picker, theme_picker};
 
 use super::Requests;
-use crate::theme::tokens::{SPACE_4, SPACE_8};
-use crate::theme::{Profile, desktop};
+use crate::theme::{Design, Profile, desktop, ink};
 use crate::widgets::frames::{self, Tone};
+use crate::widgets::placement;
 use crate::{Model, Text, Texts};
 
 pub(super) fn open(ui: &Ui, model: &mut Model, opener: Id) {
@@ -25,21 +25,22 @@ pub(super) fn show(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     }
     let texts = model.texts();
     let mut profile = model.appearance;
-    let title = texts.shared(Message::Mode);
-    let close = texts.get(Text::CloseDialog);
     let dialog = frames::modal(frames::modal_id("appearance"), Tone::Normal);
     let shown = dialog.show(ui.ctx(), |ui| {
-        let available = ui.ctx().content_rect().size();
-        let padding = 2.0 * (SPACE_8 + SPACE_4);
-        ui.set_width(frames::MODAL_WIDE_BODY_WIDTH.min(available.x - padding));
-        let closed = frames::head(ui, (title, Tone::Normal), true, Some(&close));
+        placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
+        let closed = frames::head(
+            ui,
+            (texts.shared(Message::Mode), Tone::Normal),
+            true,
+            Some(&texts.get(Text::CloseDialog)),
+        );
         frames::scrolling_body(ui, "appearance-choices", |ui| {
-            ui.spacing_mut().interact_size.y = desktop::SEGMENT_HEIGHT;
+            ui.spacing_mut().interact_size.y = ink::target(desktop::SEGMENT_HEIGHT);
             choices(ui, texts, &mut profile);
         });
         frames::foot_rule(ui);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = desktop::BUTTON_HEIGHT;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = ink::target(desktop::BUTTON_HEIGHT);
             if ui
                 .add(Action::new(
                     Id::unique("reset-appearance"),
@@ -49,9 +50,10 @@ pub(super) fn show(ui: &Ui, model: &mut Model, requests: &mut Requests) {
             {
                 profile = Profile::default();
             }
-            ui.add(Action::new(
+            ui.add(Action::primary(
                 Id::unique("close-appearance"),
                 texts.shared(Message::Close),
+                &ink::palette(),
             ))
             .clicked()
         })
@@ -96,17 +98,40 @@ fn restore_focus(ui: &Ui) {
 
 fn choices(ui: &mut Ui, texts: &Texts, profile: &mut Profile) {
     let label = |message| texts.shared(message);
-    mode_picker::show(ui, Id::unique("display-mode"), &mut profile.mode, label);
-    ui.label(label(Message::Accent));
-    let custom = profile.custom.unwrap_or_else(|| profile.theme.accent());
-    theme_picker::show(
-        ui,
-        Id::unique("accent"),
-        &mut profile.theme,
-        Some(custom),
-        label,
-    );
-    if let Theme::Custom(seed) = profile.theme {
+    let current = profile.design;
+    let personal = match current {
+        Design::Personal(theme) => theme,
+        _ => profile.custom.map_or(Theme::Orange, Theme::Custom),
+    };
+    ui.horizontal_wrapped(|ui| {
+        for (text, design) in [
+            (Text::DesignFlieder, Design::Flieder),
+            (Text::DesignKrt, Design::Krt),
+            (Text::DesignPersonal, Design::Personal(personal)),
+        ] {
+            let caption = texts.get(text);
+            let action = Action::toggle(Id::unique(text), &caption, current == design);
+            if ui.add(action).clicked() {
+                profile.design = design;
+            }
+        }
+    });
+    if current != Design::Krt {
+        mode_picker::show(ui, Id::unique("display-mode"), &mut profile.mode, label);
+    }
+    if let Design::Personal(theme) = &mut profile.design {
+        accents(ui, texts, theme, &mut profile.custom);
+    }
+    ui.checkbox(&mut profile.reduce_motion, label(Message::ReduceMotion));
+}
+
+fn accents(ui: &mut Ui, texts: &Texts, theme: &mut Theme, custom: &mut Option<Rgb>) {
+    ui.label(texts.shared(Message::Accent));
+    let seed = custom.unwrap_or_else(|| theme.accent());
+    theme_picker::show(ui, Id::unique("accent"), theme, Some(seed), |key| {
+        texts.shared(key)
+    });
+    if let Theme::Custom(seed) = *theme {
         let mut channels = [seed.red, seed.green, seed.blue];
         ui.horizontal_wrapped(|ui| {
             ui.style_mut().explanation_tooltips = false;
@@ -119,10 +144,9 @@ fn choices(ui: &mut Ui, texts: &Texts, profile: &mut Profile) {
         });
         let [red, green, blue] = channels;
         let colour = Rgb::new(red, green, blue);
-        profile.custom = Some(colour);
-        profile.theme = Theme::Custom(colour);
+        *custom = Some(colour);
+        *theme = Theme::Custom(colour);
     }
-    ui.checkbox(&mut profile.reduce_motion, label(Message::ReduceMotion));
 }
 
 #[cfg(test)]
@@ -132,6 +156,7 @@ mod tests {
     use egui_kittest::kittest::{NodeT, Queryable};
     use flieder_egui::design::{Preference, Rgb, Theme as Accent};
 
+    use crate::theme::Design;
     use crate::{Language, Model, theme, ui};
 
     fn opened(language: Language, help: &str, dialog: &str) -> Harness<'static, (Model, bool)> {
@@ -153,8 +178,82 @@ mod tests {
     }
 
     #[test]
+    fn help_and_appearance_remain_reachable_after_zooming() {
+        let mut harness = Harness::builder()
+            .with_context_setup(theme::apply)
+            .with_size([320.0, 400.0])
+            .with_pixels_per_point(2.0)
+            .build_ui_state(
+                |ui, model: &mut Model| {
+                    ui::show(ui, model);
+                },
+                Model::new(Language::German),
+            );
+        harness.run_steps(4);
+        harness.get_by_label("Hilfe").scroll_to_me();
+        harness.run_steps(20);
+        harness.get_by_label("Hilfe").click();
+        harness.run_steps(4);
+        harness.get_by_label("Darstellung").click();
+        harness.run_steps(4);
+        assert!(harness.state().appearance_shown(), "open at 200 percent");
+        harness.get_by_label("KRT").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().appearance.design, Design::Krt);
+    }
+
+    #[test]
+    fn touch_controls_fit_the_narrow_dialog_at_double_scale() {
+        let mut model = Model::new(Language::German);
+        model.set_appearance_shown(true);
+        let mut harness = Harness::builder()
+            .with_context_setup(theme::apply)
+            .with_size([320.0, 400.0])
+            .with_pixels_per_point(2.0)
+            .build_ui_state(
+                |ui, model: &mut Model| {
+                    let platform = theme::Platform {
+                        touch: true,
+                        ..Default::default()
+                    };
+                    theme::paint(ui, model.appearance, platform, |ui, _| {
+                        super::show(ui, model, &mut ui::Requests::default());
+                    });
+                },
+                model,
+            );
+        harness.run_steps(4);
+        for label in [
+            "Flieder",
+            "KRT",
+            "Eigene Farben",
+            "Zurücksetzen",
+            "Schließen",
+        ] {
+            let rect = harness.get_by_label(label).rect();
+            assert!(
+                rect.width() >= 48.0 && rect.height() >= 48.0,
+                "{label} {rect:?}"
+            );
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= 320.0,
+                "{label} {rect:?}"
+            );
+            assert!(
+                rect.top() >= 0.0 && rect.bottom() <= 400.0,
+                "{label} {rect:?}"
+            );
+        }
+        harness.get_by_label("Schließen").click();
+        harness.run_steps(3);
+        assert!(!harness.state().appearance_shown(), "dismissed");
+    }
+
+    #[test]
     fn editing_channels_preserves_the_original_srgb_after_switching_presets() {
         let mut harness = opened(Language::German, "Hilfe", "Darstellung");
+        harness.get_by_label("Eigene Farben").click_accesskit();
+        harness.run_steps(3);
         harness.get_by_label("Benutzerdefiniert").click_accesskit();
         harness.run_steps(3);
         let seed = Rgb::new(1, 23, 45);
@@ -164,13 +263,13 @@ mod tests {
                 .set_value_accesskit(f64::from(value));
             harness.run_steps(3);
         }
-        let custom = Accent::Custom(seed);
-        assert_eq!(harness.state().0.appearance.theme, custom, "edited");
+        let custom = Design::Personal(Accent::Custom(seed));
+        assert_eq!(harness.state().0.appearance.design, custom, "edited");
         for choice in ["Hell mit hohem Kontrast", "Petrol", "Benutzerdefiniert"] {
             harness.get_by_label(choice).click_accesskit();
             harness.run_steps(3);
         }
-        assert_eq!(harness.state().0.appearance.theme, custom, "restored");
+        assert_eq!(harness.state().0.appearance.design, custom, "restored");
         assert_eq!(
             harness.state().0.appearance.custom,
             Some(seed),
@@ -200,11 +299,18 @@ mod tests {
             "system"
         );
         assert_eq!(harness.ctx.theme(), Theme::Light, "light desktop");
+        harness.get_by_label("KRT").click_accesskit();
+        harness.run_steps(3);
+        assert_eq!(harness.ctx.theme(), Theme::Dark);
+        assert_eq!(harness.state().0.appearance.mode, Preference::System);
+        harness.get_by_label("Personal colours").click_accesskit();
+        harness.run_steps(3);
+        assert_eq!(harness.ctx.theme(), Theme::Light);
         harness.get_by_label("Custom").click_accesskit();
         harness.run_steps(3);
         assert_eq!(
-            harness.state().0.appearance.theme,
-            Accent::Custom(Rgb::ORANGE),
+            harness.state().0.appearance.design,
+            Design::Personal(Accent::Custom(Rgb::ORANGE)),
             "original seed"
         );
         harness.get_by_label("Reduce motion").click_accesskit();

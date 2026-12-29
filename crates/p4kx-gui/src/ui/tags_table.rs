@@ -14,7 +14,7 @@ use super::table::head_fill;
 use super::tags_cache::{Cache, ForWidth, HEADS, Laid, RowCells, memo};
 use super::tree::{rails, toggle};
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tags_metrics::{TAGS_GUID_WIDTH, TAGS_LEGACY_WIDTH, TAGS_NAME_MIN_WIDTH};
@@ -77,7 +77,7 @@ pub(super) fn show(
                 .column(Column::remainder().at_least(TAGS_NAME_MIN_WIDTH).clip(true))
                 .column(Column::exact(TAGS_GUID_WIDTH).clip(true))
                 .column(Column::exact(TAGS_LEGACY_WIDTH).clip(true))
-                .header(ROW_HEIGHT, |mut header| {
+                .header(row_height(), |mut header| {
                     for (column, ((head, laid), fit)) in
                         labels.heads.iter().zip(fitted.iter_mut()).enumerate()
                     {
@@ -85,7 +85,7 @@ pub(super) fn show(
                     }
                 })
                 .body(|body| {
-                    regions::rows(body, ROW_HEIGHT, view.shown_len(), |row| {
+                    regions::rows(body, row_height(), view.shown_len(), |row| {
                         let index = row.index();
                         let Some(tag) = view.row(index) else {
                             return;

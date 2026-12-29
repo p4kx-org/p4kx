@@ -43,7 +43,8 @@ pub(super) fn show(
     ui.vertical(|ui| {
         ui.set_width(width);
         let caption = ui.label(eyebrow(label));
-        let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), Sense::click());
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(width, ink::target(BUTTON_HEIGHT)), Sense::click());
         let response = response.labelled_by(caption.id);
         let display = describe(texts, channels, current);
         response.widget_info(|| {

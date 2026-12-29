@@ -13,7 +13,7 @@ use super::table::head_fill;
 use flieder_egui::i18n::FluentValue;
 
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
@@ -188,10 +188,10 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, fields: &RecordFields, generation
     scroll_region::show(
         ui,
         (id, || texts.get(ScrollText::Fields)),
-        ROW_HEIGHT,
+        row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, ROW_HEIGHT, fields.rows().len(), |ui, range| {
+            area.show_rows(ui, row_height(), fields.rows().len(), |ui, range| {
                 for index in range {
                     if let Some(row) = fields.rows().get(index) {
                         field_row(ui, texts, &mut cache, (index, row));
@@ -209,7 +209,7 @@ fn column_width(rect: Rect) -> f32 {
 
 fn heads(ui: &mut Ui, cache: &FieldCache) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, &cache.head_names));
     head_fill(&ui.new_child(UiBuilder::new().max_rect(rect)), rect.left());
     let painter = ui.painter();
@@ -223,7 +223,7 @@ fn heads(ui: &mut Ui, cache: &FieldCache) {
 
 fn field_row(ui: &mut Ui, texts: &Texts, cache: &mut FieldCache, (index, row): (usize, &FieldRow)) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let width = column_width(rect);
     let laid = cache.row(
         ui,

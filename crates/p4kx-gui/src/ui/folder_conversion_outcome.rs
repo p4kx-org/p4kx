@@ -9,7 +9,7 @@ use p4kx_extraction::Progress;
 
 use super::extraction::number;
 use super::extraction_outcome::{decorate, lists, outcome_window, ratio};
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
@@ -87,10 +87,7 @@ fn running_window(ui: &Ui, texts: &Texts, progress: Progress, cancelling: bool) 
 
 fn running(ui: &mut Ui, texts: &Texts, progress: Progress, cancelling: bool) -> bool {
     if progress.entries_total == 0 {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(T::Scanning));
-        });
+        indicator::waiting(ui, false, &texts.get(T::Scanning));
         ui.add_space(SPACE_3);
     } else {
         let fraction = if progress.bytes_total == 0 {
@@ -99,24 +96,19 @@ fn running(ui: &mut Ui, texts: &Texts, progress: Progress, cancelling: bool) -> 
             ratio(progress.bytes_done, progress.bytes_total)
         };
         let percent = (fraction * 100.0).floor();
-        ui.label(texts.format(
+        let label = texts.format(
             T::Progress,
             &[
                 ("done", number(texts, progress.entries_done)),
                 ("total", number(texts, progress.entries_total)),
                 ("percent", FluentValue::from(f64::from(percent))),
             ],
-        ));
-        ui.add_space(SPACE_3);
-        let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-        indicator::progress(ui, fraction, cancelling, width);
+        );
+        indicator::task(ui, &label, Some(fraction), cancelling);
     }
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)

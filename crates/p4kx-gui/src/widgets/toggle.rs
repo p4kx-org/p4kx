@@ -8,7 +8,7 @@ use egui::{
 
 use super::text::{centred, line, paint_left, plain};
 use crate::theme::desktop::{
-    CHECKBOX_RADIUS, DISABLED_OPACITY, RADIO_DOT, ROW_HEIGHT, TOGGLE_GAP, TOGGLE_SIZE,
+    CHECKBOX_RADIUS, DISABLED_OPACITY, RADIO_DOT, TOGGLE_GAP, TOGGLE_SIZE, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, GLOW_PRIMARY, Weight};
@@ -33,7 +33,7 @@ pub(crate) fn colours(on: bool, hovered: bool) -> (Color32, Color32, Color32) {
 /// Shows a checkbox centred in the whole available cell, which is its hit area; `label` is its
 /// accessible name. Returns whether the user toggled it, to `check`'s opposite.
 pub(crate) fn checkbox_cell(ui: &mut Ui, check: Check, label: &str) -> bool {
-    let size = vec2(ui.available_width(), ROW_HEIGHT);
+    let size = vec2(ui.available_width(), row_height());
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let selected = check == Check::On;
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, selected, label));
@@ -65,7 +65,7 @@ pub(crate) fn checkbox_if(ui: &mut Ui, checked: &mut bool, text: &str, enabled: 
         CornerRadius::same(CHECKBOX_RADIUS),
         response.has_focus(),
     );
-    paint_checkbox(ui, box_rect, check, response.hovered(), enabled);
+    paint_checkbox(ui, box_rect, check, enabled && response.hovered(), enabled);
     label(ui, rect, text, enabled);
     if response.clicked() {
         *checked = !*checked;
@@ -83,7 +83,7 @@ pub(crate) fn radio(ui: &mut Ui, selected: bool, text: &str, enabled: bool) -> R
         if enabled {
             colour
         } else {
-            colour.gamma_multiply(DISABLED_OPACITY)
+            ink::disabled(colour, DISABLED_OPACITY)
         }
     };
     focus(
@@ -126,7 +126,8 @@ fn allocate(ui: &mut Ui, text: &str, enabled: bool) -> (Rect, Rect, Response) {
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ink::target(width), ink::target(row_height())), sense);
     let toggle = Rect::from_min_size(
         pos2(rect.left(), rect.center().y - TOGGLE_SIZE / 2.0),
         vec2(TOGGLE_SIZE, TOGGLE_SIZE),
@@ -140,7 +141,8 @@ fn label(ui: &Ui, rect: Rect, text: &str, enabled: bool) {
     let colour = if enabled {
         ink::text()
     } else {
-        ink::text().gamma_multiply(DISABLED_OPACITY)
+        super::indicator::unavailable(ui, rect);
+        ink::disabled(ink::text(), DISABLED_OPACITY)
     };
     paint_left(ui, text_rect, galley, colour);
 }
@@ -151,7 +153,7 @@ fn paint_checkbox(ui: &Ui, rect: Rect, check: Check, hovered: bool, enabled: boo
         if enabled {
             colour
         } else {
-            colour.gamma_multiply(DISABLED_OPACITY)
+            ink::disabled(colour, DISABLED_OPACITY)
         }
     };
     let (fill, border, mark) = (dim(fill), dim(border), dim(mark));
@@ -160,7 +162,7 @@ fn paint_checkbox(ui: &Ui, rect: Rect, check: Check, hovered: bool, enabled: boo
         rect,
         CornerRadius::same(CHECKBOX_RADIUS),
         fill,
-        Stroke::new(1.0, border),
+        Stroke::new(ink::edge(), border),
         StrokeKind::Inside,
     );
     let stroke = Stroke::new(2.0, mark);

@@ -1,4 +1,17 @@
 {
+  "profiles": {
+    "default": {"source": "flieder", "mode": "dark"},
+    "flieder": {
+      "palette": "Palette::brand",
+      "modes": ["dark", "light", "dark-contrast", "light-contrast", "system"],
+      "systemFallback": "dark",
+      "input": {"precise": {"minimum": 36, "gap": 8}, "touch": {"minimum": 48, "gap": 12}},
+      "type": {"small": 12, "body": 14, "heading": 20},
+      "edge": {"normal": 1, "contrast": 2}
+    },
+    "krt": {"mode": "dark", "accent": "#E77E23", "tokens": "desktop"},
+    "personal": {"accents": "Theme::BUILT_INS", "custom": "sRGB"}
+  },
   "meta": {
     "source": "P4KX theme tokens and desktop component roles",
     "unit": "px; colours, glows and fonts as token names from the fixture crates/p4kx-gui/src/theme/fixtures/tokens.json",

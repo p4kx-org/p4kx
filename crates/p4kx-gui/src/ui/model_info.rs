@@ -43,7 +43,7 @@ struct Key {
     serial: u64,
     language: Language,
     width: f32,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// The laid-out info of one model, kept across frames until the model, the language or the width
@@ -98,7 +98,7 @@ impl Laid {
             serial: info.serial(),
             language: texts.language(),
             width: ui.available_width(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         if let Some(laid) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && laid.key == key

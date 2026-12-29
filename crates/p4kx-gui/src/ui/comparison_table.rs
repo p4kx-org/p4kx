@@ -52,8 +52,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     }
 }
 
-/// The texts of the toolbar, laid out again only when the language, the Comparison, the number
-/// of shown changes or the report status change, and the edit buffer of the Filter.
+/// The laid-out toolbar labels and editable filter.
 #[derive(Clone, Default)]
 struct ToolbarCache {
     key: Option<Id>,
@@ -73,6 +72,7 @@ impl ToolbarCache {
             ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(id)));
         let key = Id::unique((
             texts.language(),
+            ink::layout_key(ui),
             view.generation(),
             view.shown_len(),
             view.report_status(),
@@ -175,7 +175,7 @@ fn rows(ui: &mut Ui, model: &Model, cache: &mut ToolbarCache, saving: bool) -> P
         inline = ui.available_width() - gap - beside >= SEARCH_WIDTH;
         let trail = if inline { beside } else { rest };
         let width = (ui.available_width() - gap - trail).max(SEARCH_WIDTH);
-        ui.allocate_ui(vec2(width, TOUCH_TARGET), |ui| {
+        ui.allocate_ui(vec2(width, ink::target(TOUCH_TARGET)), |ui| {
             pressed.filter_changed = filter_field(
                 ui,
                 &mut cache.filter,

@@ -122,7 +122,7 @@ fn an_encrypted_entry_without_a_key_opens_the_dialog_and_says_so_in_the_preview(
             .is_some(),
         "preview note"
     );
-    assert!(harness.query_by_label("KEY").is_some(), "key field");
+    assert!(harness.query_by_label("Key").is_some(), "key field");
     Ok(())
 }
 
@@ -313,7 +313,7 @@ fn the_dialog_speaks_german_too() -> TestResult {
     harness.run_quiet();
 
     for text in [
-        "SCHLÜSSEL",
+        "Schlüssel",
         "Speichern",
         "Abbrechen",
         "Es ist kein Schlüssel gespeichert.",

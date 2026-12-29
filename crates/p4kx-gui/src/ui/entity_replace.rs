@@ -7,7 +7,7 @@ use p4kx_extraction::Guid;
 
 use super::search::{eyebrow, field};
 use crate::theme::assembly_metrics::{REPLACE_HEAD_GAP, REPLACE_LIST_HEIGHT};
-use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, ROW_HEIGHT, TREE_PADDING_LEFT};
+use crate::theme::desktop::{CHANNEL_GAP, ROW_FONT, TREE_PADDING_LEFT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, Weight};
 use crate::widgets::frames::{self, Tone};
@@ -36,7 +36,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     let mut changed = false;
     let shown =
         frames::modal(frames::modal_id("entity-replace"), Tone::Normal).show(ui.ctx(), |ui| {
-            ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+            crate::widgets::placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
             takes(ui, texts, chooser);
             ui.add_space(REPLACE_HEAD_GAP);
@@ -164,7 +164,7 @@ fn list(ui: &mut Ui, texts: &Texts, chooser: &ReplaceChooser) -> Option<Guid> {
         ScrollArea::vertical()
             .id_salt("entity-replace-rows")
             .max_height(REPLACE_LIST_HEIGHT.min(frames::modal_room(ui)))
-            .show_rows(ui, ROW_HEIGHT, chooser.shown_len(), |ui, visible| {
+            .show_rows(ui, row_height(), chooser.shown_len(), |ui, visible| {
                 for position in visible {
                     if let Some(entity) = chooser.get(position)
                         && row(
@@ -193,7 +193,7 @@ fn row(ui: &mut Ui, texts: &Texts, name: &str, (facts, fits): (&ItemFacts, bool)
         )
     };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     response.widget_info(|| {
         let label = if fits {
             name.to_owned()

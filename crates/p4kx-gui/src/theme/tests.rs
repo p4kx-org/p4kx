@@ -4,12 +4,17 @@
 use egui::{Context, FontFamily, TextStyle, Theme};
 
 use super::tokens::{CORNER_BOX, CORNER_TILE, RADIUS_SM, RADIUS_SM_POINTS};
-use super::{apply, fonts, palette, style};
+use super::{Design, apply, fonts, palette, style};
+use flieder_egui::design::{Density, Mode};
 use flieder_egui::typography;
+
+fn krt() -> egui::Style {
+    super::styled(Design::Krt, Mode::Dark, Density::Comfortable, false).0
+}
 
 #[test]
 fn the_style_is_dark_with_the_p4kx_surfaces() {
-    let visuals = style().visuals;
+    let visuals = krt().visuals;
 
     assert!(visuals.dark_mode, "dark mode");
     assert_eq!(visuals.panel_fill, palette::CANVAS, "canvas surface");
@@ -28,7 +33,7 @@ fn the_style_is_dark_with_the_p4kx_surfaces() {
 
 #[test]
 fn links_and_focus_have_contrast_and_selected_text_stays_visible() {
-    let visuals = style().visuals;
+    let visuals = krt().visuals;
     let accent = visuals.hyperlink_color;
     assert!(contrast(accent, palette::CONTROL_BG) >= 4.5, "accent ink");
     assert_eq!(visuals.selection.bg_fill, accent, "selection");
@@ -45,7 +50,7 @@ fn links_and_focus_have_contrast_and_selected_text_stays_visible() {
 
 #[test]
 fn errors_and_warnings_use_the_accessible_text_tints() {
-    let visuals = style().visuals;
+    let visuals = krt().visuals;
 
     assert_eq!(visuals.error_fg_color, palette::DANGER_TEXT, "error");
     assert_eq!(visuals.warn_fg_color, palette::WARNING, "warning");
@@ -53,7 +58,7 @@ fn errors_and_warnings_use_the_accessible_text_tints() {
 
 #[test]
 fn windows_menus_and_controls_take_their_role_radius() {
-    let visuals = style().visuals;
+    let visuals = krt().visuals;
     let widgets = &visuals.widgets;
 
     assert_eq!(visuals.window_corner_radius, CORNER_BOX, "window corners");
@@ -74,7 +79,11 @@ fn control_boundaries_and_foregrounds_have_accessible_contrast() {
     let panel = palette::SURFACE_PANEL;
     let resting = palette::CONTROL_BG;
     let hovered = palette::CONTROL_BG_HOVER;
-    for background in [panel, resting, hovered] {
+    assert!(
+        contrast(palette::ACCENT_LIGHT, hovered) >= 3.0,
+        "hover edge"
+    );
+    for background in [panel, resting] {
         assert!(
             contrast(palette::CONTROL_BORDER, background) >= 3.0,
             "control border against {background:?}"
@@ -188,7 +197,7 @@ fn applying_the_theme_keeps_the_window_dark_on_a_light_system() {
     assert_eq!(ctx.theme(), Theme::Dark, "dark");
     assert_eq!(
         ctx.style_of(ctx.theme()).visuals.panel_fill,
-        palette::CANVAS,
-        "P4KX style"
+        egui::Color32::from_rgb(0x14, 0x12, 0x1B),
+        "Flieder Dark"
     );
 }

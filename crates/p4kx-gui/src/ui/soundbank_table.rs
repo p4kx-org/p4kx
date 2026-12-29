@@ -12,7 +12,7 @@ use super::regions;
 use super::soundbank_origins;
 use super::table::{cell_text, head_fill};
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::sound_metrics::{
@@ -154,7 +154,7 @@ pub(super) fn show(
         (ui.scope_id().with("soundbank-region"), || {
             texts.get(ScrollText::Soundbank)
         }),
-        ROW_HEIGHT,
+        row_height(),
     );
     let hovered_id = ui.scope_id().with("soundbank-hovered-row");
     let hovered = ui.data(|data| data.get_temp::<usize>(hovered_id));
@@ -199,7 +199,7 @@ pub(super) fn show(
 
 fn grid(table: TableBuilder<'_>, rows: &Rows<'_>, outcome: &mut Outcome) -> ScrollAreaOutput<()> {
     table
-        .header(ROW_HEIGHT, |mut header| {
+        .header(row_height(), |mut header| {
             for (index, label) in rows.laid.heads.iter().enumerate() {
                 header.col(|ui| {
                     let from = if index == 0 {
@@ -212,7 +212,7 @@ fn grid(table: TableBuilder<'_>, rows: &Rows<'_>, outcome: &mut Outcome) -> Scro
             }
         })
         .body(|body| {
-            regions::rows(body, ROW_HEIGHT, rows.sounds.len(), |row| {
+            regions::rows(body, row_height(), rows.sounds.len(), |row| {
                 let index = row.index();
                 let (Some(sound), Some(texts)) =
                     (rows.sounds.get(index), rows.laid.rows.get(index))

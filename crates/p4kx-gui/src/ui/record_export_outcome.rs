@@ -13,11 +13,9 @@ use super::extraction_outcome::{decorate, list_row, ratio};
 use super::record_line::record_line;
 use super::source_origin;
 use crate::texts::describe_rename;
-use crate::theme::desktop::{
-    MODAL_WIDE_WIDTH, MODAL_WIDTH, ROW_HEIGHT, SECTION_LIST_HEIGHT, SPINNER_INLINE,
-};
+use crate::theme::desktop::{MODAL_WIDE_WIDTH, MODAL_WIDTH, SECTION_LIST_HEIGHT, row_height};
 use crate::theme::ink;
-use crate::theme::tokens::{SPACE_2, SPACE_3};
+use crate::theme::tokens::SPACE_2;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::indicator;
@@ -138,32 +136,24 @@ fn running(ui: &mut Ui, texts: &Texts, progress: RecordExportProgress, cancellin
             } else {
                 T::Selecting
             };
-            ui.horizontal(|ui| {
-                indicator::spinner(ui, SPINNER_INLINE);
-                ui.label(texts.get(text));
-            });
+            indicator::waiting(ui, false, &texts.get(text));
         }
         RecordExportStage::Writing => {
             let percent = (fraction * 100.0).floor();
-            ui.label(texts.format(
+            let label = texts.format(
                 T::Progress,
                 &[
                     ("done", number(texts, progress.done.min(progress.total))),
                     ("total", number(texts, progress.total)),
                     ("percent", FluentValue::from(f64::from(percent))),
                 ],
-            ));
+            );
+            indicator::task(ui, &label, Some(fraction), cancelling);
         }
     }
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    indicator::progress(ui, fraction, cancelling, width);
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
@@ -382,7 +372,7 @@ pub(super) fn list_rows(
     ScrollArea::vertical()
         .id_salt(salt)
         .max_height(SECTION_LIST_HEIGHT)
-        .show_rows(ui, ROW_HEIGHT, count, |ui, rows| {
+        .show_rows(ui, row_height(), count, |ui, rows| {
             for index in rows {
                 row(ui, index);
             }

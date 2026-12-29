@@ -82,6 +82,8 @@ fn wait_until(harness: &mut Harness<'_, Model>, done: impl Fn(&Model) -> bool) -
 }
 
 fn preview(harness: &mut Harness<'_, Model>, name: &str) -> TestResult {
+    harness.get_by_label(name).scroll_to_me();
+    harness.run_quiet();
     harness.get_by_label(name).click();
     wait_until(harness, |model| {
         model

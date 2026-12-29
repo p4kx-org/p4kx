@@ -14,9 +14,8 @@ use super::model_export_outcome::no_record;
 use super::record_export_outcome::{list, outcome_window};
 use super::source_origin;
 use crate::model_info::printable;
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::indicator;
@@ -172,22 +171,10 @@ fn running(
             &[("size", format::size(progress.done, texts.language()).into())],
         ),
     };
-    ui.horizontal(|ui| {
-        indicator::spinner(ui, SPINNER_INLINE);
-        ui.label(text);
-    });
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    match stage_share(progress) {
-        Some(share) => indicator::progress(ui, share, cancelling, width),
-        None => indicator::indeterminate(ui, cancelling, width),
-    }
+    indicator::task(ui, &text, stage_share(progress), cancelling);
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
@@ -200,7 +187,7 @@ fn number_of(texts: &Texts, value: u64) -> String {
 
 /// The texts of one summary, formatted once per export and language.
 struct Laid {
-    key: (u64, Language),
+    key: (u64, Language, ink::LayoutKey),
     notes: Vec<(String, Color32)>,
     heading: String,
     issues: Vec<String>,
@@ -210,8 +197,8 @@ struct Laid {
 
 impl Laid {
     fn get(ui: &Ui, texts: &Texts, (run, summary): (u64, &AssemblyExportSummary)) -> Arc<Self> {
-        let key = (run, texts.language());
-        let id = Id::unique(("p4kx-assembly-export-summary", ink::palette().mode));
+        let key = (run, texts.language(), ink::layout_key(ui));
+        let id = Id::unique("p4kx-assembly-export-summary");
         if let Some(cached) = ui.data(|data| data.get_temp::<Arc<Self>>(id))
             && cached.key == key
         {
@@ -222,7 +209,11 @@ impl Laid {
         laid
     }
 
-    fn new(key: (u64, Language), texts: &Texts, summary: &AssemblyExportSummary) -> Self {
+    fn new(
+        key: (u64, Language, ink::LayoutKey),
+        texts: &Texts,
+        summary: &AssemblyExportSummary,
+    ) -> Self {
         let (textures_heading, textures) = missing_textures(texts, summary);
         Self {
             key,

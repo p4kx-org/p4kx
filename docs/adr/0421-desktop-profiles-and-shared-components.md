@@ -1,6 +1,7 @@
 # Preserve the P4KX desktop profile when integrating Flieder UI
 
-**Status** Accepted. The desktop uses the published Flieder UI packages.
+**Status** Accepted. [ADR-0422](0422-flieder-dark-and-krt.md) supersedes the default,
+density and colour source. The desktop uses the published Flieder UI packages.
 The [profile check](../design/theme-profiles.md#lokale-prüfung) runs in the GUI crate.
 
 ## Scope

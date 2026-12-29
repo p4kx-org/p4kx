@@ -18,3 +18,8 @@ pub const COMBOBOX_NOTICE_PADDING: f32 = 0.75 * REM;
 pub const SAVED_LIST_HEIGHT: f32 = SECTION_LIST_HEIGHT;
 /// The widest the name of a saved Query gets before it ends in an ellipsis, a dropdown's width.
 pub const SAVED_NAME_MAX_WIDTH: f32 = DROPDOWN_MIN_WIDTH;
+
+/// The initial width of a column of the Query result.
+pub const QUERY_COLUMN_WIDTH: f32 = 200.0;
+/// The narrowest a column of the Query result gets.
+pub const QUERY_COLUMN_MIN_WIDTH: f32 = 80.0;

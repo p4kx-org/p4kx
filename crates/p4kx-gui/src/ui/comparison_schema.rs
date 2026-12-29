@@ -8,11 +8,11 @@ use egui::{
 use p4kx_comparison::{KindCounts, SchemaChangeKind};
 
 use crate::theme::desktop::{
-    CELL_PADDING_X, CHANGE_COLUMN, COUNT_COLUMN, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE,
-    TABLE_HEAD_TRACKING, TOOLBAR_PADDING, TREE_INDENT, TREE_RAIL_OFFSET,
+    CELL_PADDING_X, CHANGE_COLUMN, COUNT_COLUMN, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    TOOLBAR_PADDING, TREE_INDENT, TREE_RAIL_OFFSET, row_height,
 };
 use crate::theme::ink;
-use crate::theme::tokens::{FS_SM, FS_XS, Weight};
+use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip::{self, Tone};
 use crate::widgets::frames::px;
 use crate::widgets::rows::{RowState, paint_divider, paint_table_row};
@@ -64,7 +64,7 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
     ScrollArea::vertical()
         .id_salt("comparison-schema")
         .auto_shrink(false)
-        .show_rows(ui, ROW_HEIGHT, schema.rows().len(), |ui, rows| {
+        .show_rows(ui, row_height(), schema.rows().len(), |ui, rows| {
             for (index, row) in schema.rows().iter().enumerate().skip(rows.start) {
                 if index >= rows.end {
                     break;
@@ -76,7 +76,14 @@ pub(super) fn show(ui: &mut Ui, model: &Model) {
 
 fn note(ui: &mut Ui, text: String, colour: egui::Color32) {
     Frame::NONE
-        .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
+        .inner_margin(Margin::symmetric(
+            px(TOOLBAR_PADDING),
+            if ink::branded() {
+                0
+            } else {
+                px(TOOLBAR_PADDING)
+            },
+        ))
         .show(ui, |ui| {
             ui.label(plain(text, FS_XS, Weight::Regular).color(colour));
         });
@@ -87,7 +94,14 @@ fn counts(ui: &mut Ui, texts: &Texts, schema: &SchemaView) {
     let number = |value: u64| format::number(value, language);
     let counts = schema.counts();
     Frame::NONE
-        .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
+        .inner_margin(Margin::symmetric(
+            px(TOOLBAR_PADDING),
+            if ink::branded() {
+                0
+            } else {
+                px(TOOLBAR_PADDING)
+            },
+        ))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING / 2.0);
             ui.horizontal_wrapped(|ui| {
@@ -111,7 +125,7 @@ fn counts(ui: &mut Ui, texts: &Texts, schema: &SchemaView) {
                             ("changed", number(changed).into()),
                         ],
                     );
-                    ui.label(plain(text, FS_SM, Weight::Regular).color(ink::text()));
+                    ui.label(plain(text, FS_XS, Weight::Regular).color(ink::text()));
                 }
             });
         });
@@ -161,7 +175,7 @@ fn columns(rect: Rect) -> [Rect; 7] {
 
 fn head_row(ui: &mut Ui, labels: &Labels) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::RowHeader, true, labels.heads.join(" ")));
     ui.painter()
         .rect_filled(rect, CornerRadius::ZERO, ink::bar());
@@ -200,7 +214,7 @@ const fn kind_text(kind: SchemaRowKind) -> SchemaText {
 
 fn data_row(ui: &mut Ui, texts: &Texts, labels: &Labels, (row, index): (&SchemaRow, usize)) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     let (slot, change_text, row_tone) = tone(row.change());
     let kind = texts.get(kind_text(row.kind()));
     response.widget_info(|| {

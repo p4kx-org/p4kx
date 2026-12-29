@@ -26,7 +26,7 @@ pub(super) fn picks(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup)
         .hint_text(plain(texts.get(T::PicksHint), FS_BODY, Weight::Regular).italics())
         .font(font(FS_BODY, Weight::Regular))
         .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, TOUCH_TARGET))
+        .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
         .desired_width(ui.available_width())
         .align(Align2::LEFT_CENTER);
     let response = ui.add(edit);

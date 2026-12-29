@@ -101,7 +101,8 @@ fn steps(player: &Player) -> Steps {
 }
 
 fn galley(ui: &mut Ui, galley: &Arc<Galley>, width: f32, colour: egui::Color32) {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SLIDER_HIT_HEIGHT), Sense::hover());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, ink::target(SLIDER_HIT_HEIGHT)), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, galley.text()));
     paint_left(ui, rect, Arc::clone(galley), colour);
 }
@@ -126,7 +127,7 @@ pub(super) fn clock(time: Duration, precise: bool) -> String {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct LabelKey {
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// The texts of the controls in the current language, the volume label laid out.
@@ -143,7 +144,7 @@ fn labels(ui: &Ui, texts: &Texts) -> Labels {
     let id = Id::unique("p4kx-audio-labels");
     let key = LabelKey {
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     if let Some((cached, labels)) = ui.data(|data| data.get_temp::<(LabelKey, Labels)>(id))
         && cached == key
@@ -179,7 +180,7 @@ fn time(ui: &Ui, texts: &Texts, serial: u64, player: &Player) -> (Arc<Galley>, f
         second: position.as_secs(),
         labels: LabelKey {
             language: texts.language(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         },
     };
     let cached = ui.data(|data| data.get_temp::<(TimeKey, Arc<Galley>, f32)>(id));

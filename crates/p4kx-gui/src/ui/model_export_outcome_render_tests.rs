@@ -67,7 +67,11 @@ fn render(case: Case) -> TestResult {
         (Language::German, "de-DE"),
     ] {
         let window = fixture(language, case)?;
-        let laid = super::Laid::new((1, language), &window.texts, &window.summary);
+        let laid = super::Laid::new(
+            (1, language, crate::theme::ink::LayoutKey::default()),
+            &window.texts,
+            &window.summary,
+        );
         let note = laid
             .notes
             .iter()

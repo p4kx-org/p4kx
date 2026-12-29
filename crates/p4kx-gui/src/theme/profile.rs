@@ -5,11 +5,19 @@ use egui::Context;
 use flieder_egui::design::{Mode, Preference, Rgb, Theme};
 use p4kx_settings::{Accent, Appearance, DisplayMode};
 
+/// Colour source for the desktop and its native frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Design {
+    Flieder,
+    Krt,
+    Personal(Theme),
+}
+
 /// Unresolved preferences for one desktop window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Profile {
     pub(crate) mode: Preference,
-    pub(crate) theme: Theme,
+    pub(crate) design: Design,
     pub(crate) custom: Option<Rgb>,
     pub(crate) reduce_motion: bool,
 }
@@ -22,6 +30,9 @@ impl Default for Profile {
 
 impl Profile {
     pub(super) fn resolve(self, ctx: &Context) -> Mode {
+        if self.design == Design::Krt {
+            return Mode::Dark;
+        }
         let system = ctx.system_theme().map(|theme| match theme {
             egui::Theme::Dark => Mode::Dark,
             egui::Theme::Light => Mode::Light,
@@ -48,20 +59,24 @@ impl From<Appearance> for Profile {
             DisplayMode::LightContrast => Preference::Fixed(Mode::LightContrast),
         };
         let custom = value.custom.map(rgb);
-        let theme = match value.accent {
-            Accent::Product => Theme::Orange,
-            Accent::Custom => Theme::Custom(custom.unwrap_or(Rgb::ORANGE)),
+        let design = match value.accent {
+            Accent::Flieder => Design::Flieder,
+            Accent::Krt => Design::Krt,
+            Accent::Product => Design::Personal(Theme::Orange),
+            Accent::Custom => Design::Personal(Theme::Custom(custom.unwrap_or(Rgb::ORANGE))),
             Accent::Preset(seed) => {
                 let colour = rgb(seed);
-                Theme::BUILT_INS
-                    .into_iter()
-                    .find(|theme| theme.accent() == colour)
-                    .unwrap_or(Theme::Custom(colour))
+                Design::Personal(
+                    Theme::BUILT_INS
+                        .into_iter()
+                        .find(|theme| theme.accent() == colour)
+                        .unwrap_or(Theme::Custom(colour)),
+                )
             }
         };
         Self {
             mode,
-            theme,
+            design,
             custom,
             reduce_motion: value.reduce_motion,
         }
@@ -77,10 +92,12 @@ impl From<Profile> for Appearance {
             Preference::Fixed(Mode::DarkContrast) => DisplayMode::DarkContrast,
             Preference::Fixed(Mode::LightContrast) => DisplayMode::LightContrast,
         };
-        let (accent, custom) = match profile.theme {
-            Theme::Orange => (Accent::Product, profile.custom),
-            Theme::Custom(seed) => (Accent::Custom, Some(seed)),
-            theme => (Accent::Preset(channels(theme.accent())), profile.custom),
+        let (accent, custom) = match profile.design {
+            Design::Flieder => (Accent::Flieder, profile.custom),
+            Design::Krt => (Accent::Krt, profile.custom),
+            Design::Personal(Theme::Orange) => (Accent::Product, profile.custom),
+            Design::Personal(Theme::Custom(seed)) => (Accent::Custom, Some(seed)),
+            Design::Personal(theme) => (Accent::Preset(channels(theme.accent())), profile.custom),
         };
         Self {
             mode,

@@ -8,8 +8,8 @@ use super::search::eyebrow;
 use super::{Dialog, Requests};
 use crate::theme::character_metrics::CHARACTER_EXPRESSION_ROWS;
 use crate::theme::desktop::{
-    AUDIO_CONTROL_GAP, BUTTON_XS_HEIGHT, MODAL_GROUP_GAP, ROW_FONT, ROW_HEIGHT, SPINNER_INLINE,
-    TREE_PADDING_LEFT,
+    AUDIO_CONTROL_GAP, BUTTON_XS_HEIGHT, MODAL_GROUP_GAP, ROW_FONT, SPINNER_INLINE,
+    TREE_PADDING_LEFT, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_1, SPACE_2, Weight};
@@ -226,9 +226,9 @@ fn armour(ui: &mut Ui, tab: &CharactersTab, texts: &Texts, catalogued: bool) -> 
 
 fn piece_row(ui: &mut Ui, texts: &Texts, name: &str) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, name));
-    let side = BUTTON_XS_HEIGHT;
+    let side = ink::target(BUTTON_XS_HEIGHT);
     let icon = Rect::from_center_size(
         pos2(rect.right() - side / 2.0, rect.center().y),
         vec2(side, side),
@@ -272,9 +272,9 @@ fn expressions(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
     let chosen = tab.expression();
     ScrollArea::vertical()
         .id_salt("characters-expressions")
-        .max_height(ROW_HEIGHT * CHARACTER_EXPRESSION_ROWS)
+        .max_height(row_height() * CHARACTER_EXPRESSION_ROWS)
         .auto_shrink([false, true])
-        .show_rows(ui, ROW_HEIGHT, names.len() + 1, |ui, range| {
+        .show_rows(ui, row_height(), names.len() + 1, |ui, range| {
             for row in range {
                 let position = row.checked_sub(1);
                 let name = position.map_or_else(

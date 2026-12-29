@@ -87,8 +87,9 @@ Channels and an Export menu. It previews text, hex, textures, models, sounds and
 Queries, exports Records and the P4KX catalog, converts a folder of extracted files, opens a
 `Game2.dcb` on its own, and fits down to a window of 640 by 400 points. On Windows its 3D view
 opens Direct3D 12 first and falls back to the default backends; `WGPU_BACKEND` overrides that.
-The window uses Noto Sans in German and British English. **Help → Appearance** offers
-light and dark modes, high contrast, custom accent colours and reduced motion. See
+The window starts in Flieder Dark and uses Noto Sans in German and British English.
+In **Help → Appearance**, choose Flieder, the dark orange KRT desktop or personal
+colours. You can also follow the system, select high contrast or reduce motion. See
 [docs/user-help.md](docs/user-help.md).
 
 ## The command line

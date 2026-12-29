@@ -10,8 +10,8 @@ use egui_extras::{Column, TableBuilder, TableRow};
 use super::regions;
 use super::table::{head_fill, sort_head};
 use crate::theme::desktop::{
-    CELL_PADDING_X, QUERY_COLUMN_MIN_WIDTH, QUERY_COLUMN_WIDTH, ROW_FONT, ROW_HEIGHT,
-    TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, QUERY_COLUMN_MIN_WIDTH, QUERY_COLUMN_WIDTH, ROW_FONT, TABLE_HEAD_SIZE,
+    TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
@@ -25,7 +25,7 @@ const MAX_CACHED: usize = 8192;
 struct Key {
     generation: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 type Labelled = (Arc<str>, Arc<Galley>);
@@ -52,7 +52,7 @@ impl Laid {
         let key = Key {
             generation: result.generation(),
             language: texts.language(),
-            pixels_per_point: ui.ctx().pixels_per_point(),
+            layout: ink::layout_key(ui),
         };
         let mut cache = laid.lock();
         if cache.key != Some(key) || cache.cells.len() > MAX_CACHED {
@@ -133,7 +133,7 @@ pub(super) fn show(ui: &mut Ui, result: &QueryResult, laid: &Laid) -> Option<usi
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             let left = ui.max_rect().left();
             builder(ui, columns)
-                .header(ROW_HEIGHT, |mut header| {
+                .header(row_height(), |mut header| {
                     for column in 0..columns {
                         header.col(|ui| {
                             let from = if column == 0 {
@@ -148,7 +148,7 @@ pub(super) fn show(ui: &mut Ui, result: &QueryResult, laid: &Laid) -> Option<usi
                     }
                 })
                 .body(|body| {
-                    regions::rows(body, ROW_HEIGHT, page.len(), |row| {
+                    regions::rows(body, row_height(), page.len(), |row| {
                         let index = row.index();
                         let position = page.start + index;
                         if show_row(row, (result, laid), position, hovered == Some(index)) {

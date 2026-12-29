@@ -5,9 +5,9 @@ use egui::{Id, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
 use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Guid;
 
-use super::tree::rails;
+use super::tree::{rails, toggle_centre};
 use crate::theme::desktop::{
-    CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN,
+    CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
@@ -41,7 +41,7 @@ pub(super) fn show(
     ScrollArea::vertical()
         .id_salt("entities-rows")
         .auto_shrink(false)
-        .show_rows(ui, ROW_HEIGHT, list.shown_len(), |ui, visible| {
+        .show_rows(ui, row_height(), list.shown_len(), |ui, visible| {
             for position in visible {
                 if let Some(action) = row(ui, texts, (list, position), selected) {
                     done = Some(action);
@@ -60,7 +60,7 @@ fn row(
     let row = list.row(position)?;
     let entity = row.entity();
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let active = selected == Some(entity.guid());
     response
         .widget_info(|| WidgetInfo::selected(Role::Button, true, active, row_label(texts, &row)));
@@ -152,7 +152,7 @@ fn expander(ui: &Ui, texts: &Texts, (id, cell): (Id, Rect), expanded: bool, name
         let label = texts.format(text, &[("name", name.to_owned().into())]);
         WidgetInfo::labeled(Role::Button, true, &label)
     });
-    let centre = pos2(cell.left() + CHEVRON / 2.0, cell.center().y);
+    let centre = toggle_centre(cell);
     chevron(ui.painter(), centre, CHEVRON, expanded, ink::accent());
     if response.has_focus() {
         let mark = Rect::from_center_size(centre, vec2(CHEVRON, CHEVRON));

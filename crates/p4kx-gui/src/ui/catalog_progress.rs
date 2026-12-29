@@ -11,7 +11,7 @@ use flieder_egui::i18n::FluentValue;
 use super::catalog_wording::Wording;
 use super::extraction::number;
 use super::extraction_outcome::{decorate, ratio};
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
@@ -68,14 +68,14 @@ fn running(
     };
     match step {
         Some(step) => {
-            waiting(ui, &step);
+            indicator::waiting(ui, false, &step);
             ui.add_space(SPACE_3);
         }
         None => records(ui, texts, progress, cancelling),
     }
     frames::foot_rule(ui);
     if cancelling {
-        waiting(ui, &texts.get(ExtractionText::Cancelling));
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)
@@ -91,22 +91,13 @@ fn records(ui: &mut Ui, texts: &Texts, progress: CatalogExportProgress, cancelli
     } else {
         T::Progress
     };
-    ui.label(texts.format(
+    let label = texts.format(
         line,
         &[
             ("done", number(texts, progress.done.min(progress.total))),
             ("total", number(texts, progress.total)),
             ("percent", FluentValue::from(f64::from(percent))),
         ],
-    ));
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    indicator::progress(ui, fraction, cancelling, width);
-}
-
-fn waiting(ui: &mut Ui, text: &str) {
-    ui.horizontal(|ui| {
-        indicator::spinner(ui, SPINNER_INLINE);
-        ui.label(text);
-    });
+    );
+    indicator::task(ui, &label, Some(fraction), cancelling);
 }

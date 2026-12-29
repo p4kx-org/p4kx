@@ -4,7 +4,7 @@
 use egui::Ui;
 
 use super::sound_grid::{self, Cell, Grid, Laid, Row, Tint, Width};
-use crate::theme::desktop::ROW_HEIGHT;
+use crate::theme::desktop::row_height;
 use crate::theme::sound_metrics::{
     SOUND_CODEC_COLUMN, SOUND_ID_COLUMN, SOUND_LANGUAGE_COLUMN, SOUND_NAME_COLUMN,
     SOUNDBANK_VISIBLE_ROWS,
@@ -114,7 +114,7 @@ pub(super) fn show(
         widths: &WIDTHS,
         laid: &laid,
         selected,
-        height: Some(room.max(ROW_HEIGHT * (1.0 + SOUNDBANK_VISIBLE_ROWS))),
+        height: Some(room.max(row_height() * (1.0 + SOUNDBANK_VISIBLE_ROWS))),
     };
     sound_grid::show(ui, &grid)
 }

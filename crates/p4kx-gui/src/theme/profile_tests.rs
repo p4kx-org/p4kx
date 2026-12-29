@@ -5,16 +5,95 @@
 
 use std::error::Error;
 
-use super::ink;
+use super::{Design, ink};
 use crate::Language;
 use crate::texts::catalogue as messages;
 use crate::theme::{self, desktop, palette, tokens};
 use egui::accesskit::{Live, Role};
 use egui::{Color32, Context, Id, TextStyle};
 use egui_kittest::Harness;
-use flieder_egui::design::{Message, Mode, Preference, Rgb, Theme};
+use flieder_egui::design::{Density, Message, Mode, Preference, Rgb, Theme};
 use flieder_egui::i18n::{Catalogue, FluentArgs};
 use flieder_egui::{Notice, Severity, appearance, mode_picker, theme_picker};
+
+/// Exercises both contrast polarities in the same window.
+pub(crate) fn switch_contrast(mut check: impl FnMut(&mut egui::Ui)) {
+    let ctx = Context::default();
+    theme::apply(&ctx);
+    for mode in [Mode::DarkContrast, Mode::LightContrast, Mode::DarkContrast] {
+        let profile = theme::Profile {
+            mode: Preference::Fixed(mode),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            theme::paint(ui, profile, theme::Platform::default(), |ui, _| check(ui));
+        });
+        output.textures_delta.clear();
+    }
+}
+
+#[test]
+fn the_selected_tab_stays_visible_when_the_label_widths_change() {
+    use egui_kittest::kittest::Queryable;
+
+    let labels = ["Archiv", "Vergleich", "Inhaltssuche", "Abfragen", "UI"].map(str::to_owned);
+    let mut harness = Harness::builder()
+        .with_context_setup(theme::apply)
+        .with_size([220.0, 100.0])
+        .build_ui_state(
+            move |ui, design: &mut Design| {
+                let profile = theme::Profile {
+                    design: *design,
+                    ..Default::default()
+                };
+                theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
+                    crate::widgets::tab::tab_bar(ui, &labels, labels.len() - 1);
+                });
+            },
+            Design::Flieder,
+        );
+    for design in [Design::Flieder, Design::Krt, Design::Flieder] {
+        *harness.state_mut() = design;
+        harness.run_steps(3);
+        let rect = harness.get_by_label("UI").rect();
+        assert!(
+            rect.width() >= 36.0 && rect.right() <= 220.0,
+            "{design:?}: {rect:?}"
+        );
+    }
+}
+
+#[test]
+fn hovering_a_krt_filter_paints_the_count_in_strong_text() {
+    use crate::widgets::tab::{SegmentLabel, counted_segments};
+    use egui_kittest::kittest::Queryable;
+
+    let mut harness = Harness::builder()
+        .with_context_setup(theme::apply)
+        .with_size([260.0, 100.0])
+        .build_ui(|ui| {
+            let profile = theme::Profile {
+                design: Design::Krt,
+                ..Default::default()
+            };
+            theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
+                let item = SegmentLabel::new(ui, "Entities", Some("42"));
+                counted_segments(ui, &[item], None);
+            });
+        });
+    harness.run_steps(3);
+    harness.get_by_label("Entities 42").hover();
+    harness.run_steps(2);
+    let count = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == "42" => Some(text.fallback_color),
+            _ => None,
+        });
+    assert_eq!(count, Some(palette::TEXT_STRONG));
+}
 
 struct Settings {
     theme: Theme,
@@ -82,10 +161,10 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
 
     let colours = ink::resolve(mode, choice);
     assert_eq!(colours.validate(), Ok(()), "{mode:?} {choice:?}");
-    let expected = theme::style();
+    let expected = super::styled(Design::Krt, Mode::Dark, Density::Comfortable, false).0;
+    let style = super::styled(Design::Personal(choice), mode, Density::Comfortable, false).0;
     assert_eq!(
-        super::styled(colours, false).visuals.text_options,
-        expected.visuals.text_options,
+        style.visuals.text_options, expected.visuals.text_options,
         "keep the font atlas valid for cached galleys in {mode:?}"
     );
     let harness = Harness::builder()
@@ -93,7 +172,7 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
         .with_size(egui::vec2(320.0, 480.0))
         .with_pixels_per_point(1.5)
         .build_ui(|ui| {
-            ui.set_style(super::styled(colours, false));
+            ui.set_style(style.clone());
             assert_eq!(ui.visuals().dark_mode, mode.is_dark(), "{mode:?} polarity");
             let surface = colours.canvas;
             assert_eq!(
@@ -293,7 +372,7 @@ fn archive_counts_preserve_the_local_plural_and_preformatted_number() -> Result<
 }
 
 #[test]
-fn existing_settings_keep_orange_dark_until_the_user_chooses_system() {
+fn flieder_dark_is_fixed_by_default_and_the_krt_seed_matches() {
     let [red, green, blue, _] = palette::PRIMARY.to_array();
     assert_eq!(
         Theme::Orange.accent(),
@@ -302,7 +381,7 @@ fn existing_settings_keep_orange_dark_until_the_user_chooses_system() {
     );
     let system = Some(Mode::LightContrast);
     let inherited = super::Profile::default();
-    assert_eq!(inherited.theme, Theme::Orange, "product accent");
+    assert_eq!(inherited.design, Design::Flieder, "product accent");
     assert_eq!(
         inherited.mode.resolve(system, Mode::Dark),
         Mode::Dark,

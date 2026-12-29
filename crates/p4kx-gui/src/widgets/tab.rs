@@ -92,7 +92,7 @@ pub(crate) fn tabs_reserving(
     reserve: f32,
 ) -> Option<usize> {
     let width = ui.available_width();
-    let (bar, _) = ui.allocate_exact_size(vec2(width, TOUCH_TARGET), Sense::hover());
+    let (bar, _) = ui.allocate_exact_size(vec2(width, ink::target(TOUCH_TARGET)), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(bar, CORNER_NONE, ink::bar());
     painter.hline(
@@ -167,19 +167,25 @@ fn paint_tab(
         focus_ring_square(ui, rect.intersect(strip), ink::accent(), -FOCUS_WIDTH);
     }
 }
-/// Returns how far the tabs of `strip` are scrolled to the left: kept from the last frame, moved
-/// by the wheel over the strip and, once `current` or the strip changed, enough to show that tab.
+
+/// Preserves wheel scrolling until the selection or its position in the strip changes.
 fn scrolled(ui: &Ui, strip: Rect, labels: &[TabLabel], current: usize) -> f32 {
     let before: f32 = labels.iter().take(current).map(TabLabel::width).sum();
     let after = before + labels.get(current).map_or(0.0, TabLabel::width);
     let total = TAB_BAR_PADDING_LEFT + labels.iter().map(TabLabel::width).sum::<f32>();
     let most = (total - strip.width()).max(0.0);
     let id = ui.scope_id().with("tab-scroll");
-    let (mut offset, seen, seen_width) = ui
-        .data(|data| data.get_temp::<(f32, usize, f32)>(id))
-        .unwrap_or((0.0, usize::MAX, 0.0));
+    let geometry = id.with((
+        current,
+        strip.width().to_bits(),
+        before.to_bits(),
+        after.to_bits(),
+    ));
+    let (mut offset, previous) = ui
+        .data(|data| data.get_temp::<(f32, egui::Id)>(id))
+        .unwrap_or((0.0, egui::Id::NULL));
     if most > 0.0 {
-        if seen != current || (seen_width - strip.width()).abs() > 0.5 {
+        if previous != geometry {
             offset = offset
                 .max(after + TAB_BAR_PADDING_LEFT - strip.width())
                 .min(before);
@@ -190,7 +196,7 @@ fn scrolled(ui: &Ui, strip: Rect, labels: &[TabLabel], current: usize) -> f32 {
         }
     }
     let offset = offset.clamp(0.0, most);
-    ui.data_mut(|data| data.insert_temp(id, (offset, current, strip.width())));
+    ui.data_mut(|data| data.insert_temp(id, (offset, geometry)));
     offset
 }
 /// One item of a `.segmented` group laid out once: its name in both weights and an optional
@@ -280,7 +286,7 @@ fn group(
     ui.painter().rect_stroke(
         group,
         CORNER_CONTROL,
-        Stroke::new(1.0, ink::border()),
+        Stroke::new(ink::edge(), ink::border()),
         StrokeKind::Inside,
     );
     clicked
@@ -313,27 +319,35 @@ fn segment(
 ) -> Response {
     let counted = count.map_or(0.0, |count| SEGMENT_COUNT_GAP + count.size().x);
     let size = vec2(
-        SEGMENT_PADDING_X.mul_add(2.0, galley.size().x + counted),
-        SEGMENT_HEIGHT,
+        ink::target(SEGMENT_PADDING_X.mul_add(2.0, galley.size().x + counted)),
+        ink::target(SEGMENT_HEIGHT),
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, pressed, item));
     let hovered = response.hovered() && !pressed;
-    let (fill, text) = if pressed {
-        (ink::selected(), ink::strong())
+    let (fill, text, count_colour) = if pressed {
+        (ink::selected(), ink::strong(), ink::strong())
     } else if hovered {
-        (ink::hover(), ink::strong())
+        (ink::control_hover(), ink::strong(), ink::strong())
     } else {
-        (ink::control(), ink::text())
+        (ink::control(), ink::text(), ink::muted())
     };
     let painter = ui.painter();
     painter.rect_filled(rect, place.corner(), ink::control());
     painter.rect_filled(rect, place.corner(), fill);
+    if hovered {
+        painter.rect_stroke(
+            rect,
+            place.corner(),
+            Stroke::new(ink::edge(), ink::hover_edge()),
+            StrokeKind::Inside,
+        );
+    }
     if !place.first {
         painter.vline(
             rect.left() + 0.5,
             rect.y_range(),
-            Stroke::new(1.0, ink::border()),
+            Stroke::new(ink::edge(), ink::border()),
         );
     }
     if pressed {
@@ -351,20 +365,23 @@ fn segment(
     let name_width = galley.size().x;
     paint_left(ui, inner, galley, text);
     if let Some(count) = count {
-        let colour = if pressed { ink::strong() } else { ink::muted() };
         let room = Rect::from_min_max(
             pos2(inner.left() + name_width + SEGMENT_COUNT_GAP, inner.top()),
             inner.max,
         );
-        paint_left(ui, room, Arc::clone(count), colour);
+        paint_left(ui, room, Arc::clone(count), count_colour);
     }
     if response.has_focus() {
-        let colour = if pressed {
-            ink::strong()
-        } else {
-            ink::accent()
-        };
-        focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
+        focus_segment(ui, rect, pressed);
     }
     response
+}
+
+fn focus_segment(ui: &Ui, rect: Rect, pressed: bool) {
+    let colour = if pressed {
+        ink::strong()
+    } else {
+        ink::accent()
+    };
+    focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
 }

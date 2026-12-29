@@ -32,8 +32,13 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             .unwrap_or(false);
     if narrow {
         let rail = Panel::left("side-rail")
-            .frame(frames::sidebar().inner_margin(Margin::same(px(SPACE_1))))
-            .exact_size(SIDEBAR_RAIL_WIDTH)
+            .frame(
+                frames::sidebar().inner_margin(Margin::same(px((SIDEBAR_RAIL_WIDTH
+                    - crate::theme::ink::target(BUTTON_XS_HEIGHT))
+                .clamp(0.0, 2.0 * SPACE_1)
+                    / 2.0))),
+            )
+            .exact_size(crate::theme::ink::target(SIDEBAR_RAIL_WIDTH))
             .show(ui, |ui| {
                 if toggle(ui, model, open) {
                     open = !open;
@@ -69,8 +74,13 @@ fn toggle(ui: &mut Ui, model: &Model, open: bool) -> bool {
     } else {
         Text::SidebarShow
     });
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(BUTTON_XS_HEIGHT, BUTTON_XS_HEIGHT), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            crate::theme::ink::target(BUTTON_XS_HEIGHT),
+        ),
+        Sense::click(),
+    );
     ghost_icon(ui, &response, &label, |colour| {
         let icon = Rect::from_center_size(rect.center(), vec2(PAGE_CHEVRON, PAGE_CHEVRON));
         chevron(ui, pos2(icon.min.x, icon.min.y), open, colour);

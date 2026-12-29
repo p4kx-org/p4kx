@@ -49,7 +49,10 @@ pub(crate) fn pagination(
         .into_iter()
         .map(button_width)
         .sum();
-    let size = vec2(PAGE_GAP.mul_add(4.0, buttons + status_width), TOUCH_TARGET);
+    let size = vec2(
+        PAGE_GAP.mul_add(4.0, buttons + status_width),
+        ink::target(TOUCH_TARGET),
+    );
     let layout = Layout::left_to_right(Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
         ui.spacing_mut().item_spacing.x = PAGE_GAP;
@@ -61,8 +64,10 @@ pub(crate) fn pagination(
                 asked = Some(if step == Step::First { 0 } else { page - 1 });
             }
         }
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(status_width, TOUCH_TARGET), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(status_width, ink::target(TOUCH_TARGET)),
+            Sense::hover(),
+        );
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, names.status));
         let at = pos2(
             rect.left() + PAGE_STATUS_PADDING_X,
@@ -84,6 +89,42 @@ pub(crate) fn pagination(
 /// The overlap of the two chevrons of the first and last page buttons, `margin-left: -6px`.
 const DOUBLE_OVERLAP: f32 = 6.0;
 
+#[test]
+fn disabled_pages_have_a_distinct_mark_in_both_contrast_modes() {
+    use crate::theme::{self, Profile};
+    use egui_kittest::Harness;
+    use flieder_egui::design::{Mode, Preference};
+
+    let mut harness = Harness::builder()
+        .with_context_setup(theme::apply)
+        .with_size([110.0, 70.0])
+        .build_ui_state(
+            |ui, state: &mut (Mode, bool)| {
+                let profile = Profile {
+                    mode: Preference::Fixed(state.0),
+                    ..Default::default()
+                };
+                theme::paint(ui, profile, theme::Platform::default(), |ui, _| {
+                    page_button(ui, Step::First, "First page", state.1);
+                });
+            },
+            (Mode::Dark, true),
+        );
+    for mode in Mode::ALL {
+        let mut lines = |enabled| {
+            *harness.state_mut() = (mode, enabled);
+            harness.run_steps(3);
+            harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. }))
+                .count()
+        };
+        assert!(lines(false) > lines(true), "{mode:?}");
+    }
+}
+
 /// Returns the width of the icon of `step`: one chevron, or two overlapping ones.
 fn icon_width(step: Step) -> f32 {
     if matches!(step, Step::First | Step::Last) {
@@ -96,7 +137,7 @@ fn icon_width(step: Step) -> f32 {
 fn button_width(step: Step) -> f32 {
     PAGE_BUTTON_PADDING_X
         .mul_add(2.0, icon_width(step))
-        .max(TOUCH_TARGET)
+        .max(ink::target(TOUCH_TARGET))
 }
 
 fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
@@ -107,7 +148,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, TOUCH_TARGET), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, ink::target(TOUCH_TARGET)), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     if !ui.is_rect_visible(rect) {
         return response;
@@ -121,7 +162,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
         if enabled {
             colour
         } else {
-            colour.gamma_multiply(PAGE_DISABLED_OPACITY)
+            ink::disabled(colour, PAGE_DISABLED_OPACITY)
         }
     };
     let border = dim(ink::border().lerp_to_gamma(ink::accent(), hover));
@@ -131,7 +172,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
     painter.rect_stroke(
         rect,
         CORNER_CONTROL,
-        Stroke::new(1.0, border),
+        Stroke::new(ink::edge(), border),
         StrokeKind::Inside,
     );
     let left = matches!(step, Step::First | Step::Previous);
@@ -141,7 +182,9 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
         let second = pos2(icon.min.x + PAGE_CHEVRON - DOUBLE_OVERLAP, icon.min.y);
         chevron(ui, second, left, colour);
     }
-    if response.has_focus() {
+    if !enabled {
+        super::indicator::unavailable(ui, rect);
+    } else if response.has_focus() {
         focus_ring(ui, rect, ink::accent(), FOCUS_OFFSET);
     }
     response

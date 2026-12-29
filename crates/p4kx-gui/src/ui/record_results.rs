@@ -14,7 +14,7 @@ use super::record_tree::status_code;
 use super::search::eyebrow;
 use crate::texts::RecordSearchText;
 use crate::theme::desktop::{
-    CELL_PADDING_X, ROW_FONT, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    CELL_PADDING_X, ROW_FONT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
@@ -192,7 +192,7 @@ pub(super) fn show(
     matches: &[RecordId],
 ) -> Option<RecordId> {
     let width = ui.available_width();
-    let (head, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
+    let (head, _) = ui.allocate_exact_size(vec2(width, row_height()), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
@@ -213,7 +213,7 @@ pub(super) fn show(
     ScrollArea::vertical()
         .id_salt("record-matches")
         .auto_shrink(false)
-        .show_rows(ui, ROW_HEIGHT, matches.len(), |ui, visible| {
+        .show_rows(ui, row_height(), matches.len(), |ui, visible| {
             for index in visible {
                 let Some((&id, record)) = matches
                     .get(index)
@@ -256,7 +256,7 @@ struct Row<'a> {
 
 impl Row<'_> {
     fn show(&self, ui: &mut Ui, laid: &Laid) -> bool {
-        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row_height()));
         let state = RowState::of(self.active, false, ui.rect_contains_pointer(rect));
         if state == RowState::Rest && self.odd {
             ui.painter()

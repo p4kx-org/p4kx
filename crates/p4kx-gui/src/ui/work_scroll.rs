@@ -4,7 +4,7 @@
 use egui::scroll_area::{DragScroll, ScrollSource};
 use egui::{ScrollArea, Sense, Ui, UiBuilder, Vec2, vec2};
 
-use super::{regions, wrapped_actions};
+use super::regions;
 use crate::theme::window_metrics::{WORK_MIN_HEIGHT, WORK_MIN_WIDTH};
 
 /// Shows `body` in the room below the tab bar. The room never gets smaller than
@@ -12,7 +12,7 @@ use crate::theme::window_metrics::{WORK_MIN_HEIGHT, WORK_MIN_WIDTH};
 /// instead of squeezing the controls of the tab into each other. What `body` lays out beyond
 /// its room is clipped, as it is without the scrolling.
 pub(super) fn show<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
-    let min_height = WORK_MIN_HEIGHT + wrapped_actions::extra_height(ui.ctx());
+    let min_height = WORK_MIN_HEIGHT + super::browse_panels::extra_height(ui.ctx());
     let size = room(
         ui.available_size(),
         ui.spacing().scroll.allocated_width(),

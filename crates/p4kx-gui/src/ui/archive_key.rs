@@ -3,7 +3,6 @@
 
 use egui::{Align, Align2, Frame, Id, Key, Label, Layout, Margin, TextEdit, Ui, vec2};
 
-use super::search::eyebrow;
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
 use crate::theme::tokens::{FS_BODY, FS_SM, SPACE_3, TOUCH_TARGET, Weight, font};
@@ -12,6 +11,7 @@ use crate::widgets::frames::{self, Tone, px};
 use crate::widgets::text::plain;
 use crate::widgets::{field, toggle};
 use crate::{ArchiveKeyText, KeyProblem, KeyReason, Model, Text, Texts};
+use flieder_egui::Field;
 
 /// The most characters the key field takes: a key of 32 digits with room for what a paste brings
 /// along.
@@ -48,16 +48,18 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     };
     let shown =
         frames::modal(frames::modal_id("archive-key-dialog"), Tone::Normal).show(ui.ctx(), |ui| {
-            ui.set_width(frames::MODAL_BODY_WIDTH);
+            crate::widgets::placement::set_body_width(ui, frames::MODAL_BODY_WIDTH);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
-            let (entered, removed) = body(
-                ui,
-                texts,
-                &dialog,
-                (&mut text, &mut revealed),
-                (stored.as_deref(), first),
-                notices,
-            );
+            let (entered, removed) = frames::scrolling_body(ui, "archive-key-body", |ui| {
+                body(
+                    ui,
+                    texts,
+                    &dialog,
+                    (&mut text, &mut revealed),
+                    (stored.as_deref(), first),
+                    notices,
+                )
+            });
             let mut done = foot(ui, texts, ready);
             done.submit |= entered && ready;
             done.cancel |= closed;
@@ -106,9 +108,11 @@ fn body(
         dialog.problem(),
         Some(KeyProblem::Length(_) | KeyProblem::Character(_) | KeyProblem::Wrong)
     );
-    let entered = key_field(ui, texts, text, (!*revealed, invalid), first) && !dialog.pending();
-    if let Some(problem) = dialog.problem() {
-        field::error_note(ui, &problem_text(texts, problem));
+    let issue = dialog.problem().map(|problem| problem_text(texts, problem));
+    let correction = issue.as_deref().filter(|_| invalid);
+    let entered = key_field(ui, texts, text, (!*revealed, correction), first) && !dialog.pending();
+    if let Some(message) = issue.filter(|_| !invalid) {
+        field::error_note(ui, &message);
     }
     ui.add_space(SPACE_3);
     toggle::checkbox(ui, revealed, &texts.get(ArchiveKeyText::Show));
@@ -163,30 +167,35 @@ fn key_field(
     ui: &mut Ui,
     texts: &Texts,
     text: &mut String,
-    (hidden, invalid): (bool, bool),
+    (hidden, correction): (bool, Option<&str>),
     first: bool,
 ) -> bool {
-    let label = ui.label(eyebrow(&texts.get(ArchiveKeyText::Label)));
-    let bloom = field::bloom_slot(ui);
-    let frame = field::frame_slot(ui);
-    let edit = TextEdit::singleline(text)
-        .password(hidden)
-        .char_limit(MAX_CHARACTERS)
-        .hint_text(plain(texts.get(ArchiveKeyText::Hint), FS_BODY, Weight::Regular).italics())
-        .font(font(FS_BODY, Weight::Regular))
-        .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, TOUCH_TARGET))
-        .desired_width(ui.available_width())
-        .align(Align2::LEFT_CENTER);
-    let response = ui.add(edit).labelled_by(label.id);
-    if invalid {
-        field::paint_error_frame(ui, frame, response.rect);
-    } else {
-        field::paint_frame(ui, frame, response.rect, response.has_focus());
-    }
-    if response.has_focus() {
-        field::paint_bloom(ui, bloom, response.rect);
-    }
+    let label = texts.get(ArchiveKeyText::Label);
+    let control = |ui: &mut Ui| {
+        let bloom = field::bloom_slot(ui);
+        let frame = field::frame_slot(ui);
+        let edit = TextEdit::singleline(text)
+            .password(hidden)
+            .char_limit(MAX_CHARACTERS)
+            .hint_text(plain(texts.get(ArchiveKeyText::Hint), FS_BODY, Weight::Regular).italics())
+            .font(font(FS_BODY, Weight::Regular))
+            .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
+            .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
+            .desired_width(ui.available_width())
+            .align(Align2::LEFT_CENTER);
+        let response = ui.add(edit);
+        if correction.is_some() {
+            field::paint_error_frame(ui, frame, response.rect);
+        } else {
+            field::paint_frame(ui, frame, response.rect, response.has_focus());
+        }
+        if response.has_focus() {
+            field::paint_bloom(ui, bloom, response.rect);
+        }
+        response
+    };
+    let field = Field::new(Id::unique("archive-key-entry"), &label, control);
+    let response = ui.add(field.with_error(correction));
     if first {
         response.request_focus();
     }
