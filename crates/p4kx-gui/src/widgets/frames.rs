@@ -276,21 +276,21 @@ pub(crate) fn modal_room(ui: &Ui) -> f32 {
 /// [`modal_room`], so that the head and the foot stay in view in a small window.
 pub(crate) fn scrolling_body<R>(
     ui: &mut Ui,
-    salt: &'static str,
+    scroll_id: &'static str,
     body: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let room = modal_room(ui);
-    scrolling_body_in(ui, (salt, room), body).inner
+    scrolling_body_in(ui, (scroll_id, room), body).inner
 }
 
 /// Shows the body of a modal in a vertical scroll area that never grows taller than `room`.
 pub(crate) fn scrolling_body_in<R>(
     ui: &mut Ui,
-    (salt, room): (&'static str, f32),
+    (scroll_id, room): (&'static str, f32),
     body: impl FnOnce(&mut Ui) -> R,
 ) -> ScrollAreaOutput<R> {
     ScrollArea::vertical()
-        .id_salt(salt)
+        .id_salt(scroll_id)
         .max_height(room)
         .auto_shrink([false, true])
         .show(ui, body)
