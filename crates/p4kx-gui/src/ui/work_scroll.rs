@@ -11,12 +11,12 @@ use crate::theme::window_metrics::{WORK_MIN_HEIGHT, WORK_MIN_WIDTH};
 /// [`WORK_MIN_WIDTH`] by [`WORK_MIN_HEIGHT`] for it: a smaller window scrolls the work surface
 /// instead of squeezing the controls of the tab into each other. What `body` lays out beyond
 /// its room is clipped, as it is without the scrolling.
-pub(super) fn show<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn show<R>(ui: &mut Ui, tab_minimum: f32, body: impl FnOnce(&mut Ui) -> R) -> R {
     let min_height = WORK_MIN_HEIGHT + super::browse_panels::extra_height(ui.ctx());
     let size = room(
         ui.available_size(),
         ui.spacing().scroll.allocated_width(),
-        min_height,
+        min_height.max(tab_minimum),
     );
     let shown = ScrollArea::both()
         .id_salt("work-surface")

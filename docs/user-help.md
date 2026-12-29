@@ -541,9 +541,16 @@ encryption marker for the game's source inputs.
 - **Personal colours** lets you combine any mode with deep violet, sky blue, teal,
   orange or **Custom**. Enter red, green and blue values from 0 to 255. The window
   adjusts text and focus colours for readability and keeps the original custom colour.
+- **Density** controls the size of buttons, fields and rows independently of colour.
+  **Automatic** uses **Comfortable** with a precise pointer and **Touch** on a
+  touchscreen. On Windows with both a mouse and a touchscreen, choose **Compact**
+  or **Comfortable** to override automatic touch sizing. Touch-only input keeps
+  large targets. P4KX remembers your preference when devices change.
+- In a group such as **Detail**, use the arrow keys to move focus and Space or
+  Enter to select a level. Tab moves to the next control.
 - **Reduce motion** stops transitions and animated progress indicators. Windows
   contrast themes and disabled animations take precedence while active. **Reset**
-  restores Flieder Dark and clears your custom colour.
+  restores Flieder Dark and automatic sizing, and clears your custom colour.
 - Every appearance uses Noto Sans. **Language** switches between German and British
   English. The first start follows the system language.
 - **Graphics.** On Windows the 3D view opens a Direct3D 12 instance first, so the Vulkan

@@ -5,6 +5,7 @@ use egui::{Color32, Frame, Label, Margin, Rect, Role, ScrollArea, Sense, Ui, Wid
 use flieder_egui::i18n::FluentValue;
 
 use super::search::eyebrow;
+use super::segments::Counted;
 use super::ui_tab_toolbar::pack;
 use crate::theme::desktop::{
     CELL_PADDING_X, FACT_KEY_GAP, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y,
@@ -14,13 +15,13 @@ use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, FS_SM, SPACE_2, Weight};
 use crate::theme::ui_metrics::UI_REPORT_MAX_LINES as MAX_REPORT_LINES;
 use crate::widgets::frames::px;
-use crate::widgets::tab::{self, SegmentLabel};
 use crate::widgets::text::{line, paint_left, plain};
 use crate::widgets::tooltip;
 use crate::{
     ContentRow, Fact, Model, Note, ReportLine, RowDetail, Texts, UiContents, UiDetail, UiReport,
     UiText, format,
 };
+use flieder_egui::segmented::{self, Kind};
 
 #[path = "ui_tab_omissions.rs"]
 mod omissions;
@@ -35,33 +36,39 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let count =
         |value: usize| format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language());
     let labels = [
-        SegmentLabel::new(
-            ui,
-            &texts.get(UiText::DetailContents),
-            Some(&count(contents.map_or(0, |c| c.rows().len()))),
-        ),
-        SegmentLabel::new(
-            ui,
-            &texts.get(UiText::DetailReport),
-            Some(&count(report.map_or(0, UiReport::len))),
-        ),
+        Counted {
+            key: UiDetail::Contents,
+            name: texts.get(UiText::DetailContents),
+            count: count(contents.map_or(0, |c| c.rows().len())),
+        },
+        Counted {
+            key: UiDetail::Report,
+            name: texts.get(UiText::DetailReport),
+            count: count(report.map_or(0, UiReport::len)),
+        },
     ];
-    let active = match tab.detail() {
-        UiDetail::Contents => 0,
-        UiDetail::Report => 1,
-    };
-    let clicked = ui
-        .horizontal(|ui| tab::counted_segments(ui, &labels, Some(active)))
+    let options = labels.each_ref().map(Counted::segment);
+    let clicked = ScrollArea::horizontal()
+        .id_salt("ui-detail-selector")
+        .show(ui, |ui| {
+            ui.set_max_width(f32::INFINITY);
+            segmented::show(
+                ui,
+                ui.make_persistent_id("ui-details"),
+                &texts.get(UiText::DetailHeading),
+                Kind::Text,
+                tab.detail(),
+                &options,
+            )
+        })
         .inner;
     ui.add_space(SPACE_2);
     match tab.detail() {
         UiDetail::Contents => contents_body(ui, texts, contents),
         UiDetail::Report => report_body(ui, texts, report),
     }
-    match clicked {
-        Some(0) => model.ui_mut().set_detail(UiDetail::Contents),
-        Some(1) => model.ui_mut().set_detail(UiDetail::Report),
-        _ => {}
+    if let Some(detail) = clicked {
+        model.ui_mut().set_detail(detail);
     }
 }
 
@@ -83,6 +90,7 @@ fn contents_body(ui: &mut Ui, texts: &Texts, contents: Option<&UiContents>) {
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical()
         .id_salt("ui-contents")
+        .min_scrolled_height(XML_ROW_HEIGHT)
         .auto_shrink(false)
         .show_rows(ui, XML_ROW_HEIGHT, rows.len(), |ui, visible| {
             for position in visible {
@@ -265,6 +273,7 @@ fn report_body(ui: &mut Ui, texts: &Texts, report: Option<&UiReport>) {
     let column = column_width(ui, texts, &kinds);
     ScrollArea::vertical()
         .id_salt("ui-report")
+        .min_scrolled_height(XML_ROW_HEIGHT)
         .auto_shrink(false)
         .show(ui, |ui| {
             for entry in report.lines().iter().take(MAX_REPORT_LINES) {

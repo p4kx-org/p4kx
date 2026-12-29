@@ -17,11 +17,12 @@ use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::scroll_region;
 use crate::widgets::summary::{Fact, FactsStrip};
-use crate::widgets::{tab, tooltip};
+use crate::widgets::tooltip;
 use crate::{
     ImageHeaderProvenance, ImageMipProvenance, ImagePreview, ImageStatus, ImageText, Language,
     MipStatus, ScrollText, Text, Texts, TextureInfo,
 };
+use flieder_egui::segmented::{self, Kind, Segment};
 
 /// Shows the mip selector of an opened texture: one segment per mip a texture may be on this
 /// display, labelled with the mip's longer side, `level` pressed. Returns the level clicked.
@@ -34,14 +35,23 @@ fn mip_selector(
 ) -> Option<u32> {
     let first = info.first_showable_level(max_side(ui))?;
     let labels = info.mip_labels().get(first as usize..)?;
-    let active = level
-        .and_then(|level| level.checked_sub(first))
-        .map(|offset| offset as usize);
+    let options: Vec<_> = (first..)
+        .zip(labels)
+        .map(|(mip, label)| Segment::new(Some(mip), label))
+        .collect();
     let mut clicked = None;
     let selector = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = IMAGE_LABEL_GAP;
         ui.label(eyebrow(&texts.get(ImageText::Mip)));
-        clicked = tab::segments(ui, labels, active);
+        clicked = segmented::show(
+            ui,
+            ui.make_persistent_id(ImageText::Mip),
+            &texts.get(ImageText::Mip),
+            Kind::Numbers,
+            level,
+            &options,
+        )
+        .flatten();
     });
     if let Some(origins) = origins {
         tooltip::hover(selector.response, |ui| {
@@ -50,8 +60,6 @@ fn mip_selector(
     }
     ui.add_space(IMAGE_SELECTOR_GAP);
     clicked
-        .and_then(|index| u32::try_from(index).ok())
-        .map(|offset| first + offset)
 }
 
 /// Shows the Image tab of the texture at `path`: its facts, the mip selector and the shown mip.

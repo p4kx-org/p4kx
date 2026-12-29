@@ -71,11 +71,25 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 - **Schrift.** Alle Profile nutzen über `noto-sans` die eingebettete Noto Sans in Regular
   und SemiBold. Zeichenergänzungen und die Festbreitenschrift von egui bleiben verfügbar.
   Unter **Hilfe → Schriftlizenz** steht die Lizenz der eingebetteten Schrift.
-- **Geometrie.** Für Flieder gilt die komfortable Dichte mit 36 Punkten Zielgröße
-  und 8 Punkten Abstand. Reguläre Aktionen bleiben 44 Punkte hoch. Bei Touch gelten
-  48 und 12 Punkte. Windows meldet Touch-Hardware, sonst zählt die vom Fenster
-  erkannte Touch-Eingabe. KRT nutzt bei präziser Eingabe auch kompakte Schaltflächen
-  mit 32 Punkten und Segmente mit 34 Punkten. Die virtuellen Tabellen zeichnen
+- **Anzeigedichte.** Unter **Hilfe → Darstellung** gilt zunächst **Automatisch**.
+  Die Einstellung bleibt bei einem Farbwechsel erhalten. Windows meldet Maus und
+  Touchscreen getrennt. Bei präziser Eingabe gilt automatisch **Komfortabel**,
+  bei Touch, Hybridbetrieb und unbekannten Fähigkeiten **Touchbedienung**.
+  Bei einer Maus am Touchscreen sind auch **Kompakt** und **Komfortabel** möglich.
+  Windows prüft dazu beim Zeichnen höchstens einmal pro Sekunde, ob ein
+  Mausgerät mit gültigem Handle in der Raw-Input-Liste steht. Fehlt es oder
+  schlägt die Abfrage fehl, bleiben die Touchziele groß und die Wahl gespeichert.
+  Ohne native Meldung dient die erkannte Touch-Eingabe des Fensters als Rückfall.
+  Die automatische Beschriftung zeigt die aufgelöste Größe. Zurücksetzen stellt
+  die automatische Wahl wieder her.
+- **Geometrie.** Die drei Dichten verwenden in der Reihenfolge Kompakt,
+  Komfortabel und Touchbedienung 28, 36 und 48 logische Punkte für Zeilen
+  und Segmentziele. Bei 150 % belegt eine einstellige Detailstufe damit
+  42, 54 oder 72 Gerätepixel je Achse. Die sichtbare Fläche ist bei Komfortabel
+  32 Punkte hoch. Suchfelder und reguläre Flieder-Aktionen benötigen 32, 36
+  oder 48 Punkte. Die Abstände betragen 6, 8 oder 12 Punkte. Bei Komfortabel
+  behalten die Aktionsknöpfe von KRT und eigenen Farben ihre Produktmaße.
+  Die virtuellen Tabellen zeichnen
   ihre eigenen Trennlinien innerhalb der Zeilen. Für lange Exportformulare ordnet
   `responsive::panes` zwei Gruppen je nach Platz neben- oder untereinander an.
 - **Flächen.** Die Arbeitsfläche nutzt `canvas`, der Inhalt `panel`, Eingabefelder `control`.
@@ -102,7 +116,12 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 
 ## Abgleich mit der Gestaltung
 
-Flieder UI 0.2.0 liefert über `appearance::brand` die Grundgestaltung.
+Flieder UI 0.3.0 liefert über `appearance::brand` die Grundgestaltung.
+Die Auswahl der Anzeigedichte nutzt `density_picker`, die Auflösung
+`DensityPreference::resolve`. `segmented::show` gruppiert Detailstufen,
+Materialien und Filter mit Zählern. Die Schnellfilter lassen sich mit
+`Action::toggle` wieder abwählen. Suchfelder nutzen `ControlLayout` mit der
+Rolle `Search` für die Schrift und die Höhe des Editors mit Platzhaltertext.
 Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Field` für den
 Archivschlüssel und die Ausgabeauswahl, `Notice` für Hinweise und `progress`
 und `status` für den Arbeitsstand. `dialog::preview` zeigt die Schriftlizenz.
@@ -137,7 +156,7 @@ Mit `P4KX_RENDER_DIR` lassen sich die Aufnahmen im Prüfverzeichnis speichern.
 
 Die Einstellung **Systemvorgabe** folgt dem von egui gemeldeten Hell- oder Dunkelmodus.
 Für hohen Kontrast gibt es zwei feste Modi. Der Bereich `appearance` in `settings.toml`
-hält Modus, Akzentauswahl, eigene RGB-Farbe und Bewegung getrennt von den Einstellungen
+hält Anzeigedichte, Modus, Akzentauswahl, eigene RGB-Farbe und Bewegung getrennt von den Einstellungen
 für die Vorschau der Spieloberfläche. Eine eigene Farbe bleibt beim Wechsel zu einer
 Vorgabe erhalten. Die Kontrastanpassung verändert den gespeicherten Wert nicht.
 

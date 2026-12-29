@@ -36,13 +36,12 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         return;
     }
     let notes = Notes::get(ui, model.texts(), model.query());
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| {
             editor(ui, model, &notes);
             saved(ui, model);
         });
-    hairline_below(ui, toolbar.response.rect);
     frames::panel().show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         results(ui, model, &notes, requests);

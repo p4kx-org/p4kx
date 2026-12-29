@@ -14,7 +14,7 @@ use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::text::{hairline_below, plain};
+use crate::widgets::text::plain;
 use crate::{EntitiesStatus, EntityText, Model, Texts, UiFilesStatus, UiMode, UiText};
 
 /// Shows the UI tab: the source, the render settings and the export, then the list to pick from
@@ -28,13 +28,12 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
         return;
     }
     start(ui, model);
-    let toolbar = frames::panel()
+    frames::panel()
         .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui_tab_toolbar::show(ui, model, requests);
         });
-    hairline_below(ui, toolbar.response.rect);
     frames::panel().show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         match model.ui().mode() {
@@ -105,7 +104,7 @@ fn ships(ui: &mut Ui, model: &mut Model) {
             }
             if model.ui().ship().is_some() {
                 let screen = Panel::left("ui-screens")
-                    .frame(frames::panel())
+                    .frame(super::panes::INNER)
                     .resizable(true)
                     .default_size(SIDEBAR_WIDTH.min(ui.available_width() / 3.0))
                     .size_range(
@@ -128,7 +127,7 @@ fn list_panel(
     add: impl FnOnce(&mut Ui) -> Option<Picked>,
 ) -> Option<Picked> {
     Panel::left(id)
-        .frame(frames::panel())
+        .frame(super::panes::INNER)
         .resizable(true)
         .default_size(SIDEBAR_WIDTH.min(ui.available_width() / 3.0))
         .size_range(SIDEBAR_MIN_WIDTH.min(ui.available_width() / 3.0)..=SIDEBAR_MAX_WIDTH)

@@ -13,10 +13,12 @@ use egui_kittest::wgpu::{self, WgpuTestRenderer};
 use p4kx_extraction::{AnimationSet, Archive, GlbOptions, ModelSource};
 use p4kx_testkit::{self as testkit, ArchiveBuilder, TestEntry};
 
-use crate::theme::desktop::{BUTTON_HEIGHT, ROW_HEIGHT};
+use crate::theme::DESKTOP_DENSITY;
+use crate::theme::desktop::ROW_HEIGHT;
 use crate::ui::software_wgpu;
 use crate::widgets::placement;
 use crate::{ExtractionText, Language, ModelExportSummary, Texts};
+use flieder_egui::design::ControlRole;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -165,7 +167,7 @@ fn assert_layout(harness: &Harness<'_, Window>, note: &str) -> TestResult {
         "the complete material note remains visible above the footer"
     );
     assert!(
-        footer.y1 - footer.y0 >= f64::from(BUTTON_HEIGHT)
+        footer.y1 - footer.y0 >= f64::from(DESKTOP_DENSITY.size(ControlRole::Action).target)
             && footer.y1 <= f64::from(viewport.bottom()),
         "the close action remains fully visible"
     );

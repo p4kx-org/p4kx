@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use egui::{Align, Label, Layout, Margin, Panel, Ui, vec2};
+use egui::{Align, Label, Layout, Margin, Panel, Ui};
 use flieder_egui::i18n::FluentValue;
 
 use super::entity_list;
@@ -20,9 +20,26 @@ use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::{self, px};
 use crate::widgets::indicator;
-use crate::widgets::tab::{self, SegmentLabel};
-use crate::widgets::text::{hairline_below, plain};
+use crate::widgets::text::plain;
 use crate::{EntitiesStatus, EntityFilter, EntityList, EntityText, Model, Texts, format};
+use flieder_egui::segmented::{self, Kind as SegmentKind};
+
+const TOOLBAR: &str = "entities-toolbar-height";
+
+/// Reserves the measured toolbar, preview and port list in the scrollable work surface.
+pub(super) fn minimum_height(ui: &Ui, model: &Model) -> f32 {
+    if model.work_tab() != crate::WorkTab::Entities || model.entities().loadout().is_none() {
+        return 0.0;
+    }
+    let toolbar = ui
+        .data(|data| data.get_temp::<f32>(egui::Id::unique(TOOLBAR)))
+        .unwrap_or_default();
+    toolbar
+        + frames::inset().total_margin().sum().y
+        + frames::panel().total_margin().sum().y
+        + ASSEMBLY_PANEL_MIN_HEIGHT
+        + entity_loadout::minimum_height(ui)
+}
 
 /// Shows the Entities tab: the search and the export action, the kinds to list, then the picker
 /// beside the Loadout of the selected Entity, or the state of listing the Entities.
@@ -39,10 +56,11 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         model.load_entities(move || ctx.request_repaint());
     }
     if matches!(model.entities().status(), EntitiesStatus::Ready(_)) {
-        let toolbar = frames::panel()
+        let top = ui.cursor().top();
+        frames::panel()
             .inner_margin(Margin::same(px(TOOLBAR_PADDING)))
             .show(ui, |ui| toolbar(ui, model));
-        hairline_below(ui, toolbar.response.rect);
+        super::panes::remember_height(ui, TOOLBAR, top);
     }
     frames::panel().show(ui, |ui| {
         ui.set_min_size(ui.available_size());
@@ -52,7 +70,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
 }
 
 fn toolbar(ui: &mut Ui, model: &mut Model) {
-    ui.spacing_mut().item_spacing = vec2(TOOLBAR_PADDING, TOOLBAR_PADDING);
+    ui.spacing_mut().item_spacing = egui::Vec2::splat(ink::gap());
     let texts = model.texts();
     let label = eyebrow(&texts.get(EntityText::Label));
     let hint = texts.get(EntityText::Hint);
@@ -86,19 +104,20 @@ fn filters(ui: &mut Ui, model: &Model) -> Option<EntityFilter> {
         return None;
     };
     let texts = model.texts();
-    let labels: Vec<SegmentLabel> = EntityFilter::ALL
-        .iter()
-        .map(|filter| {
-            let count = number(texts, list.total(*filter));
-            SegmentLabel::new(ui, &texts.get(filter_text(*filter)), Some(&count))
-        })
-        .collect();
-    let active = EntityFilter::ALL
-        .iter()
-        .position(|filter| *filter == model.entities().filter());
-    ui.horizontal(|ui| tab::counted_segments(ui, &labels, active))
-        .inner
-        .and_then(|at| EntityFilter::ALL.get(at).copied())
+    let labels = EntityFilter::ALL.map(|filter| super::segments::Counted {
+        key: filter,
+        name: texts.get(filter_text(filter)),
+        count: number(texts, list.total(filter)),
+    });
+    let options = labels.each_ref().map(super::segments::Counted::segment);
+    segmented::show(
+        ui,
+        ui.make_persistent_id("entity-kind"),
+        &texts.get(EntityText::FilterKind),
+        SegmentKind::Text,
+        model.entities().filter(),
+        &options,
+    )
 }
 
 const fn filter_text(filter: EntityFilter) -> EntityText {
@@ -139,7 +158,7 @@ fn body(ui: &mut Ui, model: &mut Model) {
 
 fn ready(ui: &mut Ui, model: &mut Model) {
     let picked = Panel::left("entities-list")
-        .frame(frames::panel())
+        .frame(super::panes::INNER)
         .resizable(true)
         .default_size(SIDEBAR_WIDTH.min(ui.available_width() / 2.0))
         .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
@@ -168,10 +187,10 @@ fn ready(ui: &mut Ui, model: &mut Model) {
     }
     if model.entities().loadout().is_some() {
         let least = ASSEMBLY_PANEL_MIN_HEIGHT;
-        let most = (ui.available_height() - entity_view::TREE_MIN_HEIGHT).max(least);
+        let most = (ui.available_height() - entity_loadout::minimum_height(ui)).max(least);
         let support = model.viewer_support().clone();
         Panel::top("entities-view")
-            .frame(frames::panel())
+            .frame(super::panes::INNER)
             .resizable(true)
             .default_size(
                 (ui.available_height() * ASSEMBLY_PANEL_SHARE)
@@ -184,7 +203,7 @@ fn ready(ui: &mut Ui, model: &mut Model) {
                 entity_view::show(ui, tab, texts, &support);
             });
     }
-    frames::panel().show(ui, |ui| {
+    super::panes::INNER.show(ui, |ui| {
         frames::preview_body().show(ui, |ui| entity_loadout::show(ui, model));
     });
 }

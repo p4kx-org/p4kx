@@ -130,6 +130,8 @@ pub enum Text {
     DesignKrt,
     /// The desktop with a user-selected accent.
     DesignPersonal,
+    /// Choose control size from the available devices.
+    DensityAutomatic,
     /// Red component of a custom accent.
     AccentRed,
     /// Green component of a custom accent.

@@ -9,12 +9,12 @@ use flieder_egui::i18n::FluentValue;
 use p4kx_search::Source;
 
 use super::search::eyebrow;
+use super::segments::Counted;
 use crate::theme::desktop::{PREVIEW_PADDING_X, TOOLBAR_PADDING};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
 use crate::widgets::button::{self, Size};
 use crate::widgets::frames::alert_text_width;
-use crate::widgets::tab::SegmentLabel;
 use crate::widgets::text::{line, plain};
 use crate::{
     ContentResult, ContentSearchStatus, ContentSearchTab, ContentSearchText, Texts, format,
@@ -45,7 +45,7 @@ pub(super) struct Finished {
     pub(super) hits: Arc<Galley>,
     pub(super) notes: Vec<Arc<Galley>>,
     pub(super) key: Option<(Arc<Galley>, ButtonText)>,
-    pub(super) segments: Option<[SegmentLabel; 3]>,
+    pub(super) segments: Option<[Counted<Source>; 3]>,
     pub(super) message: Option<Arc<Galley>>,
 }
 
@@ -201,7 +201,7 @@ fn finished(
         (None, Some(text))
     } else {
         let none = (result.len(tab.shown()) == 0).then(|| texts.get(ContentSearchText::NoneHere));
-        (Some(segments(ui, texts, result)), none)
+        (Some(segments(texts, result)), none)
     };
     Finished {
         hits,
@@ -212,7 +212,7 @@ fn finished(
     }
 }
 
-fn segments(ui: &Ui, texts: &Texts, result: &ContentResult) -> [SegmentLabel; 3] {
+fn segments(texts: &Texts, result: &ContentResult) -> [Counted<Source>; 3] {
     SOURCES.map(|(source, name)| {
         let count = u64::try_from(result.len(source)).unwrap_or(u64::MAX);
         let text = if result.has_more(source) {
@@ -224,7 +224,11 @@ fn segments(ui: &Ui, texts: &Texts, result: &ContentResult) -> [SegmentLabel; 3]
             text,
             &[("number", format::number(count, texts.language()).into())],
         );
-        SegmentLabel::new(ui, &texts.get(name), Some(&count))
+        Counted {
+            key: source,
+            name: texts.get(name),
+            count,
+        }
     })
 }
 

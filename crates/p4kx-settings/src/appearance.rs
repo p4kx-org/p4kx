@@ -37,10 +37,27 @@ pub enum Accent {
     Custom,
 }
 
+/// Preferred control size before applying input device constraints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlDensity {
+    /// Follow the available input devices.
+    #[default]
+    Automatic,
+    /// Use smaller desktop controls.
+    Compact,
+    /// Use regular desktop controls.
+    Comfortable,
+    /// Request large touch targets.
+    Touch,
+}
+
 /// Window preferences before adjusting colours for legibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
+    /// Preferred size, independent of the colour profile.
+    pub density: ControlDensity,
     /// The chosen display mode.
     pub mode: DisplayMode,
     /// The selected accent source.

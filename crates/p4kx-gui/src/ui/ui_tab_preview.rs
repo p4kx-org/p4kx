@@ -38,7 +38,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             UiMode::Ships => UiText::ScreensPick,
         };
         let text = texts.get(text);
-        frames::panel().show(ui, |ui| message(ui, text));
+        super::panes::INNER.show(ui, |ui| message(ui, text));
         return;
     }
     let visible = ui
@@ -48,13 +48,19 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let picture_height = visible.max(PREVIEW_MIN_HEIGHT);
     let detail = (ui.available_height() - picture_height).max(PREVIEW_MIN_HEIGHT);
     Panel::bottom("ui-detail")
-        .frame(frames::panel().inner_margin(Margin::same(px(TOOLBAR_PADDING))))
+        .frame(super::panes::INNER.inner_margin(Margin::same(px(TOOLBAR_PADDING))))
         .resizable(true)
         .default_size(PREVIEW_HEIGHT.min(detail).min(ui.available_height() / 2.0))
-        .max_size(detail)
+        .max_size((ui.available_height() - PREVIEW_MIN_HEIGHT).max(detail))
         .min_size(PREVIEW_MIN_HEIGHT.min(ui.available_height() / 3.0))
-        .show(ui, |ui| ui_tab_detail::show(ui, model));
-    frames::panel().show(ui, |ui| {
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("ui-detail-body")
+                .min_scrolled_height(0.0)
+                .auto_shrink(false)
+                .show(ui, |ui| ui_tab_detail::show(ui, model));
+        });
+    super::panes::INNER.show(ui, |ui| {
         frames::preview_body().show(ui, |ui| picture(ui, model));
     });
 }

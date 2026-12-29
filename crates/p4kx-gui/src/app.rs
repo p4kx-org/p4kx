@@ -249,7 +249,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         #[cfg(windows)]
-        let platform = crate::dwm::platform();
+        let platform = crate::dwm::platform(ui.ctx());
         #[cfg(not(windows))]
         let platform = crate::theme::Platform::default();
         crate::theme::paint(ui, self.model.appearance, platform, |ui, changed| {

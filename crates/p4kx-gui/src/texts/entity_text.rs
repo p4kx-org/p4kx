@@ -24,6 +24,8 @@ pub enum EntityText {
     Stopped,
     /// The Archive changed on disk.
     ArchiveChanged,
+    /// Accessible name of the Entity filter group.
+    FilterKind,
     /// The filter for every kind.
     FilterAll,
     /// The filter for ships.
@@ -178,7 +180,7 @@ pub enum EntityText {
 
 impl EntityText {
     /// Every text, for checks of the Fluent files.
-    pub(crate) const ALL: [Self; 83] = [
+    pub(crate) const ALL: [Self; 84] = [
         Self::Tab,
         Self::Label,
         Self::Hint,
@@ -189,6 +191,7 @@ impl EntityText {
         Self::Failed,
         Self::Stopped,
         Self::ArchiveChanged,
+        Self::FilterKind,
         Self::FilterAll,
         Self::FilterShips,
         Self::FilterVehicles,
@@ -279,6 +282,7 @@ impl EntityText {
             Self::Failed => "entities-failed",
             Self::Stopped => "entities-stopped",
             Self::ArchiveChanged => "entities-archive-changed",
+            Self::FilterKind => "entities-filter-kind",
             Self::FilterAll => "entities-filter-all",
             Self::FilterShips => "entities-filter-ships",
             Self::FilterVehicles => "entities-filter-vehicles",

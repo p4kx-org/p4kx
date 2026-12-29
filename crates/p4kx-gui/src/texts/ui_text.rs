@@ -165,6 +165,8 @@ ui_texts! {
     TooLarge = "ui-too-large";
     /// The accessible name of the picture; takes `width` and `height`.
     Shown = "ui-shown";
+    /// Accessible name of the detail selector.
+    DetailHeading = "ui-detail-heading";
     /// The tab of the contents.
     DetailContents = "ui-detail-contents";
     /// The tab of the elements left out.

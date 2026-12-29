@@ -89,7 +89,9 @@ Queries, exports Records and the P4KX catalog, converts a folder of extracted fi
 opens Direct3D 12 first and falls back to the default backends; `WGPU_BACKEND` overrides that.
 The window starts in Flieder Dark and uses Noto Sans in German and British English.
 In **Help → Appearance**, choose Flieder, the dark orange KRT desktop or personal
-colours. You can also follow the system, select high contrast or reduce motion. See
+colours. Set **Density** to **Compact** for smaller controls on a desktop or
+a touchscreen with a mouse. You can also follow the system, select high contrast
+or reduce motion. See
 [docs/user-help.md](docs/user-help.md).
 
 ## The command line

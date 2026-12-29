@@ -385,9 +385,9 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `fearless_simd_macros` | 0.1.0 | MIT License | <https://github.com/linebender/fearless_simd> |
 | `fixedbitset` | 0.5.7 | MIT License | <https://github.com/petgraph/fixedbitset> |
 | `flate2` | 1.1.10 | MIT License | <https://github.com/rust-lang/flate2-rs> |
-| `flieder-design` | 0.2.0 | MIT License | <https://crates.io/crates/flieder-design/0.2.0> |
-| `flieder-egui` | 0.2.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.2.0> |
-| `flieder-i18n` | 0.2.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.2.0> |
+| `flieder-design` | 0.3.0 | MIT License | <https://crates.io/crates/flieder-design/0.3.0> |
+| `flieder-egui` | 0.3.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.3.0> |
+| `flieder-i18n` | 0.3.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.3.0> |
 | `fluent-bundle` | 0.16.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
 | `fluent-langneg` | 0.13.1 | MIT License | <https://github.com/projectfluent/fluent-langneg-rs> |
 | `fluent-syntax` | 0.12.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
@@ -8223,6 +8223,36 @@ SOFTWARE.
 
 Used by:
 
+- `flieder-egui` 0.3.0 (<https://crates.io/crates/flieder-egui/0.3.0>)
+
+```text
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `sys-locale` 0.3.2 (<https://github.com/1Password/sys-locale>)
 
 ```text
@@ -8411,9 +8441,9 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-design` 0.2.0 (<https://crates.io/crates/flieder-design/0.2.0>)
-- `flieder-egui` 0.2.0 (<https://crates.io/crates/flieder-egui/0.2.0>)
-- `flieder-i18n` 0.2.0 (<https://crates.io/crates/flieder-i18n/0.2.0>)
+- `flieder-design` 0.3.0 (<https://crates.io/crates/flieder-design/0.3.0>)
+- `flieder-egui` 0.3.0 (<https://crates.io/crates/flieder-egui/0.3.0>)
+- `flieder-i18n` 0.3.0 (<https://crates.io/crates/flieder-i18n/0.3.0>)
 
 ```text
 MIT License
@@ -10633,7 +10663,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `flieder-egui` 0.2.0 (<https://crates.io/crates/flieder-egui/0.2.0>)
+- `flieder-egui` 0.3.0 (<https://crates.io/crates/flieder-egui/0.3.0>)
 
 ```text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)

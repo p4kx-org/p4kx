@@ -7,7 +7,7 @@ use egui::{
 
 use super::entity_loadout_head;
 use super::entity_status::{own_status, status_kinds};
-use super::tree::{rails, toggle_centre};
+use super::tree::{rail_width, rails, toggle_centre};
 use crate::theme::desktop::{
     CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, SPINNER, TOGGLE_SIZE,
     row_height,
@@ -25,6 +25,20 @@ use crate::widgets::tooltip;
 use crate::{
     EntityText, LoadoutRow, LoadoutSession, Model, PortMismatch, ResolveFailure, RowChange, Texts,
 };
+
+const HEADER: &str = "loadout-header-height";
+
+/// Keeps the header and the minimum number of full port rows above the lower frame.
+pub(super) fn minimum_height(ui: &Ui) -> f32 {
+    use crate::theme::assembly_metrics::{ASSEMBLY_TREE_MIN_HEIGHT, ASSEMBLY_TREE_MIN_ROWS};
+
+    let header = ui
+        .data(|data| data.get_temp::<f32>(egui::Id::unique(HEADER)))
+        .unwrap_or_else(row_height);
+    let rows = ASSEMBLY_TREE_MIN_ROWS.mul_add(row_height() + ink::gap(), -ink::gap());
+    let insets = super::panes::INNER.total_margin() + frames::preview_body().total_margin();
+    (header + rows + insets.sum().y).max(ASSEMBLY_TREE_MIN_HEIGHT)
+}
 
 enum Action {
     Toggle(String),
@@ -45,7 +59,10 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         ui.add(Label::new(text));
         return;
     };
-    let action = entity_loadout_head::show(ui, texts, session)
+    let top = ui.cursor().top();
+    let reset = entity_loadout_head::show(ui, texts, session);
+    super::panes::remember_height(ui, HEADER, top);
+    let action = reset
         .then_some(Action::Reset)
         .or_else(|| body(ui, texts, session));
     let Some(action) = action else {
@@ -117,8 +134,8 @@ fn body(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> Option<Action> 
     let shown = session.shown();
     let mut action = None;
     ui.spacing_mut().scroll.bar_width = SCROLLBAR_THIN;
-    ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical()
+    ui.spacing_mut().item_spacing.y = ink::gap();
+    ScrollArea::both()
         .id_salt("entities-loadout")
         .auto_shrink(false)
         .show_rows(ui, row_height(), shown.len(), |ui, visible| {
@@ -155,8 +172,13 @@ fn mismatches(ui: &mut Ui, texts: &Texts, mismatches: &[PortMismatch]) {
 }
 
 fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) -> Option<Action> {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
+    let check_width = ink::target(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE));
+    let used = status_width(ui, (texts, session), row);
+    let controls = 2.0f32.mul_add(SPACE_2, rail_width(row.depth()) + check_width) + used;
+    let width = ui
+        .available_width()
+        .max(controls + ui.spacing().interact_size.x);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, row_height()), Sense::hover());
     paint_row(
         ui.painter(),
         rect,
@@ -170,10 +192,7 @@ fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) 
     let excluded = row.change() == RowChange::Excluded;
     let box_rect = Rect::from_min_size(
         pos2(cell.right() + SPACE_2, rect.top()),
-        vec2(
-            ink::target(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE)),
-            row_height(),
-        ),
+        vec2(check_width, row_height()),
     );
     let label = texts.format(
         EntityText::Include,
@@ -198,13 +217,9 @@ fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) 
         .inner;
     action = action.or(right);
     let left = box_rect.right() + SPACE_2;
-    let used = status_width(ui, (texts, session), row);
     let text_rect = Rect::from_min_max(
         pos2(left, rect.top()),
-        pos2(
-            3.0f32.mul_add(-SPACE_3, rect.right() - used).max(left),
-            rect.bottom(),
-        ),
+        pos2(rect.right() - used, rect.bottom()),
     );
     names(ui, text_rect, row);
     focus_inside(ui.painter(), rect, &response);
@@ -259,14 +274,12 @@ fn hide_text(session: &LoadoutSession, row: &LoadoutRow) -> Option<EntityText> {
 
 fn status_width(ui: &Ui, (texts, session): (&Texts, &LoadoutSession), row: &LoadoutRow) -> f32 {
     let chips = statuses((texts, session), row);
-    let between = u8::try_from(chips.len().saturating_sub(1)).unwrap_or(0);
-    let gaps = f32::from(between) * ui.spacing().item_spacing.x;
-    let chip = gaps
-        + chips
-            .iter()
-            .map(|(label, _)| chip_width(&chip::galley(ui, label)))
-            .sum::<f32>();
-    let width = |text| button::width(ui, Size::Compact, &texts.get(text));
+    let gap = ui.spacing().item_spacing.x;
+    let chip = chips
+        .iter()
+        .map(|(label, _)| chip_width(&chip::galley(ui, label)) + gap)
+        .sum::<f32>();
+    let width = |text| button::width(ui, Size::Compact, &texts.get(text)) + gap;
     let hide = hide_text(session, row).map_or(0.0, width);
     let replace = if row.change() == RowChange::Excluded {
         0.0
@@ -278,7 +291,7 @@ fn status_width(ui: &Ui, (texts, session): (&Texts, &LoadoutSession), row: &Load
     } else {
         0.0
     };
-    chip + hide + replace + restore
+    SPACE_2 + chip + hide + replace + restore
 }
 
 fn chip_width(galley: &egui::Galley) -> f32 {

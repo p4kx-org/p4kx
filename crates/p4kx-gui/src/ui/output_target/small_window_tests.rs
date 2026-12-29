@@ -7,9 +7,10 @@ use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::test_fixture::Window;
 use crate::dialog::Dialog;
-use crate::theme::desktop::BUTTON_HEIGHT;
+use crate::theme::DESKTOP_DENSITY;
 use crate::widgets::placement;
 use crate::{Language, OutputTargetText as T};
+use flieder_egui::design::ControlRole;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -47,7 +48,9 @@ fn the_target_dialog_scrolls_at_640_by_400_and_keeps_its_actions_visible() -> Te
                     .ok_or("footer bounds missing")?;
                 let viewport = placement::dialog_area(&harness.ctx);
                 assert!(
-                    rect.x1 > rect.x0 && rect.y1 - rect.y0 >= f64::from(BUTTON_HEIGHT),
+                    rect.x1 > rect.x0
+                        && rect.y1 - rect.y0
+                            >= f64::from(DESKTOP_DENSITY.size(ControlRole::Action).target),
                     "{label}: a full button remains visible"
                 );
                 assert!(

@@ -85,13 +85,21 @@ pub(crate) fn branded() -> bool {
     FRAME.get().branded
 }
 
+pub(crate) fn shared_actions() -> bool {
+    branded() || density() != Density::Comfortable
+}
+
 pub(crate) fn target(minimum: f32) -> f32 {
     let density = FRAME.get().density;
-    if branded() || density == Density::Touch {
+    if shared_actions() {
         minimum.max(density.target())
     } else {
         minimum
     }
+}
+
+pub(crate) fn density() -> Density {
+    FRAME.get().density
 }
 
 pub(crate) fn gap() -> f32 {
@@ -123,7 +131,7 @@ pub(crate) struct LayoutKey {
     text: Color32,
     panel: Color32,
     branded: bool,
-    touch: bool,
+    density: flieder_egui::design::DensityPreference,
 }
 
 pub(crate) fn layout_key(ui: &egui::Ui) -> LayoutKey {
@@ -134,7 +142,7 @@ pub(crate) fn layout_key(ui: &egui::Ui) -> LayoutKey {
         text: text(),
         panel: panel(),
         branded: branded(),
-        touch: FRAME.get().density == Density::Touch,
+        density: flieder_egui::design::DensityPreference::fixed(FRAME.get().density),
     }
 }
 
@@ -222,14 +230,6 @@ pub(crate) fn selected() -> Color32 {
 
 pub(crate) fn hover() -> Color32 {
     product(base::TABLE_ROW_HOVER, control())
-}
-
-pub(crate) fn control_hover() -> Color32 {
-    product(base::CONTROL_BG_HOVER, control())
-}
-
-pub(crate) fn hover_edge() -> Color32 {
-    product(base::ACCENT_LIGHT, accent())
 }
 
 pub(crate) fn stripe() -> Color32 {

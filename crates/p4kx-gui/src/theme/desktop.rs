@@ -27,7 +27,9 @@ pub const ROW_HEIGHT: f32 = 36.0;
 
 /// One stride for painting, scrolling and hit testing a virtual data row.
 pub(crate) fn row_height() -> f32 {
-    super::ink::target(ROW_HEIGHT)
+    super::ink::density()
+        .size(flieder_egui::design::ControlRole::TableRow)
+        .target
 }
 /// The horizontal padding of a table cell.
 pub const CELL_PADDING_X: f32 = 0.8 * REM;
@@ -84,10 +86,10 @@ pub const SEARCH_PADDING_LEFT: f32 = 2.4 * REM;
 pub const SEARCH_ICON_INSET: f32 = 0.8 * REM;
 /// The size of an inline icon.
 pub const ICON: f32 = REM;
-/// The height of a quick filter, `segmented--sm`.
-pub const SEGMENT_HEIGHT: f32 = 34.0;
-/// The horizontal padding of a quick filter.
-pub const SEGMENT_PADDING_X: f32 = SPACE_3;
+/// The reserved height of a comfortable quick filter.
+pub const QUICK_FILTER_HEIGHT: f32 = super::DESKTOP_DENSITY
+    .size(flieder_egui::design::ControlRole::Action)
+    .target;
 
 /// The height of a button.
 pub const BUTTON_HEIGHT: f32 = TOUCH_TARGET;
@@ -350,8 +352,6 @@ pub const IMAGE_PADDING_Y: f32 = SPACE_2;
 pub const IMAGE_LABEL_GAP: f32 = SPACE_3;
 /// The gap between the mip selector and the image.
 pub const IMAGE_SELECTOR_GAP: f32 = SPACE_2;
-/// The offset of the focus ring of a segment, inside it.
-pub const SEGMENT_FOCUS_OFFSET: f32 = -3.0;
 /// The height of a line of the XML view, the density of a hex row.
 pub const XML_ROW_HEIGHT: f32 = HEX_ROW_HEIGHT;
 /// The font size of the XML view.

@@ -7,7 +7,8 @@ use egui::{
     WidgetInfo, WidgetText, vec2,
 };
 
-use flieder_egui::Action;
+use flieder_egui::design::ControlRole;
+use flieder_egui::{Action, ControlLayout};
 
 use super::focus::focus_ring;
 use super::text::caps;
@@ -37,9 +38,9 @@ pub(crate) enum Kind {
 /// The size of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Size {
-    /// `.btn`, 44 points high.
+    /// A standard action.
     Normal,
-    /// `.btn-xs`, 32 points high.
+    /// A toolbar or table action.
     Compact,
 }
 
@@ -210,8 +211,9 @@ const fn metrics(size: Size) -> (f32, f32, f32) {
 }
 
 fn label_galley(ui: &Ui, size: Size, label: &str) -> std::sync::Arc<egui::Galley> {
-    if ink::branded() {
-        return WidgetText::from(label).into_galley(
+    if ink::shared_actions() {
+        let layout = ControlLayout::new(ui, ControlRole::Action);
+        return WidgetText::from(egui::RichText::new(label).font(layout.font)).into_galley(
             ui,
             Some(TextWrapMode::Extend),
             f32::INFINITY,
@@ -232,7 +234,7 @@ pub(crate) fn width(ui: &Ui, size: Size, label: &str) -> f32 {
     width_of(size, &label_galley(ui, size, label))
 }
 
-/// Maps a desktop command to a shared action with the product’s minimum height.
+/// Maps a desktop command to its shared action role.
 fn action(
     ui: &mut Ui,
     kind: Kind,
@@ -245,18 +247,16 @@ fn action(
     let action = match selected {
         Some(active) => Action::toggle(id, label, active),
         None if kind == Kind::Cta => Action::primary(id, label, &ink::palette()),
+        None if matches!(kind, Kind::Danger | Kind::QuietDanger) => Action::destructive(id, label),
+        None if size == Size::Compact => Action::toolbar(id, label),
         None => Action::new(id, label),
     };
-    let previous = ui.spacing().interact_size;
-    ui.spacing_mut().interact_size = vec2(ink::target(0.0), ink::target(metrics(size).0));
-    let response = ui.add_enabled(enabled, action);
-    ui.spacing_mut().interact_size = previous;
-    response
+    ui.add_enabled(enabled, action)
 }
 
 /// Shows a command with the accessible name `label`.
 pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: bool) -> Response {
-    if ink::branded() {
+    if ink::shared_actions() {
         return action(ui, kind, size, label, enabled, None);
     }
     let galley = label_galley(ui, size, label);
@@ -266,7 +266,11 @@ pub(crate) fn button(ui: &mut Ui, kind: Kind, size: Size, label: &str, enabled: 
 /// Returns the width of a button of `size` whose label is laid out as `galley`.
 pub(crate) fn width_of(size: Size, galley: &egui::Galley) -> f32 {
     let (_, padding, _) = metrics(size);
-    let padding = if ink::branded() { ink::gap() } else { padding };
+    let padding = if ink::shared_actions() {
+        ink::gap()
+    } else {
+        padding
+    };
     ink::target(padding.mul_add(2.0, galley.size().x))
 }
 
@@ -293,7 +297,7 @@ pub(super) fn button_state(
     (label, galley): (&str, std::sync::Arc<egui::Galley>),
     (enabled, selected): (bool, Option<bool>),
 ) -> Response {
-    if ink::branded() {
+    if ink::shared_actions() {
         return action(ui, kind, size, label, enabled, selected);
     }
     let (height, _, _) = metrics(size);

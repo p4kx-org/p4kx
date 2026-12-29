@@ -25,7 +25,6 @@ fn the_image_preview_metrics_match_the_desktop_spec() {
         ("selectorGap", d::IMAGE_SELECTOR_GAP),
         ("labelFontSize", FS_2XS),
         ("labelLetterSpacingEm", TRACKING_OVERLINE),
-        ("focusRingOffset", d::SEGMENT_FOCUS_OFFSET),
     ] {
         let expected = spec[key].as_f64();
         assert!(
@@ -41,7 +40,7 @@ fn the_image_preview_names_its_classes_and_surface() {
 
     assert_eq!(
         spec["dsClass"].as_str(),
-        Some("previewPanel + facts-bar + segmented segmented--sm"),
+        Some("previewPanel + facts-bar + numeric segments"),
         "classes"
     );
     assert_eq!(

@@ -9,8 +9,8 @@ use p4kx_settings::ModelMaterials;
 
 use super::model_preview::problem_text;
 use super::model_view::canvas;
-use super::search::eyebrow;
-use crate::theme::assembly_metrics::{ASSEMBLY_BAR_ROWS, ASSEMBLY_TREE_MIN_HEIGHT};
+use super::segments;
+use crate::theme::assembly_metrics::ASSEMBLY_BAR_ROWS;
 use crate::theme::desktop::{AUDIO_CONTROL_GAP, SPINNER_INLINE};
 use crate::theme::ink;
 use crate::theme::model_metrics::{MODEL_BAR_HEIGHT, MODEL_OVERLAY_GAP};
@@ -21,13 +21,11 @@ use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
 use crate::widgets::summary::{Fact, FactsStrip};
 use crate::widgets::text::plain;
-use crate::widgets::{tab, toggle};
+use crate::widgets::toggle;
 use crate::{
     ASSEMBLY_LODS, AssemblyScene, AssemblyView, Camera, EntitiesTab, EntityText, Language,
     ModelText, Texts, ViewFailure, ViewProgress, ViewStage, ViewerSupport, format,
 };
-
-const MATERIALS: [ModelMaterials; 2] = [ModelMaterials::Colours, ModelMaterials::Textures];
 
 enum Ask {
     Lod(u32),
@@ -38,9 +36,6 @@ enum Ask {
     Restart,
     Camera(Camera),
 }
-
-/// The height the Loadout tree keeps below the view panel.
-pub(super) const TREE_MIN_HEIGHT: f32 = ASSEMBLY_TREE_MIN_HEIGHT;
 
 /// Shows the 3D view of the Loadout of the selected Entity: the facts of the Assembly, the view
 /// and under it the choices of detail and materials, or why there is no view yet.
@@ -104,16 +99,16 @@ fn viewport(
     (view, scene): (&mut AssemblyView, &Arc<AssemblyScene>),
 ) -> Option<Ask> {
     let camera = view.camera().cloned()?;
-    let bars = ASSEMBLY_BAR_ROWS * ink::target(MODEL_BAR_HEIGHT);
+    let row_height = ink::target(MODEL_BAR_HEIGHT);
+    let scroll = ui.spacing().scroll.allocated_width();
+    let bars = ASSEMBLY_BAR_ROWS.mul_add(row_height, scroll);
     let reserve = MODEL_OVERLAY_GAP + bars;
     let bottom = ui.max_rect().bottom();
-    let status_rect = ui
-        .max_rect()
-        .with_min_y(bottom - ink::target(MODEL_BAR_HEIGHT));
+    let status_rect = ui.max_rect().with_min_y(bottom - row_height);
     let controls_rect = ui
         .max_rect()
         .with_min_y(bottom - bars)
-        .with_max_y(bottom - ink::target(MODEL_BAR_HEIGHT));
+        .with_max_y(bottom - row_height);
     let interior = view.interior();
     let describe = || {
         let (parts, triangles) = scene.drawn(interior);
@@ -142,7 +137,16 @@ fn viewport(
             .layout(Layout::left_to_right(Align::Center))
     };
     let chosen = ui
-        .scope_builder(row(controls_rect), |ui| bar(ui, texts, view))
+        .scope_builder(row(controls_rect), |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt("assembly-controls")
+                .max_height(row_height + scroll)
+                .show(ui, |ui| {
+                    ui.set_max_width(f32::INFINITY);
+                    bar(ui, texts, view)
+                })
+                .inner
+        })
         .inner;
     let status = ui
         .scope_builder(row(status_rect), |ui| status_row(ui, texts, view))
@@ -223,31 +227,12 @@ fn lay_out(ui: &Ui, texts: &Texts, (scene, interior): (&AssemblyScene, bool)) ->
 fn bar(ui: &mut Ui, texts: &Texts, view: &AssemblyView) -> Option<Ask> {
     let mut ask = None;
     ui.spacing_mut().item_spacing.x = AUDIO_CONTROL_GAP;
-    ui.label(eyebrow(&texts.get(EntityText::ViewLod)));
-    let levels = ASSEMBLY_LODS.map(|level| level.to_string());
-    let active = ASSEMBLY_LODS.iter().position(|level| *level == view.lod());
-    if let Some(at) = tab::segments(ui, &levels, active)
-        && let Some(level) = ASSEMBLY_LODS.get(at)
-    {
-        ask = Some(Ask::Lod(*level));
+    if let Some(level) = segments::lod(ui, texts, ASSEMBLY_LODS, view.lod()) {
+        ask = Some(Ask::Lod(level));
     }
-    ui.add_space(AUDIO_CONTROL_GAP);
-    ui.label(eyebrow(&texts.get(EntityText::ViewMaterials)));
-    let names = MATERIALS.map(|materials| {
-        texts.get(match materials {
-            ModelMaterials::Colours => EntityText::ViewColours,
-            ModelMaterials::Textures => EntityText::ViewTextures,
-        })
-    });
-    let active = MATERIALS
-        .iter()
-        .position(|materials| *materials == view.materials());
-    if let Some(at) = tab::segments(ui, &names, active)
-        && let Some(materials) = MATERIALS.get(at)
-    {
-        ask = Some(Ask::Materials(*materials));
+    if let Some(materials) = segments::materials(ui, texts, view.materials()) {
+        ask = Some(Ask::Materials(materials));
     }
-    ui.add_space(AUDIO_CONTROL_GAP);
     let mut shown = view.interior();
     let label = texts.get(EntityText::ViewInterior);
     if toggle::checkbox_if(ui, &mut shown, &label, view.has_interior()).changed() {

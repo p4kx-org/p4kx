@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! The head of the Loadout: the changes sit beside the name while they fit and on a second line
-//! when they do not.
+//! The Loadout header and its boundaries with the Entity list and preview.
 
-use crate::entity_picking::{TestResult, entries, opened_sized, select, settle};
+use crate::entity_picking::{TestResult, Window, entries, opened_sized, select, settle};
 
 use egui::accesskit::Role;
+use egui::{Pos2, Shape, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use p4kx_gui::theme::window_metrics::SIDEBAR_RAIL_WIDTH;
@@ -38,11 +38,174 @@ fn on_one_line(harness: &Harness<'_, Model>, language: Language) -> bool {
     (name - reset.center().y).abs() < 1.0
 }
 
-fn head_on_one_line(language: Language, width: f32) -> Result<bool, Box<dyn std::error::Error>> {
-    let (_dir, mut harness) = opened_sized(entries(), language, [width, 900.0])?;
+fn loaded(language: Language, width: f32) -> Result<Window, Box<dyn std::error::Error>> {
+    let (dir, mut harness) = opened_sized(entries(), language, [width, 900.0])?;
     select(&mut harness, ENTITY)?;
     settle(&mut harness)?;
+    Ok((dir, harness))
+}
+
+fn head_on_one_line(language: Language, width: f32) -> Result<bool, Box<dyn std::error::Error>> {
+    let (_dir, harness) = loaded(language, width)?;
     Ok(on_one_line(&harness, language))
+}
+
+#[test]
+fn the_small_touch_window_can_scroll_to_a_loadout_port() -> TestResult {
+    use p4kx_settings::{Appearance, ControlDensity};
+
+    let (_dir, mut harness) = loaded(Language::German, WIDE)?;
+    harness.state_mut().set_appearance(Appearance {
+        density: ControlDensity::Touch,
+        ..Appearance::default()
+    });
+    harness.set_size(vec2(640.0, 400.0));
+    harness.run_steps(5);
+    let include = "hardpoint_weapon_nose einbeziehen";
+    let regions = p4kx_gui::ui::regions(&harness.ctx);
+    let work = regions.work.ok_or("missing work surface")?;
+    let room = regions.work_room.ok_or("missing scroll range")?;
+    assert!(
+        room.contains_rect(harness.get_by_label(include).rect()),
+        "{room:?}"
+    );
+    harness.hover_at(work.left_center() + vec2(4.0, 0.0));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -room.height()),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run_steps(18);
+    let control = harness.get_by_label(include).rect();
+    assert!(work.contains_rect(control), "{control:?} in {work:?}");
+    let actions: Vec<_> = harness
+        .query_all_by_role(Role::Button)
+        .map(|button| button.rect())
+        .filter(|rect| rect.intersects(control))
+        .collect();
+    assert!(actions.is_empty(), "port {control:?} overlaps {actions:?}");
+    harness.get_by_label(include).click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .state()
+            .entities()
+            .loadout()
+            .is_some_and(|session| session.change_counts().0 == 1)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_entity_list_preview_and_loadout_share_one_outline() -> TestResult {
+    use p4kx_settings::{Accent, Appearance, DisplayMode};
+
+    let (_dir, mut harness) = loaded(Language::German, WIDE)?;
+    harness.set_pixels_per_point(1.5);
+    harness.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: Pos2::ZERO,
+        force: None,
+    });
+    for (mode, accent) in [
+        (DisplayMode::Dark, Accent::Flieder),
+        (DisplayMode::Light, Accent::Flieder),
+        (DisplayMode::DarkContrast, Accent::Flieder),
+        (DisplayMode::LightContrast, Accent::Flieder),
+        (DisplayMode::Dark, Accent::Krt),
+    ] {
+        harness.state_mut().set_appearance(Appearance {
+            mode,
+            accent,
+            ..Default::default()
+        });
+        harness.run_steps(3);
+        junction(&harness)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_list_and_preview_resize_independently() -> TestResult {
+    let (_dir, mut harness) = loaded(Language::BritishEnglish, WIDE)?;
+    let distance = 48.0;
+    for (offset, shift) in [
+        (vec2(0.0, -distance), vec2(distance, 0.0)),
+        (vec2(distance, 0.0), vec2(0.0, -distance)),
+    ] {
+        let start = junction(&harness)?;
+        let handle = start + offset;
+        harness.hover_at(handle);
+        harness.step();
+        harness.drag_at(handle);
+        harness.step();
+        harness.hover_at(handle + shift);
+        harness.run_steps(2);
+        harness.drop_at(handle + shift);
+        harness.run_steps(3);
+        let moved = junction(&harness)?;
+        assert!(
+            moved.distance(start + shift) <= 2.0,
+            "{start:?} + {shift:?} -> {moved:?}"
+        );
+    }
+    Ok(())
+}
+
+fn junction(harness: &Harness<'_, Model>) -> Result<Pos2, Box<dyn std::error::Error>> {
+    use p4kx_gui::theme::tokens::CORNER_BOX;
+
+    let name = harness
+        .get_by_role_and_label(Role::Label, ENTITY)
+        .rect()
+        .center();
+    let shapes = &harness.output().shapes;
+    let mut outlines = shapes.iter().filter_map(|clipped| match &clipped.shape {
+        Shape::Rect(frame)
+            if frame.corner_radius == CORNER_BOX
+                && frame.stroke.width > 0.0
+                && frame.rect.contains(name) =>
+        {
+            Some(frame.rect)
+        }
+        _ => None,
+    });
+    let group = outlines.next().ok_or("missing work surface outline")?;
+    assert!(outlines.next().is_none(), "nested Loadout outline");
+
+    let mut lines = shapes.iter().filter_map(|clipped| match &clipped.shape {
+        Shape::LineSegment {
+            points: [a, b],
+            stroke,
+        } if stroke.width > 0.0 && group.contains(*a) && group.contains(*b) => {
+            Some((*a, *b, stroke.width))
+        }
+        _ => None,
+    });
+    let (top, bottom, width) = lines
+        .clone()
+        .filter(|(a, b, _)| {
+            (a.x - b.x).abs() < f32::EPSILON
+                && a.x < name.x
+                && a.y < group.center().y
+                && b.y > name.y
+        })
+        .max_by(|(a, b, _), (c, d, _)| (b.y - a.y).total_cmp(&(d.y - c.y)))
+        .ok_or("missing vertical list divider")?;
+    let (left, _, _) = lines
+        .find(|(a, b, _)| {
+            (a.y - b.y).abs() < f32::EPSILON
+                && a.y > top.y
+                && a.y < name.y
+                && (a.x - bottom.x).abs() <= width
+                && b.x > name.x
+        })
+        .ok_or("the preview divider must meet the list divider")?;
+    Ok(Pos2::new(top.x, left.y))
 }
 
 #[test]

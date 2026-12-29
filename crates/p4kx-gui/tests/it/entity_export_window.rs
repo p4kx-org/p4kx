@@ -77,7 +77,9 @@ fn the_export_writes_the_entity_with_its_loadout_as_one_glb_and_remembers_the_ch
         harness.query_by_label("Entity: TEST_Ship").is_some(),
         "the setup names the Entity"
     );
-    harness.get_by_role_and_label(Role::Button, "LOD 1").click();
+    harness
+        .get_by_role_and_label(Role::RadioButton, "LOD 1")
+        .click();
     harness.run_steps(2);
     let file = dir.path().join("ship.glb");
 
@@ -263,7 +265,9 @@ fn a_textures_export_writes_the_images_of_the_materials() -> TestResult {
         .ok_or("the setup is open")?
         .set_materials(p4kx_settings::ModelMaterials::Textures);
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Button, "1/2").click();
+    harness
+        .get_by_role_and_label(Role::RadioButton, "1/2")
+        .click();
     harness.run_steps(2);
     let file = dir.path().join("livery.glb");
     let setup = harness

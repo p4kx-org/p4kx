@@ -5,13 +5,13 @@ use egui::Ui;
 
 use super::assembly_export::{folder_notice, form_choice, target_row};
 use super::extraction::{foot, group_label, refusal_notice};
+use super::segments;
 use super::{Dialog, Requests, regions};
 use crate::theme::desktop::MODAL_GROUP_GAP;
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight};
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::placement;
-use crate::widgets::tab;
 use crate::widgets::text::plain;
 use crate::{
     AssemblyExportForm, AssemblyExportText as A, CharacterExportSetup, CharacterText as T,
@@ -148,7 +148,7 @@ fn animations(ui: &mut Ui, texts: &Texts, setup: &mut CharacterExportSetup) {
         texts.get(T::ExportAnimationsAll),
     ];
     let active = Some(usize::from(setup.animations()));
-    match ui.horizontal(|ui| tab::segments(ui, &labels, active)).inner {
+    match segments::choice(ui, texts, T::ExportAnimationsHeading, &labels, active) {
         Some(0) => setup.set_animations(false),
         Some(1) => setup.set_animations(true),
         _ => {}

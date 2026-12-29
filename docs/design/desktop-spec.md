@@ -2,7 +2,9 @@
 
 P4KX startet mit **Flieder Dunkel**. Die [Darstellungsprofile](theme-profiles.md)
 legen die Farbrollen und Eingabegrößen für Flieder fest. Die folgenden Farbwerte,
-Effekte und kompakten Maße beschreiben das wählbare **KRT**-Profil.
+Effekte und Maße beschreiben das wählbare **KRT**-Profil bei komfortabler
+Dichte. Für die gemeinsame Segmentauswahl, Suchfelder und Zeilen gelten die
+[Größen je Anzeigedichte](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx).
 Fachliche Inhalte und Bedienabläufe gelten für alle Profile. Neue und geänderte
 UI-Bausteine werden gemäß [Integrationsvertrag](theme-profiles.md#vertrag-zwischen-flieder-ui-und-p4kx)
 zuerst in Flieder UI implementiert und geprüft, auch wenn nur P4KX sie verwendet.
@@ -17,16 +19,21 @@ sind keine neuen Farben.
 ## Grundregeln
 
 - **Zeilendichte 36 px** für Tabelle, Baum, Channels und Dropdown-Einträge (D.1).
-- **Bedienelemente bleiben 44 px** (Buttons, Suchfeld, Tabs, Menü-Links). Kompakte
-  DS-Ausnahmen: `.segmented--sm` 34 px, `.btn.btn-xs` 32 px.
+- **Bedienelemente.** KRT-Aktionen, Tabs und Menü-Links nutzen 44 px,
+  kompakte KRT-Aktionen 32 px. Segmente und Suchfelder reservieren 36 px.
+  Einstellige Detailstufen sitzen mittig in gleich großen Quadraten.
 - **Schrift.** Noto Sans Regular 400 für Fließtext, SemiBold 600 für Hervorhebungen.
 - **Fokusring:** 2 px `color-primary`, Abstand 2 px bei Bedienelementen, −2 px (innen) bei Zeilen
-  und Tabs, −3 px bei Segmenten. Auf der CTA weiß.
+  und Tabs. Flieder zeichnet den Fokus der Segmente. Auf der CTA weiß.
 - **Deaktiviert:** Deckkraft 0,45, kein Hover.
 - **Gedrückt.** Die CTA hellt sich bei dunkler Schrift auf und dunkelt bei heller Schrift ab.
   Ghost und Outline verwenden die Auswahlfläche, Zeilen die Hover-Fläche.
 - **Übergänge.** Flieder steuert die Dauer. Bei reduzierter Bewegung entfallen Übergänge,
   rotierende Ringe und laufende Blöcke.
+- **Geteilte Arbeitsflächen.** In Entities, Charaktere und UI umschließt ein Rahmen
+  alle Teilbereiche. An jeder gemeinsamen Kante zeichnet das Panel eine gerade
+  Trennlinie. Bei getrennten Karten mit Abstand und bei gerahmten Werkzeugleisten
+  genügt der jeweilige Außenrahmen. Die Griffe zur Größenänderung bleiben aktiv.
 - **Lange Formulare.** In Extraktion und Entity-Export trennen 8 Punkte die Gruppen
   in vertikaler Richtung. Das erhält Platz für die umbrochenen Beschriftungen.
 - **Daten-Schreibweise:** Dateinamen, Pfade, Globs und Schnellfilter bleiben unverändert (wie
@@ -46,8 +53,9 @@ sind keine neuen Farben.
 | Baumzeile | `.tree-row` / `.tree-name` | 36 | links 8 + 12 je Ebene, rechts 8 | Chevron↔Name 6 | 13,76 / 400; aktiv 600 | nein | wie Channel-Zeile, Hover `rgba(255,255,255,0.025)` (`.tree-row--mid:hover`); Chevron `color-primary` 12 px, Strich 3 | Ebenen-Schiene 1 `color-gray-3` | – | innen −2 |
 | Listen-Panel | `.list-panel` / `.master-detail` | füllt | Rand zur Tab-Leiste und zum Fenster 12 (`space-3`), Lücke zwischen den Panels 6 (Größenänderungs-Griff) | – | – | – | bg `surface-panel` | 1 `color-gray-3`, Radius `radius-box` | – | – |
 | Toolbar | `.list-panel__toolbar` | 68 | 12 | 12, bricht um | – | – | bg `surface-panel` | unten 1 `color-gray-3` | – | – |
-| Suchfeld | `.list-panel__search input` | 44 | links 38,4, rechts 12 | Basis 260, min. 200 | 16 / 400; Platzhalter kursiv | nein | bg `control-bg`, Text `color-gray-1`, Platzhalter `color-gray-2-text` | 1 `control-border`; Fokus `color-primary` | Fokus `glow-primary` | Rahmen + Glow |
-| Schnellfilter | `.segmented--sm` / `__item[aria-pressed]` | 34 | x 12 | Label↔Gruppe 12 | 12,8 / 400 (gewählt 600) / 0 | **nein** | `control-fg` auf `control-bg`; Hover `control-bg-hover` + `color-white`; gewählt `control-selected-bg` + `control-selected-fg` | 1 `control-border`, Trenner 1; gewählt innen 1 + unten 3 `control-selected-border` | – | innen −3, gewählt `control-selected-fg` |
+| Suchfeld | `.list-panel__search input` | 36 | links 38,4, rechts 12 | Basis 260, min. 200 | 14 / 400; Platzhalter kursiv | nein | bg `control-bg`, Text `color-gray-1`, Platzhalter `color-gray-2-text` | 1 `control-border`; Fokus `color-primary` | Fokus `glow-primary` | Rahmen + Glow |
+| Schnellfilter | `Action::toggle` | 36 | x 8 | Label↔Gruppe 12 | 14 | nein | Flieder-Aktion | einzeln umschaltbar, erneutes Betätigen löscht den Filter | – | Flieder |
+| Detailstufe | `segmented::show` | 36 | zentriert | 0 | 14 | nein | Flieder-Auswahl | gemeinsame Kante | – | Flieder |
 | Button-Grundform | `.btn` | 44 (xs 32) | x 16, y 8 (xs 8,8 / 4) | Icon↔Text 8 | 12,8 / 600 / 0,03 em (xs 10,88) | ja | siehe Leiter | Radius `radius-control` | – | 2 / +2 |
 | CTA | `.btn.btn--cta` | 44 | wie oben | – | wie oben | ja | bg `color-primary`, Text `color-bg-black`; Hover `color-accent-light`; gedrückt `color-accent-dark` | – | `glow-primary`, Hover `glow-primary-lg` | weiß, +2 |
 | Outline | `.btn-outline` | 44 | wie oben | – | wie oben | ja | `color-primary` auf transparent; Hover `color-accent-light` | 1 `color-primary` | – | 2 / +2 |
@@ -84,7 +92,7 @@ sind keine neuen Farben.
 | Record-Liste | Tab-Leiste + Tabellenkopf + Tabellenzeile | 36 | wie Tabelle | Spalten: Änderung 130, Record-Pfad Rest, Typ 260 | wie Tabelle | Kopf ja | wie Tabelle; verschoben alter und neuer Pfad mit `chevron-right` 12 `color-primary` dazwischen, Abstand 8 | wie Tabelle | – | innen −2 |
 | Feldänderungen | Vorschau-Panel + Tabellenkopf + Tabellenzeile | 36 | Zelle x 12,8 | drei gleiche Spalten Feld, Alt, Neu | wie Tabelle | Kopf ja | Text `color-gray-1`; Zebra und Hover wie Tabelle; fehlend „–" `color-gray-2-text`; Fehlerwert `color-danger-text`; Anzahl `color-gray-2-text` | unten 1 `color-gray-3` | – | innen −2; Tooltip bei Fokus |
 | Zeilenvergleich | Vorschau-Panel + Tabellenkopf + Hex-Zeile | Zeile 20 | Zeilennummer x 12,8; Marker→Text 8 | Spalten je Seite halb, Trenner 1 `color-gray-3` | 12,8 / 400, Ziffern tabellarisch | Kopf ja | Text `color-gray-1`, Nummer `color-gray-2-text`; Hinzugefügt bg `rgba(35,158,51,0.12)`, Marker „+" `color-success-text`; Entfernt bg `rgba(163,0,10,0.15)`, Marker „−" `color-danger-text`; Hunk-Kopf bg `color-surface-input`, Text `color-gray-2-text`, aktuell links 3 `color-primary` + `color-white` | – | – | Navigation: Ghost `btn-xs` 2 / +2 |
-| Bildvorschau (Tab „Bild") | Vorschau-Panel + `.facts-bar` + `.segmented--sm` | füllt | Inhalt x 16 y 8 | Mip-Label↔Gruppe 12; Mip-Auswahl→Bild 8 | Faktenleiste und Schnellfilter wie oben; Mip-Label wie Eyebrow 11,2 / 600 / 0,15 em | Schlüssel und Label ja, Mip-Werte nein | Bild auf `surface-panel`, 1 Texel = 1 Gerätepixel, zentriert; größere Mips scrollen; fehlende Cubemap-Seiten „–" | wie Faktenleiste | – | Segmente innen −3 |
+| Bildvorschau (Tab „Bild") | Vorschau-Panel + `.facts-bar` + numerische Segmente | füllt | Inhalt x 16 y 8 | Mip-Label↔Gruppe 12; Mip-Auswahl→Bild 8 | Faktenleiste und Detailstufe wie oben; Mip-Label wie Eyebrow 11,2 / 600 / 0,15 em | Schlüssel und Label ja, Mip-Werte nein | Bild auf `surface-panel`, 1 Texel = 1 Gerätepixel, zentriert; größere Mips scrollen; fehlende Cubemap-Seiten „–" | wie Faktenleiste | – | Flieder |
 | Tonvorschau (Tab „Audio") | Vorschau-Panel + `.facts-bar` + `.btn-outline.btn-xs` + `.quality-row`-Range | füllt | Inhalt x 16 y 8 | Bedienelemente 12; Label↔Range 8; Lautstärke 200 breit; Position füllt, min. 200; Zeit so breit wie die breiteste Zeit des Tons | Faktenleiste wie oben; Zeit 12,8 / 400; Lautstärke-Label wie Eyebrow 11,2 / 600 / 0,15 em | Schlüssel, Button und Label ja, Codec und Zeit nein | Zeit `color-gray-1`; unbekannte Dauer „–"; Meldungen `color-danger-text` | wie Faktenleiste | – | Button 2 / +2; Leertaste spielt oder pausiert |
 | Modellvorschau (Tab „Modell") | Vorschau-Panel + `.facts-bar` + `.btn-ghost.btn-xs` | füllt, Ansicht min. 96 | Inhalt x 16 y 8; Reset 8 vom Rand | Faktenleiste→Ansicht 8 | Faktenleiste wie oben; Hinweis 12,8 / 400 | Schlüssel und Button ja, Hinweis nein | Ansicht auf `surface-inset`; Hinweis `color-gray-2-text`; Fehler `color-danger-text`; zu groß `color-gray-1` | 1 `color-gray-3`, Ecken quadratisch | – | innen −2; Pfeiltasten, Umschalt, `+` `−`, Pos1 |
 | Soundbank-Liste (Tab „Audio") | Vorschau-Panel + Tonvorschau + Tabellenkopf + Tabellenzeile | Kopf und Zeile 36; Panel 373 | wie Tabelle | Spalten: ID 105, Codec 115, Dauer 100 (min. 80), Größe Rest rechtsbündig | wie Tabelle | Kopf ja, Zeilen nein | wie Tabelle; „Vorgeladen", „Plug-in" und fehlende Werte „–" `color-gray-2-text`; Hinweise `color-warning`, Fehler `color-danger-text` | wie Tabelle | – | innen −2; Pfeiltasten, Bild auf/ab, Pos1, Ende |
@@ -119,9 +127,9 @@ Kacheln, Hinweise und Menüs verwenden `radius-tile` (8 px), Knöpfe und
 Eingaben `radius-control` (6 px), Chips und Faktenleisten `radius-sm` (4 px).
 Tabellenzellen und die Bildlaufleiste bleiben rechteckig. Arbeitsflächen haben
 innen 4 px Abstand, damit bis zum Rand reichende rechteckige Kinder die
-gerundeten Ecken frei lassen. Die Browse-Liste hält mindestens 252 px für
+gerundeten Ecken frei lassen. Die Browse-Liste hält mindestens 254 px für
 Werkzeugleiste, Tabellenkopf und eine vollständige Zeile vor. Zusammen mit der
-Vorschau ergibt das 488 px Arbeitshöhe. Das Fenster kann weiterhin auf
+Vorschau ergibt das 490 px Arbeitshöhe. Das Fenster kann weiterhin auf
 640 × 400 px verkleinert werden.
 
 Die sichtbaren Kontrollrahmen erreichen auf ihrem Grund mindestens 3:1.

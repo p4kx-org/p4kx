@@ -24,6 +24,7 @@ const DESKTOP_METRICS: &[(&str, &str, f32)] = &[
     ("workSurface", "minWidth", window_metrics::WORK_MIN_WIDTH),
     ("workSurface", "minHeight", window_metrics::WORK_MIN_HEIGHT),
     ("workSurface", "panelInset", window_metrics::PANEL_INSET),
+    ("listPanel", "gapToPreview", window_metrics::PANEL_GAP),
     (
         "workSurface",
         "browseListMinHeight",
@@ -45,7 +46,7 @@ const DESKTOP_METRICS: &[(&str, &str, f32)] = &[
     ("toolbar", "padding", desktop::TOOLBAR_PADDING),
     ("searchField", "flexBasis", desktop::SEARCH_WIDTH),
     ("searchField", "paddingLeft", desktop::SEARCH_PADDING_LEFT),
-    ("quickFilter", "height", desktop::SEGMENT_HEIGHT),
+    ("quickFilter", "height", desktop::QUICK_FILTER_HEIGHT),
     ("buttonBase", "height", desktop::BUTTON_HEIGHT),
     ("buttonBase", "paddingX", desktop::BUTTON_PADDING_X),
     ("buttonCompact", "height", desktop::BUTTON_XS_HEIGHT),

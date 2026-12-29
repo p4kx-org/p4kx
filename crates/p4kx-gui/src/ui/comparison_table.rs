@@ -4,6 +4,8 @@
 use std::sync::Arc;
 
 use egui::{Frame, Galley, Id, Margin, Ui, vec2};
+use flieder_egui::ControlLayout;
+use flieder_egui::design::ControlRole;
 
 use super::comparison_extraction;
 use super::comparison_list::{self, ListAction};
@@ -13,7 +15,7 @@ use super::search::{eyebrow, filter_field};
 use super::{Dialog, Requests};
 use crate::theme::desktop::{SEARCH_WIDTH, TOOLBAR_PADDING};
 use crate::theme::ink;
-use crate::theme::tokens::{FS_XS, TOUCH_TARGET, Weight};
+use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::button::{self, Kind, Size};
 use crate::widgets::frames::px;
 use crate::widgets::text::{hairline_below, line, plain};
@@ -175,7 +177,8 @@ fn rows(ui: &mut Ui, model: &Model, cache: &mut ToolbarCache, saving: bool) -> P
         inline = ui.available_width() - gap - beside >= SEARCH_WIDTH;
         let trail = if inline { beside } else { rest };
         let width = (ui.available_width() - gap - trail).max(SEARCH_WIDTH);
-        ui.allocate_ui(vec2(width, ink::target(TOUCH_TARGET)), |ui| {
+        let search = ControlLayout::new(ui, ControlRole::Search);
+        ui.allocate_ui(vec2(width, search.minimum.y), |ui| {
             pressed.filter_changed = filter_field(
                 ui,
                 &mut cache.filter,

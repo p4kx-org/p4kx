@@ -4,13 +4,10 @@
 use egui::{Align, Layout, Ui};
 use p4kx_settings::ModelMaterials;
 
-use super::search::eyebrow;
-use crate::theme::desktop::{AUDIO_CONTROL_GAP, TOOLBAR_PADDING};
+use super::segments;
+use crate::theme::ink;
 use crate::widgets::button::{self, Kind, Size};
-use crate::widgets::tab;
-use crate::{CHARACTER_LODS, CharacterText as T, CharactersTab, EntityText, Model, Texts};
-
-const MATERIALS: [ModelMaterials; 2] = [ModelMaterials::Colours, ModelMaterials::Textures];
+use crate::{CHARACTER_LODS, CharacterText as T, CharactersTab, Model, Texts};
 
 enum Ask {
     Lod(u32),
@@ -24,10 +21,11 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     let ask = {
         let (tab, texts) = model.characters_with_texts();
         let tab: &CharactersTab = tab;
-        ui.spacing_mut().item_spacing = egui::vec2(AUDIO_CONTROL_GAP, TOOLBAR_PADDING / 2.0);
+        ui.spacing_mut().item_spacing = egui::Vec2::splat(ink::gap());
         let id = ui
             .make_persistent_id("character-toolbar-settings")
-            .with(texts.language());
+            .with(texts.language())
+            .with(ink::layout_key(ui));
         let settings_width = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or(0.0);
         let export_width = button::width(ui, Size::Normal, &texts.get(T::ExportAction));
         let needed = settings_width + export_width + ui.spacing().item_spacing.x;
@@ -94,38 +92,60 @@ fn export_button(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask>
 
 /// Shows the settings in one line and remembers the width they take under `id`.
 fn measured(ui: &mut Ui, id: egui::Id, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
-    let shown = ui.horizontal(|ui| settings(ui, tab, texts));
+    let scope = egui::UiBuilder::new()
+        .scope_id(egui::Id::unique("character-preview-settings"))
+        .layout(Layout::left_to_right(Align::Center));
+    let shown = ui.horizontal(|ui| {
+        ui.scope_builder(scope, |ui| {
+            ui.set_max_width(f32::INFINITY);
+            settings(ui, tab, texts)
+        })
+        .inner
+    });
     ui.data_mut(|data| data.insert_temp(id, shown.response.rect.width()));
     shown.inner
 }
 
 fn settings(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
-    let detail = detail(ui, tab, texts);
-    ui.add_space(AUDIO_CONTROL_GAP);
-    materials(ui, tab, texts).or(detail)
+    let detail = segments::lod(ui, texts, CHARACTER_LODS, tab.lod()).map(Ask::Lod);
+    segments::materials(ui, texts, tab.materials())
+        .map(Ask::Materials)
+        .or(detail)
 }
 
-fn detail(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
-    ui.label(eyebrow(&texts.get(EntityText::ViewLod)));
-    let levels = CHARACTER_LODS.map(|level| level.to_string());
-    let active = CHARACTER_LODS.iter().position(|level| *level == tab.lod());
-    tab::segments(ui, &levels, active)
-        .and_then(|at| CHARACTER_LODS.get(at))
-        .map(|level| Ask::Lod(*level))
-}
+#[cfg(test)]
+mod tests {
+    use egui::accesskit::Role;
+    use egui::{Key, vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
-fn materials(ui: &mut Ui, tab: &CharactersTab, texts: &Texts) -> Option<Ask> {
-    ui.label(eyebrow(&texts.get(EntityText::ViewMaterials)));
-    let names = MATERIALS.map(|materials| {
-        texts.get(match materials {
-            ModelMaterials::Colours => EntityText::ViewColours,
-            ModelMaterials::Textures => EntityText::ViewTextures,
-        })
-    });
-    let active = MATERIALS
-        .iter()
-        .position(|materials| *materials == tab.materials());
-    tab::segments(ui, &names, active)
-        .and_then(|at| MATERIALS.get(at))
-        .map(|materials| Ask::Materials(*materials))
+    use crate::{Language, Model, theme};
+
+    #[test]
+    fn reflow_preserves_a_pending_detail_level() {
+        let mut window = Harness::builder()
+            .with_context_setup(theme::apply)
+            .with_size([960.0, 180.0])
+            .build_ui_state(super::show, Model::new(Language::German));
+        window.run_steps(3);
+        window.get_by_role_and_label(Role::RadioButton, "0").focus();
+        window.run_steps(2);
+        window.key_press(Key::ArrowRight);
+        window.run_steps(2);
+        window.set_size(vec2(510.0, 180.0));
+        window.run_steps(4);
+        let pending = window.get_by_role_and_label(Role::RadioButton, "1");
+        assert!(pending.accesskit_node().is_focused());
+        assert!(
+            window
+                .get_by_role_and_label(Role::Button, "Exportieren …")
+                .rect()
+                .top()
+                >= pending.rect().bottom()
+        );
+        window.key_press(Key::Enter);
+        window.run_steps(2);
+        assert_eq!(window.state().characters().lod(), 1);
+    }
 }
