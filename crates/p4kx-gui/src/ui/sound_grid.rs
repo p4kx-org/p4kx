@@ -7,7 +7,7 @@ use egui_extras::{Column, TableBuilder, TableRow};
 
 use super::regions;
 use super::table::{cell_text, head_fill};
-use crate::theme::desktop::{CELL_PADDING_X, ROW_HEIGHT, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING};
+use crate::theme::desktop::{CELL_PADDING_X, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height};
 use crate::theme::ink;
 use crate::theme::sound_metrics::SOUND_COLUMN_MIN;
 use crate::theme::tokens::Weight;
@@ -97,7 +97,7 @@ fn show_table(ui: &mut Ui, grid: &Grid<'_>) -> Option<usize> {
         (ui.scope_id().with((grid.salt, "region")), || {
             grid.label.clone()
         }),
-        ROW_HEIGHT,
+        row_height(),
     );
     let hovered_id = ui.scope_id().with((grid.salt, "hovered-row"));
     let hovered = ui.data(|data| data.get_temp::<usize>(hovered_id));
@@ -154,7 +154,7 @@ fn body(
     outcome: &mut Outcome,
 ) -> ScrollAreaOutput<()> {
     table
-        .header(ROW_HEIGHT, |mut header| {
+        .header(row_height(), |mut header| {
             for (index, label) in grid.laid.heads.iter().enumerate() {
                 header.col(|ui| {
                     let from = if index == 0 {
@@ -167,7 +167,7 @@ fn body(
             }
         })
         .body(|body| {
-            regions::rows(body, ROW_HEIGHT, grid.laid.rows.len(), |row| {
+            regions::rows(body, row_height(), grid.laid.rows.len(), |row| {
                 let index = row.index();
                 let Some(texts) = grid.laid.rows.get(index) else {
                     return;

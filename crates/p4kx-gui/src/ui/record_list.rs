@@ -7,7 +7,7 @@ use egui_extras::{Column, TableBuilder, TableRow};
 use super::record_rows::{Cell, RecordRowCache, kind_look, shown_path, shown_row};
 use super::regions;
 use super::table::{head_fill, sort_header};
-use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, RECORD_TYPE_COLUMN, ROW_HEIGHT};
+use crate::theme::desktop::{CELL_PADDING_X, CHANGE_COLUMN, RECORD_TYPE_COLUMN, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::widgets::chip;
@@ -55,10 +55,10 @@ pub(super) fn show(
     let mut hovered_now = None;
     let mut action = None;
     let left = ui.max_rect().left();
-    let body_top = ui.cursor().top() + ROW_HEIGHT;
+    let body_top = ui.cursor().top() + row_height();
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     table(ui, reveal)
-        .header(ROW_HEIGHT, |mut header| {
+        .header(row_height(), |mut header| {
             for (index, (column, _)) in COLUMNS.into_iter().enumerate() {
                 header.col(|ui| {
                     let from = if index == 0 {
@@ -76,7 +76,7 @@ pub(super) fn show(
             }
         })
         .body(|body| {
-            regions::rows(body, ROW_HEIGHT, view.shown().len(), |row| {
+            regions::rows(body, row_height(), view.shown().len(), |row| {
                 let index = row.index();
                 let (clicked, is_hovered) =
                     show_row(row, (texts, view), &mut cache, hovered == Some(index));
@@ -196,7 +196,7 @@ fn empty_note(ui: &Ui, texts: &Texts, filtered: bool, top_left: Pos2) {
     } else {
         Text::RecordChange(RecordChangeText::NoDifferences)
     };
-    let rect = Rect::from_min_size(top_left, vec2(ui.max_rect().width(), ROW_HEIGHT))
+    let rect = Rect::from_min_size(top_left, vec2(ui.max_rect().width(), row_height()))
         .shrink2(vec2(CELL_PADDING_X, 0.0));
     let galley = line(
         ui,

@@ -30,6 +30,8 @@ fn the_window_restores_the_original_accent_across_modes() -> Result<(), Box<dyn 
     ] {
         let violet = flieder_egui::design::Rgb::VIOLET;
         for accent in [
+            Accent::Flieder,
+            Accent::Krt,
             Accent::Product,
             Accent::Custom,
             Accent::Preset([violet.red, violet.green, violet.blue]),

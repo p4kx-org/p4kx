@@ -124,7 +124,10 @@ fn edit(ui: &mut Ui, text: &mut String, hint: &str, label: Id, refused: bool) ->
             top: 0,
             bottom: 0,
         }))
-        .min_size(vec2(SEARCH_WIDTH.min(ui.available_width()), TOUCH_TARGET))
+        .min_size(vec2(
+            SEARCH_WIDTH.min(ui.available_width()),
+            ink::target(TOUCH_TARGET),
+        ))
         .desired_width(ui.available_width())
         .align(egui::Align2::LEFT_CENTER);
     let response = ui.add(edit).labelled_by(label);

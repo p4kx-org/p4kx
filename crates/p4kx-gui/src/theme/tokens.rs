@@ -153,5 +153,11 @@ impl Weight {
 /// Returns Noto Sans at `size` points in `weight`.
 #[must_use]
 pub fn font(size: f32, weight: Weight) -> FontId {
+    let minimum = f32::from(flieder_egui::design::metrics::SUPPORT);
+    let size = if super::ink::branded() {
+        size.max(minimum)
+    } else {
+        size
+    };
     FontId::new(size, weight.family())
 }

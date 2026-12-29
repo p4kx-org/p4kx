@@ -163,7 +163,7 @@ pub(crate) fn sort_chevron(painter: &Painter, centre: Pos2, size: f32, up: bool,
 /// Shows a `.panel-header` that opens and closes the section below it; returns whether it is open.
 pub(crate) fn section_header(ui: &mut Ui, id: Id, title: &str, default_open: bool) -> bool {
     let mut open = ui.data(|data| data.get_temp(id)).unwrap_or(default_open);
-    let size = vec2(ui.available_width(), TOUCH_TARGET);
+    let size = vec2(ui.available_width(), ink::target(TOUCH_TARGET));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, title));
     if response.clicked() {

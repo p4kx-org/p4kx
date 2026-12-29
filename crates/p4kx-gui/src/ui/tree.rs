@@ -6,8 +6,8 @@ use egui::{Id, Rect, RichText, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, 
 use super::container_note::{self, Notes};
 use super::record_tree::{self, Labels, RecordAction};
 use crate::theme::desktop::{
-    CHANNEL_GAP, CHEVRON, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN, TREE_GAP,
-    TREE_INDENT, TREE_PADDING_LEFT, TREE_RAIL_OFFSET,
+    CHANNEL_GAP, CHEVRON, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, TREE_GAP, TREE_INDENT,
+    TREE_PADDING_LEFT, TREE_RAIL_OFFSET, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
@@ -39,18 +39,18 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut area = ScrollArea::vertical().auto_shrink(false);
     if let Some(row) = scroll {
-        let top = u32::try_from(row).map_or(f64::MAX, f64::from) * f64::from(ROW_HEIGHT);
+        let top = u32::try_from(row).map_or(f64::MAX, f64::from) * f64::from(row_height());
         #[expect(
             clippy::cast_possible_truncation,
             reason = "a scroll offset needs no more than f32 precision"
         )]
         let top = top as f32;
-        let above = (ui.available_height() - ROW_HEIGHT).max(0.0) / 2.0;
+        let above = (ui.available_height() - row_height()).max(0.0) / 2.0;
         area = area.vertical_scroll_offset((top - above).max(0.0));
     }
     area.show_rows(
         ui,
-        ROW_HEIGHT,
+        row_height(),
         rows.len() + record_rows.len(),
         |ui, visible| {
             for index in visible {
@@ -113,7 +113,7 @@ fn show_row(
         browser.node_name(node)
     };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let active = !browser.shows_search()
         && browser.selected_node() == node
         && browser.records().and_then(RecordTree::selected).is_none();
@@ -187,7 +187,7 @@ pub(super) fn rails(ui: &Ui, rect: Rect, depth: usize) -> Rect {
     let chevron_left = f32::from(levels).mul_add(TREE_INDENT, rect.left() + TREE_PADDING_LEFT);
     Rect::from_min_size(
         pos2(chevron_left, rect.top()),
-        vec2(CHEVRON + TREE_GAP, ROW_HEIGHT),
+        vec2(CHEVRON + TREE_GAP, row_height()),
     )
 }
 

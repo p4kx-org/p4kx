@@ -63,6 +63,7 @@ mod entity_replace;
 mod entity_status;
 mod entity_view;
 mod entry_status;
+mod export_layout;
 mod extraction;
 mod extraction_exclude;
 mod extraction_outcome;
@@ -155,7 +156,7 @@ use std::path::PathBuf;
 
 use egui::{CentralPanel, Panel, Rect, Ui, pos2};
 
-use crate::theme::desktop::{HEADER_HEIGHT, STATUS_HEIGHT};
+use crate::theme::desktop::STATUS_HEIGHT;
 use crate::widgets::{frames, tab};
 
 pub use dialog::Dialog;
@@ -182,9 +183,12 @@ pub struct Requests {
 
 /// Draws the whole window for `model` and applies what the user did to it.
 pub fn show(ui: &mut Ui, model: &mut Model) -> Requests {
-    crate::theme::paint(ui, model.appearance, |ui, _| {
-        show_with_output_target(ui, model, false)
-    })
+    crate::theme::paint(
+        ui,
+        model.appearance,
+        crate::theme::Platform::default(),
+        |ui, _| show_with_output_target(ui, model, false),
+    )
 }
 
 pub(crate) fn show_with_output_target(
@@ -214,7 +218,7 @@ pub(crate) fn show_with_output_target(
     let header = Panel::top("menu")
         .frame(frames::header())
         .show_separator_line(false)
-        .exact_size(HEADER_HEIGHT)
+        .exact_size(menu::height(ui))
         .show(ui, |ui| menu::show(ui, model, &mut requests));
     frames::header_rule(ui, header.response.rect);
     regions::record(ui.ctx(), |regions| {

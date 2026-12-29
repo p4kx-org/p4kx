@@ -7,7 +7,7 @@ use p4kx_extraction::Guid;
 
 use super::tree::rails;
 use crate::theme::desktop::{
-    CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN,
+    CHANNEL_GAP, CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::SPACE_2;
@@ -41,7 +41,7 @@ pub(super) fn show(
     ScrollArea::vertical()
         .id_salt("entities-rows")
         .auto_shrink(false)
-        .show_rows(ui, ROW_HEIGHT, list.shown_len(), |ui, visible| {
+        .show_rows(ui, row_height(), list.shown_len(), |ui, visible| {
             for position in visible {
                 if let Some(action) = row(ui, texts, (list, position), selected) {
                     done = Some(action);
@@ -60,7 +60,7 @@ fn row(
     let row = list.row(position)?;
     let entity = row.entity();
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let active = selected == Some(entity.guid());
     response
         .widget_info(|| WidgetInfo::selected(Role::Button, true, active, row_label(texts, &row)));

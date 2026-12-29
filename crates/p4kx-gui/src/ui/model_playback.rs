@@ -10,11 +10,9 @@ use flieder_egui::i18n::FluentValue;
 use super::audio_controls::clock;
 use super::search::eyebrow;
 use super::{aim_controls, model_view};
-use crate::theme::desktop::{AUDIO_CONTROL_GAP, ROW_HEIGHT, SLIDER_HIT_HEIGHT};
+use crate::theme::desktop::{AUDIO_CONTROL_GAP, SLIDER_HIT_HEIGHT, row_height};
 use crate::theme::ink;
-use crate::theme::model_metrics::{
-    MODEL_ANIMATIONS_WIDTH, MODEL_BAR_HEIGHT, MODEL_BONE_STROKE, MODEL_OVERLAY_GAP,
-};
+use crate::theme::model_metrics::{MODEL_ANIMATIONS_WIDTH, MODEL_BONE_STROKE, MODEL_OVERLAY_GAP};
 use crate::theme::tokens::{FS_XS, Weight};
 use crate::viewer::Look;
 use crate::widgets::button::{self, Kind, Size};
@@ -92,13 +90,13 @@ fn interactive(
             let layered = playback.can_play() && playback.selected_aim().is_some();
             let reserve = MODEL_OVERLAY_GAP
                 + if layered {
-                    2.0 * MODEL_BAR_HEIGHT
+                    2.0 * row_height()
                 } else {
-                    MODEL_BAR_HEIGHT
+                    row_height()
                 };
             let below = ui
                 .max_rect()
-                .with_min_y(ui.max_rect().bottom() - MODEL_BAR_HEIGHT);
+                .with_min_y(ui.max_rect().bottom() - row_height());
             let target = playback
                 .aim_motion()
                 .and_then(|motion| motion.target(playback.fraction()));
@@ -123,7 +121,7 @@ fn controls(
     layered: bool,
 ) -> Option<Control> {
     let control = if layered {
-        let row = below.translate(vec2(0.0, -MODEL_BAR_HEIGHT));
+        let row = below.translate(vec2(0.0, -row_height()));
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(row)
@@ -196,8 +194,8 @@ pub(super) fn bar(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Con
             if button::button(ui, Kind::Outline, Size::Compact, toggle, enabled).clicked() {
                 control = Some(Control::Toggle);
             }
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(*width, SLIDER_HIT_HEIGHT), Sense::hover());
+            let (rect, response) = ui
+                .allocate_exact_size(vec2(*width, ink::target(SLIDER_HIT_HEIGHT)), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, time.text()));
             paint_left(ui, rect, Arc::clone(time), ink::text());
         }
@@ -328,7 +326,7 @@ fn list(ui: &mut Ui, texts: &Texts, playback: &Playback) -> Option<Control> {
     ScrollArea::vertical()
         .id_salt("p4kx-model-animations")
         .auto_shrink([false, false])
-        .show_rows(ui, ROW_HEIGHT, rows, |ui, range| {
+        .show_rows(ui, row_height(), rows, |ui, range| {
             for row in range {
                 let animation = row.checked_sub(1);
                 let name = animation

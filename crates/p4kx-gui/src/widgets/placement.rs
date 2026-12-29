@@ -9,6 +9,17 @@ use super::frames::{FOOT_HEIGHT, MODAL_PADDING_Y, Tone, modal, modal_frame};
 use crate::theme::desktop::{BUTTON_HEIGHT, HEADER_HEIGHT, STATUS_HEIGHT};
 use crate::theme::tokens::SPACE_4;
 
+/// Leaves room for the modal frame at high zoom.
+pub(crate) fn set_body_width(ui: &mut Ui, preferred: f32) {
+    ui.set_width(preferred.min(body_width(ui)));
+}
+
+pub(crate) fn body_width(ui: &Ui) -> f32 {
+    3.0f32
+        .mul_add(-SPACE_4, ui.ctx().content_rect().width())
+        .max(0.0)
+}
+
 /// Returns the part of the window between the header and the status bar, which dialogs keep
 /// inside.
 ///
@@ -71,6 +82,6 @@ pub(crate) fn body_room(ui: &Ui) -> f32 {
     let padding = 2.0 * MODAL_PADDING_Y;
     let gaps = 2.0 * SPACE_4;
     let spacing = 2.0 * ui.spacing().item_spacing.y;
-    (dialog_area(ui.ctx()).height() - above - FOOT_HEIGHT - padding - gaps - spacing)
-        .max(BUTTON_HEIGHT)
+    let foot = FOOT_HEIGHT + crate::theme::ink::target(BUTTON_HEIGHT) - BUTTON_HEIGHT;
+    (dialog_area(ui.ctx()).height() - above - foot - padding - gaps - spacing).max(BUTTON_HEIGHT)
 }

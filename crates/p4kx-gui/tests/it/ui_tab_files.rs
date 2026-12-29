@@ -379,7 +379,13 @@ fn the_labels_are_german_in_the_german_window() -> TestResult {
     let mut window = listed(Language::German, WINDOW)?;
     pick_file(&mut window, "panel.gfx")?;
 
-    for label in ["Bühne", "Schwarz", "Inhalt 3", "Ausgelassen 2"] {
+    assert!(
+        window
+            .harness
+            .query_by_role_and_label(Role::Button, "Bühne")
+            .is_some()
+    );
+    for label in ["Schwarz", "Inhalt 3", "Ausgelassen 2"] {
         assert!(window.harness.query_by_label(label).is_some(), "{label}");
     }
     assert!(

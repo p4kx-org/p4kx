@@ -50,7 +50,7 @@ fn paint(ui: &Ui, slot: ShapeIdx, rect: Rect, border: Color32) {
             rect,
             CORNER_CONTROL,
             ink::control(),
-            Stroke::new(1.0, border),
+            Stroke::new(ink::edge(), border),
             StrokeKind::Inside,
         ),
     );

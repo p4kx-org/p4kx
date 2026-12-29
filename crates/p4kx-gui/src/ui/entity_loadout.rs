@@ -9,8 +9,8 @@ use super::entity_loadout_head;
 use super::entity_status::{own_status, status_kinds};
 use super::tree::rails;
 use crate::theme::desktop::{
-    CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, ROW_HEIGHT, SCROLLBAR_THIN, SPINNER,
-    TOGGLE_SIZE,
+    CHEVRON, CHIP_PADDING_X, FOCUS_OFFSET, ROW_FONT, SCROLLBAR_THIN, SPINNER, TOGGLE_SIZE,
+    row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, SPACE_2, SPACE_3, Weight};
@@ -121,7 +121,7 @@ fn body(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> Option<Action> 
     ScrollArea::vertical()
         .id_salt("entities-loadout")
         .auto_shrink(false)
-        .show_rows(ui, ROW_HEIGHT, shown.len(), |ui, visible| {
+        .show_rows(ui, row_height(), shown.len(), |ui, visible| {
             for position in visible {
                 let row = shown.get(position).and_then(|at| view.rows().get(*at));
                 if let Some(row) = row
@@ -156,7 +156,7 @@ fn mismatches(ui: &mut Ui, texts: &Texts, mismatches: &[PortMismatch]) {
 
 fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) -> Option<Action> {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     paint_row(
         ui.painter(),
         rect,
@@ -170,7 +170,7 @@ fn port(ui: &mut Ui, texts: &Texts, session: &LoadoutSession, row: &LoadoutRow) 
     let excluded = row.change() == RowChange::Excluded;
     let box_rect = Rect::from_min_size(
         pos2(cell.right() + SPACE_2, rect.top()),
-        vec2(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE), ROW_HEIGHT),
+        vec2(2.0f32.mul_add(SPACE_2, TOGGLE_SIZE), row_height()),
     );
     let label = texts.format(
         EntityText::Include,
@@ -312,7 +312,7 @@ fn actions(
     for (label, tone) in statuses((texts, session), row) {
         let galley = chip::galley(ui, &label);
         let (slot, response) =
-            ui.allocate_exact_size(vec2(chip_width(&galley), ROW_HEIGHT), Sense::hover());
+            ui.allocate_exact_size(vec2(chip_width(&galley), row_height()), Sense::hover());
         chip::paint(ui, pos2(slot.left(), slot.center().y), galley, tone);
         if let Some(reason) = row.unresolved() {
             tooltip::hover(response, |ui| {

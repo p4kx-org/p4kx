@@ -133,7 +133,7 @@ fn status(ui: &mut Ui, texts: &Texts, tab: &CharactersTab) -> Option<Ask> {
 
 fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> Option<Ask>) -> Option<Ask> {
     ui.horizontal(|ui| {
-        ui.set_min_height(MODEL_BAR_HEIGHT);
+        ui.set_min_height(ink::target(MODEL_BAR_HEIGHT));
         content(ui)
     })
     .inner

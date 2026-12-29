@@ -3,8 +3,8 @@
 
 use super::{
     Requests, about, archive_key, assembly_export, assembly_export_outcome, catalog_outcome,
-    character_export, character_export_setup, extraction, extraction_outcome, licence,
-    model_export, model_export_outcome, query, record_export, record_export_outcome, sounds_export,
+    character_export, character_export_setup, extraction, extraction_outcome, model_export,
+    model_export_outcome, query, record_export, record_export_outcome, sounds_export,
     sounds_outcome,
 };
 use crate::Model;
@@ -24,7 +24,6 @@ pub(super) fn show(ui: &egui::Ui, model: &mut Model, requests: &mut Requests) {
     sounds_export::setup(ui, model, requests);
     sounds_outcome::show(ui, model);
     super::appearance::show(ui, model, requests);
-    licence::show(ui, model);
     about::show(ui, model);
     archive_key::show(ui, model);
     query::saved_dialog(ui, model, requests);

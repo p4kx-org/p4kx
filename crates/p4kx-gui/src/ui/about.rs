@@ -72,7 +72,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
     }
     let strings = strings(ui, model);
     let shown = frames::modal(frames::modal_id("about"), Tone::Normal).show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_BODY_WIDTH);
+        crate::widgets::placement::set_body_width(ui, frames::MODAL_BODY_WIDTH);
         let closed = frames::head(
             ui,
             (&strings.title, Tone::Normal),

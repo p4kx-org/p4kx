@@ -3,7 +3,10 @@
 
 //! The tint of the native Windows frame through the Desktop Window Manager.
 
-#![expect(unsafe_code, reason = "DwmSetWindowAttribute is a foreign function")]
+#![expect(
+    unsafe_code,
+    reason = "native desktop settings and frame colours use Win32"
+)]
 
 use std::ffi::c_void;
 
@@ -15,7 +18,95 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 
-use crate::theme::ink;
+use flieder_egui::design::Rgb;
+use windows_sys::Win32::Graphics::Gdi::{
+    COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    GetSysColor, SYS_COLOR_INDEX,
+};
+use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SM_MAXIMUMTOUCHES, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST,
+    SystemParametersInfoW,
+};
+
+use crate::theme::{ForcedColours, Platform, ink};
+
+/// Reads desktop preferences independently of the stored profile.
+pub(crate) fn platform() -> Platform {
+    Platform {
+        touch: touch_capable(),
+        reduced: motion_disabled(),
+        colours: forced().then(|| ForcedColours {
+            window: system_colour(COLOR_WINDOW),
+            text: system_colour(COLOR_WINDOWTEXT),
+            link: system_colour(COLOR_HOTLIGHT),
+            highlight: system_colour(COLOR_HIGHLIGHT),
+            selected: system_colour(COLOR_HIGHLIGHTTEXT),
+        }),
+    }
+}
+
+/// Reads the simultaneous touch capacity.
+///
+/// # Safety
+/// The metric is a fixed index without pointer arguments.
+#[expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "documented in the Safety section"
+)]
+fn touch_capable() -> bool {
+    unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0 }
+}
+
+/// Reads the client animation flag.
+///
+/// # Safety
+/// This read-only action writes one Win32 BOOL into the local signed integer.
+#[expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "documented in the Safety section"
+)]
+fn motion_disabled() -> bool {
+    let mut enabled = 1_i32;
+    let read = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+    };
+    read != 0 && enabled == 0
+}
+
+/// Reads the desktop colour override flag.
+///
+/// # Safety
+/// Both sizes match the writable local structure. No returned scheme pointer is dereferenced.
+#[expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "documented in the Safety section"
+)]
+fn forced() -> bool {
+    let Ok(size) = u32::try_from(size_of::<HIGHCONTRASTW>()) else {
+        return false;
+    };
+    let mut settings = HIGHCONTRASTW {
+        cbSize: size,
+        ..Default::default()
+    };
+    let read =
+        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, (&raw mut settings).cast(), 0) };
+    read != 0 && settings.dwFlags & HCF_HIGHCONTRASTON != 0
+}
+
+/// Reads the RGB components of a system colour.
+///
+/// # Safety
+/// `GetSysColor` accepts a scalar index and returns the colour by value.
+#[expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "documented in the Safety section"
+)]
+fn system_colour(index: SYS_COLOR_INDEX) -> Rgb {
+    let [red, green, blue, _] = unsafe { GetSysColor(index) }.to_le_bytes();
+    Rgb::new(red, green, blue)
+}
 
 /// Tints the frame of `window` in the P4KX colours.
 ///
@@ -34,8 +125,9 @@ pub fn tint(window: &impl HasWindowHandle) {
         DWMWA_USE_IMMERSIVE_DARK_MODE,
         u32::from(ink::palette().mode.is_dark()),
     );
-    set(hwnd, DWMWA_CAPTION_COLOR, colorref(ink::bar()));
-    set(hwnd, DWMWA_TEXT_COLOR, colorref(ink::text()));
+    let (caption, text) = ink::caption();
+    set(hwnd, DWMWA_CAPTION_COLOR, colorref(caption));
+    set(hwnd, DWMWA_TEXT_COLOR, colorref(text));
     set(hwnd, DWMWA_BORDER_COLOR, colorref(ink::rule()));
 }
 

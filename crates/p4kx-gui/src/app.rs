@@ -248,7 +248,11 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        crate::theme::paint(ui, self.model.appearance, |ui, changed| {
+        #[cfg(windows)]
+        let platform = crate::dwm::platform();
+        #[cfg(not(windows))]
+        let platform = crate::theme::Platform::default();
+        crate::theme::paint(ui, self.model.appearance, platform, |ui, changed| {
             #[cfg(windows)]
             if changed {
                 crate::dwm::tint(frame);

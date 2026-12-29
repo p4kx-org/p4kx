@@ -81,12 +81,10 @@ impl Window {
 
     pub(super) fn name_label(&self) -> String {
         let dialog = self.target.pending().expect("selection open").dialog();
-        self.texts
-            .get(if dialog.is_package_output() {
-                T::PackageName
-            } else {
-                T::FileName
-            })
-            .to_uppercase()
+        self.texts.get(if dialog.is_package_output() {
+            T::PackageName
+        } else {
+            T::FileName
+        })
     }
 }

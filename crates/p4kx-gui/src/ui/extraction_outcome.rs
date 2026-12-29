@@ -10,9 +10,7 @@ use flieder_egui::i18n::FluentValue;
 use p4kx_extraction::Progress;
 
 use super::extraction::number;
-use crate::theme::desktop::{
-    MODAL_WIDE_WIDTH, MODAL_WIDTH, ROW_HEIGHT, SECTION_LIST_HEIGHT, SPINNER_INLINE,
-};
+use crate::theme::desktop::{MODAL_WIDE_WIDTH, MODAL_WIDTH, SECTION_LIST_HEIGHT, row_height};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, SPACE_2, SPACE_3, Weight, font};
 use crate::widgets::button::Kind;
@@ -139,23 +137,18 @@ fn running(ui: &mut Ui, texts: &Texts, progress: Progress, cancelling: bool) -> 
         ratio(progress.bytes_done, progress.bytes_total)
     };
     let percent = (fraction * 100.0).floor();
-    ui.label(texts.format(
+    let label = texts.format(
         T::Progress,
         &[
             ("done", number(texts, progress.entries_done)),
             ("total", number(texts, progress.entries_total)),
             ("percent", FluentValue::from(f64::from(percent))),
         ],
-    ));
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    indicator::progress(ui, fraction, cancelling, width);
+    );
+    indicator::task(ui, &label, Some(fraction), cancelling);
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(T::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(T::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(T::Cancel), Kind::Ghost)
@@ -329,7 +322,7 @@ pub(super) fn list(
     let area = ScrollArea::vertical()
         .id_salt(heading.id())
         .max_height(SECTION_LIST_HEIGHT);
-    let step = ROW_HEIGHT + ui.spacing().item_spacing.y;
+    let step = row_height() + ui.spacing().item_spacing.y;
     #[expect(
         clippy::cast_precision_loss,
         reason = "a list of rows is far below f32 precision"
@@ -344,7 +337,7 @@ pub(super) fn list(
             step,
             area,
             |area, ui| {
-                area.show_rows(ui, ROW_HEIGHT, lines.len(), |ui, rows| {
+                area.show_rows(ui, row_height(), lines.len(), |ui, rows| {
                     for index in rows {
                         let Some(text) = lines.get(index) else {
                             continue;
@@ -363,7 +356,7 @@ pub(super) fn list_row(ui: &mut Ui, text: &str, reason: Option<usize>) {
 }
 
 pub(super) fn list_row_response(ui: &mut Ui, text: &str, reason: Option<usize>) -> Response {
-    let size = vec2(ui.available_width(), ROW_HEIGHT);
+    let size = vec2(ui.available_width(), row_height());
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
     let inner = rect.shrink2(vec2(SPACE_3, 0.0));

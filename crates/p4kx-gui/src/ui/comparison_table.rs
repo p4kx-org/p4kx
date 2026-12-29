@@ -175,7 +175,7 @@ fn rows(ui: &mut Ui, model: &Model, cache: &mut ToolbarCache, saving: bool) -> P
         inline = ui.available_width() - gap - beside >= SEARCH_WIDTH;
         let trail = if inline { beside } else { rest };
         let width = (ui.available_width() - gap - trail).max(SEARCH_WIDTH);
-        ui.allocate_ui(vec2(width, TOUCH_TARGET), |ui| {
+        ui.allocate_ui(vec2(width, ink::target(TOUCH_TARGET)), |ui| {
             pressed.filter_changed = filter_field(
                 ui,
                 &mut cache.filter,

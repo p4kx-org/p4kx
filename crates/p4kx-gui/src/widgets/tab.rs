@@ -92,7 +92,7 @@ pub(crate) fn tabs_reserving(
     reserve: f32,
 ) -> Option<usize> {
     let width = ui.available_width();
-    let (bar, _) = ui.allocate_exact_size(vec2(width, TOUCH_TARGET), Sense::hover());
+    let (bar, _) = ui.allocate_exact_size(vec2(width, ink::target(TOUCH_TARGET)), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(bar, CORNER_NONE, ink::bar());
     painter.hline(
@@ -280,7 +280,7 @@ fn group(
     ui.painter().rect_stroke(
         group,
         CORNER_CONTROL,
-        Stroke::new(1.0, ink::border()),
+        Stroke::new(ink::edge(), ink::border()),
         StrokeKind::Inside,
     );
     clicked
@@ -313,8 +313,8 @@ fn segment(
 ) -> Response {
     let counted = count.map_or(0.0, |count| SEGMENT_COUNT_GAP + count.size().x);
     let size = vec2(
-        SEGMENT_PADDING_X.mul_add(2.0, galley.size().x + counted),
-        SEGMENT_HEIGHT,
+        ink::target(SEGMENT_PADDING_X.mul_add(2.0, galley.size().x + counted)),
+        ink::target(SEGMENT_HEIGHT),
     );
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, pressed, item));
@@ -322,18 +322,26 @@ fn segment(
     let (fill, text) = if pressed {
         (ink::selected(), ink::strong())
     } else if hovered {
-        (ink::hover(), ink::strong())
+        (ink::control_hover(), ink::strong())
     } else {
         (ink::control(), ink::text())
     };
     let painter = ui.painter();
     painter.rect_filled(rect, place.corner(), ink::control());
     painter.rect_filled(rect, place.corner(), fill);
+    if hovered {
+        painter.rect_stroke(
+            rect,
+            place.corner(),
+            Stroke::new(ink::edge(), ink::hover_edge()),
+            StrokeKind::Inside,
+        );
+    }
     if !place.first {
         painter.vline(
             rect.left() + 0.5,
             rect.y_range(),
-            Stroke::new(1.0, ink::border()),
+            Stroke::new(ink::edge(), ink::border()),
         );
     }
     if pressed {
@@ -359,12 +367,16 @@ fn segment(
         paint_left(ui, room, Arc::clone(count), colour);
     }
     if response.has_focus() {
-        let colour = if pressed {
-            ink::strong()
-        } else {
-            ink::accent()
-        };
-        focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
+        focus_segment(ui, rect, pressed);
     }
     response
+}
+
+fn focus_segment(ui: &Ui, rect: Rect, pressed: bool) {
+    let colour = if pressed {
+        ink::strong()
+    } else {
+        ink::accent()
+    };
+    focus_ring_square(ui, rect, colour, SEGMENT_FOCUS_OFFSET);
 }

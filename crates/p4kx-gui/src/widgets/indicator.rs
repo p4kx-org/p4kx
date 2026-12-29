@@ -9,8 +9,8 @@ use egui::{
 };
 
 use crate::theme::desktop::{
-    BRAND_GAP, BRAND_HEIGHT, BRAND_MARK, PROGRESS_HEIGHT, PROGRESS_SWEEP_SHARE, ROW_HEIGHT,
-    SPINNER_INLINE, SPINNER_PERIOD, SPINNER_RING, SPINNER_TRACK, WORDMARK_SIZE,
+    BRAND_GAP, BRAND_HEIGHT, BRAND_MARK, PROGRESS_HEIGHT, PROGRESS_SWEEP_SHARE, SPINNER_INLINE,
+    SPINNER_PERIOD, SPINNER_RING, SPINNER_TRACK, WORDMARK_SIZE, row_height,
 };
 use crate::theme::tokens::{SPACE_2, TRACKING_DISPLAY, Weight};
 use crate::theme::{ink, logo};
@@ -28,8 +28,11 @@ fn motion_time(ui: &Ui) -> f64 {
 const ARC_SEGMENTS: u8 = 12;
 const ARC_SPAN: f32 = TAU / 4.0;
 
-/// Draws a quarter arc that stays still with reduced motion.
+/// Draws a quarter arc when motion is enabled.
 pub(crate) fn spinner(ui: &mut Ui, size: f32) {
+    if ui.style().animation_time == 0.0 {
+        return;
+    }
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
@@ -72,9 +75,46 @@ pub(crate) fn note_text_rect(rect: Rect, spinning: bool) -> Rect {
 pub(crate) fn row_spinner(ui: &mut Ui, rect: Rect) {
     let spot = Rect::from_min_size(rect.min, vec2(SPINNER_INLINE, rect.height()));
     ui.scope_builder(
-        UiBuilder::new().max_rect(spot.shrink2(vec2(0.0, (ROW_HEIGHT - SPINNER_INLINE) / 2.0))),
+        UiBuilder::new().max_rect(spot.shrink2(vec2(0.0, (row_height() - SPINNER_INLINE) / 2.0))),
         |ui| spinner(ui, SPINNER_INLINE),
     );
+}
+
+/// Announces a task or cancellation in its owning window.
+pub(crate) fn waiting(ui: &mut Ui, cancelling: bool, label: &str) {
+    if ink::branded() || ui.style().animation_time == 0.0 {
+        let id = ui.layer_id().id.with(("activity", cancelling));
+        flieder_egui::status::show(ui, id, label);
+    } else {
+        ui.horizontal(|ui| {
+            spinner(ui, SPINNER_INLINE);
+            ui.label(label);
+        });
+    }
+}
+
+/// Pairs the progress of a background operation with its translated description.
+pub(crate) fn task(ui: &mut Ui, label: &str, fraction: Option<f32>, cancelling: bool) {
+    if ink::branded() {
+        if let Some(value) = fraction {
+            flieder_egui::progress::show(ui, value, label);
+        } else {
+            waiting(ui, false, label);
+        }
+        return;
+    }
+    let width = ui.available_width().max(super::frames::MODAL_BODY_WIDTH);
+    if let Some(value) = fraction {
+        ui.label(label);
+        ui.add_space(crate::theme::tokens::SPACE_3);
+        progress(ui, value, cancelling, width);
+    } else {
+        waiting(ui, false, label);
+        if ui.style().animation_time > 0.0 {
+            ui.add_space(crate::theme::tokens::SPACE_3);
+            indeterminate(ui, cancelling, width);
+        }
+    }
 }
 
 /// Shows the `.attendance-meter` progress bar at `fraction`, grey while `cancelling`.
@@ -91,7 +131,7 @@ pub(crate) fn progress(ui: &mut Ui, fraction: f32, cancelling: bool, width: f32)
 /// Shows the `.attendance-meter` progress bar of a step without a measure: a block of
 /// [`PROGRESS_SWEEP_SHARE`] of the track sweeps along it once per [`SPINNER_PERIOD`], grey while
 /// `cancelling`.
-pub(crate) fn indeterminate(ui: &mut Ui, cancelling: bool, width: f32) {
+fn indeterminate(ui: &mut Ui, cancelling: bool, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, PROGRESS_HEIGHT), Sense::hover());
     let fill = if cancelling {
         ink::border()

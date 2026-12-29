@@ -13,7 +13,7 @@ use super::regions;
 use super::table::head_fill;
 use crate::theme::desktop::{
     CELL_PADDING_X, LOCALIZATION_KEY_WIDTH, LOCALIZATION_TEXT_WIDTH, QUERY_COLUMN_MIN_WIDTH,
-    ROW_HEIGHT,
+    row_height,
 };
 use crate::widgets::chip::{self, Tone};
 use crate::widgets::rows::{RowState, focus_inside, paint_divider, paint_table_row};
@@ -42,7 +42,7 @@ pub(super) fn show(
         (ui.scope_id().with("localization-region"), || {
             texts.get(ScrollText::Localization)
         }),
-        ROW_HEIGHT,
+        row_height(),
     );
     let wanted = region.requested();
     let mut area = ScrollArea::horizontal()
@@ -112,7 +112,7 @@ fn grid(
     if let Some(offset) = offset {
         rows = rows.vertical_scroll_offset(offset);
     }
-    rows.header(ROW_HEIGHT, |mut header| {
+    rows.header(row_height(), |mut header| {
         for column in 0..columns {
             header.col(|ui| {
                 let from = if column == 0 {
@@ -125,7 +125,7 @@ fn grid(
         }
     })
     .body(|body| {
-        regions::rows(body, ROW_HEIGHT, tab.shown_len(), |row| {
+        regions::rows(body, row_height(), tab.shown_len(), |row| {
             let index = row.index();
             let Some(id) = tab.row_at(index) else {
                 return;

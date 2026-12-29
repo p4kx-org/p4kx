@@ -63,7 +63,7 @@ enum Action {
 pub(super) fn fit_beside(ui: &Ui, model: &Model, beside: f32) -> bool {
     let id = ui
         .make_persistent_id("extraction-actions-width")
-        .with(model.texts().language());
+        .with((model.texts().language(), ink::layout_key(ui)));
     let widths = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or_else(|| {
         let texts = model.texts();
         let widths = ACTIONS
@@ -82,7 +82,10 @@ pub(super) fn stacked_actions(ui: &mut Ui, model: &mut Model) {
     let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
     let shown = ui.allocate_ui_with_layout(size, layout, |ui| actions(ui, model));
-    wrapped_actions::record(ui.ctx(), shown.response.rect.height() > BUTTON_HEIGHT);
+    wrapped_actions::record(
+        ui.ctx(),
+        shown.response.rect.height() > ink::target(BUTTON_HEIGHT),
+    );
 }
 
 /// Shows the three Extraction actions in a right-to-left layout: no CTA in the main window, the
@@ -111,7 +114,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     let close_dialog = model.texts().get(Text::CloseDialog);
     let shown =
         frames::modal(frames::modal_id("extraction-setup"), Tone::Normal).show(ui.ctx(), |ui| {
-            ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+            super::export_layout::set_width(ui);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
             let action = if setup.is_confirming() {
                 confirm(ui, model, &mut setup)
@@ -149,7 +152,16 @@ pub(super) fn group_label(ui: &mut Ui, text: &str) {
 fn choices(ui: &mut Ui, model: &Model, setup: &mut ExtractionSetup) -> Option<Action> {
     let texts = model.texts();
     let (action, exclusion_accepted) = frames::scrolling_body(ui, "extraction-setup-body", |ui| {
-        choice_groups(ui, model, setup)
+        let mut result = (None, false);
+        super::export_layout::groups(
+            ui,
+            setup,
+            |ui, setup| {
+                result = choice_groups(ui, model, setup);
+            },
+            |ui, setup| writing(ui, model, setup),
+        );
+        result
     });
     let ready = setup.folder().is_some()
         && setup.refusal().is_none()
@@ -207,7 +219,6 @@ fn choice_groups(
         });
     });
     refusal_notice(ui, texts, setup.refusal());
-    writing(ui, model, setup);
     (action, exclusion_accepted)
 }
 
@@ -312,7 +323,7 @@ pub(super) fn path_field(ui: &mut Ui, none: String, folder: Option<&Path>) {
         .hint_text(plain(none, FS_BODY, Weight::Regular).italics())
         .font(font(FS_BODY, Weight::Regular))
         .frame(Frame::NONE.inner_margin(Margin::symmetric(px(SPACE_3), 0)))
-        .min_size(vec2(0.0, TOUCH_TARGET))
+        .min_size(vec2(0.0, ink::target(TOUCH_TARGET)))
         .desired_width(ui.available_width())
         .align(Align2::LEFT_CENTER);
     let response = ui.add(edit);
@@ -356,7 +367,7 @@ pub(super) fn foot(
 ) -> Option<bool> {
     frames::foot_rule(ui);
     let mut pressed = None;
-    let row = vec2(ui.available_width(), BUTTON_HEIGHT);
+    let row = vec2(ui.available_width(), ink::target(BUTTON_HEIGHT));
     ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
         let (cta, enabled) = primary;
         if button::button(ui, Kind::Cta, Size::Normal, &texts.get(cta), enabled).clicked() {

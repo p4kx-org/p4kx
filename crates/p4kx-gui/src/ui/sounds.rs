@@ -8,8 +8,8 @@ use super::audio_preview::{self, AudioAction, Named};
 use super::sounds_note::player_note;
 use super::{RESIZE_GAP, empty, list_footer, sounds_toolbar, sounds_triggers, sounds_variants};
 use crate::theme::desktop::{
-    CELL_PADDING_X, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, ROW_HEIGHT, SPINNER, SPINNER_INLINE,
-    TOOLBAR_PADDING,
+    CELL_PADDING_X, PREVIEW_HEIGHT, PREVIEW_MIN_HEIGHT, SPINNER, SPINNER_INLINE, TOOLBAR_PADDING,
+    row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, Weight};
@@ -84,7 +84,7 @@ fn ready(ui: &mut Ui, model: &mut Model, issues: usize) {
     if issues > 0 {
         self::issues(ui, model.texts(), issues);
     }
-    let room = ROW_HEIGHT.mul_add(-4.0, ui.available_height()).max(0.0);
+    let room = row_height().mul_add(-4.0, ui.available_height()).max(0.0);
     let action = Panel::bottom("sounds-detail")
         .frame(frames::panel().outer_margin(Margin {
             top: RESIZE_GAP,

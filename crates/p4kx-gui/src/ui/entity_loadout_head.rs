@@ -30,7 +30,12 @@ pub(super) fn show(ui: &mut Ui, texts: &Texts, session: &LoadoutSession) -> bool
     };
     let reset = texts.get(EntityText::Reset);
     let name = plain(session.name(), FS_SM, Weight::Bold).color(ink::strong());
-    let note = plain(changes, FS_SM, Weight::Regular).color(ink::muted());
+    let support = if ink::branded() {
+        f32::from(flieder_egui::design::metrics::SUPPORT)
+    } else {
+        FS_SM
+    };
+    let note = plain(changes, support, Weight::Regular).color(ink::muted());
     let gap = ui.spacing().item_spacing.x;
     let one_line = fits_on_one_line(
         gap,

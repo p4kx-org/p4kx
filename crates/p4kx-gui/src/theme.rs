@@ -6,8 +6,11 @@
 pub mod assembly_metrics;
 mod brand_metrics;
 pub(crate) mod ink;
+mod platform;
+pub(crate) use platform::ForcedColours;
+pub(crate) use platform::Platform;
 mod profile;
-pub(crate) use profile::Profile;
+pub(crate) use profile::{Design, Profile};
 pub mod categorical;
 pub mod character_metrics;
 pub mod desktop;
@@ -56,7 +59,7 @@ mod xml_tests;
 
 use egui::style::{ScrollStyle, Spacing};
 use egui::{Context, FontDefinitions, Id, Margin, Style, Theme, Ui, Visuals, vec2};
-use flieder_egui::design::{Density, Mode, Palette};
+use flieder_egui::design::{Density, Input, Mode, Palette, Theme as Accent};
 use flieder_egui::{Motion, appearance, typography};
 
 use self::desktop as d;
@@ -82,82 +85,134 @@ pub fn fonts() -> FontDefinitions {
     fonts
 }
 
-/// Returns the egui style of the P4KX design.
+/// Returns the fixed Flieder Dark startup style.
 #[must_use]
 pub fn style() -> Style {
-    styled(
-        ink::resolve(Mode::Dark, flieder_egui::design::Theme::Orange),
-        false,
-    )
+    styled(Design::Flieder, Mode::Dark, Density::Comfortable, false).0
 }
 
-fn styled(palette: Palette, reduced: bool) -> Style {
+fn styled(design: Design, mode: Mode, density: Density, reduced: bool) -> (Style, Palette) {
     let motion = if reduced {
         Motion::Reduced
     } else {
         Motion::Standard
     };
     let mut style = Style {
-        visuals: if palette.mode.is_dark() {
+        visuals: if mode.is_dark() {
             Visuals::dark()
         } else {
             Visuals::light()
         },
+        spacing: spacing(),
         ..Style::default()
     };
     typography::apply(&mut style);
-    appearance::apply(&mut style, &palette);
-    appearance::layout(&mut style, Density::Comfortable, motion);
-    style.spacing = spacing();
+    let palette = match design {
+        Design::Flieder => appearance::brand(&mut style, mode, density, motion),
+        Design::Krt => desktop_style(&mut style, Mode::Dark, Accent::Orange, density, motion),
+        Design::Personal(theme) => desktop_style(&mut style, mode, theme, density, motion),
+    };
+    // Virtual rows include their own padding in the measured scroll stride.
+    let table = &mut style.visuals.table;
+    table.cell_margin = Margin::ZERO;
+    table.row_stroke = egui::Stroke::NONE;
+    table.column_stroke = egui::Stroke::NONE;
+    table.header_stroke = egui::Stroke::NONE;
+    table.outer_stroke = egui::Stroke::NONE;
     style.interaction.tooltip_delay = TOOLTIP_DELAY;
-    let visuals = &mut style.visuals;
     // Cached galleys reference glyph positions in the same atlas across profile switches.
-    visuals.text_options.color_transfer_function =
+    style.visuals.text_options.color_transfer_function =
         egui::epaint::FontColorTransferFunction::DARK_MODE_DEFAULT;
+    (style, palette)
+}
+
+fn desktop_style(
+    style: &mut Style,
+    mode: Mode,
+    theme: Accent,
+    density: Density,
+    motion: Motion,
+) -> Palette {
+    let palette = ink::resolve(mode, theme);
+    appearance::apply(style, &palette);
+    appearance::layout(style, density, motion);
+    if density == Density::Comfortable {
+        style.spacing = spacing();
+    }
+    let visuals = &mut style.visuals;
     visuals.window_corner_radius = tokens::CORNER_BOX;
     visuals.menu_corner_radius = tokens::CORNER_TILE;
-    visuals.window_shadow = ink::scoped(palette, || ink::glow(tokens::GLOW_PRIMARY_LG));
-    visuals.popup_shadow = if palette.mode.is_contrast() {
+    visuals.window_shadow = ink::scoped(palette, false, density, || {
+        ink::glow(tokens::GLOW_PRIMARY_LG)
+    });
+    visuals.popup_shadow = if mode.is_contrast() {
         egui::Shadow::NONE
     } else {
         tokens::SHADOW_DROPDOWN
     };
-    visuals.table.cell_margin = Margin::ZERO;
     visuals.text_cursor.stroke.width = d::FOCUS_WIDTH;
-    style
+    visuals.image_loading_spinners = motion == Motion::Standard;
+    palette
 }
 
 #[derive(Clone, Copy)]
 struct FrameStyle {
     profile: Profile,
-    mode: Mode,
+    platform: Platform,
+    density: Density,
     palette: Palette,
 }
 
-pub(crate) fn paint<T>(ui: &mut Ui, profile: Profile, draw: impl FnOnce(&mut Ui, bool) -> T) -> T {
+pub(crate) fn paint<T>(
+    ui: &mut Ui,
+    profile: Profile,
+    platform: Platform,
+    draw: impl FnOnce(&mut Ui, bool) -> T,
+) -> T {
     let id = Id::unique("desktop-profile");
     let ctx = ui.ctx();
-    let mode = profile.resolve(ctx);
-    let cached = ctx
-        .data(|data| data.get_temp::<FrameStyle>(id))
-        .filter(|frame| frame.profile == profile && frame.mode == mode);
+    let mode = platform
+        .colours
+        .map_or_else(|| profile.resolve(ctx), ForcedColours::mode);
+    let design = if platform.colours.is_some() {
+        Design::Flieder
+    } else {
+        profile.design
+    };
+    let previous = ctx.data(|data| data.get_temp::<FrameStyle>(id));
+    let density = input_density(ui, platform.touch);
+    let cached = previous.filter(|frame| {
+        frame.profile == profile
+            && frame.platform == platform
+            && frame.palette.mode == mode
+            && frame.density == density
+    });
     let palette = cached.map_or_else(
         || {
             let ctx = ui.ctx();
-            let palette = ink::resolve(mode, profile.theme);
+            let (mut style, mut palette) = styled(
+                design,
+                mode,
+                density,
+                profile.reduce_motion || platform.reduced,
+            );
+            if let Some(colours) = platform.colours {
+                colours.apply(&mut style, &mut palette);
+            }
             let theme = if mode.is_dark() {
                 Theme::Dark
             } else {
                 Theme::Light
             };
             ctx.set_theme(theme);
-            ctx.set_style_of(theme, styled(palette, profile.reduce_motion));
+            ctx.set_style_of(theme, style);
             ctx.data_mut(|data| {
                 data.insert_temp(
                     id,
                     FrameStyle {
                         profile,
-                        mode,
+                        platform,
+                        density,
                         palette,
                     },
                 )
@@ -167,7 +222,18 @@ pub(crate) fn paint<T>(ui: &mut Ui, profile: Profile, draw: impl FnOnce(&mut Ui,
         },
         |frame| frame.palette,
     );
-    ink::scoped(palette, || draw(ui, cached.is_none()))
+    ink::scoped(palette, design == Design::Flieder, density, || {
+        draw(ui, cached.is_none())
+    })
+}
+
+fn input_density(ui: &Ui, touch: bool) -> Density {
+    let input = if touch || ui.input(egui::InputState::has_touch_screen) {
+        Input::Touch
+    } else {
+        Input::Precise
+    };
+    Density::Comfortable.for_input(input)
 }
 
 fn spacing() -> Spacing {

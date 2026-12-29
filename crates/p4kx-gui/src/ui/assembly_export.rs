@@ -43,16 +43,9 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     let close_dialog = texts.get(Text::CloseDialog);
     let id = frames::modal_id("assembly-export-setup");
     let shown = placement::hanging_modal(ui.ctx(), id, Tone::Normal).show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+        super::export_layout::set_width(ui);
         let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
-        let room = placement::body_room(ui);
-        let body = frames::scrolling_body_in(ui, ("assembly-export-body", room), |ui| {
-            choices(ui, texts, setup)
-        });
-        regions::record(ui.ctx(), |regions| {
-            regions.scrolls = body.content_size.y > body.inner_rect.height() + 0.5;
-        });
-        let action = body.inner;
+        let action = body(ui, texts, setup);
         let pressed = foot(
             ui,
             texts,
@@ -94,7 +87,27 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     }
 }
 
-fn choices(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Option<Action> {
+fn body(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Option<Action> {
+    let room = placement::body_room(ui);
+    let body = frames::scrolling_body_in(ui, ("assembly-export-body", room), |ui| {
+        let mut action = None;
+        super::export_layout::groups(
+            ui,
+            setup,
+            |ui, setup| choices(ui, texts, setup),
+            |ui, setup| {
+                action = destination(ui, texts, setup);
+            },
+        );
+        action
+    });
+    regions::record(ui.ctx(), |regions| {
+        regions.scrolls = body.content_size.y > body.inner_rect.height() + 0.5;
+    });
+    body.inner
+}
+
+fn choices(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) {
     let subject = if setup.is_container() {
         T::Container
     } else {
@@ -117,6 +130,9 @@ fn choices(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Optio
         let note = plain(texts.get(T::FormPackageNote), FS_XS, Weight::Regular);
         ui.add(egui::Label::new(note.color(ink::muted())).wrap());
     }
+}
+
+fn destination(ui: &mut Ui, texts: &Texts, setup: &mut AssemblyExportSetup) -> Option<Action> {
     materials(ui, texts, setup);
     if setup.has_interior() {
         ui.add_space(SPACE_2);

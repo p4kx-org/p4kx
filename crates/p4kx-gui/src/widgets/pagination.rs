@@ -49,7 +49,10 @@ pub(crate) fn pagination(
         .into_iter()
         .map(button_width)
         .sum();
-    let size = vec2(PAGE_GAP.mul_add(4.0, buttons + status_width), TOUCH_TARGET);
+    let size = vec2(
+        PAGE_GAP.mul_add(4.0, buttons + status_width),
+        ink::target(TOUCH_TARGET),
+    );
     let layout = Layout::left_to_right(Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
         ui.spacing_mut().item_spacing.x = PAGE_GAP;
@@ -61,8 +64,10 @@ pub(crate) fn pagination(
                 asked = Some(if step == Step::First { 0 } else { page - 1 });
             }
         }
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(status_width, TOUCH_TARGET), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(status_width, ink::target(TOUCH_TARGET)),
+            Sense::hover(),
+        );
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, names.status));
         let at = pos2(
             rect.left() + PAGE_STATUS_PADDING_X,
@@ -96,7 +101,7 @@ fn icon_width(step: Step) -> f32 {
 fn button_width(step: Step) -> f32 {
     PAGE_BUTTON_PADDING_X
         .mul_add(2.0, icon_width(step))
-        .max(TOUCH_TARGET)
+        .max(ink::target(TOUCH_TARGET))
 }
 
 fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
@@ -107,7 +112,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, TOUCH_TARGET), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, ink::target(TOUCH_TARGET)), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     if !ui.is_rect_visible(rect) {
         return response;
@@ -121,7 +126,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
         if enabled {
             colour
         } else {
-            colour.gamma_multiply(PAGE_DISABLED_OPACITY)
+            ink::disabled(colour, PAGE_DISABLED_OPACITY)
         }
     };
     let border = dim(ink::border().lerp_to_gamma(ink::accent(), hover));
@@ -131,7 +136,7 @@ fn page_button(ui: &mut Ui, step: Step, name: &str, enabled: bool) -> Response {
     painter.rect_stroke(
         rect,
         CORNER_CONTROL,
-        Stroke::new(1.0, border),
+        Stroke::new(ink::edge(), border),
         StrokeKind::Inside,
     );
     let left = matches!(step, Step::First | Step::Previous);

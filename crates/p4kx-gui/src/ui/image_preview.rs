@@ -11,7 +11,7 @@ use p4kx_extraction::FieldOrigin;
 
 use super::search::eyebrow;
 use super::source_origin;
-use crate::theme::desktop::{IMAGE_LABEL_GAP, IMAGE_SELECTOR_GAP, ROW_HEIGHT, SPINNER_INLINE};
+use crate::theme::desktop::{IMAGE_LABEL_GAP, IMAGE_SELECTOR_GAP, SPINNER_INLINE, row_height};
 use crate::theme::ink;
 use crate::widgets::frames;
 use crate::widgets::indicator::spinner;
@@ -151,7 +151,7 @@ fn picture(
     scroll_region::show(
         ui,
         (id, || texts.get(ScrollText::Image)),
-        ROW_HEIGHT,
+        row_height(),
         scroll,
         |scroll, ui| {
             scroll.show(ui, |ui| {
@@ -253,7 +253,7 @@ fn failure(texts: &Texts, path: &str, reason: Option<&str>) -> String {
 struct Key {
     serial: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// Returns the facts of `info`, laid out once per image preview, language and scale.
@@ -262,7 +262,7 @@ fn facts(ui: &Ui, texts: &Texts, serial: u64, info: &TextureInfo) -> Arc<FactsSt
     let key = Key {
         serial,
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     if let Some((cached, strip)) = ui.data(|data| data.get_temp::<(Key, Arc<FactsStrip>)>(id))
         && cached == key

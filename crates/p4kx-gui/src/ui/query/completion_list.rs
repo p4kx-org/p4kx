@@ -13,7 +13,7 @@ use p4kx_extraction::query::Completion;
 
 use crate::theme::desktop::{
     COMBOBOX_NOTICE_PADDING, COMPLETION_MAX_HEIGHT, DROPDOWN_ITEM_PADDING_X, DROPDOWN_MIN_WIDTH,
-    ROW_HEIGHT,
+    row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, SPACE_3, Weight, font};
@@ -101,7 +101,7 @@ fn option(
     divided: bool,
 ) -> Response {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::click());
     let label = candidate.map_or("", |candidate| candidate.name());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, active, label));
     let (fill, text, muted) = if active {

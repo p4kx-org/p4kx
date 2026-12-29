@@ -180,7 +180,7 @@ fn failure(texts: &Texts, path: &str, reason: Option<&str>) -> String {
 struct Key {
     serial: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// Returns the facts of `info`, laid out once per audio preview, language and scale.
@@ -189,7 +189,7 @@ fn facts(ui: &Ui, texts: &Texts, serial: u64, info: &SoundInfo) -> Arc<FactsStri
     let key = Key {
         serial,
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     if let Some((cached, strip)) = ui.data(|data| data.get_temp::<(Key, Arc<FactsStrip>)>(id))
         && cached == key

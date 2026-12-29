@@ -10,9 +10,9 @@ use super::frames::accent_edge;
 use super::rows::chevron;
 use super::text::{caps, line, paint_left, plain};
 use crate::theme::desktop::{
-    ACCENT_BAR, CHEVRON, CHIP_PADDING_Y, FACT_KEY_GAP, FACT_KEY_SIZE, FACT_KEY_TRACKING,
-    FACT_VALUE_MIN_CHARS, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X, FACTS_PADDING_Y,
-    KPI_PADDING_X, KPI_PADDING_Y, KPI_VALUE_SIZE,
+    ACCENT_BAR, CHEVRON, CHIP_PADDING_X, CHIP_PADDING_Y, FACT_KEY_GAP, FACT_KEY_SIZE,
+    FACT_KEY_TRACKING, FACT_VALUE_MIN_CHARS, FACT_VALUE_SIZE, FACTS_GAP, FACTS_PADDING_X,
+    FACTS_PADDING_Y, KPI_PADDING_X, KPI_PADDING_Y, KPI_VALUE_SIZE,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{CORNER_SM, CORNER_TILE, RADIUS_SM, SPACE_1, Weight};
@@ -164,15 +164,20 @@ impl FactsStrip {
     }
 }
 
-/// Shows a `.kpi-total` tile of `width` with the chip `label` in `tone` over the `value`.
+/// Shows a `.kpi-total` tile of `width` with the chip `label` in `tone` and the `value`.
 pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width: f32) {
     let label_galley = chip::galley(ui, label);
     let value_galley = line(ui, plain(value, KPI_VALUE_SIZE, Weight::Bold), width);
     let chip_height = 2.0f32.mul_add(CHIP_PADDING_Y, label_galley.size().y);
-    let height = 2.0f32.mul_add(
-        KPI_PADDING_Y,
-        chip_height + value_galley.size().y + SPACE_1 / 2.0,
-    );
+    let chip_width = 2.0f32.mul_add(CHIP_PADDING_X, label_galley.size().x);
+    let inline = ink::branded()
+        && chip_width + value_galley.size().x + ink::gap() <= 2.0f32.mul_add(-KPI_PADDING_X, width);
+    let content = if inline {
+        chip_height.max(value_galley.size().y)
+    } else {
+        chip_height + value_galley.size().y + SPACE_1 / 2.0
+    };
+    let height = 2.0f32.mul_add(KPI_PADDING_Y, content);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{label} {value}")));
     let painter = ui.painter();
@@ -188,12 +193,26 @@ pub(crate) fn kpi_tile(ui: &mut Ui, label: &str, value: &str, tone: Tone, width:
     let inner = rect.shrink2(vec2(KPI_PADDING_X, KPI_PADDING_Y));
     chip::paint(
         ui,
-        pos2(inner.left(), inner.top() + chip_height / 2.0),
+        pos2(
+            inner.left(),
+            if inline {
+                inner.center().y
+            } else {
+                inner.top() + chip_height / 2.0
+            },
+        ),
         label_galley,
         tone,
     );
     ui.painter().galley(
-        pos2(inner.left(), inner.top() + chip_height + SPACE_1 / 2.0),
+        if inline {
+            pos2(
+                inner.right() - value_galley.size().x,
+                inner.center().y - value_galley.size().y / 2.0,
+            )
+        } else {
+            pos2(inner.left(), inner.top() + chip_height + SPACE_1 / 2.0)
+        },
         value_galley,
         ink::strong(),
     );
@@ -264,7 +283,7 @@ mod tests {
         assert!(
             found
                 .iter()
-                .all(|(text, _)| !text.contains("BETA") && !text.contains("GAMMA")),
+                .all(|(text, _)| !text.contains("Beta") && !text.contains("Gamma")),
             "the later facts are left out: {found:?}"
         );
         assert!(
@@ -289,7 +308,7 @@ mod tests {
         ]);
 
         assert!(
-            found.iter().any(|(text, _)| text.contains("BETA")),
+            found.iter().any(|(text, _)| text.contains("Beta")),
             "both: {found:?}"
         );
         assert!(

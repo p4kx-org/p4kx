@@ -41,24 +41,77 @@ const fn rgb(value: Color32) -> Rgb {
     Rgb::new(value.r(), value.g(), value.b())
 }
 
+#[derive(Clone, Copy)]
+struct Frame {
+    palette: Palette,
+    branded: bool,
+    density: Density,
+}
+
 thread_local! {
-    static FRAME: Cell<Palette> = Cell::new(resolve(Mode::Dark, Theme::Orange));
+    static FRAME: Cell<Frame> = Cell::new(Frame {
+        palette: Palette::brand(Mode::Dark),
+        branded: true,
+        density: Density::Comfortable,
+    });
 }
 
 /// Bounds access to the synchronous paint pass, including nested windows and unwinding.
-pub(super) fn scoped<T>(palette: Palette, paint: impl FnOnce() -> T) -> T {
-    struct Restore(Palette);
+pub(super) fn scoped<T>(
+    palette: Palette,
+    branded: bool,
+    density: Density,
+    paint: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Frame);
     impl Drop for Restore {
         fn drop(&mut self) {
             FRAME.set(self.0);
         }
     }
-    let _restore = Restore(FRAME.replace(palette));
+    let _restore = Restore(FRAME.replace(Frame {
+        palette,
+        branded,
+        density,
+    }));
     paint()
 }
 
 pub(crate) fn palette() -> Palette {
-    FRAME.get()
+    FRAME.get().palette
+}
+
+pub(crate) fn branded() -> bool {
+    FRAME.get().branded
+}
+
+pub(crate) fn target(minimum: f32) -> f32 {
+    let density = FRAME.get().density;
+    if branded() || density == Density::Touch {
+        minimum.max(density.target())
+    } else {
+        minimum
+    }
+}
+
+pub(crate) fn gap() -> f32 {
+    FRAME.get().density.gap()
+}
+
+pub(crate) fn disabled(colour: Color32, opacity: f32) -> Color32 {
+    if branded() || palette().mode.is_contrast() {
+        colour
+    } else {
+        colour.gamma_multiply(opacity)
+    }
+}
+
+pub(crate) fn edge() -> f32 {
+    if palette().mode.is_contrast() {
+        2.0
+    } else {
+        1.0
+    }
 }
 
 /// Distinguishes cached text with embedded colours across scale and profile changes.
@@ -67,6 +120,10 @@ pub(crate) struct LayoutKey {
     scale: u32,
     mode: Mode,
     accent: Color32,
+    text: Color32,
+    panel: Color32,
+    branded: bool,
+    touch: bool,
 }
 
 pub(crate) fn layout_key(ui: &egui::Ui) -> LayoutKey {
@@ -74,6 +131,10 @@ pub(crate) fn layout_key(ui: &egui::Ui) -> LayoutKey {
         scale: ui.ctx().pixels_per_point().to_bits(),
         mode: palette().mode,
         accent: accent(),
+        text: text(),
+        panel: panel(),
+        branded: branded(),
+        touch: FRAME.get().density == Density::Touch,
     }
 }
 
@@ -107,7 +168,7 @@ pub(crate) fn text() -> Color32 {
 }
 
 pub(crate) fn strong() -> Color32 {
-    product(base::WHITE, text())
+    product(base::TEXT_STRONG, text())
 }
 
 pub(crate) fn title() -> Color32 {
@@ -134,6 +195,15 @@ pub(crate) fn panel() -> Color32 {
     colour(palette().panel)
 }
 
+#[cfg(any(windows, test))]
+pub(crate) fn caption() -> (Color32, Color32) {
+    if branded() && !palette().mode.is_contrast() {
+        (colour(Rgb::AUBERGINE), colour(Rgb::WHITE))
+    } else {
+        (bar(), text())
+    }
+}
+
 pub(crate) fn bar() -> Color32 {
     product(base::SURFACE_BAR, canvas())
 }
@@ -151,7 +221,15 @@ pub(crate) fn selected() -> Color32 {
 }
 
 pub(crate) fn hover() -> Color32 {
-    control().lerp_to_gamma(panel(), 0.25)
+    product(base::TABLE_ROW_HOVER, control())
+}
+
+pub(crate) fn control_hover() -> Color32 {
+    product(base::CONTROL_BG_HOVER, control())
+}
+
+pub(crate) fn hover_edge() -> Color32 {
+    product(base::ACCENT_LIGHT, accent())
 }
 
 pub(crate) fn stripe() -> Color32 {
@@ -187,7 +265,7 @@ pub(crate) fn info() -> Color32 {
 }
 
 fn product(dark: Color32, other: Color32) -> Color32 {
-    if palette().mode == Mode::Dark {
+    if !branded() && palette().mode == Mode::Dark {
         dark
     } else {
         other
@@ -195,7 +273,7 @@ fn product(dark: Color32, other: Color32) -> Color32 {
 }
 
 pub(crate) fn row_hover(source: Color32) -> Color32 {
-    if palette().mode.is_contrast() {
+    if branded() || palette().mode.is_contrast() {
         control()
     } else {
         tint(source, text())
@@ -203,7 +281,7 @@ pub(crate) fn row_hover(source: Color32) -> Color32 {
 }
 
 pub(crate) fn status_fill(source: Color32, ink: Color32) -> Color32 {
-    if palette().mode.is_contrast() {
+    if branded() || palette().mode.is_contrast() {
         return panel();
     }
     panel().lerp_to_gamma(ink, f32::from(source.a()) / f32::from(u8::MAX))
@@ -217,7 +295,7 @@ pub(crate) fn tint(source: Color32, ink: Color32) -> Color32 {
 }
 
 pub(crate) fn glow(shadow: Shadow) -> Shadow {
-    if palette().mode.is_contrast() {
+    if branded() || palette().mode.is_contrast() {
         return Shadow::NONE;
     }
     let ink = if shadow == super::tokens::GLOW_DANGER_LG {
@@ -232,76 +310,4 @@ pub(crate) fn glow(shadow: Shadow) -> Shadow {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        Color32, Mode, Rgb, Shadow, Theme, accent, accent_fill, bar, border, card, control,
-        danger_hover, error, fill_highlight, glow, hover, info, muted, on_accent, palette, panel,
-        resolve, rgb, scoped, selected, status_fill, stripe, strong, success, text, warning,
-    };
-    use crate::theme::{desktop, tokens};
-
-    fn assert_readable(ink: Color32, surface: Color32, mode: Mode) {
-        let ratio = rgb(ink).contrast(rgb(surface));
-        assert!(
-            ratio >= mode.text_minimum(),
-            "{mode:?} {ink:?} on {surface:?}: {ratio}"
-        );
-    }
-
-    fn check_status(mode: Mode) {
-        for (ink, tint) in [
-            (warning(), desktop::ALERT_WARNING_FILL),
-            (error(), desktop::ALERT_DANGER_FILL),
-            (success(), desktop::CHIP_SUCCESS_FILL),
-            (info(), desktop::CHIP_INFO_FILL),
-        ] {
-            let surface = status_fill(tint, ink);
-            assert_readable(ink, surface, mode);
-            assert_readable(text(), surface, mode);
-        }
-    }
-
-    #[test]
-    fn custom_paint_preserves_contrast_and_restores_the_parent_palette() {
-        let parent = palette();
-        let custom = [Rgb::BLACK, Rgb::WHITE, Rgb::new(120, 110, 125)];
-        for mode in Mode::ALL {
-            for theme in Theme::BUILT_INS
-                .into_iter()
-                .chain(custom.map(Theme::Custom))
-            {
-                let resolved = resolve(mode, theme);
-                assert_eq!(resolved.validate(), Ok(()), "{theme:?} {mode:?}");
-                scoped(resolved, || {
-                    check_status(mode);
-                    for surface in [
-                        bar(),
-                        card(),
-                        stripe(),
-                        hover(),
-                        selected(),
-                        control(),
-                        panel(),
-                    ] {
-                        assert_readable(accent(), surface, mode);
-                        assert_readable(muted(), surface, mode);
-                        assert_readable(strong(), surface, mode);
-                        assert!(
-                            rgb(border()).contrast(rgb(surface)) >= 3.0,
-                            "boundary {mode:?}"
-                        );
-                    }
-                    assert_readable(on_accent(), accent_fill(), mode);
-                    assert_readable(on_accent(), fill_highlight(0.25), mode);
-                    assert_readable(Color32::WHITE, danger_hover(), mode);
-                    if mode.is_contrast() {
-                        assert_eq!(glow(tokens::GLOW_PRIMARY), Shadow::NONE, "contrast");
-                    }
-                    scoped(parent, || assert_eq!(palette(), parent, "nested window"));
-                    assert_eq!(palette(), resolved, "outer window");
-                });
-                assert_eq!(palette(), parent, "paint pass ends");
-            }
-        }
-    }
-}
+mod tests;

@@ -13,7 +13,7 @@ use super::regions;
 use super::table_name;
 use crate::theme::desktop::{
     CELL_PADDING_X, CHECK_COLUMN, CHEVRON, COMPRESSION_COLUMN, ENCRYPTION_COLUMN, ROW_FONT,
-    ROW_HEIGHT, SIZE_COLUMN, SORT_GAP, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING,
+    SIZE_COLUMN, SORT_GAP, TABLE_HEAD_SIZE, TABLE_HEAD_TRACKING, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::Weight;
@@ -56,7 +56,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         table.reset();
     }
     let shown = table
-        .header(ROW_HEIGHT, |mut header| {
+        .header(row_height(), |mut header| {
             header.col(|ui| {
                 head_fill(ui, left);
                 if checkbox_cell(ui, select_all(browser), &texts.get(Text::SelectAll)) {
@@ -75,7 +75,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
             }
         })
         .body(|body| {
-            regions::rows(body, ROW_HEIGHT, browser.rows().len(), |row| {
+            regions::rows(body, row_height(), browser.rows().len(), |row| {
                 let index = row.index();
                 let (clicked, is_hovered) = show_row(row, texts, browser, hovered == Some(index));
                 if clicked.is_some() {
@@ -106,7 +106,7 @@ const SIZE_COLUMN_MIN: f32 = 80.0;
 /// by so that, with the check column and the least width of the name, they fit `room`.
 fn column_scale(room: f32) -> f32 {
     let initial = COMPRESSION_COLUMN + ENCRYPTION_COLUMN + SIZE_COLUMN;
-    ((room - CHECK_COLUMN - NAME_COLUMN_MIN) / initial).clamp(0.0, 1.0)
+    ((room - ink::target(CHECK_COLUMN) - NAME_COLUMN_MIN) / initial).clamp(0.0, 1.0)
 }
 
 fn entries_table(ui: &mut Ui, room: f32) -> TableBuilder<'_> {
@@ -116,10 +116,10 @@ fn entries_table(ui: &mut Ui, room: f32) -> TableBuilder<'_> {
         .striped(false)
         .resizable(true)
         .auto_shrink(false)
-        .min_scrolled_height(ROW_HEIGHT)
+        .min_scrolled_height(row_height())
         .sense(Sense::click())
         .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(CHECK_COLUMN))
+        .column(Column::exact(ink::target(CHECK_COLUMN)))
         .column(Column::remainder().at_least(NAME_COLUMN_MIN).clip(true))
         .column(
             Column::initial(COMPRESSION_COLUMN * scale)

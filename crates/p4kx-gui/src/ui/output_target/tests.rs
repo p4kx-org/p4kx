@@ -130,10 +130,7 @@ fn assert_content(harness: &Harness<'_, Window>, dialog: Dialog, invalid: bool) 
             T::FileName
         },
     ] {
-        let label = match text {
-            T::FileName | T::PackageName => harness.state().texts.get(text).to_uppercase(),
-            _ => harness.state().texts.get(text),
-        };
+        let label = harness.state().texts.get(text);
         assert!(harness.query_by_label(&label).is_some(), "{label}");
     }
     if invalid {

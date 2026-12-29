@@ -3,7 +3,8 @@
 Start with [the working rules](../AGENTS.md) and [contribution guide](../CONTRIBUTING.md).
 Use [the domain vocabulary](../CONTEXT.md), [ADRs](adr/) and the
 [design specification](design/desktop-spec.md). [ADR-0421](adr/0421-desktop-profiles-and-shared-components.md)
-defines how to integrate Flieder UI while preserving the P4KX profile.
+defines the component boundary. [ADR-0422](adr/0422-flieder-dark-and-krt.md) defines the default,
+the KRT profile and how the window honours system preferences.
 
 ## Local checks
 

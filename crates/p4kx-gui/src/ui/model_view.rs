@@ -25,7 +25,7 @@ use crate::{Camera, Language, ModelText, Scene, Texts, Uniforms, format};
 struct FactsKey {
     serial: u64,
     language: Language,
-    pixels_per_point: f32,
+    layout: ink::LayoutKey,
 }
 
 /// Shows the facts bar of `scene`, with the overview of the controls in the space beside the
@@ -56,7 +56,7 @@ fn laid_out_facts(ui: &Ui, texts: &Texts, scene: &Scene) -> Arc<FactsStrip> {
     let key = FactsKey {
         serial: scene.serial(),
         language: texts.language(),
-        pixels_per_point: ui.ctx().pixels_per_point(),
+        layout: ink::layout_key(ui),
     };
     if let Some((cached, strip)) = ui.data(|data| data.get_temp::<(FactsKey, Arc<FactsStrip>)>(id))
         && cached == key

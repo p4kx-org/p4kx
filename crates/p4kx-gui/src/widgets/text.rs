@@ -12,8 +12,11 @@ use crate::theme::desktop::{FOCUS_OFFSET, FOCUS_WIDTH};
 use crate::theme::ink;
 use crate::theme::tokens::{FS_XS, Weight, font};
 
-/// Returns `text` in upper case at `size` in `weight`, tracked by `tracking` em.
+/// Formats a label with the active design’s case and tracking.
 pub(crate) fn caps(text: &str, size: f32, weight: Weight, tracking: f32) -> RichText {
+    if ink::branded() {
+        return plain(text, size, weight);
+    }
     RichText::new(text.to_uppercase())
         .font(font(size, weight))
         .extra_letter_spacing(size * tracking)
@@ -57,13 +60,10 @@ pub(crate) fn link(ui: &mut Ui, text: &str, url: &str) -> Response {
         ink::accent()
     };
     ui.painter().galley(rect.min, galley, color);
-    if hovered {
+    if hovered || ink::branded() {
         let y = rect.bottom();
-        ui.painter().hline(
-            rect.x_range(),
-            y,
-            Stroke::new(FOCUS_WIDTH / 2.0, ink::accent_hover()),
-        );
+        ui.painter()
+            .hline(rect.x_range(), y, Stroke::new(FOCUS_WIDTH / 2.0, color));
     }
     if response.has_focus() {
         super::focus::focus_ring_square(ui, rect, ink::accent(), FOCUS_OFFSET);

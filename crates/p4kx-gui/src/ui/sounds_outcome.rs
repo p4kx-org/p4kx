@@ -11,9 +11,8 @@ use p4kx_assembly::audio::ExportReport;
 use super::extraction::number;
 use super::extraction_outcome::{decorate, ratio};
 use super::record_export_outcome::{list, outcome_window};
-use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
+use crate::theme::desktop::MODAL_WIDTH;
 use crate::theme::ink;
-use crate::theme::tokens::SPACE_3;
 use crate::widgets::button::Kind;
 use crate::widgets::frames::{self, Tone};
 use crate::widgets::indicator;
@@ -103,30 +102,22 @@ fn running(ui: &mut Ui, texts: &Texts, (done, total): (usize, usize), cancelling
         0.0
     };
     if total == 0 {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(T::ExportPlanning));
-        });
+        indicator::waiting(ui, false, &texts.get(T::ExportPlanning));
     } else {
         let percent = (fraction * 100.0).floor();
-        ui.label(texts.format(
+        let label = texts.format(
             T::ExportProgress,
             &[
                 ("done", number(texts, done.min(total))),
                 ("total", number(texts, total)),
                 ("percent", FluentValue::from(f64::from(percent))),
             ],
-        ));
+        );
+        indicator::task(ui, &label, Some(fraction), cancelling);
     }
-    ui.add_space(SPACE_3);
-    let width = ui.available_width().max(frames::MODAL_BODY_WIDTH);
-    indicator::progress(ui, fraction, cancelling, width);
     frames::foot_rule(ui);
     if cancelling {
-        ui.horizontal(|ui| {
-            indicator::spinner(ui, SPINNER_INLINE);
-            ui.label(texts.get(ExtractionText::Cancelling));
-        });
+        indicator::waiting(ui, true, &texts.get(ExtractionText::Cancelling));
         false
     } else {
         frames::foot_action(ui, &texts.get(ExtractionText::Cancel), Kind::Ghost)

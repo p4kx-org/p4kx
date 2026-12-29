@@ -41,10 +41,17 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model) {
         frames::panel().show(ui, |ui| message(ui, text));
         return;
     }
+    let visible = ui
+        .available_rect_before_wrap()
+        .intersect(ui.clip_rect())
+        .height();
+    let picture_height = visible.max(PREVIEW_MIN_HEIGHT);
+    let detail = (ui.available_height() - picture_height).max(PREVIEW_MIN_HEIGHT);
     Panel::bottom("ui-detail")
         .frame(frames::panel().inner_margin(Margin::same(px(TOOLBAR_PADDING))))
         .resizable(true)
-        .default_size(PREVIEW_HEIGHT.min(ui.available_height() / 2.0))
+        .default_size(PREVIEW_HEIGHT.min(detail).min(ui.available_height() / 2.0))
+        .max_size(detail)
         .min_size(PREVIEW_MIN_HEIGHT.min(ui.available_height() / 3.0))
         .show(ui, |ui| ui_tab_detail::show(ui, model));
     frames::panel().show(ui, |ui| {

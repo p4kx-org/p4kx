@@ -1,24 +1,31 @@
 # Darstellungsprofile für P4KX
 
-[ADR-0421](../adr/0421-desktop-profiles-and-shared-components.md) legt das Ziel fest.
-Das Fenster startet standardmäßig dunkel mit orangefarbenem Akzent. Unter **Hilfe → Darstellung**
-stehen die Modi, Akzentfarben, ein eigener RGB-Wert und die Option **Bewegung reduzieren**
-zur Auswahl. Änderungen wirken sofort. **Zurücksetzen** stellt die Vorgaben wieder her.
-Die [Desktop-Vorgaben](desktop-spec.md), die [Maße](p4kx-desktop-spec.json) und die
-[Token-Fixture](../../crates/p4kx-gui/src/theme/fixtures/tokens.json) beschreiben dieses Profil.
-Die GUI-Tests prüfen die vier Modi mit den veröffentlichten Flieder-Paketen.
+P4KX startet mit **Flieder Dunkel**. [ADR-0422](../adr/0422-flieder-dark-and-krt.md)
+legt die Profile und den Vorrang der Systemeinstellungen fest. Für die gemeinsame
+Umsetzung gilt [ADR-0421](../adr/0421-desktop-profiles-and-shared-components.md).
 
 ## Auswahl
 
-Der Dialog im [dunklen Modus mit violettem Akzent](appearance-en-GB-Dark.png)
-und im [hellen Modus mit hohem Kontrast bei 150 %](appearance-de-DE-LightContrast.png)
-zeigt die Auswahl in beiden Sprachen.
+Unter **Hilfe → Darstellung** wechselt das laufende Fenster das Design. Beim Schließen
+speichert P4KX die Auswahl. **Zurücksetzen** stellt Flieder Dunkel wieder her und löscht
+die eigene Farbe. Fehlt der Abschnitt zur Darstellung, gilt die neue Vorgabe.
 
-Helligkeit und Kontrast bilden vier Modi. Die Einstellung „System“ übernimmt den gemeldeten
-Modus. Ohne auswertbare Systemangabe gilt Dunkel. Eine feste Auswahl hat Vorrang. Bestehende
-Einstellungen ohne Feld für die Darstellung behalten Dunkel und Orange. Die Anwendung speichert
-die Auswahl und die Ausgangsfarbe, damit Änderungen der Systemdarstellung die eigene Farbwahl
-erhalten.
+- **Flieder** verwendet die vier Markenpaletten aus `Palette::brand`. Die Grundflächen
+  und Textfarben stammen aus derselben Palette wie Fokus, Ränder und Statusmeldungen.
+  Für die native Titelleiste unter Windows gelten Aubergine und Weiß, bei hohem Kontrast
+  das Flächen- und Textpaar des aktiven Modus. Siehe [Dunkel](appearance-en-GB-Dark.png)
+  und [Hell mit hohem Kontrast bei 150 %](appearance-de-DE-LightContrast.png).
+- **[KRT](appearance-krt-en-GB.png)** zeigt die dunklen Flächen und orangefarbenen Aktionen
+  der [Desktop-Vorgaben](desktop-spec.md). Die [Maße](p4kx-desktop-spec.json) und
+  die [Tokens](../../crates/p4kx-gui/src/theme/fixtures/tokens.json) beschreiben die
+  Produktgeometrie. Die gemeinsame Noto Sans bleibt auch in diesem Profil erhalten.
+  Der beim Wechsel gewählte Modus bleibt für die anderen Profile gespeichert.
+- **Eigene Farben** verbindet die vier Modi mit einem gewählten Akzent.
+
+Die Option **Systemvorgabe** folgt dem Hell- oder Dunkelmodus des Desktops.
+Fehlt diese Angabe, gilt Dunkel. Ein fest gewählter Modus bleibt beim Wechsel
+der Systemhelligkeit aktiv. Unter Windows haben die Farben eines Kontrastdesigns
+und abgeschaltete Animationen Vorrang, ohne die gespeicherte Wahl zu verändern.
 
 | Modus | Arbeitsfläche | Text einschließlich Nebenbeschriftungen | Fokus und erforderliche Umrisse |
 | --- | --- | --- | --- |
@@ -27,7 +34,7 @@ erhalten.
 | Dunkel mit hohem Kontrast | Schwarz | mindestens 7 ∶ 1 | mindestens 3 ∶ 1 |
 | Hell mit hohem Kontrast | Weiß | mindestens 7 ∶ 1 | mindestens 3 ∶ 1 |
 
-**Akzent** ist eine unabhängige Auswahl. P4KX-Orange (`#E77E23`) und dunkles Violett
+Unter **Eigene Farben** lässt sich der **Akzent** unabhängig vom Modus wählen. P4KX-Orange (`#E77E23`) und dunkles Violett
 (`#58279C`) stehen zusammen mit Himmelblau und Petrol in allen vier Modi bereit.
 Die Auswahl verwendet `Theme::BUILT_INS`. Eigene sRGB-Farben durchlaufen dieselbe
 Kontrastprüfung. Gemessen wird mit den tatsächlich zusammengesetzten Flächen, ohne das
@@ -64,10 +71,13 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
 - **Schrift.** Alle Profile nutzen über `noto-sans` die eingebettete Noto Sans in Regular
   und SemiBold. Zeichenergänzungen und die Festbreitenschrift von egui bleiben verfügbar.
   Unter **Hilfe → Schriftlizenz** steht die Lizenz der eingebetteten Schrift.
-- **Geometrie.** Datenzeilen bleiben 36 Punkte hoch, reguläre Schaltflächen 44 Punkte.
-  Für kurze Schaltflächen und kompakte Segmente gelten die vorhandenen Ausnahmen mit 32
-  und 34 Punkten. Die Radien für Panel, Kachel, Bedienelement und Einsatz bleiben 10, 8, 6 und
-  4 Punkte. Für Noto Sans gelten die Schriftgrößen und Gewichte der Desktop-Vorgaben.
+- **Geometrie.** Für Flieder gilt die komfortable Dichte mit 36 Punkten Zielgröße
+  und 8 Punkten Abstand. Reguläre Aktionen bleiben 44 Punkte hoch. Bei Touch gelten
+  48 und 12 Punkte. Windows meldet Touch-Hardware, sonst zählt die vom Fenster
+  erkannte Touch-Eingabe. KRT nutzt bei präziser Eingabe auch kompakte Schaltflächen
+  mit 32 Punkten und Segmente mit 34 Punkten. Die virtuellen Tabellen zeichnen
+  ihre eigenen Trennlinien innerhalb der Zeilen. Für lange Exportformulare ordnet
+  `responsive::panes` zwei Gruppen je nach Platz neben- oder untereinander an.
 - **Flächen.** Die Arbeitsfläche nutzt `canvas`, der Inhalt `panel`, Eingabefelder `control`.
   Die P4KX-Zuordnung ergänzt Balken, Kachel, Vertiefung und Tabellenstreifen. Die Bibliothek
   liefert `selection` für die Auswahl. Eine aktive Zeile trägt zusätzlich einen Seitenbalken.
@@ -90,13 +100,31 @@ bisherigen Freigaben, Sicherheitsvorgaben und Release-Regeln unberührt.
   die Kachel benutzt, da die weißen Klammern des freigestellten Zeichens dort verschwinden.
   Fachliche Kategorien und Fehlerzustände bleiben vom Akzent unabhängig.
 
+## Abgleich mit der Gestaltung
+
+Flieder UI 0.2.0 liefert über `appearance::brand` die Grundgestaltung.
+Das Fenster verwendet `Action` für Befehle und die Profilwahl, `Field` für den
+Archivschlüssel und die Ausgabeauswahl, `Notice` für Hinweise und `progress`
+und `status` für den Arbeitsstand. `dialog::preview` zeigt die Schriftlizenz.
+Spielinhalte, der Bildhintergrund einer Vorschau und das P4KX-Zeichen behalten ihre
+eigenen Farben. Ein Wechsel des Profils erneuert die betroffenen Textlayouts.
+
+Die Flieder-Grundfläche ist dunkel `#14121B` oder hell `#F6F5FA`. Das Panel trägt
+`#1F1C29` oder Weiß. Die primäre Aktion kombiniert Violett mit Weiß.
+Die beiden Kontrastmodi verwenden Schwarz oder Weiß als Grundfläche.
+Die Oberfläche nutzt Satzschreibung, durchgehende Fokusmarkierungen und
+erkennbare Auswahlzustände. Schatten und Eckklammern gehören zum KRT-Stil.
+Gemeinsame Schriftrollen sind 12 Punkte für kleine Beschriftungen, 14 für Text
+und 20 für Überschriften. Das Fenster nutzt die für P4KX festgelegten deutschen
+und britisch-englischen Beschriftungen.
+
 ## Lokale Prüfung
 
 Die Tests verwenden den gesperrten Paketstand der Anwendung. Aus dem Stammverzeichnis
 mit den [lokalen Prüfeinstellungen](../development.md#local-checks) ausführen.
 
 ```powershell
-cargo test --locked -p p4kx-gui --lib theme::
+cargo test --locked -p p4kx-gui --lib theme:: ui::appearance::
 cargo test --locked -p p4kx-gui --lib the_window_restores_the_original_accent
 cargo test --locked -p p4kx-gui --test it theme_render::
 ```
@@ -127,6 +155,8 @@ Vorgabe erhalten. Die Kontrastanpassung verändert den gespeicherten Wert nicht.
    Tab und Umschalt+Tab bewegen den Fokus im Dialog. Escape schließt den Dialog und gibt
    den Fokus zurück. Bei reduzierter Bewegung bleiben Fortschritt und Status lesbar.
 4. Den Wechsel zwischen System und festem Modus, das Wiederherstellen der Einstellungen
-   und bestehende Profile nach einem Upgrade prüfen. Die Ansagen mit einem nativen
+   und bestehende Profile nach einem Upgrade prüfen. Unter Windows ein Kontrastdesign
+   ein- und ausschalten, dann den gespeicherten Modus prüfen. Touch-Ziele auf einem
+   Gerät mit Touchscreen betätigen. Die Ansagen mit einem nativen
    Screenreader kontrollieren und Plattform, Version, Skalierung und Befund festhalten.
    Ein erfolgreicher Test des AccessKit-Baums belegt die native Sprachausgabe noch nicht.

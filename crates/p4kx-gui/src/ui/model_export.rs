@@ -33,7 +33,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     let close_dialog = texts.get(Text::CloseDialog);
     let shown =
         frames::modal(frames::modal_id("model-export-setup"), Tone::Normal).show(ui.ctx(), |ui| {
-            ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+            crate::widgets::placement::set_body_width(ui, frames::MODAL_WIDE_BODY_WIDTH);
             let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
             let action =
                 frames::scrolling_body(ui, "model-export-body", |ui| choices(ui, texts, setup));

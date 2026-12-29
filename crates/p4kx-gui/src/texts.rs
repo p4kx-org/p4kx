@@ -124,6 +124,12 @@ pub enum Text {
     LanguageName(Language),
     /// The help menu.
     MenuHelp,
+    /// The branded desktop.
+    DesignFlieder,
+    /// The dark orange desktop.
+    DesignKrt,
+    /// The desktop with a user-selected accent.
+    DesignPersonal,
     /// Red component of a custom accent.
     AccentRed,
     /// Green component of a custom accent.

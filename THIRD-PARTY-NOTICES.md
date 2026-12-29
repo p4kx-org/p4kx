@@ -385,9 +385,9 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `fearless_simd_macros` | 0.1.0 | MIT License | <https://github.com/linebender/fearless_simd> |
 | `fixedbitset` | 0.5.7 | MIT License | <https://github.com/petgraph/fixedbitset> |
 | `flate2` | 1.1.10 | MIT License | <https://github.com/rust-lang/flate2-rs> |
-| `flieder-design` | 0.1.0 | MIT License | <https://crates.io/crates/flieder-design/0.1.0> |
-| `flieder-egui` | 0.1.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.1.0> |
-| `flieder-i18n` | 0.1.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.1.0> |
+| `flieder-design` | 0.2.0 | MIT License | <https://crates.io/crates/flieder-design/0.2.0> |
+| `flieder-egui` | 0.2.0 | MIT License, SIL Open Font License 1.1 | <https://crates.io/crates/flieder-egui/0.2.0> |
+| `flieder-i18n` | 0.2.0 | MIT License | <https://crates.io/crates/flieder-i18n/0.2.0> |
 | `fluent-bundle` | 0.16.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
 | `fluent-langneg` | 0.13.1 | MIT License | <https://github.com/projectfluent/fluent-langneg-rs> |
 | `fluent-syntax` | 0.12.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
@@ -8411,9 +8411,9 @@ SOFTWARE.
 
 Used by:
 
-- `flieder-design` 0.1.0 (<https://crates.io/crates/flieder-design/0.1.0>)
-- `flieder-egui` 0.1.0 (<https://crates.io/crates/flieder-egui/0.1.0>)
-- `flieder-i18n` 0.1.0 (<https://crates.io/crates/flieder-i18n/0.1.0>)
+- `flieder-design` 0.2.0 (<https://crates.io/crates/flieder-design/0.2.0>)
+- `flieder-egui` 0.2.0 (<https://crates.io/crates/flieder-egui/0.2.0>)
+- `flieder-i18n` 0.2.0 (<https://crates.io/crates/flieder-i18n/0.2.0>)
 
 ```text
 MIT License
@@ -10633,7 +10633,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `flieder-egui` 0.1.0 (<https://crates.io/crates/flieder-egui/0.1.0>)
+- `flieder-egui` 0.2.0 (<https://crates.io/crates/flieder-egui/0.2.0>)
 
 ```text
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)

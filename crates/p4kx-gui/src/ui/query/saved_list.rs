@@ -11,7 +11,7 @@ use egui::{
 use p4kx_settings::SavedQueries;
 
 use crate::theme::desktop::{
-    CHANNEL_GAP, ROW_HEIGHT, SAVED_LIST_HEIGHT, SAVED_NAME_MAX_WIDTH, SIDEBAR_PADDING_X,
+    CHANNEL_GAP, SAVED_LIST_HEIGHT, SAVED_NAME_MAX_WIDTH, SIDEBAR_PADDING_X, row_height,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, Weight, font};
@@ -79,10 +79,10 @@ pub(super) fn show(
     scroll_region::show(
         ui,
         (id, || texts.get(ScrollText::SavedQueries)),
-        ROW_HEIGHT,
+        row_height(),
         area,
         |area, ui| {
-            area.show_rows(ui, ROW_HEIGHT, laid.rows.len(), |ui, range| {
+            area.show_rows(ui, row_height(), laid.rows.len(), |ui, range| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 for index in range {
                     if let Some(row) = laid.rows.get(index)
@@ -99,7 +99,7 @@ pub(super) fn show(
 
 fn saved_row(ui: &mut Ui, index: usize, row: &Row, laid: &Laid) -> Option<SavedAction> {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, row_height()), Sense::hover());
     let mut action = None;
     let body = Rect::from_min_max(
         rect.min,

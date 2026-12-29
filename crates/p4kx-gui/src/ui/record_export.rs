@@ -42,7 +42,7 @@ pub(super) fn setup(ui: &Ui, model: &mut Model, requests: &mut Requests) {
     let close_dialog = texts.get(Text::CloseDialog);
     let id = frames::modal_id("record-export-setup");
     let shown = placement::hanging_modal(ui.ctx(), id, Tone::Normal).show(ui.ctx(), |ui| {
-        ui.set_width(frames::MODAL_WIDE_BODY_WIDTH);
+        super::export_layout::set_width(ui);
         let closed = frames::head(ui, (&title, Tone::Normal), true, Some(&close_dialog));
         let action = choices(ui, texts, setup, &new_folder);
         if closed { Some(Action::Close) } else { action }
@@ -104,8 +104,20 @@ fn body(
     new_folder: &str,
 ) -> Option<Action> {
     let mut action = None;
-    records(ui, texts, setup);
-    ui.add_space(MODAL_GROUP_GAP);
+    super::export_layout::groups(
+        ui,
+        setup,
+        |ui, setup| {
+            records(ui, texts, setup);
+            ui.add_space(MODAL_GROUP_GAP);
+            action = destination(ui, texts, setup, new_folder);
+        },
+        |ui, setup| formats(ui, texts, setup),
+    );
+    action
+}
+
+fn formats(ui: &mut Ui, texts: &Texts, setup: &mut RecordExportSetup) {
     group_label(ui, &texts.get(T::FormHeading));
     for form in crate::RECORD_FORMS {
         let label = match form {
@@ -127,7 +139,15 @@ fn body(
     if toggle::checkbox_if(ui, &mut tags, &texts.get(T::Tags), enabled).clicked() {
         setup.set_tags(tags);
     }
-    ui.add_space(MODAL_GROUP_GAP);
+}
+
+fn destination(
+    ui: &mut Ui,
+    texts: &Texts,
+    setup: &mut RecordExportSetup,
+    new_folder: &str,
+) -> Option<Action> {
+    let mut action = None;
     group_label(ui, &texts.get(ExtractionText::TargetHeading));
     for (kind, text) in [
         (TargetKind::NewFolder, ExtractionText::TargetNew),

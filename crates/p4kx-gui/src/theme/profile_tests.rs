@@ -5,14 +5,14 @@
 
 use std::error::Error;
 
-use super::ink;
+use super::{Design, ink};
 use crate::Language;
 use crate::texts::catalogue as messages;
 use crate::theme::{self, desktop, palette, tokens};
 use egui::accesskit::{Live, Role};
 use egui::{Color32, Context, Id, TextStyle};
 use egui_kittest::Harness;
-use flieder_egui::design::{Message, Mode, Preference, Rgb, Theme};
+use flieder_egui::design::{Density, Message, Mode, Preference, Rgb, Theme};
 use flieder_egui::i18n::{Catalogue, FluentArgs};
 use flieder_egui::{Notice, Severity, appearance, mode_picker, theme_picker};
 
@@ -82,10 +82,10 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
 
     let colours = ink::resolve(mode, choice);
     assert_eq!(colours.validate(), Ok(()), "{mode:?} {choice:?}");
-    let expected = theme::style();
+    let expected = super::styled(Design::Krt, Mode::Dark, Density::Comfortable, false).0;
+    let style = super::styled(Design::Personal(choice), mode, Density::Comfortable, false).0;
     assert_eq!(
-        super::styled(colours, false).visuals.text_options,
-        expected.visuals.text_options,
+        style.visuals.text_options, expected.visuals.text_options,
         "keep the font atlas valid for cached galleys in {mode:?}"
     );
     let harness = Harness::builder()
@@ -93,7 +93,7 @@ fn check_profile(mode: Mode, choice: Theme, notices: &Notices) {
         .with_size(egui::vec2(320.0, 480.0))
         .with_pixels_per_point(1.5)
         .build_ui(|ui| {
-            ui.set_style(super::styled(colours, false));
+            ui.set_style(style.clone());
             assert_eq!(ui.visuals().dark_mode, mode.is_dark(), "{mode:?} polarity");
             let surface = colours.canvas;
             assert_eq!(
@@ -293,7 +293,7 @@ fn archive_counts_preserve_the_local_plural_and_preformatted_number() -> Result<
 }
 
 #[test]
-fn existing_settings_keep_orange_dark_until_the_user_chooses_system() {
+fn flieder_dark_is_fixed_by_default_and_the_krt_seed_matches() {
     let [red, green, blue, _] = palette::PRIMARY.to_array();
     assert_eq!(
         Theme::Orange.accent(),
@@ -302,7 +302,7 @@ fn existing_settings_keep_orange_dark_until_the_user_chooses_system() {
     );
     let system = Some(Mode::LightContrast);
     let inherited = super::Profile::default();
-    assert_eq!(inherited.theme, Theme::Orange, "product accent");
+    assert_eq!(inherited.design, Design::Flieder, "product accent");
     assert_eq!(
         inherited.mode.resolve(system, Mode::Dark),
         Mode::Dark,

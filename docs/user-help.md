@@ -533,14 +533,17 @@ encryption marker for the game's source inputs.
 - The smallest window is 640 by 400 points. Below 872 points of width the sidebar folds into a
   rail on the left edge; a button on it shows and hides the sidebar. A toolbar that does not fit
   puts its actions in a line of its own, and what still does not fit scrolls.
-- **Help → Appearance** changes the window immediately. Choose light or dark surfaces,
-  either with standard or high contrast. **Follow system** follows desktop lightness
-  and falls back to dark when the desktop supplies no preference.
-- Choose deep violet, sky blue, teal, orange or **Custom**. Enter red, green and blue
-  values from 0 to 255. The window adjusts text and focus colours for readability.
-  Closing the dialog saves your changes. Switching to a preset keeps your custom
-  colour. **Reduce motion** stops interface transitions and animated progress
-  indicators. **Reset** restores the dark orange default and clears the custom colour.
+- **Help → Appearance** opens with **Flieder** and **Dark** on first use. Try a
+  mode to see it immediately. Close the dialog to save your choices.
+- **Flieder** offers dark and light surfaces, each with a high-contrast option.
+  **Follow system** uses desktop lightness and falls back to dark.
+- **KRT** gives you the dark orange desktop. Your mode returns when you switch back.
+- **Personal colours** lets you combine any mode with deep violet, sky blue, teal,
+  orange or **Custom**. Enter red, green and blue values from 0 to 255. The window
+  adjusts text and focus colours for readability and keeps the original custom colour.
+- **Reduce motion** stops transitions and animated progress indicators. Windows
+  contrast themes and disabled animations take precedence while active. **Reset**
+  restores Flieder Dark and clears your custom colour.
 - Every appearance uses Noto Sans. **Language** switches between German and British
   English. The first start follows the system language.
 - **Graphics.** On Windows the 3D view opens a Direct3D 12 instance first, so the Vulkan

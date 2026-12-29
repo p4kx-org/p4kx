@@ -3,13 +3,14 @@
 
 use std::path::PathBuf;
 
-use egui::{Button, Color32, MenuBar, Response, Role, Ui, WidgetInfo};
+use egui::{Button, Color32, MenuBar, Response, Role, ScrollArea, Ui, WidgetInfo};
+use flieder_egui::design::Viewport;
 
 use super::{Dialog, Requests, shortcuts};
 use crate::texts::language_name;
 use crate::theme::desktop::{
-    BRAND_PADDING_RIGHT, DROPDOWN_ITEM_PADDING_X, DROPDOWN_MIN_WIDTH, MENU_LINK_PADDING_X,
-    MENU_LINK_SIZE,
+    BRAND_PADDING_RIGHT, DROPDOWN_ITEM_PADDING_X, DROPDOWN_MIN_WIDTH, HEADER_HEIGHT,
+    MENU_LINK_PADDING_X, MENU_LINK_SIZE,
 };
 use crate::theme::ink;
 use crate::theme::tokens::{FS_SM, FS_XS, TOUCH_TARGET, TRACKING_DISPLAY, Weight, font};
@@ -22,8 +23,30 @@ use crate::{
     RecordExportText, RecordLanguageText, RecordTextChoice, Text, Texts,
 };
 
-/// Shows the header: the brand and the menus.
+pub(super) fn height(ui: &Ui) -> f32 {
+    let mut height = HEADER_HEIGHT + (ink::target(TOUCH_TARGET) - TOUCH_TARGET);
+    if Viewport::from_width(ui.ctx().content_rect().width()) == Viewport::Compact {
+        height += ui.spacing().scroll.allocated_width();
+    }
+    height
+}
+
+/// Keeps all menus reachable when zoom reduces the logical window width.
 pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
+    if Viewport::from_width(ui.ctx().content_rect().width()) == Viewport::Compact {
+        ScrollArea::horizontal()
+            .id_salt("header-menus")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.set_min_width(crate::theme::window_metrics::WINDOW_MIN_WIDTH);
+                bar(ui, model, requests);
+            });
+    } else {
+        bar(ui, model, requests);
+    }
+}
+
+fn bar(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     let texts = model.texts();
     let current = texts.language();
     let app = texts.get(Text::AppTitle);
@@ -37,7 +60,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
     ui.horizontal_centered(|ui| {
         brand(ui, &app);
         ui.add_space(BRAND_PADDING_RIGHT);
-        ui.spacing_mut().interact_size.y = TOUCH_TARGET;
+        ui.spacing_mut().interact_size.y = ink::target(TOUCH_TARGET);
         MenuBar::new().ui(ui, |ui| {
             ui.spacing_mut().button_padding.x = MENU_LINK_PADDING_X;
             ui.visuals_mut().widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
@@ -58,7 +81,7 @@ pub(super) fn show(ui: &mut Ui, model: &mut Model, requests: &mut Requests) {
                 }
             });
             label(&response.response, &language_menu);
-            help_pick = help_menu(ui, model.texts(), &mut enabled);
+            help_pick = help_menu(ui, model, &mut enabled);
         });
     });
     if enabled != model.update_check() {
@@ -139,7 +162,6 @@ enum Pick {
     InteriorExport,
     ArchiveKey,
     About,
-    FontLicence,
     Appearance(egui::Id),
 }
 
@@ -157,11 +179,12 @@ fn apply(ui: &Ui, model: &mut Model, pick: Pick) {
         Pick::ArchiveKey => model.open_key_dialog(KeyReason::Menu),
         Pick::Appearance(opener) => super::appearance::open(ui, model, opener),
         Pick::About => model.set_about_shown(true),
-        Pick::FontLicence => model.set_licence_shown(true),
     }
 }
 
-fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick> {
+fn help_menu(ui: &mut Ui, model: &mut Model, update_check: &mut bool) -> Option<Pick> {
+    let texts = model.texts();
+    let mut licence_open = model.licence_shown();
     let title = texts.get(Text::MenuHelp);
     let about = texts.get(AboutText::Title);
     let licence = texts.get(Text::FontLicence);
@@ -180,12 +203,13 @@ fn help_menu(ui: &mut Ui, texts: &Texts, update_check: &mut bool) -> Option<Pick
             pick = Some(Pick::About);
         }
         if ui.button(entry(&licence)).clicked() {
-            pick = Some(Pick::FontLicence);
+            licence_open = true;
         }
         ui.separator();
         indented(ui, |ui| toggle::checkbox(ui, update_check, &update_label));
     });
     label(&response.response, &title);
+    super::licence::show(ui, &response.response, model, licence_open, &licence);
     if appearance {
         Some(Pick::Appearance(response.response.id))
     } else {

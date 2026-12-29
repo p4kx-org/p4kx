@@ -9,7 +9,7 @@ use egui::{
 use p4kx_extraction::FieldOrigin;
 
 use super::{Labelled, Table, TableKind};
-use crate::theme::desktop::{CELL_PADDING_X, ROW_HEIGHT};
+use crate::theme::desktop::{CELL_PADDING_X, row_height};
 use crate::theme::ink;
 use crate::ui::source_origin;
 use crate::widgets::{rows::paint_divider, tooltip};
@@ -22,7 +22,8 @@ pub(super) fn show(
     texts: &Texts,
     origins: Option<&ModelInfoProvenance>,
 ) {
-    let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+    let (head, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(head, CornerRadius::ZERO, ink::bar());
     let rule = Rect::from_min_max(pos2(head.left(), head.bottom() - 2.0), head.max);
@@ -37,7 +38,7 @@ pub(super) fn show(
     );
     for (index, row) in data.rows.iter().enumerate() {
         let (rect, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+            ui.allocate_exact_size(vec2(ui.available_width(), row_height()), Sense::hover());
         if ui.rect_contains_pointer(rect) {
             ui.painter()
                 .rect_filled(rect, CornerRadius::ZERO, ink::control());
